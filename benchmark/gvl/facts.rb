@@ -21,7 +21,7 @@
 #
 # I modi del figlio: today (le dichiarazioni FFI di lib/), blocking
 # (ncpile_rasterize ridichiarata con blocking: true, senza protezioni) e
-# gate (il prototipo della porta esclusiva di gate.rb: fatto 14).
+# gate (il prototipo della porta esclusiva di gate.rb: fatti 3, 4, 11 e 14).
 
 require_relative "term"
 require "monitor"
@@ -32,6 +32,7 @@ RATE = 100_000
 TIMEOUT_S = Float(ENV.fetch("TIMEOUT_S", "60"))
 LONG_S = [TIMEOUT_S, 300.0].max
 MODES = %w[today blocking].freeze
+GATE_MODES = %w[today blocking gate].freeze
 
 # Esegue uno scenario di facts_app.rb. Righe del figlio: "mark" (svuota il
 # pty e rispondi con i byte letti dalla mark precedente), "frame" (pausa del
@@ -150,7 +151,7 @@ end
 # (fbuf.h:271-297) fa poll, scrive i 123 byte che mancano nello spazio libero
 # e torna. Il resto del frame è nel buffer del pty e arriva al terminale dopo.
 def fact3(raw)
-  runs = MODES.to_h { |m| [m, scenario("raise_render", m)] }
+  runs = GATE_MODES.to_h { |m| [m, scenario("raise_render", m)] }
   raw[3] = runs
   by_mode(runs) do |reps|
     col = ->(k) { reps.map { |x| x[k] } }
@@ -165,7 +166,7 @@ def fact3(raw)
 end
 
 def fact4(raw)
-  runs = MODES.to_h { |m| [m, scenario("stuck_render", m)] }
+  runs = GATE_MODES.to_h { |m| [m, scenario("stuck_render", m)] }
   raw[4] = runs
   by_mode(runs) do |reps|
     col = ->(k) { reps.map { |x| x[k] } }
@@ -284,7 +285,7 @@ def fact11(raw)
   speeds = {"senza limite" => 0, "100 KB/s" => RATE}
   lines = speeds.flat_map do |label, rate|
     HOG_COUNTS.map do |hogs|
-      runs = MODES.to_h { |m| [m, scenario("hog_render", m, rate: rate, env: {"HOGS" => hogs.to_s})] }
+      runs = GATE_MODES.to_h { |m| [m, scenario("hog_render", m, rate: rate, env: {"HOGS" => hogs.to_s})] }
       raw[11]["render"]["#{label}, #{hogs}"] = runs
       text = by_mode(runs) do |r|
         reps = r["reps"]
@@ -297,7 +298,7 @@ def fact11(raw)
   end
   lines += speeds.flat_map do |label, rate|
     HOG_COUNTS.first(2).map do |hogs|
-      runs = MODES.to_h { |m| [m, scenario("hog_eventloop", m, rate: rate, env: {"HOGS" => hogs.to_s})] }
+      runs = GATE_MODES.to_h { |m| [m, scenario("hog_eventloop", m, rate: rate, env: {"HOGS" => hogs.to_s})] }
       raw[11]["eventloop"]["#{label}, #{hogs}"] = runs
       text = by_mode(runs) do |r|
         "#{r["renders"]} render in #{fmt(r["seconds"])} s (#{fmt(r["renders"] / r["seconds"])} al secondo), thread p95 " \
@@ -406,8 +407,6 @@ ensure
   owned&.exit
   Signal.trap("USR1", old) if old
 end
-
-GATE_MODES = %w[today blocking gate].freeze
 
 # Le misure del prototipo: chiamate senza GVL e con il GVL, attese all'ingresso di Guard.run per thread.
 def gate_text(gate)
