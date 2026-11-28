@@ -261,6 +261,6 @@ Create in Linear il 2026-11-24 con la conferma dell'utente, in Backlog, priorit�
 | ICH-604 | Improvement | Guardia «blocking» dei callback C sincroni (punto 5). Fatta: PR #39, merge `185cb82` | blocca ICH-606 |
 | ICH-606 | Improvement | Scheduler di `EventLoop` (punti 1, 2, 7; D1, D4–D6), con `benchmark/fiber/run.rb` adattato al codice finale. Fatta: PR #40, merge `e524c00` | bloccata da ICH-604, blocca ICH-607 |
 | ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte dell'utente sono nel commento della issue | bloccata da ICH-606 |
-| ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio | — |
+| ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio. Fatta: lotto 19, PR #48, merge `41a9e16` ([prestazioni.md](prestazioni.md)) | — |
 
 Su ICH-602 un commento riporta la misura dell'hook `blocking_operation_wait` (sezione 2).

@@ -8,12 +8,12 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../handoff.md).
 
 Scelto dall'utente il 2026-11-24: gruppo H, una issue per lotto (fatto: ICH-604 nel lotto 16, PR #39; ICH-606 nel
 lotto 17, PR #40; ICH-607 nel lotto 18, PR #41), poi studio ICH-601 (fatto: PR #45),
-studio ICH-602 (fatto: PR #47). Poi, scelta dell'utente del 2026-11-28: gruppo I (ICH-605), gruppo J (ICH-608), gruppo
-K senza ICH-612 (ICH-609, ICH-611), gruppo L (ICH-610), ICH-612 (dopo ICH-610, che la blocca), poi gruppi A, B, C (dopo
-la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli studi con le loro issue vengono prima
-dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando partono; i numeri 10–15 restano quelli
-della storia in git. ICH-603, nata nel lotto 9c, non ha gruppo: lo sceglie l'utente. ICH-463 è in Blocked
-([fase-backlog.md](fase-backlog.md)).
+studio ICH-602 (fatto: PR #47). Poi, scelta dell'utente del 2026-11-28: gruppo I (fatto: ICH-605 nel lotto 19, PR #48),
+gruppo J (ICH-608), gruppo K senza ICH-612 (ICH-609, ICH-611), gruppo L (ICH-610), ICH-612 (dopo ICH-610, che la
+blocca), poi gruppi A, B, C (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
+studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
+partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, e ICH-614, nata nel lotto 19,
+non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
@@ -37,7 +37,6 @@ della storia in git. ICH-603, nata nel lotto 9c, non ha gruppo: lo sceglie l'ute
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| I | ICH-605 | Da sola. Solo la label `Performance`: il prefisso è `improvments`, come per ICH-594 (scelta dell'utente del 2026-11-23) e ICH-602 |
 | A | ICH-542 | Bug High, da solo |
 | B | ICH-560, ICH-567, ICH-561 | Bug Medium: `Direct` e blit `:pixel`; ICH-560 chiede l'approvazione della regola 1 |
 | C | ICH-214 | Bug Medium, da riprogettare prima del fix |
@@ -45,9 +44,10 @@ della storia in git. ICH-603, nata nel lotto 9c, non ha gruppo: lo sceglie l'ute
 | E | ICH-554, ICH-556, ICH-562 | Performance Low: `Visual` e blit; ICH-554 può chiedere un cambio della Fase 1 |
 | F | ICH-540, ICH-541 | Bug Low: dopo il gruppo H (ICH-541 è collegata a ICH-600) |
 | G | ICH-590, ICH-596 | Bug Low: ognuna chiede una scelta dell'utente prima del fix |
-| J | ICH-608 | Improvement Low dello studio ICH-601 (`app.background`): da sola, dopo il gruppo I. Prima del fix si scelgono il nome del controllo della cancellazione e il meccanismo di cancellazione (punto 4 di [studio-ractor.md](studio-ractor.md)) |
+| J | ICH-608 | Improvement Low dello studio ICH-601 (`app.background`): da sola, dopo il gruppo I (fatto nel lotto 19). Prima del fix si scelgono il nome del controllo della cancellazione e il meccanismo di cancellazione (punto 4 di [studio-ractor.md](studio-ractor.md)) |
 | K | ICH-609, poi ICH-611 e ICH-612 | Improvement e Performance Low dello studio ICH-602 ([studio-gvl.md](studio-gvl.md)): un lotto per issue. ICH-609 blocca le altre due, e ICH-612 aspetta anche ICH-610. ICH-609 chiede l'approvazione della regola 1 (funzioni gemelle `_nogvl`) e il nome della keyword prima del fix; il caso del `fork` è nel commento della issue |
 | L | ICH-610 | Bug Medium dello studio ICH-602: `Direct` con stdout condiviso perde i dati su un terminale lento. Da sola, dopo ICH-609 e ICH-611 e prima di ICH-612 |
+| M | ICH-614 | Performance Low del lotto 19: limite di `max_fps` anche nei giri di `EventLoop` senza un task pronto. Da sola; solo la label `Performance`, quindi il prefisso è `improvments`. Prima del fix l'utente sceglie la politica dei render, che riapre la scelta di ICH-606. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
 

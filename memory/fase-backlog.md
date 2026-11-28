@@ -24,11 +24,12 @@ Windows.
   messo in cache i database di pacman della CI, e la PR #43 (merge `d7db438`) ha aggiunto `.claude/scripts/gate`, lo
   stop delle spec senza `notcurses/data`, la regola 24 sulla suite dei reviewer e i «Controlli finali» sulla CI di
   `master` (scelte dell'utente del 2026-11-28); la PR #44 (merge `0ac533d`) ha diviso le due suite della CI in job
-  paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`). La storia dei lotti
-  sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `opus`.
-- Al 2026-11-28, dopo lo studio ICH-602, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
-  lotto 9c, ICH-605 dello studio ICH-600, ICH-608 dello studio ICH-601 e ICH-609–612 dello studio ICH-602), ICH-463
-  in Blocked.
+  paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`), lotto 19 (gruppo I,
+  ICH-605, PR #48, merge `41a9e16`). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
+  del workflow: `opus`.
+- Al 2026-11-28, dopo il lotto 19, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
+  lotto 9c, ICH-608 dello studio ICH-601, ICH-609–612 dello studio ICH-602 e ICH-614 del lotto 19), ICH-463 in
+  Blocked.
 
 ## Criteri dei lotti
 
@@ -67,7 +68,7 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | ICH-604 | Low | Improvement | Eseguire i callback Ruby chiamati da notcurses in un contesto bloccante sotto un Fiber scheduler (`Util.blocking`) | Studio ICH-600, gruppo H. Commento su Linear: i trampolini con `Util.guard` sono quattro, non tre |
 | ICH-606 | Low | Improvement | Fiber scheduler di `EventLoop` (hook, `transfer`, `timeout_after`, `max_fps:`, `Error` con uno scheduler già attivo, warning di `IO::Buffer`) | Studio ICH-600, gruppo H. Bloccata da ICH-604 |
 | ICH-607 | Low | Improvement | `app.async` e `Task` (`wait`, `stop`, `alive?`, `pass`) | Studio ICH-600, gruppo H. Bloccata da ICH-606 |
-| ICH-605 | Low | Performance | `LogView#append` costa circa 450 ms di CPU per MB (2 MB/s) su uno schermo 60x200 | Studio ICH-600, gruppo I. Prima del fix l'utente sceglie l'obiettivo |
+| ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606, che l'utente fa prima del fix. Il render rimandato deve partire anche senza eventi nuovi |
 
 - ICH-554 e ICH-556 hanno solo la label `Performance`: `1_create-worktree` può chiedere il prefisso del branch.
   ICH-591 e ICH-592 toccano `plane.rb` e `with_glyph_kept`, cambiati dal lotto 9c.

@@ -110,6 +110,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   coincidono con eventi scartati, e allungare il timeout non recupera il Ctrl+C perso (lotto 9b).
 - Le aspettative di rspec-mocks valgono per tutto l'esempio: uno stub `not_to receive` messo per il primo blocco di
   un esempio vale anche per il secondo. Due comportamenti con stub diversi vanno in due esempi.
+- RSpec mette in testa al load path `lib/` e `spec/` della directory corrente: il comando Ruby 3.4.12 di
+  [comandi.md](comandi.md) con `-I <worktree>/lib`, lanciato dal checkout principale, carica il `lib/` di `master` e
+  dà un rosso falso (review del lotto 19). Lancialo dalla radice del worktree da provare, oppure aggiungi
+  `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`.
 - `max_partial_bytes` non è un limite alla memoria di ogni riga: con `Subprocess` la riga terminata lo supera al
   massimo di un blocco da 8192 byte, con `append` diretto una riga consegnata intera in un blocco solo resta intera.
 
@@ -129,6 +133,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - `Direct` e `Plane` restano diversi per scelta chiusa: `channels:` in `Direct` nomina i colori della scrittura,
   `from:` in `Plane` l'inizio della sfumatura; `Direct#print_aligned` resta separato, perché `Direct#putstr` rispecchia
   la primitiva non allineata (review della Fase 2).
+- Durante `App#run` `LogView#append` e `#clear` non disegnano: segnano la vista (`App#redraw_later`) e
+  `App#render_frame` la ridisegna una volta prima del render (ICH-605, scelta dell'utente del 2026-11-28, dopo il
+  parere di due deep-reasoner). Scartati: un timer di 60 draw al secondo dentro `LogView` (seconda politica di frame)
+  e un draw più economico senza rinvio (al massimo il 20%: il 75% del draw è `ncplane_putstr_yx`). Il limite dei render
+  senza un task pronto è ICH-614, che riapre la scelta di ICH-606.
 - Il callback FFI può riprendere il GVL, ma `rb_rescue2` di ruby-ffi intercetta le eccezioni e non i trasferimenti
   `throw`, `break`, `return`: l'`ensure` del trampolino resta obbligatorio (review della Fase 2).
 
