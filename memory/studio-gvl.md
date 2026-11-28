@@ -135,7 +135,9 @@ Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s,
     posseduto, `Monitor#try_enter`, `sleep`, `Thread.pass` e `Queue#push`. Solleva solo `Mutex#lock` (e
     `synchronize`, fatto 5).
 14. **La porta esclusiva (sezione 4, prototipo `gate.rb`) regge sul wrapper vero**, sulle tre versioni:
-    - nessuna chiamata C di un altro thread inizia durante un rasterize senza GVL, nello scenario del fatto 1 e in una
+    - nessuna chiamata `ncplane_*`, `ncpile_*`, `nccell_*` o `notcurses_*` di un altro thread inizia durante un
+      rasterize senza GVL (la sonda, `WATCHED` in `facts_app.rb`, osserva solo questi prefissi; le altre funzioni passano da
+      `Guard.run` come queste, ma non sono osservate), nello scenario del fatto 1 e in una
       prova di sforzo di 5 s (render continui a 100 KB/s, un `FdPlane`, un secondo thread che chiama il wrapper, un
       `trap` ogni 5 ms che chiama il wrapper, un `Thread#raise` ogni 10 ms sul thread del render); senza la porta, nel
       modo `blocking`, 29 228–31 309 e 56 240–65 946. Nessun thread bloccato, nessuna eccezione inattesa;
