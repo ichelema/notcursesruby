@@ -238,6 +238,12 @@ wrapper li aggira.
 - **Riga vuota sullo schermo dopo uno scroll su `ncvt`** (ICH-603): quando un `"\n"` fa scorrere lo stdplane, lo
   schermo mostra una riga vuota prima dell'ultima. Il piano è corretto e `Context#refresh` riallinea lo schermo. Succede
   anche con la FFI diretta e non è provato su Kitty o Ghostty con un display.
+- **`Direct` perde i dati su un terminale lento con stdout condiviso** (ICH-610, non ancora nello YARD): notcurses mette
+  stdin in `O_NONBLOCK` (`in.c:1973`), quindi anche stdout se condivide la stessa open file description, come in un
+  terminale normale. Le scritture stdio di `Direct` (`termdesc.h:258-275`) falliscono con `EAGAIN` invece di
+  aspettare: una `putstr` di 64 KB a 100 KB/s solleva `DirectError` e arrivano 17–30 KB. Con `output:` uguale al
+  percorso del tty (un `open` nuovo) la scrittura aspetta e arriva intera. Prova: `benchmark/gvl/facts.rb 8`
+  ([studio-gvl.md](studio-gvl.md), fatto 8).
 - `Cell`: notcurses segmenta alcuni grapheme in modo diverso da Ruby (bandiere, sillabe hangul composte, coniugati
   devanagari); scrivere quelle celle solleva `CellError`.
 - Reader: `tchannels` e `tattrword` non hanno effetto (non offerti). La colonna 0 e il cursore del terminale sono

@@ -119,7 +119,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   lo stesso motivo `nctab_userptr` non serve: i dati stanno in `Tab` e nella closure (Fase 2).
 - Le scritture brevi e il render non rilasciano il GVL, per non aprire altre occasioni di ingresso concorrente nel C.
   Per i callback sincroni non serve una coda di errori per thread: con il contesto serializzato l'errore viene
-  rilanciato prima che l'operazione ceda il contesto (Fase 2).
+  rilanciato prima che l'operazione ceda il contesto (Fase 2). Lo studio ICH-602 riapre la scelta per il render: con
+  ICH-609 il frame intero rilascia il GVL dalla porta esclusiva di `Guard`, attiva di default, e le scritture brevi
+  tengono il GVL ([studio-gvl.md](studio-gvl.md), sezioni 4 e 6). Finché ICH-609 non è fatta, vale la scelta di prima.
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e
@@ -146,6 +148,16 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   senza contesto invece che con il contesto aperto di un'applicazione, la cancellazione con una fase fissa (50 ms
   invece di fino a 100 ms). Un fatto detto all'utente durante una scelta va provato prima: nella scelta sugli errori
   dello stesso studio il backtrace delle eccezioni copiate era dato per presente, ed era vuoto.
+- Nello studio ICH-602 (PR #47) la review ha trovato 7 finding dello stesso tipo, tutti nel documento o nella sua
+  prova:
+  - i costi dati all'utente per una scelta venivano dal modo `blocking` e non dal modo `gate` del design (−9/−36%
+    contro −17/−54% di render al secondo): l'utente ha dovuto confermare la scelta di nuovo;
+  - «le escape brevi non aspettano» era provato solo con spazio libero nel buffer del pty;
+  - dopo una decisione dell'utente sul perimetro due sezioni si contraddicevano;
+  - un p95 su 1–3 campioni era presentato come p95, e gli intervalli come limiti.
+
+  Dopo ogni decisione dell'utente rileggi tutte le sezioni che nominano le stesse funzioni. Prova ogni fatto anche nel
+  caso sfavorevole: un buffer pieno o un terminale fermo. Sotto 20 campioni scrivi il massimo, non il p95.
 - Il verify di una PR che non deve cambiare il comportamento (lotto 9c, prestazioni) lancia lo stesso script con la
   lib di `master` e con quella della PR, e confronta gli output con `diff`: deve cambiare solo il pid. `screen` usa la
   lib del proprio checkout: per il confronto lancia `ncvt` direttamente con `ruby -I<lib> -r<skill>/snap.rb`,

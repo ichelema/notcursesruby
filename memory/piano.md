@@ -8,10 +8,11 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../handoff.md).
 
 Scelto dall'utente il 2026-11-24: gruppo H, una issue per lotto (fatto: ICH-604 nel lotto 16, PR #39; ICH-606 nel
 lotto 17, PR #40; ICH-607 nel lotto 18, PR #41), poi studio ICH-601 (fatto: PR #45),
-studio ICH-602, gruppo I, gruppi A, B, C (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il
-gruppo H e gli studi vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
-partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, non ha gruppo: lo sceglie
-l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
+studio ICH-602 (fatto: PR #47), gruppo I, gruppi A, B, C (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G,
+lotto 15. Il gruppo H e gli studi vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e
+seguenti quando partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, non ha gruppo:
+lo sceglie l'utente. I gruppi J, K e L, nati dagli studi ICH-601 e ICH-602, non hanno ancora un posto nell'ordine: lo
+sceglie l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
@@ -35,7 +36,7 @@ l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| I | ICH-605 | Da sola: solo la label `Performance`, `1_create-worktree` può chiedere il prefisso |
+| I | ICH-605 | Da sola. Solo la label `Performance`: il prefisso è `improvments`, come per ICH-594 (scelta dell'utente del 2026-11-23) e ICH-602 |
 | A | ICH-542 | Bug High, da solo |
 | B | ICH-560, ICH-567, ICH-561 | Bug Medium: `Direct` e blit `:pixel`; ICH-560 chiede l'approvazione della regola 1 |
 | C | ICH-214 | Bug Medium, da riprogettare prima del fix |
@@ -44,6 +45,8 @@ l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 | F | ICH-540, ICH-541 | Bug Low: dopo il gruppo H (ICH-541 è collegata a ICH-600) |
 | G | ICH-590, ICH-596 | Bug Low: ognuna chiede una scelta dell'utente prima del fix |
 | J | ICH-608 | Improvement Low dello studio ICH-601 (`app.background`): da sola; il posto nell'ordine lo sceglie l'utente. Prima del fix si scelgono il nome del controllo della cancellazione e il meccanismo di cancellazione (punto 4 di [studio-ractor.md](studio-ractor.md)) |
+| K | ICH-609, poi ICH-611 e ICH-612 | Improvement e Performance Low dello studio ICH-602 ([studio-gvl.md](studio-gvl.md)): un lotto per issue. ICH-609 blocca le altre due, e ICH-612 aspetta anche ICH-610. ICH-609 chiede l'approvazione della regola 1 (funzioni gemelle `_nogvl`) e il nome della keyword prima del fix; il caso del `fork` è nel commento della issue |
+| L | ICH-610 | Bug Medium dello studio ICH-602: `Direct` con stdout condiviso perde i dati su un terminale lento. Da sola, oppure con il gruppo B (`Direct`): lo sceglie l'utente |
 
 ## Studi di design
 
@@ -51,4 +54,4 @@ l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 | --- | --- | --- |
 | ICH-600 | Fiber al posto dei thread | Fatto: PR #38, merge `e90c5d3`; design in [studio-fiber.md](studio-fiber.md) |
 | ICH-601 | Ractor per il calcolo parallelo | Fatto: PR #45, merge `5be7b06`; design in [studio-ractor.md](studio-ractor.md) |
-| ICH-602 | Rilascio del GVL durante il rasterize | Il prossimo; tocca la Fase 1 (regola 1) e la regola 3 |
+| ICH-602 | Rilascio del GVL nelle scritture sul terminale | Fatto: PR #47, merge `0d8754a`; design in [studio-gvl.md](studio-gvl.md) |
