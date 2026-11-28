@@ -208,8 +208,9 @@ Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel 
    con la porta) e di `Subprocess`, `input_reader.rb:20-26`, `ui/event_loop.rb:88-99`, `CHANGELOG.md`.
 8. **Fuori dalla prima issue (D4):** il frame di `Visual#stream` (annidato, tiene il GVL), le scritture che fanno
    scorrere lo stdplane (A3: servirebbe
-   `blocking: true` su `ncplane_putegc_yx`, cioè un rilascio per ogni EGC, che con un thread che calcola costa un
-   turno del GVL ogni volta: fatti 10, 11), le scritture di `Direct` (prima il fatto 8).
+   `blocking: true` su `ncplane_putegc_yx`, cioè un rilascio per ogni EGC; con un thread che calcola una chiamata senza
+   GVL può tornare solo al turno del GVL, fino a 100 ms (fatto 11), ma il costo per EGC non è misurato: lo misura
+   ICH-611), le scritture di `Direct` (prima il fatto 8).
 
 Opzioni scartate:
 
