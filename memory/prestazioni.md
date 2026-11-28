@@ -60,6 +60,16 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
   0,11–0,17 ms. Il controllo dei glifi larghi di `:braille` porta un blit a piano intero a 20 ms, da 0,19 ms senza
   (lotto 6 delle issue in Backlog, ICH-556).
 - `Plane#rehearse!` (copia del piano con `ncplane_dup`) costa circa 0,6 ms con un egcpool da 16 MiB (lotto 8d).
+- `LogView` su un piano 60x200 (ICH-605, 2026-11-28, Ruby 4.0.7), blocchi da 8192 byte di righe da 80 caratteri: un
+  disegno delle 60 righe visibili costa 2,8 ms (2,1 ms in `ncplane_putstr_yx`, 0,4 ms nel wrapper di `Plane#putstr`,
+  0,2 ms in `Text.clean` e `Text.truncate`); `append` senza il disegno costa 10 ms per MB. Scrivere ogni riga una
+  volta sola costerebbe quanto il disegno a ogni blocco (circa 35 µs per riga): il guadagno viene solo dalle righe che
+  nessun render mostra. Prima di ICH-605 ogni `append` ridisegnava la vista: 128 disegni per MB. Dopo, durante
+  `App#run`, la vista si ridisegna una volta per render. `benchmark/fiber/run.rb pipe` con i default (16 MB, 5
+  ripetizioni), handler `append`, prima e dopo: `threads` da 426 a 90 ms di CPU per MB (da 2,3 a 11,1 MB/s), `fibers`
+  da 385 a 9,0 ms per MB (da 2,6 a 110 MB/s). Obiettivo scelto dall'utente: `threads` ≤ 200 e `fibers` ≤ 20 ms per
+  MB. Con i thread resta un disegno per render: i 90 ms per MB dipendono da circa 5 blocchi per giro del ciclo (387
+  render per 2049 blocchi), e con un blocco per giro il costo torna verso 400 ms per MB.
 
 ## Concorrenza in Ruby
 
