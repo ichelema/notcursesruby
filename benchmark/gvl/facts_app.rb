@@ -13,8 +13,9 @@
 # app.rb) o gate (carica il prototipo della porta esclusiva, gate.rb: il
 # rasterize rilascia il GVL solo quando nessun altro thread è dentro il
 # wrapper). Il setup del tty è quello di app.rb. fd 3: righe per facts.rb
-# ("ready", "mark", "frame", "type SECONDI", "result JSON"); fd 4: le
-# risposte di facts.rb ("go", "go BYTE" dopo "mark"). TIMEOUT_S: scadenza di
+# ("ready", "mark", "frame", "pause SECONDI", "type SECONDI", "result JSON");
+# fd 4: le risposte di facts.rb ("go", "go BYTE" dopo "mark", "go" dopo
+# "pause" quando il lettore è fermo). TIMEOUT_S: scadenza di
 # ogni attesa. HOGS: thread che calcolano (fatto 11). STRESS_S: durata della
 # prova di sforzo (fatto 14, default 5).
 
@@ -828,9 +829,50 @@ def gate_edges(nc, _parent)
   out
 end
 
+# Le coppie di escape brevi del fatto 15: la prima chiamata scrive l'escape
+# che la seconda toglie, così ogni chiamata scrive (cursor_enable alla
+# stessa posizione e mice_disable con il mouse spento non scriverebbero).
+ESCAPE_PAIRS = {
+  "cursor_enable/cursor_disable" => [->(nc) { nc.cursor_enable(y: 0, x: 0) }, ->(nc) { nc.cursor_disable }],
+  "mice_enable/mice_disable" => [->(nc) { nc.mice_enable }, ->(nc) { nc.mice_disable }]
+}.freeze
+ESCAPE_CALLS = 5000
+SLOW_S = 0.1
+
+# Fatto 15: escape brevi con il lettore del terminale in pausa per 1,5 s.
+# Le chiamate si alternano fino a ESCAPE_CALLS o alla prima che dura più di
+# SLOW_S; bytes sono i byte di tutte le chiamate, la lenta compresa.
+def short_escapes(nc, parent)
+  ticker = Ticker.new
+  ESCAPE_PAIRS.to_h do |name, ops|
+    parent.mark
+    ticker.wait_after(now)
+    ticker.reset!
+    parent.say "pause 1.5"
+    parent.wait_go # il lettore è in pausa
+    t_start = now
+    calls = 0
+    slow = nil
+    while calls < ESCAPE_CALLS
+      t = now
+      ops[calls % 2].call(nc)
+      calls += 1
+      took = now - t
+      next unless took > SLOW_S
+
+      slow = [calls, took]
+      break
+    end
+    loop_s = now - t_start
+    ticker.wait_after(now)
+    [name, {calls: calls, slow_index: slow&.first, slow_ms: ms(slow&.last), loop_ms: ms(loop_s),
+            ticker_max_ms: ms(ticker.max), bytes: parent.mark}]
+  end
+end
+
 SCENARIOS = %w[fdplane eventloop raise_render stuck_render callbacks guard_cost direct_shared direct_file
   close_after_frame putegc_cost hog_render hog_eventloop fdplane_probe eventloop_keys gate_stress gate_cost
-  gate_edges].freeze
+  gate_edges short_escapes].freeze
 abort "scenario sconosciuto: #{scenario}" unless SCENARIOS.include?(scenario)
 
 if mode == "blocking"

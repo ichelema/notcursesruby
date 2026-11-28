@@ -36,7 +36,8 @@ GATE_MODES = %w[today blocking gate].freeze
 
 # Esegue uno scenario di facts_app.rb. Righe del figlio: "mark" (svuota il
 # pty e rispondi con i byte letti dalla mark precedente), "frame" (pausa del
-# terminale per 1 s), "type S" (un tasto ogni 5 ms per S secondi, senza
+# terminale per 1 s), "pause S" (pausa del terminale per S secondi, con "go"
+# appena il lettore è fermo), "type S" (un tasto ogni 5 ms per S secondi, senza
 # risposta), "result JSON" (poi svuota il pty e conta i byte arrivati dopo
 # la riga). env: altre variabili d'ambiente del figlio. Restituisce result,
 # bytes_after_result, error e child (come è finito il figlio, se non con 0).
@@ -64,6 +65,11 @@ def scenario(name, mode, rate: RATE, timeout: TIMEOUT_S, env: {})
       elsif line.start_with?("frame")
         term.pause!
         sleep 1.0
+        term.resume!
+      elsif line.start_with?("pause ")
+        term.pause!
+        child.go
+        sleep Float(line.delete_prefix("pause "))
         term.resume!
       elsif line.start_with?("type ")
         typist = typing(term, Float(line.delete_prefix("type ")))
@@ -552,6 +558,23 @@ def fact14(raw)
   "prototipo benchmark/gvl/gate.rb, modi today, blocking (senza protezioni) e gate#{rows(lines)}"
 end
 
+def fact15(raw)
+  run = scenario("short_escapes", "today")
+  raw[15] = run
+  failed(run) || begin
+    lines = run["result"].map do |name, r|
+      slow = if r["slow_index"]
+        "la prima chiamata oltre 100 ms è la #{r["slow_index"]}ª, ferma #{fmt(r["slow_ms"])} ms"
+      else
+        "nessuna chiamata oltre 100 ms su #{r["calls"]}"
+      end
+      "#{name}: #{slow}; #{r["calls"]} chiamate in #{fmt(r["loop_ms"])} ms, #{r["bytes"]} byte scritti in tutto " \
+        "(la chiamata lenta compresa), pausa massima del ticker #{fmt(r["ticker_max_ms"])} ms"
+    end
+    "today, lettore in pausa per 1,5 s, chiamate alternate fino a 5000 o alla prima oltre 100 ms#{rows(lines)}"
+  end
+end
+
 FACTS = {
   1 => "il blocco di FdPlane gira durante il render",
   2 => "i task di async non girano durante il render, i thread sì",
@@ -566,7 +589,8 @@ FACTS = {
   11 => "il ritorno di una chiamata senza GVL con thread che calcolano",
   12 => "il proprietario di Mutex e Monitor è il Fiber",
   13 => "che cosa funziona in un gestore trap",
-  14 => "la porta esclusiva (P6) sul wrapper"
+  14 => "la porta esclusiva (P6) sul wrapper",
+  15 => "le escape brevi aspettano con il buffer del pty pieno"
 }.freeze
 
 chosen = ARGV.empty? ? FACTS.keys : ARGV.map { |a| Integer(a) }
