@@ -42,6 +42,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Modificato
 
+- Durante `Notcurses::UI::App#run`, `Notcurses::UI::LogView#append` e `#clear` cambiano subito `#lines`, ma la vista
+  si ridisegna una volta sola, prima del render successivo: prima ogni `append` ridisegnava tutte le righe visibili,
+  2,8 ms su un piano 60x200 (ICH-605). Con `benchmark/fiber/run.rb pipe` (16 MB in blocchi da 8192 byte, Ruby 4.0.7)
+  la CPU per MB scende da 426 a 90 ms con i thread e da 385 a 9 ms con i task. Dentro un handler il piano mostra
+  ancora il testo di prima: per leggerlo aggiornato chiama `LogView#redraw`, e quello che l'handler scrive sul piano
+  dopo `append` il render lo cancella. Un errore del disegno esce da `App#run`, non da `append`. Se `run` esce senza
+  un render (per l'eccezione di un handler, o per un task che ferma il ciclo prima del primo giro), la vista si
+  ridisegna al primo render del `run` successivo. Fuori da `run` il disegno resta immediato.
 - `Notcurses::Plane#putstr`, `#printf`, `#puttext`, `#putegc`, `#putc`, `#hline` e `#vline` leggono dimensioni,
   cursore, scrolling e autogrow del piano una volta sola per chiamata, e segmentano il testo in grapheme una volta
   sola: prima `putegc` leggeva le dimensioni due volte e `putstr` fino a cinque, con tre ricerche su tutto il testo.

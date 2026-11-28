@@ -94,6 +94,7 @@ module Notcurses
       def initialize(context)
         super
         @components = {} # indirizzo del piano => componente
+        @stale = [] # componenti da ridisegnare prima del render (redraw_later)
         @modals = []
         @saved_focus = []
         @focused = nil
@@ -158,6 +159,7 @@ module Notcurses
           @modals.clear
           @saved_focus.clear
           @components.clear
+          @stale.clear
           context.disown(self)
         end
         nil
@@ -288,6 +290,17 @@ module Notcurses
       # @api private
       def unregister(component)
         @components.delete(component.plane.address)
+      end
+
+      # Ridisegna il componente una volta sola, prima del render successivo:
+      # più cambi nello stesso giro del ciclo costano un solo disegno. Lo
+      # chiama {LogView} durante {#run}.
+      #
+      # @param component [Component]
+      # @return [void]
+      # @api private
+      def redraw_later(component)
+        @stale << component unless @stale.include?(component)
       end
 
       # Il dialogo si chiude: il focus torna dove era prima dell'apertura (o
@@ -453,6 +466,9 @@ module Notcurses
       end
 
       def render_frame
+        # la lista si svuota prima dei disegni: un disegno che solleva non si ripete a ogni render
+        stale, @stale = @stale, []
+        stale.each { |component| component.redraw unless component.closed? }
         update_cursor
         super
       end
