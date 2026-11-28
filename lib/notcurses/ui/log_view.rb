@@ -28,9 +28,10 @@ module Notcurses
     # di prima: per leggerlo aggiornato chiama {#redraw}, e quello che
     # l'handler scrive sul piano dopo {#append} il render lo cancella. Un
     # errore del disegno esce da {App#run}. Se run esce senza un render (per
-    # l'eccezione di un handler, o per un task che ferma il ciclo prima del
-    # primo giro), la vista si ridisegna al primo render del run successivo.
-    # Fuori da run il disegno è subito.
+    # l'eccezione di un handler, per un task che ferma il ciclo prima del
+    # primo giro, o per un {#append} nell'ensure di un task, che gira
+    # all'uscita di run), la vista si ridisegna al primo render del run
+    # successivo. Fuori da run il disegno è subito.
     #
     # Thread: {#append} solo dal thread del ciclo; il thread di lettura passa
     # i dati con {EventLoop#post}.
