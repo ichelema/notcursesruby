@@ -1,0 +1,237 @@
+# Generated from notcurses 3.0.17
+# Source: notcurses/src/lib/render.c
+# frozen_string_literal: true
+
+# Applicazione di benchmark/gvl/run.rb (studio ICH-602), in un processo
+# figlio: la avvia run.rb, non si esegue a mano.
+#
+#   ruby -Ilib benchmark/gvl/app.rb OPERAZIONE MODO TTY
+#   ruby -Ilib benchmark/gvl/app.rb list
+#
+# OPERAZIONE: una chiave di OPS (list le stampa una per riga ed esce). MODO:
+# today (le dichiarazioni FFI di lib/, la funzione C tiene il GVL) o blocking
+# (prima dell'init ridichiara le funzioni C dell'operazione con
+# blocking: true, solo in questo processo). Il processo diventa leader di
+# sessione e prende TTY come terminale di controllo. fd 3: righe per run.rb
+# ("ready", "rep JSON"); fd 4: righe "go" da run.rb, una prima di ogni
+# ripetizione e una per chiudere. REPS e WARMUP: ripetizioni; TIMEOUT_S:
+# scadenza di ogni attesa.
+#
+# Un thread «ticker» fa sleep 0.001 in un ciclo e tiene la pausa più lunga
+# fra due tick: con la funzione C che tiene il GVL il ticker resta fermo per
+# tutta la scrittura sul terminale.
+#
+# Come si controlla che la ridichiarazione sia attiva: il percorso del
+# wrapper chiama le funzioni come metodi del modulo Notcurses::FFI (per
+# esempio Context#render → FFI.notcurses_render, inline_reimpl.rb, →
+# ncpile_rasterize), e attach_function ridefinisce quei metodi. Il controllo
+# è la misura: con un terminale a 100 KB/s, nel modo today la pausa del
+# ticker è circa la durata dell'operazione, nel modo blocking scende a pochi
+# ms mentre la durata resta la stessa. In più il figlio controlla che
+# attached_functions contenga una funzione nuova (non quella di lib/).
+
+require "json"
+require "notcurses"
+# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+require "io/wait" unless IO.method_defined?(:wait_readable)
+
+def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+# Riempie tutto lo stdplane con il carattere della ripetizione i: ogni cella
+# cambia rispetto alla ripetizione prima (200x60 celle, circa 12 KB a frame).
+def fill(nc, i)
+  plane = nc.stdplane
+  rows, cols = plane.dims
+  line = ("a".ord + (i % 26)).chr * cols
+  rows.times { |y| plane.putstr(line, y: y, x: 0) }
+end
+
+# bytes byte di righe da 199 caratteri più "\n", con il carattere della
+# ripetizione i (l'ultima riga può restare a metà).
+def direct_text(i, bytes) = (((("a".ord + (i % 26)).chr * 199) + "\n") * ((bytes / 200) + 1)).byteslice(0, bytes)
+
+# putstr e flush di Direct, con la durata di ognuno.
+def direct_write(d, text)
+  t0 = now
+  d.putstr(text)
+  t1 = now
+  d.flush
+  {putstr: t1 - t0, flush: now - t1}
+end
+
+def open_context(tty) = Notcurses::Context.new(output: tty, termtype: "xterm-256color", suppress_banners: true)
+
+# Operazioni misurate. blocking: le funzioni C da ridichiarare con
+# blocking: true (la firma resta quella di lib/notcurses/ffi/functions.rb);
+# setup: apre la risorsa (ha close); prep: prepara la ripetizione i fuori
+# dalla misura e restituisce l'argomento di run; run: l'operazione misurata,
+# restituisce nil o le durate in secondi delle sue parti.
+OPS = {
+  "render" => {
+    blocking: %i[ncpile_rasterize],
+    setup: ->(tty) { open_context(tty) },
+    prep: ->(nc, i) { fill(nc, i) },
+    run: lambda do |nc, _arg|
+      nc.render
+      nil
+    end
+  },
+  "refresh" => {
+    blocking: %i[notcurses_refresh],
+    setup: lambda do |tty|
+      nc = open_context(tty)
+      fill(nc, 0)
+      nc.render
+      nc
+    end,
+    prep: ->(_nc, _i) {},
+    run: lambda do |nc, _arg|
+      nc.refresh
+      nil
+    end
+  },
+  "direct_putstr" => {
+    blocking: %i[ncdirect_putstr ncdirect_flush],
+    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color") },
+    # 60 righe di 199 caratteri e "\n": 12000 byte
+    prep: ->(_d, i) { direct_text(i, 12_000) },
+    run: ->(d, text) { direct_write(d, text) }
+  },
+  # Direct lascia il terminale cooked (OPOST): una write di 12 KB entra nel
+  # buffer del pty senza aspettare il lettore, 64 KB no. Con REPS=30 aggiunge
+  # circa un minuto alla run (0,7 s a ripetizione a 100 KB/s).
+  "direct_putstr_64k" => {
+    blocking: %i[ncdirect_putstr ncdirect_flush],
+    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color") },
+    prep: ->(_d, i) { direct_text(i, 65_536) },
+    run: ->(d, text) { direct_write(d, text) }
+  },
+  # Percorso A3: su uno stdplane che scorre, l'a capo fa notcurses_render
+  # dentro ncplane_put (notcurses.c:1978-1981). Plane#putstr scrive con
+  # FFI.ncplane_putstr_yx, reimplementata in Ruby (inline_reimpl.rb), che
+  # chiama la funzione C ncplane_putegc_yx per ogni EGC: il frame lo scrive
+  # la ncplane_putegc_yx dell'"\n", ed è lei da ridichiarare. Prima
+  # sync_scrolling_stdplane! fa ncpile_render, che non scrive sul terminale.
+  # prep riempie senza render (200 colonne da x = 0 non vanno a capo), così
+  # il render dello scroll riscrive tutte le righe.
+  "scroll_putstr" => {
+    blocking: %i[ncplane_putegc_yx],
+    setup: lambda do |tty|
+      nc = open_context(tty)
+      nc.stdplane.scrolling = true
+      fill(nc, 0)
+      nc.render
+      nc
+    end,
+    prep: ->(nc, i) { fill(nc, i + 1) },
+    run: lambda do |nc, _arg|
+      nc.stdplane.putstr("#{"z" * 10}\n", y: nc.stdplane.dims[0] - 1, x: 0)
+      nil
+    end
+  },
+  # Percorso B: una escape piccola dopo un frame grande. prep finisce quando
+  # il kernel ha preso tutti i byte del frame: il buffer del pty è pieno.
+  "cursor_after_render" => {
+    blocking: %i[notcurses_cursor_enable],
+    setup: ->(tty) { open_context(tty) },
+    prep: lambda do |nc, i|
+      nc.cursor_disable # cursor_enable alla stessa posizione non scrive niente (render.c:1747)
+      fill(nc, i)
+      nc.render
+    end,
+    run: lambda do |nc, _arg|
+      nc.cursor_enable(y: 0, x: 0)
+      nil
+    end
+  },
+  # Percorso C: come cursor_after_render, con l'escape del mouse.
+  "mice_after_render" => {
+    blocking: %i[notcurses_mice_enable],
+    setup: ->(tty) { open_context(tty) },
+    prep: lambda do |nc, i|
+      nc.mice_disable
+      fill(nc, i)
+      nc.render
+    end,
+    run: lambda do |nc, _arg|
+      nc.mice_enable
+      nil
+    end
+  }
+}.freeze
+
+if ARGV == ["list"]
+  puts OPS.keys
+  exit
+end
+
+op_name, mode, tty_path = ARGV
+op = OPS.fetch(op_name)
+abort "modo sconosciuto: #{mode}" unless %w[today blocking].include?(mode)
+
+TIOCSCTTY = 0x540E # Linux
+REPS = Integer(ENV.fetch("REPS")) + Integer(ENV.fetch("WARMUP"))
+WAIT_S = Float(ENV.fetch("TIMEOUT_S"))
+
+if mode == "blocking"
+  op[:blocking].each do |name|
+    old = Notcurses::FFI.attached_functions.fetch(name)
+    Notcurses::FFI.attach_function(name, old.param_types, old.return_type, blocking: true)
+    raise "#{name}: ridichiarazione non attiva" if Notcurses::FFI.attached_functions.fetch(name).equal?(old)
+  end
+end
+
+Process.setsid
+tty = File.open(tty_path, File::RDWR)
+tty.ioctl(TIOCSCTTY, 0)
+$stdin.reopen(tty)
+results = IO.new(3, "w")
+results.sync = true
+control = IO.new(4, "r")
+
+last_tick = now
+max_gap = 0.0
+# rubocop:disable ThreadSafety/NewThread -- il thread misurato, accanto alle operazioni
+Thread.new do
+  loop do
+    sleep 0.001
+    t = now
+    gap = t - last_tick
+    max_gap = gap if gap > max_gap
+    last_tick = t # dopo max_gap: chi vede il tick nuovo vede anche la sua pausa
+  end
+end
+# rubocop:enable ThreadSafety/NewThread
+
+# Aspetta un tick del ticker dopo l'istante t: così la pausa che finisce dopo
+# t è già in max_gap.
+wait_tick = lambda do |t|
+  deadline = now + WAIT_S
+  sleep 0.0002 until last_tick > t || now > deadline
+  raise "il ticker non gira" unless last_tick > t
+end
+
+wait_go = lambda do
+  raise "run.rb non risponde" unless control.wait_readable(WAIT_S)
+  raise "run.rb ha chiuso il canale" unless control.gets == "go\n"
+end
+
+res = op[:setup].call(tty_path)
+begin
+  results.puts "ready"
+  REPS.times do |i|
+    wait_go.call
+    arg = op[:prep].call(res, i)
+    # la pausa del ticker durante prep (Ruby con il GVL) non va nella misura
+    wait_tick.call(now)
+    max_gap = 0.0
+    t0 = now
+    parts = op[:run].call(res, arg)
+    t1 = now
+    wait_tick.call(t1)
+    results.puts "rep #{JSON.generate({dur: t1 - t0, pause: max_gap, parts: parts})}"
+  end
+  wait_go.call
+ensure
+  res.close
+end
