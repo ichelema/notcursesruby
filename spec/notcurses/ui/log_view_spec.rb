@@ -179,4 +179,130 @@ RSpec.describe Notcurses::UI::LogView do
     expect { view.append('x') }.to raise_error(Notcurses::ClosedError)
     expect { view.clear }.to raise_error(Notcurses::ClosedError)
   end
+
+  # ICH-605: durante App#run append e clear ridisegnano la vista una volta sola, prima del render.
+  describe 'durante App#run' do
+    def in_run
+      app.post do
+        yield
+        app.stop
+      end
+      expect(app.run).to eq(:stop)
+    end
+
+    it 'più append in un handler ridisegnano la vista una volta sola' do
+      view = log(3)
+      expect(view).to receive(:redraw).once.and_call_original
+      in_run { 3.times { |i| view.append("#{i}\n") } }
+      expect(lines(view)).to eq(%w[0 1 2])
+    end
+
+    it "nell'handler lines è già nuovo e il piano no; dopo il render il piano è nuovo. Lo stesso con clear" do
+      view = log(2)
+      view.append("vecchio\n")
+      seen = nil
+      in_run do
+        view.append("nuovo\n")
+        seen = [view.lines, lines(view)]
+      end
+      expect(seen).to eq([%w[vecchio nuovo], ['vecchio', '']])
+      expect(lines(view)).to eq(%w[vecchio nuovo])
+      in_run do
+        view.clear
+        seen = [view.lines, lines(view)]
+      end
+      expect(seen).to eq([[], %w[vecchio nuovo]])
+      expect(lines(view)).to eq(['', ''])
+    end
+
+    it "redraw dopo append aggiorna subito il piano nell'handler (consiglio dello YARD)" do
+      view = log(2)
+      seen = nil
+      in_run { seen = lines(view.append("uno\n").redraw) }
+      expect(seen).to eq(['uno', ''])
+      in_run do # quello che l'handler scrive sul piano dopo append il render lo cancella
+        view.append("due\n")
+        view.plane.putstr('zz', y: 0, x: 4)
+      end
+      expect(lines(view)).to eq(%w[uno due])
+    end
+
+    it 'una vista nascosta non si disegna; un layout dopo mostra le ultime righe' do
+      view = log(3)
+      in_run do
+        view.layout(0, 0)
+        view.append("1\n2\n3\n4\n")
+      end
+      view.layout(3, 12)
+      expect(lines(view)).to eq(%w[2 3 4])
+    end
+
+    it 'un layout fra append e render: il render disegna alle dimensioni nuove' do
+      view = log(3)
+      in_run do
+        view.append("1\n2\n3\n")
+        view.layout(2, 12)
+      end
+      expect(lines(view)).to eq(%w[2 3])
+    end
+
+    it 'append e poi close della vista, o di App: il render non tocca i piani chiusi' do
+      view = log(2)
+      in_run { view.append("x\n").close }
+      expect(view).to be_closed
+      other = log(2)
+      in_run do
+        other.append("y\n")
+        app.close
+      end
+      expect(other).to be_closed
+    end
+
+    it 'con un Dialog aperto la vista sotto si aggiorna e il focus resta nel Dialog' do
+      view = log(2)
+      Notcurses::UI::Dialog.new(app, text: 'x')
+      focused = app.focused
+      in_run { view.append("sotto\n") }
+      expect([lines(view), app.focused]).to eq([['sotto', ''], focused])
+    end
+
+    it 'un errore del disegno esce da run, non da append; il run dopo non lo ripete' do
+      view = log(2)
+      allow(view).to receive(:draw).and_raise(Notcurses::PlaneError, 'prova')
+      app.post { view.append("x\n") }
+      expect { app.run }.to raise_error(Notcurses::PlaneError, 'prova')
+      in_run {}
+    end
+
+    it 'un task che scrive durante run: il render mostra le righe' do
+      view = log(2)
+      app.async do
+        sleep 0.01 # riprende in un giro del ciclo, che finisce con un render
+        view.append("da un task\n")
+        app.stop
+      end
+      expect(app.run).to eq(:stop)
+      expect(lines(view)).to eq(['da un task', ''])
+    end
+
+    it 'run che esce senza un render: la vista si ridisegna al primo render del run successivo (YARD)' do
+      view = log(2)
+      app.async do # parte prima del primo giro del ciclo e lo ferma: nessun render
+        view.append("prima\n")
+        app.stop
+      end
+      expect(app.run).to eq(:stop)
+      expect(lines(view)).to eq(['', ''])
+      in_run {}
+      expect(lines(view)).to eq(['prima', ''])
+      app.post do # l'eccezione di un handler esce da run prima del render
+        view.append("dopo\n")
+        raise 'handler'
+      end
+      expect { app.run }.to raise_error(RuntimeError, 'handler')
+      expect(lines(view)).to eq(['prima', ''])
+      in_run {}
+      expect(lines(view)).to eq(%w[prima dopo])
+    end
+  end
 end
