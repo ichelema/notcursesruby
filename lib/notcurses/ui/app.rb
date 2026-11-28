@@ -466,9 +466,16 @@ module Notcurses
       end
 
       def render_frame
-        # la lista si svuota prima dei disegni: un disegno che solleva non si ripete a ogni render
+        # una vista alla volta esce dalla lista prima del disegno: un disegno che solleva non si ripete a ogni render, e
+        # le viste dopo di essa restano in coda
         stale, @stale = @stale, []
-        stale.each { |component| component.redraw unless component.closed? }
+        begin
+          while (component = stale.shift)
+            component.redraw unless component.closed?
+          end
+        ensure
+          stale.each { |rest| redraw_later(rest) }
+        end
         update_cursor
         super
       end

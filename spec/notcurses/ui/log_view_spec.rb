@@ -274,6 +274,20 @@ RSpec.describe Notcurses::UI::LogView do
       in_run {}
     end
 
+    # Review di ICH-605: le viste dopo quella che solleva uscivano dalla coda senza disegno.
+    it 'un errore del disegno di una vista non toglie il disegno alle viste dopo di essa' do
+      first = log(2)
+      second = log(2)
+      allow(first).to receive(:draw).and_raise(Notcurses::PlaneError, 'prova')
+      app.post do
+        first.append("a\n")
+        second.append("b\n")
+      end
+      expect { app.run }.to raise_error(Notcurses::PlaneError, 'prova')
+      in_run {}
+      expect(lines(second)).to eq(['b', ''])
+    end
+
     it 'un task che scrive durante run: il render mostra le righe' do
       view = log(2)
       app.async do
