@@ -129,8 +129,12 @@ OPS = {
       nil
     end
   },
-  # Percorso B: una escape piccola dopo un frame grande. prep finisce quando
-  # il kernel ha preso tutti i byte del frame: il buffer del pty è pieno.
+  # Percorso B: una escape piccola subito dopo un frame grande. prep finisce
+  # quando il kernel ha preso tutti i byte del frame, ma il buffer del pty ha
+  # ancora spazio per qualche escape: la misura dà 0,1 ms, cioè dice che una
+  # escape dopo un frame non aspetta, non che una escape non aspetta mai. Con
+  # il buffer pieno anche le escape brevi aspettano il lettore (blocking_write,
+  # fbuf.h:302-329): lo prova il fatto 15 di facts.rb.
   "cursor_after_render" => {
     blocking: %i[notcurses_cursor_enable],
     setup: ->(tty) { open_context(tty) },
