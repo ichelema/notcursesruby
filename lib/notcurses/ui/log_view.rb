@@ -21,6 +21,18 @@ module Notcurses
     # (UTF-8 non valido e caratteri di controllo diventano "?", TAB diventa
     # spazi). Non prende il focus.
     #
+    # Disegno: durante {App#run} {#append} e {#clear} cambiano subito
+    # {#lines}, ma il piano si ridisegna una volta sola, prima del render
+    # successivo: un flusso di blocchi costa un disegno per render, non uno
+    # per blocco. Dentro un handler, quindi, il piano mostra ancora il testo
+    # di prima: per leggerlo aggiornato chiama {#redraw}, e quello che
+    # l'handler scrive sul piano dopo {#append} il render lo cancella. Un
+    # errore del disegno esce da {App#run}. Se run esce senza un render (per
+    # l'eccezione di un handler, per un task che ferma il ciclo prima del
+    # primo giro, o per un {#append} nell'ensure di un task, che gira
+    # all'uscita di run), la vista si ridisegna al primo render del run
+    # successivo. Fuori da run il disegno è subito.
+    #
     # Thread: {#append} solo dal thread del ciclo; il thread di lettura passa
     # i dati con {EventLoop#post}.
     #
@@ -62,9 +74,10 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Aggiunge testo e ridisegna. In ogni riga "\r" sostituisce il testo
-      # prima di lui (resta l'ultimo pezzo non vuoto); la riga non finita
-      # tiene al massimo {#max_partial_bytes} byte, gli ultimi.
+      # Aggiunge testo e ridisegna: durante {App#run} prima del render
+      # successivo, fuori da run subito. In ogni riga "\r" sostituisce il
+      # testo prima di lui (resta l'ultimo pezzo non vuoto); la riga non
+      # finita tiene al massimo {#max_partial_bytes} byte, gli ultimi.
       #
       # @param data [String] testo o byte grezzi, anche con righe non finite
       # @return [self]
@@ -82,10 +95,10 @@ module Notcurses
         @partial = text
         @lines.concat(parts.map { |line| line[latest(line)] })
         @lines.shift(@lines.size - @max_lines) if @lines.size > @max_lines
-        redraw
+        changed
       end
 
-      # Toglie tutte le righe e ridisegna.
+      # Toglie tutte le righe e ridisegna, come {#append}.
       #
       # @return [self]
       # @raise [ClosedError] se il componente è chiuso
@@ -93,7 +106,7 @@ module Notcurses
         to_ptr
         @lines.clear
         @partial = ''.b
-        redraw
+        changed
       end
 
       # @return [Array<String>] righe in memoria, con la riga non finita in
@@ -105,6 +118,12 @@ module Notcurses
       end
 
       private
+
+      # Durante run un solo disegno per render (ICH-605): 2,8 ms per un piano 60x200, contro 0,08 ms di append.
+      def changed
+        @app.running? ? @app.redraw_later(self) : redraw
+        self
+      end
 
       # Byte del testo più recente di line: l'ultimo pezzo non vuoto fra due "\r", senza i "\r" in coda.
       def latest(line)
