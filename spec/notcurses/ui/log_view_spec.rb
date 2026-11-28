@@ -317,6 +317,15 @@ RSpec.describe Notcurses::UI::LogView do
       expect(lines(view)).to eq(['prima', ''])
       in_run {}
       expect(lines(view)).to eq(%w[prima dopo])
+      app.async do # review di ICH-605: l'ensure di un task gira all'uscita di run, dopo l'ultimo render
+        sleep
+      ensure
+        view.append("fine\n")
+      end
+      in_run {}
+      expect([view.lines, lines(view)]).to eq([%w[prima dopo fine], %w[prima dopo]])
+      in_run {}
+      expect(lines(view)).to eq(%w[dopo fine])
     end
   end
 end

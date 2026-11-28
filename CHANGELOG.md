@@ -48,8 +48,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   la CPU per MB scende da 426 a 90 ms con i thread e da 385 a 9 ms con i task. Dentro un handler il piano mostra
   ancora il testo di prima: per leggerlo aggiornato chiama `LogView#redraw`, e quello che l'handler scrive sul piano
   dopo `append` il render lo cancella. Un errore del disegno esce da `App#run`, non da `append`. Se `run` esce senza
-  un render (per l'eccezione di un handler, o per un task che ferma il ciclo prima del primo giro), la vista si
-  ridisegna al primo render del `run` successivo. Fuori da `run` il disegno resta immediato.
+  un render (per l'eccezione di un handler, per un task che ferma il ciclo prima del primo giro, o per un `append`
+  nell'`ensure` di un task, che gira all'uscita di `run`), la vista si ridisegna al primo render del `run`
+  successivo. Fuori da `run` il disegno resta immediato.
 - `Notcurses::Plane#putstr`, `#printf`, `#puttext`, `#putegc`, `#putc`, `#hline` e `#vline` leggono dimensioni,
   cursore, scrolling e autogrow del piano una volta sola per chiamata, e segmentano il testo in grapheme una volta
   sola: prima `putegc` leggeva le dimensioni due volte e `putstr` fino a cinque, con tre ricerche su tutto il testo.
