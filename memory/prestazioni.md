@@ -3,7 +3,7 @@
 Costi misurati del wrapper e dei modelli di concorrenza di Ruby, con il metodo di misura. Le misure sono del
 2026-11-24 (Ruby 4.0.7, ffi 1.17.4, 4 core, `master` `a30715d`), salvo quelle «dopo il lotto 9c». Il lavoro che ne
 segue è in Linear: ICH-594 (scritture, lotto 9c, fatto) e gli studi di design ICH-600 (Fiber), ICH-601 (Ractor, [studio-ractor.md](studio-ractor.md)) e
-ICH-602 (GVL del rasterize) ([piano.md](piano.md)).
+ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([piano.md](piano.md)).
 
 ## Metodo
 
@@ -49,9 +49,12 @@ ICH-602 (GVL del rasterize) ([piano.md](piano.md)).
 - Dopo il lotto 9c il costo fisso di `vline` è circa 6,4 µs per chiamata contro 1,65 µs del C per una linea di 60
   celle: costruire la cella, caricarla nel C, leggere le dimensioni e controllare gli argomenti. Un percorso a parte
   è stimato a 3,4x, non provato.
-- Il render di uno schermo cambiato costa circa 0,3 ms con un terminale veloce. A 100 KB/s dura 132 ms di mediana
-  (201 ms al massimo) e ferma tutti gli altri thread Ruby: `ncpile_rasterize` scrive sul terminale tenendo il GVL
-  (senza `blocking: true`). A 1 MB/s dura 1,4 ms.
+- Il render di uno schermo cambiato costa circa 0,3–0,6 ms con un terminale veloce. Con il frame di 12 KB (200x60) a
+  100 KB/s dura 118–122 ms di mediana e ferma tutti gli altri thread Ruby, a 1 MB/s 11–12 ms: `ncpile_rasterize`
+  scrive sul terminale tenendo il GVL (senza `blocking: true`). Con render continui un thread di I/O resta fermo fino a
+  1,5 s (p95). Misure del 2026-11-28 su Ruby 3.1.7, 3.4.12 e 4.0.7, con tutte le scritture sul terminale, in
+  [studio-gvl.md](studio-gvl.md) (studio ICH-602, `benchmark/gvl/`); sostituiscono quella del 2026-11-24 (132 ms,
+  1,4 ms a 1 MB/s), che veniva da uno script non committato.
 - Blit con l'output su `/dev/null`, `xterm-256color`, media di 50 ripetizioni: `blit_rgba` 1x1 con il controllo
   circoscritto costa 0,017–0,019 ms su piani da 24x80 a 100x300, e `:half` a piano intero su 60x200 costa
   0,11–0,17 ms. Il controllo dei glifi larghi di `:braille` porta un blit a piano intero a 20 ms, da 0,19 ms senza

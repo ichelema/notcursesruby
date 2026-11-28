@@ -1,0 +1,262 @@
+# Studio ICH-602 — rilascio del GVL nelle scritture sul terminale
+
+- Data: 2026-11-28. Base: `master` `386b237`. Branch: `improvments/ICH-602-opus`.
+- Perimetro (scelta dell'utente del 2026-11-28): tutte le scritture sul terminale, anche quelle di `Direct`.
+- Prototipo e misure: `benchmark/gvl/` (`term.rb`, `run.rb`, `app.rb`, `facts.rb`, `facts_app.rb`; uso
+  nell'intestazione di ogni file). Nessun cambio in `lib/`: il modo `blocking` ridichiara le funzioni C con
+  `blocking: true` solo nel processo figlio del prototipo.
+- Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](comandi.md)). Terminale
+  finto in un processo separato, schermo 200x60, che legge a velocità fissa dopo l'init
+  ([prestazioni.md](prestazioni.md), «Metodo»).
+
+## 1. Risposta breve
+
+- Su un terminale lento il problema è più grande di quanto misurato il 2026-11-24. Un render a 100 KB/s dura circa
+  120 ms e ferma tutti i thread Ruby. Con render continui un thread di I/O resta fermo fino a 1,5 s (p95, Ruby 4.0.7):
+  fra due render quasi non prende il GVL (fatto 11).
+- **Aspettano il terminale solo le scritture di un frame intero** (render, refresh, e una riga che fa scorrere lo
+  stdplane) **e le scritture lunghe di `Direct`**. Le escape brevi (cursore, mouse) e lo stop no (sezione 2).
+- `blocking: true` porta la pausa degli altri thread a 1,1 ms, ma da solo lascia scrivere un altro thread sulla pila
+  durante il render, contro la man page e contro la promessa dello YARD di `FdPlane` (fatto 1).
+- La proposta è una **porta esclusiva in `Guard`**: una chiamata rilascia il GVL solo se nessun altro thread è dentro il
+  wrapper, e intanto gli altri aspettano all'ingresso di `Guard.run`. Il prototipo regge sul wrapper vero, con
+  `trap`, `Thread#raise`, callback e `close`, e costa al più 0,1 µs per metodo (fatto 14). Un `Monitor` non va bene:
+  è di un Fiber e non si prende in un `trap` (fatti 5, 12).
+- Il costo del rilascio: con un thread Ruby che calcola, la chiamata torna solo al turno del GVL. In `EventLoop` i
+  render al secondo calano del 9–36%, e un ciclo di render stretto passa da 7–8 a 100 ms per frame (fatto 11). I task
+  di `app.async` restano fermi durante il render (fatto 2).
+- Lo studio ha trovato un difetto a parte: `Direct` con stdout che condivide il file aperto di stdin perde i dati su un
+  terminale lento (fatto 8).
+
+## 2. Misure (`run.rb`)
+
+Mediane di 30 ripetizioni (più 3 scartate), intervallo fra le tre versioni di Ruby. «Pausa» è la pausa più lunga di
+un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker, cioè nessuna pausa. Il modo
+`blocking` ridichiara con `blocking: true` la funzione FFI della riga.
+
+| Operazione | Percorso | Byte | Durata a 100 KB/s | Pausa oggi | Pausa con `blocking: true` |
+| --- | --- | --- | --- | --- | --- |
+| `Context#render`, schermo tutto cambiato (`ncpile_rasterize`) | A1 | 12415 | 118–122 ms | 119–122 ms | 1,1–1,6 ms |
+| `Context#refresh` (`notcurses_refresh`) | A1 | 12416 | 119–121 ms | 119–122 ms | 1,1–1,5 ms |
+| `Plane#putstr` di una riga con `"\n"` sullo stdplane che scorre (`ncplane_putegc_yx`) | A3 | 12221 | 119–121 ms | 119–121 ms | 1,1 ms |
+| `Direct#putstr` di 64 KB (`ncdirect_putstr`) | D | 65863 | 497–579 ms | 497–579 ms | 1,1–1,7 ms |
+| `Direct#putstr` di 12 KB | D | 12060 | 0,2 ms | 1,1 ms | 1,1 ms |
+| `Context#cursor_enable` subito dopo un frame | B | — | 0,0–0,1 ms | 1,1 ms | 1,1 ms |
+| `Context#mice_enable` subito dopo un frame | C | — | 0,0 ms | 1,1 ms | 1,1 ms |
+
+- A 1 MB/s le stesse operazioni durano un decimo: render, refresh e la riga che scorre 8–12 ms di pausa oggi, 64 KB di
+  `Direct` 50 ms; con `blocking: true` la pausa è 1,1 ms in tutti i casi. Senza limite il render dura 0,6 ms.
+- **La durata non cambia con `blocking: true`, cambia solo chi aspetta**: oggi aspettano tutti i thread Ruby, con
+  `blocking: true` solo il thread che scrive.
+- La durata a 100 KB/s alterna circa 80 e 121 ms fra le ripetizioni, nei due modi: è il buffer del pty del kernel,
+  che accetta i byte a blocchi (sezione 3, fatto 3). Le tabelle danno la mediana.
+- `Direct#putstr` di 12 KB non aspetta; 64 KB aspettano dentro `putstr`, non nel `flush` (0,0 ms). Perché il kernel
+  accetti più byte da `Direct` che da `Context` non è provato (sezione 5).
+- La misura del 2026-11-24 in [prestazioni.md](prestazioni.md) (131,7 ms, massimo 201 ms) veniva da uno script non
+  committato; queste la sostituiscono.
+
+### Percorsi di scrittura (inventario dal C)
+
+| Percorso | Scrittura C | Funzioni FFI senza `blocking: true` (esempi) | Aspetta il terminale |
+| --- | --- | --- | --- |
+| A1 frame intero | buffer `nc->rstate.f`, poi una `blocking_write` (`render.c:1361`, `fbuf.h:271-297`: `write` più `poll` senza timeout, ripete su `EINTR` e `EAGAIN`) | `ncpile_rasterize`, `notcurses_refresh`, `ncpile_render_to_file` | sì |
+| A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1807-1808`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato) |
+| A3 frame dentro una scrittura | ogni a capo sullo stdplane che scorre chiama `notcurses_render` dentro `ncplane_put` (`notcurses.c:1978-1981`) | le 14 `ncplane_put*` e le 36 inline di `inline_reimpl.rb` | sì |
+| B escape breve | `fbuf_finalize`/`fbuf_flush` (`fbuf.h:302-329`) | `notcurses_cursor_enable`, `ncdirect_set_fg_rgb`, `ncdirect_set_styles` | no (misurato) |
+| C escape breve | `tty_emit` (`internal.h:1087-1096`) | `notcurses_cursor_disable`, `notcurses_mice_enable`, schermo alternativo | no (misurato) |
+| D stdio di `Direct` | `fputs` sul `ttyfp`, buffer 1024 byte a righe (`termdesc.h:258-275`) | `ncdirect_putstr`, `ncdirect_putegc`, box e linee | sì, oltre il buffer del kernel |
+| E `fflush` | `fflush(ttyfp)` | `ncdirect_flush`, `ncdirect_clear`, cursore di `Direct` | al più 1024 byte |
+| F stop | `tcsetattr(TCSAFLUSH)` (`notcurses.c:147`) | `notcurses_stop` (con `blocking` solo su macOS), `ncdirect_stop` | no su Linux (fatto 9) |
+
+Le funzioni che hanno già `blocking: true` e scrivono sono gli init, `ncvisual_stream`, i cursori, `readline`,
+`render_image` e `raster_frame` di `Direct`. Stato che `ncpile_rasterize` legge o scrive per tutta la chiamata, non solo
+nella `write`: `nc->rstate.f` (può spostarsi con `mremap`), `nc->lastframe` e `nc->pool` (li tocca anche
+`ncpile_render` di un'altra pila: `render.c:1572`, `1579`), `pile->crender`, gli egcpool dei piani della pila
+(`postpaint` legge l'EGC dal piano sorgente: `render.c:453`), gli sprixel. Man page: «It is not safe to render a pile
+while concurrently modifying that pile» (`notcurses(3)`); `notcurses_get` può girare in parallelo al render
+(`notcurses_input(3)`); `notcurses_direct(3)` non dice niente sui thread.
+
+## 3. Fatti trovati (`facts.rb`)
+
+Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s, salvo i fatti 5–7 e 10.
+
+1. **Con `blocking: true` il blocco di un `FdPlane` scrive sulla pila mentre il render è nel C**: 2034–2128 `putstr`
+   del blocco iniziano dentro 20 render (con 2 ms di margine dalla chiamata C), su 2102–2204; oggi 0. Nessun crash
+   in queste prove, ma la man page lo vieta, e lo YARD di `FdPlane` (`fd_plane.rb:22-31`) promette oggi che il blocco
+   e le chiamate C del thread principale non si sovrappongono.
+2. **I task di `app.async` restano fermi per tutto il render anche con `blocking: true`; i thread no**: con un ciclo
+   che fa un render a ogni giro, la pausa massima di un task è 147–150 ms con `blocking: true`, quella di un thread
+   10,7–11,7 ms (p95 1,1 ms). Oggi tutti e due si fermano: task 148–224 ms; il thread su Ruby 4.0.7 fino a 793 ms,
+   con 5 giri in 3 s (su 3.1.7 e 3.4.12 25–27 giri, come il task).
+3. **Un'eccezione asincrona durante il render non taglia il frame.** Un `Thread#raise` 20 ms dopo l'inizio:
+   - con `blocking: true` il `rescue` arriva a 20,4 ms, il render non restituisce il suo valore (0 su 10; 1 su 10 su
+     3.4.12), il frame arriva intero al terminale (12415 byte) e il render dopo riesce (10 su 10). Il meccanismo, con
+     `strace`: il SIGVTALRM con cui Ruby sveglia il thread interrompe la `write` quando il kernel ha già preso 12288
+     byte su 12411; `blocking_write` scrive i 123 che mancano nello spazio libero e torna; il resto è nel buffer del
+     pty;
+   - oggi il thread che fa `raise` gira solo dopo il render: il `raise` parte a 139–141 ms e il render è già finito.
+4. **Un render fermo non si interrompe, oggi né con `blocking: true`.** Con il terminale che smette di leggere per 1 s
+   il render dura 1,0–1,1 s. Con `blocking: true` un `raise` a 100 ms arriva 901–907 ms dopo, alla ripresa del
+   terminale, e intanto gli altri thread girano (pausa 1,2–1,8 ms); oggi tutto il processo è fermo 1,1 s.
+5. Un `Mutex#synchronize` o un `Monitor#synchronize` in un gestore `trap` solleva `ThreadError` («can't be called from
+   trap context»).
+6. **I callback C rientrano in `Guard.run`**: in un callback di resize una chiamata del wrapper porta `Guard.busy` a
+   2. Un `Mutex` preso due volte dallo stesso thread solleva `ThreadError` («deadlock; recursive locking»); un
+   `Monitor` no. Anche `Plane#move_cursor` annida tre `Guard.run` (`move_cursor`, `cursor`, `dims`).
+7. Il costo di un lock in `Guard.run` (200 000 chiamate, mediana di 5 corse): `Guard.run {}` da 0,11–0,12 µs a
+   0,21–0,24 µs con un `Monitor` o un `Mutex`; `Plane#cursor_y` da 0,56–0,69 µs a 0,75–0,91 µs (`Monitor`);
+   `Plane#move_cursor` da 2,8–3,4 µs a 3,4–4,1 µs (`Monitor`, +19–22%), con un `Mutex` `ThreadError` (fatto 6).
+8. **`Direct` con stdout che condivide il file aperto di stdin perde i dati su un terminale lento.** È il caso normale
+   di un terminale, dove i fd 0, 1 e 2 vengono dallo stesso `open`. notcurses mette stdin in `O_NONBLOCK`
+   (`in.c:1973`), quindi anche stdout: una `putstr` di 64 KB solleva `DirectError` (`ncdirect_putstr` fallita, -1) in
+   0,4–0,6 ms, e al terminale arrivano 17692–29953 byte. Le scritture brevi dopo riescono. Con `output:` uguale al
+   percorso del tty (un `open` nuovo) la stessa `putstr` aspetta 330–531 ms e arrivano tutti i byte. notcurses scrive
+   il limite di stdio in `termdesc.h:276-284` e usa `blocking_write` solo per `Context`.
+9. `Context#close` subito dopo un frame dura 0,5–1,1 ms anche con 8182 byte ancora da leggere: su Linux
+   `tcsetattr(TCSAFLUSH)` non aspetta che il terminale legga.
+10. Il costo di `blocking: true` su una scrittura breve: `Plane#putegc` (200 000 chiamate) passa da 2,7–3,0 µs a
+    +0,07–0,25 µs; con 4 thread Ruby che dormono 1 ms alla volta +0,32–0,95 µs, perché il GVL passa a un altro thread.
+11. **Con thread Ruby che calcolano, una chiamata senza GVL torna solo al turno del GVL (100 ms per thread).**
+    - Terminale senza limite, fill più render: oggi 6,5–8,3 ms (massimo 107–108 ms con 1 thread che calcola, 409 ms con
+      4); con `blocking: true` 100,1–100,6 ms con 1 thread e 400–403 ms con 4. Su Ruby 4.0.7 il solo render passa da
+      0,5 ms a 94 ms (1 thread) e a 396 ms (4 thread).
+    - A 100 KB/s senza thread che calcolano, la pausa p95 di un thread che dorme 1 ms è oggi 257 ms (3.1.7), 1560 ms
+      (3.4.12) e 1528 ms (4.0.7): fra un render e il successivo il thread quasi non prende il GVL. Con `blocking: true`
+      1,1 ms.
+    - In `EventLoop` (render a ogni giro, 3 s): con 1 thread che calcola, terminale senza limite, i render al secondo
+      passano da 3,0–10,8 a 2,3–8,5; a 100 KB/s senza thread che calcolano restano 8,3–8,7 contro 8,6, e la pausa p95
+      dell'altro thread passa da 147–775 ms a 1,1 ms. Su Ruby 4.0.7, a 100 KB/s con 1 thread che calcola, 6,4 → 5,1
+      render al secondo e pausa p95 dell'altro thread 1267 → 110 ms.
+12. Il proprietario di `Mutex` e `Monitor` è il Fiber: un Fiber dello stesso thread che prova a prendere il lock tenuto
+    da un altro Fiber riceve `ThreadError` («deadlock; lock already owned by another fiber belonging to the same
+    thread»); `try_lock` e `try_enter` danno `false`. Vale anche fra il Fiber radice e un Fiber nuovo con
+    `blocking: true`, come quello di `Util.blocking` su Ruby 3.1.
+13. In un gestore `trap` funzionano `Mutex#try_lock`, `owned?`, `locked?`, `unlock`, `Monitor#enter` di un monitor già
+    posseduto, `Monitor#try_enter`, `sleep`, `Thread.pass` e `Queue#push`. Solleva solo `Mutex#lock` (e
+    `synchronize`, fatto 5).
+14. **La porta esclusiva (sezione 4, prototipo `gate.rb`) regge sul wrapper vero**, sulle tre versioni:
+    - nessuna chiamata C di un altro thread inizia durante un rasterize senza GVL, nello scenario del fatto 1 e in una
+      prova di sforzo di 5 s (render continui a 100 KB/s, un `FdPlane`, un secondo thread che chiama il wrapper, un
+      `trap` ogni 5 ms che chiama il wrapper, un `Thread#raise` ogni 10 ms sul thread del render); senza la porta, nel
+      modo `blocking`, 29 228–31 309 e 56 240–65 946. Nessun thread bloccato, nessuna eccezione inattesa;
+    - quanti rasterize partono senza GVL: 20 su 20 su 3.4.12 e 4.0.7, 14 su 20 su 3.1.7 con il blocco di `FdPlane` che
+      scrive (nella prova di sforzo 50, 50 e 46 su 50). Gli altri tengono il GVL come oggi. La pausa p95 di un thread
+      che non usa il wrapper è 1,1–1,2 ms (oggi 240–1002 ms); chi entra nel wrapper aspetta alla porta la fine del
+      render, al più 124–213 ms;
+    - costo: `Guard.run {}` +0,00–0,02 µs, `Plane#move_cursor` +0,09–0,11 µs su 2,9–3,4 µs;
+    - `Context#close` da un altro thread 20 ms dentro un render senza GVL torna in 0,04–0,05 ms (rinviato da `Guard`), lo
+      stop avviene all'uscita del render e il render dopo solleva `ClosedError`;
+    - un callback di resize chiamato dal C dentro un `refresh` senza GVL gira nel thread del render e passa la porta,
+      anche da un task di `EventLoop` su Ruby 3.1.7;
+    - un `trap` che chiama il wrapper mentre un altro thread fa il render aspetta alla porta (114–239 ms) e riesce;
+    - il thread di input aspetta alla porta come oggi aspetta il GVL: una lettura per render. `InputReader#pump`
+      (`input_reader.rb:242`) passa da `Context#getvec_into` (`context.rb:1714-1721`), che apre una `Guard.run`.
+
+## 4. Proposta di design
+
+```text
+Context#render, Plane#render_pile(rasterize: true), Context#refresh
+  Guard.run
+    Guard.exclusive { |free|                       handle_interrupt(Object => :never), Util.blocking
+      ncpile_render (con il GVL: piani e callback di resize)
+      free ? ncpile_rasterize_nogvl : ncpile_rasterize
+      raise_callback_errors! }
+altri thread e gestori trap: Guard.run → aspettano all'ingresso (sleep a passi di 0,2 ms) finché la porta è di un altro thread
+```
+
+Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel commento. Fatti in parentesi.
+
+1. **Porta esclusiva in `Guard`.** Accanto a `@ops` e `@pending`, tre campi: `@gate` (un `Mutex` preso solo con
+   `try_lock`), `@exclusive` (il thread dentro la chiamata senza GVL) e `@waiting` (chi aspetta all'ingresso).
+   - Chi entra in `Guard.run` scrive la sua operazione e poi legge `@exclusive`.
+   - Chi vuole l'esclusiva è già dentro una `Guard.run`: prende `@gate`, scrive `@exclusive`, poi conta le
+     operazioni. Con la sola sua rilascia il GVL; altrimenti libera la porta e tiene il GVL come oggi.
+   - Almeno uno dei due vede l'altro, come nel protocollo di chiusura di `Guard`.
+   - Il proprietario è il thread, non il Fiber: i callback dentro la chiamata passano la porta anche su Ruby 3.1
+     (fatti 12, 14).
+   - L'attesa usa `sleep`, che funziona in un `trap` (fatto 13); un `Mutex` o un `Monitor` no (fatto 5).
+   - Alla fine della chiamata, se qualcuno ha aspettato, il thread cede il GVL al più 2 ms, fuori dal conteggio delle
+     operazioni. Senza la cessione, in un ciclo di render stretto chi aspetta non entra mai. Dentro il conteggio, il
+     render del blocco di `FdPlane` tiene sempre il GVL.
+   - Il prototipo sostituisce `Guard.run` con una copia più l'attesa. La issue scrive le stesse righe in `guard.rb`.
+2. **Le chiamate che passano dalla porta:** `Context#render` (`context.rb:649-656`, le due metà chiamate dal wrapper
+   e non più da `FFI.notcurses_render`), `Plane#render_pile` (`plane.rb:963-977`, quindi anche fade, pulse ed
+   `EventLoop`) e `Context#refresh` (`context.rb:664-673`). Due funzioni gemelle nella Fase 1, con lo stesso simbolo C:
+   `attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, ..., blocking: true` e `notcurses_refresh_nogvl`
+   (regola 1). `inline_reimpl.rb:95-99` resta com'è.
+3. **Eccezioni asincrone:** la sezione esclusiva gira in `Thread.handle_interrupt(Object => :never)`, compreso
+   `raise_callback_errors!`. Un `Thread#raise`, un `Timeout` o un `Interrupt` arrivano all'uscita, come oggi; senza,
+   arrivano dentro ruby-ffi al ritorno del C e il valore di ritorno si perde (fatto 3). Su Ruby 3.1–3.3 l'`Interrupt`
+   di un segnale non si rinvia (ICH-539): resta il comportamento del fatto 3, che non tocca lo stato C. Nessuna
+   eccezione ferma un render su un terminale fermo (fatto 4).
+4. **Fiber:** la sezione esclusiva gira in `Util.blocking`, come i callback. I task di `app.async` restano fermi
+   durante il render (fatto 2): lo YARD di `EventLoop` lo scrive.
+5. **Thread di input:** aspetta alla porta come oggi aspetta il GVL (fatto 14). notcurses permetterebbe la lettura
+   durante il render (`notcurses_input(3)`), ma il vantaggio è piccolo: una lettura per render, oggi come domani.
+6. **Regola 3**, testo nuovo: «notcurses non è thread-safe e il wrapper non serializza i metodi: un contesto e i suoi
+   oggetti si usano da un thread alla volta, e le sequenze (scrittura più render) le sincronizza chi usa più thread.
+   Il wrapper garantisce solo che il rilascio del GVL non faccia sovrapporre due chiamate C: una chiamata che aspetta
+   il terminale rilascia il GVL solo da `Guard.exclusive`, cioè se nessun altro thread è dentro un'operazione del
+   wrapper, e intanto le operazioni degli altri thread aspettano all'ingresso di `Guard.run`. Le scritture brevi
+   tengono sempre il GVL. Ogni funzione nuova con `blocking: true` che tocca lo stato del contesto passa da
+   `Guard.exclusive`.» La scelta chiusa della Fase 2 in [lezioni.md](lezioni.md) («le scritture brevi e il render non
+   rilasciano il GVL») cambia allo stesso modo.
+7. **Documentazione:** `lib/notcurses.rb:11-17`, lo YARD di `FdPlane` (`fd_plane.rb:22-31`: la promessa resta vera,
+   con la porta) e di `Subprocess`, `input_reader.rb:20-26`, `ui/event_loop.rb:88-99`, `CHANGELOG.md`.
+8. **Fuori dalla prima issue:** `Plane#scrollup` sullo stdplane (una chiamata, un render: potrebbe usare la porta), il
+   frame di `Visual#stream` (annidato, tiene il GVL), le scritture che fanno scorrere lo stdplane (A3: servirebbe
+   `blocking: true` su `ncplane_putegc_yx`, cioè un rilascio per ogni EGC, che con un thread che calcola costa un
+   turno del GVL ogni volta: fatti 10, 11), le scritture di `Direct` (prima il fatto 8).
+
+Opzioni scartate:
+
+| Opzione | Perché no |
+| --- | --- |
+| Solo `blocking: true`, con una regola scritta (P3) | Il blocco di `FdPlane` e `Subprocess` scrive sulla pila durante il render (fatto 1): l'esempio di `fd_plane.rb:54-61` diventa una corsa nel C |
+| Opzione del contesto con la regola: con l'opzione accesa `FdPlane` e `Subprocess` passano i dati con `post` (parere di `gpt-bridge:deep-reasoner`) | Sicura solo se l'applicazione cambia il suo codice; la porta dà la stessa sicurezza senza cambi |
+| Un `Monitor` per contesto in ogni `Guard.run` (P1) | È di un Fiber: un callback su Ruby 3.1 o un task sospeso dentro un'operazione riceve `ThreadError` (fatto 12); non si prende in un `trap` (fatto 5); costa +19–22% su `move_cursor` (fatto 7) |
+| Un `Monitor` attorno al render e al blocco di `FdPlane` (P2) | Gli stessi limiti del Fiber e del `trap`; il render aspetta tutto il blocco dell'utente; i thread dell'applicazione restano scoperti |
+| `ncpile_render_to_buffer` più la scrittura da Ruby | In 3.0.17 salta `postpaint`, il cursore, gli aggiornamenti sincronizzati e gli sprixel (`render.c:1597-1615`) |
+| Un worker pool con l'hook dei Fiber | L'hook non vede le chiamate FFI ([studio-fiber.md](studio-fiber.md), punto 9) |
+
+## 5. Non provato
+
+- Ctrl-C (SIGINT) durante un render con `blocking: true`: SIGINT è bloccato nel thread durante la `write`
+  (`unixsig.c:273-275`) e Ruby sveglia il thread con SIGVTALRM come per `Thread#raise`, quindi il comportamento
+  dovrebbe essere quello del fatto 3. È un'inferenza dal codice.
+- Il percorso A2 (`Plane#scrollup` sullo stdplane) e i frame più grandi: colori RGB diversi in ogni cella (circa 40
+  byte per cella, circa 480 KB a 200x60, stima dal codice) e sprixel.
+- Un crash o un frame sbagliato causati dalla sovrapposizione del fatto 1: lo studio non li cerca, la man page basta.
+- Perché `Direct#putstr` di 12 KB non aspetta mentre il frame di 12 KB di `Context` sì (sezione 2). Una sonda fuori
+  dal prototipo indica il modo cooked del tty di `Direct`: una `write` di 12 KB torna in 0,1 ms con il tty in modo
+  cooked e in 125 ms in modo raw.
+- Perché su Ruby 4.0.7 il thread del fatto 2 fa solo 5 giri in 3 s.
+- Perché su Ruby 3.1.7 6 render su 20 tengono il GVL quando il blocco di `FdPlane` scrive (fatto 14): l'altro thread è
+  quasi sempre all'inizio di un'operazione (`Widget#plane`). Un'attesa di 2 ms della fine dell'operazione in corso non
+  cambia il risultato (14–19 su 20) ed è tolta dal prototipo.
+- La porta su `Plane#render_pile` e sul ramo `settle` dell'attesa all'ingresso: c'è nel codice di `gate.rb`, ma nessuna
+  prova lo fa scattare.
+- Un `Interrupt` di un segnale su Ruby 3.1–3.3 dentro la sezione esclusiva o durante la cessione del GVL: la pulizia
+  della porta guarda lo stato (`@gate.owned?`), ma la finestra non è provata.
+- Kitty, Ghostty, ssh e macOS: le misure girano su un pty finto su Linux.
+
+## 6. Decisioni dell'utente (2026-11-28)
+
+| Id | Scelta | Decisione | Alternativa scartata |
+| --- | --- | --- | --- |
+| D1 | Protezione | porta esclusiva in `Guard` (sezione 4), consigliata da `trinity:deep-reasoner`; regola 3 nuova | nessun lock, con la regola che con il rilascio acceso `FdPlane` e `Subprocess` passano i dati con `post` (consigliata da `gpt-bridge:deep-reasoner`); un `Monitor` per contesto |
+| D2 | Default | rilascio attivo di default, con una keyword del contesto per spegnerlo (nome da scegliere prima del fix, per esempio `release_gvl:`) | spento di default, si accende con la keyword; sempre attivo, senza keyword |
+| D3 | Thread di input | aspetta alla porta come oggi aspetta il GVL (proposta di Claude Code, accettata) | esentato: legge durante il render, come permette `notcurses_input(3)` |
+| D4 | Scritture | prima issue: il frame intero (`Context#render`, `Plane#render_pile`, `Context#refresh`) e `Plane#scrollup` sullo stdplane; seconda issue: le righe che fanno scorrere lo stdplane, con un breve studio del rilascio solo per il carattere che fa scorrere; `Direct` dopo la correzione del fatto 8; il frame di `Visual#stream` resta com'è | tutto in una issue; il rilascio per ogni EGC nelle righe che scorrono (fatti 10, 11); anche il frame di `Visual#stream` |
+| D5 | Difetto di `Direct` (fatto 8) | issue nuova, Bug Medium | Bug Low; solo nel registro dei bug |
+
+## 7. Issue di implementazione
+
+Create in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, collegate a ICH-602:
+
+| Issue | Label | Priorità | Contenuto | Relazioni |
+| --- | --- | --- | --- | --- |
+| ICH-609 | Improvement, Performance | Low | Porta esclusiva in `Guard` e rilascio del GVL in `Context#render`, `Plane#render_pile`, `Context#refresh` e `Plane#scrollup` sullo stdplane (sezione 4, punti 1–7; D1–D4), con le funzioni gemelle della Fase 1 (regola 1), la keyword attiva di default, la regola 3 nuova e `benchmark/gvl/` adattato al codice finale | blocca ICH-611 e ICH-612 |
+| ICH-610 | Bug | Medium | `Direct` con stdout che condivide il file aperto di stdin perde i dati su un terminale lento (fatto 8; D5) | blocca ICH-612 |
+| ICH-611 | Performance | Low | Rilascio del GVL quando una riga fa scorrere lo stdplane, con un breve studio del rilascio solo per l'EGC che fa scorrere (sezione 4, punto 8; D4) | bloccata da ICH-609 |
+| ICH-612 | Performance | Low | Rilascio del GVL nelle scritture lunghe di `Direct` (sezione 2; D4) | bloccata da ICH-609 e ICH-610 |
