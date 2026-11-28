@@ -52,7 +52,7 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
 - Il render di uno schermo cambiato costa circa 0,3–0,6 ms con un terminale veloce. Con il frame di 12 KB (200x60) a
   100 KB/s dura 118–122 ms di mediana e ferma tutti gli altri thread Ruby, a 1 MB/s 11–12 ms: `ncpile_rasterize`
   scrive sul terminale tenendo il GVL (senza `blocking: true`). Con render continui un thread di I/O resta fermo fino a
-  1,5 s (p95). Misure del 2026-11-28 su Ruby 3.1.7, 3.4.12 e 4.0.7, con tutte le scritture sul terminale, in
+  1,4–1,5 s su Ruby 3.4.12 e 4.0.7 (2 giri in 20 render). Misure del 2026-11-28 su Ruby 3.1.7, 3.4.12 e 4.0.7, con tutte le scritture sul terminale, in
   [studio-gvl.md](studio-gvl.md) (studio ICH-602, `benchmark/gvl/`); sostituiscono quella del 2026-11-24 (132 ms,
   1,4 ms a 1 MB/s), che veniva da uno script non committato.
 - Blit con l'output su `/dev/null`, `xterm-256color`, media di 50 ripetizioni: `blit_rgba` 1x1 con il controllo

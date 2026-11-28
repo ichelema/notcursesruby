@@ -12,8 +12,8 @@
 ## 1. Risposta breve
 
 - Su un terminale lento il problema è più grande di quanto misurato il 2026-11-24. Un render a 100 KB/s dura circa
-  120 ms e ferma tutti i thread Ruby. Con render continui un thread di I/O resta fermo fino a 1,5 s (p95, Ruby 4.0.7):
-  fra due render quasi non prende il GVL (fatto 11).
+  120 ms e ferma tutti i thread Ruby. Con render continui un thread di I/O resta fermo fino a 1,4–1,5 s su Ruby 3.4.12
+  e 4.0.7, dove fa solo 2 giri in 20 render: fra due render quasi non prende il GVL (fatto 11).
 - **Aspettano il terminale solo le scritture di un frame intero** (render, refresh, e una riga che fa scorrere lo
   stdplane) **e le scritture lunghe di `Direct`**. Le escape brevi (cursore, mouse) aspettano solo con il buffer del
   pty già pieno (fatto 15); lo stop non aspetta (sezione 2).
@@ -21,7 +21,7 @@
   durante il render, contro la man page e contro la promessa dello YARD di `FdPlane` (fatto 1).
 - La proposta è una **porta esclusiva in `Guard`**: una chiamata rilascia il GVL solo se nessun altro thread è dentro il
   wrapper, e intanto gli altri aspettano all'ingresso di `Guard.run`. Il prototipo regge sul wrapper vero, con
-  `trap`, `Thread#raise`, callback e `close`, e costa al più 0,1 µs per metodo (fatto 14). Un `Monitor` non va bene:
+  `trap`, `Thread#raise`, callback e `close`, e costa circa 0,1 µs su `Plane#move_cursor` (fatto 14). Un `Monitor` non va bene:
   è di un Fiber e non si prende in un `trap` (fatti 5, 12).
 - Il costo del rilascio: con un thread Ruby che calcola, la chiamata torna solo al turno del GVL. In `EventLoop` con la
   porta i render al secondo calano del 17–54%, e un ciclo di render stretto passa da 7–8 a 100 ms per frame (fatto 11).
@@ -49,8 +49,9 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
   `Direct` 50 ms; con `blocking: true` la pausa è 1,1 ms in tutti i casi. Senza limite il render dura 0,6 ms.
 - **La durata non cambia con `blocking: true`, cambia solo chi aspetta**: oggi aspettano tutti i thread Ruby, con
   `blocking: true` solo il thread che scrive.
-- La durata a 100 KB/s alterna circa 80 e 121 ms fra le ripetizioni, nei due modi: è il buffer del pty del kernel,
-  che accetta i byte a blocchi (sezione 3, fatto 3). Le tabelle danno la mediana.
+- La durata a 100 KB/s è di solito 120–124 ms; alcune ripetizioni durano circa 78–80 ms (1–5 su 24 nella review), nei
+  due modi. La causa probabile è il buffer del pty del kernel, che accetta i byte a blocchi (sezione 3, fatto 3), ma
+  nessuno script la prova. Le tabelle danno la mediana.
 - `cursor_enable` e `mice_enable` subito dopo un frame non aspettano perché il buffer del pty ha ancora spazio per
   qualche escape. Con il buffer pieno aspettano come il frame (fatto 15).
 - `Direct#putstr` di 12 KB non aspetta; 64 KB aspettano dentro `putstr`, non nel `flush` (0,0 ms). Perché il kernel
@@ -81,10 +82,11 @@ while concurrently modifying that pile» (`notcurses(3)`); `notcurses_get` può 
 
 ## 3. Fatti trovati (`facts.rb`)
 
-Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s, salvo i fatti 5–7 e 10.
+Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s, salvo i fatti 5–7, 10, 12 e 13. Gli
+intervalli sono quelli osservati nelle corse dello studio e della review, non limiti.
 
-1. **Con `blocking: true` il blocco di un `FdPlane` scrive sulla pila mentre il render è nel C**: 2034–2128 `putstr`
-   del blocco iniziano dentro 20 render (con 2 ms di margine dalla chiamata C), su 2102–2204; oggi 0. Nessun crash
+1. **Con `blocking: true` il blocco di un `FdPlane` scrive sulla pila mentre il render è nel C**: 1995–2147 `putstr`
+   del blocco iniziano dentro 20 render (con 2 ms di margine dalla chiamata C), su 2062–2221; oggi 0. Nessun crash
    in queste prove, ma la man page lo vieta, e lo YARD di `FdPlane` (`fd_plane.rb:22-31`) promette oggi che il blocco
    e le chiamate C del thread principale non si sovrappongono.
 2. **I task di `app.async` restano fermi per tutto il render anche con `blocking: true`; i thread no**: con un ciclo
@@ -133,7 +135,8 @@ Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s,
     - In `EventLoop` (render a ogni giro, 3 s; pochi render per corsa, quindi numeri variabili): con 1 thread che
       calcola i render al secondo passano da 3,0–10,2 (oggi) a 2,2–4,7 con la porta (−27/−54%; `blocking` 2,3–7,8) su
       un terminale senza limite, e da 2,3–6,8 a 1,9–4,7 (−17/−32%) a 100 KB/s. A 100 KB/s senza thread che calcolano i
-      render al secondo restano 8,3–8,8, e la pausa p95 dell'altro thread passa da 146–784 ms a 1,1 ms; con 1 thread
+      render al secondo restano 8,3–8,8, e la pausa dell'altro thread (p95, oppure il massimo dove oggi fa pochi giri)
+      passa da 146–784 ms a 1,1 ms; con 1 thread
       che calcola passa da 232–1208 ms a 111–200 ms.
 12. Il proprietario di `Mutex` e `Monitor` è il Fiber: un Fiber dello stesso thread che prova a prendere il lock tenuto
     da un altro Fiber riceve `ThreadError` («deadlock; lock already owned by another fiber belonging to the same
@@ -148,11 +151,11 @@ Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s,
       `Guard.run` come queste, ma non sono osservate), nello scenario del fatto 1 e in una
       prova di sforzo di 5 s (render continui a 100 KB/s, un `FdPlane`, un secondo thread che chiama il wrapper, un
       `trap` ogni 5 ms che chiama il wrapper, un `Thread#raise` ogni 10 ms sul thread del render); senza la porta, nel
-      modo `blocking`, 29 228–31 309 e 56 240–65 946. Nessun thread bloccato, nessuna eccezione inattesa;
+      modo `blocking`, 29 148–31 309 e 56 240–66 427. Nessun thread bloccato, nessuna eccezione inattesa;
     - quanti rasterize partono senza GVL: 20 su 20 su 3.4.12 e 4.0.7, 14 su 20 su 3.1.7 con il blocco di `FdPlane` che
       scrive (nella prova di sforzo 50, 50 e 46 su 50). Gli altri tengono il GVL come oggi. La pausa p95 di un thread
-      che non usa il wrapper è 1,1–1,2 ms (oggi 240–1002 ms); chi entra nel wrapper aspetta alla porta la fine del
-      render, al più 124–213 ms;
+      che non usa il wrapper è 1,1–1,2 ms (oggi 240–1002 ms, su pochi giri); chi entra nel wrapper aspetta alla porta la fine del
+      render: 124–254 ms nelle prove, cioè il resto del render più l'arretrato del pty, non un limite;
     - costo: `Guard.run {}` +0,00–0,02 µs, `Plane#move_cursor` +0,09–0,11 µs su 2,9–3,4 µs;
     - `Context#close` da un altro thread 20 ms dentro un render senza GVL torna in 0,04–0,05 ms (rinviato da `Guard`), lo
       stop avviene all'uscita del render e il render dopo solleva `ClosedError`;
