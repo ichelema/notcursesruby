@@ -15,7 +15,8 @@
   120 ms e ferma tutti i thread Ruby. Con render continui un thread di I/O resta fermo fino a 1,5 s (p95, Ruby 4.0.7):
   fra due render quasi non prende il GVL (fatto 11).
 - **Aspettano il terminale solo le scritture di un frame intero** (render, refresh, e una riga che fa scorrere lo
-  stdplane) **e le scritture lunghe di `Direct`**. Le escape brevi (cursore, mouse) e lo stop no (sezione 2).
+  stdplane) **e le scritture lunghe di `Direct`**. Le escape brevi (cursore, mouse) aspettano solo con il buffer del
+  pty già pieno (fatto 15); lo stop non aspetta (sezione 2).
 - `blocking: true` porta la pausa degli altri thread a 1,1 ms, ma da solo lascia scrivere un altro thread sulla pila
   durante il render, contro la man page e contro la promessa dello YARD di `FdPlane` (fatto 1).
 - La proposta è una **porta esclusiva in `Guard`**: una chiamata rilascia il GVL solo se nessun altro thread è dentro il
@@ -50,6 +51,8 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
   `blocking: true` solo il thread che scrive.
 - La durata a 100 KB/s alterna circa 80 e 121 ms fra le ripetizioni, nei due modi: è il buffer del pty del kernel,
   che accetta i byte a blocchi (sezione 3, fatto 3). Le tabelle danno la mediana.
+- `cursor_enable` e `mice_enable` subito dopo un frame non aspettano perché il buffer del pty ha ancora spazio per
+  qualche escape. Con il buffer pieno aspettano come il frame (fatto 15).
 - `Direct#putstr` di 12 KB non aspetta; 64 KB aspettano dentro `putstr`, non nel `flush` (0,0 ms). Perché il kernel
   accetti più byte da `Direct` che da `Context` non è provato (sezione 5).
 - La misura del 2026-11-24 in [prestazioni.md](prestazioni.md) (131,7 ms, massimo 201 ms) veniva da uno script non
@@ -62,8 +65,8 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
 | A1 frame intero | buffer `nc->rstate.f`, poi una `blocking_write` (`render.c:1361`, `fbuf.h:271-297`: `write` più `poll` senza timeout, ripete su `EINTR` e `EAGAIN`) | `ncpile_rasterize`, `notcurses_refresh`, `ncpile_render_to_file` | sì |
 | A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1807-1808`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato) |
 | A3 frame dentro una scrittura | ogni a capo sullo stdplane che scorre chiama `notcurses_render` dentro `ncplane_put` (`notcurses.c:1978-1981`) | le 14 `ncplane_put*` e le 36 inline di `inline_reimpl.rb` | sì |
-| B escape breve | `fbuf_finalize`/`fbuf_flush` (`fbuf.h:302-329`) | `notcurses_cursor_enable`, `ncdirect_set_fg_rgb`, `ncdirect_set_styles` | no (misurato) |
-| C escape breve | `tty_emit` (`internal.h:1087-1096`) | `notcurses_cursor_disable`, `notcurses_mice_enable`, schermo alternativo | no (misurato) |
+| B escape breve | `fbuf_finalize`/`fbuf_flush` (`fbuf.h:302-329`) | `notcurses_cursor_enable`, `ncdirect_set_fg_rgb`, `ncdirect_set_styles` | solo con il buffer del pty pieno (fatto 15) |
+| C escape breve | `tty_emit` (`internal.h:1087-1096`) | `notcurses_cursor_disable`, `notcurses_mice_enable`, schermo alternativo | solo con il buffer del pty pieno (fatto 15) |
 | D stdio di `Direct` | `fputs` sul `ttyfp`, buffer 1024 byte a righe (`termdesc.h:258-275`) | `ncdirect_putstr`, `ncdirect_putegc`, box e linee | sì, oltre il buffer del kernel |
 | E `fflush` | `fflush(ttyfp)` | `ncdirect_flush`, `ncdirect_clear`, cursore di `Direct` | al più 1024 byte |
 | F stop | `tcsetattr(TCSAFLUSH)` (`notcurses.c:147`) | `notcurses_stop` (con `blocking` solo su macOS), `ncdirect_stop` | no su Linux (fatto 9) |
@@ -153,6 +156,10 @@ Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto. Velocità 100 KB/s,
     - un `trap` che chiama il wrapper mentre un altro thread fa il render aspetta alla porta (114–239 ms) e riesce;
     - il thread di input aspetta alla porta come oggi aspetta il GVL: una lettura per render. `InputReader#pump`
       (`input_reader.rb:242`) passa da `Context#getvec_into` (`context.rb:1714-1721`), che apre una `Guard.run`.
+15. **Con il buffer del pty pieno anche le escape brevi aspettano il terminale, e tengono il GVL.** Con il lettore fermo
+    per 1,5 s, `cursor_enable` e `cursor_disable` alternate tornano subito per 2193 chiamate, circa 19,7 KB nel buffer
+    del kernel. La 2194ª resta ferma 1671–1678 ms, finché il lettore riprende e libera spazio. Con `mice_enable` e
+    `mice_disable` resta ferma la 1093ª, 1690–1691 ms. Un altro thread resta fermo per tutta l'attesa (1694–1698 ms).
 
 ## 4. Proposta di design
 
@@ -203,7 +210,8 @@ Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel 
    Il wrapper garantisce solo che il rilascio del GVL non faccia sovrapporre due chiamate C: una chiamata che aspetta
    il terminale rilascia il GVL solo da `Guard.exclusive`, cioè se nessun altro thread è dentro un'operazione del
    wrapper, e intanto le operazioni degli altri thread aspettano all'ingresso di `Guard.run`. Le scritture brevi
-   tengono sempre il GVL. Ogni funzione nuova con `blocking: true` che tocca lo stato del contesto passa da
+   tengono il GVL: aspettano il terminale solo con il buffer del pty già pieno. Ogni funzione nuova con
+   `blocking: true` che tocca lo stato del contesto passa da
    `Guard.exclusive`.» La scelta chiusa della Fase 2 in [lezioni.md](lezioni.md) («le scritture brevi e il render non
    rilasciano il GVL») cambia allo stesso modo.
 7. **Documentazione:** `lib/notcurses.rb:11-17`, lo YARD di `FdPlane` (`fd_plane.rb:22-31`: la promessa resta vera,
