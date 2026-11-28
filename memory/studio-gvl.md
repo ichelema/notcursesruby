@@ -245,6 +245,10 @@ Opzioni scartate:
   `scrollup` cambia il piano e poi fa il render nello stesso C. Li prova ICH-609.
 - Il ramo `settle` dell'attesa all'ingresso di `Guard.run`: c'è nel codice di `gate.rb`, ma nessuna prova lo fa
   scattare.
+- Un `fork` da un altro thread durante una chiamata esclusiva: dal codice di `gate.rb` il figlio eredita `@exclusive`
+  di un thread che non esiste e `@gate` chiuso, e ogni `Guard.run` del figlio aspetta per sempre (review della PR #47,
+  non riprodotto). ICH-609 azzera la porta nell'hook di `_fork`, o smette di aspettare se il thread proprietario non è
+  vivo.
 - Un `Interrupt` di un segnale su Ruby 3.1–3.3 dentro la sezione esclusiva o durante la cessione del GVL: la pulizia
   della porta guarda lo stato (`@gate.owned?`), ma la finestra non è provata.
 - Kitty, Ghostty, ssh e macOS: le misure girano su un pty finto su Linux.

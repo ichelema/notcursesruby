@@ -75,8 +75,12 @@
 # fatto 3). E dentro Util.blocking: sotto un Fiber scheduler il Fiber non si
 # sospende con la porta in mano.
 #
-# Fuori dal prototipo: Plane#render_pile, Visual#stream (il suo frame è
-# annidato e tiene il GVL), Direct.
+# Fuori dal prototipo: Plane#render_pile, Plane#scrollup, Visual#stream (il
+# suo frame è annidato e tiene il GVL), Direct. E il fork: un figlio creato da
+# un altro thread durante una chiamata esclusiva eredita @exclusive (un thread
+# che nel figlio non esiste) e @gate chiuso, quindi ogni Guard.run del figlio
+# aspetta per sempre. Il codice finale azzera la porta nell'hook di _fork, o
+# smette di aspettare se il thread proprietario non è vivo.
 
 require "notcurses"
 
