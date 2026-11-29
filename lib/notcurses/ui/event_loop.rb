@@ -590,6 +590,7 @@ module Notcurses
       # @raise [ArgumentError] senza blocco, o se job non risponde a call o
       #   non è condivisibile
       # @raise [TypeError] se on_error non risponde a call
+      # @raise [Error] durante run, da un thread diverso da quello del ciclo
       # @raise [Exception] l'errore di +Ractor.new+, per esempio un argomento
       #   che non si può copiare
       def background(job, *args, on_error: nil, &block)
@@ -599,6 +600,9 @@ module Notcurses
                                "un modulo con self.call), non #{job.class}"
         end
         raise TypeError, "on_error: deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
+        if @running && !Fiber.scheduler.is_a?(Scheduler)
+          raise Error, 'EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }'
+        end
 
         handle = Job.start(self, job, args, block, on_error)
         @jobs[handle] = true
