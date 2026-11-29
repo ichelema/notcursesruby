@@ -8,12 +8,60 @@
 #
 # Tab e Shift+Tab spostano il focus; il mouse sceglie le voci e preme i
 # pulsanti; un task (app.async) legge un processo figlio e scrive nel log;
-# l'orologio usa un timer.
+# "Calcola" disegna un frattale calcolato in un Ractor (app.background),
+# mentre l'interfaccia continua a rispondere; l'orologio usa un timer.
 # Ridimensiona il terminale: il layout segue. Ctrl+X o "Esci" chiedono
 # conferma; Ctrl-C esce subito (:interrupt).
 
 require 'notcurses'
 require 'rbconfig'
+
+# Il job di app.background: un modulo, perché il job deve essere
+# condivisibile fra Ractor. Gira in un Ractor e restituisce pixel RGBA, che
+# il blocco del risultato disegna nel thread del ciclo: il job non chiama
+# notcurses.
+module Mandelbrot
+  def self.call(rows, cols, depth)
+    pixels = []
+    rows.times do |py|
+      return nil if Notcurses::UI::Job.cancelled?
+
+      cols.times do |px|
+        c = Complex((px * 3.0 / cols) - 2.2, (py * 2.4 / rows) - 1.2)
+        z = 0
+        n = 0
+        n += 1 while n < depth && (z = (z * z) + c).abs2 < 4
+        shade = n == depth ? 0 : 55 + (200 * n / depth)
+        pixels.push(shade / 3, shade / 2, shade, 255)
+      end
+    end
+    pixels.pack('C*')
+  end
+end
+
+# Disegna i pixel RGBA dell'ultimo risultato, allargati al componente.
+class Picture
+  include Notcurses::UI::Component
+
+  def initialize(parent)
+    @image = nil
+    attach_component!(parent, size: nil, weight: 1)
+  end
+
+  def show(pixels, rows:, cols:)
+    @image = [pixels, rows, cols]
+    redraw
+  end
+
+  private
+
+  def draw
+    return plane.putstr('Premi "Calcola"', y: 0, x: 0) unless @image
+
+    pixels, rows, cols = @image
+    Notcurses::Visual.blit_rgba(pixels, plane: plane, rows: rows, cols: cols, scale: :stretch)
+  end
+end
 
 ui = Notcurses::UI
 reason = Notcurses::Context.open do |nc|
@@ -44,6 +92,16 @@ reason = Notcurses::Context.open do |nc|
   ui::Button.new(buttons, 'Esci') { confirm.call }
   ui::ListView.new(ui::Container.new(top, border: true, title: 'Elenco'), items: (1..30).map { |i| "Voce #{i}" }) do |list|
     log.append("Scelta: #{list.selected_item}\n")
+  end
+  picture = Picture.new(ui::Container.new(top, border: true, title: 'Ractor'))
+  job = nil
+  ui::Button.new(form, 'Calcola', size: 3) do
+    job&.cancel # un nuovo calcolo ferma quello in corso: il suo risultato non arriva
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    job = app.background(Mandelbrot, 240, 360, 400) do |pixels|
+      picture.show(pixels, rows: 240, cols: 360)
+      log.append(format("Frattale calcolato in un Ractor in %.2f s\n", Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
+    end
   end
   clock = ui::Label.new(app.root, align: :right, size: 1)
   app.every(1) { clock.text = Time.now.strftime('%T') }

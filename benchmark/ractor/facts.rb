@@ -3,7 +3,11 @@
 # frozen_string_literal: true
 
 # Studio ICH-601: i fatti sui Ractor che il design usa, provati sulla
-# versione di Ruby che esegue lo script. Stampa una tabella markdown.
+# versione di Ruby che esegue lo script. Stampa una tabella markdown. I fatti
+# su EventLoop#background provano il codice finale di ICH-608
+# (lib/notcurses/ui/job.rb); i fatti sul secondo thread fermo in
+# Ractor.receive, la cancellazione del prototipo, sono la ragione del flag in
+# memoria nativa che lo sostituisce.
 #
 # Uso, dalla radice del repository:
 #
@@ -60,18 +64,16 @@ FIBER_WAIT = <<~RUBY
   puts "\#{ticks} tick in 200 ms"
 RUBY
 
-# Il prototipo di background.rb con un ciclo finto: post mette il blocco in
-# una coda, e il caso lo esegue con LOOP.q.pop.call.
-PROTO = <<~RUBY
+# Il codice finale: with_loop passa al blocco un Notcurses::UI::EventLoop vero,
+# su un contesto che scrive su /dev/null, e restituisce il valore del blocco.
+BACKGROUND = <<~RUBY
+  require "notcurses"
   require "#{ROOT}/benchmark/ractor/jobs"
-  require "#{ROOT}/benchmark/ractor/background"
-  class FakeLoop
-    attr_reader :q
-    def initialize = @q = Thread::Queue.new
-    def post(&block) = @q << block
+  def with_loop
+    Notcurses::Context.open(output: File::NULL, termtype: "xterm-256color", suppress_banners: true, drain_input: true) do |nc|
+      yield Notcurses::UI::EventLoop.new(nc)
+    end
   end
-  LOOP = FakeLoop.new
-  BG = ProtoBackground.new(LOOP)
 RUBY
 
 FACTS = [
@@ -245,7 +247,7 @@ FACTS = [
     Process.wait(pid)
     puts "stato \#{$?.exitstatus}, \#{((now - rd.read.to_f) * 1000).round} ms dall'exit"
   RUBY
-  ["exit con un Ractor in un calcolo senza fine e un secondo thread fermo in Ractor.receive (il corpo di RUNNER)", <<~RUBY],
+  ["exit con un Ractor in un calcolo senza fine e un secondo thread fermo in Ractor.receive (la cancellazione del prototipo)", <<~RUBY],
     Warning[:experimental] = false
     rd, wr = IO.pipe
     pid = fork { Ractor.new { Thread.new { Ractor.receive }; loop {} }; sleep 0.05; wr.puts now; exit 0 }
@@ -264,27 +266,98 @@ FACTS = [
     rs = Array.new(100) { Ractor.new { t = Thread.new { Ractor.receive }; t.kill; t.join; :ok } }
     puts "\#{rs.map { |r| WAIT.(r) }.size} Ractor finiti"
   RUBY
-  ["Prototipo: dopo un job consegnato, l'applicazione attende un suo Ractor con take o value", PROTO + <<~RUBY],
-    BG.start(Jobs::Fail, on_error: ->(_) {}) { nil }
-    LOOP.q.pop.call
+  ["Un Ractor con un secondo thread fermo in Ractor.receive attende un Ractor annidato e manda il valore a Ractor.main, ricevuto da un thread (il prototipo)", <<~RUBY],
+    Warning[:experimental] = false
+    rx = Thread.new { Ractor.receive }
+    sleep 0.05
+    Ractor.new do
+      Thread.new { Ractor.receive }
+      begin
+        inner = Ractor.new { 42 }
+        Ractor.main.send("valore \#{inner.respond_to?(:value) ? inner.value : inner.take}")
+      rescue => e
+        Ractor.main.send("\#{e.class}: \#{e.message}")
+      end
+    end
+    puts rx.join(3) ? rx.value : "nessun valore in 3 s"
+  RUBY
+  ["Flag nativo: FFI::Pointer frozen sulla memoria di un FFI::MemoryPointer, letto e scritto in un Ractor", <<~RUBY],
+    require "ffi"
+    Warning[:experimental] = false
+    mem = FFI::MemoryPointer.new(:uint8, 1)
+    flag = Ractor.make_shareable(FFI::Pointer.new(mem.address))
+    mem.put_uint8(0, 7)
+    read = WAIT.(Ractor.new(flag) { |f| f.get_uint8(0) })
+    write = WAIT.(Ractor.new(flag) { |f| begin; f.put_uint8(0, 1); "scritto"; rescue => e; "\#{e.class}: \#{e.message.sub(/ at address=\\S+/, "")}"; end })
+    puts "condivisibile: \#{Ractor.shareable?(flag)}; letto nel Ractor: \#{read}; scrittura dal Ractor: \#{write}"
+  RUBY
+  ["EventLoop#background: dal cancel alla fine del Ractor, con un job che controlla Job.cancelled? (cancel dopo 0, 20, 50, 80 ms)", BACKGROUND + <<~RUBY],
+    module Watch
+      def self.call
+        n = 0
+        n += 1 until (n % 1000).zero? && Notcurses::UI::Job.cancelled?
+        n
+      end
+    end
+    lat = with_loop do |lp|
+      [0, 20, 50, 80].map do |ms|
+        job = lp.background(Watch) { nil }
+        sleep ms / 1000.0
+        t0 = now
+        job.cancel
+        nil until Ractor.count == 1
+        ((now - t0) * 1000).round(3)
+      end
+    end
+    puts "Ractor finito dopo \#{lat.join(", ")} ms"
+  RUBY
+  ["EventLoop#background: Ractor vivi 50 ms dopo la consegna di 20 job", BACKGROUND + <<~RUBY],
+    module Quick; def self.call = :ok; end
+    done = 0
+    alive = with_loop do |lp|
+      20.times { lp.background(Quick) { lp.stop if (done += 1) == 20 } }
+      lp.after(3) { lp.stop }
+      lp.run
+      sleep 0.05
+      Ractor.count - 1
+    end
+    puts "\#{alive} vivi su 20, \#{done} consegnati"
+  RUBY
+  ["EventLoop#background: exit con un job al lavoro che non controlla Job.cancelled?", BACKGROUND + <<~RUBY],
+    module Forever; def self.call = loop {}; end
+    rd, wr = IO.pipe
+    pid = fork { with_loop { |lp| lp.background(Forever) { nil } }; sleep 0.05; wr.puts now; exit 0 }
+    wr.close
+    Process.wait(pid)
+    puts "stato \#{$?.exitstatus}, \#{((now - rd.read.to_f) * 1000).round} ms dall'exit"
+  RUBY
+  ["EventLoop#background: dopo un job consegnato, l'applicazione attende un suo Ractor con take o value", BACKGROUND + <<~RUBY],
+    with_loop do |lp|
+      lp.background(Jobs::Fail, on_error: ->(_) { lp.stop }) { lp.stop }
+      lp.run
+    end
     WAIT.(Ractor.new(200) { |ms| Busy.call(ms) })
     puts "take o value tornato"
   RUBY
-  ["Prototipo: dopo un job consegnato, l'applicazione usa Ractor.select su un suo Ractor", PROTO + <<~RUBY],
-    BG.start(Jobs::Fail, on_error: ->(_) {}) { nil }
-    LOOP.q.pop.call
+  ["EventLoop#background: dopo un job consegnato, l'applicazione usa Ractor.select su un suo Ractor", BACKGROUND + <<~RUBY],
+    with_loop do |lp|
+      lp.background(Jobs::Fail, on_error: ->(_) { lp.stop }) { lp.stop }
+      lp.run
+    end
     Ractor.select(Ractor.new(200) { |ms| Busy.call(ms) })
     puts "select tornato"
   RUBY
-  ["Prototipo: un job crea un Ractor annidato e ne attende il valore", PROTO + <<~RUBY]
+  ["EventLoop#background: un job crea un Ractor annidato e ne attende il valore", BACKGROUND + <<~RUBY]
     module Nested
       def self.call = (r = Ractor.new { 42 }; r.respond_to?(:value) ? r.value : r.take)
     end
     got = nil
     err = stderr_of do
-      BG.start(Nested, on_error: ->(e) { got = "on_error: \#{e.class}: \#{e.message}" }) { |v| got = "consegnato \#{v}" }
-      t = Thread.new { LOOP.q.pop.call }
-      got = "nessuna consegna in 3 s" unless t.join(3)
+      with_loop do |lp|
+        lp.background(Nested, on_error: ->(e) { got = "on_error: \#{e.class}: \#{e.message}"; lp.stop }) { |v| got = "consegnato \#{v}"; lp.stop }
+        lp.after(3) { got ||= "nessuna consegna in 3 s"; lp.stop }
+        lp.run
+      end
     end
     puts "\#{got}; \#{err.bytesize} byte su stderr"
   RUBY

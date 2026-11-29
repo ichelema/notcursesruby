@@ -14,7 +14,8 @@
 # dello studio), REPS ripetizioni (default 5); la tabella dà mediana, minimo
 # e massimo, e i GC della ripetizione mediana. I carichi sono in jobs.rb.
 # Ogni misura attende i Ractor da un solo thread: su Ruby 3.1-3.4 due thread
-# che attendono insieme si bloccano (background.rb).
+# che attendono insieme si bloccano (facts.rb: per questo
+# lib/notcurses/ui/job.rb ha un solo thread di consegna per processo).
 #
 # Trasporto: latenza di un passaggio, da un'ora presa da chi manda subito
 # prima del passaggio a un'ora presa da chi riceve (CLOCK_MONOTONIC è lo

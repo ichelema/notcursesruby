@@ -131,7 +131,8 @@ module Notcurses
       #   max_fps non è un numero
       # @raise [ArgumentError] se max_fps non è un numero finito maggiore di 0
       # @raise [Exception] l'eccezione di un handler, di un componente, di un
-      #   timer, di un blocco di {#post} o di un task
+      #   timer, di un blocco di {#post}, di un task o di un job di
+      #   {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
         raise ClosedError, 'Notcurses::UI::App: applicazione già chiusa' if closed?
 

@@ -10,8 +10,10 @@
 # Il tasto g avvia JOBS job del CARICO (Segment, PlotData, Pixels di
 # jobs.rb). MODELLO: inline (i job girano nell'handler, come oggi), thread
 # (un Thread per job, il risultato al ciclo con post) o ractor
-# (ProtoBackground di background.rb). Ogni risultato aggiorna lo schermo: una
-# riga di testo e, con Pixels, l'immagine con Visual.blit_rgba. Il tasto a
+# (App#background, lib/notcurses/ui/job.rb). Ogni risultato aggiorna lo
+# schermo: una riga di testo e, con Pixels, l'immagine con Visual.blit_rgba.
+# All'uscita di run i job ancora al lavoro ricevono cancel: il risultato si
+# scarta, e run non li attende. Il tasto a
 # registra l'ora d'arrivo (latenza dei tasti durante il calcolo), q ferma.
 # Il processo diventa leader di sessione e prende TTY come terminale di
 # controllo. fd 3: righe per run.rb ("ready", "go T", "done", "result
@@ -21,7 +23,6 @@
 require "json"
 require "notcurses"
 require_relative "jobs"
-require_relative "background"
 
 model, load, tty_path = ARGV
 
@@ -42,7 +43,6 @@ args = Jobs.inputs.fetch(job)
 
 Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_banners: true) do |nc|
   app = Notcurses::UI::App.new(nc)
-  background = ProtoBackground.new(app)
   image = nc.stdplane.create_child(rows: 20, cols: 40, y: 2, x: 0)
   keys = []
   out = {}
@@ -83,7 +83,7 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
           end
         end
       when "ractor"
-        JOBS.times { background.start(job, *args, &show) }
+        JOBS.times { app.background(job, *args, &show) }
       end
     when 97 # a
       keys << now
@@ -93,7 +93,6 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
   end
   app.post { results.puts "ready" }
   out[:reason] = app.run
-  background.cancel_all # i job ancora al lavoro: il risultato si scarta, run non li attende
   out[:keys] = keys
   results.puts "result #{JSON.generate(out)}"
 end

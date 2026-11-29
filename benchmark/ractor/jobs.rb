@@ -63,14 +63,15 @@ module Jobs
     def self.call(*) = raise(ArgumentError, "job fallito")
   end
 
-  # Un job lungo che controlla la cancellazione (ProtoBackground.cancelled?).
+  # Un job lungo che controlla la cancellazione (Notcurses::UI::Job.cancelled?:
+  # serve notcurses caricato).
   module Spin
     def self.call(seconds)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       n = 0
       until Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0 > seconds
         n += 1
-        return [:cancelled, n] if (n % 1000).zero? && ProtoBackground.cancelled?
+        return [:cancelled, n] if (n % 1000).zero? && Notcurses::UI::Job.cancelled?
       end
       [:done, n]
     end
