@@ -18,7 +18,7 @@ Aggiornato il 2026-11-28. Questo file dice solo cosa fare nella prossima session
 
 ## Prossimo passo
 
-1. Esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
+1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
 2. Lotto successivo: il gruppo J, ICH-608 (`app.background` dello studio ICH-601). Leggi la issue su Linear, la sua
    riga in [memory/piano.md](memory/piano.md) e il punto 4 di [memory/studio-ractor.md](memory/studio-ractor.md):
    prima del fix l'utente sceglie il nome del controllo della cancellazione e il meccanismo di cancellazione.
