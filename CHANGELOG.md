@@ -48,7 +48,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   3.4 andava in crash con più job che restituiscono String. Uno `StandardError` del job arriva a `on_error:`, con il backtrace del
   job; senza `on_error:`, e per le altre eccezioni, esce da `run`. `Notcurses::UI::Job#cancel` scarta il risultato,
   anche se è già in coda, e il job si ferma se controlla `Notcurses::UI::Job.cancelled?`; all'uscita di `run` i job
-  non consegnati ricevono `cancel`, e `run` non li attende. La cancellazione è un byte di memoria nativa letto dal
+  non consegnati ricevono `cancel`, e `run` non li attende. Durante `run`, da un altro thread, `background` solleva
+  `Error`, come `async`: usa `post { background(...) }`. La cancellazione è un byte di memoria nativa letto dal
   job, senza un thread nel suo Ractor: il Ractor finisce appena consegna e non ritarda l'uscita del processo. Lo
   schermo resta pulito: niente warning «experimental» e niente «terminated with exception» su stderr. Su Ruby 3.x,
   dopo il primo job, il Ractor principale non può più attendere un Ractor (`take`, `Ractor.select`,

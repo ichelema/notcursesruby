@@ -277,6 +277,31 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     Warning[:experimental] = previous
   end
 
+  # Da un altro thread durante run il job poteva consegnare prima di entrare fra i job aperti, e restarci fino alla
+  # fine di run (review della PR #49): come async, background solleva, e il messaggio consiglia post.
+  it "durante run, da un altro thread, solleva Error; con post il job parte dal thread del ciclo" do
+    ev = new_loop
+    seen = []
+    error = nil
+    ev.after(0.05) do
+      Thread.new do # rubocop:disable ThreadSafety/NewThread -- un chiamante fuori dal thread del ciclo
+        ev.background(BackgroundSpecJobs::Square, 2) { |r| seen << r }
+      rescue Notcurses::Error => e
+        error = e
+        ev.post do
+          ev.background(BackgroundSpecJobs::Square, 3) do |r|
+            seen << r
+            ev.stop
+          end
+        end
+      end
+    end
+    expect(run_loop(ev)).to eq(:stop)
+    expect(error&.message).to include("post { background(...) }")
+    expect(seen).to eq([9])
+    expect(ev.instance_variable_get(:@jobs)).to be_empty
+  end
+
   it "Job.cancelled? fuori da un job è false" do
     expect(Notcurses::UI::Job.cancelled?).to be(false)
   end
