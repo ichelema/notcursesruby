@@ -71,7 +71,7 @@ worktree, quindi resta lo stesso anche se la sessione usa un altro modello.
 | 2 | `/trinity:workflow:2_work-issue <ID...> <modello>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...> <modello>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...> <modello>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> <modello> soft` | Review avversaria in sola lettura con Sonnet. Con dei finding, correggi quelli che sceglie l'utente, poi lancia una review mirata con lo stesso comando |
+| 5 | `/trinity:workflow:3_independent-review <ID...> <modello> soft` | Review avversaria in sola lettura con Sonnet. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> <modello>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>-<modello>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
