@@ -37,7 +37,7 @@
   `~/.claude/tmp` e anche quando lo chiede `2_work-verify` (lotto 8b). Per ripetere una prova usa una cartella nuova
   (`mktemp -d`). `git worktree remove` cancella da solo le cartelle ignorate (`doc`, `.yardoc`, `coverage`,
   `.review-tmp`), senza `--force`: nella pulizia della review salta l'`rm -rf` di `.review-tmp` che chiede la sezione
-  «Pulizia» di `3_independent-review`.
+  «Dopo il report» di `3_independent-review`.
 
 ## Submodule e build di notcurses
 

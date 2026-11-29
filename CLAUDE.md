@@ -27,7 +27,7 @@ idiomatico e framework `Notcurses::UI`. Questo file contiene le regole di lavoro
 | `.claude/scripts/spec31` | Spec con Ruby 3.1.7 (regola 21) |
 | `.claude/scripts/gate` | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree |
 | `.claude/rules/context7.md` | Quando usare Context7 |
-| `.claude/worktrees/` | Worktree dei lotti, creati da `1_create-worktree` |
+| `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch), creati da `3_independent-review` e `4_review-fix-loop` |
 
 ## Come riprendere il lavoro
 
@@ -154,8 +154,8 @@ autorizzato il merge.
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un worktree di lotto usa
   `--force` solo se il worktree ha in più il submodule `notcurses` e `git status` è vuoto (scelta dell'utente del
   2026-11-08); negli altri casi chiedi conferma all'utente. Con il link di `notcurses/data`
-  ([memory/ambiente.md](memory/ambiente.md)) il submodule nei worktree non serve. Nei worktree di review vale la
-  «Pulizia» di `3_independent-review`, che vieta `--force`.
+  ([memory/ambiente.md](memory/ambiente.md)) il submodule nei worktree non serve. Nei worktree di review vale
+  «Dopo il report» di `3_independent-review`, che vieta `--force`.
 
 ### Chiusura dopo il merge
 
