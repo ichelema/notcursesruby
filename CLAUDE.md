@@ -35,7 +35,8 @@ Quando l'utente chiede di riprendere o di continuare (per esempio: riprendi, con
 
 1. Controlla di essere nel checkout principale su `master`. Se la sessione è aperta nel worktree di un lotto in corso
    (`2_work-issue` prevede questo caso), salta il passo 2 e ai passi 3 e 6 usa `handoff.md` del checkout principale.
-   Se sei su un altro branch, fermati e chiedi all'utente.
+   Se il checkout principale è su un altro branch, fermati e chiedi all'utente. Se la sessione è in un worktree
+   detached (per esempio un worktree di review), fermati e chiedi all'utente.
 2. Porta `master` in pari con `git pull --ff-only origin master`.
 3. Leggi [handoff.md](handoff.md) per intero. Confronta lo stato che descrive con git, la CI e Linear: se non
    coincide, vale lo stato reale; dillo all'utente in una riga.
