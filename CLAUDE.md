@@ -190,7 +190,8 @@ una sessione nel checkout principale. Tre sezioni:
 - **Stato**: data, ultimo merge su `master` (PR e commit), lotto, branch, worktree e PR in corso, ultima suite: la
   CI di `master` sull'ultimo merge (run e esito), o l'ultimo gate se un lotto è in corso.
 - **Prossimo passo**: passi numerati, con il comando da proporre all'utente. Il primo passo rimanda ai passi 1–5 di
-  «Come riprendere il lavoro».
+  «Come riprendere il lavoro» e comincia con «Se non li hai già fatti»: i passi 1–5 sono la preparazione, il passo 6
+  rimanda a questa lista.
 - **Decisioni che servono all'utente**: le domande aperte, oppure «Nessuna».
 
 Non scrivere in `handoff.md` la storia del lavoro (è in git, in Linear e nelle PR) né i fatti
