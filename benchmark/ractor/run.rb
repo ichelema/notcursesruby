@@ -4,8 +4,8 @@
 
 # Studio ICH-601: un'applicazione di Notcurses::UI avvia JOBS job di calcolo
 # e aggiorna lo schermo con i risultati. Confronta il calcolo nell'handler
-# (inline), in Thread con post (thread) e in Ractor con ProtoBackground
-# (ractor), e stampa una tabella markdown.
+# (inline), in Thread con post (thread) e in Ractor con EventLoop#background
+# (ractor, lib/notcurses/ui/job.rb), e stampa una tabella markdown.
 #
 # Uso, dalla radice del repository:
 #
