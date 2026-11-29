@@ -35,6 +35,14 @@ module BackgroundSpecJobs
     def self.call = nil.undefined_in_job
   end
 
+  # Lo stesso oggetto non frozen due volte nel risultato: con move: true arrivava rotto (review della PR #49).
+  module Repeated
+    def self.call
+      s = +"x"
+      [s, s, { a: s, b: s }]
+    end
+  end
+
   module ReadFlag
     def self.call = Notcurses::UI::Job.cancelled?
   end
@@ -102,6 +110,24 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect(run_loop(ev)).to eq(:stop)
     expect(seen).to contain_exactly([144, Thread.current], [:job_thread, true], [:big, 1 << 20])
     expect(ev.instance_variable_get(:@jobs)).to be_empty
+  end
+
+  it "un risultato con lo stesso oggetto non frozen due volte arriva intatto" do
+    ev = new_loop
+    seen = nil
+    errors = []
+    ev.background(BackgroundSpecJobs::Repeated, on_error: lambda { |e|
+      errors << e
+      ev.stop
+    }) do |r|
+      seen = r
+      ev.stop
+    end
+    expect(run_loop(ev)).to eq(:stop)
+    expect(errors).to be_empty
+    s, again, hash = seen
+    expect([s, again, hash[:a], hash[:b]].map { |x| x.upcase }).to eq(%w[X X X X])
+    expect(again).to equal(s)
   end
 
   it "un job chiamato fuori da run consegna al run successivo" do
@@ -285,12 +311,12 @@ RSpec.describe Notcurses::UI::Job, "corpo del Ractor" do
   let(:runner) { described_class.const_get(:RUNNER) }
   let(:handle) { described_class.new(nil, proc {}, nil) }
 
-  it "manda il risultato con move: true, e il job legge il flag della cancellazione" do
+  it "manda il risultato per copia, e il job legge il flag della cancellazione" do
     out = channel_class.new
     runner.call(out, 7, handle.flag, BackgroundSpecJobs::Square, 9)
     handle.cancel
     runner.call(out, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
-    expect(out.messages).to eq([[[7, :ok, 81], true], [[8, :ok, true], true]])
+    expect(out.messages).to eq([[[7, :ok, 81], false], [[8, :ok, true], false]])
     expect(described_class.cancelled?).to be(false) # il corpo toglie il flag dopo il job
   end
 
@@ -347,6 +373,37 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
     expect(output).to eq("seen [9, \"fallito\"]\n")
+  end
+
+  # Con move: true Ruby 3.4.12 andava in segmentation fault nel GC già con 2 job concorrenti che restituiscono String
+  # non frozen (review della PR #49): il caso gira in un figlio, e la suite sopravvive al crash.
+  it "più job concorrenti che restituiscono String non frozen consegnano tutti, senza crash" do
+    script = <<~RUBY
+      require "notcurses"
+      module Strings
+        def self.call(id) = Array.new(10) { |k| "\#{id}-\#{k}" }
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        got = []
+        3.times do |wave|
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(10) { ev.stop }
+          5.times do |i|
+            ev.background(Strings, wave * 5 + i) do |r|
+              got << r
+              ev.stop if got.size == (wave + 1) * 5
+            end
+          end
+          ev.run
+        end
+        $stdout.write("consegnati \#{got.size}, String \#{got.flatten.size}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("consegnati 15, String 150\n")
   end
 
   # Con un secondo thread nel Ractor del job (il prototipo dello studio ICH-601) l'exit durava circa 1 s.

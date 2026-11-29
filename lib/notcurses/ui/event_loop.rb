@@ -525,9 +525,9 @@ module Notcurses
       # di 200 000 String nelle prove. Un input grande va passato frozen (per
       # esempio con +Ractor.make_shareable+), e allora non si copia. Un
       # argomento che non si può copiare (per esempio un Proc) fa sollevare
-      # qui.
-      # Il risultato passa al Ractor principale con +move: true+: lo paga
-      # quasi tutto il Ractor del job.
+      # qui. Anche il risultato si copia, nel Ractor del job: nelle prove il
+      # thread del ciclo si è fermato al massimo 2-10 ms per un risultato di
+      # 200 000 String, 16 MB di String o 1 000 000 di Float.
       #
       # Gli errori. Uno StandardError del job arriva a on_error:, nel thread
       # del ciclo, con il backtrace del job; senza on_error:, e per le altre
@@ -536,8 +536,8 @@ module Notcurses
       # copiare arriva come RuntimeError con classe e messaggio
       # dell'originale: per esempio su Ruby 3.x NoMethodError e NameError
       # arrivano sempre così, quindi il confronto per classe vale solo per le
-      # eccezioni che si copiano. Anche un risultato che non si può spostare arriva come
-      # errore.
+      # eccezioni che si copiano. Anche un risultato che non si può copiare
+      # (per esempio un Proc o un Thread) arriva come errore.
       #
       # La cancellazione. Dopo {Job#cancel} non arrivano né il blocco né
       # on_error:, anche se il risultato è già in coda. Il calcolo si ferma

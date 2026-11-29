@@ -44,7 +44,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   tramite `post` (ICH-608): un calcolo pesante non ferma più input e render. `job` è un oggetto condivisibile fra
   Ractor che risponde a `call`, di solito un modulo con `self.call`: un altro valore solleva `ArgumentError`, e un
   argomento che non si può copiare solleva nel chiamante. Gli argomenti non condivisibili si copiano nel thread del
-  ciclo: un input grande va passato frozen. Uno `StandardError` del job arriva a `on_error:`, con il backtrace del
+  ciclo: un input grande va passato frozen. Anche il risultato si copia, nel Ractor del job: con `move: true` Ruby
+  3.4 andava in crash con più job che restituiscono String. Uno `StandardError` del job arriva a `on_error:`, con il backtrace del
   job; senza `on_error:`, e per le altre eccezioni, esce da `run`. `Notcurses::UI::Job#cancel` scarta il risultato,
   anche se è già in coda, e il job si ferma se controlla `Notcurses::UI::Job.cancelled?`; all'uscita di `run` i job
   non consegnati ricevono `cancel`, e `run` non li attende. La cancellazione è un byte di memoria nativa letto dal

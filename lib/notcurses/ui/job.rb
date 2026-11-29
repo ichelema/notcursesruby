@@ -50,8 +50,12 @@ module Notcurses
       # vuoto, e su Ruby 3.x NoMethodError e NameError non si copiano
       # (allocator undefined for RubyVM::InstructionSequence): il backtrace
       # viaggia a parte, e la classe (StandardError o no) si decide qui,
-      # sull'eccezione originale. Un risultato che non si può spostare
-      # arriva come errore, dal rescue.
+      # sull'eccezione originale. Un risultato che non si può copiare
+      # arriva come errore, dal rescue. Il risultato si copia, non si sposta:
+      # con move: true Ruby 3.4.12 va in segmentation fault nel GC già con due
+      # job che restituiscono String, e su Ruby 4.0 un oggetto presente due
+      # volte nel risultato arriva come Ractor::MovedObject (review della PR
+      # #49). La copia la paga il Ractor del job.
       RUNNER = proc do |out, id, flag, job, *args|
         Ractor.current[FLAG_KEY] = flag
         begin
@@ -61,7 +65,7 @@ module Notcurses
             # dopo il messaggio finale il Ractor principale può liberare il byte
             Ractor.current[FLAG_KEY] = nil
           end
-          out.send([id, :ok, result], move: true)
+          out.send([id, :ok, result])
         rescue Exception => e # rubocop:disable Lint/RescueException -- anche le Exception del job tornano al ciclo
           trace = e.backtrace
           standard = e.is_a?(StandardError)
