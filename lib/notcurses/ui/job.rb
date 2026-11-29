@@ -86,6 +86,7 @@ module Notcurses
       @next_id = 0
       @channel = nil
       @dispatcher = nil
+      @warning_lock = Mutex.new # Warning[:experimental] intorno a Ractor.new
 
       class << self
         # Nel Ractor di un job: true dopo {#cancel} del job. Fuori da un job
@@ -145,14 +146,18 @@ module Notcurses
         # processo: in un'applicazione a schermo intero il testo va sullo
         # schermo. Con la categoria spenta in quel momento Ruby non lo scrive
         # più; un Ractor.new che fallisce non consuma il warning, quindi la
-        # categoria si spegne a ogni Ractor.new.
+        # categoria si spegne a ogni Ractor.new. Il lock serializza i
+        # Ractor.new di più thread: senza, il secondo leggerebbe la categoria
+        # già spenta dal primo e la lascerebbe spenta (review della PR #49).
         def spawn(channel, id, flag, job, args)
-          previous = Warning[:experimental]
-          Warning[:experimental] = false
-          begin
-            Ractor.new(channel, id, flag, job, *args, &RUNNER)
-          ensure
-            Warning[:experimental] = previous
+          @warning_lock.synchronize do
+            previous = Warning[:experimental]
+            Warning[:experimental] = false
+            begin
+              Ractor.new(channel, id, flag, job, *args, &RUNNER)
+            ensure
+              Warning[:experimental] = previous
+            end
           end
         end
 

@@ -18,6 +18,10 @@ module BackgroundSpecJobs
     def self.call(n) = "x" * n
   end
 
+  module Size
+    def self.call(a) = a.size
+  end
+
   # Gira fino a Job#cancel: senza il controllo il Ractor resterebbe vivo.
   module Spin
     def self.call
@@ -39,7 +43,7 @@ module BackgroundSpecJobs
   module Repeated
     def self.call
       s = +"x"
-      [s, s, { a: s, b: s }]
+      [s, s, {a: s, b: s}]
     end
   end
 
@@ -251,6 +255,26 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect(job.cancel).to equal(job)
     expect(job).not_to be_cancelled
     expect(job.inspect).to include("done")
+  end
+
+  # Senza un lock il secondo thread leggeva la categoria già spenta dal primo e la ripristinava spenta (review della
+  # PR #49). L'argomento grande allunga la copia dentro Ractor.new, e quindi la finestra.
+  it "due thread che chiamano background insieme lasciano Warning[:experimental] com'era" do
+    previous = Warning[:experimental]
+    Warning[:experimental] = true
+    ev = new_loop
+    big = Array.new(1_000_000) { |i| "s#{i}" }
+    seen = []
+    threads = Array.new(2) do
+      Thread.new { ev.background(BackgroundSpecJobs::Size, big) { |n| seen << n } } # rubocop:disable ThreadSafety/NewThread -- due chiamanti insieme
+    end
+    threads.each(&:join)
+    expect(Warning[:experimental]).to be(true)
+    ev.every(0.01) { ev.stop if seen.size == 2 }
+    expect(run_loop(ev)).to eq(:stop)
+    expect(seen).to eq([1_000_000, 1_000_000])
+  ensure
+    Warning[:experimental] = previous
   end
 
   it "Job.cancelled? fuori da un job è false" do
