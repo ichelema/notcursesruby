@@ -598,7 +598,7 @@ module Notcurses
           raise ArgumentError, "background: job deve rispondere a call ed essere condivisibile fra Ractor (di solito " \
                                "un modulo con self.call), non #{job.class}"
         end
-        raise TypeError, "on_error deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
+        raise TypeError, "on_error: deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
 
         handle = Job.start(self, job, args, block, on_error)
         @jobs[handle] = true
