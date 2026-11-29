@@ -53,7 +53,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   job, senza un thread nel suo Ractor: il Ractor finisce appena consegna e non ritarda l'uscita del processo. Lo
   schermo resta pulito: niente warning «experimental» e niente «terminated with exception» su stderr. Su Ruby 3.x,
   dopo il primo job, il Ractor principale non può più attendere un Ractor (`take`, `Ractor.select`,
-  `Ractor.receive`). `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
+  `Ractor.receive`). Limite noto di Ruby 3.3 e 3.4: con molti job concorrenti che restituiscono molte String il
+  processo si può bloccare nell'attesa del thread che riceve i risultati (nelle prove circa un'esecuzione su
+  quattro con 8 job per 20 volte e 300 String per risultato; mai su Ruby 4.0). `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
   codice finale, e il prototipo `benchmark/ractor/background.rb` esce dal repository.
 
 ### Modificato

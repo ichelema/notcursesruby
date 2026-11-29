@@ -554,7 +554,15 @@ module Notcurses
       # principale non può più fare nessuna attesa di Ractor: +take+,
       # +Ractor.select+ e +Ractor.receive+ dell'applicazione non tornano su
       # Ruby 3.1, e su Ruby 3.4 tornano ma poi il processo non esce. Il job
-      # stesso può attendere un suo Ractor. Le misure dello studio ICH-601, con 4 job su 4 core:
+      # stesso può attendere un suo Ractor. Con molti job concorrenti che
+      # restituiscono molte String il processo intero si può bloccare, per un
+      # difetto di Ruby nell'attesa del thread che riceve: nelle prove, con 8
+      # job per 20 volte e 300 String per risultato, circa un'esecuzione su
+      # quattro su Ruby 3.3.13 e 3.4.12, una su trenta su Ruby 3.1.7, mai su
+      # Ruby 3.2.11 e 4.0.7. Il blocco non dipende dal modo in cui passa il
+      # risultato (copia, frozen o move); su Ruby 3.3 e 3.4 meno job
+      # concorrenti e risultati con meno oggetti lo rendono più raro. Le
+      # misure dello studio ICH-601, con 4 job su 4 core:
       # la latenza dei tasti migliora su tutte le versioni (mediana da 188-442
       # ms a 0,1-8,4 ms), mentre il tempo totale dipende dalla versione: su
       # Ruby 3.x un carico che crea molti oggetti può essere più lento del
