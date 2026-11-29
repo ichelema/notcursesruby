@@ -191,6 +191,7 @@ module Notcurses
           return self unless @state == :running
 
           @state = :cancelled
+          @on_result = @on_error = nil # le closure e il loro scope non restano legati al Job cancellato
         end
         @flag_memory.put_uint8(0, 1)
         self
