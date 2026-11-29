@@ -85,8 +85,8 @@ autorizzato il merge.
   problema, la causa, i dati misurati e le scelte aperte. Aggiungi un esempio (codice, sequenza di eventi o figura)
   quando l'esempio rende la spiegazione più chiara. Le domande della regola 14 vengono dopo il worktree, prima di
   `2_work-issue`.
-- **Memoria nel piano**: il piano di `2_work-issue` ha una sezione «Memoria consultata», come la riga «Percorso C
-  letto» della regola 20. Contiene:
+- **Memoria nel piano**: aggiungi al piano di `2_work-issue` una sezione «Memoria consultata», come la riga «Percorso C
+  letto» della regola 20. Scrivi nella sezione:
   - la query del recall in Hindsight (sezione «Hindsight») e i fatti utili trovati, con la data, oppure «nessun
     fatto utile». Vale anche un recall fatto prima nella stessa sessione, se la query copriva le issue del lotto;
   - i file di `memory/` aperti per il lotto, dai rimandi di `handoff.md` o di [memory/indice.md](memory/indice.md),
@@ -115,7 +115,7 @@ autorizzato il merge.
   altro seme può nascondere la dipendenza. Se il fallimento si ripete e riguarda spec che il lotto non tocca,
   fermati e chiedi all'utente (regola 16). Se il diff tocca grapheme o Unicode, esegui le spec
   cambiate anche con `.claude/scripts/spec31` (regola 21). Prova sulla superficie ogni consiglio nuovo nei messaggi
-  d'errore, nello YARD o nel `CHANGELOG` (regola 22): il piano di `2_work-issue` elenca i consigli e come provarli.
+  d'errore, nello YARD o nel `CHANGELOG` (regola 22): elenca nel piano di `2_work-issue` i consigli e come provarli.
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non spiega, prima
   del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e difetti sospetti), la sezione
   «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un recall sul sintomo (nome della spec, messaggio
@@ -223,7 +223,7 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
 - Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra le pagine di conoscenza del bank:
   sono un consiglio, come il recall.
 - **Recall** (`mcp__hindsight__recall`) alla ripresa e all'inizio di ogni lotto, con una query sulle issue, sul
-  codice e sui componenti del lotto. Il piano di `2_work-issue` ne riporta l'esito (regola «Memoria nel piano»):
+  codice e sui componenti del lotto. Riportane l'esito nel piano di `2_work-issue` (regola «Memoria nel piano»):
 
   ```json
   {"query": "<issue, file e componenti del lotto>", "budget": "high", "tags": ["claude-code", "repo:notcursesruby"], "tags_match": "any"}

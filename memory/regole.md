@@ -44,8 +44,8 @@ citano le regole per numero: non rinumerarle. Una regola nuova prende il numero 
     (`# Generated from notcurses 3.0.17` e `# Source: ...`).
 20. Un controllo prima della chiamata C, o un workaround, che prevede il comportamento del C si scrive dopo aver letto
     per intero la funzione C che **scrive** (non solo quella che carica o legge), compreso il percorso d'errore e
-    quello che cambia nel framebuffer prima del fallimento. Il commento del wrapper cita quelle righe (`file.c:riga`),
-    e il piano di `2_work-issue` ha una riga «Percorso C letto» con le funzioni e le righe. Le spec di «piano
+    quello che cambia nel framebuffer prima del fallimento. Il commento del wrapper cita quelle righe (`file.c:riga`).
+    Aggiungi al piano di `2_work-issue` una riga «Percorso C letto» con le funzioni e le righe. Le spec di «piano
     invariato» usano gli helper di `spec/support/nc_helpers.rb`: `NcHelpers.occupy_row` (celle di arrivo occupate,
     glifo largo, colori non di default), `NcHelpers.fill_egcpool` e `NcHelpers.big_egc` (egcpool pieno) e il
     confronto di `NcHelpers.plane_snapshot` prima e dopo (lotto 8b: la scrittura su una riga vuota nascondeva il
