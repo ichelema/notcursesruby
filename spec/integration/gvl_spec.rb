@@ -463,6 +463,58 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     masked.each { |r| expect([r["rescued"], r["cursor"], r["above"]]).to eq([true, [-1, 0], "riga interrotta"]), info }
   end
 
+  # Review della PR #51, finding 1: alla fine di una chiamata senza GVL
+  # hand_off toglie l'operazione del thread per far entrare chi aspetta
+  # all'ingresso, e chi usciva per ultimo eseguiva la chiusura rinviata mentre
+  # la scrittura usava ancora il puntatore del piano (segfault). Il thread
+  # principale scrive una riga che scorre; W entra nel wrapper durante il
+  # render senza GVL e aspetta all'ingresso; C chiude il contesto, e la
+  # chiusura si rinvia. Atteso: il figlio esce con 0, e la scrittura finisce
+  # o solleva ClosedError.
+  def close_during_line_script = <<~RUBY
+    nc = open_context(scrolling: true)
+    std = nc.stdplane
+    rows, cols = std.dims
+    fill(nc, "k")
+    std.putstr("a", y: rows - 1, x: cols - 1) # il cursore resta a x == cols: il primo EGC va a capo
+    w = Thread.new do
+      sleep 0.03
+      begin
+        std.dims
+        "ok"
+      rescue Notcurses::ClosedError
+        "closed"
+      end
+    end
+    c = Thread.new do
+      sleep 0.06
+      nc.close
+      "closed"
+    end
+    sleep 0.01
+    a = begin
+      case ENV.fetch("NC_OP")
+      when "putstr" then std.putstr("\\nabcdefgh\\nijkl")
+      when "putc" then std.putc(Notcurses::Cell.new(egc: "z"))
+      when "hline" then std.hline("-", 4, y: rows - 1, x: cols - 2)
+      when "puttext" then std.puttext("uno due\\ntre quattro\\ncinque", y: rows - 1)
+      end
+      "written"
+    rescue Notcurses::ClosedError
+      "closed"
+    end
+    report "close", {a: a, w: w.value, c: c.value}
+  RUBY
+
+  %w[putstr putc hline puttext].each do |op|
+    it "Plane##{op}: una chiusura da un altro thread durante una riga che scorre, con un thread fermo " \
+       "all'ingresso, avviene dopo la scrittura" do
+      close = run_gvl(close_during_line_script, env: {"NC_OP" => op}).first.fetch("close")
+      expect(close["a"]).to eq("written").or(eq("closed")), close.to_s
+      expect(close["c"]).to eq("closed"), close.to_s
+    end
+  end
+
   # Review della PR #50, finding 1: un callback di resize dell'utente che
   # aspetta un altro thread che usa il wrapper. Con la porta chiusa durante il
   # callback l'altro thread aspetterebbe all'ingresso per sempre; su master,

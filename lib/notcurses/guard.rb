@@ -85,6 +85,7 @@ module Notcurses
     @gate = Mutex.new
     @exclusive = nil
     @waiting = [] # un elemento per thread fermo all'ingresso
+    @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
 
     class << self
       # @return [Integer] operazioni del wrapper in corso
@@ -211,6 +212,7 @@ module Notcurses
         @gate = Mutex.new
         @exclusive = nil
         @waiting = []
+        @handing = []
         nil
       end
 
@@ -237,8 +239,12 @@ module Notcurses
       # C è già tornato): chi entra può avere a sua volta l'esclusiva, per
       # esempio il blocco di un FdPlane che fa un render. Poi rientra come
       # ogni operazione, e aspetta se nel frattempo un altro thread è in una
-      # chiamata senza GVL.
+      # chiamata senza GVL. Intanto nessuna chiusura rinviata avviene
+      # (+@handing+, letto da {settle}): l'operazione del thread continua dopo
+      # la chiamata, e una scrittura per EGC usa ancora il puntatore (review
+      # della PR #51). La chiusura la esegue l'ultima operazione che esce.
       def hand_off
+        @handing << true # prima di togliere l'operazione: chi esce vede l'uno o l'altra
         @ops.pop
         begin
           limit = Util.monotonic + HAND_OFF_S
@@ -250,13 +256,14 @@ module Notcurses
             wait_gate
             @ops << true
           end
+          @handing.pop # dopo aver rimesso l'operazione: la chiusura resta all'uscita di questa
         end
       end
 
       # Con failed (un'eccezione già in volo dal blocco) l'errore di una
       # chiusura diventa un avviso: non sostituisce quella eccezione.
       def settle(failed)
-        while @ops.empty? && (obj = @pending.shift) # shift: una sola esecuzione per oggetto
+        while @ops.empty? && @handing.empty? && (obj = @pending.shift) # shift: una sola esecuzione per oggetto
           begin
             obj.release_native!
           rescue Exception => e # rubocop:disable Lint/RescueException
