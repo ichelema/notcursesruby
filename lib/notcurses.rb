@@ -19,7 +19,9 @@
 # del wrapper, e intanto le operazioni degli altri thread aspettano
 # all'ingresso (release_gvl: di {Notcurses::Context#initialize} la spegne). Un
 # callback di resize dell'utente non gira mai durante una scrittura senza GVL.
-# Le scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
+# Anche l'a capo di una scrittura sullo stdplane che scorre scrive un frame: lo
+# rilascia alle stesse condizioni, se nessun altro thread Ruby sta calcolando.
+# Le altre scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
 # {Notcurses::UI::EventLoop#run} un thread di input del contesto legge i tasti
 # con +notcurses_getvec+, che notcurses permette in parallelo al render (durante
 # una scrittura senza GVL aspetta all'ingresso come gli altri). Oltre alla porta

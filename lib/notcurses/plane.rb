@@ -501,6 +501,18 @@ module Notcurses
       raise PlaneError, "funzione nativa #{name} non trovata"
     end
 
+    # true se un altro thread Ruby sta calcolando, cioè è in stato "run". Un
+    # thread che dorme, aspetta un IO o un Mutex, o è dentro una chiamata C
+    # senza GVL è in stato "sleep". Lo usa l'a capo delle scritture sullo
+    # stdplane che scorre (ICH-611): con un thread che calcola una chiamata
+    # senza GVL riprende solo al turno del GVL (100 ms per thread), una volta
+    # per riga, e 50 righe passerebbero da 15 ms a 5 s
+    # (benchmark/gvl/scroll.rb). Thread.list non vede i thread degli altri
+    # Ractor, che hanno un GVL loro.
+    # @api private
+    # @return [Boolean]
+    def self.computing_elsewhere? = Thread.list.any? { |t| !t.equal?(Thread.current) && t.status == 'run' }
+
     # Duplica il piano: stessa geometria, contenuto, cursore, stile, canali,
     # cella base, nome e callback di resize; nessun figlio (+ncplane_dup+). Il
     # duplicato è del chiamante, sta subito sopra l'originale nello z-order e
@@ -1337,15 +1349,7 @@ module Notcurses
         Util.integer!(lines, 'lines', 1..Util::INT32.max)
         raise PlaneError, 'scrollup: il piano non ha lo scrolling attivo' unless scrolling?
 
-        FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
-        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1807-1808): la scrittura del frame, e i
-        # callback di resize (veto)
-        rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
-          r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
-          @context.raise_callback_errors!
-          r
-        end
-        Util.check!(rc, PlaneError, 'ncplane_scrollup')
+        scroll_lines!(ptr, lines, @context.release_gvl? && stdplane?)
         self
       end
     end
@@ -1865,8 +1869,10 @@ module Notcurses
     # Scrive un testo dal cursore, o da (y, x), con lo stile e i colori del
     # piano (+ncplane_putstr_yx+, +ncplane_putstr+, +ncplane_putstr_stained+).
     # Il cursore avanza dopo il testo. Sui piani che scorrono il testo va a capo
-    # e "\n" passa alla riga successiva (sullo stdplane ogni scroll esegue anche
-    # un render); con l'autogrow il piano cresce.
+    # e "\n" passa alla riga successiva (sullo stdplane ogni a capo esegue anche
+    # un render, che rilascia il GVL se nessun altro thread Ruby sta
+    # calcolando: vedi release_gvl: di {Context#initialize}); con l'autogrow il
+    # piano cresce.
     #
     # Il wrapper controlla il testo prima della chiamata, così il piano non
     # resta scritto a metà:
@@ -1954,7 +1960,8 @@ module Notcurses
     # Scrive un solo carattere (grapheme cluster) dal cursore, o da (y, x),
     # con lo stile e i colori del piano (+ncplane_putegc_yx+,
     # +ncplane_putegc_stained+). Stessi controlli di {#putstr}; per andare a
-    # capo usa putstr("\n").
+    # capo usa putstr("\n"). Sullo stdplane che scorre l'a capo automatico
+    # rilascia il GVL come in {#putstr}.
     #
     # @param egc [String, Integer] un grapheme cluster, o un codepoint Unicode
     # @param y [Integer, nil] riga; nil = riga del cursore
@@ -1978,7 +1985,15 @@ module Notcurses
         state = WriteState.new(ptr)
         ty, tx = text_target!(text, cols, state, y: y, x: x, align: nil, stained: stained) { cols }
         rc = with_glyph_kept(ptr, text, ty, tx, state, width: cols, single: true) do
-          stained ? FFI.ncplane_putegc_stained(ptr, text, nil) : FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
+          if stained then FFI.ncplane_putegc_stained(ptr, text, nil)
+          elsif scrolling_stdplane?(state) && line_break?(text, tx.negative? ? state.cursor[1] : tx, state.cols, width: cols)
+            # senza GVL un altro thread può cambiare la String dell'utente: il C ne legge una copia
+            line_break_call do |free|
+              free ? FFI.ncplane_putegc_yx_nogvl(ptr, ty, tx, text.dup, nil) : FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
+            end
+          else
+            FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
+          end
         end
         @context.raise_callback_errors!
         raise PlaneError, "ncplane_putegc_yx(#{Util.egc_label(text)}) fallita (#{rc})#{egcpool_hint(ptr, text)}" if rc.negative?
@@ -1989,7 +2004,8 @@ module Notcurses
 
     # Scrive una cella dal cursore, o da (y, x), con lo stile e i colori della
     # cella (+ncplane_putc_yx+). Una cella vuota ("") lascia una cella
-    # trasparente. Stessi controlli di posizione di {#putstr}.
+    # trasparente. Stessi controlli di posizione di {#putstr}. Sullo stdplane
+    # che scorre l'a capo automatico rilascia il GVL come in {#putstr}.
     #
     # @param cell [Cell]
     # @param y [Integer, nil] riga; nil = riga del cursore
@@ -2014,7 +2030,11 @@ module Notcurses
         ty, tx = text_target!(cell.egc, cols, state, y: y, x: x, align: nil, stained: false) { cols }
         rc = with_nccell(ptr, cell) do |nc|
           rehearse!(ptr, cell.egc, state: state) { |copy| FFI.ncplane_putc_yx(copy, ty, tx, nc) } if cell.egc.bytesize > 4
-          FFI.ncplane_putc_yx(ptr, ty, tx, nc)
+          if scrolling_stdplane?(state) && line_break?(cell.egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: cols)
+            line_break_call { |free| free ? FFI.ncplane_putc_yx_nogvl(ptr, ty, tx, nc) : FFI.ncplane_putc_yx(ptr, ty, tx, nc) }
+          else
+            FFI.ncplane_putc_yx(ptr, ty, tx, nc)
+          end
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_putc_yx(#{Util.egc_label(cell.egc)})")
@@ -2025,7 +2045,8 @@ module Notcurses
     # dalla riga y. Ogni riga è allineata in tutta la larghezza del piano;
     # "\n" chiude un paragrafo; gli spazi tra le parole si riducono a uno; una
     # parola più larga del piano va a capo dove serve. Sui piani che scorrono
-    # il testo fa scorrere il piano (con l'autogrow il piano cresce); sugli
+    # il testo fa scorrere il piano (con l'autogrow il piano cresce; sullo
+    # stdplane lo scroll rilascia il GVL come l'a capo di {#putstr}); sugli
     # altri deve entrare nelle righe rimaste.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.17 può andare
@@ -2062,7 +2083,8 @@ module Notcurses
         written = 0
         lines.each do |line|
           if row >= state.rows
-            scrollup(lines: 1)
+            # non scrollup: annidato nella Guard.run di puttext terrebbe sempre il GVL (ICH-611)
+            scroll_lines!(ptr, 1, scrolling_stdplane?(state) && line_release?)
             state.forget!
             row = state.rows - 1
           end
@@ -2403,7 +2425,8 @@ module Notcurses
 
     # Linea orizzontale di len caratteri dal cursore, o da (y, x)
     # (+ncplane_hline+, +ncplane_hline_interp+). Il cursore finisce dopo la
-    # linea. Sui piani che scorrono la linea va a capo.
+    # linea. Sui piani che scorrono la linea va a capo; sullo stdplane una
+    # linea che va a capo rilascia il GVL come l'a capo di {#putstr}.
     #
     # Con from: e to: i colori passano da from a to (to non viene mai
     # raggiunto: l'ultima cella vale from + (to - from) * (len - 1) / len).
@@ -2441,6 +2464,7 @@ module Notcurses
         max = rows * cols if !(len.is_a?(Integer) && len.between?(1, max)) && (state.scrolling? || state.autogrow?)
         Util.integer!(len, 'len', 1..max)
         c1, c2 = interp_channels!(from, to)
+        breaks = scrolling_stdplane?(state) && len > cols - left
         sync_scrolling_stdplane!(ptr, state) { len > cols - left }
         rc = with_nccell(ptr, line) do |nc|
           draw = lambda do |target|
@@ -2448,7 +2472,15 @@ module Notcurses
             c1.nil? ? FFI.ncplane_hline(target, nc, len) : FFI.ncplane_hline_interp(target, nc, len, c1, c2)
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
-          draw.call(ptr)
+          next draw.call(ptr) unless breaks
+
+          # la linea va a capo: il render è dentro il ciclo di ncplane_putc di ncplane_hline_interp
+          # (notcurses.c:2207), una chiamata C sola per tutta la linea (ICH-611)
+          Util.check!(FFI.ncplane_cursor_move_yx(ptr, top, left), PlaneError, "ncplane_cursor_move_yx(#{top}, #{left})")
+          from, to = c1.nil? ? [nc[:channels], nc[:channels]] : [c1, c2] # come ncplane_hline (inline_reimpl.rb)
+          line_break_call do |free|
+            free ? FFI.ncplane_hline_interp_nogvl(ptr, nc, len, from, to) : FFI.ncplane_hline_interp(ptr, nc, len, from, to)
+          end
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_hline_interp')
@@ -3324,13 +3356,116 @@ module Notcurses
     # (render.c:1579). Il render può cambiare le dimensioni: lo stato si
     # rilegge.
     def sync_scrolling_stdplane!(ptr, state)
-      return unless address == @context.stdplane.address && state.scrolling? && yield
+      return unless scrolling_stdplane?(state) && yield
 
       rc = FFI.ncpile_render(ptr)
       @context.raise_callback_errors!
       Util.check!(rc, RenderError, 'ncpile_render')
       state.forget!
       clear_cut_glyphs!(ptr, size: state.dims)
+    end
+
+    # true su uno stdplane che scorre: ogni a capo, anche automatico e fuori
+    # dall'ultima riga, fa notcurses_render dentro ncplane_put
+    # (notcurses.c:1978-1981), cioè scrive un frame sul terminale. putegc e
+    # putc lo chiedono a ogni chiamata: se il piano è lo stdplane non cambia
+    # mai, e si chiede al contesto una volta sola (benchmark/plane_writes.rb).
+    def scrolling_stdplane?(state)
+      @on_stdplane = address == @context.stdplane.address if @on_stdplane.nil?
+      @on_stdplane && state.scrolling?
+    end
+
+    # Corpo di {#scrollup}, dentro la Guard.run del chiamante: {#puttext} lo
+    # chiama dalla sua, perché uno scrollup annidato conta due operazioni e
+    # terrebbe sempre il GVL. Sullo stdplane il C fa anche notcurses_render
+    # (notcurses.c:1807-1808): la scrittura del frame, e i callback di resize
+    # (veto). release dice se la chiamata può rilasciare il GVL.
+    def scroll_lines!(ptr, lines, release)
+      FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
+      rc = Guard.exclusive(release, veto: @context.resize_veto) do |free|
+        r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
+        @context.raise_callback_errors!
+        r
+      end
+      Util.check!(rc, PlaneError, 'ncplane_scrollup')
+    end
+
+    # true se l'a capo di una scrittura sullo stdplane che scorre può
+    # rilasciare il GVL: release_gvl: true e nessun altro thread Ruby che
+    # calcola ({Plane.computing_elsewhere?}, ICH-611). Guard.exclusive
+    # aggiunge le sue condizioni (nessun altro thread nel wrapper, veto).
+    def line_release? = @context.release_gvl? && !Plane.computing_elsewhere?
+
+    # true se text, scritto dalla colonna col di un piano largo cols, va a
+    # capo prima del suo primo EGC: "\n", oppure l'EGC non entra nella riga
+    # (ncplane_put, notcurses.c:1873-1905). width è la larghezza dell'EGC;
+    # senza, serve solo nell'ultima colonna, e come il C la prende dal primo
+    # codepoint (utf8_egc_len, egcpool.h:140-142). Una previsione sbagliata
+    # costa solo tempo: la gemella è la stessa funzione C.
+    def line_break?(text, col, cols, width: nil)
+      return true if text.start_with?("\n") || col >= cols
+      return false if col < cols - 1
+
+      (width || FFI.ncstrwidth(text.byteslice(0, 4).force_encoding(Encoding::UTF_8)[0], nil, nil)) > 1
+    end
+
+    # Esegue la chiamata C di una scrittura che va a capo sullo stdplane che
+    # scorre, cioè che scrive un frame (ICH-611). Il blocco riceve free da
+    # Guard.exclusive: true = chiama la gemella _nogvl. Il veto dei callback
+    # di resize dell'utente vale come per {#scrollup}: il render del C li
+    # chiama. Gli errori dei callback escono dentro la porta, come lì.
+    def line_break_call
+      Guard.exclusive(line_release?, veto: @context.resize_veto) do |free|
+        rc = yield free
+        @context.raise_callback_errors!
+        rc
+      end
+    end
+
+    # Scrive str dal punto (y, x) (-1 = cursore) sullo stdplane che scorre,
+    # come FFI.ncplane_putstr_yx (inline_reimpl.rb): una ncplane_putegc_yx
+    # per EGC, con il resto della stringa, avanzando dei byte che il C ha
+    # consumato, così la stringa non si spezza mai (le segmentazioni di Ruby
+    # e del C differiscono). La colonna la segue il wrapper: l'EGC che va a
+    # capo ({#line_break?}) passa da {#line_break_call}, gli altri tengono il
+    # GVL. Dopo un a capo rilegge cursore e dimensioni: il render può
+    # restringere lo stdplane.
+    # @return [Integer] colonne scritte; come ncplane_putstr_yx, negative se
+    #   il C fallisce
+    def put_breaking_lines(ptr, y, x, str, state)
+      col = x.negative? ? state.cursor[1] : x
+      cols = state.cols
+      used = ::FFI::MemoryPointer.new(:size_t)
+      bytes = str.b
+      off = 0
+      ret = 0
+      while off < bytes.bytesize
+        rest = bytes.byteslice(off..)
+        breaks = line_break?(rest, col, cols)
+        rc = if breaks
+          line_break_call do |free|
+            free ? FFI.ncplane_putegc_yx_nogvl(ptr, y, x, rest, used) : FFI.ncplane_putegc_yx(ptr, y, x, rest, used)
+          end
+        else
+          FFI.ncplane_putegc_yx(ptr, y, x, rest, used)
+        end
+        return -ret if rc.negative?
+
+        bytes_used = used.read(:size_t)
+        break if bytes_used.zero?
+
+        y = x = -1
+        off += bytes_used
+        ret += rc
+        if breaks
+          state.forget!
+          col = state.cursor[1]
+          cols = state.cols
+        else
+          col += rc
+        end
+      end
+      ret
     end
 
     # true se la cella (y, x) è la metà sinistra di un glifo largo.
@@ -3467,6 +3602,8 @@ module Notcurses
       end
       written = 0
       last = segments.size - 1
+      # ogni a capo dello stdplane che scorre scrive un frame: l'EGC che va a capo può rilasciare il GVL (ICH-611)
+      breaking = !stained && scrolling_stdplane?(state)
       segments.each_with_index do |(seg, single), i|
         # un piano che scorre o cresce cambia dimensioni e cursore a ogni scrittura, e lo scroll
         # dello stdplane fa un render, che può restringerlo a metà testo
@@ -3480,6 +3617,7 @@ module Notcurses
         end
         rc = with_glyph_kept(ptr, seg, sy, sx, state, width: widths[i], single: single) do
           if stained then FFI.ncplane_putstr_stained(ptr, seg)
+          elsif breaking then put_breaking_lines(ptr, sy, sx, seg, state)
           elsif i.zero? then FFI.ncplane_putstr_yx(ptr, ty, tx, seg)
           else FFI.ncplane_putstr(ptr, seg)
           end
