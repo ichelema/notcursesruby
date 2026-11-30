@@ -25,10 +25,7 @@ module Notcurses
   # principale e il lettore di un {Subprocess} fermato con Thread#kill. Chi
   # chiude scrive lo stato di chiusura e la coda prima di leggere le
   # operazioni in corso; chi esce toglie la sua prima di leggere la coda:
-  # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo. Chi
-  # chiude legge anche +@handing+ (porta esclusiva, sotto): un thread scrive
-  # +@handing+ prima di togliere la sua operazione e lo svuota dopo averla
-  # rimessa, quindi chi vede le operazioni vuote per lui vede +@handing+ pieno.
+  # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo.
   #
   # == Porta esclusiva (ICH-609)
   #
@@ -48,9 +45,9 @@ module Notcurses
   # - +@waiting+: un elemento per ogni thread fermo all'ingresso.
   # - +@handing+: un elemento per ogni thread che, alla fine della sua
   #   chiamata senza GVL, cede il GVL a chi aspetta (+hand_off+). La sua
-  #   operazione è tolta dal conteggio ma continua dopo (una scrittura per EGC
-  #   usa ancora il puntatore del piano): finché +@handing+ non è vuoto
-  #   nessuna chiusura rinviata avviene (review della PR #51).
+  #   operazione resta in +@ops+, perché continua dopo (una scrittura per EGC
+  #   usa ancora il puntatore del piano), ma chi prende la porta non la
+  #   conta (review della PR #51).
   #
   # Protocollo, con gli stessi passi indivisibili del contatore. Chi entra in
   # {run} scrive la sua operazione, poi legge +@exclusive+: se è di un altro
@@ -69,7 +66,8 @@ module Notcurses
   # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
   # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
   # l'esclusiva del render successivo e non rinvia la chiusura del contesto,
-  # salvo il thread che aspetta dentro +hand_off+ (+@handing+).
+  # salvo il thread che aspetta dentro +hand_off+: la sua operazione resta in
+  # corso e rinvia la chiusura (+@handing+).
   # Un figlio creato con +fork+ (Process._fork) riparte con la porta vuota: il
   # thread che la teneva nel figlio non esiste.
   #
@@ -169,7 +167,8 @@ module Notcurses
             begin
               if !nested && @gate.try_lock
                 @exclusive = Thread.current # prima il flag…
-                free = @ops.size == 1 && !veto&.call # …poi le operazioni in corso (solo la mia) e il veto
+                # …poi le operazioni in corso (solo la mia, oltre a chi cede la porta) e il veto
+                free = @ops.size - @handing.size == 1 && !veto&.call
                 leave_gate unless free
               end
               yield free
@@ -244,46 +243,45 @@ module Notcurses
       end
 
       # Cede il GVL finché chi ha aspettato all'ingresso è entrato, al più
-      # HAND_OFF_S. Intanto l'operazione di questo thread non è in corso (il
-      # C è già tornato): chi entra può avere a sua volta l'esclusiva, per
-      # esempio il blocco di un FdPlane che fa un render. Poi rientra come
-      # ogni operazione, e aspetta se nel frattempo un altro thread è in una
-      # chiamata senza GVL. Intanto nessuna chiusura rinviata avviene
-      # (+@handing+, letto da {settle}): l'operazione del thread continua dopo
-      # la chiamata, e una scrittura per EGC usa ancora il puntatore (review
-      # della PR #51). La chiusura la esegue l'ultima operazione che esce.
+      # HAND_OFF_S. Intanto l'operazione di questo thread è in +@handing+ (il
+      # C è già tornato), che {exclusive} non conta: chi entra può avere a sua
+      # volta l'esclusiva, per esempio il blocco di un FdPlane che fa un
+      # render. Poi esce da +@handing+ e aspetta, di nuovo in +@handing+, se
+      # nel frattempo un altro thread è in una chiamata senza GVL.
+      # L'operazione resta in +@ops+, quindi nessuna chiusura rinviata avviene:
+      # l'operazione continua dopo la chiamata, e una scrittura per EGC usa
+      # ancora il puntatore (review della PR #51).
       #
       # Un'eccezione che la maschera di {exclusive} non rinvia (un gestore
-      # trap che solleva, l'Interrupt di un segnale su Ruby 3.1-3.3) può
-      # interrompere le attese: l'ensure rimette l'operazione, che l'ensure di
-      # {run} toglie, e svuota +@handing+, così nessuna chiusura va persa
-      # (review della PR #51).
+      # trap che solleva, l'Interrupt di un segnale su Ruby 3.1-3.3) arriva
+      # dopo una chiamata C qualsiasi: il flag handing cambia subito prima di
+      # ogni scrittura di +@handing+, quindi l'ensure toglie l'elemento solo se
+      # c'è (review della PR #51).
       def hand_off
-        @handing << true # prima di togliere l'operazione: chi esce vede l'uno o l'altra
-        @ops.pop
-        counted = false
+        handing = false
         begin
+          handing = true # il flag subito prima della chiamata C: un'eccezione arriva solo dopo
+          @handing << true
           limit = Util.monotonic + HAND_OFF_S
           sleep HAND_OFF_STEP_S until @waiting.empty? || Util.monotonic > limit
-          @ops << true
-          counted = true
-          while (owner = @exclusive) && !owner.equal?(Thread.current)
-            @ops.pop
-            counted = false # rubocop:disable Lint/UselessAssignment -- letto dall'ensure se un'eccezione arriva qui
+          loop do
+            handing = false
+            @handing.pop # prima di leggere la porta: chi la prende dopo conta questa operazione
+            break unless (owner = @exclusive) && !owner.equal?(Thread.current)
+
+            handing = true
+            @handing << true
             wait_gate
-            @ops << true
-            counted = true
           end
         ensure
-          @ops << true unless counted
-          @handing.pop # dopo aver rimesso l'operazione: la chiusura resta all'uscita di questa
+          @handing.pop if handing
         end
       end
 
       # Con failed (un'eccezione già in volo dal blocco) l'errore di una
       # chiusura diventa un avviso: non sostituisce quella eccezione.
       def settle(failed)
-        while @ops.empty? && @handing.empty? && (obj = @pending.shift) # shift: una sola esecuzione per oggetto
+        while @ops.empty? && (obj = @pending.shift) # shift: una sola esecuzione per oggetto
           begin
             obj.release_native!
           rescue Exception => e # rubocop:disable Lint/RescueException
