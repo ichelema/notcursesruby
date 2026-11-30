@@ -39,6 +39,24 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   altrimenti ferma input e render. All'uscita di `run` i task vivi, anche quelli di `Fiber.schedule`, ricevono
   `Task::Stop`; un `run` annidato usa lo scheduler del `run` esterno: i task che avvia non avanzano finché il `run`
   annidato non esce, e si fermano all'uscita del `run` esterno. `examples/demo.rb` legge il processo figlio con un task e `IO.popen`, al posto di `Subprocess` e `post`.
+- `Notcurses::UI::EventLoop#background(job, *args, on_error: nil) { |risultato| ... }` (quindi anche
+  `App#background`) esegue `job.call(*args)` in un Ractor e passa il risultato al blocco nel thread del ciclo,
+  tramite `post` (ICH-608): un calcolo pesante non ferma più input e render. `job` è un oggetto condivisibile fra
+  Ractor che risponde a `call`, di solito un modulo con `self.call`: un altro valore solleva `ArgumentError`, e un
+  argomento che non si può copiare solleva nel chiamante. Gli argomenti non condivisibili si copiano nel thread del
+  ciclo: un input grande va passato frozen. Anche il risultato si copia, nel Ractor del job: con `move: true` Ruby
+  3.4 andava in crash con più job che restituiscono String. Uno `StandardError` del job arriva a `on_error:`, con il backtrace del
+  job; senza `on_error:`, e per le altre eccezioni, esce da `run`. `Notcurses::UI::Job#cancel` scarta il risultato,
+  anche se è già in coda, e il job si ferma se controlla `Notcurses::UI::Job.cancelled?`; all'uscita di `run` i job
+  non consegnati ricevono `cancel`, e `run` non li attende. Durante `run`, da un altro thread, `background` solleva
+  `Error`, come `async`: usa `post { background(...) }`. La cancellazione è un byte di memoria nativa letto dal
+  job, senza un thread nel suo Ractor: il Ractor finisce appena consegna e non ritarda l'uscita del processo. Lo
+  schermo resta pulito: niente warning «experimental» e niente «terminated with exception» su stderr. Su Ruby 3.x,
+  dopo il primo job, il Ractor principale non può più attendere un Ractor (`take`, `Ractor.select`,
+  `Ractor.receive`). Limite noto di Ruby 3.3 e 3.4: con molti job concorrenti che restituiscono molte String il
+  processo si può bloccare nell'attesa del thread che riceve i risultati (nelle prove circa un'esecuzione su
+  quattro con 8 job per 20 volte e 300 String per risultato; mai su Ruby 4.0). `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
+  codice finale, e il prototipo `benchmark/ractor/background.rb` esce dal repository.
 
 ### Modificato
 
