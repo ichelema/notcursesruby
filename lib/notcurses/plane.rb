@@ -3381,9 +3381,12 @@ module Notcurses
     # (notcurses.c:1978-1981), cioè scrive un frame sul terminale. putegc e
     # putc lo chiedono a ogni chiamata: se il piano è lo stdplane non cambia
     # mai, e si chiede al contesto una volta sola (benchmark/plane_writes.rb).
-    def scrolling_stdplane?(state)
+    def scrolling_stdplane?(state) = on_stdplane? && state.scrolling?
+
+    # true se il piano è lo stdplane, chiesto al contesto una volta sola.
+    def on_stdplane?
       @on_stdplane = address == @context.stdplane.address if @on_stdplane.nil?
-      @on_stdplane && state.scrolling?
+      @on_stdplane
     end
 
     # Corpo di {#scrollup}, dentro la Guard.run del chiamante: {#puttext} lo
@@ -3422,8 +3425,10 @@ module Notcurses
 
     # true se un solo EGC largo width, scritto nella colonna tx (-1 =
     # cursore), va a capo sullo stdplane che scorre ({#putegc}, {#putc}).
+    # Lo scrolling, una lettura dal C, per ultimo: quasi sempre l'EGC non va
+    # a capo (review della PR #51).
     def egc_line_break?(egc, tx, state, width)
-      scrolling_stdplane?(state) && line_break?(egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: width)
+      on_stdplane? && line_break?(egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: width) && state.scrolling?
     end
 
     # Esegue la chiamata C di una scrittura che va a capo sullo stdplane che
@@ -3446,10 +3451,11 @@ module Notcurses
     # e del C differiscono). La colonna la segue il wrapper: l'EGC che va a
     # capo ({#line_break?}) passa da {#line_break_call}, gli altri tengono il
     # GVL. Dopo un a capo rilegge cursore e dimensioni: il render può
-    # restringere lo stdplane.
+    # restringere lo stdplane. width sono le colonne di str, misurate dal
+    # chiamante: quando il resto entra nella riga lo scrive tutto insieme.
     # @return [Integer] colonne scritte; come ncplane_putstr_yx, negative se
     #   il C fallisce
-    def put_breaking_lines(ptr, y, x, str, state)
+    def put_breaking_lines(ptr, y, x, str, state, width)
       col = x.negative? ? state.cursor[1] : x
       cols = state.cols
       used = ::FFI::MemoryPointer.new(:size_t)
@@ -3459,6 +3465,12 @@ module Notcurses
       while off < bytes.bytesize
         rest = bytes.byteslice(off..)
         breaks = line_break?(rest, col, cols)
+        # "\n" sta solo all'inizio di un segmento (text_segments): se il resto entra nella riga nessun EGC va
+        # più a capo, e basta il ciclo di ncplane_putstr_yx, senza una previsione per EGC (review della PR #51)
+        if !breaks && col + width - ret <= cols
+          rc = FFI.ncplane_putstr_yx(ptr, y, x, rest)
+          return rc.negative? ? rc - ret : ret + rc
+        end
         rc = if breaks
           line_break_call do |free|
             free ? FFI.ncplane_putegc_yx_nogvl(ptr, y, x, rest, used) : FFI.ncplane_putegc_yx(ptr, y, x, rest, used)
@@ -3634,7 +3646,7 @@ module Notcurses
         end
         rc = with_glyph_kept(ptr, seg, sy, sx, state, width: widths[i], single: single) do
           if stained then FFI.ncplane_putstr_stained(ptr, seg)
-          elsif breaking then put_breaking_lines(ptr, sy, sx, seg, state)
+          elsif breaking then put_breaking_lines(ptr, sy, sx, seg, state, widths[i])
           elsif i.zero? then FFI.ncplane_putstr_yx(ptr, ty, tx, seg)
           else FFI.ncplane_putstr(ptr, seg)
           end
