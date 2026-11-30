@@ -129,9 +129,9 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     expect(excluded.values - reasons.keys).to be_empty
   end
 
-  it 'conta 633 funzioni, senza nomi doppi' do
-    expect(attached.size).to eq(385)
+  it 'conta 637 funzioni, senza nomi doppi' do
+    expect(attached.size).to eq(389)
     expect(inline.size).to eq(248)
-    expect((attached + inline).uniq.size).to eq(633)
+    expect((attached + inline).uniq.size).to eq(637)
   end
 end

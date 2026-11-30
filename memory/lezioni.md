@@ -128,11 +128,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 
 - Un indirizzo di oggetto Ruby non è stabile, perché il GC compatta: non conservarlo in un `userptr` di notcurses. Per
   lo stesso motivo `nctab_userptr` non serve: i dati stanno in `Tab` e nella closure (Fase 2).
-- Le scritture brevi e il render non rilasciano il GVL, per non aprire altre occasioni di ingresso concorrente nel C.
-  Per i callback sincroni non serve una coda di errori per thread: con il contesto serializzato l'errore viene
-  rilanciato prima che l'operazione ceda il contesto (Fase 2). Lo studio ICH-602 riapre la scelta per il render: con
-  ICH-609 il frame intero rilascia il GVL dalla porta esclusiva di `Guard`, attiva di default, e le scritture brevi
-  tengono il GVL ([studio-gvl.md](studio-gvl.md), sezioni 4 e 6). Finché ICH-609 non è fatta, vale la scelta di prima.
+- Le scritture brevi non rilasciano il GVL, per non aprire altre occasioni di ingresso concorrente nel C (Fase 2). La
+  scrittura del frame (`Context#render`, `#refresh`, `Plane#render_pile`, e `Plane#scrollup` e `#scrollup_child`
+  sullo stdplane) lo rilascia dalla porta esclusiva di `Guard`, attiva di default e spenta da
+  `Context.new(release_gvl: false)` (ICH-609, scelte dell'utente del 2026-11-30; design in
+  [studio-gvl.md](studio-gvl.md), sezioni 4 e 6). Per i callback sincroni non serve una coda di errori per thread: un
+  callback chiamato dal C rientra dallo stesso thread, e l'errore viene rilanciato prima che l'operazione esca dalla
+  porta. Fuori dalla porta restano il frame di `Visual#stream`, le righe che fanno scorrere lo stdplane (ICH-611) e
+  `Direct` (ICH-612). Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
+  controllo `Thread#alive?` nel ciclo di attesa).
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e

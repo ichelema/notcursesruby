@@ -21,7 +21,9 @@ module Notcurses
   # un solo thread alla volta nello stack di input (notcurses_input.3): mentre
   # il thread gira, {Context#get} legge solo il buffer. +notcurses_getvec+ non
   # rilascia il GVL, quindi una lettura non si sovrappone al codice Ruby degli
-  # altri thread; {Context#close} ferma il thread prima di +notcurses_stop+
+  # altri thread. Durante una scrittura del frame senza GVL ({Guard.exclusive})
+  # la lettura aspetta all'ingresso di {Context#getvec_into}, come le chiamate
+  # degli altri thread. {Context#close} ferma il thread prima di +notcurses_stop+
   # ({#halt}). Gli eventi rimasti nel buffer dopo run arrivano al
   # {Context#get} o al run successivo.
   #

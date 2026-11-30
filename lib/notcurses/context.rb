@@ -283,6 +283,15 @@ module Notcurses
     # @param scrolling [Boolean] NCOPTION_SCROLLING (stdplane che scorre)
     # @param cli_mode [Boolean] NCOPTION_CLI_MODE (no_alternate_screen,
     #   no_clear_bitmaps, preserve_cursor e scrolling insieme)
+    # @param release_gvl [Boolean] true (default) = la scrittura del frame
+    #   ({#render}, {#refresh}, {Plane#render_pile}, e {Plane#scrollup} e
+    #   {Plane#scrollup_child} sullo stdplane) rilascia il GVL mentre aspetta
+    #   il terminale, se nessun altro thread è dentro un'operazione del
+    #   wrapper: gli altri thread Ruby girano, e le loro chiamate al wrapper
+    #   aspettano all'ingresso la fine della scrittura. Con un thread Ruby che
+    #   calcola, la scrittura torna solo al turno del GVL (fino a circa 100 ms
+    #   per thread). false = la scrittura tiene il GVL: gli altri thread Ruby
+    #   restano fermi fino alla sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
@@ -326,8 +335,9 @@ module Notcurses
                    inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
                    no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
                    no_alternate_screen: false, no_font_changes: false, drain_input: false,
-                   scrolling: false, cli_mode: false)
+                   scrolling: false, cli_mode: false, release_gvl: true)
       Util.bool!(core, 'core')
+      @release_gvl = Util.bool!(release_gvl, 'release_gvl')
       opts = FFI::NotcursesOptions.new
       @termtype = Util.c_string(termtype, 'termtype')
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
@@ -638,8 +648,16 @@ module Notcurses
       end
     end
 
+    # true se la scrittura del frame rilascia il GVL (release_gvl: di
+    # {#initialize}).
+    #
+    # @return [Boolean]
+    def release_gvl? = @release_gvl
+
     # Disegna la pila dello stdplane sul terminale (+notcurses_render+:
-    # +ncpile_render+ più +ncpile_rasterize+).
+    # +ncpile_render+ più +ncpile_rasterize+). Con release_gvl: true la
+    # scrittura rilascia il GVL se nessun altro thread è dentro il wrapper
+    # (vedi {#initialize}).
     #
     # @return [self]
     # @raise [RenderError] se il render fallisce
@@ -648,14 +666,22 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def render
       Guard.run do
-        rc = FFI.notcurses_render(to_ptr)
-        raise_callback_errors!
+        stdn = FFI.notcurses_stdplane(to_ptr)
+        # le due metà di notcurses_render (inline_reimpl.rb) nella stessa sezione esclusiva: fra le due nessun altro
+        # thread scrive sui piani
+        rc = Guard.exclusive(@release_gvl) do |free|
+          r = FFI.ncpile_render(stdn)
+          r = free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn) if r.zero?
+          raise_callback_errors!
+          r
+        end
         Util.check!(rc, RenderError, 'notcurses_render')
         self
       end
     end
 
     # Ridisegna tutto il terminale e aggiorna le dimensioni (+notcurses_refresh+).
+    # Rilascia il GVL come {#render}.
     #
     # @return [Array(Integer, Integer)] [righe, colonne] dell'area di rendering
     #   (il terminale meno i margini), come {#dims}
@@ -663,10 +689,14 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def refresh
       Guard.run do
+        ptr = to_ptr
         rows = ::FFI::MemoryPointer.new(:uint)
         cols = ::FFI::MemoryPointer.new(:uint)
-        rc = FFI.notcurses_refresh(to_ptr, rows, cols)
-        raise_callback_errors!
+        rc = Guard.exclusive(@release_gvl) do |free|
+          r = free ? FFI.notcurses_refresh_nogvl(ptr, rows, cols) : FFI.notcurses_refresh(ptr, rows, cols)
+          raise_callback_errors!
+          r
+        end
         Util.check!(rc, RenderError, 'notcurses_refresh')
         [rows.read_uint, cols.read_uint]
       end

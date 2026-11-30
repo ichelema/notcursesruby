@@ -24,7 +24,11 @@ module Notcurses
   # due chiamate C non si sovrappongono, tranne {Visual#stream} e le chiamate
   # che leggono un file ({Visual.from_file}, {Visual#decode},
   # {Visual#decode_loop}), che lo rilasciano: durante queste chiamate il blocco
-  # gira insieme al loro C (non scrivere sulla stessa pila senza un lock). Una sequenza di chiamate del
+  # gira insieme al loro C (non scrivere sulla stessa pila senza un lock). La
+  # scrittura del frame ({Context#render}, {Plane#render_pile}, ...) rilascia
+  # il GVL solo quando nessun altro thread è dentro il wrapper, e intanto la
+  # chiamata del blocco aspetta al suo ingresso: anche lei non si sovrappone
+  # al C (vedi release_gvl: di {Context#initialize}). Una sequenza di chiamate del
   # thread principale (per esempio putstr seguito da render) può essere
   # interrotta tra una chiamata e l'altra dal blocco. Il wrapper non aggiunge
   # lock: se il blocco e il thread principale usano gli stessi oggetti,
@@ -33,8 +37,9 @@ module Notcurses
   # piano mentre l'FdPlane è aperto: tra un blocco e l'altro il blocco
   # troverebbe un piano chiuso (ClosedError); durante il blocco l'accesso non
   # è protetto. Dentro il blocco le interruzioni asincrone (Thread#kill,
-  # Thread#raise, Timeout) arrivano solo alle attese (sleep, IO, Queue, ...)
-  # e alle chiamate che rilasciano il GVL ({Visual#stream} e le letture di un
+  # Thread#raise, Timeout) arrivano solo alle attese (sleep, IO, Queue, ...,
+  # anche l'attesa all'ingresso di una chiamata mentre un altro thread scrive
+  # il frame senza GVL) e alle chiamate che rilasciano il GVL ({Visual#stream} e le letture di un
   # file: {Visual.from_file}, {Visual#decode}, {Visual#decode_loop}), mai a
   # metà delle altre chiamate del wrapper. Durante una lettura l'interruzione
   # sveglia la chiamata C e arriva al suo ritorno: {Visual.from_file}

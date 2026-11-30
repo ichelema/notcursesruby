@@ -27,12 +27,61 @@ module Notcurses
   # operazioni in corso; chi esce toglie la sua prima di leggere la coda:
   # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo.
   #
+  # == Porta esclusiva (ICH-609)
+  #
+  # Due chiamate C del wrapper non si sovrappongono perché tengono il GVL.
+  # Una chiamata che lo rilascia per aspettare il terminale (la scrittura del
+  # frame) passa da {exclusive}: rilascia il GVL solo se nessun altro thread è
+  # dentro un'operazione del wrapper, e intanto chi entra in {run} da un altro
+  # thread aspetta all'ingresso. Le operazioni che tengono il GVL si alternano
+  # come prima: il wrapper non serializza i metodi.
+  #
+  # Stato, accanto alle operazioni e alla coda:
+  # - +@gate+: un Mutex preso solo con +try_lock+. Dice chi può scrivere
+  #   +@exclusive+; nessuno lo aspetta, quindi una porta occupata fa tenere il
+  #   GVL alla chiamata, non ferma nessuno.
+  # - +@exclusive+: il Thread dentro una chiamata senza GVL, o nil. Lo legge
+  #   ogni {run}: è l'unico costo sul percorso veloce.
+  # - +@waiting+: un elemento per ogni thread fermo all'ingresso.
+  #
+  # Protocollo, con gli stessi passi indivisibili del contatore. Chi entra in
+  # {run} scrive la sua operazione, poi legge +@exclusive+: se è di un altro
+  # thread toglie la sua operazione, aspetta e ricomincia. Chi vuole
+  # l'esclusiva è già dentro una {run}: prende +@gate+, scrive +@exclusive+,
+  # poi conta le operazioni; con la sola sua rilascia il GVL, altrimenti
+  # libera la porta e tiene il GVL. Almeno uno dei due vede l'altro: mentre
+  # un thread è nel C senza GVL nessun altro thread è nel corpo di una {run}.
+  #
+  # Il proprietario è il Thread, non il Fiber: un callback chiamato dal C
+  # dentro la chiamata esclusiva rientra in {run} dallo stesso thread e passa,
+  # anche su Ruby 3.1, dove {Util.blocking} lo esegue in un Fiber nuovo. Chi
+  # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
+  # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
+  # l'esclusiva del render successivo e non rinvia la chiusura del contesto.
+  # Un figlio creato con +fork+ (Process._fork) riparte con la porta vuota: il
+  # thread che la teneva nel figlio non esiste.
+  #
+  # Le misure sono in benchmark/gvl/ (studio ICH-602): run.rb per le pause
+  # degli altri thread, facts.rb con i contatori di gate.rb per la porta.
+  #
   # @api private
   module Guard
+    # Ogni quanti secondi chi aspetta all'ingresso rilegge la porta.
+    WAIT_STEP_S = 0.0002
+    # Per quanti secondi al più il thread esclusivo, alla fine della
+    # chiamata, cede il GVL a chi ha aspettato: senza, in un ciclo di render
+    # stretto chi aspetta non entra mai.
+    HAND_OFF_S = 0.002
+    HAND_OFF_STEP_S = 0.0001
+    private_constant :WAIT_STEP_S, :HAND_OFF_S, :HAND_OFF_STEP_S
+
     # rubocop:disable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable -- stato del
     # processo, aggiornato senza punti di interruzione
     @ops = [] # un elemento per operazione in corso
     @pending = []
+    @gate = Mutex.new
+    @exclusive = nil
+    @waiting = [] # un elemento per thread fermo all'ingresso
 
     class << self
       # @return [Integer] operazioni del wrapper in corso
@@ -40,7 +89,8 @@ module Notcurses
 
       # Esegue il blocco come operazione in corso: una chiusura richiesta
       # durante il blocco avviene alla sua uscita (o a quella dell'ultima
-      # operazione ancora in corso).
+      # operazione ancora in corso). Se un altro thread è in una chiamata
+      # senza GVL ({exclusive}), prima aspetta che finisca.
       #
       # @return [Object] il valore del blocco
       # @raise [Exception] l'eccezione del blocco, oppure l'errore della
@@ -49,6 +99,15 @@ module Notcurses
         @ops << true
         counted = true
         begin
+          while (owner = @exclusive) && !owner.equal?(Thread.current)
+            # chi aspetta non è un'operazione in corso: come all'uscita, prima toglie la sua, poi legge la coda
+            counted = false # rubocop:disable Lint/UselessAssignment -- letto dall'ensure se un'eccezione arriva qui
+            @ops.pop
+            settle(nil) if @ops.empty? && !@pending.empty?
+            wait_gate
+            @ops << true
+            counted = true
+          end
           yield
         rescue Exception => e # rubocop:disable Lint/RescueException
           failed = e
@@ -58,6 +117,46 @@ module Notcurses
             counted = false # rubocop:disable Lint/UselessAssignment -- letto da un ensure rieseguito
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
+          end
+        end
+      end
+
+      # Esegue il blocco, da dentro una {run} del thread, e gli dice se la
+      # chiamata C può rilasciare il GVL. Con enabled il blocco gira dentro
+      # {Util.blocking} e <tt>Thread.handle_interrupt(Object => :never)</tt>:
+      # un'eccezione asincrona (Thread#raise, Timeout) arriva alla sua uscita,
+      # dopo il valore di ritorno del C; senza, arriverebbe dentro ruby-ffi al
+      # ritorno del C e il valore si perderebbe. Annidata in un'altra
+      # operazione dello stesso thread, con la porta occupata o con un altro
+      # thread dentro il wrapper, free è false: la chiamata tiene il GVL.
+      #
+      # @param enabled [Boolean] false = free è false e il blocco gira come
+      #   prima (Context.new con release_gvl: false)
+      # @yieldparam free [Boolean] true = nessun altro thread è dentro il
+      #   wrapper, e nessuno entra finché il blocco non torna
+      # @return [Object] il valore del blocco
+      # @raise [Exception] l'eccezione del blocco
+      def exclusive(enabled)
+        return yield false unless enabled
+
+        Util.blocking do
+          Thread.handle_interrupt(Object => :never) do
+            nested = @gate.owned? # annidata nello stesso Fiber: la porta è già di questo thread
+            free = false
+            begin
+              if !nested && @gate.try_lock
+                @exclusive = Thread.current # prima il flag…
+                free = @ops.size == 1 # …poi le operazioni in corso: solo la mia
+                leave_gate unless free
+              end
+              yield free
+            ensure
+              # sullo stato, non su free: un'eccezione arrivata dopo try_lock non lascia la porta chiusa
+              if !nested && @gate.owned?
+                leave_gate
+                hand_off unless @waiting.empty?
+              end
+            end
           end
         end
       end
@@ -90,7 +189,56 @@ module Notcurses
         nil
       end
 
+      # Nel figlio di un fork: la porta torna vuota. Il thread che la teneva
+      # nel padre nel figlio non esiste, e ogni {run} lo aspetterebbe per
+      # sempre.
+      #
+      # @return [nil]
+      def reset_gate_after_fork
+        @gate = Mutex.new
+        @exclusive = nil
+        @waiting = []
+        nil
+      end
+
       private
+
+      def leave_gate
+        @exclusive = nil # per primo: chi aspetta legge solo questo
+        @gate.unlock
+      end
+
+      # Aspetta la fine della chiamata senza GVL di un altro thread. sleep e
+      # non Mutex#lock: vale anche in un gestore trap.
+      def wait_gate
+        @waiting << true
+        begin
+          sleep WAIT_STEP_S while (owner = @exclusive) && !owner.equal?(Thread.current)
+        ensure
+          @waiting.pop
+        end
+      end
+
+      # Cede il GVL finché chi ha aspettato all'ingresso è entrato, al più
+      # HAND_OFF_S. Intanto l'operazione di questo thread non è in corso (il
+      # C è già tornato): chi entra può avere a sua volta l'esclusiva, per
+      # esempio il blocco di un FdPlane che fa un render. Poi rientra come
+      # ogni operazione, e aspetta se nel frattempo un altro thread è in una
+      # chiamata senza GVL.
+      def hand_off
+        @ops.pop
+        begin
+          limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HAND_OFF_S
+          sleep HAND_OFF_STEP_S until @waiting.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > limit
+        ensure
+          @ops << true
+          while (owner = @exclusive) && !owner.equal?(Thread.current)
+            @ops.pop
+            wait_gate
+            @ops << true
+          end
+        end
+      end
 
       # Con failed (un'eccezione già in volo dal blocco) l'errore di una
       # chiusura diventa un avviso: non sostituisce quella eccezione.
@@ -109,4 +257,20 @@ module Notcurses
     end
     # rubocop:enable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable
   end
+
+  # Nel figlio di ogni fork (Process._fork, Ruby >= 3.1) azzera la porta di
+  # {Guard}. Process.daemon non passa da Process._fork, ma con un contesto
+  # aperto solleva un errore prima del fork (DaemonGuard in context.rb).
+  # @api private
+  module GuardForkReset
+    # @return [Integer] il valore di Process._fork (0 nel figlio, il pid del
+    #   figlio nel padre)
+    def _fork
+      pid = super
+      Guard.reset_gate_after_fork if pid.zero?
+      pid
+    end
+  end
+  private_constant :GuardForkReset
+  Process.singleton_class.prepend(GuardForkReset)
 end

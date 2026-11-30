@@ -19,9 +19,11 @@
 # senza terminale. Un figlio che non risponde entro la scadenza riceve
 # SIGKILL e la riga dice «bloccato»; gli altri fatti continuano.
 #
-# I modi del figlio: today (le dichiarazioni FFI di lib/), blocking
-# (ncpile_rasterize ridichiarata con blocking: true, senza protezioni) e
-# gate (il prototipo della porta esclusiva di gate.rb: fatti 3, 4, 11 e 14).
+# I modi del figlio: today (release_gvl: false, il comportamento di prima di
+# ICH-609), blocking (come today, con ncpile_rasterize ridichiarata con
+# blocking: true, senza protezioni) e gate (release_gvl: true, la porta
+# esclusiva di lib/notcurses/guard.rb con i contatori di gate.rb: fatti 3, 4,
+# 11 e 14).
 
 require_relative "term"
 require "monitor"
@@ -414,7 +416,7 @@ ensure
   Signal.trap("USR1", old) if old
 end
 
-# Le misure del prototipo: chiamate senza GVL e con il GVL, attese all'ingresso di Guard.run per thread.
+# I contatori della porta: chiamate senza GVL e con il GVL, attese all'ingresso di Guard.run per thread.
 def gate_text(gate)
   return nil unless gate
 
@@ -555,7 +557,7 @@ def fact14(raw)
   raw[14] = {}
   chosen = ENV["PARTS"]&.chars || FACT14_PARTS.keys
   lines = chosen.map { |part| "#{part}. #{FACT14_PARTS.fetch(part)}: #{send("fact14#{part}", raw)}" }
-  "prototipo benchmark/gvl/gate.rb, modi today, blocking (senza protezioni) e gate#{rows(lines)}"
+  "porta di lib/notcurses/guard.rb, modi today, blocking (senza protezioni) e gate#{rows(lines)}"
 end
 
 def fact15(raw)
