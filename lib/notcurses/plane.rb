@@ -1986,7 +1986,7 @@ module Notcurses
         ty, tx = text_target!(text, cols, state, y: y, x: x, align: nil, stained: stained) { cols }
         rc = with_glyph_kept(ptr, text, ty, tx, state, width: cols, single: true) do
           if stained then FFI.ncplane_putegc_stained(ptr, text, nil)
-          elsif scrolling_stdplane?(state) && line_break?(text, tx.negative? ? state.cursor[1] : tx, state.cols, width: cols)
+          elsif egc_line_break?(text, tx, state, cols)
             # senza GVL un altro thread può cambiare la String dell'utente: il C ne legge una copia
             line_break_call do |free|
               free ? FFI.ncplane_putegc_yx_nogvl(ptr, ty, tx, text.dup, nil) : FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
@@ -2030,7 +2030,7 @@ module Notcurses
         ty, tx = text_target!(cell.egc, cols, state, y: y, x: x, align: nil, stained: false) { cols }
         rc = with_nccell(ptr, cell) do |nc|
           rehearse!(ptr, cell.egc, state: state) { |copy| FFI.ncplane_putc_yx(copy, ty, tx, nc) } if cell.egc.bytesize > 4
-          if scrolling_stdplane?(state) && line_break?(cell.egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: cols)
+          if egc_line_break?(cell.egc, tx, state, cols)
             line_break_call { |free| free ? FFI.ncplane_putc_yx_nogvl(ptr, ty, tx, nc) : FFI.ncplane_putc_yx(ptr, ty, tx, nc) }
           else
             FFI.ncplane_putc_yx(ptr, ty, tx, nc)
@@ -3405,6 +3405,12 @@ module Notcurses
       return false if col < cols - 1
 
       (width || FFI.ncstrwidth(text.byteslice(0, 4).force_encoding(Encoding::UTF_8)[0], nil, nil)) > 1
+    end
+
+    # true se un solo EGC largo width, scritto nella colonna tx (-1 =
+    # cursore), va a capo sullo stdplane che scorre ({#putegc}, {#putc}).
+    def egc_line_break?(egc, tx, state, width)
+      scrolling_stdplane?(state) && line_break?(egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: width)
     end
 
     # Esegue la chiamata C di una scrittura che va a capo sullo stdplane che
