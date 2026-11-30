@@ -113,7 +113,14 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - RSpec mette in testa al load path `lib/` e `spec/` della directory corrente: il comando Ruby 3.4.12 di
   [comandi.md](comandi.md) con `-I <worktree>/lib`, lanciato dal checkout principale, carica il `lib/` di `master` e
   dà un rosso falso (review del lotto 19). Lancialo dalla radice del worktree da provare, oppure aggiungi
-  `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`.
+  `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`. Con `bundle exec` non basta: il
+  `Gemfile` ha `gemspec`, e Bundler mette nel load path il `lib/` del checkout del `Gemfile` qualunque `-I` passi.
+  Per provare che una spec nuova fallisce con la lib di `master` (regola 11) usa l'rspec di Ruby 3.4.12 senza bundle,
+  con `-I <lib di master>`, da una directory senza `lib/` (lotto 20: con `bundle exec` la spec passava anche su master).
+- Coverage non conta il codice che gira in un Ractor diverso dal principale, come quello dei processi figli: il corpo
+  del Ractor dei job lasciava `lib/notcurses/ui/job.rb` all'89,66%, sotto il 90% per file. La spec esegue lo stesso
+  corpo nel Ractor principale con un canale finto, e così prova anche il ripiego per le eccezioni che non si copiano
+  (lotto 20, `background_spec.rb`).
 - `max_partial_bytes` non è un limite alla memoria di ogni riga: con `Subprocess` la riga terminata lo supera al
   massimo di un blocco da 8192 byte, con `append` diretto una riga consegnata intera in un blocco solo resta intera.
 
@@ -140,6 +147,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   senza un task pronto è ICH-614, che riapre la scelta di ICH-606.
 - Il callback FFI può riprendere il GVL, ma `rb_rescue2` di ruby-ffi intercetta le eccezioni e non i trasferimenti
   `throw`, `break`, `return`: l'`ensure` del trampolino resta obbligatorio (review della Fase 2).
+- `EventLoop#background` (ICH-608, scelte dell'utente del 2026-11-29): il job controlla la cancellazione leggendo un
+  byte di memoria nativa (`Job.cancelled?`), senza un secondo thread nel suo Ractor; il risultato passa per copia, non
+  con `move: true`, che manda in segfault Ruby 3.4.12 con più job concorrenti. Il blocco di Ruby 3.3/3.4 nel
+  `Ractor.receive` del thread di consegna è scritto nello YARD, e il canale nuovo è ICH-619
+  ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D6–D8).
 
 ## Review
 
@@ -167,6 +179,11 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 
   Dopo ogni decisione dell'utente rileggi tutte le sezioni che nominano le stesse funzioni. Prova ogni fatto anche nel
   caso sfavorevole: un buffer pieno o un terminale fermo. Sotto 20 campioni scrivi il massimo, non il p95.
+- Nel lotto 20 (ICH-608) le due review hanno trovato nei Ractor difetti che le prove con un job alla volta non vedono:
+  `move: true` passava da solo, e Ruby 3.4.12 andava in segfault con 2 job concorrenti che restituiscono String;
+  dopo il fix, un blocco di Ruby 3.3/3.4 appariva solo a 8 job × 20 ondate (a 3 ondate 0 su 120). Una prova di
+  Ractor usa più job concorrenti, risultati con molti oggetti e la scala del caso d'uso, e riporta la frequenza con
+  il campione: 0 su 5 non esclude un blocco che capita una volta su quattro.
 - Il verify di una PR che non deve cambiare il comportamento (lotto 9c, prestazioni) lancia lo stesso script con la
   lib di `master` e con quella della PR, e confronta gli output con `diff`: deve cambiare solo il pid. `screen` usa la
   lib del proprio checkout: per il confronto lancia `ncvt` direttamente con `ruby -I<lib> -r<skill>/snap.rb`,

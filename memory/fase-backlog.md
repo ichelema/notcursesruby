@@ -25,11 +25,10 @@ Windows.
   stop delle spec senza `notcurses/data`, la regola 24 sulla suite dei reviewer e i «Controlli finali» sulla CI di
   `master` (scelte dell'utente del 2026-11-28); la PR #44 (merge `0ac533d`) ha diviso le due suite della CI in job
   paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`), lotto 19 (gruppo I,
-  ICH-605, PR #48, merge `41a9e16`). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
-  del workflow: `opus`.
-- Al 2026-11-28, dopo il lotto 19, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
-  lotto 9c, ICH-608 dello studio ICH-601, ICH-609–612 dello studio ICH-602 e ICH-614 del lotto 19), ICH-463 in
-  Blocked.
+  ICH-605, PR #48, merge `41a9e16`), lotto 20 (gruppo J, ICH-608, PR #49, merge `4519af5`). La storia dei lotti sta
+  in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `opus`.
+- Al 2026-11-30, dopo il lotto 20, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
+  lotto 9c, ICH-609–612 dello studio ICH-602, ICH-614 del lotto 19 e ICH-619 del lotto 20), ICH-463 in Blocked.
 
 ## Criteri dei lotti
 
@@ -90,7 +89,8 @@ Creati il 2026-11-24 su richiesta dell'utente, dopo l'analisi delle prestazioni 
 Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fiber.md).
 
 - ICH-601, fatto (PR #45): calcolo parallelo in Ractor; design, fatti e scelte D1–D5 in
-  [studio-ractor.md](studio-ractor.md). Issue di implementazione: ICH-608 (gruppo J di [piano.md](piano.md)). Lezione
+  [studio-ractor.md](studio-ractor.md). Issue di implementazione: ICH-608 (fatta nel lotto 20, PR #49), che ha aperto
+  ICH-619 (gruppo N di [piano.md](piano.md)). Lezione
   della review: ogni fatto dello studio ha una prova in `benchmark/ractor/facts.rb` ([lezioni.md](lezioni.md)).
 - ICH-602, fatto (PR #47): rilascio del GVL nelle scritture sul terminale; inventario, fatti, porta esclusiva in
   `Guard` e scelte D1–D5 in [studio-gvl.md](studio-gvl.md). Issue di implementazione: ICH-609, ICH-611 e ICH-612
