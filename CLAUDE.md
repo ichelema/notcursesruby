@@ -40,7 +40,11 @@ Quando l'utente chiede di riprendere o di continuare (per esempio: riprendi, con
 2. Porta `master` in pari con `git pull --ff-only origin master`.
 3. Leggi [handoff.md](handoff.md) per intero. Confronta lo stato che descrive con git, la CI e Linear: se non
    coincide, vale lo stato reale; dillo all'utente in una riga.
-4. Fai il recall in Hindsight sul lavoro del prossimo passo (sezione «Hindsight»).
+4. Se il prossimo passo apre un lotto nuovo (`1_create-worktree`, `2_work-issue` o il passo 0 di una issue), fai il
+   recall in Hindsight sulle issue del lotto (sezione «Hindsight»). Se il prossimo passo chiude un lotto o ne
+   controlla la chiusura, non fare il recall: per sapere se il retain del lotto è stato fatto basta
+   `mcp__hindsight__list_operations` con `{"type": "retain", "limit": 5}`, e i fatti del retain si prendono dal commit
+   della memoria e dalla PR. Negli altri casi fai il recall solo se il prossimo passo ne ha bisogno.
 5. Leggi per intero [memory/regole.md](memory/regole.md) e la coda in [memory/piano.md](memory/piano.md). Apri gli
    altri file solo quando `handoff.md` li cita per il lotto, oppure quando [memory/indice.md](memory/indice.md) te li
    indica. La storia dei lotti sta in git, nelle PR e in Linear.
@@ -223,8 +227,9 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
   shell. L'unica eccezione è la lettura completa di un periodo con `curl` in GET, descritta nella skill.
 - Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra le pagine di conoscenza del bank:
   sono un consiglio, come il recall.
-- **Recall** (`mcp__hindsight__recall`) alla ripresa e all'inizio di ogni lotto, con una query sulle issue, sul
-  codice e sui componenti del lotto. Riportane l'esito nel piano di `2_work-issue` (regola «Memoria nel piano»):
+- **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sul codice e sui
+  componenti del lotto; alla ripresa solo nei casi del passo 4 di «Come riprendere il lavoro». Riportane l'esito
+  nel piano di `2_work-issue` (regola «Memoria nel piano»):
 
   ```json
   {"query": "<issue, file e componenti del lotto>", "budget": "high", "tags": ["claude-code", "repo:notcursesruby"], "tags_match": "any"}
