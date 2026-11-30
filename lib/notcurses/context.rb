@@ -239,6 +239,23 @@ module Notcurses
     # @api private
     attr_reader :base_restores
 
+    # Veti di {Guard.exclusive}. resize_veto è vero quando il contesto ha un
+    # callback Ruby di resize dell'utente, che notcurses chiama dentro
+    # +notcurses_refresh+ e +ncplane_scrollup+ dello stdplane; raster_veto
+    # anche quando +ncpile_rasterize+ può chiamarlo: con il gestore di
+    # SIGWINCH di notcurses fa +notcurses_refresh+ dopo un resize
+    # (render.c:1538-1541, in.c:31-39).
+    # @return [Proc]
+    # @api private
+    attr_reader :resize_veto, :raster_veto
+
+    # Segna che il contesto ha un callback di resize dell'utente. Il flag non
+    # torna indietro: seguire close, dup e i cambi di callback non serve,
+    # perché il veto fa solo tenere il GVL.
+    # @return [true]
+    # @api private
+    def user_resize! = (@user_resize = true)
+
     # Avvia notcurses (+notcurses_init+, o +notcurses_core_init+ con core: true).
     #
     # @param termtype [String, nil] voce terminfo del terminale; nil = variabile
@@ -290,8 +307,16 @@ module Notcurses
     #   wrapper: gli altri thread Ruby girano, e le loro chiamate al wrapper
     #   aspettano all'ingresso la fine della scrittura. Con un thread Ruby che
     #   calcola, la scrittura torna solo al turno del GVL (fino a circa 100 ms
-    #   per thread). false = la scrittura tiene il GVL: gli altri thread Ruby
-    #   restano fermi fino alla sua fine
+    #   per thread). Un callback di resize dell'utente (resize: di
+    #   {Plane#create_child}, {Plane#set_resize_callback}) non gira mai durante
+    #   la scrittura senza GVL, perché potrebbe aspettare un altro thread che
+    #   usa il wrapper: dopo il primo callback registrato {#refresh},
+    #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Su Ruby
+    #   3.1-3.4 un gestore +trap+ che gira durante la scrittura e aspetta un
+    #   altro thread che usa il wrapper (join, Queue#pop) resta fermo per
+    #   sempre; su Ruby 4.0 il gestore gira dopo la scrittura. false = la
+    #   scrittura tiene il GVL: gli altri thread Ruby restano fermi fino alla
+    #   sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
@@ -414,6 +439,9 @@ module Notcurses
         @mice_enabled = false
         @drain_input = drain_input
         @no_winch_sighandler = no_winch_sighandler
+        @user_resize = false
+        @resize_veto = -> { @user_resize }
+        @raster_veto = -> { @user_resize && !@no_winch_sighandler }
         @linesigs_flag = initial_linesigs_flag
         @held_signal_keys = {}
         @input_reader = nil
@@ -667,14 +695,15 @@ module Notcurses
     def render
       Guard.run do
         stdn = FFI.notcurses_stdplane(to_ptr)
-        # le due metà di notcurses_render (inline_reimpl.rb) nella stessa sezione esclusiva: fra le due nessun altro
-        # thread scrive sui piani
-        rc = Guard.exclusive(@release_gvl) do |free|
-          r = FFI.ncpile_render(stdn)
-          r = free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn) if r.zero?
-          raise_callback_errors!
-          r
+        # le due metà di notcurses_render (inline_reimpl.rb). ncpile_render chiama i callback di resize, anche
+        # dell'utente, e gira fuori dalla porta, come prima di ICH-609; solo la scrittura del frame passa da lì
+        rc = FFI.ncpile_render(stdn)
+        if rc.zero?
+          rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
+            free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
+          end
         end
+        raise_callback_errors!
         Util.check!(rc, RenderError, 'notcurses_render')
         self
       end
@@ -692,7 +721,7 @@ module Notcurses
         ptr = to_ptr
         rows = ::FFI::MemoryPointer.new(:uint)
         cols = ::FFI::MemoryPointer.new(:uint)
-        rc = Guard.exclusive(@release_gvl) do |free|
+        rc = Guard.exclusive(@release_gvl, veto: @resize_veto) do |free|
           r = free ? FFI.notcurses_refresh_nogvl(ptr, rows, cols) : FFI.notcurses_refresh(ptr, rows, cols)
           raise_callback_errors!
           r

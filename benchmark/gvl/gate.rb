@@ -84,9 +84,11 @@ module GvlGate
     # La decisione di lib/ si legge all'ingresso del blocco: free true è
     # :free; altrimenti leave_gate chiamata prima del blocco vuol dire che la
     # porta era presa ma un altro thread era dentro (:ops), e il resto è porta
-    # occupata o chiamata annidata (:busy).
-    def exclusive(enabled)
-      return super unless enabled
+    # occupata o chiamata annidata (:busy). Con il veto (un callback di resize
+    # dell'utente) la chiamata non passa dalla porta e non si conta, come con
+    # enabled false.
+    def exclusive(enabled, veto: nil)
+      return super unless enabled && !veto&.call
 
       Thread.current.thread_variable_set(LEFT, false)
       super do |free|

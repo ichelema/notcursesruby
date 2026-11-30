@@ -466,6 +466,8 @@ module Notcurses
       else
         raise TypeError, "resize deve essere un Symbol o rispondere a call, non #{resize.class}" unless resize.respond_to?(:call)
 
+        # prima che il C lo installi, dentro la Guard.run del chiamante: il veto di Guard.exclusive lo vede (ICH-609)
+        context.user_resize!
         [ruby_resize_function(context, resize), resize]
       end
     end
@@ -965,18 +967,17 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         Util.bool!(rasterize, 'rasterize')
-        # come Context#render: le due metà nella stessa sezione esclusiva. next e non return: su Ruby 3.1, sotto
-        # un Fiber scheduler, il blocco gira in un Fiber nuovo (Util.blocking)
-        Guard.exclusive(rasterize && @context.release_gvl?) do |free|
-          rc = FFI.ncpile_render(ptr)
-          @context.raise_callback_errors!
-          Util.check!(rc, RenderError, 'ncpile_render')
-          next unless rasterize
+        # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
+        rc = FFI.ncpile_render(ptr)
+        @context.raise_callback_errors!
+        Util.check!(rc, RenderError, 'ncpile_render')
+        return self unless rasterize
 
-          rc = free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
-          @context.raise_callback_errors!
-          Util.check!(rc, RenderError, 'ncpile_rasterize')
+        rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
+          free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
         end
+        @context.raise_callback_errors!
+        Util.check!(rc, RenderError, 'ncpile_rasterize')
         self
       end
     end
@@ -1337,8 +1338,9 @@ module Notcurses
         raise PlaneError, 'scrollup: il piano non ha lo scrolling attivo' unless scrolling?
 
         FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
-        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1807-1808): la scrittura del frame
-        rc = Guard.exclusive(@context.release_gvl? && stdplane?) do |free|
+        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1807-1808): la scrittura del frame, e i
+        # callback di resize (veto)
+        rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
           r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
           @context.raise_callback_errors!
           r
@@ -1364,7 +1366,7 @@ module Notcurses
         ptr = to_ptr
         cptr = same_context_plane!(child, 'child')
         # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1832)
-        rc = Guard.exclusive(@context.release_gvl? && stdplane?) do |free|
+        rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
           @context.raise_callback_errors!
           r

@@ -127,6 +127,30 @@ RSpec.describe Notcurses::Guard do
       end
     end
 
+    it "con il veto vero free è false e la porta resta libera" do
+      described_class.run do
+        described_class.exclusive(true, veto: -> { true }) do |free|
+          expect(free).to be(false)
+          expect(gate).not_to be_locked
+        end
+      end
+    end
+
+    it "il veto si rilegge a porta chiusa, dopo il conteggio: vero solo alla seconda lettura, free è false" do
+      owners = []
+      veto = lambda do
+        owners << owner
+        owners.size > 1
+      end
+      described_class.run do
+        described_class.exclusive(true, veto: veto) do |free|
+          expect(free).to be(false)
+          expect(owner).to be_nil
+        end
+      end
+      expect(owners).to eq([nil, Thread.current])
+    end
+
     it "annidata nella stessa chiamata: run passa e la seconda exclusive ha free false" do
       frees = described_class.run do
         described_class.exclusive(true) do |outer|

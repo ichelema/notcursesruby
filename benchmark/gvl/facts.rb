@@ -515,7 +515,8 @@ def fact14e(raw)
     close = r["close"]
     task_text = task["error"] || refresh_text(task)
     waits = other["calls"]["waits"].map { |name, w| "#{name} #{w["count"]}" }
-    "callback di resize dentro un refresh senza GVL: #{refresh_text(r["refresh"])}. Lo stesso da un task di EventLoop " \
+    "callback di resize dell'utente dentro un refresh (veto della porta: il refresh tiene il GVL e il callback " \
+      "gira a porta aperta): #{refresh_text(r["refresh"])}. Lo stesso da un task di EventLoop " \
       "(scheduler presente #{task["scheduler"]}, uscita #{task["reason"]}): #{task_text}. Render in un altro thread " \
       "(#{other["render"]} in #{num(other["render_ms"])} ms, #{other["calls"]["free"]} senza GVL): Plane#cursor_y dal " \
       "thread principale 20 ms dopo #{other["main"]} in #{fmt(other["main_ms"])} ms, da un gestore trap 30 ms dopo " \

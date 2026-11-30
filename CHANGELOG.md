@@ -68,7 +68,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   chiamate C non si sovrappongono mai. Un'eccezione asincrona (`Thread#raise`, `Timeout`) arriva all'uscita della
   scrittura, con il frame scritto. Con un thread Ruby che calcola, la scrittura torna solo al turno del GVL (fino
   a circa 100 ms per thread) e i render al secondo calano: `Context.new(release_gvl: false)` tiene il GVL durante
-  la scrittura, come prima. I task di `EventLoop#async` restano fermi durante il render. Un figlio creato con
+  la scrittura, come prima. Un callback di resize dell'utente non gira mai durante la scrittura senza GVL, perché
+  potrebbe aspettare un altro thread che usa il wrapper: dopo il primo callback registrato `Context#refresh` e lo
+  scroll dello stdplane tengono il GVL, mentre `render` lo rilascia ancora. Su Ruby 3.1-3.4 un gestore `trap` che
+  gira durante la scrittura e aspetta un altro thread che usa il wrapper resta fermo per sempre (con
+  `release_gvl: false` no). I task di `EventLoop#async` restano fermi durante il render. Un figlio creato con
   `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream`, le
   righe che fanno scorrere lo stdplane e `Direct` tengono il GVL. `benchmark/gvl/` misura il codice finale.
 - Durante `Notcurses::UI::App#run`, `Notcurses::UI::LogView#append` e `#clear` cambiano subito `#lines`, ma la vista

@@ -52,9 +52,12 @@ module Notcurses
   # libera la porta e tiene il GVL. Almeno uno dei due vede l'altro: mentre
   # un thread è nel C senza GVL nessun altro thread è nel corpo di una {run}.
   #
-  # Il proprietario è il Thread, non il Fiber: un callback chiamato dal C
-  # dentro la chiamata esclusiva rientra in {run} dallo stesso thread e passa,
-  # anche su Ruby 3.1, dove {Util.blocking} lo esegue in un Fiber nuovo. Chi
+  # Il proprietario è il Thread, non il Fiber: un callback interno del
+  # wrapper (:marginalized, :placewithin) chiamato dal C dentro la chiamata
+  # esclusiva rientra in {run} dallo stesso thread e passa, anche su Ruby
+  # 3.1, dove {Util.blocking} lo esegue in un Fiber nuovo. Un callback
+  # dell'utente non gira mai a porta chiusa (veto di {exclusive}): potrebbe
+  # aspettare un altro thread che usa il wrapper. Chi
   # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
   # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
   # l'esclusiva del render successivo e non rinvia la chiusura del contesto.
@@ -130,14 +133,24 @@ module Notcurses
       # operazione dello stesso thread, con la porta occupata o con un altro
       # thread dentro il wrapper, free è false: la chiamata tiene il GVL.
       #
+      # La porta si chiude solo attorno a una chiamata C che non può chiamare
+      # un callback Ruby dell'utente: un callback che aspetta un altro thread
+      # che usa il wrapper resterebbe fermo per sempre (review della PR #50).
+      # veto dice se la chiamata può farlo; si legge prima della porta e di
+      # nuovo a porta chiusa, dopo il conteggio: chi registra un callback lo fa
+      # dentro una {run}, quindi o è ancora dentro (free false) o il veto è già
+      # vero.
+      #
       # @param enabled [Boolean] false = free è false e il blocco gira come
       #   prima (Context.new con release_gvl: false)
+      # @param veto [#call, nil] true = la chiamata C può chiamare un callback
+      #   Ruby dell'utente: free è false
       # @yieldparam free [Boolean] true = nessun altro thread è dentro il
       #   wrapper, e nessuno entra finché il blocco non torna
       # @return [Object] il valore del blocco
       # @raise [Exception] l'eccezione del blocco
-      def exclusive(enabled)
-        return yield false unless enabled
+      def exclusive(enabled, veto: nil)
+        return yield false unless enabled && !veto&.call
 
         Util.blocking do
           Thread.handle_interrupt(Object => :never) do
@@ -146,7 +159,7 @@ module Notcurses
             begin
               if !nested && @gate.try_lock
                 @exclusive = Thread.current # prima il flag…
-                free = @ops.size == 1 # …poi le operazioni in corso: solo la mia
+                free = @ops.size == 1 && !veto&.call # …poi le operazioni in corso (solo la mia) e il veto
                 leave_gate unless free
               end
               yield free

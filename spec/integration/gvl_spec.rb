@@ -20,6 +20,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # kernel senza aspettare), un thread "ticker" che fa sleep 0.001 in un
   # ciclo e tiene la pausa più lunga fra due tick.
   def prelude = <<~'RUBY'
+    require "io/console" # IO#winsize= per le prove del resize
     require "json"
     require "notcurses"
     $stdout.sync = true
@@ -341,6 +342,113 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     other = results.fetch("other_render")
     expect([other["nogvl"], other["main_y"].is_a?(Integer), other["trap_y"].is_a?(Integer)]).to eq([true, true, true]), info
     %w[k m p v w].each { |ch| expect(cells(log, ch)).to eq(60 * 200), "frame #{ch}: #{cells(log, ch)} celle\n#{info}" }
+  end
+
+  # Review della PR #50, finding 1: un callback di resize dell'utente che
+  # aspetta un altro thread che usa il wrapper. Con la porta chiusa durante il
+  # callback l'altro thread aspetterebbe all'ingresso per sempre; su master,
+  # e con release_gvl: false, entra. ncpile_render gira fuori dalla porta, e
+  # refresh e scrollup, che chiamano i callback dentro la chiamata C, tengono
+  # il GVL se il contesto ha un callback di resize dell'utente (veto). Il join
+  # ha una scadenza: prima del fix l'esempio fallisce in WAIT_S secondi.
+  def resize_wait_script = <<~RUBY
+    watch_nogvl!
+    op = ENV.fetch("NC_OP")
+    nc = open_context(scrolling: op == "scrollup")
+    joined = []
+    if ENV["NC_SYMBOL"]
+      nc.stdplane.create_child(rows: 5, cols: 10, resize: :placewithin)
+    else
+      cb = lambda do |plane|
+        joined << !Thread.new { plane.dims }.join(WAIT_S).nil?
+        0
+      end
+      nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
+    end
+    $stdin.winsize = [70, 220]
+    t0 = now
+    case op
+    when "render" then nc.render
+    when "render_pile" then nc.stdplane.render_pile
+    when "refresh" then nc.refresh
+    when "scrollup" then nc.stdplane.scrollup
+    end
+    report "resize", {joined: joined, ms: ms(now - t0), nogvl: !nogvl_span(Thread.main, t0).nil?}
+    nc.close
+  RUBY
+
+  {"render" => true, "render_pile" => true, "refresh" => false, "scrollup" => false}.each do |op, nogvl|
+    it "#{op}: un callback di resize che aspetta un altro thread che usa il wrapper non blocca " \
+       "(#{nogvl ? "il frame si scrive ancora senza GVL" : "la chiamata tiene il GVL"})" do
+      resize = run_gvl(resize_wait_script, env: {"NC_OP" => op}).first.fetch("resize")
+      expect([resize["joined"], resize["nogvl"]]).to eq([[true], nogvl]), resize.to_s
+    end
+  end
+
+  it "refresh senza callback di resize dell'utente (:placewithin) scrive ancora senza GVL" do
+    resize = run_gvl(resize_wait_script, env: {"NC_OP" => "refresh", "NC_SYMBOL" => "1"}).first.fetch("resize")
+    expect(resize["nogvl"]).to be(true), resize.to_s
+  end
+
+  # Variante della review: l'altro thread tiene un Mutex e poi usa il wrapper,
+  # il callback prende lo stesso Mutex. Il guardiano esce con 9 se refresh non torna.
+  def resize_mutex_script = <<~RUBY
+    nc = open_context
+    m = Mutex.new
+    inside = Queue.new
+    go = Queue.new
+    other = Thread.new { m.synchronize { inside << true; go.pop; nc.stdplane.dims } }
+    inside.pop
+    Thread.new { sleep WAIT_S; puts "guardiano: refresh fermo"; exit!(9) }
+    cb = lambda do |_plane|
+      go << true
+      m.synchronize { :layout }
+      0
+    end
+    nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
+    $stdin.winsize = [70, 220]
+    nc.refresh
+    other.join
+    nc.close
+    report "mutex", {ok: true}
+  RUBY
+
+  it "refresh: un callback di resize che prende un Mutex tenuto da un thread fermo all'ingresso non blocca" do
+    expect(run_gvl(resize_mutex_script).first.fetch("mutex")).to eq({"ok" => true})
+  end
+
+  # Con il gestore di SIGWINCH di notcurses (no_winch_sighandler: false)
+  # ncpile_rasterize chiama notcurses_refresh dopo un SIGWINCH (render.c:1538-1541,
+  # in.c:31-39), quindi anche i callback di resize. Il callback cambia di nuovo
+  # le dimensioni alla prima chiamata (in ncpile_render), così la seconda
+  # arriva dentro il rasterize: lì aspetta l'altro thread.
+  def raster_resize_script = <<~RUBY
+    watch_nogvl!
+    nc = open_context(no_winch_sighandler: false)
+    joined = []
+    calls = 0
+    cb = lambda do |plane|
+      calls += 1
+      if calls == 1
+        $stdin.winsize = [65, 210]
+      else
+        joined << !Thread.new { plane.dims }.join(WAIT_S).nil?
+      end
+      0
+    end
+    nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
+    $stdin.winsize = [70, 220]
+    Process.kill(:WINCH, Process.pid)
+    sleep 0.05
+    t0 = now
+    nc.render
+    report "raster", {calls: calls, joined: joined, nogvl: !nogvl_span(Thread.main, t0).nil?}
+    nc.close
+  RUBY
+
+  it "con il gestore di SIGWINCH di notcurses il rasterize che chiama un callback di resize tiene il GVL" do
+    raster = run_gvl(raster_resize_script).first.fetch("raster")
+    expect([raster["calls"], raster["joined"], raster["nogvl"]]).to eq([2, [true], false]), raster.to_s
   end
 
   # Commento della issue: un fork mentre un altro thread è nella chiamata senza
