@@ -21,7 +21,10 @@ module Notcurses
     # Le funzioni che scrivono il frame (ncpile_rasterize, notcurses_refresh,
     # ncplane_scrollup e ncplane_scrollup_child sullo stdplane) hanno una
     # gemella con lo stesso simbolo C, il suffisso _nogvl e blocking: true
-    # (ICH-609). Il wrapper chiama la gemella solo da Guard.exclusive, cioè
+    # (ICH-609). Anche le scritture che vanno a capo sullo stdplane che scorre
+    # (ncplane_putegc_yx, ncplane_putc_yx, ncplane_hline_interp) scrivono un
+    # frame: il render è dentro ncplane_put (notcurses.c:1978-1981, ICH-611).
+    # Il wrapper chiama la gemella solo da Guard.exclusive, cioè
     # quando nessun altro thread è dentro un'operazione del wrapper: ogni
     # funzione nuova con blocking: true che tocca lo stato del contesto passa
     # da lì.
@@ -187,8 +190,11 @@ module Notcurses
     # NOTE: potrebbe appartenere a Notcurses lifecycle (utilità stringhe)
     attach_function :ncstrwidth, [:string, :pointer, :pointer], :int
     attach_function :ncplane_putc_yx, [:pointer, :int, :int, NcCell.by_ref], :int
+    attach_function :ncplane_putc_yx_nogvl, :ncplane_putc_yx, [:pointer, :int, :int, NcCell.by_ref], :int, blocking: true
     attach_function :ncplane_putchar_stained, [:pointer, :char], :int
     attach_function :ncplane_putegc_yx, [:pointer, :int, :int, :string, :pointer], :int
+    attach_function :ncplane_putegc_yx_nogvl, :ncplane_putegc_yx, [:pointer, :int, :int, :string, :pointer], :int,
+      blocking: true
     attach_function :ncplane_putegc_stained, [:pointer, :string, :pointer], :int
     # gclust: const wchar_t*, vettore di :wchar_t terminato da 0
     attach_function :ncplane_putwegc_stained, [:pointer, :pointer, :pointer], :int
@@ -212,6 +218,8 @@ module Notcurses
 
     # --- linee e box ---
     attach_function :ncplane_hline_interp, [:pointer, NcCell.by_ref, :uint, :uint64, :uint64], :int
+    attach_function :ncplane_hline_interp_nogvl, :ncplane_hline_interp, [:pointer, NcCell.by_ref, :uint, :uint64, :uint64],
+      :int, blocking: true
     attach_function :ncplane_vline_interp, [:pointer, NcCell.by_ref, :uint, :uint64, :uint64], :int
     attach_function :ncplane_box, [:pointer, NcCell.by_ref, NcCell.by_ref, NcCell.by_ref, NcCell.by_ref, NcCell.by_ref, NcCell.by_ref, :uint, :uint, :uint], :int
     attach_function :ncplane_polyfill_yx, [:pointer, :int, :int, NcCell.by_ref], :int
