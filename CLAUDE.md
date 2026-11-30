@@ -243,9 +243,18 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
   tema della domanda.
 
 - **Pagine**: all'avvio l'hook mostra solo «Apprendimenti ricorrenti e criticità». Le altre pagine del bank
-  («Feature Work», «Decisions», «Conventions», «Components», «Concepts») si leggono con `mcp__hindsight__search_pages` (query
-  sul tema, restituisce gli id `kp-...`) e poi `mcp__hindsight__get_page`. È testo già sintetizzato, senza chiamate
-  LLM; come il recall, è un consiglio da controllare sul codice.
+  si leggono con `mcp__hindsight__get_page` e il loro id:
+
+  | Pagina | `page_id` |
+  | --- | --- |
+  | Decisions | `kp-c3dd7611dd4241e59f78a2f4c5bef7b7` |
+  | Conventions | `kp-6f61308e979c4ac9af6a7bdd04380674` |
+  | Feature Work | `kp-aff9265353e44ad59becc8c348866568` |
+  | Components | `kp-fd4bf1b142474195ae2cc71a7a9d02c4` |
+  | Concepts | `kp-28fe77ea68e142ac9bdc3db7505fc546` |
+
+  Se `get_page` risponde che la pagina non esiste, trova l'id con `mcp__hindsight__search_pages` e correggi questa
+  tabella. È testo già sintetizzato, senza chiamate LLM; come il recall, è un consiglio da controllare sul codice.
 
 - **Retain** (`mcp__hindsight__retain`) al passo 6 della chiusura e alla fine di ogni task significativo fuori dai
   lotti: cause radice, correzioni (file e metodo), decisioni dell'utente con la motivazione, approcci scartati e
