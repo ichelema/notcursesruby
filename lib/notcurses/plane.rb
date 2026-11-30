@@ -1337,7 +1337,7 @@ module Notcurses
         raise PlaneError, 'scrollup: il piano non ha lo scrolling attivo' unless scrolling?
 
         FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
-        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1820-1822): la scrittura del frame
+        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1807-1808): la scrittura del frame
         rc = Guard.exclusive(@context.release_gvl? && stdplane?) do |free|
           r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
           @context.raise_callback_errors!
