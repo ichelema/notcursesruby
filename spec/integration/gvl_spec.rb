@@ -398,6 +398,71 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     %w[k m p v w].each { |ch| expect(cells(log, ch)).to eq(60 * 200), "frame #{ch}: #{cells(log, ch)} celle\n#{info}" }
   end
 
+  # ICH-611: un'eccezione asincrona durante il render senza GVL di un a capo
+  # arriva appena la chiamata C torna, subito dopo l'EGC che va a capo: il
+  # testo resta scritto fino a lì e la scrittura dopo riesce (scelta
+  # dell'utente del 2026-11-30, nello YARD di Plane#putstr). Dentro
+  # Thread.handle_interrupt(Object => :never) il testo si scrive tutto e
+  # l'eccezione arriva dopo. Il thread che lancia aspetta con sleep, non con
+  # una Queue: un thread svegliato da Queue#push è in stato "run", e la riga
+  # terrebbe il GVL (Plane.computing_elsewhere?).
+  def line_interrupt_script = <<~RUBY
+    class Stop < StandardError; end
+    watch_nogvl!
+    nc = open_context(scrolling: true)
+    std = nc.stdplane
+    rows, = std.dims
+    go = nil
+    reps = %w[k m p].flat_map do |ch|
+      [false, true].map do |masked|
+        fill(nc, ch)
+        go = nil
+        raiser = Thread.new do
+          sleep 0.0002 until go
+          sleep 0.0002 until now > go + 0.02
+          Thread.main.raise(Stop)
+        end
+        sleep 0.01 # il thread ha già avuto il suo primo turno: dorme
+        NOGVL.clear
+        returned = false
+        rescued = false
+        begin
+          go = now
+          if masked
+            Thread.handle_interrupt(Object => :never) { std.putstr("riga interrotta\\n") }
+          else
+            std.putstr("riga interrotta\\n")
+          end
+          returned = true
+          sleep WAIT_S # lo Stop arriva qui
+        rescue Stop
+          rescued = true
+        end
+        raiser.join
+        y, x = std.cursor
+        rep = {masked: masked, returned: returned, rescued: rescued, cursor: [y - rows, x], nogvl: NOGVL.map(&:last),
+               above: std.contents(y: rows - 2, x: 0, rows: 1, cols: 16),
+               last: std.contents(y: rows - 1, x: 0, rows: 1, cols: 16)}
+        std.putstr("dopo\\n") # la scrittura dopo riesce
+        rep
+      end
+    end
+    nc.close
+    report "reps", reps
+  RUBY
+
+  it "un Thread#raise durante il render di un a capo arriva subito dopo l'EGC che va a capo; " \
+     "dentro Thread.handle_interrupt(Object => :never) il testo si scrive tutto" do
+    reps = run_gvl(line_interrupt_script).first.fetch("reps")
+    info = reps.to_s
+    free, masked = reps.partition { |r| !r["masked"] }
+    cut = free.reject { |r| r["returned"] }
+    expect(cut).not_to be_empty, info
+    cut.each { |r| expect([r["rescued"], r["nogvl"], r["cursor"], r["last"]]).to eq([true, [1], [-1, 1], "r"]), info }
+    # con la maschera lo Stop arriva al primo controllo di Ruby dopo il blocco (qui lo sleep)
+    masked.each { |r| expect([r["rescued"], r["cursor"], r["above"]]).to eq([true, [-1, 0], "riga interrotta"]), info }
+  end
+
   # Review della PR #50, finding 1: un callback di resize dell'utente che
   # aspetta un altro thread che usa il wrapper. Con la porta chiusa durante il
   # callback l'altro thread aspetterebbe all'ingresso per sempre; su master,

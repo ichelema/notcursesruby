@@ -320,9 +320,13 @@ module Notcurses
     #   un frame: lo rilascia alle stesse condizioni, e solo se in quel
     #   momento nessun altro thread Ruby sta calcolando (nessun altro thread
     #   di Thread.list in stato "run"). Un thread che dorme, aspetta un IO o è
-    #   dentro una chiamata C senza GVL non conta. Con un thread che calcola
-    #   la riga tiene il GVL: una chiamata senza GVL riprenderebbe solo al
-    #   turno del GVL, una volta per riga (50 righe: da 15 ms a 5 s). false =
+    #   dentro una chiamata C senza GVL non conta; un thread appena creato, o
+    #   appena svegliato da Queue#push, ConditionVariable#signal o
+    #   Thread#wakeup, conta finché non ha avuto il suo turno. Con un thread
+    #   che calcola la riga tiene il GVL: una chiamata senza GVL riprenderebbe
+    #   solo al turno del GVL, una volta per riga (50 righe: da 15 ms a 5 s).
+    #   Un'eccezione asincrona durante il render di un a capo arriva subito
+    #   dopo l'EGC che va a capo: vedi {Plane#putstr}. false =
     #   la scrittura tiene il GVL: gli altri thread Ruby restano fermi fino
     #   alla sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del

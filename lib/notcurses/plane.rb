@@ -503,10 +503,12 @@ module Notcurses
 
     # true se un altro thread Ruby sta calcolando, cioè è in stato "run". Un
     # thread che dorme, aspetta un IO o un Mutex, o è dentro una chiamata C
-    # senza GVL è in stato "sleep". Lo usa l'a capo delle scritture sullo
-    # stdplane che scorre (ICH-611): con un thread che calcola una chiamata
-    # senza GVL riprende solo al turno del GVL (100 ms per thread), una volta
-    # per riga, e 50 righe passerebbero da 15 ms a 5 s
+    # senza GVL è in stato "sleep"; uno appena creato, o appena svegliato da
+    # Queue#push, ConditionVariable#signal o Thread#wakeup, resta in "run"
+    # finché non prende il GVL, anche se non calcola. Lo usa l'a capo delle
+    # scritture sullo stdplane che scorre (ICH-611): con un thread che calcola
+    # una chiamata senza GVL riprende solo al turno del GVL (100 ms per
+    # thread), una volta per riga, e 50 righe passerebbero da 15 ms a 5 s
     # (benchmark/gvl/scroll.rb). Thread.list non vede i thread degli altri
     # Ractor, che hanno un GVL loro.
     # @api private
@@ -1874,6 +1876,16 @@ module Notcurses
     # calcolando: vedi release_gvl: di {Context#initialize}); con l'autogrow il
     # piano cresce.
     #
+    # Eccezioni asincrone (Thread#raise, Thread#kill, Timeout, Ctrl-C): il C
+    # scrive un EGC per chiamata, e l'eccezione può arrivare fra due EGC; il
+    # testo resta scritto fino a lì, con il cursore dopo l'ultimo EGC
+    # scritto. Sullo stdplane che scorre, durante il render senza GVL di un a
+    # capo l'eccezione arriva appena quella chiamata torna, subito dopo l'EGC
+    # che va a capo, e il frame arriva intero al terminale. Per scrivere tutto
+    # il testo prima dell'eccezione:
+    # Thread.handle_interrupt(Object => :never) { plane.putstr(text) } (su
+    # Ruby 3.1-3.3 l'Interrupt di un segnale non si rinvia).
+    #
     # Il wrapper controlla il testo prima della chiamata, così il piano non
     # resta scritto a metà:
     # - su un piano che non scorre e non cresce il testo deve entrare nella
@@ -2047,7 +2059,8 @@ module Notcurses
     # parola più larga del piano va a capo dove serve. Sui piani che scorrono
     # il testo fa scorrere il piano (con l'autogrow il piano cresce; sullo
     # stdplane lo scroll rilascia il GVL come l'a capo di {#putstr}); sugli
-    # altri deve entrare nelle righe rimaste.
+    # altri deve entrare nelle righe rimaste. Un'eccezione asincrona durante
+    # lo scroll arriva dopo lo scroll e prima della riga: vedi {#putstr}.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.17 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
