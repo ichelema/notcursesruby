@@ -9,10 +9,16 @@
 #   ruby -Ilib benchmark/gvl/app.rb list
 #
 # OPERAZIONE: una chiave di OPS (list le stampa una per riga ed esce). MODO:
-# today (le dichiarazioni FFI di lib/, la funzione C tiene il GVL) o blocking
-# (prima dell'init ridichiara le funzioni C dell'operazione con
-# blocking: true, solo in questo processo). Il processo diventa leader di
-# sessione e prende TTY come terminale di controllo. fd 3: righe per run.rb
+# today (Context.new con release_gvl: false, il comportamento di prima di
+# ICH-609: la funzione C tiene il GVL), blocking (come today, e prima
+# dell'init ridichiara le funzioni C dell'operazione con blocking: true, solo
+# in questo processo e senza protezioni: per confronto) o gate (release_gvl:
+# true, il default: la porta esclusiva di lib/notcurses/guard.rb). La porta
+# copre render, refresh, scrollup e scrollup_child; per Direct e per le altre
+# operazioni il modo gate resta nella tabella e misura lo stesso percorso di
+# today (Direct non ha release_gvl): la riga mostra che la porta non lo
+# copre. Il processo diventa leader di sessione e prende TTY come terminale
+# di controllo. fd 3: righe per run.rb
 # ("ready", "rep JSON"); fd 4: righe "go" da run.rb, una prima di ogni
 # ripetizione e una per chiudere. REPS e WARMUP: ripetizioni; TIMEOUT_S:
 # scadenza di ogni attesa.
@@ -23,11 +29,11 @@
 #
 # Come si controlla che la ridichiarazione sia attiva: il percorso del
 # wrapper chiama le funzioni come metodi del modulo Notcurses::FFI (per
-# esempio Context#render → FFI.notcurses_render, inline_reimpl.rb, →
-# ncpile_rasterize), e attach_function ridefinisce quei metodi. Il controllo
-# è la misura: con un terminale a 100 KB/s, nel modo today la pausa del
-# ticker è circa la durata dell'operazione, nel modo blocking scende a pochi
-# ms mentre la durata resta la stessa. In più il figlio controlla che
+# esempio Context#render → FFI.ncpile_rasterize, con release_gvl: false), e
+# attach_function ridefinisce quei metodi. Il controllo è la misura: con un
+# terminale a 100 KB/s, nel modo today la pausa del ticker è circa la durata
+# dell'operazione, nei modi blocking e gate scende a pochi ms mentre la
+# durata resta la stessa. In più nel modo blocking il figlio controlla che
 # attached_functions contenga una funzione nuova (non quella di lib/).
 
 require "json"
@@ -59,7 +65,33 @@ def direct_write(d, text)
   {putstr: t1 - t0, flush: now - t1}
 end
 
-def open_context(tty) = Notcurses::Context.new(output: tty, termtype: "xterm-256color", suppress_banners: true)
+# RELEASE_GVL è definita dopo la lettura di ARGV.
+def open_context(tty)
+  Notcurses::Context.new(output: tty, termtype: "xterm-256color", suppress_banners: true, release_gvl: RELEASE_GVL)
+end
+
+# Uno stdplane che scorre, riempito e già disegnato.
+def open_scrolling(tty)
+  nc = open_context(tty)
+  nc.stdplane.scrolling = true
+  fill(nc, 0)
+  nc.render
+  nc
+end
+
+# Il contesto e il figlio dello stdplane che scrollup_child fa risalire.
+Scroller = Struct.new(:nc, :child) do
+  def close
+    child.close
+    nc.close
+  end
+end
+
+# Il figlio di scrollup_child sporge di CHILD_OUT righe sotto lo stdplane.
+CHILD_ROWS = 4
+CHILD_OUT = 2
+
+def child_y(nc) = nc.stdplane.dims[0] - CHILD_ROWS + CHILD_OUT
 
 # Operazioni misurate. blocking: le funzioni C da ridichiarare con
 # blocking: true (la firma resta quella di lib/notcurses/ffi/functions.rb);
@@ -90,6 +122,41 @@ OPS = {
       nil
     end
   },
+  # Percorso A2: sullo stdplane ncplane_scrollup fa notcurses_render dentro
+  # il C (notcurses.c:1807-1808). prep riempie senza render, così il render
+  # dello scroll riscrive tutte le righe.
+  "scrollup" => {
+    blocking: %i[ncplane_scrollup],
+    setup: ->(tty) { open_scrolling(tty) },
+    prep: ->(nc, i) { fill(nc, i + 1) },
+    run: lambda do |nc, _arg|
+      nc.stdplane.scrollup
+      nil
+    end
+  },
+  # Percorso A2: ncplane_scrollup_child chiama ncplane_scrollup nel C
+  # (notcurses.c:1832), quindi anche il render. Il figlio sporge sotto lo
+  # stdplane e sale con lo scroll: prep lo riporta giù, riempie lo stdplane e
+  # riscrive il figlio con un carattere nuovo. Con il figlio che non cambia il
+  # frame scende a circa 12 KB e a volte entra tutto nel buffer del pty
+  # senza aspettare il lettore.
+  "scrollup_child" => {
+    blocking: %i[ncplane_scrollup_child],
+    setup: lambda do |tty|
+      nc = open_scrolling(tty)
+      Scroller.new(nc, nc.stdplane.create_child(rows: CHILD_ROWS, cols: nc.stdplane.dims[1], y: child_y(nc), x: 0))
+    end,
+    prep: lambda do |s, i|
+      fill(s.nc, i + 1)
+      line = ("A".ord + (i % 26)).chr * s.child.dims[1]
+      CHILD_ROWS.times { |y| s.child.putstr(line, y: y, x: 0) }
+      s.child.move(child_y(s.nc), 0)
+    end,
+    run: lambda do |s, _arg|
+      s.nc.stdplane.scrollup_child(s.child)
+      nil
+    end
+  },
   "direct_putstr" => {
     blocking: %i[ncdirect_putstr ncdirect_flush],
     setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color") },
@@ -116,13 +183,7 @@ OPS = {
   # il render dello scroll riscrive tutte le righe.
   "scroll_putstr" => {
     blocking: %i[ncplane_putegc_yx],
-    setup: lambda do |tty|
-      nc = open_context(tty)
-      nc.stdplane.scrolling = true
-      fill(nc, 0)
-      nc.render
-      nc
-    end,
+    setup: ->(tty) { open_scrolling(tty) },
     prep: ->(nc, i) { fill(nc, i + 1) },
     run: lambda do |nc, _arg|
       nc.stdplane.putstr("#{"z" * 10}\n", y: nc.stdplane.dims[0] - 1, x: 0)
@@ -171,8 +232,9 @@ end
 
 op_name, mode, tty_path = ARGV
 op = OPS.fetch(op_name)
-abort "modo sconosciuto: #{mode}" unless %w[today blocking].include?(mode)
+abort "modo sconosciuto: #{mode}" unless %w[today blocking gate].include?(mode)
 
+RELEASE_GVL = mode == "gate"
 TIOCSCTTY = 0x540E # Linux
 REPS = Integer(ENV.fetch("REPS")) + Integer(ENV.fetch("WARMUP"))
 WAIT_S = Float(ENV.fetch("TIMEOUT_S"))

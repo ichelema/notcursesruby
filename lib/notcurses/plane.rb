@@ -466,6 +466,8 @@ module Notcurses
       else
         raise TypeError, "resize deve essere un Symbol o rispondere a call, non #{resize.class}" unless resize.respond_to?(:call)
 
+        # prima che il C lo installi, dentro la Guard.run del chiamante: il veto di Guard.exclusive lo vede (ICH-609)
+        context.user_resize!
         [ruby_resize_function(context, resize), resize]
       end
     end
@@ -949,7 +951,8 @@ module Notcurses
     # Disegna la pila di questo piano (+ncpile_render+) e, con rasterize: true,
     # la scrive sul terminale (+ncpile_rasterize+). Serve per le pile diverse
     # da quella dello stdplane, che {Context#render} non disegna. Il terminale
-    # mostra una pila alla volta.
+    # mostra una pila alla volta. La scrittura rilascia il GVL come
+    # {Context#render} (release_gvl: di {Context#initialize}).
     #
     # Il wrapper non offre il solo rasterize: in 3.0.17 +ncpile_rasterize+ su
     # una pila mai renderizzata va in crash (SIGSEGV).
@@ -964,12 +967,15 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         Util.bool!(rasterize, 'rasterize')
+        # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
         rc = FFI.ncpile_render(ptr)
         @context.raise_callback_errors!
         Util.check!(rc, RenderError, 'ncpile_render')
         return self unless rasterize
 
-        rc = FFI.ncpile_rasterize(ptr)
+        rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
+          free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+        end
         @context.raise_callback_errors!
         Util.check!(rc, RenderError, 'ncpile_rasterize')
         self
@@ -1311,7 +1317,8 @@ module Notcurses
     # (+ncplane_scrollup+): le righe nuove in basso sono vuote, i figli non
     # fissi che intersecano il piano salgono con il contenuto. Con l'autogrow
     # il piano cresce invece di scorrere. Il cursore finisce all'inizio
-    # dell'ultima riga. Sullo stdplane notcurses esegue anche un render.
+    # dell'ultima riga. Sullo stdplane notcurses esegue anche un render, che
+    # rilascia il GVL come {Context#render}.
     #
     # Il C di 3.0.17 tratta ogni riga come un "a capo" dal cursore (con il
     # cursore sopra l'ultima riga sposta solo il cursore): il wrapper porta
@@ -1331,8 +1338,13 @@ module Notcurses
         raise PlaneError, 'scrollup: il piano non ha lo scrolling attivo' unless scrolling?
 
         FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
-        rc = FFI.ncplane_scrollup(ptr, lines)
-        @context.raise_callback_errors!
+        # sullo stdplane il C fa anche notcurses_render (notcurses.c:1807-1808): la scrittura del frame, e i
+        # callback di resize (veto)
+        rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
+          r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
+          @context.raise_callback_errors!
+          r
+        end
         Util.check!(rc, PlaneError, 'ncplane_scrollup')
         self
       end
@@ -1340,7 +1352,8 @@ module Notcurses
 
     # Fa scorrere il piano quanto basta perché il bordo inferiore di child non
     # superi il suo (+ncplane_scrollup_child+). Il cursore finisce all'inizio
-    # dell'ultima riga.
+    # dell'ultima riga. Sullo stdplane, se scorre, notcurses esegue anche un
+    # render, che rilascia il GVL come {Context#render}.
     #
     # @param child [Plane] discendente non fisso di questo piano
     # @return [self]
@@ -1350,8 +1363,14 @@ module Notcurses
     # @raise [ClosedError] se uno dei piani è chiuso
     def scrollup_child(child)
       Guard.run do
-        rc = FFI.ncplane_scrollup_child(to_ptr, same_context_plane!(child, 'child'))
-        @context.raise_callback_errors!
+        ptr = to_ptr
+        cptr = same_context_plane!(child, 'child')
+        # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1832)
+        rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
+          r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
+          @context.raise_callback_errors!
+          r
+        end
         Util.check!(rc, PlaneError, 'ncplane_scrollup_child')
         self
       end

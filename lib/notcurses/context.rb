@@ -239,6 +239,23 @@ module Notcurses
     # @api private
     attr_reader :base_restores
 
+    # Veti di {Guard.exclusive}. resize_veto è vero quando il contesto ha un
+    # callback Ruby di resize dell'utente, che notcurses chiama dentro
+    # +notcurses_refresh+ e +ncplane_scrollup+ dello stdplane; raster_veto
+    # anche quando +ncpile_rasterize+ può chiamarlo: con il gestore di
+    # SIGWINCH di notcurses fa +notcurses_refresh+ dopo un resize
+    # (render.c:1538-1541, in.c:31-39).
+    # @return [Proc]
+    # @api private
+    attr_reader :resize_veto, :raster_veto
+
+    # Segna che il contesto ha un callback di resize dell'utente. Il flag non
+    # torna indietro: seguire close, dup e i cambi di callback non serve,
+    # perché il veto fa solo tenere il GVL.
+    # @return [true]
+    # @api private
+    def user_resize! = (@user_resize = true)
+
     # Avvia notcurses (+notcurses_init+, o +notcurses_core_init+ con core: true).
     #
     # @param termtype [String, nil] voce terminfo del terminale; nil = variabile
@@ -283,6 +300,22 @@ module Notcurses
     # @param scrolling [Boolean] NCOPTION_SCROLLING (stdplane che scorre)
     # @param cli_mode [Boolean] NCOPTION_CLI_MODE (no_alternate_screen,
     #   no_clear_bitmaps, preserve_cursor e scrolling insieme)
+    # @param release_gvl [Boolean] true (default) = la scrittura del frame
+    #   ({#render}, {#refresh}, {Plane#render_pile}, e {Plane#scrollup} e
+    #   {Plane#scrollup_child} sullo stdplane) rilascia il GVL mentre aspetta
+    #   il terminale, se nessun altro thread è dentro un'operazione del
+    #   wrapper: gli altri thread Ruby girano, e le loro chiamate al wrapper
+    #   aspettano all'ingresso la fine della scrittura. Con un thread Ruby che
+    #   calcola, la scrittura torna solo al turno del GVL (fino a circa 100 ms
+    #   per thread). Un callback di resize dell'utente (resize: di
+    #   {Plane#create_child}, {Plane#set_resize_callback}) non gira mai durante
+    #   la scrittura senza GVL, perché potrebbe aspettare un altro thread che
+    #   usa il wrapper: dopo il primo callback registrato {#refresh},
+    #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Un gestore
+    #   +trap+ che gira durante la scrittura e aspetta un altro thread che usa
+    #   il wrapper (join, Queue#pop) resta fermo per sempre, con ogni versione
+    #   di Ruby: con release_gvl: false no. false = la scrittura tiene il GVL:
+    #   gli altri thread Ruby restano fermi fino alla sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
@@ -326,8 +359,9 @@ module Notcurses
                    inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
                    no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
                    no_alternate_screen: false, no_font_changes: false, drain_input: false,
-                   scrolling: false, cli_mode: false)
+                   scrolling: false, cli_mode: false, release_gvl: true)
       Util.bool!(core, 'core')
+      @release_gvl = Util.bool!(release_gvl, 'release_gvl')
       opts = FFI::NotcursesOptions.new
       @termtype = Util.c_string(termtype, 'termtype')
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
@@ -404,6 +438,9 @@ module Notcurses
         @mice_enabled = false
         @drain_input = drain_input
         @no_winch_sighandler = no_winch_sighandler
+        @user_resize = false
+        @resize_veto = -> { @user_resize }
+        @raster_veto = -> { @user_resize && !@no_winch_sighandler }
         @linesigs_flag = initial_linesigs_flag
         @held_signal_keys = {}
         @input_reader = nil
@@ -638,8 +675,16 @@ module Notcurses
       end
     end
 
+    # true se la scrittura del frame rilascia il GVL (release_gvl: di
+    # {#initialize}).
+    #
+    # @return [Boolean]
+    def release_gvl? = @release_gvl
+
     # Disegna la pila dello stdplane sul terminale (+notcurses_render+:
-    # +ncpile_render+ più +ncpile_rasterize+).
+    # +ncpile_render+ più +ncpile_rasterize+). Con release_gvl: true la
+    # scrittura rilascia il GVL se nessun altro thread è dentro il wrapper
+    # (vedi {#initialize}).
     #
     # @return [self]
     # @raise [RenderError] se il render fallisce
@@ -648,7 +693,15 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def render
       Guard.run do
-        rc = FFI.notcurses_render(to_ptr)
+        stdn = FFI.notcurses_stdplane(to_ptr)
+        # le due metà di notcurses_render (inline_reimpl.rb). ncpile_render chiama i callback di resize, anche
+        # dell'utente, e gira fuori dalla porta, come prima di ICH-609; solo la scrittura del frame passa da lì
+        rc = FFI.ncpile_render(stdn)
+        if rc.zero?
+          rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
+            free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
+          end
+        end
         raise_callback_errors!
         Util.check!(rc, RenderError, 'notcurses_render')
         self
@@ -656,6 +709,7 @@ module Notcurses
     end
 
     # Ridisegna tutto il terminale e aggiorna le dimensioni (+notcurses_refresh+).
+    # Rilascia il GVL come {#render}.
     #
     # @return [Array(Integer, Integer)] [righe, colonne] dell'area di rendering
     #   (il terminale meno i margini), come {#dims}
@@ -663,10 +717,14 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def refresh
       Guard.run do
+        ptr = to_ptr
         rows = ::FFI::MemoryPointer.new(:uint)
         cols = ::FFI::MemoryPointer.new(:uint)
-        rc = FFI.notcurses_refresh(to_ptr, rows, cols)
-        raise_callback_errors!
+        rc = Guard.exclusive(@release_gvl, veto: @resize_veto) do |free|
+          r = free ? FFI.notcurses_refresh_nogvl(ptr, rows, cols) : FFI.notcurses_refresh(ptr, rows, cols)
+          raise_callback_errors!
+          r
+        end
         Util.check!(rc, RenderError, 'notcurses_refresh')
         [rows.read_uint, cols.read_uint]
       end

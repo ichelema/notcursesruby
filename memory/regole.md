@@ -9,7 +9,14 @@ citano le regole per numero: non rinumerarle. Una regola nuova prende il numero 
 1. Non cambiare la Fase 1 (`lib/notcurses/ffi/`, `lib/notcurses/ffi.rb`) senza l'approvazione dell'utente. Se un
    fix lo richiede, fermati e chiedi.
 2. Ogni puntatore opaco ha un distruttore (`close` o `destroy`). Il pattern `owned:` copre i puntatori non posseduti.
-3. notcurses non è thread-safe. Il wrapper lo documenta e non aggiunge lock interni.
+3. notcurses non è thread-safe e il wrapper non serializza i metodi: un contesto e i suoi oggetti si usano da un
+   thread alla volta, e le sequenze (scrittura più render) le sincronizza chi usa più thread. Il wrapper garantisce
+   solo che il rilascio del GVL non faccia sovrapporre due chiamate C: una chiamata che aspetta il terminale rilascia
+   il GVL solo da `Guard.exclusive`, cioè se nessun altro thread è dentro un'operazione del wrapper e se la chiamata
+   non può chiamare un callback Ruby dell'utente (veto), e intanto le operazioni degli altri thread aspettano
+   all'ingresso di `Guard.run`. Le scritture brevi tengono il GVL: aspettano
+   il terminale solo con il buffer del pty già pieno. Ogni funzione nuova con `blocking: true` che tocca lo stato del
+   contesto passa da `Guard.exclusive`. `Context.new(release_gvl: false)` spegne il rilascio (ICH-609).
 4. I metodi restituiscono `self` dove il chaining ha senso.
 5. Nomi Ruby: `snake_case`, suffisso `?` per i predicati, nessun prefisso `nc` o `notcurses_`.
 6. Ogni ritorno C che indica un errore (-1 o NULL) diventa un'eccezione con un messaggio chiaro.
