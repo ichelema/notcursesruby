@@ -2467,20 +2467,18 @@ module Notcurses
         breaks = scrolling_stdplane?(state) && len > cols - left
         sync_scrolling_stdplane!(ptr, state) { len > cols - left }
         rc = with_nccell(ptr, line) do |nc|
-          draw = lambda do |target|
+          # free: la gemella senza GVL, con i colori della cella se mancano, come ncplane_hline (inline_reimpl.rb)
+          draw = lambda do |target, free = false|
             Util.check!(FFI.ncplane_cursor_move_yx(target, top, left), PlaneError, "ncplane_cursor_move_yx(#{top}, #{left})")
-            c1.nil? ? FFI.ncplane_hline(target, nc, len) : FFI.ncplane_hline_interp(target, nc, len, c1, c2)
+            if free then FFI.ncplane_hline_interp_nogvl(target, nc, len, c1 || nc[:channels], c2 || nc[:channels])
+            elsif c1.nil? then FFI.ncplane_hline(target, nc, len)
+            else FFI.ncplane_hline_interp(target, nc, len, c1, c2)
+            end
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
-          next draw.call(ptr) unless breaks
-
-          # la linea va a capo: il render è dentro il ciclo di ncplane_putc di ncplane_hline_interp
+          # una linea che va a capo: il render è dentro il ciclo di ncplane_putc di ncplane_hline_interp
           # (notcurses.c:2207), una chiamata C sola per tutta la linea (ICH-611)
-          Util.check!(FFI.ncplane_cursor_move_yx(ptr, top, left), PlaneError, "ncplane_cursor_move_yx(#{top}, #{left})")
-          from, to = c1.nil? ? [nc[:channels], nc[:channels]] : [c1, c2] # come ncplane_hline (inline_reimpl.rb)
-          line_break_call do |free|
-            free ? FFI.ncplane_hline_interp_nogvl(ptr, nc, len, from, to) : FFI.ncplane_hline_interp(ptr, nc, len, from, to)
-          end
+          breaks ? line_break_call { |free| draw.call(ptr, free) } : draw.call(ptr)
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_hline_interp')
