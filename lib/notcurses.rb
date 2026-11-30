@@ -17,8 +17,9 @@
 # {Notcurses::Plane#scrollup} e {Notcurses::Plane#scrollup_child} sullo
 # stdplane) rilascia il GVL solo se nessun altro thread è dentro un'operazione
 # del wrapper, e intanto le operazioni degli altri thread aspettano
-# all'ingresso (release_gvl: di {Notcurses::Context#initialize} la spegne). Le
-# scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
+# all'ingresso (release_gvl: di {Notcurses::Context#initialize} la spegne). Un
+# callback di resize dell'utente non gira mai durante una scrittura senza GVL.
+# Le scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
 # {Notcurses::UI::EventLoop#run} un thread di input del contesto legge i tasti
 # con +notcurses_getvec+, che notcurses permette in parallelo al render (durante
 # una scrittura senza GVL aspetta all'ingresso come gli altri). Oltre alla porta

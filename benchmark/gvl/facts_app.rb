@@ -791,8 +791,9 @@ def render_elsewhere(nc)
   {render: render, render_ms: render_ms, main: result, main_ms: took, trap: in_trap, calls: GvlGate.report}
 end
 
-# Fatto 14e: i casi limite della porta sul wrapper. Un callback Ruby chiamato
-# dal C dentro un refresh senza GVL; lo stesso da un task di EventLoop (sotto
+# Fatto 14e: i casi limite della porta sul wrapper. Un callback Ruby
+# dell'utente chiamato dal C dentro un refresh (veto di Guard.exclusive: il
+# refresh tiene il GVL, review della PR #50); lo stesso da un task di EventLoop (sotto
 # lo scheduler: su Ruby 3.1 Util.blocking usa un Fiber nuovo); un render in
 # un altro thread mentre il principale e un suo gestore trap chiamano il
 # wrapper; Context#close da un altro thread 20 ms dopo l'inizio di un render.
@@ -807,7 +808,8 @@ def gate_edges(nc, _parent)
     seen[:busy] = Notcurses::Guard.busy
     seen[:owner_is_me] = Notcurses::Guard.gate_owner.equal?(Thread.current)
     seen[:dims] = plane.dims # un'operazione del wrapper dal callback: passa la porta
-    seen[:nested_free] = Notcurses::Guard.exclusive(true) { |free| free }
+    # come nel wrapper, dentro una Guard.run: l'operazione annidata conta
+    seen[:nested_free] = Notcurses::Guard.run { Notcurses::Guard.exclusive(true) { |free| free } }
   end
   nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
   warm_up(nc)

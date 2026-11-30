@@ -132,9 +132,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   scrittura del frame (`Context#render`, `#refresh`, `Plane#render_pile`, e `Plane#scrollup` e `#scrollup_child`
   sullo stdplane) lo rilascia dalla porta esclusiva di `Guard`, attiva di default e spenta da
   `Context.new(release_gvl: false)` (ICH-609, scelte dell'utente del 2026-11-30; design in
-  [studio-gvl.md](studio-gvl.md), sezioni 4 e 6). Per i callback sincroni non serve una coda di errori per thread: un
-  callback chiamato dal C rientra dallo stesso thread, e l'errore viene rilanciato prima che l'operazione esca dalla
-  porta. Fuori dalla porta restano il frame di `Visual#stream`, le righe che fanno scorrere lo stdplane (ICH-611) e
+  [studio-gvl.md](studio-gvl.md), sezioni 4 e 6). La porta si chiude solo attorno a C che non può chiamare un callback
+  Ruby dell'utente (review della PR #50, scelta dell'utente del 2026-11-30 dopo il parere di `trinity:deep-reasoner`):
+  un callback di resize che aspetta un altro thread che usa il wrapper bloccava il processo. `ncpile_render` gira
+  fuori dalla porta; `refresh` e lo scroll dello stdplane tengono il GVL dopo il primo callback dell'utente
+  (`Context#user_resize!`, flag monotono), e il rasterize anche con il gestore di SIGWINCH di notcurses
+  (`render.c:1538-1541`). Scartati: la porta aperta durante il callback e richiusa al ritorno (blocco inverso quando
+  il thread aspettato è dentro il wrapper), la sola documentazione e un'attesa con scadenza (non distingue un
+  terminale fermo). Resta un limite documentato: su Ruby 3.1-3.4 un gestore `trap` gira dentro la scrittura senza GVL,
+  e se aspetta un altro thread che usa il wrapper si blocca; su Ruby 4.0 gira dopo. Per i callback interni
+  (`:marginalized`, `:placewithin`) non serve una coda di errori per thread: rientrano dallo stesso thread, e l'errore
+  viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta restano il frame di `Visual#stream`, le righe che fanno scorrere lo stdplane (ICH-611) e
   `Direct` (ICH-612). Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
   controllo `Thread#alive?` nel ciclo di attesa).
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e

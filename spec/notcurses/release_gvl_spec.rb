@@ -110,6 +110,51 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
   end
 
+  # Review della PR #50: un callback di resize dell'utente può aspettare un
+  # altro thread, quindi non gira mai a porta chiusa. Un contesto per esempio:
+  # il flag non torna indietro.
+  context "con un callback di resize dell'utente (veto)" do
+    around do |example|
+      NcHelpers.open_context do |ctx|
+        @nc = ctx
+        example.run
+      end
+    end
+
+    it "i simboli di resize non accendono il veto: refresh scrive ancora con la gemella" do
+      nc = @nc
+      %i[maximize realign placewithin].each { |sym| nc.stdplane.create_child(rows: 2, cols: 4, resize: sym) }
+      nc.stdplane.create_child(margins: [1, 1, 1, 1], resize: :marginalized)
+      expect(nc.resize_veto.call).to be(false)
+      expect(ffi).to receive(:notcurses_refresh_nogvl).and_call_original
+      nc.refresh
+    end
+
+    it "un callable in create_child accende il veto: refresh e scrollup tengono il GVL, render no" do
+      nc = @nc
+      plane = scrolling_stdplane(nc)
+      child = plane.create_child(rows: 2, cols: 4, resize: ->(_p) { 0 })
+      child.close
+      expect(nc.resize_veto.call).to be(true) # anche dopo la chiusura del piano
+      expect(nc.raster_veto.call).to be(false) # no_winch_sighandler: true, il default
+      %i[notcurses_refresh_nogvl ncplane_scrollup_nogvl].each { |name| expect(ffi).not_to receive(name) }
+      expect(ffi).to receive(:ncpile_rasterize_nogvl).and_call_original
+      nc.refresh
+      plane.scrollup
+      nc.render
+    ensure
+      plane&.scrolling = false
+    end
+
+    it "un callable in set_resize_callback accende il veto" do
+      nc = @nc
+      child = nc.stdplane.create_child(rows: 2, cols: 4)
+      expect(nc.resize_veto.call).to be(false)
+      child.set_resize_callback { |_p| 0 }
+      expect(nc.resize_veto.call).to be(true)
+    end
+  end
+
   context "con release_gvl: false" do
     around do |example|
       NcHelpers.open_context(release_gvl: false) do |ctx|
@@ -123,7 +168,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       expect(nc.release_gvl?).to be(false)
       twins = %i[ncpile_rasterize_nogvl notcurses_refresh_nogvl ncplane_scrollup_nogvl ncplane_scrollup_child_nogvl]
       twins.each { |name| expect(ffi).not_to receive(name) }
-      expect(Notcurses::Guard).to receive(:exclusive).at_least(:once).with(false).and_call_original
+      expect(Notcurses::Guard).to receive(:exclusive).at_least(:once).with(false, veto: anything).and_call_original
       plane = scrolling_stdplane(nc)
       child = plane.create_child(rows: 2, cols: 4, y: plane.dims[0] - 1)
       nc.render
