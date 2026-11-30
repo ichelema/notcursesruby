@@ -113,6 +113,10 @@ autorizzato il merge.
   fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix (ultima issue del lotto, ultimo
   fix di un round di review), la suite della regola 11 è la suite con la coverage del gate: non eseguire prima la
   suite senza coverage.
+- **Diff prima del commit**: non rileggere per intero il diff del codice che hai scritto nella sessione, perché le
+  modifiche sono già nel contesto. Per controllare file e perimetro bastano `git diff --stat origin/master` (commit e
+  modifiche non committate) e `git status --short` (file nuovi); apri il diff di un solo file solo per un dubbio
+  preciso. Il diff completo lo rileggono `2_work-simplify` e la review.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite completa con la
   coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage), una suite in ordine casuale con un
   seme nuovo (`--order rand`: il seme lo sceglie rspec) e `bundle exec rubocop`. La CI controlla l'ordine casuale e
