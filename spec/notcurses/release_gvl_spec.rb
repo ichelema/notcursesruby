@@ -11,23 +11,6 @@ require_relative "../support/nc_helpers"
 RSpec.describe "Rilascio del GVL nella scrittura del frame" do
   let(:ffi) { Notcurses::FFI }
 
-  # Esegue il blocco mentre un altro thread è dentro un'operazione del wrapper.
-  def with_other_thread_inside
-    entered = Queue.new
-    release = Queue.new
-    thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- l'altro thread dentro il wrapper
-      Notcurses::Guard.run do
-        entered << true
-        release.pop
-      end
-    end
-    entered.pop
-    yield
-  ensure
-    release << true
-    thread&.join(5)
-  end
-
   def scrolling_stdplane(nc)
     plane = nc.stdplane
     plane.scrolling = true
@@ -55,7 +38,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     it "render con un altro thread dentro il wrapper tiene il GVL" do
       expect(ffi).to receive(:ncpile_rasterize).and_call_original
       expect(ffi).not_to receive(:ncpile_rasterize_nogvl)
-      with_other_thread_inside { nc.render }
+      NcHelpers.with_other_thread_inside { nc.render }
     end
 
     it "render non scrive il frame se ncpile_render fallisce" do
@@ -68,7 +51,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       expect(ffi).to receive(:notcurses_refresh_nogvl).once.and_call_original
       expect(ffi).to receive(:notcurses_refresh).once.and_call_original
       expect(nc.refresh).to eq(nc.stdplane.dims)
-      with_other_thread_inside { nc.refresh }
+      NcHelpers.with_other_thread_inside { nc.refresh }
     end
 
     it "render_pile scrive con ncpile_rasterize_nogvl; con rasterize: false non scrive" do
@@ -82,7 +65,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     it "render_pile con un altro thread dentro il wrapper tiene il GVL" do
       expect(ffi).to receive(:ncpile_rasterize).and_call_original
       expect(ffi).not_to receive(:ncpile_rasterize_nogvl)
-      with_other_thread_inside { nc.stdplane.render_pile }
+      NcHelpers.with_other_thread_inside { nc.stdplane.render_pile }
     end
 
     it "scrollup sullo stdplane scrive con ncplane_scrollup_nogvl" do
@@ -120,7 +103,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       child = plane.create_child(rows: 2, cols: 4, y: plane.dims[0] - 1)
       expect(ffi).to receive(:ncplane_scrollup_child).and_call_original
       expect(ffi).not_to receive(:ncplane_scrollup_child_nogvl)
-      with_other_thread_inside { plane.scrollup_child(child) }
+      NcHelpers.with_other_thread_inside { plane.scrollup_child(child) }
     ensure
       child&.close
       plane&.scrolling = false

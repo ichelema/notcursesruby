@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require "notcurses"
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Guard do
   # Radice finta: registra le chiusure fisiche; error la fa fallire.
@@ -88,18 +88,6 @@ RSpec.describe Notcurses::Guard do
     def owner = described_class.instance_variable_get(:@exclusive)
     def waiting = described_class.instance_variable_get(:@waiting)
 
-    def inside_other_thread(release)
-      entered = Queue.new
-      thread = Thread.new do
-        described_class.run do
-          entered << true
-          release.pop
-        end
-      end
-      entered.pop
-      thread
-    end
-
     after do
       expect(owner).to be_nil
       expect(gate).not_to be_locked
@@ -129,17 +117,14 @@ RSpec.describe Notcurses::Guard do
     end
 
     it "con un altro thread dentro il wrapper free è false e la porta resta libera" do
-      release = Queue.new
-      thread = inside_other_thread(release)
-      described_class.run do
-        described_class.exclusive(true) do |free|
-          expect(free).to be(false)
-          expect(owner).to be_nil
+      NcHelpers.with_other_thread_inside do
+        described_class.run do
+          described_class.exclusive(true) do |free|
+            expect(free).to be(false)
+            expect(owner).to be_nil
+          end
         end
       end
-    ensure
-      release << true
-      thread&.join(5)
     end
 
     it "annidata nella stessa chiamata: run passa e la seconda exclusive ha free false" do
