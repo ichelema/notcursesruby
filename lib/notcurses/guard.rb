@@ -228,8 +228,8 @@ module Notcurses
       def hand_off
         @ops.pop
         begin
-          limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HAND_OFF_S
-          sleep HAND_OFF_STEP_S until @waiting.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > limit
+          limit = Util.monotonic + HAND_OFF_S
+          sleep HAND_OFF_STEP_S until @waiting.empty? || Util.monotonic > limit
         ensure
           @ops << true
           while (owner = @exclusive) && !owner.equal?(Thread.current)
