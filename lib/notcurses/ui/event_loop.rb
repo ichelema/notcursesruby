@@ -135,6 +135,10 @@ module Notcurses
     # {Task::Stop}, che non deriva da StandardError, e i loro ensure girano;
     # per un run annidato all'uscita del run esterno (vedi {#run}).
     #
+    # Calcolo. Un task divide il tempo del thread del ciclo, e un calcolo
+    # pesante lo ferma comunque: {#background} esegue il calcolo in un
+    # Ractor, su un altro core, e consegna il risultato al ciclo.
+    #
     # Chiudere un IO su cui un task attende. Su Ruby 4.0 un close da un altro
     # task o da un altro thread dà IOError al task; un close da un handler
     # solleva Error e lascia l'IO aperto, perché close attenderebbe per
@@ -198,6 +202,7 @@ module Notcurses
         @wake_w = nil
         @scheduler = nil # Scheduler durante run, se run lo ha installato
         @tasks = [] # Task di async creati fuori da run: partono all'avvio di run
+        @jobs = {} # Job di background non ancora consegnati: ricevono cancel all'uscita di run
         @dirty = false # lavoro di un giro non ancora reso
         @frame = 0.0
         @last_render = 0.0
@@ -322,7 +327,7 @@ module Notcurses
       #   max_fps non è un numero
       # @raise [ArgumentError] se max_fps non è un numero finito maggiore di 0
       # @raise [Exception] l'eccezione di un handler, di un timer, di un blocco
-      #   di {#post} o di un task
+      #   di {#post}, di un task o di un job di {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
         no_flow_control = Util.bool!(no_flow_control, 'no_flow_control')
         no_linesigs = Util.bool!(no_linesigs, 'no_linesigs')
@@ -413,6 +418,9 @@ module Notcurses
                 task_error ||= @scheduler.failure
                 @scheduler = nil
               end
+              # anche con il risultato già nella coda di post: il blocco non arriva più
+              @jobs.each_key(&:cancel)
+              @jobs.clear
               # da qui il thread di input non alza più segnali
               stopped = @context.input_reader_stop(filter) if filter
               interrupted ||= stopped
@@ -493,6 +501,120 @@ module Notcurses
         task = Task.new(block)
         @running ? task.start : @tasks << task
         task
+      end
+
+      # Esegue job.call(*args) in un Ractor e passa il risultato al blocco,
+      # nel thread del ciclo, tramite {#post} (ICH-608). Il ciclo continua a
+      # consegnare eventi mentre il job calcola: un calcolo di qualche
+      # centinaio di ms in un handler, o in un Thread, ritarda ogni tasto
+      # di altrettanto. Il wrapper e notcurses restano nel Ractor principale:
+      # il job fa solo calcolo su dati Ruby e restituisce dati Ruby, per
+      # esempio pixel RGBA che il blocco disegna con {Visual.from_rgba} o
+      # {Visual.blit_rgba}. Chiamato fuori da run, il job parte subito, e il
+      # risultato arriva al run successivo.
+      #
+      # Il job. Un oggetto condivisibile fra Ractor che risponde a call, di
+      # solito un modulo con +self.call+: una lambda del programma non va,
+      # perché il suo self (main) non è condivisibile. Il job può usare le
+      # librerie caricate prima nel Ractor principale, ma non le costanti che
+      # non sono frozen (Ractor::IsolationError), e su Ruby 3.1 non può
+      # chiamare +require+.
+      #
+      # Gli argomenti. Un argomento non condivisibile viene copiato qui, nel
+      # thread del ciclo, che resta fermo per la copia: 59-92 ms per un Array
+      # di 200 000 String nelle prove. Un input grande va passato frozen (per
+      # esempio con +Ractor.make_shareable+), e allora non si copia. Un
+      # argomento che non si può copiare (per esempio un Proc) fa sollevare
+      # qui. Anche il risultato si copia, nel Ractor del job: nelle prove il
+      # thread del ciclo si è fermato al massimo 2-10 ms per un risultato di
+      # 200 000 String, 16 MB di String o 1 000 000 di Float.
+      #
+      # Gli errori. Uno StandardError del job arriva a on_error:, nel thread
+      # del ciclo, con il backtrace del job; senza on_error:, e per le altre
+      # eccezioni, esce da {#run} come quella di un handler. Un'eccezione del
+      # blocco o di on_error: esce da {#run}. Un'eccezione che non si può
+      # copiare arriva come RuntimeError con classe e messaggio
+      # dell'originale: per esempio su Ruby 3.x NoMethodError e NameError
+      # arrivano sempre così, quindi il confronto per classe vale solo per le
+      # eccezioni che si copiano. Anche un risultato che non si può copiare
+      # (per esempio un Proc o un Thread) arriva come errore.
+      #
+      # La cancellazione. Dopo {Job#cancel} non arrivano né il blocco né
+      # on_error:, anche se il risultato è già in coda. Il calcolo si ferma
+      # solo se il job controlla {Job.cancelled?}. All'uscita di {#run} ogni
+      # job non ancora consegnato riceve {Job#cancel}; run non attende i
+      # Ractor, e un job che non controlla {Job.cancelled?} gira fino alla
+      # fine, o fino all'uscita del processo.
+      #
+      # Limiti di Ruby 3.x. Un solo thread per processo riceve i risultati
+      # di tutti i job, dalla coda di +Ractor.main+ (Ruby 3.x non ha
+      # +Ractor::Port+; su Ruby 4.0 il canale è un Port dedicato). Dopo il
+      # primo job quel thread resta in attesa, e su Ruby 3.1 e 3.4 due thread
+      # dello stesso Ractor non possono attendere insieme: il Ractor
+      # principale non può più fare nessuna attesa di Ractor: +take+,
+      # +Ractor.select+ e +Ractor.receive+ dell'applicazione non tornano su
+      # Ruby 3.1, e su Ruby 3.4 tornano ma poi il processo non esce. Il job
+      # stesso può attendere un suo Ractor. Con molti job concorrenti che
+      # restituiscono molte String il processo intero si può bloccare, per un
+      # difetto di Ruby nell'attesa del thread che riceve: nelle prove, con 8
+      # job per 20 volte e 300 String per risultato, circa un'esecuzione su
+      # quattro su Ruby 3.3.13 e 3.4.12, una su trenta su Ruby 3.1.7, mai su
+      # Ruby 3.2.11 e 4.0.7. Il blocco non dipende dal modo in cui passa il
+      # risultato (copia, frozen o move); su Ruby 3.3 e 3.4 meno job
+      # concorrenti e risultati con meno oggetti lo rendono più raro. Le
+      # misure dello studio ICH-601, con 4 job su 4 core:
+      # la latenza dei tasti migliora su tutte le versioni (mediana da 188-442
+      # ms a 0,1-8,4 ms), mentre il tempo totale dipende dalla versione: su
+      # Ruby 3.x un carico che crea molti oggetti può essere più lento del
+      # calcolo in serie (fino a 0,70x), su Ruby 4.0 i carichi provati vanno
+      # da 1,75x a 3,09x più veloci. Un job che crea Array molto grandi
+      # (+unpack+ e +pack+ di milioni di byte) ferma anche il thread del
+      # ciclo, per decine di ms.
+      #
+      # Il primo Ractor del processo scriverebbe un warning «experimental» su
+      # stderr, cioè sullo schermo: background spegne la categoria
+      # +Warning[:experimental]+ intorno a ogni +Ractor.new+, e per quel momento
+      # un altro thread non vede i suoi warning sperimentali.
+      #
+      # @example
+      #   module Histogram
+      #     def self.call(data) = data.each_byte.tally
+      #   end
+      #
+      #   job = app.background(Histogram, File.binread(path).freeze,
+      #                        on_error: ->(e) { log.append("errore: #{e.message}\n") }) do |counts|
+      #     log.append("#{counts.size} byte diversi\n")
+      #   end
+      #   app.on_key('c') { job.cancel }
+      #
+      # @param job [#call] oggetto condivisibile fra Ractor, di solito un
+      #   modulo con +self.call+
+      # @param args [Array] argomenti di job.call: si copiano, salvo quelli
+      #   condivisibili
+      # @param on_error [#call, nil] riceve lo StandardError del job, nel
+      #   thread del ciclo
+      # @yieldparam result [Object] il valore di job.call(*args)
+      # @return [Job]
+      # @raise [ArgumentError] senza blocco, o se job non risponde a call o
+      #   non è condivisibile
+      # @raise [TypeError] se on_error non risponde a call
+      # @raise [Error] durante run, da un thread diverso da quello del ciclo
+      # @raise [Exception] l'errore di +Ractor.new+, per esempio un argomento
+      #   che non si può copiare
+      def background(job, *args, on_error: nil, &block)
+        raise ArgumentError, 'background: serve un blocco' unless block
+        unless job.respond_to?(:call) && Ractor.shareable?(job)
+          raise ArgumentError, "background: job deve rispondere a call ed essere condivisibile fra Ractor (di solito " \
+                               "un modulo con self.call), non #{job.class}"
+        end
+        raise TypeError, "on_error: deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
+        if @running && !Fiber.scheduler.is_a?(Scheduler)
+          raise Error, 'EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }'
+        end
+
+        handle = Job.start(self, job, args, block, on_error)
+        @jobs[handle] = true
+        handle
       end
 
       # Esegue il blocco una volta, dopo seconds secondi (dal thread del ciclo).
@@ -666,6 +788,15 @@ module Notcurses
         end
         @timers.delete_at(index) if index && @timers[index].equal?(timer)
         nil
+      end
+
+      # Toglie job dai job aperti: il suo risultato è arrivato al ciclo.
+      #
+      # @param job [Job]
+      # @return [void]
+      # @api private
+      def forget_job(job)
+        @jobs.delete(job)
       end
 
       # Sveglia il ciclo: un byte sul pipe di risveglio. Da qualsiasi thread e
