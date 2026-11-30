@@ -101,10 +101,13 @@ autorizzato il merge.
 
   Copia questi fatti nel prompt dei subagenti (sezione «Hindsight»).
 - **Prima di una domanda all'utente** (regole 14 e 16): cerca la risposta in «Scelte di design chiuse» di
-  [memory/lezioni.md](memory/lezioni.md), nella pagina «Decisions» del bank (sezione «Hindsight», «Pagine») e con un
-  recall sul tema della domanda. Se una scelta chiusa risponde già
-  per questo caso, applicala e dillo all'utente in una riga, con la fonte. Se la memoria non risponde, o il caso è
-  diverso da quello deciso, chiedi e scrivi nella domanda cosa hai trovato, oppure «niente in memoria».
+  [memory/lezioni.md](memory/lezioni.md) e nella pagina «Decisions» del bank (sezione «Hindsight», «Pagine»); se la
+  sessione le ha già lette per il piano, usa quel testo senza rileggerle. Fai un recall sul tema della domanda solo se
+  la domanda riguarda una scelta che potrebbe essere già stata fatta (una convenzione, una preferenza, un approccio
+  già scartato) e i due file non rispondono. Non farlo per una scelta nuova, nata dai dati del lotto (misure, esiti
+  di uno studio), né se un recall della sessione copriva già il tema. Se una scelta chiusa risponde già per questo
+  caso, applicala e dillo all'utente in una riga, con la fonte. Se la memoria non risponde, o il caso è diverso da
+  quello deciso, chiedi e scrivi nella domanda cosa hai trovato, oppure «niente in memoria».
 - **Un lotto alla volta**: ogni lotto parte da `master` aggiornato, dopo il merge del lotto precedente.
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope (regola 15). Per ogni issue la spec che
   fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix (ultima issue del lotto, ultimo
@@ -235,8 +238,9 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
   {"query": "<issue, file e componenti del lotto>", "budget": "high", "tags": ["claude-code", "repo:notcursesruby"], "tags_match": "any"}
   ```
 
-  Fai un recall anche prima di una domanda all'utente e davanti a un fallimento inatteso (regole «Prima di una
-  domanda all'utente» e «Fallimento inatteso»), con una query sul tema della domanda o sul sintomo.
+  Fai un recall anche davanti a un fallimento inatteso (regola «Fallimento inatteso»), con una query sul sintomo, e
+  prima di una domanda all'utente solo nei casi della regola «Prima di una domanda all'utente», con una query sul
+  tema della domanda.
 
 - **Pagine**: all'avvio l'hook mostra solo «Apprendimenti ricorrenti e criticità». Le altre pagine del bank
   («Feature Work», «Decisions», «Conventions», «Components», «Concepts») si leggono con `mcp__hindsight__search_pages` (query
