@@ -311,12 +311,11 @@ module Notcurses
     #   {Plane#create_child}, {Plane#set_resize_callback}) non gira mai durante
     #   la scrittura senza GVL, perché potrebbe aspettare un altro thread che
     #   usa il wrapper: dopo il primo callback registrato {#refresh},
-    #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Su Ruby
-    #   3.1-3.4 un gestore +trap+ che gira durante la scrittura e aspetta un
-    #   altro thread che usa il wrapper (join, Queue#pop) resta fermo per
-    #   sempre; su Ruby 4.0 il gestore gira dopo la scrittura. false = la
-    #   scrittura tiene il GVL: gli altri thread Ruby restano fermi fino alla
-    #   sua fine
+    #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Un gestore
+    #   +trap+ che gira durante la scrittura e aspetta un altro thread che usa
+    #   il wrapper (join, Queue#pop) resta fermo per sempre, con ogni versione
+    #   di Ruby: con release_gvl: false no. false = la scrittura tiene il GVL:
+    #   gli altri thread Ruby restano fermi fino alla sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
