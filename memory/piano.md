@@ -48,7 +48,6 @@ ICH-619, nata nel lotto 20, e ICH-620, nata nel lotto 21, non hanno un posto nel
 | L | ICH-610 | Bug Medium dello studio ICH-602: `Direct` con stdout condiviso perde i dati su un terminale lento. Da sola, dopo ICH-609 e ICH-611 e prima di ICH-612 |
 | M | ICH-614 | Performance Low del lotto 19: limite di `max_fps` anche nei giri di `EventLoop` senza un task pronto. Da sola; solo la label `Performance`, quindi il prefisso è `improvments`. Prima del fix l'utente sceglie la politica dei render, che riapre la scelta di ICH-606. Il posto nell'ordine lo sceglie l'utente |
 | N | ICH-619 | Bug Medium del lotto 20: su Ruby 3.3 e 3.4 il thread di consegna di `EventLoop#background` (`Ractor.receive`) può bloccare il processo con molti job concorrenti che restituiscono molte String. Da sola. Cambia la scelta D5 dello studio ICH-601 (canale senza `Ractor.receive` su 3.x, per esempio un pipe con Marshal; punto 5 di [studio-ractor.md](studio-ractor.md)). Il posto nell'ordine lo sceglie l'utente |
-
 | O | ICH-620 | Bug Low del lotto 21: un gestore `trap` che gira durante la scrittura senza GVL e aspetta un altro thread che usa il wrapper si blocca, su ogni versione di Ruby. Documentato nello YARD di `release_gvl:`; i rimedi non sono studiati. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
