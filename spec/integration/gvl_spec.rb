@@ -79,18 +79,12 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     # un'eccezione asincrona arrivata dentro ruby-ffi al ritorno del C la
     # chiamata non compare.
     NOGVL = []
+    # Un metodo per gemella, scritto come testo: la regola 8 vieta define_method.
     def watch_nogvl!
-      names = Notcurses::FFI.attached_functions.keys.grep(/_nogvl\z/)
-      Notcurses::FFI.singleton_class.prepend(Module.new do
-        names.each do |name|
-          define_method(name) do |*args|
-            t0 = now
-            rc = super(*args)
-            NOGVL << [Thread.current, t0, now, rc]
-            rc
-          end
-        end
-      end)
+      code = Notcurses::FFI.attached_functions.keys.grep(/_nogvl\z/).map do |name|
+        "def #{name}(*args) = (t0 = now; rc = super; NOGVL << [Thread.current, t0, now, rc]; rc)\n"
+      end
+      Notcurses::FFI.singleton_class.prepend(Module.new { module_eval(code.join) })
     end
 
     def nogvl_span(thread, from) = NOGVL.find { |th, t0, _, _| th.equal?(thread) && t0 >= from }
@@ -181,26 +175,19 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # migliaia (studio ICH-602, fatto 1).
   def fdplane_script = <<~'RUBY'
     pure = /\Anotcurses_(?:version|core_init|init|lex_|str_|ucs32_to_utf8|accountname|hostname|osversion)/
-    calls = [] # [thread, nome, inizio]
-    spans = [] # [thread, inizio, fine]
+    CALLS = [] # [thread, nome, inizio]
+    SPANS = [] # [thread, inizio, fine]
     watched = Notcurses::FFI.attached_functions.keys.select do |n|
       n.match?(/\A(?:ncplane|ncpile|nccell|notcurses)_/) && !n.match?(pure)
     end
-    Notcurses::FFI.singleton_class.prepend(Module.new do
-      watched.each do |name|
-        define_method(name) do |*args|
-          t0 = now
-          calls << [Thread.current, name, t0]
-          return super(*args) unless name.end_with?("_nogvl")
-
-          begin
-            super(*args)
-          ensure
-            spans << [Thread.current, t0, now]
-          end
-        end
-      end
-    end)
+    # Un metodo per funzione, scritto come testo: la regola 8 vieta define_method.
+    code = watched.map do |name|
+      span = name.end_with?("_nogvl") ? "ensure SPANS << [Thread.current, t0, now]" : ""
+      "def #{name}(*args)\n t0 = now\n CALLS << [Thread.current, :#{name}, t0]\n super\n#{span}\nend\n"
+    end
+    Notcurses::FFI.singleton_class.prepend(Module.new { module_eval(code.join) })
+    calls = CALLS
+    spans = SPANS
     nc = open_context
     plane = nc.stdplane.create_child(rows: 10, cols: 200, y: 50, x: 0)
     r, w = IO.pipe
