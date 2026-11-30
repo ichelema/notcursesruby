@@ -107,11 +107,11 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     log = terminal.drain
     expect(timed_out).to be(false), "il figlio non è terminato in #{timeout} s (un thread bloccato?):\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    results = out.lines.filter_map do |line|
+    results = out.lines.grep(/\Aresult /).to_h do |line|
       name, json = line.delete_prefix("result ").split(" ", 2)
-      [name, JSON.parse(json)] if line.start_with?("result ")
+      [name, JSON.parse(json)]
     end
-    [results.to_h, log]
+    [results, log]
   ensure
     terminal&.close
   end
