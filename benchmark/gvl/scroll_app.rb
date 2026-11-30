@@ -19,18 +19,15 @@
 # - gate: Plane#putstr con release_gvl: true, il codice finale
 #   (lib/notcurses/plane.rb): rilascia il GVL solo per l'EGC che va a capo, e
 #   solo se nessun altro thread è in stato "run" (Plane.computing_elsewhere?);
-# - egc: il prototipo, che rilascia il GVL per l'EGC che va a capo anche con
-#   thread che calcolano (l'opzione scartata dall'utente: per confronto);
-# - every: il prototipo, che rilascia il GVL per ogni EGC (il modo che la
-#   issue esclude: per confronto).
-#
-# Il prototipo è il ciclo per EGC del codice finale (Plane#put_breaking_lines)
-# senza la regola dei thread che calcolano: passa al C il resto della
-# stringa e avanza dei byte che il C ha consumato, quindi non spezza mai la
-# stringa. Un EGC va a capo se è "\n", se la colonna è cols, o se è cols - 1
-# e l'EGC è largo 2 (ncplane_put, notcurses.c:1873-1905). Chiama la gemella
-# ncplane_putegc_yx_nogvl solo da Guard.exclusive, con il veto dei callback
-# di resize.
+# - egc: come gate, ma Plane.computing_elsewhere? dà sempre false: rilascia
+#   il GVL per l'EGC che va a capo anche con thread che calcolano (l'opzione
+#   scartata dall'utente: per confronto);
+# - every: un prototipo che rilascia il GVL per ogni EGC (il modo che la
+#   issue esclude: per confronto). Ha il ciclo del codice finale
+#   (Plane#put_breaking_lines): passa al C il resto della stringa e avanza
+#   dei byte che il C ha consumato, e chiama la gemella
+#   ncplane_putegc_yx_nogvl solo da Guard.exclusive, con il veto dei
+#   callback di resize.
 #
 # BUSY: thread Ruby che calcolano senza fermarsi (default 0). LINES: righe
 # delle forme short (default 50). fd 3: righe per scroll.rb ("ready",
@@ -76,40 +73,30 @@ def fill(plane, i)
   rows.times { |y| plane.putstr(line, y: y, x: 0) }
 end
 
-# Il prototipo: scrive text dal cursore con il ciclo per EGC.
-def proto_write(nc, plane, text)
+if mode == "egc"
+  Notcurses::Plane.singleton_class.prepend(Module.new do
+    def computing_elsewhere? = false
+  end)
+end
+
+# Il prototipo del modo every: scrive text dal cursore, ogni EGC senza GVL.
+def every_write(nc, plane, text)
   Notcurses::Guard.run do
     ptr = plane.to_ptr
-    _, cols = plane.dims
-    _, x = plane.cursor
     # come sync_scrolling_stdplane!: il render prima di una scrittura che può andare a capo
     F.ncpile_render(ptr)
-    sbytes = FFI::MemoryPointer.new(:size_t)
+    used = FFI::MemoryPointer.new(:size_t)
     bytes = text.b
     off = 0
     while off < bytes.bytesize
       rest = bytes.byteslice(off..)
-      wraps = rest.start_with?("\n") || x >= cols ||
-        (x == cols - 1 && F.ncstrwidth(rest.dup.force_encoding(Encoding::UTF_8)[0], nil, nil) == 2)
-      rc = if wraps || MODE == "every"
-        Notcurses::Guard.exclusive(true, veto: nc.resize_veto) do |free|
-          free ? F.ncplane_putegc_yx_nogvl(ptr, -1, -1, rest, sbytes) : F.ncplane_putegc_yx(ptr, -1, -1, rest, sbytes)
-        end
-      else
-        F.ncplane_putegc_yx(ptr, -1, -1, rest, sbytes)
+      rc = Notcurses::Guard.exclusive(true, veto: nc.resize_veto) do |free|
+        free ? F.ncplane_putegc_yx_nogvl(ptr, -1, -1, rest, used) : F.ncplane_putegc_yx(ptr, -1, -1, rest, used)
       end
       raise "ncplane_putegc_yx: #{rc}" if rc.negative?
+      break if used.read(:size_t).zero?
 
-      used = sbytes.read(:size_t)
-      break if used.zero?
-
-      off += used
-      if wraps
-        _, cols = plane.dims
-        _, x = plane.cursor
-      else
-        x += rc
-      end
+      off += used.read(:size_t)
     end
   end
 end
@@ -118,7 +105,7 @@ MODE = mode
 
 def write(nc, text)
   plane = nc.stdplane
-  %w[today gate].include?(MODE) ? plane.putstr(text) : proto_write(nc, plane, text)
+  (MODE == "every") ? every_write(nc, plane, text) : plane.putstr(text)
 end
 
 def short_line(i, n) = format("riga %04d di log, ripetizione %02d\n", n, i)
