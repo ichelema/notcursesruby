@@ -139,8 +139,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (`Context#user_resize!`, flag monotono), e il rasterize anche con il gestore di SIGWINCH di notcurses
   (`render.c:1538-1541`). Scartati: la porta aperta durante il callback e richiusa al ritorno (blocco inverso quando
   il thread aspettato è dentro il wrapper), la sola documentazione e un'attesa con scadenza (non distingue un
-  terminale fermo). Resta un limite documentato: su Ruby 3.1-3.4 un gestore `trap` gira dentro la scrittura senza GVL,
-  e se aspetta un altro thread che usa il wrapper si blocca; su Ruby 4.0 gira dopo. Per i callback interni
+  terminale fermo). Resta un limite documentato, ICH-620 (Low): un gestore `trap` gira dentro la scrittura senza GVL,
+  e se aspetta un altro thread che usa il wrapper si blocca, con ogni versione di Ruby (verify della PR #50: 5 corse
+  su 5 su Ruby 4.0.7; una prima corsa isolata su 4.0 sembrava dire il contrario). Per i callback interni
   (`:marginalized`, `:placewithin`) non serve una coda di errori per thread: rientrano dallo stesso thread, e l'errore
   viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta restano il frame di `Visual#stream`, le righe che fanno scorrere lo stdplane (ICH-611) e
   `Direct` (ICH-612). Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
