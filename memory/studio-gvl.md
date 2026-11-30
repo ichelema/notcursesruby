@@ -292,3 +292,10 @@ Create in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, collegat
 | ICH-610 | Bug | Medium | `Direct` con stdout che condivide il file aperto di stdin perde i dati su un terminale lento (fatto 8; D5) | blocca ICH-612 |
 | ICH-611 | Performance | Low | Rilascio del GVL quando una riga fa scorrere lo stdplane, con un breve studio del rilascio solo per l'EGC che fa scorrere (sezione 4, punto 8; D4) | bloccata da ICH-609 |
 | ICH-612 | Performance | Low | Rilascio del GVL nelle scritture lunghe di `Direct` (sezione 2; D4) | bloccata da ICH-609 e ICH-610 |
+
+## 8. Esito dell'implementazione (ICH-609, lotto 21, PR #50, merge `4951f27`)
+
+- D4 cambia dopo la review della PR #50 (finding 1): `ncpile_render` gira fuori dalla porta, che si chiude solo attorno a C che non può chiamare un callback di resize dell'utente. `Guard.exclusive(enabled, veto:)`: `refresh` e lo scroll dello stdplane tengono il GVL dopo il primo callback dell'utente (`Context#user_resize!`), il rasterize anche con il gestore di SIGWINCH di notcurses (`render.c:1538-1541`).
+- Il `fork` è risolto: la porta si azzera nel figlio di `Process._fork`.
+- `benchmark/gvl/gate.rb` ora contiene solo i contatori; la porta è in `lib/notcurses/guard.rb`. A 100 KB/s la pausa degli altri thread è 1,1-1,2 ms (prima circa 120 ms).
+- Limite aperto: ICH-620, il gestore `trap` che aspetta un altro thread durante la scrittura si blocca su ogni versione di Ruby.

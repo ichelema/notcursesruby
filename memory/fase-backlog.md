@@ -25,10 +25,12 @@ Windows.
   stop delle spec senza `notcurses/data`, la regola 24 sulla suite dei reviewer e i «Controlli finali» sulla CI di
   `master` (scelte dell'utente del 2026-11-28); la PR #44 (merge `0ac533d`) ha diviso le due suite della CI in job
   paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`), lotto 19 (gruppo I,
-  ICH-605, PR #48, merge `41a9e16`), lotto 20 (gruppo J, ICH-608, PR #49, merge `4519af5`). La storia dei lotti sta
-  in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `opus`.
-- Al 2026-11-30, dopo il lotto 20, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
-  lotto 9c, ICH-609–612 dello studio ICH-602, ICH-614 del lotto 19 e ICH-619 del lotto 20), ICH-463 in Blocked.
+  ICH-605, PR #48, merge `41a9e16`), lotto 20 (gruppo J, ICH-608, PR #49, merge `4519af5`), lotto 21 (gruppo K,
+  ICH-609, PR #50, merge `4951f27`). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
+  del workflow: `opus`.
+- Al 2026-11-30, dopo il lotto 21, restano 35 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con ICH-603 del
+  lotto 9c, ICH-610–612 dello studio ICH-602, ICH-614 del lotto 19, ICH-619 del lotto 20 e ICH-620 del lotto 21),
+  ICH-463 in Blocked.
 
 ## Criteri dei lotti
 
