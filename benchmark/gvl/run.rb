@@ -3,16 +3,18 @@
 # frozen_string_literal: true
 
 # Studio ICH-602: misura quanto un'operazione di notcurses che scrive sul
-# terminale ferma gli altri thread Ruby quando il terminale legge piano, con
-# la dichiarazione FFI di oggi (la funzione C tiene il GVL) e con
-# blocking: true (la funzione rilascia il GVL), e stampa tabelle markdown.
+# terminale ferma gli altri thread Ruby quando il terminale legge piano, nei
+# modi di app.rb: today (release_gvl: false, la funzione C tiene il GVL),
+# blocking (la funzione ridichiarata con blocking: true, senza protezioni) e
+# gate (release_gvl: true, la porta di lib/notcurses/guard.rb, ICH-609), e
+# stampa tabelle markdown.
 #
 # Uso, dalla radice del repository:
 #
 #   ruby -Ilib benchmark/gvl/run.rb
 #
 # Variabili d'ambiente: RATES (byte/s letti dal terminale, 0 = senza limite;
-# default 100000,1000000,0), MODES (default today,blocking), OPS (default:
+# default 100000,1000000,0), MODES (default today,blocking,gate), OPS (default:
 # tutte quelle di app.rb), REPS (ripetizioni misurate, default 30, più 3 di
 # riscaldamento scartate), TIMEOUT_S (scadenza di ogni attesa, default 30),
 # JSON (percorso dove scrivere anche i risultati grezzi).
@@ -32,7 +34,7 @@ require "notcurses"
 APP = File.join(__dir__, "app.rb")
 
 RATES = ENV.fetch("RATES", "100000,1000000,0").split(",").map { |r| Integer(r) }
-MODES = ENV.fetch("MODES", "today,blocking").split(",")
+MODES = ENV.fetch("MODES", "today,blocking,gate").split(",")
 REPS = Integer(ENV.fetch("REPS", "30"))
 WARMUP = 3
 TIMEOUT_S = Float(ENV.fetch("TIMEOUT_S", "30"))

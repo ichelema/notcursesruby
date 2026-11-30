@@ -125,6 +125,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           def notcurses_stdplane(nc) = (fire(:before); use!(nc, :notcurses_stdplane); super)
           def ncpile_render(n) = super.tap { fire(:between) }
           def ncpile_rasterize(n) = (use!($nc_ptr, :ncpile_rasterize); super.tap { fire(:after) })
+          # con release_gvl: true (default) e nessun altro thread, il frame lo scrive la gemella (ICH-609)
+          def ncpile_rasterize_nogvl(n) = (use!($nc_ptr, :ncpile_rasterize_nogvl); super.tap { fire(:after) })
         end)
         nc = nil
         trap('USR1') { $fired += 1; nc.close }
@@ -291,6 +293,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         Notcurses::FFI.singleton_class.prepend(Module.new do
           def ncpile_render(n) = super.tap { Process.kill('USR1', Process.pid) if $armed; $armed = false }
           def ncpile_rasterize(n) = (use!($nc_ptr, :ncpile_rasterize); super)
+          def ncpile_rasterize_nogvl(n) = (use!($nc_ptr, :ncpile_rasterize_nogvl); super) # ICH-609
         end)
         nc = Notcurses::Context.new(**CTX_OPTS)
         $nc_ptr = nc.to_ptr

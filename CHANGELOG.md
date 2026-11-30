@@ -60,6 +60,21 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Modificato
 
+- La scrittura del frame rilascia il GVL mentre aspetta il terminale (ICH-609): `Context#render`, `Context#refresh`,
+  `Plane#render_pile`, e `Plane#scrollup` e `Plane#scrollup_child` sullo stdplane. Su un terminale lento (100 KB/s)
+  un render dura circa 120 ms, e prima fermava tutti i thread Ruby per tutta la durata. La chiamata rilascia il
+  GVL solo se nessun altro thread è dentro un'operazione del wrapper; intanto le chiamate degli altri thread, dei
+  gestori `trap`, del blocco di `FdPlane` e `Subprocess` e del thread di input aspettano all'ingresso, così due
+  chiamate C non si sovrappongono mai. Un'eccezione asincrona (`Thread#raise`, `Timeout`) arriva all'uscita della
+  scrittura, con il frame scritto. Con un thread Ruby che calcola, la scrittura torna solo al turno del GVL (fino
+  a circa 100 ms per thread) e i render al secondo calano: `Context.new(release_gvl: false)` tiene il GVL durante
+  la scrittura, come prima. Un callback di resize dell'utente non gira mai durante la scrittura senza GVL, perché
+  potrebbe aspettare un altro thread che usa il wrapper: dopo il primo callback registrato `Context#refresh` e lo
+  scroll dello stdplane tengono il GVL, mentre `render` lo rilascia ancora. Un gestore `trap` che gira durante la
+  scrittura e aspetta un altro thread che usa il wrapper resta fermo per sempre, con ogni versione di Ruby (con
+  `release_gvl: false` no). I task di `EventLoop#async` restano fermi durante il render. Un figlio creato con
+  `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream`, le
+  righe che fanno scorrere lo stdplane e `Direct` tengono il GVL. `benchmark/gvl/` misura il codice finale.
 - Durante `Notcurses::UI::App#run`, `Notcurses::UI::LogView#append` e `#clear` cambiano subito `#lines`, ma la vista
   si ridisegna una volta sola, prima del render successivo: prima ogni `append` ridisegnava tutte le righe visibili,
   2,8 ms su un piano 60x200 (ICH-605). Con `benchmark/fiber/run.rb pipe` (16 MB in blocchi da 8192 byte, Ruby 4.0.7)

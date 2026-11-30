@@ -7,12 +7,14 @@
 #
 #   ruby -Ilib benchmark/gvl/facts_app.rb SCENARIO MODO TTY
 #
-# SCENARIO: una chiave di SCENARIOS. MODO: today (le dichiarazioni FFI di
-# lib/), blocking (prima dell'init ridichiara ncpile_rasterize con
-# blocking: true, solo in questo processo, con lo stesso controllo di
-# app.rb) o gate (carica il prototipo della porta esclusiva, gate.rb: il
+# SCENARIO: una chiave di SCENARIOS. MODO: today (Context.new con
+# release_gvl: false, il comportamento di prima di ICH-609), blocking (come
+# today, e prima dell'init ridichiara ncpile_rasterize con blocking: true,
+# solo in questo processo, con lo stesso controllo di app.rb) o gate
+# (release_gvl: true, la porta esclusiva di lib/notcurses/guard.rb: il
 # rasterize rilascia il GVL solo quando nessun altro thread è dentro il
-# wrapper). Il setup del tty è quello di app.rb. fd 3: righe per facts.rb
+# wrapper; gate.rb aggiunge i contatori). Il setup del tty è quello di
+# app.rb. fd 3: righe per facts.rb
 # ("ready", "mark", "frame", "pause SECONDI", "type SECONDI", "result JSON");
 # fd 4: le risposte di facts.rb ("go", "go BYTE" dopo "mark", "go" dopo
 # "pause" quando il lettore è fermo). TIMEOUT_S: scadenza di
@@ -466,15 +468,16 @@ def hog_eventloop(nc, parent)
   end
 end
 
-# Le misure del prototipo della porta (gate.rb), nil negli altri modi.
+# I contatori della porta (gate.rb), nil negli altri modi.
 def gate_report = defined?(GvlGate) ? GvlGate.report : nil
 
 # Istanti delle chiamate C di notcurses fatte dal wrapper (fatto 14), presi
 # con un prepend sulla classe singleton di Notcurses::FFI: l'inizio di ogni
 # chiamata che usa il contesto, un piano o una cella, e l'intervallo di ogni
-# rasterize o refresh che gira senza GVL (le gemelle di gate.rb; nel modo
-# blocking ncpile_rasterize). Una sovrapposizione è una chiamata di un altro
-# thread che inizia dentro uno di quegli intervalli, almeno 2 ms dopo il suo
+# rasterize o refresh che gira senza GVL (le gemelle _nogvl di
+# lib/notcurses/ffi/functions.rb; nel modo blocking ncpile_rasterize). Una
+# sovrapposizione è una chiamata di un altro thread che inizia dentro uno di
+# quegli intervalli, almeno 2 ms dopo il suo
 # inizio e 2 ms prima della sua fine (il margine del fatto 1: esclude il
 # Ruby prima e dopo il C). Le letture dell'input, che notcurses permette
 # insieme al render, sono contate a parte.
@@ -678,8 +681,30 @@ def gate_stress(nc, _parent)
    ticker: gap_stats(ticker.gaps.dup), probe: probe.summary, gate: gate_report}
 end
 
-# Fatto 14d: il costo dell'ingresso di Guard.run prima e dopo il prepend
-# della porta (gate.rb), con le operazioni del fatto 7.
+# Guard.run di prima di ICH-609, senza l'attesa all'ingresso: la base del
+# fatto 14d.
+module UngatedGuardRun
+  def run
+    @ops << true
+    counted = true
+    begin
+      yield
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      failed = e
+      raise
+    ensure
+      if counted
+        counted = false # rubocop:disable Lint/UselessAssignment -- letto da un ensure rieseguito
+        @ops.pop
+        settle(failed) if @ops.empty? && !@pending.empty?
+      end
+    end
+  end
+end
+
+# Fatto 14d: il costo dell'ingresso di Guard.run con la porta (lib/) e senza
+# (UngatedGuardRun, con un prepend dopo la prima misura), con le operazioni
+# del fatto 7.
 def gate_cost(nc, _parent)
   calls = 200_000
   plane = nc.stdplane.create_child(rows: 60, cols: 200)
@@ -699,9 +724,9 @@ def gate_cost(nc, _parent)
     end
   end
   bench.call # riscaldamento, scartato
-  out = {calls: calls, none: bench.call}
-  require_relative "gate"
-  out[:gate] = bench.call
+  out = {calls: calls, gate: bench.call}
+  Notcurses::Guard.singleton_class.prepend(UngatedGuardRun)
+  out[:none] = bench.call
   plane.close
   out
 end
@@ -766,8 +791,9 @@ def render_elsewhere(nc)
   {render: render, render_ms: render_ms, main: result, main_ms: took, trap: in_trap, calls: GvlGate.report}
 end
 
-# Fatto 14e: i casi limite della porta sul wrapper. Un callback Ruby chiamato
-# dal C dentro un refresh senza GVL; lo stesso da un task di EventLoop (sotto
+# Fatto 14e: i casi limite della porta sul wrapper. Un callback Ruby
+# dell'utente chiamato dal C dentro un refresh (veto di Guard.exclusive: il
+# refresh tiene il GVL, review della PR #50); lo stesso da un task di EventLoop (sotto
 # lo scheduler: su Ruby 3.1 Util.blocking usa un Fiber nuovo); un render in
 # un altro thread mentre il principale e un suo gestore trap chiamano il
 # wrapper; Context#close da un altro thread 20 ms dopo l'inizio di un render.
@@ -782,7 +808,8 @@ def gate_edges(nc, _parent)
     seen[:busy] = Notcurses::Guard.busy
     seen[:owner_is_me] = Notcurses::Guard.gate_owner.equal?(Thread.current)
     seen[:dims] = plane.dims # un'operazione del wrapper dal callback: passa la porta
-    seen[:nested_free] = Notcurses::Guard.exclusive { |free| free }
+    # come nel wrapper, dentro una Guard.run: l'operazione annidata conta
+    seen[:nested_free] = Notcurses::Guard.run { Notcurses::Guard.exclusive(true) { |free| free } }
   end
   nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
   warm_up(nc)
@@ -894,7 +921,8 @@ when "direct_shared", "direct_file"
   # output: nil = lo stdout della libc (fd 1); un percorso = un fopen nuovo
   Notcurses::Direct.new(termtype: "xterm-256color", output: (scenario == "direct_file") ? tty_path : nil)
 else
-  Notcurses::Context.new(output: tty_path, termtype: "xterm-256color", suppress_banners: true)
+  Notcurses::Context.new(output: tty_path, termtype: "xterm-256color", suppress_banners: true,
+    release_gvl: mode == "gate")
 end
 begin
   parent.say "ready"
