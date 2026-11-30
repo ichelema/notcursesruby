@@ -25,7 +25,10 @@ module Notcurses
   # principale e il lettore di un {Subprocess} fermato con Thread#kill. Chi
   # chiude scrive lo stato di chiusura e la coda prima di leggere le
   # operazioni in corso; chi esce toglie la sua prima di leggere la coda:
-  # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo.
+  # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo. Chi
+  # chiude legge anche +@handing+ (porta esclusiva, sotto): un thread scrive
+  # +@handing+ prima di togliere la sua operazione e lo svuota dopo averla
+  # rimessa, quindi chi vede le operazioni vuote per lui vede +@handing+ pieno.
   #
   # == Porta esclusiva (ICH-609)
   #
@@ -43,6 +46,11 @@ module Notcurses
   # - +@exclusive+: il Thread dentro una chiamata senza GVL, o nil. Lo legge
   #   ogni {run}: è l'unico costo sul percorso veloce.
   # - +@waiting+: un elemento per ogni thread fermo all'ingresso.
+  # - +@handing+: un elemento per ogni thread che, alla fine della sua
+  #   chiamata senza GVL, cede il GVL a chi aspetta (+hand_off+). La sua
+  #   operazione è tolta dal conteggio ma continua dopo (una scrittura per EGC
+  #   usa ancora il puntatore del piano): finché +@handing+ non è vuoto
+  #   nessuna chiusura rinviata avviene (review della PR #51).
   #
   # Protocollo, con gli stessi passi indivisibili del contatore. Chi entra in
   # {run} scrive la sua operazione, poi legge +@exclusive+: se è di un altro
@@ -60,7 +68,8 @@ module Notcurses
   # aspettare un altro thread che usa il wrapper. Chi
   # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
   # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
-  # l'esclusiva del render successivo e non rinvia la chiusura del contesto.
+  # l'esclusiva del render successivo e non rinvia la chiusura del contesto,
+  # salvo il thread che aspetta dentro +hand_off+ (+@handing+).
   # Un figlio creato con +fork+ (Process._fork) riparte con la porta vuota: il
   # thread che la teneva nel figlio non esiste.
   #
@@ -243,19 +252,30 @@ module Notcurses
       # (+@handing+, letto da {settle}): l'operazione del thread continua dopo
       # la chiamata, e una scrittura per EGC usa ancora il puntatore (review
       # della PR #51). La chiusura la esegue l'ultima operazione che esce.
+      #
+      # Un'eccezione che la maschera di {exclusive} non rinvia (un gestore
+      # trap che solleva, l'Interrupt di un segnale su Ruby 3.1-3.3) può
+      # interrompere le attese: l'ensure rimette l'operazione, che l'ensure di
+      # {run} toglie, e svuota +@handing+, così nessuna chiusura va persa
+      # (review della PR #51).
       def hand_off
         @handing << true # prima di togliere l'operazione: chi esce vede l'uno o l'altra
         @ops.pop
+        counted = false
         begin
           limit = Util.monotonic + HAND_OFF_S
           sleep HAND_OFF_STEP_S until @waiting.empty? || Util.monotonic > limit
-        ensure
           @ops << true
+          counted = true
           while (owner = @exclusive) && !owner.equal?(Thread.current)
             @ops.pop
+            counted = false # rubocop:disable Lint/UselessAssignment -- letto dall'ensure se un'eccezione arriva qui
             wait_gate
             @ops << true
+            counted = true
           end
+        ensure
+          @ops << true unless counted
           @handing.pop # dopo aver rimesso l'operazione: la chiusura resta all'uscita di questa
         end
       end
