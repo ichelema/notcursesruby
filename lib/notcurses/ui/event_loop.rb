@@ -95,7 +95,11 @@ module Notcurses
     # metodi si chiamano dal thread del ciclo, o prima di {#run}. Il ciclo non
     # aggiunge lock: un altro thread che chiama notcurses durante {#run} lo fa
     # insieme al ciclo. Per +FdPlane+ e +Subprocess+ il blocco del thread di
-    # lettura passa i dati con {#post} (vedi {LogView}).
+    # lettura passa i dati con {#post} (vedi {LogView}). Il render rilascia il
+    # GVL mentre scrive il frame, se nessun altro thread è dentro il wrapper
+    # (release_gvl: di {Context#initialize}): gli altri thread Ruby girano, ma
+    # i task di {#async} restano fermi fino alla fine del render, perché lo
+    # scheduler dei Fiber non vede le chiamate FFI.
     #
     # Resize. Se il contesto non ha il gestore di SIGWINCH di notcurses
     # ({Context#no_winch_sighandler?}, il default), {#run} installa

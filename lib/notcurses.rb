@@ -8,12 +8,22 @@
 # - Il resto del modulo: wrapper idiomatico (Fase 2) con classi, blocchi,
 #   eccezioni e gestione della memoria.
 #
-# Thread safety: notcurses non è thread-safe. Il wrapper non aggiunge lock
-# attorno alle chiamate C: un contesto e tutti i suoi oggetti vanno usati da un
-# solo thread alla volta. Unica eccezione: durante {Notcurses::UI::EventLoop#run}
-# un thread di input del contesto legge i tasti con +notcurses_getvec+, che
-# notcurses permette in parallelo al render. L'unico lock interno protegge il
-# registro del contesto attivo (notcurses ammette un solo contesto per processo).
+# Thread safety: notcurses non è thread-safe, e il wrapper non serializza i
+# metodi: un contesto e tutti i suoi oggetti vanno usati da un solo thread alla
+# volta, e le sequenze (per esempio scrittura più render) le sincronizza chi usa
+# più thread. Il wrapper garantisce solo che il rilascio del GVL non faccia
+# sovrapporre due chiamate C: la scrittura del frame ({Notcurses::Context#render},
+# {Notcurses::Context#refresh}, {Notcurses::Plane#render_pile}, e
+# {Notcurses::Plane#scrollup} e {Notcurses::Plane#scrollup_child} sullo
+# stdplane) rilascia il GVL solo se nessun altro thread è dentro un'operazione
+# del wrapper, e intanto le operazioni degli altri thread aspettano
+# all'ingresso (release_gvl: di {Notcurses::Context#initialize} la spegne). Le
+# scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
+# {Notcurses::UI::EventLoop#run} un thread di input del contesto legge i tasti
+# con +notcurses_getvec+, che notcurses permette in parallelo al render (durante
+# una scrittura senza GVL aspetta all'ingresso come gli altri). Oltre alla porta
+# della scrittura senza GVL, l'unico lock interno protegge il registro del
+# contesto attivo (notcurses ammette un solo contesto per processo).
 #
 # Fiber scheduler: i blocchi che notcurses chiama dentro una chiamata C (il
 # resize di un piano, {Notcurses::Visual#stream}, {Notcurses::Tree},

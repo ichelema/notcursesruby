@@ -79,4 +79,153 @@ RSpec.describe Notcurses::Guard do
     expect { described_class.run { raise "boom" } }.to raise_error(RuntimeError, "boom")
     expect(described_class.busy).to eq(0)
   end
+
+  # ICH-609: la porta esclusiva. Il thread ausiliario resta dentro una run
+  # finché il test non scrive in release.
+  # rubocop:disable ThreadSafety/NewThread -- la porta si prova con un secondo thread dentro il wrapper
+  describe "porta esclusiva" do
+    def gate = described_class.instance_variable_get(:@gate)
+    def owner = described_class.instance_variable_get(:@exclusive)
+    def waiting = described_class.instance_variable_get(:@waiting)
+
+    def inside_other_thread(release)
+      entered = Queue.new
+      thread = Thread.new do
+        described_class.run do
+          entered << true
+          release.pop
+        end
+      end
+      entered.pop
+      thread
+    end
+
+    after do
+      expect(owner).to be_nil
+      expect(gate).not_to be_locked
+      expect(waiting).to be_empty
+      expect(described_class.busy).to eq(0)
+    end
+
+    it "con enabled false esegue il blocco con free false, senza prendere la porta" do
+      described_class.run do
+        described_class.exclusive(false) do |free|
+          expect(free).to be(false)
+          expect(gate).not_to be_locked
+          expect(owner).to be_nil
+        end
+      end
+    end
+
+    it "da solo nel wrapper il blocco ha free true e la porta del thread" do
+      value = described_class.run do
+        described_class.exclusive(true) do |free|
+          expect(free).to be(true)
+          expect(owner).to equal(Thread.current)
+          :fatto
+        end
+      end
+      expect(value).to eq(:fatto)
+    end
+
+    it "con un altro thread dentro il wrapper free è false e la porta resta libera" do
+      release = Queue.new
+      thread = inside_other_thread(release)
+      described_class.run do
+        described_class.exclusive(true) do |free|
+          expect(free).to be(false)
+          expect(owner).to be_nil
+        end
+      end
+    ensure
+      release << true
+      thread&.join(5)
+    end
+
+    it "annidata nella stessa chiamata: run passa e la seconda exclusive ha free false" do
+      frees = described_class.run do
+        described_class.exclusive(true) do |outer|
+          described_class.run { described_class.exclusive(true) { |inner| [outer, inner] } }
+        end
+      end
+      expect(frees).to eq([true, false])
+    end
+
+    it "chi entra da un altro thread aspetta la fine della chiamata, poi entra" do
+      log = Queue.new
+      other = nil
+      described_class.run do
+        described_class.exclusive(true) do |free|
+          expect(free).to be(true)
+          other = Thread.new { described_class.run { log << :altro } }
+          Thread.pass until waiting.size == 1
+          expect(described_class.busy).to eq(1) # chi aspetta non è un'operazione in corso
+          log << :esclusiva
+        end
+      end
+      other.join(5)
+      expect([log.pop, log.pop]).to eq(%i[esclusiva altro])
+    end
+
+    it "un'eccezione del blocco libera la porta" do
+      expect do
+        described_class.run { described_class.exclusive(true) { raise ArgumentError, "dal blocco" } }
+      end.to raise_error(ArgumentError, "dal blocco")
+    end
+
+    it "un'eccezione asincrona arriva all'uscita della sezione, dopo il blocco" do
+      inside = Queue.new
+      go = false
+      finished = false
+      thread = Thread.new do
+        described_class.run do
+          described_class.exclusive(true) do
+            inside << true
+            Thread.pass until go
+            finished = true
+          end
+        end
+      end
+      thread.report_on_exception = false
+      inside.pop
+      thread.raise(RuntimeError, "asincrona")
+      go = true
+      expect { thread.join(5) }.to raise_error(RuntimeError, "asincrona")
+      expect(finished).to be(true)
+    end
+
+    it "nel figlio di un fork la porta tenuta da un altro thread del padre è vuota" do
+      inside = Queue.new
+      go = false
+      thread = Thread.new do
+        described_class.run do
+          described_class.exclusive(true) do
+            inside << true
+            Thread.pass until go
+          end
+        end
+      end
+      inside.pop
+      expect(owner).to equal(thread)
+      pid = fork do
+        empty = described_class.run { owner.nil? && !gate.locked? }
+        exit!(empty ? 0 : 1)
+      end
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      status = nil
+      until status || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        sleep 0.01
+        status = Process.waitpid2(pid, Process::WNOHANG)
+      end
+      unless status
+        Process.kill(:KILL, pid)
+        Process.waitpid(pid)
+      end
+      expect(status&.last&.exitstatus).to eq(0)
+    ensure
+      go = true
+      thread&.join(5)
+    end
+  end
+  # rubocop:enable ThreadSafety/NewThread
 end

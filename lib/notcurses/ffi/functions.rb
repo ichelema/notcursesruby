@@ -18,6 +18,13 @@ module Notcurses
     # notcurses_stop: tcsetattr(TCSAFLUSH) (notcurses.c:147) aspetta che il
     # terminale legga l'output in coda, mentre su Linux un pty non aspetta. Le
     # altre tengono il GVL durante la chiamata.
+    # Le funzioni che scrivono il frame (ncpile_rasterize, notcurses_refresh,
+    # ncplane_scrollup e ncplane_scrollup_child sullo stdplane) hanno una
+    # gemella con lo stesso simbolo C, il suffisso _nogvl e blocking: true
+    # (ICH-609). Il wrapper chiama la gemella solo da Guard.exclusive, cioè
+    # quando nessun altro thread è dentro un'operazione del wrapper: ogni
+    # funzione nuova con blocking: true che tocca lo stato del contesto passa
+    # da lì.
 
     # ═══════════════════════════════════════
     # Notcurses lifecycle
@@ -43,6 +50,7 @@ module Notcurses
     attach_function :notcurses_enter_alternate_screen, [:pointer], :int
     attach_function :notcurses_leave_alternate_screen, [:pointer], :int
     attach_function :notcurses_refresh, [:pointer, :pointer, :pointer], :int
+    attach_function :notcurses_refresh_nogvl, :notcurses_refresh, [:pointer, :pointer, :pointer], :int, blocking: true
 
     # --- stdplane ---
     attach_function :notcurses_stdplane, [:pointer], :pointer
@@ -52,6 +60,7 @@ module Notcurses
     # --- rendering ---
     attach_function :ncpile_render, [:pointer], :int
     attach_function :ncpile_rasterize, [:pointer], :int
+    attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, [:pointer], :int, blocking: true
     # REVIEW: bug di 3.0.17 (src/lib/render.c): senza postpaint il testo non viene emesso (*buflen 0); *buf è il buffer interno di notcurses (mmap su Linux, malloc altrove): non chiamare free() benché l'header lo chieda
     attach_function :ncpile_render_to_buffer, [:pointer, :pointer, :pointer], :int
     # REVIEW: bug di 3.0.17 (src/lib/render.c): non scrive nulla su fp (raster_and_write usa nc->rstate.f) e libera pile->crender senza azzerarlo (double free in notcurses_stop)
@@ -137,7 +146,9 @@ module Notcurses
     attach_function :ncplane_set_autogrow, [:pointer, :uint], :bool
     attach_function :ncplane_autogrow_p, [:pointer], :bool
     attach_function :ncplane_scrollup, [:pointer, :int], :int
+    attach_function :ncplane_scrollup_nogvl, :ncplane_scrollup, [:pointer, :int], :int, blocking: true
     attach_function :ncplane_scrollup_child, [:pointer, :pointer], :int
+    attach_function :ncplane_scrollup_child_nogvl, :ncplane_scrollup_child, [:pointer, :pointer], :int, blocking: true
     attach_function :ncplane_rotate_cw, [:pointer], :int
     attach_function :ncplane_rotate_ccw, [:pointer], :int
 
