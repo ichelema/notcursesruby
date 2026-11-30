@@ -262,6 +262,27 @@ module NcHelpers
   ensure
     trace&.disable
   end
+
+  # Esegue il blocco mentre un altro thread è dentro un'operazione del wrapper
+  # (Notcurses::Guard.run): la porta della scrittura senza GVL resta chiusa
+  # (ICH-609).
+  #
+  # @return [Object] il valore del blocco
+  def with_other_thread_inside
+    entered = Queue.new
+    release = Queue.new
+    thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- l'altro thread dentro il wrapper
+      Notcurses::Guard.run do
+        entered << true
+        release.pop
+      end
+    end
+    entered.pop
+    yield
+  ensure
+    release << true
+    thread&.join(5)
+  end
 end
 
 # Senza notcurses/data le spec con :notcurses_data falliscono una per una, dopo
