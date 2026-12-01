@@ -65,13 +65,13 @@ anche per le review. I comandi di suite, coverage e prove sono in [memory/comand
 
 L'utente lancia i comandi della tabella: il modello non può invocarli. Proponi il comando con i suoi argomenti in un
 blocco di codice e fermati. `<ID...>` sono gli ID delle issue del lotto, nell'ordine di `memory/piano.md`.
-`<modello>` è il suffisso scelto al passo 1 (finora sempre `opus`): i comandi successivi lo usano per trovare il
-worktree, quindi resta lo stesso anche se la sessione usa un altro modello.
+`<modello>` è il suffisso scelto al passo 1 (`fable` per i lotti nuovi; fino al lotto 25, ICH-612, è `opus`): i comandi
+successivi lo usano per trovare il worktree, quindi resta lo stesso anche se la sessione usa un altro modello.
 
 | Passo | Comando | Cosa fa |
 |---|---|---|
 | 0 | — | Spiega all'utente le issue del lotto (regola «Passo 0»), poi proponi il passo 1 |
-| 1 | `/trinity:workflow:1_create-worktree master <ID...> <modello>` | Crea il branch `<prefisso>/<ID-numeri>-<modello>` (per esempio `bug/ICH-582-586-opus`) e il worktree in `.claude/worktrees/` |
+| 1 | `/trinity:workflow:1_create-worktree master <ID...> <modello>` | Crea il branch `<prefisso>/<ID-numeri>-<modello>` (per esempio `bug/ICH-582-586-fable`) e il worktree in `.claude/worktrees/` |
 | 2 | `/trinity:workflow:2_work-issue <ID...> <modello>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...> <modello>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...> <modello>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
