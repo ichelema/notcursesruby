@@ -296,9 +296,7 @@ module Notcurses
           raise InitError, 'ncdirect_init ha restituito NULL (terminfo non trovata per TERM o termtype? stdin chiuso?)'
         end
 
-        # ICH-610: l'init ha messo il fd 0 in O_NONBLOCK (in.c:1973), e con il fd 1 che ne condivide il file aperto
-        # le scritture stdio sullo stdout fallirebbero su un terminale lento
-        Util.undo_nonblock(1, stdout_nonblock)
+        Util.undo_nonblock(1, stdout_nonblock) # ICH-610: il ripiego senza il terminale riaperto
         @ptr = ptr
         @fp = fp
         @own_fp = own_fp
