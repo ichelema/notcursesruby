@@ -29,9 +29,6 @@ Aggiornato il 2026-12-01. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- La proposta del 2026-12-01 sulla CI: nella «Chiusura dopo il merge» accettare la CI verde della PR quando l'albero
-  del merge coincide con quello provato dalla PR, senza aspettare la run su `master` (cambierebbe `CLAUDE.md` e
-  `memory/fase-backlog.md`, «Controlli finali»).
 - Il posto nell'ordine dei lavori di ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono
   con `IOError` le scritture degli altri thread durante `Direct#close`), ICH-603, ICH-614, ICH-619, ICH-620 e dei
   gruppi P (ICH-621, ICH-624) e Q (ICH-622).
