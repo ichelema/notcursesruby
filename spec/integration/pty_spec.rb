@@ -8,6 +8,7 @@ require 'pty'
 require 'rbconfig'
 require 'tmpdir'
 require_relative '../support/nc_helpers'
+require_relative '../support/slow_terminal'
 
 # Le funzioni che aspettano il terminale (init, posizione del cursore, readline)
 # rilasciano il GVL: nella Fase 1 sono collegate con blocking: true. Qui il
@@ -1310,6 +1311,107 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
       expect(out).to match(/^stop "/)
       expect(out).not_to include('\e[39;49m')
     end
+  end
+
+  # ICH-610: notcurses mette il fd 0 in O_NONBLOCK (in.c:1973). In un terminale i fd 0 e 1 vengono dallo stesso open e
+  # condividono il flag: con output: nil le scritture stdio di Direct ricevevano EAGAIN su un terminale lento, e una
+  # putstr di 64 KB sollevava DirectError con 11-30 KB arrivati. Il terminale è un pty letto a 100 KB/s dal processo
+  # di rspec (SlowTerminal). Il figlio riporta su stderr, perché il suo stdout è il pty. NC_MODE:
+  # - reopen: il wrapper riapre il tty dello stdout con un open suo;
+  # - chmod0: il tty non si riapre (permessi tolti, come dopo su) e il wrapper spegne O_NONBLOCK dopo l'init;
+  # - redirect: dopo l'init lo stdout va su un file (NC_FILE): Direct resta sul terminale, e il reset dello stop del C
+  #   non finisce nel file;
+  # - fork: testo non svuotato prima di un fork, come direct_fork_script ma con output: nil sul tty.
+  def direct_shared_tty_script = <<~'RUBY'
+    require 'fcntl'
+    require 'notcurses'
+    mode = ENV.fetch('NC_MODE')
+    tty = File.open(ENV.fetch('NC_TTY'), File::RDWR)
+    STDIN.reopen(tty)
+    STDOUT.reopen(tty) # fd 0 e 1 dallo stesso open, come in un terminale
+    tty.close
+    STDOUT.sync = true
+    def nonblock?(fd) = IO.for_fd(fd, autoclose: false).fcntl(Fcntl::F_GETFL).anybits?(Fcntl::O_NONBLOCK)
+    def fds = Dir.children('/proc/self/fd').size
+    stdin = IO.for_fd(0, autoclose: false)
+    flags = stdin.fcntl(Fcntl::F_GETFL)
+    stdin.fcntl(Fcntl::F_SETFL, flags | Fcntl::O_NONBLOCK)
+    shared = nonblock?(1)
+    stdin.fcntl(Fcntl::F_SETFL, flags)
+    abort 'precondizione: i fd 0 e 1 non condividono il file aperto' unless shared
+
+    File.chmod(0, ENV.fetch('NC_TTY')) if mode == 'chmod0'
+    before = fds
+    d = Notcurses::Direct.new(termtype: 'xterm-256color')
+    STDERR.puts "fd 1 non bloccante #{nonblock?(1)}"
+    case mode
+    when 'fork'
+      d.putstr('PENDING_TOKEN')
+      pid = fork
+      exit if pid.nil? # all'uscita la libc svuota i buffer stdio copiati dal padre
+      Process.wait(pid)
+    when 'redirect'
+      File.open(ENV.fetch('NC_FILE'), 'w') { |file| STDOUT.reopen(file) }
+      d.putstr("DOPO_REDIRECT\n").flush
+    else
+      d.putstr('x' * 65_536).flush
+      STDERR.puts 'putstr ok'
+    end
+    d.close
+    STDERR.puts "fd prima #{before} dopo #{fds}, fd 1 non bloccante dopo close #{nonblock?(1)}"
+    STDOUT.write("RUBY_AFTER_CLOSE\n")
+  RUBY
+
+  # @return [Array(String, String)] l'output del figlio e i byte letti dal terminale
+  def run_direct_shared_tty(mode, env: {})
+    terminal = SlowTerminal.new(100_000)
+    env = env.merge('NC_TTY' => terminal.path, 'NC_MODE' => mode)
+    out, status, timed_out = run_child(direct_shared_tty_script, timeout: 30, env:)
+    log = terminal.drain
+    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(status.exitstatus).to eq(0), out
+    expect(out[/fd prima (\d+)/, 1]).to eq(out[/dopo (\d+)/, 1]), "fd rimasti aperti dopo close:\n#{out}"
+    # lo stop di notcurses rimette il flag di prima dell'init (in.c:2663): spento
+    expect(out).to include('fd 1 non bloccante dopo close false')
+    [out, log]
+  ensure
+    terminal&.close
+  end
+
+  # Il testo intero, poi il reset dello stop del C (OP e SGR0, notcurses.c:60-70): con output: nil il fd 1 resta sul
+  # terminale durante lo stop. Poi lo stdout di Ruby, ancora sul terminale.
+  def expect_text_then_reset(log)
+    expect(log.scan(/x{10,}/).sum(&:size)).to eq(65_536)
+    reset = log.index("\e[39;49m\e(B\e[m", log.rindex('x'))
+    expect(reset).not_to be_nil, "il reset dello stop non è arrivato al terminale dopo il testo:\n#{log[-300..].inspect}"
+    expect(log.index('RUBY_AFTER_CLOSE', reset)).not_to be_nil
+  end
+
+  it 'Direct con output: nil e lo stdout che condivide il file aperto di stdin scrive 64 KB su un terminale lento' do
+    out, log = run_direct_shared_tty('reopen')
+    # il fd 1 condiviso resta non bloccante: Direct scrive su un open suo del terminale
+    expect(out).to include('fd 1 non bloccante true', 'putstr ok')
+    expect_text_then_reset(log)
+  end
+
+  it 'Direct con output: nil spegne O_NONBLOCK del fd 1 condiviso quando non può riaprire il terminale' do
+    out, log = run_direct_shared_tty('chmod0')
+    expect(out).to include('fd 1 non bloccante false', 'putstr ok')
+    expect_text_then_reset(log)
+  end
+
+  it 'Direct con output: nil resta sul terminale dopo un reopen dello stdout, e lo stop non scrive il reset nel file' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'out')
+      _, log = run_direct_shared_tty('redirect', env: { 'NC_FILE' => file })
+      expect(log).to include('DOPO_REDIRECT')
+      expect(File.binread(file)).to eq("RUBY_AFTER_CLOSE\n")
+    end
+  end
+
+  it 'il testo di Direct con output: nil sul terminale non svuotato prima di un fork arriva una volta sola' do
+    _, log = run_direct_shared_tty('fork')
+    expect(log.scan('PENDING_TOKEN').size).to eq(1)
   end
 
   # ICH-218: il ridisegno di ncreader accende il cursore del terminale (reader.c:105). Il terminale finto registra

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'fcntl'
+require 'io/nonblock'
 
 module Notcurses
   # Funzioni di supporto comuni ai wrapper: validazione ai confini, stringhe,
@@ -737,6 +738,54 @@ module Notcurses
       IO.for_fd(0, autoclose: false).fcntl(cmd, arg)
     rescue SystemCallError, IOError
       nil
+    end
+
+    # Percorso per riaprire il terminale del fd con un open nuovo (ICH-610).
+    # notcurses mette il fd 0 in O_NONBLOCK (in.c:1973), e in un terminale
+    # il fd 1 condivide il file aperto del fd 0 (stesso open), quindi anche il
+    # flag: le scritture stdio di Direct ricevono EAGAIN invece di aspettare
+    # (termdesc.h:258-284). Un open nuovo ha un file aperto suo, bloccante;
+    # anche il tty di notcurses ne è un dup (fd.c:455-485). Il percorso
+    # /proc/self/fd/N (Linux) riapre lo stesso terminale.
+    # @param fd [Integer] il fd da riaprire
+    # @return [String, nil] nil se il fd non è un terminale scrivibile, se
+    #   /proc manca (macOS) o se il fd punta a /dev/tty o al master di un pty
+    #   (/dev/ptmx: un open nuovo darebbe un altro pty)
+    def tty_reopen_path(fd)
+      io = IO.for_fd(fd, autoclose: false)
+      return unless io.tty? && (io.fcntl(Fcntl::F_GETFL) & Fcntl::O_ACCMODE) != Fcntl::O_RDONLY
+
+      path = "/proc/self/fd/#{fd}"
+      target = File.readlink(path)
+      path unless target == '/dev/tty' || target.end_with?('/ptmx')
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    # @param fd [Integer]
+    # @return [Boolean, nil] il flag O_NONBLOCK del fd; nil se il fd è chiuso
+    def nonblock?(fd)
+      IO.for_fd(fd, autoclose: false).nonblock?
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    # Spegne O_NONBLOCK del fd se l'init l'ha acceso (ripiego di ICH-610,
+    # quando il terminale non si riapre con {tty_reopen_path}). Il flag è del
+    # file aperto: si spegne anche sul fd 0 che lo condivide, e lo stop di
+    # notcurses rimette quello di prima dell'init (in.c:2663). Il thread di
+    # input di notcurses legge il fd 0 una volta sola dopo ogni poll che
+    # segnala dati (in.c:2179, 2556-2568): un fd 0 bloccante non lo ferma.
+    # @param fd [Integer]
+    # @param before [Boolean, nil] il flag prima dell'init ({nonblock?})
+    # @return [Boolean] true se il flag era acceso e l'ha spento
+    def undo_nonblock(fd, before)
+      return false unless before == false && nonblock?(fd)
+
+      IO.for_fd(fd, autoclose: false).nonblock = false
+      true
+    rescue SystemCallError, IOError
+      false
     end
 
     # Ripristina il terminale salvato da {save_init_tty}, come il percorso
