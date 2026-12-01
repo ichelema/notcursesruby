@@ -4,6 +4,7 @@
 
 require "json"
 require_relative "../support/nc_helpers"
+require "tmpdir"
 require_relative "../support/slow_terminal"
 
 # ICH-609: la scrittura del frame (Context#render, Context#refresh,
@@ -680,5 +681,310 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     fork = run_gvl(fork_body, head: gate_at_fork).first.fetch("fork")
     # exit nil: il figlio del fork è rimasto fermo 3 s; 3: il fork è avvenuto senza la porta del render
     expect(fork["exit"]).to eq(0), fork.to_s
+  end
+
+  # ICH-612: Direct#putstr e #print_aligned oltre 1024 byte scrivono il testo
+  # da Ruby (ncdirect_flush, poi IO#write sul fd del FILE*) dentro la porta
+  # esclusiva, senza GVL. Una gemella _nogvl di ncdirect_putstr perderebbe
+  # testo: Ruby sveglia il thread con un segnale, e fputs non ripete la write
+  # dopo EINTR (termdesc.h:258-266). PUTSTR tiene i byte di testo passati a
+  # ncdirect_putstr: la scrittura senza GVL passa al C solo "" (i colori),
+  # quella con il GVL tutto il testo. Una ripetizione può tenere il GVL anche
+  # con release_gvl: true, se in quell'istante un altro thread è in stato
+  # "run" (Plane.computing_elsewhere?, ICH-624): gli esempi guardano le
+  # mediane, o le ripetizioni con PUTSTR == [0].
+  def direct_prelude = <<~'RUBY'
+    PUTSTR = []
+    Notcurses::FFI.singleton_class.prepend(Module.new do
+      module_eval("def ncdirect_putstr(ptr, channels, text) = (PUTSTR << text.bytesize; super)\n")
+    end)
+
+    def open_direct(**opts) = Notcurses::Direct.new(output: ENV.fetch("NC_TTY"), termtype: "xterm-256color", **opts)
+
+    # 65536 byte: righe di 199 ch e un a capo.
+    def direct_text(ch) = (((ch * 199) + "\n") * 328).byteslice(0, 65_536)
+  RUBY
+
+  # Le lettere di direct_text.
+  def direct_letters = ((("a" * 199) + "\n") * 328).byteslice(0, 65_536).count("a")
+
+  # Senza NC_HOLD lo script non passa la keyword, così gira anche con la lib
+  # di master.
+  def direct_script = <<~RUBY
+    opts = {}
+    opts[:release_gvl] = false if ENV["NC_HOLD"]
+    d = open_direct(**opts)
+    ticker = Ticker.new
+    reps = Array.new(6) do |i|
+      text = direct_text(("a".ord + i).chr)
+      PUTSTR.clear
+      ticker.start
+      t0 = now
+      (ENV.fetch("NC_OP") == "putstr") ? d.putstr(text) : d.print_aligned(text, y: 0)
+      t1 = now
+      ticker.wait_after(t1)
+      {ms: ms(t1 - t0), pause: ms(ticker.max), putstr: PUTSTR.dup}
+    end
+    d.flush.close
+    report "reps", reps
+  RUBY
+
+  # @return [Array(Float, Float, Array<Hash>)] mediane della durata e della
+  #   pausa del ticker in ms, e le ripetizioni
+  def direct_medians(op, env = {})
+    reps = run_gvl(direct_prelude + direct_script, env: env.merge("NC_OP" => op)).first.fetch("reps")
+    [median(reps.map { |r| r["ms"] }), median(reps.map { |r| r["pause"] }), reps]
+  end
+
+  # Criteri 1 e 3 di ICH-612: 64 KB a 100 KB/s aspettano il terminale circa
+  # mezzo secondo.
+  %w[putstr print_aligned].each do |op|
+    it "Direct##{op} di 64 KB lascia girare un altro thread Ruby mentre il terminale lento legge il testo, " \
+       "e con release_gvl: false lo tiene fermo" do
+      duration, pause, reps = direct_medians(op)
+      expect(duration).to be >= 200, reps.to_s
+      expect(pause).to be < 10, reps.to_s
+      expect(median(reps.map { |r| r["putstr"].sum })).to eq(0), reps.to_s
+      duration, pause, reps = direct_medians(op, "NC_HOLD" => "1")
+      expect(duration).to be >= 200, reps.to_s
+      expect(pause).to be >= duration * 0.75, reps.to_s
+      expect(reps.map { |r| r["putstr"] }).to all(eq([65_536])), reps.to_s
+    end
+  end
+
+  # Criterio 2 di ICH-612. NC_MODE raise: un Thread#raise 20 ms dopo l'inizio
+  # della scrittura; trap: un gestore di USR1 e un segnale ogni 20 ms. Il
+  # thread che disturba aspetta con sleep, non con una Queue (come
+  # line_interrupt_script).
+  def direct_interrupt_script = <<~RUBY
+    class Stop < StandardError; end
+    mode = ENV.fetch("NC_MODE")
+    d = open_direct
+    seen = 0
+    trap("USR1") { seen += 1 } if mode == "trap"
+    reps = %w[k m p q].map do |ch|
+      text = direct_text(ch)
+      go = nil
+      stop = false
+      helper = Thread.new do
+        sleep 0.0002 until go
+        if mode == "raise"
+          sleep 0.0002 until now > go + 0.02
+          Thread.main.raise(Stop)
+        else
+          until stop
+            sleep 0.02
+            Process.kill("USR1", Process.pid)
+          end
+        end
+      end
+      sleep 0.01 # il thread ha già avuto il suo primo turno: dorme
+      PUTSTR.clear
+      error = nil
+      rescued = false
+      begin
+        go = now
+        d.putstr(text)
+        stop = true
+        sleep WAIT_S if mode == "raise" # lo Stop di una scrittura con il GVL arriva qui
+      rescue Stop
+        rescued = true
+      rescue Notcurses::DirectError => e
+        error = e.message
+      end
+      stop = true
+      helper.join
+      {ch: ch, putstr: PUTSTR.first, rescued: rescued, error: error, signals: seen}
+    end
+    d.flush.close
+    report "reps", reps
+  RUBY
+
+  {"raise" => "un Thread#raise", "trap" => "un gestore trap con un segnale ogni 20 ms"}.each do |mode, what|
+    it "#{what} durante una Direct#putstr di 64 KB senza GVL non perde testo" do
+      results, log = run_gvl(direct_prelude + direct_interrupt_script, env: {"NC_MODE" => mode})
+      reps = results.fetch("reps")
+      info = reps.to_s
+      expect(reps.map { |r| r["putstr"] }).to include(0), info # almeno una scrittura senza GVL
+      expect(reps.map { |r| r["error"] }).to all(be_nil), info
+      reps.each { |r| expect(cells(log, r["ch"])).to eq(direct_letters), info }
+      if mode == "raise"
+        expect(reps.map { |r| r["rescued"] }).to all(be(true)), info
+      else
+        expect(reps.last["signals"]).to be >= 10, info
+      end
+    end
+  end
+
+  # Scelta dell'utente del 2026-12-01: un Ctrl-C interrompe la scrittura lunga
+  # su ogni versione di Ruby (SignalException => :immediate attorno alla sola
+  # IO#write); con il solo :never della porta, da Ruby 3.4 l'Interrupt
+  # arriverebbe a scrittura finita, e mai con un terminale fermo. Il testo
+  # resta tagliato e il FILE* pulito: la scrittura dopo riesce.
+  def direct_sigint_script = <<~RUBY
+    d = open_direct
+    reps = %w[k m p q].map do |ch|
+      text = direct_text(ch)
+      go = nil
+      killer = Thread.new do
+        sleep 0.0002 until go
+        sleep 0.0002 until now > go + 0.1
+        Process.kill("INT", Process.pid)
+      end
+      sleep 0.01
+      PUTSTR.clear
+      interrupted = nil
+      begin
+        go = now
+        d.putstr(text)
+        sleep WAIT_S # l'Interrupt di una scrittura con il GVL arriva qui
+      rescue Interrupt
+        interrupted = now
+      end
+      killer.join
+      released = PUTSTR.first
+      after = begin
+        d.putstr("DOPO" + ch.upcase).flush
+        "ok"
+      rescue => e
+        e.class.name
+      end
+      sleep 0.7 # il terminale legge il testo arrivato, prima della ripetizione dopo
+      {ch: ch, putstr: released, interrupt: ms(interrupted && (interrupted - go)), after: after}
+    end
+    d.close
+    report "reps", reps
+  RUBY
+
+  it "un Ctrl-C durante una Direct#putstr di 64 KB senza GVL la interrompe subito, e la scrittura dopo riesce" do
+    results, log = run_gvl(direct_prelude + direct_sigint_script)
+    reps = results.fetch("reps")
+    info = reps.to_s
+    free = reps.select { |r| r["putstr"] == 0 }
+    expect(free).not_to be_empty, info
+    free.each do |r|
+      expect(r["interrupt"]).to be < 300, info # SIGINT a 100 ms; la scrittura intera dura circa 500 ms
+      expect(cells(log, r["ch"])).to be < direct_letters, info
+    end
+    reps.each do |r|
+      expect(r["after"]).to eq("ok"), info
+      expect(log).to include("DOPO#{r["ch"].upcase}"), info
+    end
+  end
+
+  # L'ordine dei byte: il testo breve resta nel buffer di stdio, e la
+  # scrittura lunga lo svuota prima di scrivere sul fd; i colori della
+  # scrittura lunga arrivano prima del suo testo. NC_FILE: l'output è un file
+  # regolare, dove un open separato scriverebbe a un offset suo. Subito dopo
+  # new il thread interno dell'init è ancora in stato "run", e una scrittura
+  # lunga terrebbe il GVL (ICH-624): lo script aspetta che finisca.
+  def direct_order_script = <<~RUBY
+    d = Notcurses::Direct.new(output: ENV["NC_FILE"] || ENV.fetch("NC_TTY"), termtype: "xterm-256color")
+    sleep 0.001 while Notcurses::Plane.computing_elsewhere?
+    d.putstr("PRIMA")
+    d.putstr("L" * 4000, channels: Notcurses::Channels.new.with_fg_rgb(255, 128, 0))
+    d.putstr("DOPO")
+    d.putstr("è" * 1000)
+    d.putstr("FINE")
+    report "putstr", PUTSTR
+    d.flush.close
+  RUBY
+
+  def expect_direct_order(results, bytes)
+    expect(results.fetch("putstr")).to eq([5, 0, 4, 0, 4])
+    text = bytes.dup.force_encoding(Encoding::UTF_8)
+    expect(text).to match(/PRIMA[^L]*\e\[38[;:]2[;:][^L]*L{4000}[^L]*DOPO[^è]*è{1000}[^è]*FINE/m), text[0, 300].inspect
+  end
+
+  it "una Direct#putstr lunga senza GVL tiene l'ordine con il testo breve e con i colori, su un terminale" do
+    results, log = run_gvl(direct_prelude + direct_order_script)
+    expect_direct_order(results, log)
+  end
+
+  it "una Direct#putstr lunga senza GVL tiene l'ordine anche con output: su un file regolare" do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "out")
+      results, = run_gvl(direct_prelude + direct_order_script, env: {"NC_FILE" => file})
+      expect_direct_order(results, File.binread(file))
+    end
+  end
+
+  it "una Direct#putstr lunga senza GVL scrive i byte UTF-8 anche con Encoding.default_internal impostato" do
+    head = "Encoding.default_external = Encoding::US_ASCII\nEncoding.default_internal = Encoding::UTF_8\n"
+    results, log = run_gvl(direct_prelude + direct_order_script, head:)
+    expect_direct_order(results, log)
+  end
+
+  # Una chiusura durante la scrittura senza GVL si rinvia alla fine della
+  # scrittura (Guard): da un altro thread aspetta all'ingresso della porta, da
+  # un gestore trap gira dentro la scrittura.
+  def direct_close_script = <<~RUBY
+    mode = ENV.fetch("NC_MODE")
+    d = open_direct
+    text = direct_text("k")
+    go = nil
+    trap("USR1") { d.close } if mode == "trap"
+    closer = Thread.new do
+      sleep 0.0002 until go
+      sleep 0.0002 until now > go + 0.05
+      (mode == "trap") ? Process.kill("USR1", Process.pid) : d.close
+    end
+    sleep 0.01
+    go = now
+    d.putstr(text)
+    closer.join
+    after = begin
+      d.putstr("x")
+      "aperto"
+    rescue Notcurses::ClosedError
+      "chiuso"
+    end
+    report "close", {putstr: PUTSTR.first, closed: d.closed?, after: after}
+  RUBY
+
+  {"thread" => "da un altro thread", "trap" => "da un gestore trap"}.each do |mode, what|
+    it "Direct#close #{what} durante una putstr di 64 KB senza GVL aspetta la fine della scrittura" do
+      results, log = run_gvl(direct_prelude + direct_close_script, env: {"NC_MODE" => mode})
+      close = results.fetch("close")
+      expect(close.values_at("closed", "after")).to eq([true, "chiuso"]), close.to_s
+      expect(cells(log, "k")).to eq(direct_letters), close.to_s
+    end
+  end
+
+  # Gli altri output. NC_MODE devtty: il ripiego di ICH-610, con stdin e
+  # stdout aperti da /dev/tty, che il wrapper non riapre: l'output è lo stdout
+  # della libc (FILE* NULL) e la scrittura lunga va sul fd 1. pointer: un
+  # FILE* del chiamante. Il figlio riporta su stderr: con devtty il suo stdout
+  # è il pty.
+  def direct_output_script = <<~RUBY
+    if ENV.fetch("NC_MODE") == "devtty"
+      Process.setsid
+      File.open(ENV.fetch("NC_TTY"), File::RDWR) { |tty| tty.ioctl(0x540E, 0) } # TIOCSCTTY (Linux)
+      tty = File.open("/dev/tty", File::RDWR)
+      STDIN.reopen(tty)
+      STDOUT.reopen(tty)
+      tty.close
+      d = Notcurses::Direct.new(termtype: "xterm-256color")
+    else
+      fp = Notcurses::FFI.fopen(ENV.fetch("NC_TTY"), "w")
+      d = Notcurses::Direct.new(output: fp, termtype: "xterm-256color")
+    end
+    sleep 0.001 while Notcurses::Plane.computing_elsewhere? # il thread interno dell'init
+    PUTSTR.clear
+    d.putstr(direct_text("k"))
+    STDERR.puts "result putstr " + JSON.generate(PUTSTR)
+    d.flush.close
+    Notcurses::FFI.fclose(fp) if fp
+  RUBY
+
+  {"devtty" => "sullo stdout della libc (fd 1), senza il terminale riaperto",
+   "pointer" => "su un FILE* del chiamante"}.each do |mode, what|
+    it "una Direct#putstr di 64 KB senza GVL scrive tutto il testo #{what}" do
+      skip "/dev/tty e TIOCSCTTY: solo Linux" unless RUBY_PLATFORM.include?("linux")
+
+      results, log = run_gvl(direct_prelude + direct_output_script, env: {"NC_MODE" => mode})
+      expect(results.fetch("putstr")).to eq([0])
+      expect(cells(log, "k")).to eq(direct_letters)
+    end
   end
 end

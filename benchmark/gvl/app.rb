@@ -14,9 +14,11 @@
 # dell'init ridichiara le funzioni C dell'operazione con blocking: true, solo
 # in questo processo e senza protezioni: per confronto) o gate (release_gvl:
 # true, il default: la porta esclusiva di lib/notcurses/guard.rb). La porta
-# copre render, refresh, scrollup e scrollup_child; per Direct e per le altre
-# operazioni il modo gate resta nella tabella e misura lo stesso percorso di
-# today (Direct non ha release_gvl): la riga mostra che la porta non lo
+# copre render, refresh, scrollup e scrollup_child, e le scritture di Direct
+# oltre Direct::LONG_WRITE byte (ICH-612: Direct.new con release_gvl: come
+# Context; nel modo gate il testo va sul fd da Ruby, non da ncdirect_putstr);
+# per le altre operazioni il modo gate resta nella tabella e misura lo stesso
+# percorso di today: la riga mostra che la porta non lo
 # copre. Il processo diventa leader di sessione e prende TTY come terminale
 # di controllo. fd 3: righe per run.rb
 # ("ready", "rep JSON"); fd 4: righe "go" da run.rb, una prima di ogni
@@ -159,7 +161,7 @@ OPS = {
   },
   "direct_putstr" => {
     blocking: %i[ncdirect_putstr ncdirect_flush],
-    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color") },
+    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color", release_gvl: RELEASE_GVL) },
     # 60 righe di 199 caratteri e "\n": 12000 byte
     prep: ->(_d, i) { direct_text(i, 12_000) },
     run: ->(d, text) { direct_write(d, text) }
@@ -169,7 +171,7 @@ OPS = {
   # circa un minuto alla run (0,7 s a ripetizione a 100 KB/s).
   "direct_putstr_64k" => {
     blocking: %i[ncdirect_putstr ncdirect_flush],
-    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color") },
+    setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color", release_gvl: RELEASE_GVL) },
     prep: ->(_d, i) { direct_text(i, 65_536) },
     run: ->(d, text) { direct_write(d, text) }
   },

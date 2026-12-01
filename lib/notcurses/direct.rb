@@ -78,6 +78,11 @@ module Notcurses
     # SIGFPE (direct.c:1351).
     MAX_LINE = Util::INT32.max - 1
 
+    # Oltre questi byte {#putstr} e {#print_aligned} possono scrivere il testo
+    # senza GVL (release_gvl: di {#initialize}). È il buffer di stdio di un
+    # terminale con glibc: un testo più lungo non ci resta comunque.
+    LONG_WRITE = 1024
+
     # Validazione degli argomenti comuni a Direct, Image e Frame.
     # @api private
     module Args
@@ -224,9 +229,11 @@ module Notcurses
     #   FILE* è lo stdout della libc; se l'init ha acceso O_NONBLOCK sul fd 1,
     #   il wrapper lo spegne fino a {#close}, anche sul fd 0 che lo condivide.
     #   Su macOS questo ripiego non è provato. Limite: un segnale con un
-    #   gestore Ruby (+trap+) che arriva mentre una scrittura aspetta il
-    #   terminale la interrompe (EINTR): la chiamata solleva DirectError e
-    #   parte del testo si perde, come con output: uguale a un percorso
+    #   gestore Ruby (+trap+) che arriva mentre una scrittura con il GVL
+    #   aspetta il terminale la interrompe (EINTR): la chiamata solleva
+    #   DirectError e parte del testo si perde, come con output: uguale a un
+    #   percorso. Una scrittura lunga senza GVL (release_gvl:) non ha questo
+    #   limite
     # @param core [Boolean] true = +ncdirect_core_init+: niente immagini, salvo
     #   che il processo abbia già avviato un contesto multimediale
     # @param inhibit_setlocale [Boolean] NCDIRECT_OPTION_INHIBIT_SETLOCALE
@@ -240,13 +247,31 @@ module Notcurses
     # @param verbose [Boolean] NCDIRECT_OPTION_VERBOSE (log su stderr)
     # @param very_verbose [Boolean] NCDIRECT_OPTION_VERY_VERBOSE (log completo
     #   su stderr)
+    # @param release_gvl [Boolean] true (default) = {#putstr} e
+    #   {#print_aligned} con un testo oltre {LONG_WRITE} byte rilasciano il GVL
+    #   mentre aspettano il terminale, se nessun altro thread è dentro
+    #   un'operazione del wrapper e nessun altro thread Ruby sta calcolando
+    #   (nessun altro thread di Thread.list in stato "run", come per le righe
+    #   di {Context#initialize}): gli altri thread Ruby girano, e le loro
+    #   chiamate al wrapper aspettano all'ingresso la fine della scrittura. Il
+    #   wrapper svuota il buffer dell'output e scrive il testo sul suo
+    #   descrittore: il testo arriva al terminale senza {#flush}. Un
+    #   Thread#raise o un Timeout arrivano dopo il testo intero; un Ctrl-C
+    #   (ogni SignalException) interrompe subito la scrittura, e il testo
+    #   resta a metà. Un gestore +trap+ gira dentro la scrittura: se scrive
+    #   con lo stesso Direct, il suo testo finisce in mezzo al testo lungo; se
+    #   aspetta un altro thread che usa il wrapper (join, Queue#pop) resta
+    #   fermo per sempre, con ogni versione di Ruby. false = ogni scrittura
+    #   tiene il GVL: gli altri thread Ruby restano fermi fino alla sua fine
     # @raise [InitError] se un altro contesto è attivo, se l'output non si apre
     #   o se l'init restituisce NULL (per esempio terminfo non trovata per TERM
     #   o termtype, stdin chiuso)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     def initialize(termtype: nil, output: nil, core: false, inhibit_setlocale: false, inhibit_cbreak: false,
-                   drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false)
+                   drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
+                   release_gvl: true)
       Util.bool!(core, 'core')
+      Util.bool!(release_gvl, 'release_gvl')
       term = Util.string_or_nil!(termtype, 'termtype')
       flags = Util.flag(inhibit_setlocale, FFI::NCDIRECT_OPTION_INHIBIT_SETLOCALE, 'inhibit_setlocale') |
               Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, 'inhibit_cbreak') |
@@ -303,6 +328,8 @@ module Notcurses
         @ptr = ptr
         @fp = fp
         @own_fp = own_fp
+        @release_gvl = release_gvl
+        @out = output_io(fp)
         @default_output = output.nil?
         @owner = nil
         @drain_input = drain_input
@@ -678,7 +705,9 @@ module Notcurses
     # --- output ---
 
     # Scrive text con i colori di channels (+ncdirect_putstr+). Il testo resta
-    # nel buffer finché non chiami {#flush}.
+    # nel buffer finché non chiami {#flush}; un testo oltre {LONG_WRITE} byte
+    # può arrivare subito al terminale, con il buffer svuotato prima, senza
+    # GVL (release_gvl: di {#initialize}).
     #
     # @param text [String] testo UTF-8 (anche più righe)
     # @param channels [Channels, Integer] primo piano e sfondo; 0 = colori di
@@ -691,8 +720,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         s = Util.string!(text, 'text')
-        # il ritorno è quello di fputs (1 con glibc): conta solo il segno
-        Util.check!(FFI.ncdirect_putstr(ptr, Args.channels(channels, 'channels'), s), DirectError, 'ncdirect_putstr')
+        write_text(ptr, Args.channels(channels, 'channels'), s)
         self
       end
     end
@@ -737,7 +765,8 @@ module Notcurses
     # terminale. Sostituisce +ncdirect_printf_aligned+, che in 3.0.17 scrive
     # il testo su stdout invece che sull'output e aggiunge un "\n"
     # (direct.c:818): il wrapper calcola la colonna come +ncdirect_align+,
-    # sposta il cursore e chiama +ncdirect_putstr+. Non va a capo.
+    # sposta il cursore e chiama +ncdirect_putstr+. Non va a capo. Un testo
+    # oltre {LONG_WRITE} byte può scriversi senza GVL, come in {#putstr}.
     #
     # Misura text con {Notcurses.strwidth}, che aggira il bug dello ZWJ
     # (U+200D) di 3.0.17: +ncstrwidth+ conterebbe 0 colonne per tutto il testo
@@ -768,7 +797,7 @@ module Notcurses
 
         x = a == FFI::NCALIGN_LEFT ? 0 : aligned_x(a, width, dims[1])
         Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x), DirectError, 'ncdirect_cursor_move_yx')
-        Util.check!(FFI.ncdirect_putstr(ptr, chans, s), DirectError, 'ncdirect_putstr')
+        write_text(ptr, chans, s)
         width
       end
     end
@@ -1660,8 +1689,59 @@ module Notcurses
     def mark_closed!(fclose:)
       @closed = true
       @input_io = nil # il fd è di notcurses: lo chiude ncdirect_stop
+      @out = nil # il fd è del FILE*: l'IO non si chiude (output_io)
       FFI.fclose(@fp) if fclose
       Notcurses.release_context(self)
+      nil
+    end
+
+    # Un IO di Ruby sul fd dell'output, per le scritture lunghe senza GVL ({#write_text}); nil se il fd non si trova
+    # o non si apre in scrittura: le scritture restano su fputs. Con un FILE* NULL l'output è lo stdout della libc,
+    # il fd 1. "wb": i byte come sono, anche con Encoding.default_internal impostato. Il fd è del FILE*: l'IO non lo
+    # chiude (autoclose: false) e non si chiude mai, perché prima di Ruby 4.0 la close di un IO avvisa i thread fermi
+    # sullo stesso numero di fd (ICH-628).
+    # @param fp [::FFI::Pointer] il FILE* dell'output
+    # @return [IO, nil]
+    def output_io(fp)
+      fd = fp.null? ? 1 : FFI.fileno(fp)
+      return nil if fd.negative?
+
+      io = IO.for_fd(fd, 'wb', autoclose: false)
+      io.sync = true
+      io
+    rescue SystemCallError
+      nil
+    end
+
+    # Scrive text con i colori chans, per {#putstr} e {#print_aligned}. Di solito con +ncdirect_putstr+, cioè fputs
+    # sul FILE* (direct.c:42-47, termdesc.h:258-266), che aspetta il terminale tenendo il GVL. Un testo oltre
+    # LONG_WRITE byte, a porta libera ({Guard.exclusive}) e senza altri thread che calcolano, si scrive senza GVL
+    # (ICH-612): +ncdirect_putstr+ con "" per i soli colori (activate_channels, direct.c:15-39; fputs di "" non
+    # scrive), +ncdirect_flush+ per svuotare stdio (termdesc.h:285-296), poi IO#write sul fd, come fa fbuf_finalize
+    # per le immagini (fbuf.h:317-329). Non una gemella _nogvl di +ncdirect_putstr+: Ruby sveglia un thread senza GVL
+    # con un segnale (Thread#raise, trap), la write torna con EINTR e fputs non la ripete, così parte del testo si
+    # perde e la chiamata fallisce; IO#write la ripete. La porta rinvia le eccezioni asincrone alla fine del testo;
+    # una SignalException (Ctrl-C) passa subito, altrimenti un terminale fermo non si interromperebbe.
+    # @param ptr [::FFI::Pointer] il contesto
+    # @param chans [Integer] i canali
+    # @param text [String] testo UTF-8 valido
+    # @return [nil]
+    # @raise [DirectError] se la scrittura fallisce
+    def write_text(ptr, chans, text)
+      out = @out
+      release = out && @release_gvl && text.bytesize > LONG_WRITE && !Plane.computing_elsewhere?
+      Guard.exclusive(release) do |free|
+        # il ritorno è quello di fputs (1 con glibc): conta solo il segno
+        next Util.check!(FFI.ncdirect_putstr(ptr, chans, text), DirectError, 'ncdirect_putstr') unless free
+
+        Util.check!(FFI.ncdirect_putstr(ptr, chans, ''), DirectError, 'ncdirect_putstr')
+        Util.check!(FFI.ncdirect_flush(ptr), DirectError, 'ncdirect_flush')
+        begin
+          Thread.handle_interrupt(SignalException => :immediate) { out.write(text) }
+        rescue SystemCallError, IOError => e
+          raise DirectError, "scrittura sull'output fallita (#{e.class}: #{e.message})"
+        end
+      end
       nil
     end
 

@@ -650,11 +650,15 @@ module Notcurses
     # fopen/fclose servono per il FILE* di notcurses_init/ncdirect_init, free per la
     # memoria ALLOC, tcgetattr/tcsetattr per il controllo di flusso (IXON), che
     # notcurses non tocca, e per leggere ISIG, le altre per le reimplementazioni
-    # inline.
+    # inline. fileno dà il fd del FILE* di ncdirect_init: una scrittura lunga
+    # di Direct fa fflush e poi scrive sul fd da Ruby, senza GVL, come
+    # fbuf_finalize (fbuf.h:317-329); una gemella _nogvl di ncdirect_putstr
+    # perderebbe testo, perché fputs non ripete la write dopo EINTR (ICH-612).
 
     # --- stdio ---
     attach_function :fopen, [:string, :string], :pointer
     attach_function :fclose, [:pointer], :int
+    attach_function :fileno, [:pointer], :int
 
     # --- memoria ---
     attach_function :free, [:pointer], :void
