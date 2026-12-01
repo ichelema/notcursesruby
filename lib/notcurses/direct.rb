@@ -21,11 +21,14 @@ module Notcurses
   #
   # Output: il testo ({#putstr}, {#putegc}, linee, box, movimenti del cursore)
   # passa dal buffer stdio del FILE* e diventa visibile con {#flush} o con la
-  # chiamata successiva che cambia colori o stili (queste scrivono subito). Con
-  # output: nil il FILE* è un open nuovo del terminale dello stdout, o lo
-  # stdout della libc (vedi output: in {#initialize}); in tutti e due i casi è
-  # distinto da +$stdout+ di Ruby: chiama {#flush} prima di scrivere da Ruby e
-  # +$stdout.flush+ prima di tornare a Direct.
+  # chiamata successiva che cambia colori o stili (queste scrivono subito). Fa
+  # eccezione un testo lungo di {#putstr} o {#print_aligned} scritto senza GVL
+  # (release_gvl: di {#initialize}): svuota il buffer e va subito sul
+  # descrittore dell'output. Con output: nil il FILE* è un open nuovo del
+  # terminale dello stdout, o lo stdout della libc (vedi output: in
+  # {#initialize}); in tutti e due i casi è distinto da +$stdout+ di Ruby:
+  # chiama {#flush} prima di scrivere da Ruby e +$stdout.flush+ prima di
+  # tornare a Direct.
   #
   # Colori: {#putstr}, {#putegc}, {#print_aligned}, {#hline}, {#vline} e {#box}
   # impostano primo piano e sfondo dal parametro channels (0 = colori di
@@ -232,8 +235,8 @@ module Notcurses
     #   gestore Ruby (+trap+) che arriva mentre una scrittura con il GVL
     #   aspetta il terminale la interrompe (EINTR): la chiamata solleva
     #   DirectError e parte del testo si perde, come con output: uguale a un
-    #   percorso. Una scrittura lunga senza GVL (release_gvl:) non ha questo
-    #   limite
+    #   percorso. Il testo di una scrittura lunga senza GVL non ha questo
+    #   limite; lo tengono le chiamate C che lo precedono (vedi release_gvl:)
     # @param core [Boolean] true = +ncdirect_core_init+: niente immagini, salvo
     #   che il processo abbia già avviato un contesto multimediale
     # @param inhibit_setlocale [Boolean] NCDIRECT_OPTION_INHIBIT_SETLOCALE
@@ -261,11 +264,21 @@ module Notcurses
     #   metà: un Ctrl-C, e anche un Thread#raise con Interrupt, che Ruby non
     #   distingue da un Ctrl-C. Ruby consegna il Ctrl-C al thread principale:
     #   una scrittura lunga in un altro thread arriva alla fine. Un gestore
-    #   +trap+ gira dentro la scrittura: se scrive
-    #   con lo stesso Direct, il suo testo finisce in mezzo al testo lungo; se
-    #   aspetta un altro thread che usa il wrapper (join, Queue#pop) resta
-    #   fermo per sempre, con ogni versione di Ruby. false = ogni scrittura
-    #   tiene il GVL: gli altri thread Ruby restano fermi fino alla sua fine
+    #   +trap+ gira dentro la scrittura: se scrive con lo stesso Direct, il
+    #   suo testo finisce in mezzo al testo lungo; se aspetta un altro thread
+    #   che usa il wrapper (join, Queue#pop) resta fermo per sempre, con ogni
+    #   versione di Ruby. Un segnale con un gestore +trap+ non interrompe la
+    #   scrittura del testo; prima del testo il C scrive i colori e svuota il
+    #   buffer, e lì il limite di output: resta. Su un terminale il wrapper
+    #   aspetta prima, senza GVL, che il terminale accetti dati: resta la
+    #   finestra di un terminale che si ferma subito dopo, e una
+    #   SignalException arrivata nell'attesa lascia il testo non scritto. Su
+    #   un output che non è un terminale (pipe, file), con un FILE* del
+    #   chiamante con un buffer più grande di quello che l'output accetta, e
+    #   nel movimento del cursore di {#print_aligned}, un segnale può far
+    #   fallire la chiamata con DirectError prima del testo. false = ogni
+    #   scrittura tiene il GVL: gli altri thread Ruby restano fermi fino alla
+    #   sua fine
     # @raise [InitError] se un altro contesto è attivo, se l'output non si apre
     #   o se l'init restituisce NULL (per esempio terminfo non trovata per TERM
     #   o termtype, stdin chiuso)
@@ -769,7 +782,9 @@ module Notcurses
     # il testo su stdout invece che sull'output e aggiunge un "\n"
     # (direct.c:818): il wrapper calcola la colonna come +ncdirect_align+,
     # sposta il cursore e chiama +ncdirect_putstr+. Non va a capo. Un testo
-    # oltre {LONG_WRITE} byte può scriversi senza GVL, come in {#putstr}.
+    # oltre {LONG_WRITE} byte può scriversi senza GVL, come in {#putstr}; il
+    # movimento del cursore che lo precede resta una chiamata C, con il limite
+    # dei segnali descritto in output: di {#initialize}.
     #
     # Misura text con {Notcurses.strwidth}, che aggira il bug dello ZWJ
     # (U+200D) di 3.0.17: +ncstrwidth+ conterebbe 0 colonne per tutto il testo
