@@ -22,9 +22,10 @@ module Notcurses
   # Output: il testo ({#putstr}, {#putegc}, linee, box, movimenti del cursore)
   # passa dal buffer stdio del FILE* e diventa visibile con {#flush} o con la
   # chiamata successiva che cambia colori o stili (queste scrivono subito). Con
-  # output: nil il FILE* è lo stdout della libc, distinto da +$stdout+ di Ruby:
-  # chiama {#flush} prima di scrivere da Ruby e +$stdout.flush+ prima di
-  # tornare a Direct.
+  # output: nil il FILE* è un open nuovo del terminale dello stdout, o lo
+  # stdout della libc (vedi output: in {#initialize}); in tutti e due i casi è
+  # distinto da +$stdout+ di Ruby: chiama {#flush} prima di scrivere da Ruby e
+  # +$stdout.flush+ prima di tornare a Direct.
   #
   # Colori: {#putstr}, {#putegc}, {#print_aligned}, {#hline}, {#vline} e {#box}
   # impostano primo piano e sfondo dal parametro channels (0 = colori di
@@ -44,8 +45,9 @@ module Notcurses
   # hanno limite di tempo): gli altri thread girano, ma non devono usare lo
   # stesso contesto.
   #
-  # Effetti sul processo mentre il contesto è attivo: fd 0 in O_NONBLOCK e
-  # terminale in cbreak (ripristinati da {#close}); termtype: cambia ENV['TERM']
+  # Effetti sul processo mentre il contesto è attivo: fd 0 in O_NONBLOCK (salvo
+  # il ripiego di output: nil in {#initialize}) e terminale in cbreak
+  # (ripristinati da {#close}); termtype: cambia ENV['TERM']
   # in modo permanente (il wrapper lo ripristina solo se l'init fallisce).
   #
   # Thread: notcurses non è thread-safe; usa il contesto da un solo thread alla
@@ -207,11 +209,24 @@ module Notcurses
     #
     # @param termtype [String, nil] voce terminfo del terminale; nil = variabile
     #   TERM. notcurses la scrive in ENV['TERM']
-    # @param output [String, ::FFI::Pointer, nil] dove scrivere: nil = lo stdout
-    #   della libc (fd 1); String = percorso aperto con fopen("w") e chiuso da
-    #   {#close}; ::FFI::Pointer = un FILE* aperto dal chiamante, che resta suo e
-    #   va chiuso dopo {#close}. Il FILE* deve avere un fd vero (niente
-    #   fmemopen)
+    # @param output [String, ::FFI::Pointer, nil] dove scrivere: nil = il
+    #   terminale dello stdout (fd 1); String = percorso aperto con fopen("w") e
+    #   chiuso da {#close}; ::FFI::Pointer = un FILE* aperto dal chiamante, che
+    #   resta suo e va chiuso dopo {#close}. Il FILE* deve avere un fd vero
+    #   (niente fmemopen). Con nil, se il fd 1 è un terminale, il wrapper lo
+    #   riapre con un open suo (/proc/self/fd/1, solo Linux) e lo chiude in
+    #   {#close}: notcurses mette il fd 0 in O_NONBLOCK, e in un terminale il
+    #   fd 1 viene dallo stesso open e condivide il flag, così una scrittura
+    #   lunga su un terminale lento falliva (ICH-610). Il testo resta sul
+    #   terminale anche se dopo l'init il fd 1 va altrove (per esempio
+    #   +$stdout.reopen+ su un file). Se il terminale non si riapre (fd 1 che
+    #   non è un terminale, tty di un altro utente dopo su, socket, macOS) il
+    #   FILE* è lo stdout della libc; se l'init ha acceso O_NONBLOCK sul fd 1,
+    #   il wrapper lo spegne fino a {#close}, anche sul fd 0 che lo condivide.
+    #   Su macOS questo ripiego non è provato. Limite: un segnale con un
+    #   gestore Ruby (+trap+) che arriva mentre una scrittura aspetta il
+    #   terminale la interrompe (EINTR): la chiamata solleva DirectError e
+    #   parte del testo si perde, come con output: uguale a un percorso
     # @param core [Boolean] true = +ncdirect_core_init+: niente immagini, salvo
     #   che il processo abbia già avviato un contesto multimediale
     # @param inhibit_setlocale [Boolean] NCDIRECT_OPTION_INHIBIT_SETLOCALE
@@ -254,7 +269,7 @@ module Notcurses
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
         if ptr && !ptr.null?
-          mute_stdout! if fp && !fp.null?
+          mute_stdout! if fp && mute_stop?(fp, output.nil?)
           FFI.ncdirect_stop(ptr)
         end
       ensure
@@ -269,6 +284,8 @@ module Notcurses
         Notcurses.acquire_context(self)
         # con le eccezioni asincrone rimandate: arrivano a FILE* assegnato, e undo lo chiude
         Thread.handle_interrupt(Object => :never) { fp, own_fp = open_output(output) }
+        # ICH-610: senza un open suo del terminale, il flag del fd 1 prima dell'init, per il ripiego dopo
+        stdout_nonblock = Util.nonblock?(1) if fp.null?
         # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. La sequenza annulla
         # la tastiera kitty dell'init (non con drain_input, termdesc.c:538-543); Direct non apre lo schermo
         # alternativo (direct.c:922)
@@ -282,9 +299,11 @@ module Notcurses
           raise InitError, 'ncdirect_init ha restituito NULL (terminfo non trovata per TERM o termtype? stdin chiuso?)'
         end
 
+        Util.undo_nonblock(1, stdout_nonblock) # ICH-610: il ripiego senza il terminale riaperto
         @ptr = ptr
         @fp = fp
         @own_fp = own_fp
+        @default_output = output.nil?
         @owner = nil
         @drain_input = drain_input
         @eof_input = nil
@@ -319,9 +338,11 @@ module Notcurses
     #
     # Bug di 3.0.17 aggirato (direct.c:841, ICH-222): +ncdirect_stop+ scrive
     # il proprio reset (+\e[39;49m\e(B\e[m+) sullo stdout del processo anche
-    # quando output è un file. Con output diverso da nil il wrapper, durante
-    # lo stop, fa puntare il fd 1 a /dev/null e poi lo rimette com'era (prima
-    # svuota +$stdout+). Il fd 1 è del processo: un altro thread che scrive
+    # quando output è un file. Con output diverso da nil, e con output: nil
+    # quando al close il fd 1 non è più il terminale riaperto (per esempio
+    # dopo +$stdout.reopen+ su un file), il wrapper, durante lo stop, fa
+    # puntare il fd 1 a /dev/null e poi lo rimette com'era (prima svuota
+    # +$stdout+). Il fd 1 è del processo: un altro thread che scrive
     # sullo stdout durante lo stop perde quell'output. Con un FILE* passato
     # come output che scrive sul fd 1 il reset del C si perde, ma il wrapper
     # ha già scritto il proprio sull'output. Limite (ICH-560): il testo che
@@ -422,7 +443,7 @@ module Notcurses
         FFI.ncdirect_set_bg_default(@ptr)
         FFI.ncdirect_set_styles(@ptr, 0)
         FFI.ncdirect_flush(@ptr)
-        mute_stdout! unless @fp.null?
+        mute_stdout! if mute_stop?(@fp, @default_output)
         # prima della chiamata: Ruby consegna un Ctrl-C al suo ritorno, quando il C ha già liberato il contesto
         @closed = true
         stopping = true
@@ -1653,15 +1674,37 @@ module Notcurses
       end
     end
 
+    # Con output: nil riapre il terminale dello stdout (ICH-610, {Util.tty_reopen_path}); se non si riapre, NULL: il
+    # C usa lo stdout della libc. "ae": niente O_TRUNC se il fd 1 cambia nel frattempo, e O_CLOEXEC.
     # @return [Array(::FFI::Pointer, Boolean)] FILE* e true se va chiuso da close
     def open_output(output)
-      return [::FFI::Pointer::NULL, false] if output.nil?
       return [output, false] if output.is_a?(::FFI::Pointer)
+
+      if output.nil?
+        path = Util.tty_reopen_path(1)
+        fp = path ? FFI.fopen(path, 'ae') : ::FFI::Pointer::NULL
+        return [fp, !fp.null?]
+      end
 
       fp = FFI.fopen(Util.string!(output, 'output'), 'w')
       raise InitError, "fopen(#{output.inspect}, \"w\") fallita" if fp.null?
 
       [fp, true]
+    end
+
+    # +ncdirect_stop+ scrive il reset sullo stdout della libc (direct.c:838-841): il fd 1 va su /dev/null durante lo
+    # stop quando lo stdout non è l'output. Con output: nil senza il terminale riaperto l'output è lo stdout; con il
+    # terminale riaperto il reset va bene finché il fd 1 è un terminale, e dopo un $stdout.reopen su un file
+    # finirebbe nel file.
+    # @param fp [::FFI::Pointer] il FILE* dell'output
+    # @param default_output [Boolean] true con output: nil
+    def mute_stop?(fp, default_output)
+      return false if fp.null?
+      return true unless default_output
+
+      !IO.for_fd(1, autoclose: false).tty?
+    rescue SystemCallError, IOError
+      false
     end
 
     def rgb8!(r, g, b)
