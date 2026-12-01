@@ -724,20 +724,26 @@ RSpec.describe Notcurses::Direct do
           expect(written { d.putstr(long) }).to eq(long)
         end
 
-        # Scheduler minimo che conta le chiamate all'hook di scrittura. IO#write di un Fiber non bloccante passa
-        # dall'hook; la porta di Guard gira in Util.blocking, e la scrittura lunga no.
-        it 'sotto un Fiber scheduler non passa dall\'hook io_write' do
+        # Scheduler minimo che conta le chiamate agli hook di attesa e di scrittura. In un Fiber non bloccante
+        # IO#wait_readable e IO#write passano dagli hook (la prova positiva, prima della putstr); la porta di Guard
+        # gira in Util.blocking, e l'attesa e la scrittura del percorso lungo no. tty? è fissato a true: l'output
+        # di queste spec è un file, e l'attesa vale solo per un terminale.
+        it 'sotto un Fiber scheduler non passa dagli hook io_wait e io_write' do
           scheduler = Class.new do
-            attr_reader :writes
+            attr_reader :calls
 
-            def initialize = @writes = 0
+            def initialize = @calls = { io_wait: 0, io_write: 0 }
 
             def io_write(io, buffer, _length, offset = 0)
-              @writes += 1
+              @calls[:io_write] += 1
               io.write_nonblock(buffer.get_string(offset))
             end
 
-            def io_wait(_io, events, _timeout) = events
+            def io_wait(_io, events, _timeout)
+              @calls[:io_wait] += 1
+              events
+            end
+
             def kernel_sleep(_duration = nil) = nil
             def block(_blocker, _timeout = nil) = nil
             def unblock(_blocker, _fiber) = nil
@@ -745,6 +751,9 @@ RSpec.describe Notcurses::Direct do
             def fiber(&) = Fiber.new(blocking: false, &).tap(&:resume)
             def close = nil
           end.new
+          out = d.instance_variable_get(:@out)
+          allow(out).to receive(:tty?).and_return(true)
+          allow(out).to receive(:wait_writable).and_call_original
           counts = []
           text = nil
           experimental = Warning[:experimental]
@@ -752,16 +761,19 @@ RSpec.describe Notcurses::Direct do
           Thread.new do # rubocop:disable ThreadSafety/NewThread -- lo scheduler vale per un thread
             Fiber.set_scheduler(scheduler)
             Fiber.schedule do
+              IO.pipe { |reader, _writer| reader.wait_readable(0.01) }
               File.open(File::NULL, 'w') do |null|
                 null.sync = true
                 null.write('x')
               end
-              counts << scheduler.writes
+              counts << scheduler.calls.dup
               text = written { d.putstr(long) }
-              counts << scheduler.writes
+              counts << scheduler.calls.dup
             end
           end.join
-          expect(counts).to eq([1, 1])
+          expect(counts).to eq([{ io_wait: 1, io_write: 1 }] * 2)
+          expect(out).to have_received(:wait_writable).once
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, '')
           expect(text).to eq(long)
         ensure
           Warning[:experimental] = experimental
