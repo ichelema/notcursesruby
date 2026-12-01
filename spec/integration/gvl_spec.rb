@@ -782,9 +782,14 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       PUTSTR.clear
       error = nil
       rescued = false
+      returned = false
+      during = nil
+      before = seen
       begin
         go = now
         d.putstr(text)
+        returned = true
+        during = seen - before # i segnali gestiti prima del ritorno della scrittura
         sleep WAIT_S if mode == "raise" # lo Stop di una scrittura con il GVL arriva qui
       rescue Stop
         rescued = true
@@ -793,24 +798,31 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       end
       stop = true
       helper.join
-      {ch: ch, putstr: PUTSTR.first, rescued: rescued, error: error, signals: seen}
+      {ch: ch, putstr: PUTSTR.first, rescued: rescued, returned: returned, error: error, signals: during}
     end
     d.flush.close
     report "reps", reps
   RUBY
 
+  # Le asserzioni sul disturbo valgono per ogni ripetizione senza GVL, non
+  # sull'insieme: lo Stop esce dalla putstr (returned false), cioè è partito a
+  # scrittura in corso ed è arrivato alla fine del testo, e non nella sleep
+  # che la segue; i segnali contati sono quelli gestiti dentro quella
+  # scrittura (review mirata della PR #54, finding 6).
   {"raise" => "un Thread#raise", "trap" => "un gestore trap con un segnale ogni 20 ms"}.each do |mode, what|
     it "#{what} durante una Direct#putstr di 64 KB senza GVL non perde testo" do
       results, log = run_gvl(direct_prelude + direct_interrupt_script, env: {"NC_MODE" => mode})
       reps = results.fetch("reps")
       info = reps.to_s
-      expect(reps.map { |r| r["putstr"] }).to include(0), info # almeno una scrittura senza GVL
+      free = reps.select { |r| r["putstr"] == 0 }
+      expect(free).not_to be_empty, info
       expect(reps.map { |r| r["error"] }).to all(be_nil), info
       reps.each { |r| expect(cells(log, r["ch"])).to eq(direct_letters), info }
       if mode == "raise"
         expect(reps.map { |r| r["rescued"] }).to all(be(true)), info
+        expect(free.map { |r| r["returned"] }).to all(be(false)), info
       else
-        expect(reps.last["signals"]).to be >= 10, info
+        expect(free.map { |r| r["signals"] }).to all(be >= 5), info
       end
     end
   end
@@ -1043,26 +1055,34 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # un segnale con un gestore trap lo faceva fallire: DirectError, e né il
   # testo breve né quello lungo arrivavano. Ora la scrittura aspetta in Ruby
   # che il terminale accetti dati, prima del flush. I segnali vengono da un
-  # altro processo, che poi riattiva l'output (TCOON).
+  # altro processo, che poi riattiva l'output (TCOON): parte quando il figlio
+  # gli scrive un byte, a output già fermo, e la scrittura non può tornare
+  # prima del TCOON. signals conta i segnali gestiti prima del suo ritorno:
+  # tutti e tre sono arrivati con l'output fermo (review mirata, finding 6).
   def direct_flush_script = <<~'RUBY'
     path = ENV.fetch("NC_TTY")
     d = open_direct
-    trap("USR1") { }
-    code = "sleep 0.4; 3.times { Process.kill('USR1', #{Process.pid}); sleep 0.05 }; " \
+    seen = 0
+    trap("USR1") { seen += 1 }
+    stopped, stop = IO.pipe
+    code = "STDIN.read(1); sleep 0.1; 3.times { Process.kill('USR1', #{Process.pid}); sleep 0.05 }; " \
            "File.open(ARGV[0], 'r+') { |tty| tty.ioctl(0x540A, 1) }" # TCXONC, TCOON (Linux)
-    helper = spawn(RbConfig.ruby, "-e", code, path)
+    helper = spawn(RbConfig.ruby, "-e", code, path, in: stopped)
+    stopped.close
     sleep 0.1 # il thread interno dell'init ha finito
     PUTSTR.clear
     d.putstr("BEFORE")
     File.open(path, "r+") { |tty| tty.ioctl(0x540A, 0) } # TCXONC, TCOOFF
+    stop.write("x")
     result = begin
       d.putstr(direct_text("k"))
       "ok"
     rescue Notcurses::DirectError => e
       e.message
     end
+    signals = seen
     Process.wait(helper)
-    report "flush", {result: result, putstr: PUTSTR}
+    report "flush", {result: result, putstr: PUTSTR, signals: signals}
     d.flush.close
   RUBY
 
@@ -1071,7 +1091,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
 
     results, log = run_gvl(direct_prelude + direct_flush_script)
     flush = results.fetch("flush")
-    expect(flush).to eq("result" => "ok", "putstr" => [6, 0])
+    expect(flush).to eq("result" => "ok", "putstr" => [6, 0], "signals" => 3)
     expect(log).to match(/BEFORE[^k]*k{10,}/m)
     expect(cells(log, "k")).to eq(direct_letters)
   end
