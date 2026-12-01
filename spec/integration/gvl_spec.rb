@@ -952,20 +952,26 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
 
   # Una chiusura durante la scrittura senza GVL si rinvia alla fine della
   # scrittura (Guard): da un altro thread aspetta all'ingresso della porta, da
-  # un gestore trap gira dentro la scrittura.
+  # un gestore trap gira dentro la scrittura. Chi chiude dorme con una sola
+  # sleep, così all'inizio della scrittura non è in stato "run" e la scrittura
+  # rilascia il GVL (putstr 0); during dice che la chiusura è arrivata con la
+  # porta del thread principale chiusa, cioè dentro la scrittura (review della
+  # PR #54, finding 4).
   def direct_close_script = <<~RUBY
     mode = ENV.fetch("NC_MODE")
     d = open_direct
     text = direct_text("k")
-    go = nil
-    trap("USR1") { d.close } if mode == "trap"
-    closer = Thread.new do
-      sleep 0.0002 until go
-      sleep 0.0002 until now > go + 0.05
-      (mode == "trap") ? Process.kill("USR1", Process.pid) : d.close
+    during = nil
+    close = lambda do
+      during = Notcurses::Guard.instance_variable_get(:@exclusive).equal?(Thread.main)
+      d.close
     end
-    sleep 0.01
-    go = now
+    trap("USR1") { close.call } if mode == "trap"
+    closer = Thread.new do
+      sleep 0.1
+      (mode == "trap") ? Process.kill("USR1", Process.pid) : close.call
+    end
+    sleep 0.01 # il thread ha già avuto il suo primo turno: dorme
     d.putstr(text)
     closer.join
     after = begin
@@ -974,14 +980,14 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     rescue Notcurses::ClosedError
       "chiuso"
     end
-    report "close", {putstr: PUTSTR.first, closed: d.closed?, after: after}
+    report "close", {putstr: PUTSTR.first, during: during, closed: d.closed?, after: after}
   RUBY
 
   {"thread" => "da un altro thread", "trap" => "da un gestore trap"}.each do |mode, what|
     it "Direct#close #{what} durante una putstr di 64 KB senza GVL aspetta la fine della scrittura" do
       results, log = run_gvl(direct_prelude + direct_close_script, env: {"NC_MODE" => mode})
       close = results.fetch("close")
-      expect(close.values_at("closed", "after")).to eq([true, "chiuso"]), close.to_s
+      expect(close).to eq("putstr" => 0, "during" => true, "closed" => true, "after" => "chiuso")
       expect(cells(log, "k")).to eq(direct_letters), close.to_s
     end
   end
