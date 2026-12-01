@@ -785,7 +785,6 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       begin
         go = now
         d.putstr(text)
-        stop = true
         sleep WAIT_S if mode == "raise" # lo Stop di una scrittura con il GVL arriva qui
       rescue Stop
         rescued = true
