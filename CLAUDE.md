@@ -75,7 +75,7 @@ successivi lo usano per trovare il worktree, quindi resta lo stesso anche se la 
 | 2 | `/trinity:workflow:2_work-issue <ID...> <modello>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...> <modello>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...> <modello>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> <modello> soft` | Review avversaria in sola lettura con Sonnet. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 5 | `/trinity:workflow:3_independent-review <ID...> <modello> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> <modello>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>-<modello>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
@@ -158,8 +158,8 @@ autorizzato il merge.
   il merge Linear porta le issue a Done.
 - **Acceptance criteria**: se un criterio si rivela sbagliato o impossibile, non cambiarlo da solo. Proponi il testo
   nuovo all'utente e, dopo la conferma, aggiorna la issue su Linear.
-- **Review**: `4_review-fix-loop` lancia una review con `gpt-bridge:reviewer` e una con `trinity:reviewer` su Fable.
-  Per la seconda passa `model: sonnet` ed `effort: max` al posto di Fable (scelta dell'utente del 2026-11-18). Il
+- **Review**: `4_review-fix-loop` lancia una review con `gpt-bridge:reviewer` e una con `trinity:reviewer`. Per la
+  seconda passa `model: sonnet` ed `effort: max` al posto di quelli dell'agente (scelta dell'utente del 2026-11-18). Il
   comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la conferma all'utente
   (regola 16). Le istruzioni per i reviewer sono le regole 23 e 24 di [memory/regole.md](memory/regole.md).
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un worktree di lotto usa
