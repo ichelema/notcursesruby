@@ -1318,7 +1318,8 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # putstr di 64 KB sollevava DirectError con 11-30 KB arrivati. Il terminale è un pty letto a 100 KB/s dal processo
   # di rspec (SlowTerminal). Il figlio riporta su stderr, perché il suo stdout è il pty. NC_MODE:
   # - reopen: il wrapper riapre il tty dello stdout con un open suo;
-  # - chmod0: il tty non si riapre (permessi tolti, come dopo su) e il wrapper spegne O_NONBLOCK dopo l'init;
+  # - devtty: stdin e stdout aperti da /dev/tty (il pty è il terminale di controllo), che il wrapper non riapre: spegne
+  #   O_NONBLOCK dopo l'init. Prova il ripiego anche da root, che riaprirebbe un tty con i permessi tolti;
   # - redirect: dopo l'init lo stdout va su un file (NC_FILE): Direct resta sul terminale, e il reset dello stop del C
   #   non finisce nel file;
   # - fork: testo non svuotato prima di un fork, come direct_fork_script ma con output: nil sul tty.
@@ -1327,6 +1328,12 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     require 'notcurses'
     mode = ENV.fetch('NC_MODE')
     tty = File.open(ENV.fetch('NC_TTY'), File::RDWR)
+    if mode == 'devtty'
+      Process.setsid
+      tty.ioctl(0x540E, 0) # TIOCSCTTY (Linux): il pty diventa il terminale di controllo
+      tty.close
+      tty = File.open('/dev/tty', File::RDWR)
+    end
     STDIN.reopen(tty)
     STDOUT.reopen(tty) # fd 0 e 1 dallo stesso open, come in un terminale
     tty.close
@@ -1340,9 +1347,12 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     stdin.fcntl(Fcntl::F_SETFL, flags)
     abort 'precondizione: i fd 0 e 1 non condividono il file aperto' unless shared
 
-    File.chmod(0, ENV.fetch('NC_TTY')) if mode == 'chmod0'
     before = fds
+    threads = Thread.list
     d = Notcurses::Direct.new(termtype: 'xterm-256color')
+    # ICH-628: su Ruby 3.1-3.4 il thread di init, chiudendo l'IO del fd 1 dopo new, interrompe le operazioni sul fd 1
+    # degli altri thread (IOError). Qui si aspetta solo lui: il dispatcher dei callback di ruby-ffi non finisce mai
+    (Thread.list - threads).each(&:join)
     STDERR.puts "fd 1 non bloccante #{nonblock?(1)}"
     case mode
     when 'fork'
@@ -1395,7 +1405,7 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   end
 
   it 'Direct con output: nil spegne O_NONBLOCK del fd 1 condiviso quando non può riaprire il terminale' do
-    out, log = run_direct_shared_tty('chmod0')
+    out, log = run_direct_shared_tty('devtty')
     expect(out).to include('fd 1 non bloccante false', 'putstr ok')
     expect_text_then_reset(log)
   end
