@@ -223,7 +223,10 @@ module Notcurses
     #   non è un terminale, tty di un altro utente dopo su, socket, macOS) il
     #   FILE* è lo stdout della libc; se l'init ha acceso O_NONBLOCK sul fd 1,
     #   il wrapper lo spegne fino a {#close}, anche sul fd 0 che lo condivide.
-    #   Su macOS questo ripiego non è provato
+    #   Su macOS questo ripiego non è provato. Limite: un segnale con un
+    #   gestore Ruby (+trap+) che arriva mentre una scrittura aspetta il
+    #   terminale la interrompe (EINTR): la chiamata solleva DirectError e
+    #   parte del testo si perde, come con output: uguale a un percorso
     # @param core [Boolean] true = +ncdirect_core_init+: niente immagini, salvo
     #   che il processo abbia già avviato un contesto multimediale
     # @param inhibit_setlocale [Boolean] NCDIRECT_OPTION_INHIBIT_SETLOCALE
