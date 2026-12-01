@@ -1374,6 +1374,8 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
 
   # @return [Array(String, String)] l'output del figlio e i byte letti dal terminale
   def run_direct_shared_tty(mode, env: {})
+    skip '/proc e TIOCSCTTY: solo Linux' unless RUBY_PLATFORM.include?('linux')
+
     terminal = SlowTerminal.new(100_000)
     env = env.merge('NC_TTY' => terminal.path, 'NC_MODE' => mode)
     out, status, timed_out = run_child(direct_shared_tty_script, timeout: 30, env:)
