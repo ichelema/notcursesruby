@@ -819,8 +819,14 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # su ogni versione di Ruby (SignalException => :immediate attorno alla sola
   # IO#write); con il solo :never della porta, da Ruby 3.4 l'Interrupt
   # arriverebbe a scrittura finita, e mai con un terminale fermo. Il testo
-  # resta tagliato e il FILE* pulito: la scrittura dopo riesce.
+  # resta tagliato e il FILE* pulito: la scrittura dopo riesce. NC_MODE
+  # signal: un SIGINT vero. raise: un Thread#raise(Interrupt), che da Ruby 3.4
+  # è la stessa eccezione in coda di un SIGINT e interrompe allo stesso modo
+  # (review della PR #54, finding 1: limite approvato dall'utente). worker: la
+  # scrittura è in un altro thread; Ruby consegna l'Interrupt al thread
+  # principale, e la scrittura arriva alla fine (finding 3).
   def direct_sigint_script = <<~RUBY
+    mode = ENV.fetch("NC_MODE")
     d = open_direct
     reps = %w[k m p q].map do |ch|
       text = direct_text(ch)
@@ -828,19 +834,30 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       killer = Thread.new do
         sleep 0.0002 until go
         sleep 0.0002 until now > go + 0.1
-        Process.kill("INT", Process.pid)
+        (mode == "raise") ? Thread.main.raise(Interrupt) : Process.kill("INT", Process.pid)
       end
       sleep 0.01
       PUTSTR.clear
       interrupted = nil
+      written = nil
+      worker = nil
       begin
         go = now
-        d.putstr(text)
+        if mode == "worker"
+          worker = Thread.new do
+            d.putstr(text)
+            written = now
+          end
+          worker.join
+        else
+          d.putstr(text)
+        end
         sleep WAIT_S # l'Interrupt di una scrittura con il GVL arriva qui
       rescue Interrupt
         interrupted = now
       end
       killer.join
+      worker&.join
       released = PUTSTR.first
       after = begin
         d.putstr("DOPO" + ch.upcase).flush
@@ -849,25 +866,44 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
         e.class.name
       end
       sleep 0.7 # il terminale legge il testo arrivato, prima della ripetizione dopo
-      {ch: ch, putstr: released, interrupt: ms(interrupted && (interrupted - go)), after: after}
+      {ch: ch, putstr: released, interrupt: ms(interrupted && (interrupted - go)), written: ms(written && (written - go)),
+       after: after}
     end
     d.close
     report "reps", reps
   RUBY
 
-  it "un Ctrl-C durante una Direct#putstr di 64 KB senza GVL la interrompe subito, e la scrittura dopo riesce" do
-    results, log = run_gvl(direct_prelude + direct_sigint_script)
+  # @return [Array(Array<Hash>, Array<Hash>, String)] le ripetizioni, quelle
+  #   senza GVL e i byte letti dal terminale
+  def direct_sigint_reps(mode)
+    results, log = run_gvl(direct_prelude + direct_sigint_script, env: {"NC_MODE" => mode})
     reps = results.fetch("reps")
-    info = reps.to_s
     free = reps.select { |r| r["putstr"] == 0 }
-    expect(free).not_to be_empty, info
-    free.each do |r|
-      expect(r["interrupt"]).to be < 300, info # SIGINT a 100 ms; la scrittura intera dura circa 500 ms
-      expect(cells(log, r["ch"])).to be < direct_letters, info
-    end
+    expect(free).not_to be_empty, reps.to_s
     reps.each do |r|
-      expect(r["after"]).to eq("ok"), info
-      expect(log).to include("DOPO#{r["ch"].upcase}"), info
+      expect(r["after"]).to eq("ok"), reps.to_s
+      expect(log).to include("DOPO#{r["ch"].upcase}"), reps.to_s
+    end
+    [reps, free, log]
+  end
+
+  {"signal" => "un Ctrl-C", "raise" => "un Thread#raise(Interrupt), come un Ctrl-C,"}.each do |mode, what|
+    it "#{what} durante una Direct#putstr di 64 KB senza GVL la interrompe subito, e la scrittura dopo riesce" do
+      reps, free, log = direct_sigint_reps(mode)
+      free.each do |r|
+        expect(r["interrupt"]).to be < 300, reps.to_s # a 100 ms; la scrittura intera dura circa 500 ms
+        expect(cells(log, r["ch"])).to be < direct_letters, reps.to_s
+      end
+    end
+  end
+
+  it "un Ctrl-C non interrompe una Direct#putstr di 64 KB senza GVL di un thread non principale: " \
+     "l'Interrupt arriva al thread principale e la scrittura finisce" do
+    reps, free, log = direct_sigint_reps("worker")
+    free.each do |r|
+      expect(r["interrupt"]).to be < 300, reps.to_s
+      expect(r["written"]).to be > r["interrupt"], reps.to_s
+      expect(cells(log, r["ch"])).to eq(direct_letters), reps.to_s
     end
   end
 

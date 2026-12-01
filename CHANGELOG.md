@@ -99,9 +99,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   dell'output e scrive il testo sul suo descrittore da Ruby, quindi il testo lungo arriva al terminale senza
   `flush`; `ncdirect_putstr` senza GVL perderebbe testo, perché Ruby sveglia il thread con un segnale e `fputs` non
   ripete la scrittura interrotta. Un `Thread#raise` o un `Timeout` arrivano dopo il testo intero; un Ctrl-C
-  interrompe subito la scrittura e lascia il testo a metà, e la scrittura dopo riesce. Un gestore `trap` con
-  segnali ripetuti non fa più fallire la scrittura lunga con `DirectError`: il limite resta per le scritture che
-  tengono il GVL. Un gestore `trap` gira dentro la scrittura lunga: se scrive con lo stesso `Direct`, il suo testo
+  interrompe subito la scrittura e lascia il testo a metà, e la scrittura dopo riesce. Lo stesso fa un
+  `Thread#raise` con una `SignalException` (per esempio `Interrupt`), che Ruby non distingue da un Ctrl-C. Ruby
+  consegna il Ctrl-C al thread principale: una scrittura lunga in un altro thread arriva alla fine. Un gestore
+  `trap` con segnali ripetuti non fa più fallire la scrittura lunga con `DirectError`: il limite resta per le
+  scritture che tengono il GVL. Un gestore `trap` gira dentro la scrittura lunga: se scrive con lo stesso `Direct`, il suo testo
   finisce in mezzo al testo lungo; se aspetta un altro thread che usa il wrapper resta fermo per sempre.
   `Direct.new(release_gvl: false)` tiene il GVL in ogni scrittura, come prima. `Direct#putegc`, le linee, i box e
   `Direct#flush` tengono il GVL. Il layer FFI espone `fileno` della libc.

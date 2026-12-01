@@ -256,9 +256,12 @@ module Notcurses
     #   chiamate al wrapper aspettano all'ingresso la fine della scrittura. Il
     #   wrapper svuota il buffer dell'output e scrive il testo sul suo
     #   descrittore: il testo arriva al terminale senza {#flush}. Un
-    #   Thread#raise o un Timeout arrivano dopo il testo intero; un Ctrl-C
-    #   (ogni SignalException) interrompe subito la scrittura, e il testo
-    #   resta a metà. Un gestore +trap+ gira dentro la scrittura: se scrive
+    #   Thread#raise o un Timeout arrivano dopo il testo intero. Una
+    #   SignalException interrompe subito la scrittura, e il testo resta a
+    #   metà: un Ctrl-C, e anche un Thread#raise con Interrupt, che Ruby non
+    #   distingue da un Ctrl-C. Ruby consegna il Ctrl-C al thread principale:
+    #   una scrittura lunga in un altro thread arriva alla fine. Un gestore
+    #   +trap+ gira dentro la scrittura: se scrive
     #   con lo stesso Direct, il suo testo finisce in mezzo al testo lungo; se
     #   aspetta un altro thread che usa il wrapper (join, Queue#pop) resta
     #   fermo per sempre, con ogni versione di Ruby. false = ogni scrittura
