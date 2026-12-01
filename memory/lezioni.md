@@ -132,11 +132,24 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   terminale che il wrapper non riapre, il figlio prende il pty come terminale di controllo (`setsid` + TIOCSCTTY) e
   apre stdin e stdout da `/dev/tty` (lotto 23: la prova del ripiego con `chmod 0` passava in locale e falliva in CI).
 - `Thread.list` contiene il «FFI Callback Dispatcher» di ruby-ffi, che non finisce mai: un `join` di tutti gli altri
-  thread blocca il processo. Per aspettare il thread di init di `Context`/`Direct` aspetta solo i thread nati durante
-  `new` (`(Thread.list - prima).each(&:join)`), finché ICH-628 è aperta: su Ruby 3.1–3.4 quel thread, chiudendo
-  l'IO del fd 1 dopo `new`, interrompe con `IOError` le operazioni sul fd 1 degli altri thread (lotto 23).
+  thread blocca il processo. Per aspettare i thread di un'operazione aspetta solo quelli nati durante l'operazione
+  (`(Thread.list - prima).each(&:join)`; lotto 23, prima del fix di ICH-628).
+- Su Ruby 3.1–3.4 `IO#close` e `IO#reopen` di un IO avvisano tutti i thread fermi sullo stesso numero di fd, anche
+  se il fd resta aperto (Ruby non chiude i fd 0–2), e la loro operazione solleva `IOError` («stream closed in another
+  thread»); Ruby 4.0 avvisa solo chi usa lo stesso oggetto IO. Il GC di un `IO.for_fd(n, autoclose: false)` non
+  avvisa nessuno. Un IO preso in prestito non si chiude: `close` solo se `io.autoclose?` (ICH-628, lotto 24; lo
+  stesso effetto in `mute_stdout!` è ICH-630).
+- Una spec di questa corsa deve avere un'operazione davvero ferma sul fd quando arriva la chiusura. Con `$stdout` non
+  sync, su Ruby 3.1 l'errore è raro (una spec debole è verde 19 volte su 20 prima del fix): usa
+  `STDOUT.sync = true`. Per renderla deterministica, lo scrittore manda più del buffer della pipe (64 KB), il figlio
+  aspetta `scribe.status == 'sleep'` prima dell'operazione e svuota la pipe solo dopo (lotto 24, finding della
+  review). Con la pipe piena un init che scrive sullo stdout aspetterebbe il lettore: `Context.new` non va in quella
+  prova.
 - Ruby crea pipe e socket già in `O_NONBLOCK`: una prova che simula un socket ereditato (inetd, socat) gli toglie il
   flag (`io.nonblock = false`), altrimenti misura un flag acceso prima del codice provato (lotto 23).
+- La shell dei comandi di Claude Code è zsh: una variabile con più file (`F="a.rb b.rb"`, poi `rspec $F`) non si
+  divide in parole, e rspec riceve un solo nome («No examples found», LoadError). Scrivi i file per esteso o usa un
+  array (lotto 24).
 
 ## Scelte di design chiuse
 
@@ -234,3 +247,8 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   rilanciare manda all'agente `SendMessage` con la richiesta del report: dopo una caduta del tunnel ha recuperato il
   report. Un agente nuovo con l'istruzione esplicita di consegnare il report ha funzionato quando l'agente si
   fermava di nuovo.
+- Nel lotto 24 la review con GPT-6.2 Sol (`[gpt-model: claude-gpt-6-2-sol-xhigh]`, verify dei candidati su Fable)
+  ha consegnato il report: il testo della issue e del commento con le decisioni nel prompt, e `linear.py query`
+  indicato al posto della skill, hanno evitato il 404. Il suo subagente di verify ha però lasciato un file non
+  tracciato nel checkout principale (`e`, una riga di grep): dopo una review controlla anche `git status` del
+  checkout principale, non solo il worktree di review.
