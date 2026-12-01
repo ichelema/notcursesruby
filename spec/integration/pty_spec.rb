@@ -1462,8 +1462,11 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     terminal&.close
   end
 
-  # Lo stdout è una pipe del figlio, svuotata da un thread; senza terminale di controllo (setsid) notcurses non apre
-  # /dev/tty (fd.c:469-470) e non interroga il terminale di chi lancia la suite.
+  # Lo stdout è una pipe del figlio. Uno scrittore manda più byte del buffer della pipe e resta in attesa sul fd 1;
+  # Direct.new parte solo con lo scrittore fermo, e la pipe si svuota solo dopo new, prima di close. Senza
+  # terminale di controllo (setsid) notcurses non apre /dev/tty (fd.c:469-470) e non interroga il terminale di chi
+  # lancia la suite. Solo Direct, come nel criterio della issue: con la pipe piena un init che scrive sullo stdout
+  # aspetterebbe il lettore.
   def init_fd1_pipe_script = <<~'RUBY'
     require 'notcurses'
     Process.setsid
@@ -1471,40 +1474,29 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     STDOUT.reopen(writer)
     writer.close
     STDOUT.sync = true
-    Thread.new do
-      loop { reader.readpartial(65_536) }
-    rescue IOError
-      nil
-    end
-    [[Notcurses::Direct, {}], [Notcurses::Context, { suppress_banners: true }]].each do |klass, opts|
-      errors = []
-      stop = false
+    drain = -> { nil until reader.read_nonblock(65_536, exception: false) == :wait_readable }
+    3.times do |round|
       scribe = Thread.new do
-        loop do
-          break if stop
-
-          STDOUT.write('y')
-        rescue IOError => e
-          errors << e.message
-        end
+        STDOUT.write('y' * 200_000) # più del buffer della pipe (64 KB): aspetta il lettore
+        'ok'
+      rescue IOError => e
+        "IOError: #{e.message}"
       end
-      sleep 0.02
-      3.times do
-        obj = klass.new(termtype: 'xterm-256color', **opts)
-        sleep 0.02
-        obj.close
-      end
-      stop = true
-      scribe.join
-      STDERR.puts "#{klass.name.split('::').last}: #{errors.size} IOError #{errors.first}"
+      sleep 0.001 until scribe.status == 'sleep'
+      d = Notcurses::Direct.new(termtype: 'xterm-256color')
+      drain.call until scribe.join(0.01)
+      drain.call
+      d.close
+      STDERR.puts "Direct #{round} #{scribe.value}"
     end
   RUBY
 
-  it 'durante new con output: nil e lo stdout su una pipe un altro thread scrive su $stdout senza IOError' do
+  it 'durante Direct.new con output: nil e lo stdout su una pipe una scrittura in attesa sul fd 1 non solleva IOError' do
     out, status, timed_out = run_child(init_fd1_pipe_script, timeout: 60)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(out).not_to include('IOError')
     expect(status.exitstatus).to eq(0), out
-    expect(out).to include('Direct: 0 IOError', 'Context: 0 IOError')
+    expect(out.scan(/^Direct \d ok$/).size).to eq(3), out
   end
 
   # ICH-218: il ridisegno di ncreader accende il cursore del terminale (reader.c:105). Il terminale finto registra
