@@ -239,6 +239,12 @@ wrapper li aggira.
 - **Riga vuota sullo schermo dopo uno scroll su `ncvt`** (ICH-603): quando un `"\n"` fa scorrere lo stdplane, lo
   schermo mostra una riga vuota prima dell'ultima. Il piano è corretto e `Context#refresh` riallinea lo schermo. Succede
   anche con la FFI diretta e non è provato su Kitty o Ghostty con un display.
+- **`Direct`: un segnale con un gestore Ruby interrompe una scrittura che aspetta il terminale** (lotto 23, review
+  della PR #52): Ruby installa i gestori senza `SA_RESTART`, e le scritture stdio di `Direct` (`ncfputs`,
+  `termdesc.h:258-266`) trattano EINTR come errore, mentre `blocking_write` di `Context` lo ripete (`fbuf.h:277`).
+  La chiamata solleva `DirectError` e parte del testo si perde: con un `trap('USR1')` e un segnale ogni 20 ms
+  falliscono 10–11 `putstr` da 8 KB su 20 a 100 KB/s, sia con `output: nil` sia con `output:` uguale al percorso; con
+  un segnale ogni 500 ms nessuna. Nello YARD di `output:` di `Direct.new`; si guarda insieme a ICH-612.
 - `Cell`: notcurses segmenta alcuni grapheme in modo diverso da Ruby (bandiere, sillabe hangul composte, coniugati
   devanagari); scrivere quelle celle solleva `CellError`.
 - Reader: `tchannels` e `tattrword` non hanno effetto (non offerti). La colonna 0 e il cursore del terminale sono

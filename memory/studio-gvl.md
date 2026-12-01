@@ -117,9 +117,12 @@ intervalli sono quelli osservati nelle corse dello studio e della review, non li
 8. **`Direct` con stdout che condivide il file aperto di stdin perde i dati su un terminale lento.** È il caso normale
    di un terminale, dove i fd 0, 1 e 2 vengono dallo stesso `open`. notcurses mette stdin in `O_NONBLOCK`
    (`in.c:1973`), quindi anche stdout: una `putstr` di 64 KB solleva `DirectError` (`ncdirect_putstr` fallita, -1) in
-   0,4–0,6 ms, e al terminale arrivano 17692–29953 byte. Le scritture brevi dopo riescono. Con `output:` uguale al
-   percorso del tty (un `open` nuovo) la stessa `putstr` aspetta 330–531 ms e arrivano tutti i byte. notcurses scrive
-   il limite di stdio in `termdesc.h:276-284` e usa `blocking_write` solo per `Context`.
+   0,4–0,6 ms, e al terminale arrivano 17692–29953 byte. Le scritture brevi dopo di solito riescono (nel lotto 23 una
+   è fallita in 2 corse su 3). Con `output:` uguale al percorso del tty (un `open` nuovo) la stessa `putstr` aspetta
+   330–531 ms e arrivano tutti i byte. notcurses scrive il limite di stdio in `termdesc.h:276-284` e usa
+   `blocking_write` solo per `Context`. **Corretto nel lotto 23 (ICH-610, PR #52):** con `output: nil` il wrapper
+   riapre il tty dello stdout, o spegne `O_NONBLOCK` sul fd 1 ([bug-notcurses.md](bug-notcurses.md), tabella
+   «Direct»). Da allora `benchmark/gvl/facts.rb 8` misura il difetto solo con la lib di prima.
 9. `Context#close` subito dopo un frame dura 0,5–1,1 ms anche con 8182 byte ancora da leggere: su Linux
    `tcsetattr(TCSAFLUSH)` non aspetta che il terminale legga.
 10. Il costo di `blocking: true` su una scrittura breve: `Plane#putegc` (200 000 chiamate) passa da 2,7–3,0 µs a

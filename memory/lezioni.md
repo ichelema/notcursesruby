@@ -128,6 +128,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (lotto 20, `background_spec.rb`).
 - `max_partial_bytes` non è un limite alla memoria di ogni riga: con `Subprocess` la riga terminata lo supera al
   massimo di un blocco da 8192 byte, con `append` diretto una riga consegnata intera in un blocco solo resta intera.
+- Nel container della CI la suite gira come root: un `chmod 0` su un tty non impedisce di riaprirlo. Per provare un
+  terminale che il wrapper non riapre, il figlio prende il pty come terminale di controllo (`setsid` + TIOCSCTTY) e
+  apre stdin e stdout da `/dev/tty` (lotto 23: la prova del ripiego con `chmod 0` passava in locale e falliva in CI).
+- `Thread.list` contiene il «FFI Callback Dispatcher» di ruby-ffi, che non finisce mai: un `join` di tutti gli altri
+  thread blocca il processo. Per aspettare il thread di init di `Context`/`Direct` aspetta solo i thread nati durante
+  `new` (`(Thread.list - prima).each(&:join)`), finché ICH-628 è aperta: su Ruby 3.1–3.4 quel thread, chiudendo
+  l'IO del fd 1 dopo `new`, interrompe con `IOError` le operazioni sul fd 1 degli altri thread (lotto 23).
+- Ruby crea pipe e socket già in `O_NONBLOCK`: una prova che simula un socket ereditato (inetd, socat) gli toglie il
+  flag (`io.nonblock = false`), altrimenti misura un flag acceso prima del codice provato (lotto 23).
 
 ## Scelte di design chiuse
 
