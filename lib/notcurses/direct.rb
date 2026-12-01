@@ -1734,9 +1734,14 @@ module Notcurses
         # il ritorno è quello di fputs (1 con glibc): conta solo il segno
         next Util.check!(FFI.ncdirect_putstr(ptr, chans, text), DirectError, 'ncdirect_putstr') unless free
 
-        Util.check!(FFI.ncdirect_putstr(ptr, chans, ''), DirectError, 'ncdirect_putstr')
-        Util.check!(FFI.ncdirect_flush(ptr), DirectError, 'ncdirect_flush')
         begin
+          # Colori e flush girano nel C con il GVL e non ripetono la write dopo EINTR: prima il thread aspetta in
+          # Ruby, senza GVL, che l'output accetti dati, così con il terminale fermo un segnale con un gestore trap
+          # non li fa fallire (review della PR #54). Il buffer di stdio di un tty è 1024 byte, e un tty che accetta
+          # dati ne accetta di più; resta la finestra di un terminale che si ferma fra l'attesa e il flush.
+          Thread.handle_interrupt(SignalException => :immediate) { out.wait_writable }
+          Util.check!(FFI.ncdirect_putstr(ptr, chans, ''), DirectError, 'ncdirect_putstr')
+          Util.check!(FFI.ncdirect_flush(ptr), DirectError, 'ncdirect_flush')
           Thread.handle_interrupt(SignalException => :immediate) { out.write(text) }
         rescue SystemCallError, IOError => e
           raise DirectError, "scrittura sull'output fallita (#{e.class}: #{e.message})"

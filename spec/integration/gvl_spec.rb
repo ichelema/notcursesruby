@@ -986,4 +986,43 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       expect(cells(log, "k")).to eq(direct_letters)
     end
   end
+
+  # Review della PR #54, finding 2: il flush che precede la scrittura lunga
+  # gira nel C con il GVL e non ripete dopo EINTR (termdesc.h:285-296). Con
+  # l'output del tty sospeso (TCOOFF) e del testo breve nel buffer di stdio,
+  # un segnale con un gestore trap lo faceva fallire: DirectError, e né il
+  # testo breve né quello lungo arrivavano. Ora la scrittura aspetta in Ruby
+  # che il terminale accetti dati, prima del flush. I segnali vengono da un
+  # altro processo, che poi riattiva l'output (TCOON).
+  def direct_flush_script = <<~'RUBY'
+    path = ENV.fetch("NC_TTY")
+    d = open_direct
+    trap("USR1") { }
+    code = "sleep 0.4; 3.times { Process.kill('USR1', #{Process.pid}); sleep 0.05 }; " \
+           "File.open(ARGV[0], 'r+') { |tty| tty.ioctl(0x540A, 1) }" # TCXONC, TCOON (Linux)
+    helper = spawn(RbConfig.ruby, "-e", code, path)
+    sleep 0.1 # il thread interno dell'init ha finito
+    PUTSTR.clear
+    d.putstr("BEFORE")
+    File.open(path, "r+") { |tty| tty.ioctl(0x540A, 0) } # TCXONC, TCOOFF
+    result = begin
+      d.putstr(direct_text("k"))
+      "ok"
+    rescue Notcurses::DirectError => e
+      e.message
+    end
+    Process.wait(helper)
+    report "flush", {result: result, putstr: PUTSTR}
+    d.flush.close
+  RUBY
+
+  it "un gestore trap con il terminale fermo non fa fallire il flush che precede una Direct#putstr lunga" do
+    skip "TCXONC: solo Linux" unless RUBY_PLATFORM.include?("linux")
+
+    results, log = run_gvl(direct_prelude + direct_flush_script)
+    flush = results.fetch("flush")
+    expect(flush).to eq("result" => "ok", "putstr" => [6, 0])
+    expect(log).to match(/BEFORE[^k]*k{10,}/m)
+    expect(cells(log, "k")).to eq(direct_letters)
+  end
 end
