@@ -17,22 +17,24 @@ Aggiornato il 2026-12-01. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Lotto 24 secondo [memory/piano.md](memory/piano.md): ICH-612 (gruppo K, Performance Low: rilascio del GVL nelle
-   scritture lunghe di `Direct`; [memory/studio-gvl.md](memory/studio-gvl.md), sezioni 2, 4 e 8), non più bloccata
-   da ICH-610. Una gemella `_nogvl` nuova chiede l'approvazione della regola 1. Nel passo 0 considera il limite EINTR
-   di `Direct` con un `trap` ([memory/bug-notcurses.md](memory/bug-notcurses.md), «Bug noti non aggirati»), che
-   tocca le stesse scritture. Se l'utente mette prima ICH-628 (Bug High), parti da quella. Esegui il passo 0, poi
-   proponi:
+2. Lotto 24 secondo [memory/piano.md](memory/piano.md): ICH-628 (gruppo R, Bug High: su Ruby 3.1–3.4 il thread di
+   init chiude `IO.for_fd(1)` di `save_init_tty` dopo `new`, `util.rb:681`, e interrompe con `IOError` le
+   operazioni sul fd 1 degli altri thread), prima di ICH-612 per scelta dell'utente del 2026-12-01. Il passo 0 è
+   stato spiegato all'utente il 2026-12-01; se la sessione è nuova, ripetilo in breve, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-612 opus
+   /trinity:workflow:1_create-worktree master ICH-628 opus
    ```
+
+3. Dopo ICH-628, il lotto 25: ICH-612 (gruppo K, Performance Low: rilascio del GVL nelle scritture lunghe di
+   `Direct`; [memory/studio-gvl.md](memory/studio-gvl.md), sezioni 2, 4 e 8). Una gemella `_nogvl` nuova chiede
+   l'approvazione della regola 1. Nel passo 0 considera il limite EINTR di `Direct` con un `trap`
+   ([memory/bug-notcurses.md](memory/bug-notcurses.md), «Bug noti non aggirati»), che tocca le stesse scritture.
 
 ## Decisioni che servono all'utente
 
-- Il posto nell'ordine dei lavori di ICH-628 (Bug High del lotto 23: il thread di init interrompe con `IOError` le
-  operazioni sul fd 1 dopo `new`, Ruby 3.1–3.4), ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624)
-  e Q (ICH-622).
+- Il posto nell'ordine dei lavori di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q
+  (ICH-622).
 - Prima del fix di ICH-612, l'approvazione della regola 1 per la gemella `_nogvl` delle scritture di `Direct`.
 - Prima del fix di ICH-619, la scelta del canale di consegna su Ruby 3.x
   ([memory/studio-ractor.md](memory/studio-ractor.md), punto 5).
