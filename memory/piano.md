@@ -9,11 +9,11 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../handoff.md).
 Scelto dall'utente il 2026-11-24: gruppo H, una issue per lotto (fatto: ICH-604 nel lotto 16, PR #39; ICH-606 nel
 lotto 17, PR #40; ICH-607 nel lotto 18, PR #41), poi studio ICH-601 (fatto: PR #45),
 studio ICH-602 (fatto: PR #47). Poi, scelta dell'utente del 2026-11-28: gruppo I (fatto: ICH-605 nel lotto 19, PR #48),
-gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K senza ICH-612 (fatto: ICH-609 nel lotto 21, PR #50; poi ICH-611), gruppo L (ICH-610), ICH-612 (dopo ICH-610, che la
+gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K senza ICH-612 (fatto: ICH-609 nel lotto 21, PR #50; ICH-611 nel lotto 22, PR #51), gruppo L (ICH-610), ICH-612 (dopo ICH-610, che la
 blocca), poi gruppi A, B, C (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
-ICH-619, nata nel lotto 20, e ICH-620, nata nel lotto 21, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
+ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 è in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
@@ -44,11 +44,13 @@ ICH-619, nata nel lotto 20, e ICH-620, nata nel lotto 21, non hanno un posto nel
 | E | ICH-554, ICH-556, ICH-562 | Performance Low: `Visual` e blit; ICH-554 può chiedere un cambio della Fase 1 |
 | F | ICH-540, ICH-541 | Bug Low: dopo il gruppo H (ICH-541 è collegata a ICH-600) |
 | G | ICH-590, ICH-596 | Bug Low: ognuna chiede una scelta dell'utente prima del fix |
-| K | ICH-611, poi ICH-612 | Performance Low dello studio ICH-602 ([studio-gvl.md](studio-gvl.md)): un lotto per issue. ICH-609 (la porta di `Guard`) è fatta nel lotto 21; ICH-612 aspetta anche ICH-610. Una gemella `_nogvl` nuova chiede l'approvazione della regola 1 e passa da `Guard.exclusive` con il veto dei callback dell'utente (sezione 8 dello studio) |
+| K | ICH-612 | Performance Low dello studio ICH-602 ([studio-gvl.md](studio-gvl.md)). ICH-609 (la porta di `Guard`) è fatta nel lotto 21, ICH-611 (le righe che scorrono) nel lotto 22; ICH-612 aspetta anche ICH-610. Una gemella `_nogvl` nuova chiede l'approvazione della regola 1 e passa da `Guard.exclusive` con il veto dei callback dell'utente (sezione 8 dello studio) |
 | L | ICH-610 | Bug Medium dello studio ICH-602: `Direct` con stdout condiviso perde i dati su un terminale lento. Da sola, dopo ICH-609 e ICH-611 e prima di ICH-612 |
 | M | ICH-614 | Performance Low del lotto 19: limite di `max_fps` anche nei giri di `EventLoop` senza un task pronto. Da sola; solo la label `Performance`, quindi il prefisso è `improvments`. Prima del fix l'utente sceglie la politica dei render, che riapre la scelta di ICH-606. Il posto nell'ordine lo sceglie l'utente |
 | N | ICH-619 | Bug Medium del lotto 20: su Ruby 3.3 e 3.4 il thread di consegna di `EventLoop#background` (`Ractor.receive`) può bloccare il processo con molti job concorrenti che restituiscono molte String. Da sola. Cambia la scelta D5 dello studio ICH-601 (canale senza `Ractor.receive` su 3.x, per esempio un pipe con Marshal; punto 5 di [studio-ractor.md](studio-ractor.md)). Il posto nell'ordine lo sceglie l'utente |
 | O | ICH-620 | Bug Low del lotto 21: un gestore `trap` che gira durante la scrittura senza GVL e aspetta un altro thread che usa il wrapper si blocca, su ogni versione di Ruby. Documentato nello YARD di `release_gvl:`; i rimedi non sono studiati. Il posto nell'ordine lo sceglie l'utente |
+| P | ICH-621, ICH-624 | Performance Low del lotto 22, sulla condizione «nessun altro thread in `"run"`» (`Plane.computing_elsewhere?`, sezione 9 di [studio-gvl.md](studio-gvl.md)): ICH-621 la valuta anche per render, refresh e `scrollup`; ICH-624 rilascia il GVL nelle righe anche con un thread appena svegliato. Il posto nell'ordine lo sceglie l'utente |
+| Q | ICH-622 | Performance Low del lotto 22: il `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre. Da sola. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
 

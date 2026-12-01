@@ -15,7 +15,9 @@ citano le regole per numero: non rinumerarle. Una regola nuova prende il numero 
    il GVL solo da `Guard.exclusive`, cioè se nessun altro thread è dentro un'operazione del wrapper e se la chiamata
    non può chiamare un callback Ruby dell'utente (veto), e intanto le operazioni degli altri thread aspettano
    all'ingresso di `Guard.run`. Le scritture brevi tengono il GVL: aspettano
-   il terminale solo con il buffer del pty già pieno. Ogni funzione nuova con `blocking: true` che tocca lo stato del
+   il terminale solo con il buffer del pty già pieno. L'a capo di una riga che fa scorrere lo stdplane rilascia il
+   GVL solo se vale anche una terza condizione: nessun altro thread di `Thread.list` ha lo stato `"run"`
+   (`Plane.computing_elsewhere?`, ICH-611). Ogni funzione nuova con `blocking: true` che tocca lo stato del
    contesto passa da `Guard.exclusive`. `Context.new(release_gvl: false)` spegne il rilascio (ICH-609).
 4. I metodi restituiscono `self` dove il chaining ha senso.
 5. Nomi Ruby: `snake_case`, suffisso `?` per i predicati, nessun prefisso `nc` o `notcurses_`.

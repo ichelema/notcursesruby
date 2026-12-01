@@ -30,6 +30,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   rinvia. I workaround che leggono i campi privati restringono le finestre, e lo YARD lo dice: per questo la regola 23
   chiede di non rincorrere ogni finestra in review (decisione dell'utente nel lotto 2).
 - Nei filtri non usare `nonzero?` (guardia di ricorsione: `NameError` con un trap che lo chiama), ma `!= 0`.
+- In uno stato senza lock (`Guard`) un'eccezione di un `trap` arriva dopo ogni chiamata C, anche fuori dalle attese e
+  dentro l'ensure. Scrivi il flag locale subito prima della chiamata C che descrive, mai dopo, e tieni la chiamata
+  dentro il `begin`. Evita di togliere un elemento e rimetterlo: `hand_off` lascia l'operazione in `@ops` e
+  `exclusive` sottrae `@handing`. Tre giri di review della PR #51 hanno trovato finestre nuove a ogni riordino; la
+  spec di `guard_spec.rb` solleva dopo ogni scrittura di `hand_off`, una per giro (sottoclasse di `Array`).
 - `Notcurses::Guard` (`lib/notcurses/guard.rb`) conta le operazioni del wrapper in corso. Ogni metodo nuovo che legge
   un puntatore C (`to_ptr`, `@ptr`, `Util.ptr_of`) inizia con `Guard.run`, altrimenti falliscono
   `spec/notcurses/guard_coverage_spec.rb` (statico) e l'audit `spec/support/guard_audit.rb` (lotto 5).
@@ -143,8 +148,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   e se aspetta un altro thread che usa il wrapper si blocca, con ogni versione di Ruby (verify della PR #50: 5 corse
   su 5 su Ruby 4.0.7; una prima corsa isolata su 4.0 sembrava dire il contrario). Per i callback interni
   (`:marginalized`, `:placewithin`) non serve una coda di errori per thread: rientrano dallo stesso thread, e l'errore
-  viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta restano il frame di `Visual#stream`, le righe che fanno scorrere lo stdplane (ICH-611) e
-  `Direct` (ICH-612). Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
+  viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta restano il frame di `Visual#stream` e
+  `Direct` (ICH-612).
+- Le righe che fanno scorrere lo stdplane rilasciano il GVL solo nell'EGC che va a capo, in una chiamata C sua (ciclo
+  per EGC di `Plane#put_breaking_lines`; gemelle `_nogvl` di `putegc_yx`, `putc_yx` e `hline_interp`), e solo se
+  nessun altro thread ha lo stato `"run"` (ICH-611, scelta dell'utente del 2026-11-30, opzione (b), dopo il parere di
+  `trinity:deep-reasoner`). Scartati: il rilascio per ogni EGC (nessun vantaggio in più) e il rilascio anche con un
+  thread che calcola, opzione (a): ogni a capo torna solo al turno del GVL, circa 5 s per 50 righe. Limite
+  documentato, ICH-624: un thread appena creato o svegliato (`Queue#push`, `Thread#wakeup`) ha lo stato `"run"` e
+  fa tenere il GVL alla riga. Un'eccezione asincrona arriva subito dopo l'EGC che va a capo: il testo resta scritto
+  fino a lì; per il testo intero lo YARD consiglia `Thread.handle_interrupt(Object => :never) { plane.putstr(text) }`. Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
   controllo `Thread#alive?` nel ciclo di attesa).
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una

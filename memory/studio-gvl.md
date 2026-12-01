@@ -299,3 +299,20 @@ Create in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, collegat
 - Il `fork` è risolto: la porta si azzera nel figlio di `Process._fork`.
 - `benchmark/gvl/gate.rb` ora contiene solo i contatori; la porta è in `lib/notcurses/guard.rb`. A 100 KB/s la pausa degli altri thread è 1,1-1,2 ms (prima circa 120 ms).
 - Limite aperto: ICH-620, il gestore `trap` che aspetta un altro thread durante la scrittura si blocca su ogni versione di Ruby.
+
+## 9. Esito di ICH-611 (lotto 22, PR #51, merge `ad3432f`)
+
+- Lo studio è in `benchmark/gvl/scroll.rb` e `scroll_app.rb`: modi `today`, `gate` (la libreria), `egc` (la libreria
+  con `Plane.computing_elsewhere?` sempre falso) ed `every` (rilascio per ogni EGC, solo prototipo); forme `frame`,
+  `short` e `short_calls`; variabili `BUSY`, `LINES`, `RATES`.
+- Senza thread che calcolano, a 100 KB/s la pausa di un altro thread durante una riga che scorre scende da circa
+  120 ms a 1,1 ms. Il rilascio per ogni EGC non dà altro vantaggio.
+- Con un thread che calcola, il rilascio fa tornare ogni a capo solo al turno del GVL: circa 5 s per 50 righe. Per
+  questo l'a capo rilascia solo se nessun altro thread ha lo stato `"run"` (D3, opzione (b); regola 3).
+- `Thread#status` è `"run"` anche per un thread appena creato o svegliato da `Queue#push`,
+  `ConditionVariable#signal` o `Thread#wakeup`: in una prova circa il 20% delle letture, contro il parere di
+  `trinity:deep-reasoner` che dava sempre `"sleep"`. È ICH-624.
+- Issue nate dal lotto: ICH-621 (la stessa condizione anche per render, refresh e `scrollup`), ICH-622 (il
+  `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre), ICH-624.
+- La review della PR #51 ha cambiato `Guard.hand_off` in tre giri: chi cede la porta resta in `@ops` e `exclusive`
+  sottrae `@handing` ([lezioni.md](lezioni.md), «Gestori trap, segnali e thread»).
