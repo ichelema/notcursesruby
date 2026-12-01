@@ -110,6 +110,105 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
   end
 
+  # ICH-611: su uno stdplane che scorre ogni a capo fa notcurses_render dentro
+  # ncplane_put (notcurses.c:1978-1981). Solo la chiamata C dell'EGC che va a
+  # capo usa la gemella, e solo se nessun altro thread Ruby calcola. Qui
+  # Plane.computing_elsewhere? è uno stub: il processo di rspec può avere
+  # thread di altre spec in stato "run". La regola ha le sue spec più sotto.
+  context "righe che fanno scorrere lo stdplane (ICH-611)" do
+    include_context "con un contesto notcurses"
+
+    let(:plane) { nc.stdplane }
+    let(:rows) { plane.dims[0] }
+    let(:cols) { plane.dims[1] }
+    let(:twins) { %i[ncplane_putegc_yx_nogvl ncplane_putc_yx_nogvl ncplane_hline_interp_nogvl ncplane_scrollup_nogvl] }
+
+    before do
+      allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
+      plane.scrolling = true
+      plane.move_cursor(rows - 1, 0)
+    end
+
+    # Chiamate durante il blocco alle gemelle e a ncplane_putegc_yx, per nome.
+    def calls
+      count = Hash.new(0)
+      (twins + [:ncplane_putegc_yx]).each do |name|
+        allow(ffi).to receive(name).and_wrap_original do |original, *args|
+          count[name] += 1
+          original.call(*args)
+        end
+      end
+      yield
+      count
+    end
+
+    it "putstr di due righe e mezza va a capo due volte: due chiamate senza GVL, gli altri EGC lo tengono" do
+      text = "a" * ((cols * 2) + 7)
+      got = calls { plane.putstr(text) }
+      expect(got).to eq(ncplane_putegc_yx_nogvl: 2, ncplane_putegc_yx: text.size - 2)
+    end
+
+    it "putstr e printf: una chiamata senza GVL per ogni \"\\n\"" do
+      expect(calls { plane.putstr("ab\ncd\nef") }).to include(ncplane_putegc_yx_nogvl: 2)
+      expect(calls { plane.printf("%s\n", "gh") }).to include(ncplane_putegc_yx_nogvl: 1)
+    end
+
+    it "nell'ultima colonna va a capo un carattere largo 2, non uno largo 1" do
+      plane.move_cursor(rows - 1, cols - 1)
+      expect(calls { plane.putstr("é") }).not_to include(:ncplane_putegc_yx_nogvl)
+      plane.move_cursor(rows - 1, cols - 1)
+      expect(calls { plane.putstr("界") }).to include(ncplane_putegc_yx_nogvl: 1)
+    end
+
+    it "putegc, putc e hline che vanno a capo usano la loro gemella" do
+      plane.putstr("a" * cols, y: rows - 1, x: 0) # il cursore resta a x == cols
+      expect(calls { plane.putegc("z") }).to include(ncplane_putegc_yx_nogvl: 1)
+      plane.putstr("a" * cols, y: rows - 1, x: 0)
+      expect(calls { plane.putc(Notcurses::Cell.new(egc: "z")) }).to include(ncplane_putc_yx_nogvl: 1)
+      expect(calls { plane.hline("z", 5, y: rows - 1, x: cols - 2) }).to include(ncplane_hline_interp_nogvl: 1)
+      expect(calls { plane.hline("z", 2, y: rows - 1, x: 0) }).not_to include(:ncplane_hline_interp_nogvl)
+    end
+
+    it "puttext fa scorrere lo stdplane con ncplane_scrollup_nogvl" do
+      expect(calls { plane.puttext("aa\nbb", y: rows - 1) }).to include(ncplane_scrollup_nogvl: 1)
+    end
+
+    it "con un altro thread che calcola, o dentro il wrapper, le righe tengono il GVL" do
+      allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(true)
+      expect(calls { plane.putstr("ab\ncd") }.keys & twins).to be_empty
+      expect(calls { plane.puttext("aa\nbb", y: rows - 1) }.keys & twins).to be_empty
+      allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
+      expect(calls { NcHelpers.with_other_thread_inside { plane.putstr("ab\ncd") } }.keys & twins).to be_empty
+    end
+
+    it "un piano figlio che scorre e lo stdplane senza scrolling non usano le gemelle" do
+      child = plane.create_child(rows: 3, cols: 5)
+      child.scrolling = true
+      expect(calls { child.putstr("ab\ncd\nef\ngh") }.keys & twins).to be_empty
+      plane.scrolling = false
+      expect(calls { plane.putstr("ab", y: 0, x: 0) }.keys & twins).to be_empty
+    ensure
+      child&.close
+    end
+  end
+
+  # La regola di ICH-611: un altro thread in stato "run" calcola; uno che
+  # dorme, aspetta un IO o è dentro una chiamata C senza GVL no.
+  describe "Plane.computing_elsewhere?" do
+    it "è true con un altro thread che calcola, false con un thread che dorme" do
+      sleeper = Thread.new { sleep } # rubocop:disable ThreadSafety/NewThread -- il thread osservato
+      Thread.pass until sleeper.status == "sleep"
+      allow(Thread).to receive(:list).and_return([Thread.current, sleeper])
+      expect(Notcurses::Plane.computing_elsewhere?).to be(false)
+      busy = Thread.new { loop { Thread.pass } } # rubocop:disable ThreadSafety/NewThread -- il thread osservato
+      Thread.pass until busy.status == "run"
+      allow(Thread).to receive(:list).and_return([Thread.current, sleeper, busy])
+      expect(Notcurses::Plane.computing_elsewhere?).to be(true)
+    ensure
+      [sleeper, busy].compact.each(&:kill).each(&:join)
+    end
+  end
+
   # Review della PR #50: un callback di resize dell'utente può aspettare un
   # altro thread, quindi non gira mai a porta chiusa. Un contesto per esempio:
   # il flag non torna indietro.
@@ -137,10 +236,12 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       child.close
       expect(nc.resize_veto.call).to be(true) # anche dopo la chiusura del piano
       expect(nc.raster_veto.call).to be(false) # no_winch_sighandler: true, il default
-      %i[notcurses_refresh_nogvl ncplane_scrollup_nogvl].each { |name| expect(ffi).not_to receive(name) }
+      %i[notcurses_refresh_nogvl ncplane_scrollup_nogvl ncplane_putegc_yx_nogvl].each { |name| expect(ffi).not_to receive(name) }
       expect(ffi).to receive(:ncpile_rasterize_nogvl).and_call_original
+      allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
       nc.refresh
       plane.scrollup
+      plane.putstr("ab\ncd") # ICH-611: anche le righe che scorrono
       nc.render
     ensure
       plane&.scrolling = false
@@ -166,9 +267,11 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     it "release_gvl? è false e nessuna scrittura usa le gemelle _nogvl" do
       nc = @nc
       expect(nc.release_gvl?).to be(false)
-      twins = %i[ncpile_rasterize_nogvl notcurses_refresh_nogvl ncplane_scrollup_nogvl ncplane_scrollup_child_nogvl]
+      twins = %i[ncpile_rasterize_nogvl notcurses_refresh_nogvl ncplane_scrollup_nogvl ncplane_scrollup_child_nogvl
+        ncplane_putegc_yx_nogvl ncplane_putc_yx_nogvl ncplane_hline_interp_nogvl]
       twins.each { |name| expect(ffi).not_to receive(name) }
       expect(Notcurses::Guard).to receive(:exclusive).at_least(:once).with(false, veto: anything).and_call_original
+      allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
       plane = scrolling_stdplane(nc)
       child = plane.create_child(rows: 2, cols: 4, y: plane.dims[0] - 1)
       nc.render
@@ -176,6 +279,15 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       plane.render_pile
       plane.scrollup
       plane.scrollup_child(child)
+      # ICH-611: le righe che fanno scorrere lo stdplane
+      rows, cols = plane.dims
+      plane.putstr("ab\ncd")
+      plane.putstr("a" * cols, y: rows - 1, x: 0)
+      plane.putegc("z")
+      plane.putstr("a" * cols, y: rows - 1, x: 0)
+      plane.putc(Notcurses::Cell.new(egc: "z"))
+      plane.hline("z", 5, y: rows - 1, x: cols - 2)
+      plane.puttext("aa\nbb", y: rows - 1)
     end
   end
 end

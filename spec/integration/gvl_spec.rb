@@ -166,6 +166,60 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     end
   end
 
+  # ICH-611, criteri 2 e 3: su uno stdplane che scorre l'a capo di una
+  # scrittura fa il render dentro ncplane_put (notcurses.c:1978-1981). fill
+  # lascia il cursore a x == cols nell'ultima riga, così il primo EGC va a
+  # capo e il render riscrive tutto lo schermo (circa 12 KB). Solo quella
+  # chiamata C usa una gemella: NOGVL ne conta una per ripetizione. Nel figlio
+  # c'è solo il ticker, che dorme: nessun thread calcola.
+  def line_script = <<~RUBY
+    op = ENV.fetch("NC_OP")
+    opts = {scrolling: true}
+    opts[:release_gvl] = false if ENV["NC_HOLD"]
+    nc = open_context(**opts)
+    watch_nogvl!
+    std = nc.stdplane
+    rows, cols = std.dims
+    ticker = Ticker.new
+    reps = Array.new(6) do |i|
+      fill(nc, ("a".ord + i).chr)
+      ticker.start
+      NOGVL.clear
+      t0 = now
+      case op
+      when "putstr" then std.putstr("zz")
+      when "putegc" then std.putegc("z")
+      when "putc" then std.putc(Notcurses::Cell.new(egc: "z"))
+      when "hline" then std.hline("z", 4, y: rows - 1, x: cols - 2)
+      when "puttext" then std.puttext("zz\\nzz", y: rows - 1)
+      end
+      t1 = now
+      ticker.wait_after(t1)
+      {ms: ms(t1 - t0), pause: ms(ticker.max), nogvl: NOGVL.size}
+    end
+    nc.close
+    report "reps", reps
+  RUBY
+
+  def line_medians(op, env = {})
+    reps = run_gvl(line_script, env: env.merge("NC_OP" => op)).first.fetch("reps")
+    [median(reps.map { |r| r["ms"] }), median(reps.map { |r| r["pause"] }), reps]
+  end
+
+  %w[putstr putegc putc hline puttext].each do |op|
+    it "Plane##{op} che fa scorrere lo stdplane lascia girare un altro thread mentre il terminale lento legge " \
+       "il frame, con una sola chiamata senza GVL; con release_gvl: false lo tiene fermo" do
+      duration, pause, reps = line_medians(op)
+      expect(duration).to be >= 50, reps.to_s
+      expect(pause).to be < duration * 0.25, reps.to_s
+      expect(reps.map { |r| r["nogvl"] }.uniq).to eq([1]), reps.to_s
+      duration, pause, reps = line_medians(op, "NC_HOLD" => "1")
+      expect(duration).to be >= 50, reps.to_s
+      expect(pause).to be >= duration * 0.75, reps.to_s
+      expect(reps.map { |r| r["nogvl"] }.uniq).to eq([0]), reps.to_s
+    end
+  end
+
   # Criterio 2: il blocco di un FdPlane, che un thread alimenta ogni ms,
   # aspetta all'ingresso del wrapper mentre il render scrive senza GVL. La
   # sonda (prepend sulla classe singleton di Notcurses::FFI, solo nel figlio)
@@ -344,6 +398,123 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     %w[k m p v w].each { |ch| expect(cells(log, ch)).to eq(60 * 200), "frame #{ch}: #{cells(log, ch)} celle\n#{info}" }
   end
 
+  # ICH-611: un'eccezione asincrona durante il render senza GVL di un a capo
+  # arriva appena la chiamata C torna, subito dopo l'EGC che va a capo: il
+  # testo resta scritto fino a lì e la scrittura dopo riesce (scelta
+  # dell'utente del 2026-11-30, nello YARD di Plane#putstr). Dentro
+  # Thread.handle_interrupt(Object => :never) il testo si scrive tutto e
+  # l'eccezione arriva dopo. Il thread che lancia aspetta con sleep, non con
+  # una Queue: un thread svegliato da Queue#push è in stato "run", e la riga
+  # terrebbe il GVL (Plane.computing_elsewhere?).
+  def line_interrupt_script = <<~RUBY
+    class Stop < StandardError; end
+    watch_nogvl!
+    nc = open_context(scrolling: true)
+    std = nc.stdplane
+    rows, = std.dims
+    go = nil
+    reps = %w[k m p].flat_map do |ch|
+      [false, true].map do |masked|
+        fill(nc, ch)
+        go = nil
+        raiser = Thread.new do
+          sleep 0.0002 until go
+          sleep 0.0002 until now > go + 0.02
+          Thread.main.raise(Stop)
+        end
+        sleep 0.01 # il thread ha già avuto il suo primo turno: dorme
+        NOGVL.clear
+        returned = false
+        rescued = false
+        begin
+          go = now
+          if masked
+            Thread.handle_interrupt(Object => :never) { std.putstr("riga interrotta\\n") }
+          else
+            std.putstr("riga interrotta\\n")
+          end
+          returned = true
+          sleep WAIT_S # lo Stop arriva qui
+        rescue Stop
+          rescued = true
+        end
+        raiser.join
+        y, x = std.cursor
+        rep = {masked: masked, returned: returned, rescued: rescued, cursor: [y - rows, x], nogvl: NOGVL.map(&:last),
+               above: std.contents(y: rows - 2, x: 0, rows: 1, cols: 16),
+               last: std.contents(y: rows - 1, x: 0, rows: 1, cols: 16)}
+        std.putstr("dopo\\n") # la scrittura dopo riesce
+        rep
+      end
+    end
+    nc.close
+    report "reps", reps
+  RUBY
+
+  it "un Thread#raise durante il render di un a capo arriva subito dopo l'EGC che va a capo; " \
+     "dentro Thread.handle_interrupt(Object => :never) il testo si scrive tutto" do
+    reps = run_gvl(line_interrupt_script).first.fetch("reps")
+    info = reps.to_s
+    free, masked = reps.partition { |r| !r["masked"] }
+    cut = free.reject { |r| r["returned"] }
+    expect(cut).not_to be_empty, info
+    cut.each { |r| expect([r["rescued"], r["nogvl"], r["cursor"], r["last"]]).to eq([true, [1], [-1, 1], "r"]), info }
+    # con la maschera lo Stop arriva al primo controllo di Ruby dopo il blocco (qui lo sleep)
+    masked.each { |r| expect([r["rescued"], r["cursor"], r["above"]]).to eq([true, [-1, 0], "riga interrotta"]), info }
+  end
+
+  # Review della PR #51, finding 1: alla fine di una chiamata senza GVL
+  # hand_off toglie l'operazione del thread per far entrare chi aspetta
+  # all'ingresso, e chi usciva per ultimo eseguiva la chiusura rinviata mentre
+  # la scrittura usava ancora il puntatore del piano (segfault). Il thread
+  # principale scrive una riga che scorre; W entra nel wrapper durante il
+  # render senza GVL e aspetta all'ingresso; C chiude il contesto, e la
+  # chiusura si rinvia. Atteso: il figlio esce con 0, e la scrittura finisce
+  # o solleva ClosedError.
+  def close_during_line_script = <<~RUBY
+    nc = open_context(scrolling: true)
+    std = nc.stdplane
+    rows, cols = std.dims
+    fill(nc, "k")
+    std.putstr("a", y: rows - 1, x: cols - 1) # il cursore resta a x == cols: il primo EGC va a capo
+    w = Thread.new do
+      sleep 0.03
+      begin
+        std.dims
+        "ok"
+      rescue Notcurses::ClosedError
+        "closed"
+      end
+    end
+    c = Thread.new do
+      sleep 0.06
+      nc.close
+      "closed"
+    end
+    sleep 0.01
+    a = begin
+      case ENV.fetch("NC_OP")
+      when "putstr" then std.putstr("\\nabcdefgh\\nijkl")
+      when "putc" then std.putc(Notcurses::Cell.new(egc: "z"))
+      when "hline" then std.hline("-", 4, y: rows - 1, x: cols - 2)
+      when "puttext" then std.puttext("uno due\\ntre quattro\\ncinque", y: rows - 1)
+      end
+      "written"
+    rescue Notcurses::ClosedError
+      "closed"
+    end
+    report "close", {a: a, w: w.value, c: c.value}
+  RUBY
+
+  %w[putstr putc hline puttext].each do |op|
+    it "Plane##{op}: una chiusura da un altro thread durante una riga che scorre, con un thread fermo " \
+       "all'ingresso, avviene dopo la scrittura" do
+      close = run_gvl(close_during_line_script, env: {"NC_OP" => op}).first.fetch("close")
+      expect(close["a"]).to eq("written").or(eq("closed")), close.to_s
+      expect(close["c"]).to eq("closed"), close.to_s
+    end
+  end
+
   # Review della PR #50, finding 1: un callback di resize dell'utente che
   # aspetta un altro thread che usa il wrapper. Con la porta chiusa durante il
   # callback l'altro thread aspetterebbe all'ingresso per sempre; su master,
@@ -354,7 +525,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   def resize_wait_script = <<~RUBY
     watch_nogvl!
     op = ENV.fetch("NC_OP")
-    nc = open_context(scrolling: op == "scrollup")
+    nc = open_context(scrolling: !%w[render render_pile refresh].include?(op))
+    rows, cols = nc.stdplane.dims
     joined = []
     if ENV["NC_SYMBOL"]
       nc.stdplane.create_child(rows: 5, cols: 10, resize: :placewithin)
@@ -372,12 +544,18 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     when "render_pile" then nc.stdplane.render_pile
     when "refresh" then nc.refresh
     when "scrollup" then nc.stdplane.scrollup
+    # ICH-611: il cursore è a x == cols nell'ultima riga, il primo EGC va a capo
+    when "putstr" then nc.stdplane.putstr("zz")
+    when "putegc" then nc.stdplane.putegc("z")
+    when "putc" then nc.stdplane.putc(Notcurses::Cell.new(egc: "z"))
+    when "hline" then nc.stdplane.hline("z", 4, y: rows - 1, x: cols - 2)
     end
     report "resize", {joined: joined, ms: ms(now - t0), nogvl: !nogvl_span(Thread.main, t0).nil?}
     nc.close
   RUBY
 
-  {"render" => true, "render_pile" => true, "refresh" => false, "scrollup" => false}.each do |op, nogvl|
+  {"render" => true, "render_pile" => true, "refresh" => false, "scrollup" => false,
+   "putstr" => false, "putegc" => false, "putc" => false, "hline" => false}.each do |op, nogvl|
     it "#{op}: un callback di resize che aspetta un altro thread che usa il wrapper non blocca " \
        "(#{nogvl ? "il frame si scrive ancora senza GVL" : "la chiamata tiene il GVL"})" do
       resize = run_gvl(resize_wait_script, env: {"NC_OP" => op}).first.fetch("resize")

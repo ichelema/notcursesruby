@@ -87,12 +87,147 @@ RSpec.describe Notcurses::Guard do
     def gate = described_class.instance_variable_get(:@gate)
     def owner = described_class.instance_variable_get(:@exclusive)
     def waiting = described_class.instance_variable_get(:@waiting)
+    def handing = described_class.instance_variable_get(:@handing)
 
     after do
       expect(owner).to be_nil
       expect(gate).not_to be_locked
       expect(waiting).to be_empty
+      expect(handing).to be_empty
       expect(described_class.busy).to eq(0)
+    end
+
+    # Review della PR #51: un thread dentro hand_off aspetta in wait_gate la
+    # chiamata senza GVL di un altro thread. Qui l'altro thread è finto:
+    # @exclusive punta a un thread che dorme, finché l'esempio non la libera.
+    # hand_off si chiama fuori da exclusive, cioè senza la maschera delle
+    # eccezioni asincrone: come un gestore trap che solleva, o Ctrl-C su Ruby
+    # 3.1-3.3, che la maschera non rinvia.
+    def in_hand_off
+      sleeper = Thread.new { sleep }
+      entered = Queue.new
+      go = Queue.new
+      thread = Thread.new do
+        described_class.run do
+          entered << true
+          go.pop
+          described_class.send(:hand_off)
+        end
+      end
+      thread.report_on_exception = false
+      entered.pop # dentro run: la porta finta non lo ferma all'ingresso
+      described_class.instance_variable_set(:@exclusive, sleeper)
+      go << true
+      Thread.pass until waiting.size == 1 || !thread.alive? # fermo in wait_gate, dentro hand_off
+      expect(waiting.size).to eq(1)
+      yield thread
+    ensure
+      described_class.instance_variable_set(:@exclusive, nil)
+      sleeper&.kill&.join
+      thread.join(5) if thread&.alive? # join rilancia l'eccezione di un thread già finito
+    end
+
+    it "una chiusura chiesta mentre un thread è dentro hand_off avviene all'uscita della sua operazione" do
+      in_hand_off do |thread|
+        described_class.defer(root)
+        described_class.settle_if_idle
+        expect([handing.size, root.releases]).to eq([1, 0])
+        described_class.instance_variable_set(:@exclusive, nil)
+        thread.join(5)
+        expect(root.releases).to eq(1)
+      end
+    end
+
+    it "un'eccezione che interrompe hand_off non perde le chiusure e non toglie l'operazione di un altro thread" do
+      release = Queue.new
+      entered = Queue.new
+      other = Thread.new { described_class.run { entered << true && release.pop } }
+      entered.pop
+      in_hand_off do |thread|
+        thread.raise(RuntimeError, "dal gestore")
+        expect { thread.join(5) }.to raise_error(RuntimeError, "dal gestore")
+        expect([handing.size, described_class.busy]).to eq([0, 1]) # resta l'operazione dell'altro thread
+      end
+      release << true
+      other.join(5)
+      described_class.defer(root)
+      described_class.settle_if_idle
+      expect(root.releases).to eq(1)
+    end
+
+    # Terzo giro di review della PR #51: un gestore trap che solleva arriva
+    # dopo una chiamata C qualsiasi di hand_off, anche fuori dalle attese. La
+    # sonda solleva subito dopo la scrittura numero at di hand_off su @ops o
+    # @handing, una per giro, finché hand_off finisce senza eccezioni.
+    it "un'eccezione dopo ogni scrittura di hand_off non perde le chiusure e non toglie l'operazione di un altro thread" do
+      probe = {at: 0, hits: 0}
+      sonda = Class.new(Array) do
+        %i[<< pop].each do |name|
+          define_method(name) do |*args|
+            value = super(*args)
+            if Thread.current[:probe] && caller_locations(1, 1).first.base_label == "hand_off" &&
+                (probe[:hits] += 1) == probe[:at]
+              raise IOError, "dal gestore"
+            end
+            value
+          end
+        end
+      end
+      raised = true
+      while raised
+        probe[:at] += 1
+        probe[:hits] = 0
+        described_class.instance_variable_set(:@ops, sonda.new)
+        described_class.instance_variable_set(:@handing, sonda.new)
+        release = Queue.new
+        entered = Queue.new
+        other = Thread.new { described_class.run { entered << true && release.pop } }
+        entered.pop
+        sleeper = Thread.new { sleep }
+        go = Queue.new
+        thread = Thread.new do
+          Thread.current[:probe] = true
+          described_class.run do
+            entered << true
+            go.pop
+            described_class.send(:hand_off)
+          end
+        end
+        thread.report_on_exception = false
+        entered.pop
+        described_class.instance_variable_set(:@exclusive, sleeper) # un altro thread è nel C senza GVL
+        go << true
+        Thread.pass until waiting.size == 1 || !thread.alive?
+        described_class.instance_variable_set(:@exclusive, nil)
+        raised = begin
+          thread.join(5)
+          false
+        rescue IOError
+          true
+        end
+        expect([probe[:at], handing.size, described_class.busy]).to eq([probe[:at], 0, 1])
+        closed = root_class.new
+        described_class.defer(closed)
+        described_class.settle_if_idle
+        expect([probe[:at], closed.releases]).to eq([probe[:at], 0]) # l'altro thread è ancora dentro run
+        release << true
+        other.join(5)
+        expect([probe[:at], closed.releases]).to eq([probe[:at], 1])
+        sleeper.kill.join
+      end
+      expect(probe[:at]).to be > 3 # la sonda ha colpito più di una scrittura
+    ensure
+      described_class.instance_variable_set(:@exclusive, nil)
+      described_class.instance_variable_set(:@ops, [])
+      described_class.instance_variable_set(:@handing, [])
+    end
+
+    it "nel figlio di un fork nessun thread è dentro hand_off" do
+      handing << true
+      pid = fork { exit!(described_class.run { handing.empty? }) }
+      expect(Process.waitpid2(pid).last.exitstatus).to eq(0)
+    ensure
+      handing.pop
     end
 
     it "con enabled false esegue il blocco con free false, senza prendere la porta" do

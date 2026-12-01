@@ -73,8 +73,23 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   scroll dello stdplane tengono il GVL, mentre `render` lo rilascia ancora. Un gestore `trap` che gira durante la
   scrittura e aspetta un altro thread che usa il wrapper resta fermo per sempre, con ogni versione di Ruby (con
   `release_gvl: false` no). I task di `EventLoop#async` restano fermi durante il render. Un figlio creato con
-  `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream`, le
-  righe che fanno scorrere lo stdplane e `Direct` tengono il GVL. `benchmark/gvl/` misura il codice finale.
+  `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream` e
+  `Direct` tengono il GVL. `benchmark/gvl/` misura il codice finale.
+- Una riga che fa scorrere lo stdplane rilascia il GVL per il render del suo a capo (ICH-611): `Plane#putstr`,
+  `#printf`, `#puttext`, `#putegc`, `#putc` e `#hline` su uno stdplane con lo scrolling, dove ogni a capo, anche
+  automatico, scrive un frame. Solo la chiamata C dell'EGC che va a capo rilascia il GVL, alle condizioni di
+  `Context#render`, e solo se nessun altro thread Ruby sta calcolando (nessun altro thread di `Thread.list` in
+  stato `"run"`): con un thread che calcola ogni chiamata senza GVL riprende al turno del GVL, e 50 righe
+  passerebbero da 15 ms a 5 s. Un thread appena creato, o appena svegliato da `Queue#push`,
+  `ConditionVariable#signal` o `Thread#wakeup`, conta come uno che calcola finché non ha avuto il suo turno. A 100
+  KB/s, senza thread che calcolano, la pausa di un altro thread durante una riga che riscrive lo schermo scende da
+  120 ms a 1,1 ms. Un'eccezione asincrona (`Thread#raise`, `Timeout`, Ctrl-C) durante il render di un a capo arriva
+  appena la chiamata C torna, subito dopo l'EGC che va a capo: il frame arriva intero, il testo resta scritto fino
+  a lì e la scrittura dopo riesce. Prima arrivava nello stesso punto, ma a render finito (Ctrl-C) o quando l'altro
+  thread prendeva il GVL. `Thread.handle_interrupt(Object => :never) { plane.putstr(text) }` la rinvia alla fine
+  del testo. `Plane#scrollup`, `#scrollup_child` e `Context#render`
+  rilasciano il GVL come prima. `Plane#vline`, `#box` e le scritture con `stained: true` non fanno mai scorrere
+  il piano. `benchmark/gvl/scroll.rb` misura il codice finale.
 - Durante `Notcurses::UI::App#run`, `Notcurses::UI::LogView#append` e `#clear` cambiano subito `#lines`, ma la vista
   si ridisegna una volta sola, prima del render successivo: prima ogni `append` ridisegnava tutte le righe visibili,
   2,8 ms su un piano 60x200 (ICH-605). Con `benchmark/fiber/run.rb pipe` (16 MB in blocchi da 8192 byte, Ruby 4.0.7)

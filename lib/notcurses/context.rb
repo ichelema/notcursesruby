@@ -314,8 +314,21 @@ module Notcurses
     #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Un gestore
     #   +trap+ che gira durante la scrittura e aspetta un altro thread che usa
     #   il wrapper (join, Queue#pop) resta fermo per sempre, con ogni versione
-    #   di Ruby: con release_gvl: false no. false = la scrittura tiene il GVL:
-    #   gli altri thread Ruby restano fermi fino alla sua fine
+    #   di Ruby: con release_gvl: false no. Anche l'a capo di una scrittura
+    #   sullo stdplane che scorre ({Plane#putstr}, {Plane#printf},
+    #   {Plane#puttext}, {Plane#putegc}, {Plane#putc}, {Plane#hline}) scrive
+    #   un frame: lo rilascia alle stesse condizioni, e solo se in quel
+    #   momento nessun altro thread Ruby sta calcolando (nessun altro thread
+    #   di Thread.list in stato "run"). Un thread che dorme, aspetta un IO o è
+    #   dentro una chiamata C senza GVL non conta; un thread appena creato, o
+    #   appena svegliato da Queue#push, ConditionVariable#signal o
+    #   Thread#wakeup, conta finché non ha avuto il suo turno. Con un thread
+    #   che calcola la riga tiene il GVL: una chiamata senza GVL riprenderebbe
+    #   solo al turno del GVL, una volta per riga (50 righe: da 15 ms a 5 s).
+    #   Un'eccezione asincrona durante il render di un a capo arriva subito
+    #   dopo l'EGC che va a capo: vedi {Plane#putstr}. false =
+    #   la scrittura tiene il GVL: gli altri thread Ruby restano fermi fino
+    #   alla sua fine
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama

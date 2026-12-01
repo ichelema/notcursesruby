@@ -43,6 +43,11 @@ module Notcurses
   # - +@exclusive+: il Thread dentro una chiamata senza GVL, o nil. Lo legge
   #   ogni {run}: è l'unico costo sul percorso veloce.
   # - +@waiting+: un elemento per ogni thread fermo all'ingresso.
+  # - +@handing+: un elemento per ogni thread che, alla fine della sua
+  #   chiamata senza GVL, cede il GVL a chi aspetta (+hand_off+). La sua
+  #   operazione resta in +@ops+, perché continua dopo (una scrittura per EGC
+  #   usa ancora il puntatore del piano), ma chi prende la porta non la
+  #   conta (review della PR #51).
   #
   # Protocollo, con gli stessi passi indivisibili del contatore. Chi entra in
   # {run} scrive la sua operazione, poi legge +@exclusive+: se è di un altro
@@ -60,7 +65,9 @@ module Notcurses
   # aspettare un altro thread che usa il wrapper. Chi
   # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
   # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
-  # l'esclusiva del render successivo e non rinvia la chiusura del contesto.
+  # l'esclusiva del render successivo e non rinvia la chiusura del contesto,
+  # salvo il thread che aspetta dentro +hand_off+: la sua operazione resta in
+  # corso e rinvia la chiusura (+@handing+).
   # Un figlio creato con +fork+ (Process._fork) riparte con la porta vuota: il
   # thread che la teneva nel figlio non esiste.
   #
@@ -85,6 +92,7 @@ module Notcurses
     @gate = Mutex.new
     @exclusive = nil
     @waiting = [] # un elemento per thread fermo all'ingresso
+    @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
 
     class << self
       # @return [Integer] operazioni del wrapper in corso
@@ -159,7 +167,8 @@ module Notcurses
             begin
               if !nested && @gate.try_lock
                 @exclusive = Thread.current # prima il flag…
-                free = @ops.size == 1 && !veto&.call # …poi le operazioni in corso (solo la mia) e il veto
+                # …poi le operazioni in corso (solo la mia, oltre a chi cede la porta) e il veto
+                free = @ops.size - @handing.size == 1 && !veto&.call
                 leave_gate unless free
               end
               yield free
@@ -211,6 +220,7 @@ module Notcurses
         @gate = Mutex.new
         @exclusive = nil
         @waiting = []
+        @handing = []
         nil
       end
 
@@ -233,23 +243,38 @@ module Notcurses
       end
 
       # Cede il GVL finché chi ha aspettato all'ingresso è entrato, al più
-      # HAND_OFF_S. Intanto l'operazione di questo thread non è in corso (il
-      # C è già tornato): chi entra può avere a sua volta l'esclusiva, per
-      # esempio il blocco di un FdPlane che fa un render. Poi rientra come
-      # ogni operazione, e aspetta se nel frattempo un altro thread è in una
-      # chiamata senza GVL.
+      # HAND_OFF_S. Intanto l'operazione di questo thread è in +@handing+ (il
+      # C è già tornato), che {exclusive} non conta: chi entra può avere a sua
+      # volta l'esclusiva, per esempio il blocco di un FdPlane che fa un
+      # render. Poi esce da +@handing+ e aspetta, di nuovo in +@handing+, se
+      # nel frattempo un altro thread è in una chiamata senza GVL.
+      # L'operazione resta in +@ops+, quindi nessuna chiusura rinviata avviene:
+      # l'operazione continua dopo la chiamata, e una scrittura per EGC usa
+      # ancora il puntatore (review della PR #51).
+      #
+      # Un'eccezione che la maschera di {exclusive} non rinvia (un gestore
+      # trap che solleva, l'Interrupt di un segnale su Ruby 3.1-3.3) arriva
+      # dopo una chiamata C qualsiasi: il flag handing cambia subito prima di
+      # ogni scrittura di +@handing+, quindi l'ensure toglie l'elemento solo se
+      # c'è (review della PR #51).
       def hand_off
-        @ops.pop
+        handing = false
         begin
+          handing = true # il flag subito prima della chiamata C: un'eccezione arriva solo dopo
+          @handing << true
           limit = Util.monotonic + HAND_OFF_S
           sleep HAND_OFF_STEP_S until @waiting.empty? || Util.monotonic > limit
-        ensure
-          @ops << true
-          while (owner = @exclusive) && !owner.equal?(Thread.current)
-            @ops.pop
+          loop do
+            handing = false
+            @handing.pop # prima di leggere la porta: chi la prende dopo conta questa operazione
+            break unless (owner = @exclusive) && !owner.equal?(Thread.current)
+
+            handing = true
+            @handing << true
             wait_gate
-            @ops << true
           end
+        ensure
+          @handing.pop if handing
         end
       end
 
