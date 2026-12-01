@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'pty'
 require 'rbconfig'
 require 'tmpdir'
 require 'timeout'
@@ -1039,6 +1040,91 @@ RSpec.describe Notcurses::Direct do
       expect(image).not_to be_closed
       expect { image.render(d) }.to raise_error(Notcurses::ClosedError)
       expect(image.close).to be_nil
+    end
+  end
+
+  # ICH-610: con output: nil Direct riapre il terminale dello stdout, o spegne O_NONBLOCK dopo l'init. Le prove su un
+  # terminale lento sono in spec/integration/pty_spec.rb; qui gli helper, con fd veri.
+  describe 'stdout che condivide il file aperto di stdin (ICH-610)' do
+    let(:pty) { PTY.open }
+    let(:master) { pty.first }
+    let(:slave) { pty.last }
+
+    after { [master, slave].each { |io| io.close unless io.closed? } }
+
+    # @return [Integer] il numero di un fd appena chiuso
+    def closed_fd
+      reader, writer = IO.pipe
+      fd = writer.fileno
+      [reader, writer].each(&:close)
+      fd
+    end
+
+    describe 'Util.tty_reopen_path', if: File.directory?('/proc/self/fd') do
+      it 'restituisce il percorso che riapre lo stesso terminale' do
+        path = Notcurses::Util.tty_reopen_path(slave.fileno)
+        expect(path).to eq("/proc/self/fd/#{slave.fileno}")
+        expect(File.readlink(path)).to eq(slave.path)
+      end
+
+      it 'restituisce nil per un fd che non è un terminale, chiuso, in sola lettura o master di un pty' do
+        reader, writer = IO.pipe
+        readonly = File.open(slave.path, File::RDONLY | File::NOCTTY)
+        expect(Notcurses::Util.tty_reopen_path(writer.fileno)).to be_nil
+        expect(Notcurses::Util.tty_reopen_path(closed_fd)).to be_nil
+        expect(Notcurses::Util.tty_reopen_path(readonly.fileno)).to be_nil
+        expect(Notcurses::Util.tty_reopen_path(master.fileno)).to be_nil
+      ensure
+        [reader, writer, readonly].each { |io| io&.close }
+      end
+    end
+
+    describe 'Util.undo_nonblock' do
+      it 'spegne O_NONBLOCK solo se era spento prima' do
+        reader, writer = IO.pipe
+        writer.nonblock = false
+        before = Notcurses::Util.nonblock?(writer.fileno)
+        writer.nonblock = true # come l'init di notcurses sul file aperto del fd 0
+        expect(Notcurses::Util.undo_nonblock(writer.fileno, before)).to be(true)
+        expect(writer.nonblock?).to be(false)
+        writer.nonblock = true
+        expect(Notcurses::Util.undo_nonblock(writer.fileno, true)).to be(false)
+        expect(Notcurses::Util.undo_nonblock(writer.fileno, nil)).to be(false)
+        expect(writer.nonblock?).to be(true)
+      ensure
+        [reader, writer].each { |io| io&.close }
+      end
+
+      it 'non fa niente con un fd chiuso' do
+        fd = closed_fd
+        expect(Notcurses::Util.nonblock?(fd)).to be_nil
+        expect(Notcurses::Util.undo_nonblock(fd, false)).to be(false)
+      end
+    end
+
+    # ncdirect_stop scrive il reset sullo stdout della libc: il fd 1 va su /dev/null quando lo stdout non è l'output
+    describe '#mute_stop?' do
+      let(:direct) { described_class.allocate }
+      let(:fp) { ::FFI::Pointer.new(1) } # solo il confronto con NULL
+
+      def mute_stop?(fp, default_output) = direct.send(:mute_stop?, fp, default_output)
+
+      it 'non sposta lo stdout quando è l\'output, e lo sposta con un output scelto dal chiamante' do
+        expect(mute_stop?(::FFI::Pointer::NULL, true)).to be(false)
+        expect(mute_stop?(fp, false)).to be(true)
+      end
+
+      it 'con il terminale riaperto sposta lo stdout solo se il fd 1 non è più un terminale' do
+        reader, writer = IO.pipe
+        allow(IO).to receive(:for_fd).with(1, autoclose: false).and_return(slave)
+        expect(mute_stop?(fp, true)).to be(false)
+        allow(IO).to receive(:for_fd).with(1, autoclose: false).and_return(writer)
+        expect(mute_stop?(fp, true)).to be(true)
+        allow(IO).to receive(:for_fd).with(1, autoclose: false).and_raise(Errno::EBADF)
+        expect(mute_stop?(fp, true)).to be(false)
+      ensure
+        [reader, writer].each { |io| io&.close }
+      end
     end
   end
 end

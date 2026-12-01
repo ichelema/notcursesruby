@@ -121,6 +121,15 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::Direct` con `output: nil` non perde più il testo su un terminale lento quando stdout e stdin vengono
+  dallo stesso `open`, come in un terminale normale (ICH-610). notcurses mette stdin in `O_NONBLOCK`, e il flag
+  valeva anche per stdout: una `putstr` di 64 KB a 100 KB/s sollevava `DirectError` con 11–30 KB arrivati. Ora il
+  wrapper riapre il terminale dello stdout con un `open` suo (`/proc/self/fd/1`, solo Linux) e lo chiude in `close`;
+  se non può (tty di un altro utente dopo `su`, socket, macOS) spegne `O_NONBLOCK` sul fd 1 fino a `close`, anche
+  sul fd 0 che lo condivide (su macOS non provato). La scrittura lunga ora aspetta il terminale (circa 500 ms per
+  64 KB a 100 KB/s) tenendo il GVL. Cambia il comportamento: con il terminale riaperto il testo di `Direct` non
+  passa più dallo stdout della libc, e un `$stdout.reopen` dopo l'init non sposta più l'output di `Direct`; in quel
+  caso `close` porta il fd 1 su `/dev/null` durante lo stop, come con un output su file.
 - `Notcurses::UI::LogView`: la riga non finita ha un limite in byte, `max_partial_bytes:` di `LogView.new` (default
   65 536, minimo 4); oltre il limite i byte più vecchi escono, a partire da un inizio di carattere UTF-8 (ICH-230).
   Prima un produttore senza "\n" faceva crescere la riga senza limite, e ogni `append` costava di più: 4,7 s per il

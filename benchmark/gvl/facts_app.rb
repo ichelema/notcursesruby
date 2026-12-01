@@ -918,7 +918,8 @@ res = case scenario
 when "direct_shared", "direct_file"
   # fd 0 e 1 dup dello stesso open del tty, come in un terminale vero
   $stdout.reopen(tty)
-  # output: nil = lo stdout della libc (fd 1); un percorso = un fopen nuovo
+  # output: nil = dal lotto 23 (ICH-610) un open nuovo del tty dello stdout, come un percorso: il difetto del
+  # fatto 8 (stdout della libc che condivide l'O_NONBLOCK di stdin) si misura solo con la lib di prima
   Notcurses::Direct.new(termtype: "xterm-256color", output: (scenario == "direct_file") ? tty_path : nil)
 else
   Notcurses::Context.new(output: tty_path, termtype: "xterm-256color", suppress_banners: true,
