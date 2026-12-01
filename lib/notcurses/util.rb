@@ -715,18 +715,18 @@ module Notcurses
       io = IO.for_fd(1, autoclose: false) if output.nil?
       io = File.open(output, File::RDWR | File::NOCTTY | File::NONBLOCK) if output.is_a?(String) && File.chardev?(output)
       unless io&.tty?
-        io&.close
+        close_init_tty([io])
         io = File.open('/dev/tty', File::RDWR | File::NOCTTY | File::NONBLOCK)
       end
       termios = FFI::Termios.new
       if FFI.tcgetattr(io.fileno, termios).negative?
-        io.close
+        close_init_tty([io])
         return
       end
 
       [io, termios, fd0_fcntl(Fcntl::F_GETFL), seq]
     rescue SystemCallError, IOError
-      io&.close
+      close_init_tty([io])
       nil
     end
 
@@ -802,11 +802,16 @@ module Notcurses
       fd0_fcntl(Fcntl::F_SETFL, stdin_flags) if stdin_flags
     end
 
-    # Chiude l'IO di {save_init_tty} (il fd 1 resta aperto).
+    # Chiude l'IO di {save_init_tty}, ma non quello del fd 1 preso in
+    # prestito con autoclose: false (ICH-628): Ruby non chiude i fd 0-2, e su
+    # Ruby 3.1-3.4 IO#close avviserebbe gli altri thread che usano lo stesso
+    # numero di fd, la cui operazione (per esempio un $stdout.write) solleva
+    # IOError. Il GC di quell'IO non avvisa nessuno.
     # @param tty [Array, nil] il valore di {save_init_tty}
     # @return [void]
     def close_init_tty(tty)
-      tty&.first&.close
+      io = tty&.first
+      io.close if io&.autoclose?
     rescue IOError
       nil
     end
