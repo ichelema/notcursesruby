@@ -1348,11 +1348,7 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     abort 'precondizione: i fd 0 e 1 non condividono il file aperto' unless shared
 
     before = fds
-    threads = Thread.list
     d = Notcurses::Direct.new(termtype: 'xterm-256color')
-    # ICH-628: su Ruby 3.1-3.4 il thread di init, chiudendo l'IO del fd 1 dopo new, interrompe le operazioni sul fd 1
-    # degli altri thread (IOError). Qui si aspetta solo lui: il dispatcher dei callback di ruby-ffi non finisce mai
-    (Thread.list - threads).each(&:join)
     STDERR.puts "fd 1 non bloccante #{nonblock?(1)}"
     case mode
     when 'fork'
@@ -1424,6 +1420,91 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   it 'il testo di Direct con output: nil sul terminale non svuotato prima di un fork arriva una volta sola' do
     _, log = run_direct_shared_tty('fork')
     expect(log.scan('PENDING_TOKEN').size).to eq(1)
+  end
+
+  # ICH-628: con output: nil Util.save_init_tty prende in prestito IO.for_fd(1). Su Ruby 3.1-3.4 un IO#close di quel
+  # IO, anche se il fd 1 resta aperto, interrompe con IOError (stream closed in another thread) le operazioni sul fd 1
+  # degli altri thread. Il thread di init lo chiudeva dopo il ritorno di new, mentre il programma scrive su $stdout;
+  # save_init_tty lo chiudeva durante new con il fd 1 che non è un terminale. Con $stdout non sync, su Ruby 3.1
+  # l'errore è raro: gli script usano STDOUT.sync = true. Ruby 4.0 avvisa solo chi usa lo stesso oggetto IO.
+  def init_fd1_tty_script = <<~'RUBY'
+    require 'notcurses'
+    tty = File.open(ENV.fetch('NC_TTY'), File::RDWR)
+    STDIN.reopen(tty)
+    STDOUT.reopen(tty)
+    tty.close
+    STDOUT.sync = true
+    [[Notcurses::Direct, {}], [Notcurses::Context, { suppress_banners: true }]].each do |klass, opts|
+      name = klass.name.split('::').last
+      3.times do |round|
+        obj = klass.new(termtype: 'xterm-256color', **opts)
+        begin
+          STDOUT.write('y' * 65_536) # subito dopo new: il thread di init sta ancora finendo
+          STDERR.puts "#{name} #{round} ok"
+        rescue IOError => e
+          STDERR.puts "#{name} #{round} IOError: #{e.message}"
+        ensure
+          obj.close
+        end
+      end
+    end
+  RUBY
+
+  it 'dopo new con output: nil sul terminale il programma scrive su $stdout senza IOError (Direct e Context)' do
+    terminal = SlowTerminal.new(100_000)
+    out, status, timed_out = run_child(init_fd1_tty_script, timeout: 60, env: { 'NC_TTY' => terminal.path })
+    terminal.drain
+    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(out).not_to include('IOError')
+    expect(status.exitstatus).to eq(0), out
+    expect(out.scan(/^(?:Direct|Context) \d ok$/).size).to eq(6), out
+  ensure
+    terminal&.close
+  end
+
+  # Lo stdout è una pipe del figlio, svuotata da un thread; senza terminale di controllo (setsid) notcurses non apre
+  # /dev/tty (fd.c:469-470) e non interroga il terminale di chi lancia la suite.
+  def init_fd1_pipe_script = <<~'RUBY'
+    require 'notcurses'
+    Process.setsid
+    reader, writer = IO.pipe
+    STDOUT.reopen(writer)
+    writer.close
+    STDOUT.sync = true
+    Thread.new do
+      loop { reader.readpartial(65_536) }
+    rescue IOError
+      nil
+    end
+    [[Notcurses::Direct, {}], [Notcurses::Context, { suppress_banners: true }]].each do |klass, opts|
+      errors = []
+      stop = false
+      scribe = Thread.new do
+        loop do
+          break if stop
+
+          STDOUT.write('y')
+        rescue IOError => e
+          errors << e.message
+        end
+      end
+      sleep 0.02
+      3.times do
+        obj = klass.new(termtype: 'xterm-256color', **opts)
+        sleep 0.02
+        obj.close
+      end
+      stop = true
+      scribe.join
+      STDERR.puts "#{klass.name.split('::').last}: #{errors.size} IOError #{errors.first}"
+    end
+  RUBY
+
+  it 'durante new con output: nil e lo stdout su una pipe un altro thread scrive su $stdout senza IOError' do
+    out, status, timed_out = run_child(init_fd1_pipe_script, timeout: 60)
+    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(status.exitstatus).to eq(0), out
+    expect(out).to include('Direct: 0 IOError', 'Context: 0 IOError')
   end
 
   # ICH-218: il ridisegno di ncreader accende il cursore del terminale (reader.c:105). Il terminale finto registra

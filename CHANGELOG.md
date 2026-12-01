@@ -121,6 +121,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::Direct` e `Notcurses::Context` con `output: nil` non fanno più fallire con `IOError` («stream closed in
+  another thread») le operazioni sul fd 1 degli altri thread, su Ruby 3.1–3.4 (ICH-628). Il wrapper chiudeva l'IO
+  del fd 1 preso in prestito per ripristinare il terminale all'uscita (ICH-576): nel thread interno dell'init, dopo
+  il ritorno di `new`, oppure durante `new` con lo stdout su una pipe o su un file. Su quelle versioni `IO#close`
+  interrompe chi usa lo stesso numero di fd, anche se il fd resta aperto: una scrittura su `$stdout` subito dopo
+  `new` falliva, sul terminale sempre con Ruby 3.4 e quasi sempre con Ruby 3.1 e `$stdout.sync = true`. Ora il
+  wrapper non chiude quell'IO; gli IO che apre davvero (`output:` uguale a un percorso, `/dev/tty`) si chiudono come
+  prima.
 - `Notcurses::Direct` con `output: nil` non perde più il testo su un terminale lento quando stdout e stdin vengono
   dallo stesso `open`, come in un terminale normale (ICH-610). notcurses mette stdin in `O_NONBLOCK`, e il flag
   valeva anche per stdout: una `putstr` di 64 KB a 100 KB/s sollevava `DirectError` con 11–30 KB arrivati. Ora il
