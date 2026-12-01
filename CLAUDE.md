@@ -178,8 +178,9 @@ vuoto: così i controlli provano il codice di `origin/master`. Se una condizione
 segnala all'utente che la chiusura resta da fare.
 
 1. Esegui su `master` i «Controlli finali» di [memory/fase-backlog.md](memory/fase-backlog.md), compresa la CI della PR e di
-   `master`. Controlla in Linear che le issue del lotto siano a Done, oppure nello stato scelto con l'utente (lotto 4:
-   ICH-463 in Blocked).
+   `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI della PR, e la run su `master`
+   non si aspetta. Controlla in Linear che le issue del lotto siano a Done, oppure nello stato scelto con l'utente
+   (lotto 4: ICH-463 in Blocked).
 2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area (regola 11).
 3. Le decisioni dell'utente del lotto in un commento sulla issue Linear (la skill permette `commentCreate`;
    `issueUpdate` è bloccato dal classificatore dei permessi). L'esito di review e verify in un commento sulla PR. Le
@@ -199,7 +200,8 @@ in un worktree e non può scrivere nel checkout principale, mostra all'utente il
 una sessione nel checkout principale. Tre sezioni:
 
 - **Stato**: data, ultimo merge su `master` (PR e commit), lotto, branch, worktree e PR in corso, ultima suite: la
-  CI di `master` sull'ultimo merge (run e esito), o l'ultimo gate se un lotto è in corso.
+  CI di `master` sull'ultimo merge (run e esito), o quella dell'ultimo commit della PR quando il merge ha lo stesso
+  albero, o l'ultimo gate se un lotto è in corso.
 - **Prossimo passo**: passi numerati, con il comando da proporre all'utente. Il primo passo rimanda ai passi 1–5 di
   «Come riprendere il lavoro» e comincia con «Se non li hai già fatti»: i passi 1–5 sono la preparazione, il passo 6
   rimanda a questa lista.

@@ -131,7 +131,11 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
 Valgono alla chiusura di ogni lotto e alla fine della fase. I comandi sono in [comandi.md](comandi.md).
 
 - CI verde su tutta la matrice sull'ultimo commit di `master` che ha una CI, di solito il merge del lotto: i commit
-  `[skip ci]` dopo di lui cambiano solo documenti o commenti. La CI sostituisce i controlli in locale (scelta
+  `[skip ci]` dopo di lui cambiano solo documenti o commenti. Basta la CI verde dell'ultimo commit della PR, senza
+  aspettare la run su `master`, se il merge ha lo stesso albero di quel commit
+  (`git rev-parse <merge>^{tree} <ultimo commit della PR>^{tree}` dà due valori uguali): la CI della PR prova già
+  quel contenuto. Con alberi diversi, per esempio se `master` è avanzato durante il lotto, aspetta la run su `master`
+  (scelta dell'utente del 2026-12-01). La CI sostituisce i controlli in locale (scelta
   dell'utente del 2026-11-28): per ogni versione di Ruby un job esegue la suite in ordine normale e un altro quella
   in ordine casuale con un seme nuovo, e tutti e due `ruby -w`; nel job «4.0.9, ordine normale» la suite è quella con
   la coverage (soglie: 98 % totale, 90 % per file, con `spec/coverage_spec.rb` e `spec/notcurses/api_spec.rb`), e lo
