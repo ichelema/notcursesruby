@@ -1067,4 +1067,44 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     expect(log).to match(/BEFORE[^k]*k{10,}/m)
     expect(cells(log, "k")).to eq(direct_letters)
   end
+
+  # Review mirata della PR #54, finding 1: l'attesa prima del flush vale solo
+  # per un terminale. Su una pipe con l'ultimo slot pieno a metà Linux non
+  # segnala POLLOUT (ready false), ma la write entra: aspettare lì fermava per
+  # sempre una scrittura che prima riusciva. Lo stdout del figlio è una pipe
+  # sua da 8192 byte con 6144 byte dentro, e l'output di Direct è lo stdout
+  # della libc (fd 1). Un thread manda un SIGINT dopo 2 s, per uscire
+  # dall'attesa se c'è. Il figlio riporta su stderr.
+  def direct_pipe_script = <<~RUBY
+    reader, writer = IO.pipe
+    writer.fcntl(1031, 8192) # F_SETPIPE_SZ (Linux)
+    STDOUT.reopen(writer)
+    d = Notcurses::Direct.new(termtype: "xterm-256color")
+    Thread.new do
+      sleep 2
+      Process.kill("INT", Process.pid)
+    end
+    sleep 0.05 # il thread interno dell'init ha finito, quello del SIGINT dorme
+    d.flush
+    reader.read_nonblock(65_536, exception: false) # quello che l'init ha scritto
+    writer.syswrite("p" * 6144)
+    ready = !writer.wait_writable(0).nil?
+    PUTSTR.clear
+    result = begin
+      d.putstr("L" * 1025)
+      "ok"
+    rescue Interrupt
+      "interrotta"
+    end
+    text = reader.read_nonblock(65_536, exception: false).to_s.count("L")
+    STDERR.puts "result pipe " + JSON.generate({result: result, ready: ready, putstr: PUTSTR, text: text})
+    d.close
+  RUBY
+
+  it "una Direct#putstr lunga su una pipe che non segnala POLLOUT ma accetta il testo non resta ferma" do
+    skip "F_SETPIPE_SZ: solo Linux" unless RUBY_PLATFORM.include?("linux")
+
+    pipe = run_gvl(direct_prelude + direct_pipe_script).first.fetch("pipe")
+    expect(pipe).to eq("result" => "ok", "ready" => false, "putstr" => [0], "text" => 1025)
+  end
 end
