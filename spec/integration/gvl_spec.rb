@@ -980,14 +980,22 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     rescue Notcurses::ClosedError
       "chiuso"
     end
-    report "close", {putstr: PUTSTR.first, during: during, closed: d.closed?, after: after}
+    # closed? e ClosedError guardano la richiesta di chiusura; lo stop nativo libera il registro, e solo allora
+    # un contesto nuovo si apre
+    reopened = begin
+      open_direct.close
+      true
+    rescue Notcurses::InitError
+      false
+    end
+    report "close", {putstr: PUTSTR.first, during: during, closed: d.closed?, after: after, reopened: reopened}
   RUBY
 
   {"thread" => "da un altro thread", "trap" => "da un gestore trap"}.each do |mode, what|
     it "Direct#close #{what} durante una putstr di 64 KB senza GVL aspetta la fine della scrittura" do
       results, log = run_gvl(direct_prelude + direct_close_script, env: {"NC_MODE" => mode})
       close = results.fetch("close")
-      expect(close).to eq("putstr" => 0, "during" => true, "closed" => true, "after" => "chiuso")
+      expect(close).to eq("putstr" => 0, "during" => true, "closed" => true, "after" => "chiuso", "reopened" => true)
       expect(cells(log, "k")).to eq(direct_letters), close.to_s
     end
   end
