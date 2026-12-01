@@ -85,7 +85,8 @@ di copertura.
 
 | Bug | Workaround |
 | --- | --- |
-| `ncdirect_stop` scrive il proprio reset (`\e[39;49m\e(B\e[m`) sullo stdout del processo anche quando l'output è un file (`direct.c:841`) | dal lotto 6 delle issue in Backlog (ICH-222): durante lo stop il fd 1 punta a `/dev/null` (`mute_stdout!`); un fd 1 in sola lettura non si sposta (`IO#reopen` fra modi d'accesso diversi va in segfault in Ruby). Limiti nello YARD di `Direct#close`; il buffer stdio della libc si perde (ICH-560) |
+| `ncdirect_stop` scrive il proprio reset (`\e[39;49m\e(B\e[m`) sullo stdout del processo anche quando l'output è un file (`direct.c:841`) | dal lotto 6 delle issue in Backlog (ICH-222): durante lo stop il fd 1 punta a `/dev/null` (`mute_stdout!`); un fd 1 in sola lettura non si sposta (`IO#reopen` fra modi d'accesso diversi va in segfault in Ruby). Limiti nello YARD di `Direct#close`; il buffer stdio della libc si perde (ICH-560). Dal lotto 23 (ICH-610) anche con `output: nil` e il terminale riaperto, se al close il fd 1 non è più un terminale (`Direct#mute_stop?`) |
+| Con stdin e stdout dallo stesso `open` (un terminale normale) l'`O_NONBLOCK` che notcurses mette sul fd 0 (`in.c:1973`) vale anche per il fd 1: le scritture stdio di `Direct` con `output: nil` (`termdesc.h:258-284`) falliscono con `EAGAIN`. Una `putstr` di 64 KB a 100 KB/s sollevava `DirectError` con 11–30 KB arrivati, e dopo l'errore anche una scrittura breve può fallire | dal lotto 23 (ICH-610): con `output: nil` il wrapper riapre il terminale dello stdout con un `open` suo (`Util.tty_reopen_path`: `/proc/self/fd/1`, fopen `"ae"`; non se il fd 1 non è un terminale scrivibile o punta a `/dev/tty` o `/dev/ptmx`). Se non lo riapre (tty di un altro utente dopo `su`, socket, macOS) spegne `O_NONBLOCK` sul fd 1 quando l'ha acceso l'init (`Util.undo_nonblock`); lo stop lo rimette com'era (`in.c:2663`). Il ripiego non è provato su macOS. Spec: `spec/integration/pty_spec.rb`, `SlowTerminal` a 100 KB/s |
 | `ncdirect_vline` con `UINT_MAX` va in SIGFPE; oltre `INT_MAX` le linee fanno fino a 2^32 iterazioni con colori sbagliati (`direct.c:1351`) | lunghezza massima `INT_MAX - 1` |
 | `ncdirect_vline` torna indietro di una colonna dopo ogni carattere (`direct.c:1389`) | un solo EGC largo una colonna |
 | Dopo uno ZWJ (U+200D) `ncdirect_putegc` e `ncstrwidth` uniscono tutto il resto del testo in un solo EGC (`egcpool.h:126-128`) | `putegc` passa al C solo il primo segmento di `Util.zwj_segments`; `print_aligned` misura con `Notcurses.strwidth`, che somma i segmenti (ICH-285) |
@@ -238,12 +239,6 @@ wrapper li aggira.
 - **Riga vuota sullo schermo dopo uno scroll su `ncvt`** (ICH-603): quando un `"\n"` fa scorrere lo stdplane, lo
   schermo mostra una riga vuota prima dell'ultima. Il piano è corretto e `Context#refresh` riallinea lo schermo. Succede
   anche con la FFI diretta e non è provato su Kitty o Ghostty con un display.
-- **`Direct` perde i dati su un terminale lento con stdout condiviso** (ICH-610, non ancora nello YARD): notcurses mette
-  stdin in `O_NONBLOCK` (`in.c:1973`), quindi anche stdout se condivide la stessa open file description, come in un
-  terminale normale. Le scritture stdio di `Direct` (`termdesc.h:258-275`) falliscono con `EAGAIN` invece di
-  aspettare: una `putstr` di 64 KB a 100 KB/s solleva `DirectError` e arrivano 17–30 KB. Con `output:` uguale al
-  percorso del tty (un `open` nuovo) la scrittura aspetta e arriva intera. Prova: `benchmark/gvl/facts.rb 8`
-  ([studio-gvl.md](studio-gvl.md), fatto 8).
 - `Cell`: notcurses segmenta alcuni grapheme in modo diverso da Ruby (bandiere, sillabe hangul composte, coniugati
   devanagari); scrivere quelle celle solleva `CellError`.
 - Reader: `tchannels` e `tattrword` non hanno effetto (non offerti). La colonna 0 e il cursore del terminale sono
