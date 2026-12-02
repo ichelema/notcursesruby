@@ -10,8 +10,8 @@ Aggiornato il 2026-12-02. Questo file dice solo cosa fare nella prossima session
 - ICH-634 (gruppo T) è Done, fuori dai lotti: il fix del C è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses`, dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Alla chiusura della sessione la PR era aperta, senza commenti, e la sua CI (Linux, Windows, macOS) era in corso:
-  non è verificata.
+  Alla chiusura della sessione la PR era aperta, senza commenti, e la sua CI era verde sul commit `5de55293e`
+  (Linux, Windows, macOS; il job Linux compila con `-DUSE_QRCODEGEN=on` ed esegue `ctest`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: la CI di `master` sul merge `0fb457f` (run `46891624157`) è verde. I commit dopo il merge sono solo
   documentazione, con `[skip ci]`.
