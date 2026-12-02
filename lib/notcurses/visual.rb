@@ -920,7 +920,14 @@ module Notcurses
     # Glifi larghi: con plane: p, senza child:, come in {.blit_rgba}. Con un
     # blitter che diventa :pixel (ICH-550) il C non scrive celle: i glifi larghi
     # sotto il bitmap restano interi nel piano, e tornano visibili quando un
-    # resize toglie il bitmap.
+    # resize toglie il bitmap. Il C riduce però il piano alle dimensioni del
+    # bitmap, tenendo l'origine (visual.c:1127): un glifo largo a cavallo del
+    # nuovo bordo destro perde la metà destra, e il wrapper svuota la metà
+    # sinistra rimasta (ICH-561), così tolto il bitmap restano due celle vuote
+    # e non una metà orfana. Lo fa anche quando il blit solleva dopo aver
+    # ridotto il piano (callback di resize di un piano figlio). Con una
+    # libreria diversa dalla 3.0.17 il wrapper non legge le celle sotto il
+    # bitmap, e la metà sinistra resta.
     #
     # Bug di 3.0.17 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
@@ -1290,12 +1297,23 @@ module Notcurses
       # cella con soli pixel trasparenti (blit.c:1203-1206), e il controllo
       # copre anche l'interno. Un blitter che il C risolve in :pixel non scrive
       # celle, e dopo il blit le celle del piano non si leggono più
-      # (notcurses.c:274-277): nessun controllo, i glifi sotto il bitmap restano
-      # interi (ICH-550).
+      # (notcurses.c:279-283): nessun controllo, i glifi sotto il bitmap restano
+      # interi (ICH-550). Il blit però riduce il piano allo sprixel
+      # (visual.c:1127) e può tagliare un glifo largo sul bordo destro: dopo il
+      # blit, anche se solleva, {Plane#clear_cut_lefts!} svuota la metà sinistra
+      # rimasta (ICH-561). Prima del blit il piano non si tocca.
       def keeping_glyphs_whole(ctx, plane, src, vopts, &block)
         Guard.run do
           geom = FFI::NcVgeom.new
-          next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative? || geom[:blitter] == FFI::NCBLIT_PIXEL
+          next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
+
+          if geom[:blitter] == FFI::NCBLIT_PIXEL
+            begin
+              next yield
+            ensure
+              plane.clear_cut_lefts! unless plane.closed?
+            end
+          end
 
           y = vopts[:y]
           x = vopts[:x]
