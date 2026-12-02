@@ -143,6 +143,13 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#qrcode` con il cursore fuori da (0, 0) solleva `ArgumentError` prima della chiamata C, e non corrompe più
+  la heap (ICH-542). `ncplane_qrcode` di notcurses 3.0.17 usa la posizione del cursore come indice del proprio
+  buffer di pixel (`fill.c:612-616`): con il cursore in (0, 3) il processo si fermava con
+  `malloc(): corrupted top size`. Da ogni posizione il C disegna comunque il codice da (0, 0) del piano. Muovi il
+  cursore in (0, 0) prima della chiamata; per un codice in un'altra posizione disegnalo su un piano figlio
+  (`create_child` con `y:` e `x:`). Il difetto si vedeva solo con notcurses compilato con libqrcodegen: la build di
+  Arch Linux ha solo lo stub.
 - `Notcurses::Direct` e `Notcurses::Context` con `output: nil` non fanno più fallire con `IOError` («stream closed in
   another thread») le operazioni sul fd 1 degli altri thread, su Ruby 3.1–3.4 (ICH-628). Il wrapper chiudeva l'IO
   del fd 1 preso in prestito per ripristinare il terminale all'uscita (ICH-576): nel thread interno dell'init, dopo
