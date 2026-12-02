@@ -2954,7 +2954,7 @@ module Notcurses
     # un piano che ha fatto scroll (notcurses.c:973-991), e
     # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
     # (ncplane_erase). La cella si svuota come nel ciclo di
-    # ncplane_erase_region: nccell_release, poi zeri. Senza internals
+    # ncplane_erase_region: nccell_release, poi nccell_init. Senza internals
     # (libreria diversa dalla 3.0.17) non cambia niente.
     # @api private
     # @return [nil]
@@ -2967,12 +2967,11 @@ module Notcurses
 
         cols = st[:lenx]
         st[:leny].times do |row|
-          cell = st[:fb] + (((row * cols) + cols - 1) * CELL_BYTES)
-          gcluster, width = cell.read_bytes(CELL_BYTES).unpack('LxC')
-          next if gcluster.zero? || width < 2
+          cell = FFI::NcCell.new(st[:fb] + (((row * cols) + cols - 1) * CELL_BYTES))
+          next unless FFI.nccell_wide_left_p(cell)
 
-          FFI.nccell_release(ptr, FFI::NcCell.new(cell))
-          cell.write_bytes("\0".b * CELL_BYTES)
+          FFI.nccell_release(ptr, cell)
+          FFI.nccell_init(cell)
         end
         nil
       end
