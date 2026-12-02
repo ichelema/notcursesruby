@@ -219,6 +219,7 @@ RSpec.describe Notcurses::Direct do
       expect { open_direct(core: 'no') }.to raise_error(TypeError)
       expect { open_direct(drain_input: nil) }.to raise_error(TypeError)
       expect { open_direct(verbose: 1) }.to raise_error(TypeError)
+      expect { open_direct(release_gvl: 1) }.to raise_error(TypeError)
       expect { open_direct(colori: true) }.to raise_error(ArgumentError)
       expect { open_direct(output: '/percorso/inesistente/out') }.to raise_error(Notcurses::InitError, /fopen/)
       expect(ffi).not_to have_received(:ncdirect_init)
@@ -658,6 +659,125 @@ RSpec.describe Notcurses::Direct do
         d.putstr('buffer')
         expect(d.flush).to equal(d)
         expect(File.binread(@path)).to end_with('buffer')
+      end
+
+      # ICH-612: oltre LONG_WRITE byte, a porta libera, il testo va sul fd dell'output da Ruby, senza GVL, e al C
+      # arriva solo "" per i colori. Plane.computing_elsewhere? è fissato: nel processo di rspec un altro thread
+      # può essere in stato "run". Gli esempi con il terminale lento sono in spec/integration/gvl_spec.rb.
+      describe 'scrittura lunga senza GVL' do
+        let(:long) { 'L' * (described_class::LONG_WRITE + 1) }
+
+        before do
+          allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
+          allow(ffi).to receive(:ncdirect_putstr).and_call_original
+        end
+
+        it 'putstr svuota il buffer, poi scrive i colori e il testo sul descrittore, senza flush' do
+          d.flush
+          start = File.size(@path)
+          d.putstr('prima')
+          expect(d.putstr(long, channels: red)).to equal(d)
+          expect(File.binread(@path, nil, start)).to eq("prima\e[38;2;255;0;0m#{long}")
+          expect(written { d.putstr('dopo', channels: red) }).to eq('dopo')
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, red.value, '')
+          expect(ffi).not_to have_received(:ncdirect_putstr).with(anything, anything, long)
+        end
+
+        it 'print_aligned scrive il testo lungo sul descrittore dopo lo spostamento del cursore' do
+          expect(written { expect(d.print_aligned(long, y: 1)).to eq(long.size) }).to eq("\e[2;1H#{long}")
+          expect(ffi).not_to have_received(:ncdirect_putstr).with(anything, anything, long)
+        end
+
+        it 'tiene il GVL, con fputs, fino a LONG_WRITE byte, con un thread che calcola e con la porta occupata' do
+          short = 'S' * described_class::LONG_WRITE
+          expect(written { d.putstr(short) }).to eq(short)
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, short)
+
+          allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(true)
+          expect(written { d.putstr(long) }).to eq(long)
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, long).once
+
+          allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
+          inside = Queue.new
+          leave = Queue.new
+          other = Thread.new do # rubocop:disable ThreadSafety/NewThread -- un altro thread dentro il wrapper
+            Notcurses::Guard.run do
+              inside << true
+              leave.pop
+            end
+          end
+          inside.pop
+          begin
+            expect(written { d.putstr(long) }).to eq(long)
+          ensure
+            leave << true
+            other.join
+          end
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, long).twice
+        end
+
+        it 'un errore della scrittura sul descrittore diventa DirectError, e la scrittura dopo riesce' do
+          out = d.instance_variable_get(:@out)
+          allow(out).to receive(:write).and_raise(Errno::EPIPE)
+          expect { d.putstr(long) }.to raise_error(Notcurses::DirectError, /output fallita \(Errno::EPIPE/)
+          allow(out).to receive(:write).and_call_original
+          expect(written { d.putstr(long) }).to eq(long)
+        end
+
+        # Scheduler minimo che conta le chiamate agli hook di attesa e di scrittura. In un Fiber non bloccante
+        # IO#wait_readable e IO#write passano dagli hook (la prova positiva, prima della putstr); la porta di Guard
+        # gira in Util.blocking, e l'attesa e la scrittura del percorso lungo no. tty? è fissato a true: l'output
+        # di queste spec è un file, e l'attesa vale solo per un terminale.
+        it 'sotto un Fiber scheduler non passa dagli hook io_wait e io_write' do
+          scheduler = Class.new do
+            attr_reader :calls
+
+            def initialize = @calls = { io_wait: 0, io_write: 0 }
+
+            def io_write(io, buffer, _length, offset = 0)
+              @calls[:io_write] += 1
+              io.write_nonblock(buffer.get_string(offset))
+            end
+
+            def io_wait(_io, events, _timeout)
+              @calls[:io_wait] += 1
+              events
+            end
+
+            def kernel_sleep(_duration = nil) = nil
+            def block(_blocker, _timeout = nil) = nil
+            def unblock(_blocker, _fiber) = nil
+            def fiber_interrupt(_fiber, _exception) = nil
+            def fiber(&) = Fiber.new(blocking: false, &).tap(&:resume)
+            def close = nil
+          end.new
+          out = d.instance_variable_get(:@out)
+          allow(out).to receive(:tty?).and_return(true)
+          allow(out).to receive(:wait_writable).and_call_original
+          counts = []
+          text = nil
+          experimental = Warning[:experimental]
+          Warning[:experimental] = false # Ruby 4.0: «IO::Buffer is experimental» alla prima io_write
+          Thread.new do # rubocop:disable ThreadSafety/NewThread -- lo scheduler vale per un thread
+            Fiber.set_scheduler(scheduler)
+            Fiber.schedule do
+              IO.pipe { |reader, _writer| reader.wait_readable(0.01) }
+              File.open(File::NULL, 'w') do |null|
+                null.sync = true
+                null.write('x')
+              end
+              counts << scheduler.calls.dup
+              text = written { d.putstr(long) }
+              counts << scheduler.calls.dup
+            end
+          end.join
+          expect(counts).to eq([{ io_wait: 1, io_write: 1 }] * 2)
+          expect(out).to have_received(:wait_writable).once
+          expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, '')
+          expect(text).to eq(long)
+        ensure
+          Warning[:experimental] = experimental
+        end
       end
     end
 
@@ -1125,6 +1245,29 @@ RSpec.describe Notcurses::Direct do
       ensure
         [reader, writer].each { |io| io&.close }
       end
+    end
+  end
+
+  # ICH-612: l'IO di Ruby sul fd dell'output, per le scritture lunghe senza GVL
+  describe '#output_io' do
+    let(:direct) { described_class.allocate }
+
+    it 'apre il fd del FILE* in scrittura binaria, senza chiuderlo; con un FILE* NULL il fd 1' do
+      fp = ffi.fopen(File::NULL, 'w')
+      io = direct.send(:output_io, fp)
+      expect([io.fileno, io.sync, io.autoclose?, io.binmode?]).to eq([ffi.fileno(fp), true, false, true])
+      expect(direct.send(:output_io, ::FFI::Pointer::NULL).fileno).to eq(1)
+    ensure
+      ffi.fclose(fp)
+    end
+
+    it 'restituisce nil se il fd non si trova o non è aperto in scrittura: le scritture restano su fputs' do
+      fp = ffi.fopen(File::NULL, 'r')
+      expect(direct.send(:output_io, fp)).to be_nil
+      allow(ffi).to receive(:fileno).and_return(-1)
+      expect(direct.send(:output_io, fp)).to be_nil
+    ensure
+      ffi.fclose(fp)
     end
   end
 end

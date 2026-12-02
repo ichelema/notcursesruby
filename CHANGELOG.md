@@ -73,8 +73,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   scroll dello stdplane tengono il GVL, mentre `render` lo rilascia ancora. Un gestore `trap` che gira durante la
   scrittura e aspetta un altro thread che usa il wrapper resta fermo per sempre, con ogni versione di Ruby (con
   `release_gvl: false` no). I task di `EventLoop#async` restano fermi durante il render. Un figlio creato con
-  `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream` e
-  `Direct` tengono il GVL. `benchmark/gvl/` misura il codice finale.
+  `fork` durante una scrittura senza GVL di un altro thread non resta bloccato. Il frame di `Visual#stream` tiene
+  il GVL; per `Direct` vedi ICH-612, qui sotto. `benchmark/gvl/` misura il codice finale.
 - Una riga che fa scorrere lo stdplane rilascia il GVL per il render del suo a capo (ICH-611): `Plane#putstr`,
   `#printf`, `#puttext`, `#putegc`, `#putc` e `#hline` su uno stdplane con lo scrolling, dove ogni a capo, anche
   automatico, scrive un frame. Solo la chiamata C dell'EGC che va a capo rilascia il GVL, alle condizioni di
@@ -90,6 +90,28 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   del testo. `Plane#scrollup`, `#scrollup_child` e `Context#render`
   rilasciano il GVL come prima. `Plane#vline`, `#box` e le scritture con `stained: true` non fanno mai scorrere
   il piano. `benchmark/gvl/scroll.rb` misura il codice finale.
+- Le scritture lunghe di `Direct` rilasciano il GVL mentre aspettano il terminale (ICH-612): `Direct#putstr` e
+  `Direct#print_aligned` con un testo oltre `Direct::LONG_WRITE` (1024) byte. Su un terminale lento (100 KB/s) una
+  `putstr` di 64 KB dura circa mezzo secondo, e prima fermava tutti i thread Ruby per tutta la durata; ora la pausa
+  di un altro thread è di 1–2 ms. La scrittura rilascia il GVL alle condizioni delle righe di ICH-611: nessun altro
+  thread dentro un'operazione del wrapper, e nessun altro thread Ruby che calcola (un thread appena creato o appena
+  svegliato conta, e subito dopo `Direct.new` conta anche il thread interno dell'init). Il wrapper svuota il buffer
+  dell'output e scrive il testo sul suo descrittore da Ruby, quindi il testo lungo arriva al terminale senza
+  `flush`; `ncdirect_putstr` senza GVL perderebbe testo, perché Ruby sveglia il thread con un segnale e `fputs` non
+  ripete la scrittura interrotta. Un `Thread#raise` o un `Timeout` arrivano dopo il testo intero; un Ctrl-C
+  interrompe subito la scrittura e lascia il testo a metà, e la scrittura dopo riesce. Lo stesso fa un
+  `Thread#raise` con una `SignalException` (per esempio `Interrupt`), che Ruby non distingue da un Ctrl-C. Ruby
+  consegna il Ctrl-C al thread principale: una scrittura lunga in un altro thread arriva alla fine. Un gestore
+  `trap` con segnali ripetuti non interrompe più la scrittura del testo lungo. Il limite resta per le scritture
+  che tengono il GVL e per le chiamate C che precedono il testo lungo. Per i colori e lo svuotamento del buffer,
+  su un terminale il wrapper aspetta prima che il terminale accetti dati, e resta la finestra di un terminale che
+  si ferma subito dopo; su una pipe, un file o un `FILE*` del chiamante con un buffer grande un segnale può
+  ancora farli fallire con `DirectError`, prima del testo. Il movimento del cursore di `print_aligned` viene prima
+  di questa attesa: un segnale può farlo fallire con `DirectError` anche su un terminale. Un gestore `trap` gira
+  dentro la scrittura lunga: se scrive con lo stesso `Direct`, il suo testo finisce in mezzo al testo lungo; se
+  aspetta un altro thread che usa il wrapper resta fermo per sempre.
+  `Direct.new(release_gvl: false)` tiene il GVL in ogni scrittura, come prima. `Direct#putegc`, le linee, i box e
+  `Direct#flush` tengono il GVL. Il layer FFI espone `fileno` della libc.
 - Durante `Notcurses::UI::App#run`, `Notcurses::UI::LogView#append` e `#clear` cambiano subito `#lines`, ma la vista
   si ridisegna una volta sola, prima del render successivo: prima ogni `append` ridisegnava tutte le righe visibili,
   2,8 ms su un piano 60x200 (ICH-605). Con `benchmark/fiber/run.rb pipe` (16 MB in blocchi da 8192 byte, Ruby 4.0.7)
