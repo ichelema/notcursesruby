@@ -143,6 +143,15 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Direct#close` (e `#stop`) con `output:` su un file o su un `FILE*` non perde più il testo che codice C ha
+  lasciato nel buffer dello stdout della libc, per esempio il `printf` di un'estensione nativa con lo stdout su una
+  pipe o su un file (ICH-560). Per nascondere il reset di `ncdirect_stop` il wrapper fa puntare il fd 1 a `/dev/null`
+  durante lo stop (ICH-222), e lo stop svuotava quel buffer a fd già spostato (`fbuf.h:321`). Ora il wrapper chiama
+  `fflush(NULL)` prima di spostare il fd 1: il testo arriva allo stdout, in ordine, e il reset continua a non
+  arrivare. Vale anche per lo stop dopo un init fallito. Limiti: se lo stdout rifiuta la scrittura (un fd non
+  bloccante pieno, o un segnale durante la scrittura) quel testo si perde come prima; se lo stdout o un altro stream
+  della libc è fermo, per esempio una pipe piena che nessuno legge, `close` aspetta senza rilasciare il GVL. Il layer
+  FFI espone `fflush` della libc.
 - `Plane#qrcode` con il cursore fuori da (0, 0) solleva `ArgumentError` prima della chiamata C, e non corrompe più
   la heap (ICH-542). `ncplane_qrcode` di notcurses 3.0.17 usa la posizione del cursore come indice del proprio
   buffer di pixel (`fill.c:612-616`): con il cursore in (0, 3) il processo si fermava con
@@ -274,8 +283,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - `Direct#close` (e `#stop`) con `output:` su un file o su un `FILE*` non scrive più il reset di `ncdirect_stop`
   (`\e[39;49m\e(B\e[m`) sullo stdout del processo (ICH-222, `direct.c:841`): durante lo stop il fd 1 punta a
   `/dev/null`, poi torna com'era, anche con il fd 1 chiuso all'avvio o con `FD_CLOEXEC`, e con `$stdout` di Ruby
-  chiuso o senza `flush`. Un altro thread che scrive sullo stdout durante lo stop perde quell'output, e lo perde anche
-  il testo scritto sullo stdout della libc (per esempio da un'estensione nativa) e non ancora svuotato (ICH-560); un
+  chiuso o senza `flush`. Un altro thread che scrive sullo stdout durante lo stop perde quell'output; un
   processo figlio creato da un altro thread durante lo stop eredita il fd 1 su `/dev/null`. Se il fd 1 non si può
   spostare (per esempio senza descrittori liberi) il reset arriva sullo stdout come prima. Un fd 1 aperto in sola
   lettura non si sposta: se il terminale ha un reset il C non riesce a scriverlo e `close` solleva `DirectError`, come

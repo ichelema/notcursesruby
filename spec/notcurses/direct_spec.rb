@@ -290,6 +290,24 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
+    # ICH-560: lo stop svuota lo stdout della libc (fflush in fbuf_finalize, fbuf.h:321) quando il fd 1 punta già a
+    # /dev/null. Il testo che codice C ha lasciato in quel buffer (su un file o una pipe la libc lo tiene per intero)
+    # andava perso; ora il wrapper lo svuota prima di spostare il fd 1. Il reset del C continua a non arrivare.
+    it 'close con output: su un file conserva il testo nel buffer dello stdout della libc (prima: perso)' do
+      Dir.mktmpdir do |dir|
+        stdout = File.join(dir, 'stdout')
+        script = "require 'notcurses'; module C; extend FFI::Library; ffi_lib FFI::Library::LIBC; " \
+                 'attach_function :puts, [:string], :int; end; ' \
+                 "d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', " \
+                 "drain_input: true); C.puts('native-before'); d.close; C.puts('native-after')"
+        pid = spawn(RbConfig.ruby, '-I', DirectSpecHelpers::LIB_DIR, '-e', script,
+                    in: File::NULL, out: stdout, err: File::NULL)
+        _, status = Process.wait2(pid)
+        expect(status.exitstatus).to eq(0)
+        expect(File.binread(stdout)).to eq("native-before\nnative-after\n")
+      end
+    end
+
     # Review della PR #29: lo stdout del processo dopo close con output: su un file, in casi limite del fd 1.
     # Ogni caso: preparazione, controllo dopo close, stdout atteso (nil: non controllato), stderr atteso.
     {
