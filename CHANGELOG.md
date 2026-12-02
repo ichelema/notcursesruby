@@ -157,10 +157,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - `Direct#stream` con `blitter: :pixel` e frame di altezze diverse ha un esito definito (ICH-567): dopo un frame alto
   quanto lo schermo ogni frame successivo parte dalla riga 0 dello schermo, anche se è più basso e se il primo frame
   era partito da un'altra riga, sia sui terminali che scorrono dopo un bitmap sull'ultima riga sia sugli altri. Il
-  codice non cambia: lo YARD descrive ora l'esito e le spec lo fissano sui due tipi di terminale. I frame bassi non
-  tornano sulle righe del primo, perché `stream` non può sapere di quanto è scorso lo schermo. Lo YARD segnala anche
-  un bug di notcurses 3.0.17, non aggirato: con il cursore sulla riga 2 un frame alto quanto lo schermo parte dalla
-  riga 1 (`direct.c:452-455`).
+  codice non cambia: lo YARD descrive ora l'esito e le spec lo fissano sui due tipi di terminale. Non è garantito che
+  i frame bassi tornino sulle righe del primo, perché `stream` non può sapere di quanto è scorso lo schermo. Lo YARD
+  segnala anche un bug di notcurses 3.0.17, non aggirato: con il cursore sulla riga 2 un frame alto quanto lo schermo
+  parte dalla riga 1 (`direct.c:452-455`).
 - Un blit con il blitter `:pixel` su un piano esistente (`Visual#blit(plane:)` senza `child:`, `Visual.blit_rgba` e
   gli altri `Visual.blit_*`) non lascia più la metà sinistra di un glifo largo tagliato dal nuovo bordo destro
   (ICH-561). Dopo il blit il C riduce il piano alle dimensioni del bitmap (`visual.c:1127`): con `漢字ab` su un piano
