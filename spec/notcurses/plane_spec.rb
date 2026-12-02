@@ -2493,6 +2493,25 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # Review della PR #55: il controllo del cursore veniva prima di data.b, che una sottoclasse di String può
+    # ridefinire. Dopo l'ultimo controllo il wrapper non chiama più metodi dei dati.
+    it 'qrcode controlla il cursore dopo le chiamate Ruby sui dati, e non chiama il C' do
+      moving = Class.new(String) do
+        attr_accessor :plane
+
+        def b
+          plane.move_cursor(0, 3)
+          super
+        end
+      end
+      with_parent(rows: 20, cols: 40) do |c|
+        data = moving.new('x')
+        data.plane = c
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+      end
+    end
+
     it 'qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)' do
       script = <<~'RUBY'
         require 'notcurses'
