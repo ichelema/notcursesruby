@@ -2513,6 +2513,7 @@ RSpec.describe Notcurses::Plane do
     end
 
     it 'qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)' do
+      skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
       script = <<~'RUBY'
         require 'notcurses'
         refused = 0
