@@ -1849,7 +1849,7 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def qrcode(data, rows:, cols:)
       Guard.run do
-        ptr = to_ptr
+        to_ptr
         raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
         raise ArgumentError, 'data non può essere vuoto' if data.empty?
 
@@ -1862,8 +1862,10 @@ module Notcurses
         buf = ::FFI::MemoryPointer.new(:uchar, size)
         buf.put_bytes(0, bytes)
         # il C indicizza il proprio buffer di square x square pixel con il cursore (fill.c:612-616): fuori da
-        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer. Il controllo viene dopo le chiamate Ruby sui
-        # dati (una sottoclasse di String può ridefinirle e spostare il cursore): da qui al C non ce ne sono altre
+        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer. Il puntatore e il controllo vengono dopo le
+        # chiamate Ruby sui dati (una sottoclasse di String può ridefinirle, e spostare il cursore o chiudere il
+        # piano): da qui al C non ce ne sono altre
+        ptr = to_ptr
         cy, cx = WriteState.new(ptr).cursor
         unless cy.zero? && cx.zero?
           raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
