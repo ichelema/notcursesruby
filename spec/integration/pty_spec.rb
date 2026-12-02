@@ -1103,12 +1103,10 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     puts 'fine'
   RUBY
 
-  # Su un piano con un bitmap ncplane_at_yx_cell fallisce sempre (notcurses.c:274-277): i controlli dei glifi larghi
-  # leggono la cella come "non è un glifo" e i metodi funzionano come prima (fix di review di ICH-450).
-  # Con kitty: true il terminale finto si dichiara Kitty, che libera il buffer della sequenza dello sprixel dopo il
-  # disegno (kitty.c:1186-1188); dopo nc.render ncplane_at_yx fa strdup(NULL) (notcurses.c:243): at andava in
-  # crash, e ora solleva PlaneError su ogni piano con un bitmap (ICH-493).
-  def bitmap_plane_script(kitty: false) = "KITTY = #{kitty}\n" + <<~'RUBY'
+  # Inizio degli script con un terminale finto a pixel: un pty 24x80 con celle di 8x16 pixel al posto di stdin e un
+  # thread che risponde alle query della grafica. Il terminale dichiara sixel in DA1, o con kitty: true si dichiara
+  # Kitty. Lo script che segue apre il contesto su slave.path e può leggere KITTY.
+  def pixel_terminal_script(kitty:) = "KITTY = #{kitty}\n" + <<~'RUBY'
     require 'notcurses'
     require 'io/console'
     require 'pty'
@@ -1128,6 +1126,14 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
       end
     rescue IOError, Errno::EIO
     end
+  RUBY
+
+  # Su un piano con un bitmap ncplane_at_yx_cell fallisce sempre (notcurses.c:274-277): i controlli dei glifi larghi
+  # leggono la cella come "non è un glifo" e i metodi funzionano come prima (fix di review di ICH-450).
+  # Con kitty: true il terminale finto si dichiara Kitty, che libera il buffer della sequenza dello sprixel dopo il
+  # disegno (kitty.c:1186-1188); dopo nc.render ncplane_at_yx fa strdup(NULL) (notcurses.c:243): at andava in
+  # crash, e ora solleva PlaneError su ogni piano con un bitmap (ICH-493).
+  def bitmap_plane_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
     Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
       puts "pixel #{nc.pixel_support}"
       host = nc.stdplane.create_child(rows: 5, cols: 8)
@@ -1231,26 +1237,7 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # Con y: :top e su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); il secondo blit
   # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
   # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
-  def pixel_cut_glyphs_script(kitty: false) = "KITTY = #{kitty}\n" + <<~'RUBY'
-    require 'notcurses'
-    require 'io/console'
-    require 'pty'
-    $stdout.sync = true
-    master, slave = PTY.open
-    slave.winsize = [24, 80, 640, 384]
-    STDIN.reopen(slave)
-    replies = {
-      "\e[6n" => "\e[5;1R", "\e[c" => KITTY ? "\eP>|kitty(0.36.0)\e\\\e_Gi=1;OK\e\\\e[?62;c" : "\e[?62;4;22c",
-      "\e[14t" => "\e[4;384;640t", "\e[18t" => "\e[8;24;80t",
-      "\e[?2;1;0S" => "\e[?2;0;640;384S", "\e[?1;1;0S" => "\e[?1;0;256S"
-    }
-    Thread.new do
-      loop do
-        data = master.readpartial(65_536)
-        data.scan(Regexp.union(replies.keys)) { |q| master.write(replies[q]) }
-      end
-    rescue IOError, Errno::EIO
-    end
+  def pixel_cut_glyphs_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
     Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
       puts "pixel #{nc.pixel_support}"
       ffi = Notcurses::FFI
