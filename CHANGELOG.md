@@ -103,10 +103,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   `Thread#raise` con una `SignalException` (per esempio `Interrupt`), che Ruby non distingue da un Ctrl-C. Ruby
   consegna il Ctrl-C al thread principale: una scrittura lunga in un altro thread arriva alla fine. Un gestore
   `trap` con segnali ripetuti non interrompe più la scrittura del testo lungo. Il limite resta per le scritture
-  che tengono il GVL e per le chiamate C che precedono il testo lungo (colori, svuotamento del buffer, movimento
-  del cursore di `print_aligned`): su un terminale il wrapper aspetta prima che il terminale accetti dati, e resta
-  la finestra di un terminale che si ferma subito dopo; su una pipe, un file o un `FILE*` del chiamante con un
-  buffer grande un segnale può ancora farle fallire con `DirectError`, prima del testo. Un gestore `trap` gira
+  che tengono il GVL e per le chiamate C che precedono il testo lungo. Per i colori e lo svuotamento del buffer,
+  su un terminale il wrapper aspetta prima che il terminale accetti dati, e resta la finestra di un terminale che
+  si ferma subito dopo; su una pipe, un file o un `FILE*` del chiamante con un buffer grande un segnale può
+  ancora farli fallire con `DirectError`, prima del testo. Il movimento del cursore di `print_aligned` viene prima
+  di questa attesa: un segnale può farlo fallire con `DirectError` anche su un terminale. Un gestore `trap` gira
   dentro la scrittura lunga: se scrive con lo stesso `Direct`, il suo testo finisce in mezzo al testo lungo; se
   aspetta un altro thread che usa il wrapper resta fermo per sempre.
   `Direct.new(release_gvl: false)` tiene il GVL in ogni scrittura, come prima. `Direct#putegc`, le linee, i box e
