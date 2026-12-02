@@ -1139,7 +1139,8 @@ RSpec.describe Notcurses::Plane do
           scrolled do |p|
             expect(p.resize(*size)).to equal(p)
             expect(rows_of(p)).to eq(want)
-            expect(p.contents(y: 0, rows: 1, cols: want.first.delete('.').size)).to eq(want.first.delete('.'))
+            first = want.first.delete('.')
+            expect(p.contents(y: 0, rows: 1, cols: first.size)).to eq(first)
           end
         end
       end
