@@ -654,11 +654,16 @@ module Notcurses
     # di Direct fa fflush e poi scrive sul fd da Ruby, senza GVL, come
     # fbuf_finalize (fbuf.h:317-329); una gemella _nogvl di ncdirect_putstr
     # perderebbe testo, perché fputs non ripete la write dopo EINTR (ICH-612).
+    # fflush(NULL) svuota gli stream di output della libc prima che lo stop di
+    # Direct sposti il fd 1 su /dev/null: ncdirect_stop svuota lo stdout della
+    # libc a fd già spostato (fbuf.h:321), e il testo in quel buffer andrebbe
+    # perso (ICH-560).
 
     # --- stdio ---
     attach_function :fopen, [:string, :string], :pointer
     attach_function :fclose, [:pointer], :int
     attach_function :fileno, [:pointer], :int
+    attach_function :fflush, [:pointer], :int
 
     # --- memoria ---
     attach_function :free, [:pointer], :void

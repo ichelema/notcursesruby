@@ -477,8 +477,13 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # riga (termdesc.h:165-166).
   # MAX_GEOMETRY = false: il terminale non risponde a XTSMGRAPHICS, notcurses non limita l'altezza di un sixel a
   # rows - 1 (notcurses.c:430-441) e :stretch dà un frame alto quanto lo schermo.
-  def sixel_stream_script(row:, scroll:, scale: :scale, max_geometry: true)
-    video = File.expand_path('../fixtures/visual/frames.mkv', __dir__)
+  # video: 'frames.mkv' (4 frame uguali, 8x8 pixel) o 'heights.mjpeg' (ICH-567: 4 frame larghi 16 pixel e alti 12,
+  # 384, 12 e 12, cioè 1, 24, 1 e 1 righe con :none). Un MJPEG è una sequenza di JPEG, anche di dimensioni diverse:
+  #   ffmpeg -f lavfi -i color=c=red:s=16x12 -frames:v 1 low.jpg
+  #   ffmpeg -f lavfi -i color=c=blue:s=16x384 -frames:v 1 tall.jpg
+  #   cat low.jpg tall.jpg low.jpg low.jpg > heights.mjpeg
+  def sixel_stream_script(row:, scroll:, scale: :scale, max_geometry: true, video: 'frames.mkv')
+    video = File.expand_path("../fixtures/visual/#{video}", __dir__)
     "VIDEO = #{video.dump}\nROW = #{row}\nSCROLL = #{scroll}\nSCALE = #{scale.inspect}\n" \
       "MAX_GEOMETRY = #{max_geometry}\n" + <<~'RUBY'
         require 'notcurses'
@@ -633,6 +638,26 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     full = { row: 5, scale: :stretch, max_geometry: false }
     expect(sixel_frames(**full, scroll: false)).to eq([[0, 4, 24]] * 4)
     expect(sixel_frames(**full, scroll: true)).to eq([[0, 4, 24], [0, 5, 24], [0, 6, 24], [0, 7, 24]])
+  end
+
+  # ICH-567. Frame di altezze diverse: 1, 24, 1 e 1 righe. Il frame alto quanto lo schermo lascia il cursore
+  # sull'ultima riga (direct.c:607-613), stream risale di 24 righe e la CUU si ferma alla riga 0: i frame dopo
+  # partono dalla riga 0 dello schermo sui due terminali, non dalla riga del primo frame. Cambia solo quanto è
+  # scorso lo schermo, che il wrapper non può sapere: il cursore è nello stesso punto. Esito scelto dall'utente e
+  # scritto nello YARD di Direct#stream; il codice di stream non cambia, quindi l'esempio è verde anche prima.
+  it 'stream con :pixel: dopo un frame alto quanto lo schermo i frame più bassi partono dalla riga 0 dello schermo' do
+    mixed = { video: 'heights.mjpeg', row: 5, scale: :none, max_geometry: false }
+    expect(sixel_frames(**mixed, scroll: false)).to eq([[5, 0, 1], [0, 4, 24], [0, 4, 1], [0, 4, 1]])
+    expect(sixel_frames(**mixed, scroll: true)).to eq([[5, 0, 1], [0, 4, 24], [0, 5, 1], [0, 5, 1]])
+  end
+
+  # Bug di 3.0.17, non aggirato: dalla riga 2 il C chiede lo scorrimento di y - 1 = 1 riga con ind, un "\n"
+  # (internal.h:1853-1862), dopo aver già portato il cursore alla riga 0 (direct.c:452-455). Il "\n" sposta il
+  # cursore e lo schermo non scorre: il frame alto parte dalla riga 1. I frame dopo partono comunque dalla riga 0.
+  it 'stream con :pixel: dalla riga 2 il frame alto quanto lo schermo parte dalla riga 1, i frame dopo dalla riga 0' do
+    mixed = { video: 'heights.mjpeg', row: 2, scale: :none, max_geometry: false }
+    expect(sixel_frames(**mixed, scroll: false)).to eq([[2, 0, 1], [1, 0, 24], [0, 0, 1], [0, 0, 1]])
+    expect(sixel_frames(**mixed, scroll: true)).to eq([[2, 0, 1], [1, 0, 24], [0, 2, 1], [0, 2, 1]])
   end
 
   # Context#close: notcurses_stop chiama tcsetattr(TCSAFLUSH) (notcurses.c:147),
@@ -1078,12 +1103,10 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     puts 'fine'
   RUBY
 
-  # Su un piano con un bitmap ncplane_at_yx_cell fallisce sempre (notcurses.c:274-277): i controlli dei glifi larghi
-  # leggono la cella come "non è un glifo" e i metodi funzionano come prima (fix di review di ICH-450).
-  # Con kitty: true il terminale finto si dichiara Kitty, che libera il buffer della sequenza dello sprixel dopo il
-  # disegno (kitty.c:1186-1188); dopo nc.render ncplane_at_yx fa strdup(NULL) (notcurses.c:243): at andava in
-  # crash, e ora solleva PlaneError su ogni piano con un bitmap (ICH-493).
-  def bitmap_plane_script(kitty: false) = "KITTY = #{kitty}\n" + <<~'RUBY'
+  # Inizio degli script con un terminale finto a pixel: un pty 24x80 con celle di 8x16 pixel al posto di stdin e un
+  # thread che risponde alle query della grafica. Il terminale dichiara sixel in DA1, o con kitty: true si dichiara
+  # Kitty. Lo script che segue apre il contesto su slave.path e può leggere KITTY.
+  def pixel_terminal_script(kitty:) = "KITTY = #{kitty}\n" + <<~'RUBY'
     require 'notcurses'
     require 'io/console'
     require 'pty'
@@ -1103,6 +1126,14 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
       end
     rescue IOError, Errno::EIO
     end
+  RUBY
+
+  # Su un piano con un bitmap ncplane_at_yx_cell fallisce sempre (notcurses.c:274-277): i controlli dei glifi larghi
+  # leggono la cella come "non è un glifo" e i metodi funzionano come prima (fix di review di ICH-450).
+  # Con kitty: true il terminale finto si dichiara Kitty, che libera il buffer della sequenza dello sprixel dopo il
+  # disegno (kitty.c:1186-1188); dopo nc.render ncplane_at_yx fa strdup(NULL) (notcurses.c:243): at andava in
+  # crash, e ora solleva PlaneError su ogni piano con un bitmap (ICH-493).
+  def bitmap_plane_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
     Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
       puts "pixel #{nc.pixel_support}"
       host = nc.stdplane.create_child(rows: 5, cols: 8)
@@ -1196,6 +1227,173 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     out, status, timed_out = run_child(pixel_over_glyphs_script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include('pixel sixel', 'riga 0 left right left right none none', 'scrittura larga true true', 'fine')
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # ICH-561. Dopo un blit :pixel il C riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
+  # ncvisual_render_pixels, visual.c:1127): un glifo largo a cavallo del bordo nuovo perde la metà destra, e la metà
+  # sinistra resta orfana nell'ultima colonna. Ogni caso disegna tre righe di glifi larghi su un piano 4x10, fa il
+  # blit, toglie il bitmap (resize e due render) e stampa le metà di ogni riga: L sinistra, R destra, . altro.
+  # Con y: :top e su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); il secondo blit
+  # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
+  # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
+  def pixel_cut_glyphs_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true,
+                            loglevel: :error) do |nc|
+      puts "pixel #{nc.pixel_support}"
+      ffi = Notcurses::FFI
+      read = lambda do |pl, rows, cols|
+        (0...rows).map do |y|
+          (0...cols).map do |x|
+            cell = ffi::NcCell.new
+            next '?' if ffi.ncplane_at_yx_cell(pl.to_ptr, y, x, cell).negative?
+
+            half = if ffi.nccell_wide_left_p(cell) then 'L'
+                   elsif ffi.nccell_wide_right_p(cell) then 'R'
+                   else '.'
+                   end
+            ffi.nccell_release(pl.to_ptr, cell)
+            half
+          end.join
+        end.join(' ')
+      end
+      unveil = lambda do |pl, rows, cols| # toglie il bitmap: le celle tornano leggibili
+        nc.render
+        pl.resize(rows, cols)
+        2.times { nc.render }
+        read.call(pl, rows, cols)
+      end
+      fill = lambda do |pl|
+        pl.putstr('漢字ab', y: 0, x: 0)
+        pl.putstr('A漢字B', y: 1, x: 0)
+        pl.putstr('CD漢字', y: 2, x: 0)
+      end
+      blit = lambda do |pl, rows, cols, **opts|
+        Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
+          v.blit(plane: pl, blitter: :pixel, scale: :none, **opts)
+        end
+      end
+      widen = lambda do |pl, failing| # figlio il cui callback, una volta sola, porta il genitore a 5 colonne
+        once = true
+        callback = lambda do |_child|
+          next unless once
+
+          once = false
+          pl.resize(pl.dim_y, 5)
+          raise 'boom' if failing
+        end
+        pl.create_child(rows: 1, cols: 1, resize: callback)
+      end
+      bitmap = lambda do |pl| # at solleva PlaneError solo su un piano con un bitmap (ICH-493)
+        pl.at(y: 0, x: 0)
+        false
+      rescue Notcurses::PlaneError
+        true
+      end
+      cases = {
+        'base' => lambda do |pl|
+          blit.call(pl, 32, 24)
+          halves = unveil.call(pl, 3, 5)
+          pl.putstr('中', y: 0, x: 2) # accanto alla colonna 2, dove restava la metà orfana
+          "#{halves} scrittura #{pl.contents(y: 0, rows: 1).inspect} #{pl.contents(y: 1, rows: 1).inspect}"
+        end,
+        'top' => lambda do |pl|
+          blit.call(pl, 32, 24, y: :top)
+          unveil.call(pl, 3, 5)
+        end,
+        'scroll' => lambda do |pl|
+          pl.erase
+          pl.scrolling = true
+          pl.putstr("x\ny\nz\nw\nq\nr", y: 0, x: 0) # il piano scorre: logrow diverso da 0
+          pl.scrolling = false
+          pl.erase_region(0, 0, 4, 9)
+          fill.call(pl)
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 5)
+        end,
+        'secondo' => lambda do |pl|
+          blit.call(pl, 32, 40)
+          nc.render
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 5)
+        end,
+        'uno' => lambda do |pl|
+          blit.call(pl, 12, 8)
+          "bitmap #{bitmap.call(pl)} #{unveil.call(pl, 1, 3)}"
+        end,
+        'blit_rgba' => lambda do |pl|
+          Notcurses::Visual.blit_rgba("\xff".b * (32 * 24 * 4), plane: pl, rows: 32, cols: 24, blitter: :pixel)
+          "bitmap #{bitmap.call(pl)} #{unveil.call(pl, 3, 5)}"
+        end,
+        'callback' => lambda do |pl|
+          pl.create_child(rows: 1, cols: 1, resize: ->(_p) { raise 'boom' })
+          error = begin
+            blit.call(pl, 32, 24)
+            'nessun errore'
+          rescue RuntimeError => e
+            e.message
+          end
+          "#{error} #{pl.dims.inspect} #{read.call(pl, *pl.dims)}"
+        end,
+        # Review della PR #56: il callback di un figlio riallarga il piano che il blit ha appena ridotto, e la metà
+        # tagliata non è più nell'ultima colonna quando il blit ritorna.
+        'riallarga' => lambda do |pl|
+          widen.call(pl, false)
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 6)
+        end,
+        'riallarga e solleva' => lambda do |pl|
+          widen.call(pl, true)
+          error = begin
+            blit.call(pl, 32, 24)
+            'nessun errore'
+          rescue RuntimeError => e
+            e.message
+          end
+          "#{error} #{pl.dims.inspect} #{read.call(pl, *pl.dims)}"
+        end
+      }
+      cases.each do |name, body|
+        pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 6, x: 0)
+        fill.call(pl)
+        puts "#{name}: #{body.call(pl)}"
+      ensure
+        pl&.family_destroy
+        nc.render
+      end
+    end
+    puts 'fine'
+  RUBY
+
+  # Prima del fix: "base: LRL.. .LR.. ..L..", "top: .LR.. ..L.. .....", "scroll: .LR.. ..L.. LRL..",
+  # "secondo: LRL.. .LR.. ..L..", "uno: bitmap true L..", "callback: boom [3, 3] LRL .LR ..L"; blit_rgba come base.
+  # La scrittura larga accanto alla colonna 2 lasciava già invariata la riga dopo: resta come controllo.
+  # Prima del fix della review: "riallarga: LRL... .LR... ..L...", "riallarga e solleva: boom [3, 5] LRL.. .LR.. ..L..".
+  # Il bitmap di 32 pixel è alto 3 righe con sixel (36 pixel: multipli di 6) e 2 con Kitty: cambiano le righe che
+  # restano nei casi scroll, callback e «riallarga e solleva».
+  def expect_no_cut_glyphs(out, scroll:, callback:, widened:)
+    expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: .LR.. ..... .....\n",
+                           "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
+                           "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
+                           "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
+                           "riallarga e solleva: boom #{widened}\n", "fine\n")
+    expect(out).not_to include('invoked on a sprixel plane')
+  end
+
+  it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (sixel)' do
+    out, status, timed_out = run_child(pixel_cut_glyphs_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include('pixel sixel')
+    expect_no_cut_glyphs(out, scroll: '.LR.. ..... LR...', callback: '[3, 3] LR. .LR ...',
+                              widened: '[3, 5] LR... .LR.. .....')
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (kitty)' do
+    out, status, timed_out = run_child(pixel_cut_glyphs_script(kitty: true), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include('pixel kitty_animated')
+    expect_no_cut_glyphs(out, scroll: '..... LR... .LR..', callback: '[2, 3] LR. .LR', widened: '[2, 5] LR... .LR..')
     expect(status.exitstatus).to eq(0), out
   end
 

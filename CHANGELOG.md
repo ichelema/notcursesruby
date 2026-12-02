@@ -143,6 +143,34 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Direct#close` (e `#stop`) con `output:` su un file o su un `FILE*` non perde più il testo che codice C ha
+  lasciato nel buffer dello stdout della libc, per esempio il `printf` di un'estensione nativa con lo stdout su una
+  pipe o su un file (ICH-560). Per nascondere il reset di `ncdirect_stop` il wrapper fa puntare il fd 1 a `/dev/null`
+  durante lo stop (ICH-222), e lo stop svuotava quel buffer a fd già spostato (`fbuf.h:321`). Ora il wrapper chiama
+  `fflush(NULL)` prima di spostare il fd 1: il testo arriva allo stdout, in ordine, e il reset continua a non
+  arrivare. Vale anche per lo stop dopo un init fallito. Limiti: se lo stdout rifiuta la scrittura (un fd non
+  bloccante pieno, o un segnale durante la scrittura) quel testo si perde come prima; se lo stdout o un altro stream
+  della libc è fermo, per esempio una pipe piena che nessuno legge, `close` aspetta senza rilasciare il GVL.
+  `fflush(NULL)` svuota anche gli stream che `Direct` non usa, per esempio un `FILE*` di un'estensione nativa: se uno
+  di loro rifiuta la scrittura, la libc può scartare il testo del suo buffer (misurato con glibc). Il layer
+  FFI espone `fflush` della libc.
+- `Direct#stream` con `blitter: :pixel` e frame di altezze diverse ha un esito definito (ICH-567): dopo un frame alto
+  quanto lo schermo ogni frame successivo parte dalla riga 0 dello schermo, anche se è più basso e se il primo frame
+  era partito da un'altra riga, sia sui terminali che scorrono dopo un bitmap sull'ultima riga sia sugli altri. Il
+  codice non cambia: lo YARD descrive ora l'esito e le spec lo fissano sui due tipi di terminale. Non è garantito che
+  i frame bassi tornino sulle righe del primo, perché `stream` non può sapere di quanto è scorso lo schermo. Lo YARD
+  segnala anche un bug di notcurses 3.0.17, non aggirato: con il cursore sulla riga 2 un frame alto quanto lo schermo
+  parte dalla riga 1 (`direct.c:452-455`).
+- Un blit con il blitter `:pixel` su un piano esistente (`Visual#blit(plane:)` senza `child:`, `Visual.blit_rgba` e
+  gli altri `Visual.blit_*`) non lascia più la metà sinistra di un glifo largo tagliato dal nuovo bordo destro
+  (ICH-561). Dopo il blit il C riduce il piano alle dimensioni del bitmap (`visual.c:1127`): con `漢字ab` su un piano
+  largo 10 e un bitmap largo 3 celle, la colonna 2 teneva la metà sinistra di `字`, e tolto il bitmap restava una metà
+  orfana. Ora il wrapper svuota quella cella dopo il blit, anche se il blit solleva dopo aver ridotto il piano, con
+  `y:` simbolico, su un piano che ha fatto scroll, su un piano che ha già un bitmap e su un piano che diventa 1x1. Se
+  il callback di resize di un piano figlio riallarga il piano durante il blit, `Plane#resize`, `#resize_region` e
+  `#resize_maximize` svuotano la metà tagliata prima di allargare. I
+  glifi interi sotto il bitmap restano come prima (ICH-550). Con una libreria diversa dalla 3.0.17 la metà sinistra
+  resta: la correzione legge le celle dai campi privati.
 - `Plane#qrcode` con il cursore fuori da (0, 0) solleva `ArgumentError` prima della chiamata C, e non corrompe più
   la heap (ICH-542). `ncplane_qrcode` di notcurses 3.0.17 usa la posizione del cursore come indice del proprio
   buffer di pixel (`fill.c:612-616`): con il cursore in (0, 3) il processo si fermava con
@@ -274,8 +302,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - `Direct#close` (e `#stop`) con `output:` su un file o su un `FILE*` non scrive più il reset di `ncdirect_stop`
   (`\e[39;49m\e(B\e[m`) sullo stdout del processo (ICH-222, `direct.c:841`): durante lo stop il fd 1 punta a
   `/dev/null`, poi torna com'era, anche con il fd 1 chiuso all'avvio o con `FD_CLOEXEC`, e con `$stdout` di Ruby
-  chiuso o senza `flush`. Un altro thread che scrive sullo stdout durante lo stop perde quell'output, e lo perde anche
-  il testo scritto sullo stdout della libc (per esempio da un'estensione nativa) e non ancora svuotato (ICH-560); un
+  chiuso o senza `flush`. Un altro thread che scrive sullo stdout durante lo stop perde quell'output; un
   processo figlio creato da un altro thread durante lo stop eredita il fd 1 su `/dev/null`. Se il fd 1 non si può
   spostare (per esempio senza descrittori liberi) il reset arriva sullo stdout come prima. Un fd 1 aperto in sola
   lettura non si sposta: se il terminale ha un reset il C non riesce a scriverlo e `close` solleva `DirectError`, come

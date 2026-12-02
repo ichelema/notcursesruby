@@ -388,11 +388,20 @@ module Notcurses
     # +$stdout+). Il fd 1 è del processo: un altro thread che scrive
     # sullo stdout durante lo stop perde quell'output. Con un FILE* passato
     # come output che scrive sul fd 1 il reset del C si perde, ma il wrapper
-    # ha già scritto il proprio sull'output. Limite (ICH-560): il testo che
-    # codice C ha scritto sullo stdout della libc senza svuotarlo (per
-    # esempio printf di un'estensione nativa) si perde, perché lo stop lo
-    # svuota con il fd 1 già su /dev/null (fbuf.h:318). Il testo di +$stdout+
-    # non passa dalla libc e non si perde. Un processo figlio creato da un
+    # ha già scritto il proprio sull'output. Prima di spostare il fd 1 il
+    # wrapper svuota anche gli stream di output della libc (+fflush(NULL)+,
+    # ICH-560): il testo che codice C ha scritto sullo stdout della libc senza
+    # svuotarlo (per esempio printf di un'estensione nativa) arriva allo
+    # stdout, prima dello stop; senza questo passo lo stop lo svuoterebbe con
+    # il fd 1 già su /dev/null (fbuf.h:321). Limiti: se lo stdout rifiuta la
+    # scrittura (un fd non bloccante pieno, o un segnale durante la scrittura)
+    # quel testo si perde; se lo stdout, o un altro stream della libc, è fermo
+    # (per esempio una pipe piena che nessuno legge), close aspetta, senza
+    # rilasciare il GVL. +fflush(NULL)+ svuota ogni stream di output della
+    # libc, anche quelli che Direct non usa (per esempio un FILE* aperto da
+    # un'estensione nativa): se uno di loro rifiuta la scrittura, la libc può
+    # scartare il testo che aveva nel buffer, e un flush successivo non lo
+    # scrive più (misurato con glibc). Un processo figlio creato da un
     # altro thread (spawn, fork) durante lo stop eredita il fd 1 su /dev/null
     # per tutta la sua vita. Se il fd 1 non si può spostare (per esempio senza
     # descrittori liberi) lo stop avviene lo stesso, e il reset arriva sullo
@@ -1346,11 +1355,26 @@ module Notcurses
     # un frame che non entra sotto il cursore finisce sull'ultima riga. Il
     # costo è di pochi byte per frame (un carattere VT per riga e una CUU),
     # senza altre query al terminale. Un frame alto quanto lo schermo non
-    # lascia una riga libera: parte dalla riga 0 come prima (direct.c:444), e
+    # lascia una riga libera: il C lo porta alla riga 0 (direct.c:444), e
     # sui terminali che scorrono dopo un bitmap sull'ultima riga lo schermo
-    # scorre di una riga a ogni frame. Avvia lo stream con il cursore a inizio
+    # scorre di una riga a ogni frame. Bug di 3.0.17, non aggirato: se il
+    # cursore è sulla riga 2 (la terza) il frame alto quanto lo schermo parte
+    # dalla riga 1, perché il C chiede lo scorrimento di una riga con un a capo
+    # dopo aver già portato il cursore alla riga 0 (direct.c:452-455,
+    # internal.h:1853-1862). Avvia lo stream con il cursore a inizio
     # riga: con align :left il primo frame parte dalla colonna del cursore, i
     # successivi dalla colonna 0.
+    #
+    # Frame di altezze diverse (ICH-567): dopo un frame alto quanto lo schermo
+    # ogni frame successivo parte dalla riga 0 dello schermo, anche se è più
+    # basso e se il primo frame era partito da un'altra riga. Il frame alto
+    # lascia il cursore sull'ultima riga, stream risale della sua altezza e il
+    # cursore si ferma in cima: da lì in poi la riga di partenza è la 0. Non
+    # è garantito che i frame bassi tornino sulle righe del primo: il frame
+    # alto può aver fatto scorrere lo schermo, di una quantità che dipende dal
+    # terminale e dalla riga di partenza (anche zero), e stream non può
+    # saperla, perché dopo un bitmap sull'ultima riga la posizione del cursore
+    # è la stessa sui terminali che scorrono e su quelli che non scorrono.
     #
     # Thread: l'apertura del file e la decodifica di ogni frame avvengono senza
     # il GVL, come in {#load_image}: gli altri thread Ruby girano, ma non devono
@@ -1395,8 +1419,9 @@ module Notcurses
             # schermo scorre o no secondo il terminale, e il cursore è nello stesso punto nei due casi. Quindi il
             # bitmap non deve finire lì: il cursore scende di rows righe (VT: lo schermo scorre se serve, la colonna
             # resta) e risale, e sotto il frame resta una riga libera. Un frame alto quanto lo schermo non ha una riga
-            # libera: parte dalla riga 0 come prima (direct.c:444). Un movimento fallito solleva DirectError: il
-            # frame partirebbe da un'altra riga
+            # libera: il C lo porta alla riga 0 (direct.c:444) e lascia il cursore sull'ultima riga; la risalita qui
+            # sopra si ferma poi alla riga 0, da dove partono i frame successivi (ICH-567). Un movimento fallito
+            # solleva DirectError: il frame partirebbe da un'altra riga
             if bitmap && rows < FFI.ncdirect_dim_y(ptr)
               cursor_down(count: rows)
               cursor_up(count: rows)
@@ -1681,6 +1706,10 @@ module Notcurses
       rescue
         nil # $stdout può essere un IO chiuso o un oggetto senza flush: lo stop si fa lo stesso
       end
+      # anche il testo che codice C ha lasciato nel buffer dello stdout della libc: lo stop lo svuoterebbe con il
+      # fd 1 già su /dev/null (fflush in fbuf_finalize, fbuf.h:321; ICH-560). NULL: tutti gli stream di output, senza
+      # il simbolo stdout, che su macOS ha un altro nome. Ritorno ignorato, come sopra: lo stop si fa lo stesso
+      FFI.fflush(nil)
       @muted_cloexec = stdout.close_on_exec?
       @muted_stdout = stdout.dup
       File.open(File::NULL, 'w') { |null| stdout.reopen(null) }

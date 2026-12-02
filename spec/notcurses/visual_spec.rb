@@ -896,6 +896,80 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # ICH-561: un blit :pixel riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
+      # ncvisual_render_pixels, visual.c:1127) e taglia il glifo largo a cavallo del bordo nuovo. Nel processo di
+      # rspec non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel e ncvisual_blit
+      # simulato fa lo stesso resize del C. Sul terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
+      context 'con un blit :pixel che restringe il piano' do
+        # Piano 2x6 con un glifo largo nelle colonne 2-3 della riga 0 e second nella riga 1. Il blit simulato lo riduce
+        # a 3 colonne, poi restituisce il piano o il valore di during. Il blocco riceve il piano e la lambda del blit.
+        def with_cut_plane(wide: '字', second: 'A漢字B', during: nil)
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
+            rc = original.call(*args)
+            args.last[:blitter] = ffi::NCBLIT_PIXEL
+            rc
+          end
+          pixel = [255, 0, 0, 255].pack('C*')
+          nc.stdplane.create_child(rows: 2, cols: 6) do |p|
+            p.putstr("漢#{wide}ab", y: 0, x: 0)
+            p.putstr(second, y: 1, x: 0)
+            allow(ffi).to receive(:ncvisual_blit) do
+              ffi.ncplane_resize_simple(p.to_ptr, 2, 3)
+              during ? during.call(p) : p.to_ptr
+            end
+            yield p, -> { described_class.from_rgba(pixel, rows: 1, cols: 1) { |v| v.blit(plane: p, blitter: :pixel) } }
+          end
+        end
+
+        it 'svuota la metà sinistra rimasta nell\'ultima colonna e lascia interi gli altri glifi (prima: "字")' do
+          with_cut_plane do |plane, blit|
+            expect(blit.call).to equal(plane)
+            expect(plane.dims).to eq([2, 3])
+            expect(plane.at(y: 0, x: 2).egc).to eq('')
+            expect([plane.contents(y: 0, rows: 1), plane.contents(y: 1, rows: 1)]).to eq(%w[漢 A漢])
+          end
+        end
+
+        # Due EGC da 6 MB riempiono l'egcpool (16 MiB): quello largo viene tagliato dal blit, l'altro resta. Un terzo
+        # entra solo se il wrapper rilascia dal pool l'EGC tagliato; con la sola cella azzerata (nccell_init senza
+        # nccell_release) lo spazio resterebbe occupato (review della PR #56).
+        it "rilascia dall'egcpool l'EGC tagliato: un altro EGC da 6 MB entra solo dopo il blit" do
+          kept = NcHelpers.big_egc('a')
+          with_cut_plane(wide: NcHelpers.big_egc('字'), second: kept) do |plane, blit|
+            expect { plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1) }.to raise_error(Notcurses::PlaneError)
+            blit.call
+            expect(plane.at(y: 0, x: 2).egc).to eq('')
+            plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1)
+            expect(plane.at(y: 1, x: 0).egc).to eq(kept)
+          end
+        end
+
+        it 'svuota la metà sinistra anche se il blit solleva dopo il resize' do
+          with_cut_plane(during: ->(_p) { raise 'boom' }) do |plane, blit|
+            expect { blit.call }.to raise_error(RuntimeError, 'boom')
+            expect(plane.at(y: 0, x: 2).egc).to eq('')
+          end
+        end
+
+        it 'non tocca un piano chiuso durante il blit' do
+          closing = lambda do |p|
+            p.close
+            FFI::Pointer::NULL
+          end
+          with_cut_plane(during: closing) do |_plane, blit|
+            expect { blit.call }.to raise_error(Notcurses::VisualError, /ncvisual_blit/)
+          end
+        end
+
+        it 'con una libreria diversa dalla 3.0.17 non legge i campi privati: la metà resta' do
+          with_cut_plane do |plane, blit|
+            allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
+            blit.call
+            expect(plane.at(y: 0, x: 2).egc).to eq('字')
+          end
+        end
+      end
+
       # ICH-549: il controllo legge i glifi sui lati del rettangolo del blit, non tutte le celle del piano
       # (prima: 60x200 celle lette per un blit 1x1).
       def cell_reads

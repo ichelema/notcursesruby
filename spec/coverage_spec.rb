@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Copertura della Fase 1: ogni funzione FFI (383 attach_function e 248
+# Copertura della Fase 1: ogni funzione FFI (394 attach_function e 248
 # reimplementazioni inline) è chiamata dal wrapper idiomatico oppure è esclusa
 # qui, con il motivo.
 RSpec.describe 'Copertura delle funzioni FFI' do
@@ -107,7 +107,7 @@ RSpec.describe 'Copertura delle funzioni FFI' do
      ncreel_focused ncreel_next ncreel_prev ncreel_destroy nctablet_plane nctablet_userptr].each do |name|
     excluded[name] = :reel
   end
-  %w[nccell_init nccell_set_styles nccell_styles nccell_on_styles nccell_off_styles nccell_double_wide_p
+  %w[nccell_set_styles nccell_styles nccell_on_styles nccell_off_styles nccell_double_wide_p
      nccell_cols nccellcmp nccell_set_fg_default nccell_set_bg_default nccell_set_fg_alpha
      nccell_set_bg_alpha nccell_set_bchannel nccell_set_fchannel nccell_set_channels nccell_channels nccell_bchannel
      nccell_fchannel nccell_fg_rgb nccell_bg_rgb nccell_fg_alpha nccell_bg_alpha nccell_fg_rgb8 nccell_bg_rgb8
@@ -129,9 +129,9 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     expect(excluded.values - reasons.keys).to be_empty
   end
 
-  it 'conta 641 funzioni, senza nomi doppi' do
-    expect(attached.size).to eq(393)
+  it 'conta 642 funzioni, senza nomi doppi' do
+    expect(attached.size).to eq(394)
     expect(inline.size).to eq(248)
-    expect((attached + inline).uniq.size).to eq(641)
+    expect((attached + inline).uniq.size).to eq(642)
   end
 end

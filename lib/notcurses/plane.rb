@@ -570,7 +570,9 @@ module Notcurses
     # framebuffer, sull'ultima riga). Lo stesso vale per i resize che fa il C:
     # lo stdplane quando il terminale si restringe e i figli con
     # resize: :maximize; lì la cella si svuota alla prima scrittura sul piano,
-    # se le colonne sono cambiate dall'ultimo controllo. Lo stato del controllo
+    # o prima del resize successivo fatto con {#resize}, {#resize_region} o
+    # {#resize_maximize} (ICH-561: dopo, il bordo tagliato può finire dentro il
+    # piano), se le colonne sono cambiate dall'ultimo controllo. Lo stato del controllo
     # vale per il piano C: lo tiene il Plane tracciato del piano, e i Plane presi
     # in prestito (tracked: false) usano il suo; senza un Plane tracciato aperto
     # ogni scrittura controlla i bordi.
@@ -597,6 +599,7 @@ module Notcurses
         Util.integer!(rows, 'rows', 1..Util::UINT32.max)
         Util.integer!(cols, 'cols', 1..Util::UINT32.max)
         ptr = to_ptr
+        settle_cut_glyphs!(ptr)
         rc = FFI.ncplane_resize_simple(ptr, rows, cols)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
@@ -689,6 +692,7 @@ module Notcurses
         end
 
         ptr = to_ptr
+        settle_cut_glyphs!(ptr)
         # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:995-997) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
         # vecchio: finché è minore di keep_x + keep_cols rilascia EGC della regione conservata (ICH-215).
@@ -735,6 +739,7 @@ module Notcurses
     def resize_maximize
       Guard.run do
         ptr = to_ptr
+        settle_cut_glyphs!(ptr)
         rc = FFI.ncplane_resize_maximize(ptr)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
@@ -2944,6 +2949,39 @@ module Notcurses
       end
     end
 
+    # Svuota le metà sinistre dei glifi larghi nell'ultima colonna del piano:
+    # lì una metà sinistra è sempre orfana. Serve dopo un blit :pixel, che
+    # riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
+    # ncvisual_render_pixels, visual.c:1127) e taglia il glifo a cavallo del
+    # bordo nuovo (ICH-561). Legge e scrive le celle nei campi privati, in
+    # ordine fisico: dopo il blit ncplane_at_yx_cell fallisce su ogni cella
+    # (notcurses.c:279-283), il resize sposta le righe con y: simbolico e su
+    # un piano che ha fatto scroll (notcurses.c:973-991), e
+    # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
+    # (ncplane_erase). La cella si svuota come nel ciclo di
+    # ncplane_erase_region: nccell_release, poi nccell_init. Senza internals
+    # (libreria diversa dalla 3.0.17) non cambia niente.
+    # @api private
+    # @return [nil]
+    # @raise [ClosedError] se il piano è chiuso
+    def clear_cut_lefts!
+      Guard.run do
+        ptr = to_ptr
+        st = internals(ptr)
+        next if st.nil?
+
+        cols = st[:lenx]
+        st[:leny].times do |row|
+          cell = FFI::NcCell.new(st[:fb] + (((row * cols) + cols - 1) * CELL_BYTES))
+          next unless FFI.nccell_wide_left_p(cell)
+
+          FFI.nccell_release(ptr, cell)
+          FFI.nccell_init(cell)
+        end
+        nil
+      end
+    end
+
     private
 
     # Puntatore di un altro piano dello stesso contesto.
@@ -3297,6 +3335,17 @@ module Notcurses
 
       clear_orphan_halves!(ptr, 0...rows, [0, cols - 1], cols)
       owner&.cut_glyphs_cols = cols
+    end
+
+    # Prima di un resize fatto da Ruby: svuota le metà orfane che un resize del C ha lasciato sui bordi di adesso,
+    # se le colonne sono cambiate dall'ultimo controllo. Dopo il resize quei bordi possono finire dentro il piano,
+    # dove clear_cut_glyphs! non guarda più: succede quando il callback di resize di un figlio riallarga il piano
+    # che un blit :pixel ha appena ridotto (visual.c:1127; review della PR #56, ICH-561). Durante quel callback lo
+    # sprixel è staccato dal piano (visual.c:1123-1124) e le celle si leggono. Con il bitmap attaccato non legge
+    # niente: le celle non si leggono, e ogni tentativo scrive un errore nel log del C (notcurses.c:273-276).
+    def settle_cut_glyphs!(ptr)
+      st = internals(ptr)
+      clear_cut_glyphs!(ptr) unless st && !st[:sprite].null?
     end
 
     # Plane che tiene lo stato di clear_cut_glyphs! per il piano C (ICH-448):
