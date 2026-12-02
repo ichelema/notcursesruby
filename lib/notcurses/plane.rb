@@ -557,7 +557,7 @@ module Notcurses
     def duplicate(&block)
       created = Guard.run do
         src = to_ptr
-        top = internals(src)&.[](:logrow)
+        top = (from = internals(src)) && from[:logrow]
         ptr = FFI.ncplane_dup(src, ::FFI::Pointer::NULL)
         Util.check_ptr!(ptr, PlaneError, 'ncplane_dup')
         # ncplane_dup copia il framebuffer in ordine fisico e lascia logrow a 0 (notcurses.c:783-788) (ICH-214):
@@ -3152,18 +3152,18 @@ module Notcurses
       return 0 if st.nil? || st[:logrow].zero? || !st[:sprite].null? || !st[:tam].null? ||
                   ptr.address == @context.stdplane.address
 
-      rows = st[:leny]
-      cols = st[:lenx]
+      rows, cols = dims
+      wider = [rows, cols + 1]
       settle_cut_glyphs!(ptr)
       fb = st[:fb].address
       rc = rewriting_rows(ptr) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
       Util.check!(rc, PlaneError, 'ncplane_resize') if st[:fb].address == fb # malloc fallita: piano invariato
-      if st[:leny] == rows && st[:lenx] == cols + 1
+      if dims == wider
         rc |= FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols)
-        if st[:leny] == rows && st[:lenx] == cols + 1
+        if dims == wider
           @context.raise_callback_errors!
           raise PlaneError, 'ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più ' \
-                            "(#{rows}x#{cols + 1})"
+                            "(#{wider.join("x")})"
         end
       end
       clear_cut_glyphs!(ptr, force: true)
