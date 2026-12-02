@@ -477,8 +477,13 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # riga (termdesc.h:165-166).
   # MAX_GEOMETRY = false: il terminale non risponde a XTSMGRAPHICS, notcurses non limita l'altezza di un sixel a
   # rows - 1 (notcurses.c:430-441) e :stretch dà un frame alto quanto lo schermo.
-  def sixel_stream_script(row:, scroll:, scale: :scale, max_geometry: true)
-    video = File.expand_path('../fixtures/visual/frames.mkv', __dir__)
+  # video: 'frames.mkv' (4 frame uguali, 8x8 pixel) o 'heights.mjpeg' (ICH-567: 4 frame larghi 16 pixel e alti 12,
+  # 384, 12 e 12, cioè 1, 24, 1 e 1 righe con :none). Un MJPEG è una sequenza di JPEG, anche di dimensioni diverse:
+  #   ffmpeg -f lavfi -i color=c=red:s=16x12 -frames:v 1 low.jpg
+  #   ffmpeg -f lavfi -i color=c=blue:s=16x384 -frames:v 1 tall.jpg
+  #   cat low.jpg tall.jpg low.jpg low.jpg > heights.mjpeg
+  def sixel_stream_script(row:, scroll:, scale: :scale, max_geometry: true, video: 'frames.mkv')
+    video = File.expand_path("../fixtures/visual/#{video}", __dir__)
     "VIDEO = #{video.dump}\nROW = #{row}\nSCROLL = #{scroll}\nSCALE = #{scale.inspect}\n" \
       "MAX_GEOMETRY = #{max_geometry}\n" + <<~'RUBY'
         require 'notcurses'
@@ -633,6 +638,26 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     full = { row: 5, scale: :stretch, max_geometry: false }
     expect(sixel_frames(**full, scroll: false)).to eq([[0, 4, 24]] * 4)
     expect(sixel_frames(**full, scroll: true)).to eq([[0, 4, 24], [0, 5, 24], [0, 6, 24], [0, 7, 24]])
+  end
+
+  # ICH-567. Frame di altezze diverse: 1, 24, 1 e 1 righe. Il frame alto quanto lo schermo lascia il cursore
+  # sull'ultima riga (direct.c:607-613), stream risale di 24 righe e la CUU si ferma alla riga 0: i frame dopo
+  # partono dalla riga 0 dello schermo sui due terminali, non dalla riga del primo frame. Cambia solo quanto è
+  # scorso lo schermo, che il wrapper non può sapere: il cursore è nello stesso punto. Esito scelto dall'utente e
+  # scritto nello YARD di Direct#stream; il codice di stream non cambia, quindi l'esempio è verde anche prima.
+  it 'stream con :pixel: dopo un frame alto quanto lo schermo i frame più bassi partono dalla riga 0 dello schermo' do
+    mixed = { video: 'heights.mjpeg', row: 5, scale: :none, max_geometry: false }
+    expect(sixel_frames(**mixed, scroll: false)).to eq([[5, 0, 1], [0, 4, 24], [0, 4, 1], [0, 4, 1]])
+    expect(sixel_frames(**mixed, scroll: true)).to eq([[5, 0, 1], [0, 4, 24], [0, 5, 1], [0, 5, 1]])
+  end
+
+  # Bug di 3.0.17, non aggirato: dalla riga 2 il C chiede lo scorrimento di y - 1 = 1 riga con ind, un "\n"
+  # (internal.h:1853-1862), dopo aver già portato il cursore alla riga 0 (direct.c:452-455). Il "\n" sposta il
+  # cursore e lo schermo non scorre: il frame alto parte dalla riga 1. I frame dopo partono comunque dalla riga 0.
+  it 'stream con :pixel: dalla riga 2 il frame alto quanto lo schermo parte dalla riga 1, i frame dopo dalla riga 0' do
+    mixed = { video: 'heights.mjpeg', row: 2, scale: :none, max_geometry: false }
+    expect(sixel_frames(**mixed, scroll: false)).to eq([[2, 0, 1], [1, 0, 24], [0, 0, 1], [0, 0, 1]])
+    expect(sixel_frames(**mixed, scroll: true)).to eq([[2, 0, 1], [1, 0, 24], [0, 2, 1], [0, 2, 1]])
   end
 
   # Context#close: notcurses_stop chiama tcsetattr(TCSAFLUSH) (notcurses.c:147),
