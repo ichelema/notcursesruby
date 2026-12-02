@@ -3341,8 +3341,12 @@ module Notcurses
     # se le colonne sono cambiate dall'ultimo controllo. Dopo il resize quei bordi possono finire dentro il piano,
     # dove clear_cut_glyphs! non guarda più: succede quando il callback di resize di un figlio riallarga il piano
     # che un blit :pixel ha appena ridotto (visual.c:1127; review della PR #56, ICH-561). Durante quel callback lo
-    # sprixel è staccato dal piano (visual.c:1123-1124) e le celle si leggono.
-    def settle_cut_glyphs!(ptr) = clear_cut_glyphs!(ptr)
+    # sprixel è staccato dal piano (visual.c:1123-1124) e le celle si leggono. Con il bitmap attaccato non legge
+    # niente: le celle non si leggono, e ogni tentativo scrive un errore nel log del C (notcurses.c:273-276).
+    def settle_cut_glyphs!(ptr)
+      st = internals(ptr)
+      clear_cut_glyphs!(ptr) unless st && !st[:sprite].null?
+    end
 
     # Plane che tiene lo stato di clear_cut_glyphs! per il piano C (ICH-448):
     # quello tracciato, l'unico per piano nel registro del contesto. nil se il

@@ -1238,7 +1238,8 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
   # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
   def pixel_cut_glyphs_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
-    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true,
+                            loglevel: :error) do |nc|
       puts "pixel #{nc.pixel_support}"
       ffi = Notcurses::FFI
       read = lambda do |pl, rows, cols|
@@ -1376,6 +1377,7 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
                            "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
                            "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
                            "riallarga e solleva: boom #{widened}\n", "fine\n")
+    expect(out).not_to include('invoked on a sprixel plane')
   end
 
   it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (sixel)' do
