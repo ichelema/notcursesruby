@@ -1272,6 +1272,17 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
           v.blit(plane: pl, blitter: :pixel, scale: :none, **opts)
         end
       end
+      widen = lambda do |pl, failing| # figlio il cui callback, una volta sola, porta il genitore a 5 colonne
+        once = true
+        callback = lambda do |_child|
+          next unless once
+
+          once = false
+          pl.resize(pl.dim_y, 5)
+          raise 'boom' if failing
+        end
+        pl.create_child(rows: 1, cols: 1, resize: callback)
+      end
       bitmap = lambda do |pl| # at solleva PlaneError solo su un piano con un bitmap (ICH-493)
         pl.at(y: 0, x: 0)
         false
@@ -1322,6 +1333,23 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
             e.message
           end
           "#{error} #{pl.dims.inspect} #{read.call(pl, *pl.dims)}"
+        end,
+        # Review della PR #56: il callback di un figlio riallarga il piano che il blit ha appena ridotto, e la metà
+        # tagliata non è più nell'ultima colonna quando il blit ritorna.
+        'riallarga' => lambda do |pl|
+          widen.call(pl, false)
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 6)
+        end,
+        'riallarga e solleva' => lambda do |pl|
+          widen.call(pl, true)
+          error = begin
+            blit.call(pl, 32, 24)
+            'nessun errore'
+          rescue RuntimeError => e
+            e.message
+          end
+          "#{error} #{pl.dims.inspect} #{read.call(pl, *pl.dims)}"
         end
       }
       cases.each do |name, body|
@@ -1339,20 +1367,23 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
   # Prima del fix: "base: LRL.. .LR.. ..L..", "top: .LR.. ..L.. .....", "scroll: .LR.. ..L.. LRL..",
   # "secondo: LRL.. .LR.. ..L..", "uno: bitmap true L..", "callback: boom [3, 3] LRL .LR ..L"; blit_rgba come base.
   # La scrittura larga accanto alla colonna 2 lasciava già invariata la riga dopo: resta come controllo.
+  # Prima del fix della review: "riallarga: LRL... .LR... ..L...", "riallarga e solleva: boom [3, 5] LRL.. .LR.. ..L..".
   # Il bitmap di 32 pixel è alto 3 righe con sixel (36 pixel: multipli di 6) e 2 con Kitty: cambiano le righe che
-  # restano nei casi scroll e callback.
-  def expect_no_cut_glyphs(out, scroll:, callback:)
+  # restano nei casi scroll, callback e «riallarga e solleva».
+  def expect_no_cut_glyphs(out, scroll:, callback:, widened:)
     expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: .LR.. ..... .....\n",
                            "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
                            "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
-                           "callback: boom #{callback}\n", "fine\n")
+                           "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
+                           "riallarga e solleva: boom #{widened}\n", "fine\n")
   end
 
   it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (sixel)' do
     out, status, timed_out = run_child(pixel_cut_glyphs_script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include('pixel sixel')
-    expect_no_cut_glyphs(out, scroll: '.LR.. ..... LR...', callback: '[3, 3] LR. .LR ...')
+    expect_no_cut_glyphs(out, scroll: '.LR.. ..... LR...', callback: '[3, 3] LR. .LR ...',
+                              widened: '[3, 5] LR... .LR.. .....')
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1360,7 +1391,7 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     out, status, timed_out = run_child(pixel_cut_glyphs_script(kitty: true), timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include('pixel kitty_animated')
-    expect_no_cut_glyphs(out, scroll: '..... LR... .LR..', callback: '[2, 3] LR. .LR')
+    expect_no_cut_glyphs(out, scroll: '..... LR... .LR..', callback: '[2, 3] LR. .LR', widened: '[2, 5] LR... .LR..')
     expect(status.exitstatus).to eq(0), out
   end
 

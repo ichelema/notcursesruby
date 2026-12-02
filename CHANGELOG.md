@@ -164,7 +164,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   (ICH-561). Dopo il blit il C riduce il piano alle dimensioni del bitmap (`visual.c:1127`): con `漢字ab` su un piano
   largo 10 e un bitmap largo 3 celle, la colonna 2 teneva la metà sinistra di `字`, e tolto il bitmap restava una metà
   orfana. Ora il wrapper svuota quella cella dopo il blit, anche se il blit solleva dopo aver ridotto il piano, con
-  `y:` simbolico, su un piano che ha fatto scroll, su un piano che ha già un bitmap e su un piano che diventa 1x1. I
+  `y:` simbolico, su un piano che ha fatto scroll, su un piano che ha già un bitmap e su un piano che diventa 1x1. Se
+  il callback di resize di un piano figlio riallarga il piano durante il blit, `Plane#resize`, `#resize_region` e
+  `#resize_maximize` svuotano la metà tagliata prima di allargare. I
   glifi interi sotto il bitmap restano come prima (ICH-550). Con una libreria diversa dalla 3.0.17 la metà sinistra
   resta: la correzione legge le celle dai campi privati.
 - `Plane#qrcode` con il cursore fuori da (0, 0) solleva `ArgumentError` prima della chiamata C, e non corrompe più

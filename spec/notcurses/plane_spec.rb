@@ -603,6 +603,25 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # ICH-561, review della PR #56: un taglio fatto dal C seguito da un resize Ruby che allarga il piano, come nel
+      # callback di resize di un figlio dopo un blit :pixel (visual.c:1127). Il bordo tagliato finisce dentro il
+      # piano, dove il controllo dopo il resize non guarda: i metodi di resize lo svuotano prima.
+      {
+        'resize' => ->(p) { p.resize(2, 5) },
+        'resize_region' => ->(p) { p.resize_region(rows: 2, cols: 5, keep_rows: 2, keep_cols: 3) },
+        'resize_maximize' => lambda(&:resize_maximize)
+      }.each do |name, widen|
+        it "#{name} che allarga il piano dopo un taglio fatto dal C svuota la metà sinistra rimasta (prima: \"字\")" do
+          with_parent(rows: 2, cols: 6) do |p|
+            p.putstr('漢字ab', y: 0, x: 0) # prima scrittura: bordi controllati con il piano largo 6
+            Notcurses::FFI.ncplane_resize_simple(p.to_ptr, 2, 3) # il C taglia "字": metà sinistra in (0, 2)
+            widen.call(p)
+            expect(p.at(y: 0, x: 2).egc).to eq('')
+            expect(p.contents(y: 0, rows: 1)).to eq('漢')
+          end
+        end
+      end
+
       # ncplane_at_yx_cell duplica l'EGC nell'egcpool: con due EGC da 6 MB nel piano la copia non ci sta (limite
       # di 16 MiB) e la lettura fallisce. Prima del fix il wrapper non riconosceva la metà tagliata (ICH-487).
       context 'con un glifo che notcurses non riesce a leggere (egcpool pieno)' do
