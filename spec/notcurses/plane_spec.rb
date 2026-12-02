@@ -2478,6 +2478,83 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-542: con il cursore fuori da (0, 0) ncplane_qrcode di 3.0.17 scrive oltre il proprio buffer di pixel
+    # (fill.c:612-616) e corrompe la heap. Il wrapper rifiuta prima del C: le due spec valgono anche sulla build
+    # con il solo stub di ncplane_qrcode.
+    it 'qrcode con il cursore fuori da (0, 0) solleva ArgumentError e lascia il piano invariato' do
+      with_parent(rows: 20, cols: 40) do |c|
+        # senza il controllo, su una build con libqrcodegen il C abortirebbe dentro il processo di rspec
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        NcHelpers.fill_egcpool(c, ys: [2, 3])
+        [[0, 3], [5, 0], [5, 7]].each do |cursor|
+          NcHelpers.occupy_row(c, 1, cursor: cursor)
+          before = NcHelpers.plane_snapshot(c)
+          expect { c.qrcode('x', rows: 12, cols: 23) }
+            .to raise_error(ArgumentError, /cursore in \(#{cursor[0]}, #{cursor[1]}\).*move_cursor\(0, 0\)/m)
+          expect(NcHelpers.plane_snapshot(c)).to eq(before)
+        end
+      end
+    end
+
+    # Review della PR #55: il controllo del cursore veniva prima di data.b, che una sottoclasse di String può
+    # ridefinire. Dopo l'ultimo controllo il wrapper non chiama più metodi dei dati.
+    # String che esegue hook quando il wrapper ne prepara i byte.
+    let(:hooked_string) do
+      Class.new(String) do
+        attr_accessor :hook
+
+        def b
+          hook.call
+          super
+        end
+      end
+    end
+
+    it 'qrcode controlla il cursore dopo le chiamate Ruby sui dati, e non chiama il C' do
+      with_parent(rows: 20, cols: 40) do |c|
+        data = hooked_string.new('x')
+        data.hook = -> { c.move_cursor(0, 3) }
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+      end
+    end
+
+    # Review mirata della PR #55: il wrapper prendeva il puntatore del piano prima di data.b e lo riusava per
+    # leggere il cursore. Se la preparazione dei dati chiude il piano, il C non riceve il puntatore di un piano
+    # distrutto.
+    it 'qrcode solleva ClosedError se la preparazione dei dati chiude il piano, senza chiamate native' do
+      with_parent(rows: 20, cols: 40) do |c|
+        data = hooked_string.new('x')
+        data.hook = -> { c.close }
+        expect(Notcurses::FFI).not_to receive(:ncplane_cursor_yx)
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(Notcurses::ClosedError)
+      end
+    end
+
+    it 'qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)' do
+      skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      script = <<~'RUBY'
+        require 'notcurses'
+        refused = 0
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          [[0, 3], [5, 0], [5, 7]].each do |y, x|
+            20.times do
+              nc.stdplane.create_child(rows: 17, cols: 30) do |pl|
+                pl.move_cursor(y, x)
+                pl.qrcode('x', rows: 12, cols: 23)
+              rescue ArgumentError
+                refused += 1
+              end
+            end
+          end
+        end
+        puts refused
+      RUBY
+      expect(NcHelpers.heap_check(script)).to eq([0, "60\n"])
+    end
+
     # ICH-582: con l'egcpool pieno le scritture con una Cell sollevavano CellError (come se la cella non fosse
     # valida), con l'EGC intero nel messaggio; con il pool quasi pieno il C cambiava il piano prima di fallire.
     describe "con l'egcpool pieno (ICH-582)" do

@@ -1817,12 +1817,12 @@ module Notcurses
       end
     end
 
-    # Disegna un codice QR dal cursore in poi (+ncplane_qrcode+), in un'area
-    # di al massimo rows x cols celle.
+    # Disegna un codice QR da (0, 0) del piano (+ncplane_qrcode+), in un'area
+    # di al massimo rows x cols celle. Il cursore deve essere in (0, 0).
     #
     # La build di notcurses senza qrcodegen (per esempio quella di Arch Linux)
-    # ha solo uno stub che fallisce: in quel caso il metodo solleva sempre
-    # PlaneError.
+    # ha solo uno stub che fallisce: in quel caso una chiamata che supera i
+    # controlli degli argomenti e del cursore solleva sempre PlaneError.
     #
     # Glifi larghi (ICH-488): il C disegna il codice con il blitter :half, che
     # scrive ogni cella da sola, e su una metà di un glifo largo lascerebbe
@@ -1830,10 +1830,13 @@ module Notcurses
     # cella vuota, come {Visual.blit_rgba}. Il controllo legge i glifi larghi
     # nelle rows x cols celle da (0, 0): il costo è proporzionale a quell'area.
     #
-    # Bug di 3.0.17 non aggirato: con il cursore fuori da (0, 0) il C scrive
-    # fuori dal proprio buffer di pixel (fill.c:612-616) e corrompe la heap.
-    # Muovi il cursore in (0, 0) prima della chiamata, e per un codice in
-    # un'altra posizione usa un piano figlio.
+    # Cursore (ICH-542): il C di 3.0.17 usa la posizione del cursore come
+    # indice del proprio buffer di pixel (fill.c:612-616). Con il cursore fuori
+    # da (0, 0) scrive oltre il buffer e corrompe la heap, e disegna comunque
+    # il codice da (0, 0) del piano (fill.c:625-629). Il wrapper solleva
+    # ArgumentError prima della chiamata C. Muovi il cursore in (0, 0) prima
+    # della chiamata; per un codice in un'altra posizione disegnalo su un piano
+    # figlio ({#create_child} con y: e x:).
     #
     # @param data [String] byte da codificare, non vuoto
     # @param rows [Integer] righe disponibili, >= 1
@@ -1842,10 +1845,11 @@ module Notcurses
     #   colonne usate]
     # @raise [PlaneError] se il codice non entra nell'area, o senza qrcodegen
     # @raise [TypeError, ArgumentError] se un argomento non è valido
+    # @raise [ArgumentError] se il cursore non è in (0, 0)
     # @raise [ClosedError] se il piano è chiuso
     def qrcode(data, rows:, cols:)
       Guard.run do
-        ptr = to_ptr
+        to_ptr
         raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
         raise ArgumentError, 'data non può essere vuoto' if data.empty?
 
@@ -1854,12 +1858,23 @@ module Notcurses
         ymax.write_uint(Util.integer!(rows, 'rows', 1..Util::INT32.max))
         xmax.write_uint(Util.integer!(cols, 'cols', 1..Util::INT32.max))
         bytes = data.b
-        buf = ::FFI::MemoryPointer.new(:uchar, bytes.bytesize)
+        size = bytes.bytesize
+        buf = ::FFI::MemoryPointer.new(:uchar, size)
         buf.put_bytes(0, bytes)
+        # il C indicizza il proprio buffer di square x square pixel con il cursore (fill.c:612-616): fuori da
+        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer. Il puntatore e il controllo vengono dopo le
+        # chiamate Ruby sui dati (una sottoclasse di String può ridefinirle, e spostare il cursore o chiudere il
+        # piano): da qui al C non ce ne sono altre
+        ptr = to_ptr
+        cy, cx = WriteState.new(ptr).cursor
+        unless cy.zero? && cx.zero?
+          raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
+                               "Usa move_cursor(0, 0), oppure un piano figlio per un codice in un'altra posizione"
+        end
         # il C disegna il codice da (0, 0) (fill.c:625-629), in al massimo rows x cols celle; il codice può
         # essere più piccolo: il controllo copre anche l'interno
         version = keeping_glyphs_whole(0, 0, rows, cols, all: true) do
-          FFI.ncplane_qrcode(ptr, ymax, xmax, buf, bytes.bytesize)
+          FFI.ncplane_qrcode(ptr, ymax, xmax, buf, size)
         end
         Util.check!(version, PlaneError, 'ncplane_qrcode (notcurses compilato senza qrcodegen?)')
         [version, ymax.read_uint, xmax.read_uint]

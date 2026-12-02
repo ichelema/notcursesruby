@@ -72,6 +72,7 @@ di copertura.
 | notcurses conta un indicatore regionale largo 1 colonna (`wcwidth`). Un indicatore da solo, Ghostty 1.4 e Kitty 0.51 lo disegnano largo 2: il testo dopo si sposta e restano residui sullo schermo. Una bandiera è larga 2 per notcurses, Ghostty e Kitty; solo un terminale che non raggruppa i grapheme (libghostty-vt di `ncvt` senza il modo 2027) la disegna larga 4. Misure del 2026-11-23 con la colonna del cursore, tabella in `.claude/skills/verify/SKILL.md` | `Util.lone_regional_indicator!`: `Cell.new`, `putstr`, `putegc`, `puttext`, `printf`, `set_base`, `gradient` e il testo di `Notcurses::UI` rifiutano un indicatore da solo con `ArgumentError`; le bandiere passano (lotto 8d, ICH-586) |
 | Il coniugato devanagari "क्ष" è largo 2 per notcurses (due EGC larghi 1) e per Ghostty, ma Kitty 0.51 lo disegna largo 1: su Kitty il testo dopo si sposta a sinistra | non aggirato: ICH-590, in Backlog |
 | `ncplane_at_yx` su un piano con un bitmap legge il framebuffer come celle: con Kitty il C libera la sequenza dello sprixel dopo il disegno e la chiamata fa `strdup(NULL)` (SIGSEGV); con sixel restituisce la sequenza di escape | `Plane#at` solleva `PlaneError` su ogni piano con un bitmap, sixel compreso: come in `Plane#contents`, quel piano non si legge cella per cella (lotto 2b, ICH-493; scelta dell'utente) |
+| `ncplane_qrcode` con il cursore fuori da (0, 0) usa la posizione del cursore come indice del proprio buffer di pixel (`fill.c:612-616`): con il cursore in (y, x) scrive `(y * square + x) * 4` byte oltre il buffer e corrompe la heap (con il cursore in (0, 3): abort `malloc(): corrupted top size`). Il blit non passa `y` e `x` (`fill.c:625-629`): il codice va sempre in (0, 0) del piano, mentre l'header dice «at the current position». Il difetto è anche nel ramo principale di notcurses al 2026-12-02; si vede solo con una build con libqrcodegen | `Plane#qrcode` solleva `ArgumentError` prima della chiamata C se il cursore non è in (0, 0); per un'altra posizione serve un piano figlio (lotto 26, ICH-542; scelta dell'utente). Il fix del C e la PR a monte sono ICH-634; ICH-542 resta in Blocked fino a una versione di notcurses con il fix |
 
 ### Celle
 
@@ -274,8 +275,8 @@ wrapper li aggira.
 - Direct: `Frame#close` abbandona il frame senza liberarne la memoria C (3.0.17 non offre un distruttore pubblico;
   won't fix nel lotto 6 delle issue in Backlog, ICH-222). Il reset di `stop` su stdout è aggirato dal lotto 6.
 - Visual: `ncvisual_from_palidx` e `ncvisual_rotate` sono aggirati dal lotto 6 (tabella "Visual").
-- Piani: `ncplane_qrcode` con il cursore fuori da (0, 0) scrive fuori dal proprio buffer di pixel (`fill.c:612-616`)
-  e corrompe la heap: documentato nello YARD di `Plane#qrcode` (ICH-542). Il codice QR sopra metà di un glifo largo
+- Piani: `ncplane_qrcode` con il cursore fuori da (0, 0) scrive fuori dal proprio buffer di pixel
+  (`fill.c:612-616`): aggirato dal lotto 26 (ICH-542, tabella "Piani"). Il codice QR sopra metà di un glifo largo
   lascia l'altra metà orfana: aggirato dal lotto 6 (ICH-488).
 
 ## Layer FFI (Fase 1)
