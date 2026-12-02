@@ -901,9 +901,9 @@ RSpec.describe Notcurses::Visual do
       # rspec non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel e ncvisual_blit
       # simulato fa lo stesso resize del C. Sul terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
       context 'con un blit :pixel che restringe il piano' do
-        # Piano 2x6 con un glifo largo nelle colonne 2-3 della riga 0. Il blit simulato lo riduce a 3 colonne, poi
-        # restituisce il piano o il valore di during. Il blocco riceve il piano e la lambda che fa il blit.
-        def with_cut_plane(wide: '字', during: nil)
+        # Piano 2x6 con un glifo largo nelle colonne 2-3 della riga 0 e second nella riga 1. Il blit simulato lo riduce
+        # a 3 colonne, poi restituisce il piano o il valore di during. Il blocco riceve il piano e la lambda del blit.
+        def with_cut_plane(wide: '字', second: 'A漢字B', during: nil)
           allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
             rc = original.call(*args)
             args.last[:blitter] = ffi::NCBLIT_PIXEL
@@ -912,7 +912,7 @@ RSpec.describe Notcurses::Visual do
           pixel = [255, 0, 0, 255].pack('C*')
           nc.stdplane.create_child(rows: 2, cols: 6) do |p|
             p.putstr("漢#{wide}ab", y: 0, x: 0)
-            p.putstr('A漢字B', y: 1, x: 0)
+            p.putstr(second, y: 1, x: 0)
             allow(ffi).to receive(:ncvisual_blit) do
               ffi.ncplane_resize_simple(p.to_ptr, 2, 3)
               during ? during.call(p) : p.to_ptr
@@ -930,13 +930,17 @@ RSpec.describe Notcurses::Visual do
           end
         end
 
-        it "rilascia dall'egcpool un EGC di più di 4 byte tagliato" do
-          with_cut_plane(wide: "字\u{301}") do |plane, blit|
-            expect(plane.at(y: 0, x: 2).egc.bytesize).to eq(5)
+        # Due EGC da 6 MB riempiono l'egcpool (16 MiB): quello largo viene tagliato dal blit, l'altro resta. Un terzo
+        # entra solo se il wrapper rilascia dal pool l'EGC tagliato; con la sola cella azzerata (nccell_init senza
+        # nccell_release) lo spazio resterebbe occupato (review della PR #56).
+        it "rilascia dall'egcpool l'EGC tagliato: un altro EGC da 6 MB entra solo dopo il blit" do
+          kept = NcHelpers.big_egc('a')
+          with_cut_plane(wide: NcHelpers.big_egc('字'), second: kept) do |plane, blit|
+            expect { plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1) }.to raise_error(Notcurses::PlaneError)
             blit.call
             expect(plane.at(y: 0, x: 2).egc).to eq('')
-            plane.putstr('中', y: 1, x: 1) # il piano resta scrivibile
-            expect(plane.contents(y: 1, rows: 1)).to eq('A中')
+            plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1)
+            expect(plane.at(y: 1, x: 0).egc).to eq(kept)
           end
         end
 
