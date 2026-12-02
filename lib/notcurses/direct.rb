@@ -1365,8 +1365,10 @@ module Notcurses
     # ogni frame successivo parte dalla riga 0 dello schermo, anche se è più
     # basso e se il primo frame era partito da un'altra riga. Il frame alto
     # lascia il cursore sull'ultima riga, stream risale della sua altezza e il
-    # cursore si ferma in cima. I frame bassi non tornano sulle righe del
-    # primo: lo schermo è scorso, e stream non può sapere di quanto, perché
+    # cursore si ferma in cima: da lì in poi la riga di partenza è la 0. I
+    # frame bassi non tornano sulle righe del primo: il frame alto può aver
+    # fatto scorrere lo schermo, di una quantità che dipende dal terminale e
+    # dalla riga di partenza (anche zero), e stream non può saperla, perché
     # dopo un bitmap sull'ultima riga la posizione del cursore è la stessa sui
     # terminali che scorrono e su quelli che non scorrono.
     #
