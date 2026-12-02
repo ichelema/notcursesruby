@@ -2483,6 +2483,9 @@ RSpec.describe Notcurses::Plane do
     # con il solo stub di ncplane_qrcode.
     it 'qrcode con il cursore fuori da (0, 0) solleva ArgumentError e lascia il piano invariato' do
       with_parent(rows: 20, cols: 40) do |c|
+        # senza il controllo, su una build con libqrcodegen il C abortirebbe dentro il processo di rspec
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        NcHelpers.fill_egcpool(c, ys: [2, 3])
         [[0, 3], [5, 0], [5, 7]].each do |cursor|
           NcHelpers.occupy_row(c, 1, cursor: cursor)
           before = NcHelpers.plane_snapshot(c)
