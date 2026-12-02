@@ -388,11 +388,16 @@ module Notcurses
     # +$stdout+). Il fd 1 è del processo: un altro thread che scrive
     # sullo stdout durante lo stop perde quell'output. Con un FILE* passato
     # come output che scrive sul fd 1 il reset del C si perde, ma il wrapper
-    # ha già scritto il proprio sull'output. Limite (ICH-560): il testo che
-    # codice C ha scritto sullo stdout della libc senza svuotarlo (per
-    # esempio printf di un'estensione nativa) si perde, perché lo stop lo
-    # svuota con il fd 1 già su /dev/null (fbuf.h:318). Il testo di +$stdout+
-    # non passa dalla libc e non si perde. Un processo figlio creato da un
+    # ha già scritto il proprio sull'output. Prima di spostare il fd 1 il
+    # wrapper svuota anche gli stream di output della libc (+fflush(NULL)+,
+    # ICH-560): il testo che codice C ha scritto sullo stdout della libc senza
+    # svuotarlo (per esempio printf di un'estensione nativa) arriva allo
+    # stdout, prima dello stop; senza questo passo lo stop lo svuoterebbe con
+    # il fd 1 già su /dev/null (fbuf.h:321). Limiti: se lo stdout rifiuta la
+    # scrittura (un fd non bloccante pieno, o un segnale durante la scrittura)
+    # quel testo si perde; se lo stdout, o un altro stream della libc, è fermo
+    # (per esempio una pipe piena che nessuno legge), close aspetta, senza
+    # rilasciare il GVL. Un processo figlio creato da un
     # altro thread (spawn, fork) durante lo stop eredita il fd 1 su /dev/null
     # per tutta la sua vita. Se il fd 1 non si può spostare (per esempio senza
     # descrittori liberi) lo stop avviene lo stesso, e il reset arriva sullo
@@ -1681,6 +1686,10 @@ module Notcurses
       rescue
         nil # $stdout può essere un IO chiuso o un oggetto senza flush: lo stop si fa lo stesso
       end
+      # anche il testo che codice C ha lasciato nel buffer dello stdout della libc: lo stop lo svuoterebbe con il
+      # fd 1 già su /dev/null (fflush in fbuf_finalize, fbuf.h:321; ICH-560). NULL: tutti gli stream di output, senza
+      # il simbolo stdout, che su macOS ha un altro nome. Ritorno ignorato, come sopra: lo stop si fa lo stesso
+      FFI.fflush(nil)
       @muted_cloexec = stdout.close_on_exec?
       @muted_stdout = stdout.dup
       File.open(File::NULL, 'w') { |null| stdout.reopen(null) }
