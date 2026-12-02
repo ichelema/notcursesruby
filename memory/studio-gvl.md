@@ -319,3 +319,30 @@ Create in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, collegat
   `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre), ICH-624.
 - La review della PR #51 ha cambiato `Guard.hand_off` in tre giri: chi cede la porta resta in `@ops` e `exclusive`
   sottrae `@handing` ([lezioni.md](lezioni.md), «Gestori trap, segnali e thread»).
+
+## 10. Esito di ICH-612 (lotto 25, PR #54, merge `d2dc550`)
+
+- Misure su un pty lento a 100 KB/s, `putstr` di 64 KB, Ruby 3.1.7, 3.4.12 e 4.0.7:
+
+  | Modo | Pausa dell'altro thread | `Thread#raise` a 20 ms: testo intero | `trap` e segnale ogni 20 ms: testo intero |
+  | --- | --- | --- | --- |
+  | Prima (GVL tenuto) | 500–626 ms | 5 su 5 | fallisce per le scritture che aspettano (limite noto) |
+  | Gemella `_nogvl` di `ncdirect_putstr` | 1,1–9,8 ms | 21 su 30 | 0 su 30, `DirectError` |
+  | Finale: `ncdirect_flush`, poi `IO#write` sul fd | 1,1–4,2 ms | 30 su 30 | 30 su 30 |
+
+- La gemella `_nogvl` di `ncdirect_putstr` è scartata: Ruby sveglia il thread senza GVL con un segnale, la `write`
+  torna con EINTR e `fputs` non la ripete. Il percorso finale è quello che notcurses usa per le immagini
+  (`fbuf_finalize`: `fflush`, poi `blocking_write` su `fileno(fp)`, `fbuf.h:317-329`). `Direct#write_text` lo usa per
+  `putstr` e `print_aligned` oltre `Direct::LONG_WRITE` (1024 byte, il buffer di stdio di un tty con glibc), dentro
+  `Guard.exclusive` e alla condizione della sezione 9. Costo su un output veloce: 2–4 µs in più per scrittura.
+- Scartati dopo il parere di `trinity:deep-reasoner`, con le sue sonde: un open separato dell'output senza `fileno`
+  (su un file regolare sovrascrive il testo lungo), `pthread_sigmask` attorno alla gemella (più funzioni della Fase 1,
+  non portabile), i pezzi con `wait_writable` (pausa ancora 165–330 ms), `setvbuf`, un thread dedicato.
+- Prima dei colori e del flush il wrapper aspetta con `IO#wait_writable`, solo su un terminale. I limiti che restano
+  sono in [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati», e nello YARD di `release_gvl:`.
+- La condizione «nessun altro thread in `"run"`» (ICH-624) pesa anche qui: subito dopo `Direct.new` il thread
+  interno dell'init conta, e un `Timeout.timeout` diretto attorno alla scrittura fa tenere il GVL.
+- Verify sull'ultimo commit di codice (`a9f0c82`): con la lib di `master` l'altro thread fa 0–1 giri in 500–660 ms;
+  con la lib nuova 462–620 giri, pausa massima 1,3–4,3 ms; schermo su `ncvt` e byte su file uguali a `master`.
+  `benchmark/gvl/run.rb` con `OPS=direct_putstr_64k`: pausa mediana 497,6 ms nel modo `today`, 1,1 ms nel modo `gate`.
+- Nessuna issue nuova dal lotto.

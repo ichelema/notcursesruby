@@ -53,6 +53,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   di prova toglie la `sigaction` di notcurses, e il gestore C non riceve più il segnale. Per controllare che il wrapper
   non installi trap usa uno stub (`expect(Signal).not_to receive(:trap)`), non una lettura (correzioni del
   2026-11-06, lotto 6).
+- Ruby sveglia con un segnale un thread che gira senza GVL in una chiamata C (`Thread#raise`, `trap`, `Timeout`): una
+  `write` bloccata torna con EINTR, e `fputs` e `fflush` non la ripetono. Una gemella `_nogvl` di una scrittura
+  stdio perde quindi dati (ICH-612: testo intero 21 volte su 30 con `Thread#raise`, 0 su 30 con un `trap`). Il
+  rimedio è scrivere i byte da Ruby con `IO#write`, che ripete, dopo il flush del `FILE*` (lotto 25).
+- `IO#wait_writable` prima di una scrittura vale solo per un terminale (`IO#tty?`): una pipe di Linux con l'ultimo
+  slot pieno a metà non segnala `POLLOUT` ma accetta la `write`, e l'attesa resta ferma per sempre. Il difetto è
+  entrato con un fix della review della PR #54 e l'ha trovato la review mirata (lotto 25).
 
 ## Test e coverage
 
@@ -150,6 +157,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - La shell dei comandi di Claude Code è zsh: una variabile con più file (`F="a.rb b.rb"`, poi `rspec $F`) non si
   divide in parole, e rspec riceve un solo nome («No examples found», LoadError). Scrivi i file per esteso o usa un
   array (lotto 24).
+- Una spec o una sonda che deve vedere il rilascio del GVL alla condizione «nessun altro thread in `"run"`» aspetta
+  prima che gli altri thread dormano: subito dopo `Direct.new` il thread interno dell'init è ancora `"run"`
+  (`sleep 0.001 while Notcurses::Plane.computing_elsewhere?`, o `sleep 0.05`), e dopo `Thread.new` serve un
+  `sleep 0.02`. Senza l'attesa la scrittura tiene il GVL e la spec misura il percorso vecchio (lotto 25: l'ordine dei
+  byte nelle spec era `[5, 4000, 4, 2000, 4]`). Un `Timeout.timeout(t) { d.putstr(testo) }` diretto crea o sveglia il
+  thread di `Timeout`, quindi la scrittura tiene il GVL e l'errore non arriva, come su `master`; con il thread di
+  `Timeout` già a riposo (`Timeout.timeout(t) { sleep 0.05; ... }`) l'errore arriva dopo il testo intero.
+- Le lettere di prova contate nei byte del terminale non devono comparire nelle sequenze di escape dell'init e della
+  chiusura: `c`, `m`, `n`, `h` e `l` ci sono (`\e[c`, `\e[39m`, `\e[6n`, i modi); con `k`, `w`, `y`, `z` e `j` i
+  conteggi del verify del lotto 25 sono risultati esatti.
 
 ## Scelte di design chiuse
 
@@ -170,8 +187,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   e se aspetta un altro thread che usa il wrapper si blocca, con ogni versione di Ruby (verify della PR #50: 5 corse
   su 5 su Ruby 4.0.7; una prima corsa isolata su 4.0 sembrava dire il contrario). Per i callback interni
   (`:marginalized`, `:placewithin`) non serve una coda di errori per thread: rientrano dallo stesso thread, e l'errore
-  viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta restano il frame di `Visual#stream` e
-  `Direct` (ICH-612).
+  viene rilanciato prima che l'operazione esca dalla porta. Fuori dalla porta resta il frame di `Visual#stream`; le
+  scritture lunghe di `Direct` passano dalla porta dal lotto 25 (voce su ICH-612, più sotto).
 - Le righe che fanno scorrere lo stdplane rilasciano il GVL solo nell'EGC che va a capo, in una chiamata C sua (ciclo
   per EGC di `Plane#put_breaking_lines`; gemelle `_nogvl` di `putegc_yx`, `putc_yx` e `hline_interp`), e solo se
   nessun altro thread ha lo stato `"run"` (ICH-611, scelta dell'utente del 2026-11-30, opzione (b), dopo il parere di
@@ -181,6 +198,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   fa tenere il GVL alla riga. Un'eccezione asincrona arriva subito dopo l'EGC che va a capo: il testo resta scritto
   fino a lì; per il testo intero lo YARD consiglia `Thread.handle_interrupt(Object => :never) { plane.putstr(text) }`. Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
   controllo `Thread#alive?` nel ciclo di attesa).
+- Le scritture lunghe di `Direct` (`putstr` e `print_aligned` oltre `Direct::LONG_WRITE`, 1024 byte) rilasciano il
+  GVL senza una gemella `_nogvl` (ICH-612, scelte dell'utente del 2026-12-01, dopo il parere di
+  `trinity:deep-reasoner`): `Direct#write_text` chiama `ncdirect_putstr` con `""` per i colori, `ncdirect_flush`, poi
+  `IO#write` sul fd dato da `fileno` (Fase 1, approvato), dentro `Guard.exclusive` e alla condizione di ICH-611
+  (nessun altro thread in `"run"`). La keyword è `Direct.new(release_gvl: true)`. Una `SignalException` interrompe
+  subito la scrittura (`SignalException => :immediate` attorno all'attesa e a `IO#write`): senza, da Ruby 3.4 un
+  Ctrl-C su un terminale fermo non uscirebbe mai. Un `Thread#raise(Interrupt)` interrompe come un Ctrl-C (limite
+  approvato: Ruby non li distingue senza `trap`). Scartati, con le misure in [studio-gvl.md](studio-gvl.md),
+  sezione 10: la gemella `_nogvl` di `ncdirect_putstr` (perde testo con EINTR), un open separato dell'output senza
+  `fileno` (su un file regolare sovrascrive il testo), `pthread_sigmask` attorno alla gemella, i pezzi con
+  `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati
+  per scelta dell'utente, secondo la regola 23 ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»).
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e
@@ -253,3 +282,11 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   indicato al posto della skill, hanno evitato il 404. Il suo subagente di verify ha però lasciato un file non
   tracciato nel checkout principale (`e`, una riga di grep): dopo una review controlla anche `git status` del
   checkout principale, non solo il worktree di review.
+- Nel lotto 25 (PR #54) tre giri di review hanno dato 4, 7 e 1 finding. Il fix di un finding del primo giro
+  (`IO#wait_writable` prima del flush) ha introdotto l'unico HIGH del secondo: valeva per ogni descrittore e fermava
+  per sempre una `putstr` su una pipe. Prova ogni fix di una review anche sugli altri tipi di output (pipe, file,
+  `FILE*` del chiamante), non solo sul caso del finding. Il finding del terzo giro era una frase del `CHANGELOG` che
+  metteva tre chiamate C sotto la stessa garanzia, vera solo per due: in un elenco controlla ogni voce sul codice.
+- Nel terzo giro del lotto 25 `gpt-bridge:reviewer` si è fermato due volte senza usare strumenti (24 s e 58 s, meno
+  di 1000 token), anche dopo il `SendMessage` con la richiesta del report. Il ripiego su `trinity:reviewer` ha
+  consegnato il report in circa 9 minuti.

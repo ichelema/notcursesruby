@@ -244,7 +244,13 @@ wrapper li aggira.
   `termdesc.h:258-266`) trattano EINTR come errore, mentre `blocking_write` di `Context` lo ripete (`fbuf.h:277`).
   La chiamata solleva `DirectError` e parte del testo si perde: con un `trap('USR1')` e un segnale ogni 20 ms
   falliscono 10–11 `putstr` da 8 KB su 20 a 100 KB/s, sia con `output: nil` sia con `output:` uguale al percorso; con
-  un segnale ogni 500 ms nessuna. Nello YARD di `output:` di `Direct.new`; si guarda insieme a ICH-612.
+  un segnale ogni 500 ms nessuna. Nello YARD di `output:` di `Direct.new`. Dal lotto 25 (ICH-612, PR #54) il testo
+  di una scrittura lunga senza GVL non ha più il limite: il wrapper lo scrive con `IO#write`, che ripete dopo EINTR.
+  Il limite resta per le scritture che tengono il GVL (fino a `Direct::LONG_WRITE` byte, `release_gvl: false`, un
+  altro thread in `"run"`) e per le chiamate C che precedono il testo lungo: colori e `ncdirect_flush` su una pipe,
+  un file o un `FILE*` del chiamante con un buffer grande (su un terminale il wrapper aspetta prima con
+  `IO#wait_writable`), e il movimento del cursore di `print_aligned` anche su un terminale. Un `fflush` fallito con
+  EINTR perde anche il testo breve che era già nel buffer di stdio.
 - `Cell`: notcurses segmenta alcuni grapheme in modo diverso da Ruby (bandiere, sillabe hangul composte, coniugati
   devanagari); scrivere quelle celle solleva `CellError`.
 - Reader: `tchannels` e `tattrword` non hanno effetto (non offerti). La colonna 0 e il cursore del terminale sono
