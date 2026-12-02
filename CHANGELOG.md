@@ -152,6 +152,13 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   bloccante pieno, o un segnale durante la scrittura) quel testo si perde come prima; se lo stdout o un altro stream
   della libc è fermo, per esempio una pipe piena che nessuno legge, `close` aspetta senza rilasciare il GVL. Il layer
   FFI espone `fflush` della libc.
+- `Direct#stream` con `blitter: :pixel` e frame di altezze diverse ha un esito definito (ICH-567): dopo un frame alto
+  quanto lo schermo ogni frame successivo parte dalla riga 0 dello schermo, anche se è più basso e se il primo frame
+  era partito da un'altra riga, sia sui terminali che scorrono dopo un bitmap sull'ultima riga sia sugli altri. Il
+  codice non cambia: lo YARD descrive ora l'esito e le spec lo fissano sui due tipi di terminale. I frame bassi non
+  tornano sulle righe del primo, perché `stream` non può sapere di quanto è scorso lo schermo. Lo YARD segnala anche
+  un bug di notcurses 3.0.17, non aggirato: con il cursore sulla riga 2 un frame alto quanto lo schermo parte dalla
+  riga 1 (`direct.c:452-455`).
 - `Plane#qrcode` con il cursore fuori da (0, 0) solleva `ArgumentError` prima della chiamata C, e non corrompe più
   la heap (ICH-542). `ncplane_qrcode` di notcurses 3.0.17 usa la posizione del cursore come indice del proprio
   buffer di pixel (`fill.c:612-616`): con il cursore in (0, 3) il processo si fermava con

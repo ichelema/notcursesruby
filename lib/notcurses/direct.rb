@@ -1351,11 +1351,24 @@ module Notcurses
     # un frame che non entra sotto il cursore finisce sull'ultima riga. Il
     # costo è di pochi byte per frame (un carattere VT per riga e una CUU),
     # senza altre query al terminale. Un frame alto quanto lo schermo non
-    # lascia una riga libera: parte dalla riga 0 come prima (direct.c:444), e
+    # lascia una riga libera: il C lo porta alla riga 0 (direct.c:444), e
     # sui terminali che scorrono dopo un bitmap sull'ultima riga lo schermo
-    # scorre di una riga a ogni frame. Avvia lo stream con il cursore a inizio
+    # scorre di una riga a ogni frame. Bug di 3.0.17, non aggirato: se il
+    # cursore è sulla riga 2 (la terza) il frame alto quanto lo schermo parte
+    # dalla riga 1, perché il C chiede lo scorrimento di una riga con un a capo
+    # dopo aver già portato il cursore alla riga 0 (direct.c:452-455,
+    # internal.h:1853-1862). Avvia lo stream con il cursore a inizio
     # riga: con align :left il primo frame parte dalla colonna del cursore, i
     # successivi dalla colonna 0.
+    #
+    # Frame di altezze diverse (ICH-567): dopo un frame alto quanto lo schermo
+    # ogni frame successivo parte dalla riga 0 dello schermo, anche se è più
+    # basso e se il primo frame era partito da un'altra riga. Il frame alto
+    # lascia il cursore sull'ultima riga, stream risale della sua altezza e il
+    # cursore si ferma in cima. I frame bassi non tornano sulle righe del
+    # primo: lo schermo è scorso, e stream non può sapere di quanto, perché
+    # dopo un bitmap sull'ultima riga la posizione del cursore è la stessa sui
+    # terminali che scorrono e su quelli che non scorrono.
     #
     # Thread: l'apertura del file e la decodifica di ogni frame avvengono senza
     # il GVL, come in {#load_image}: gli altri thread Ruby girano, ma non devono
@@ -1400,8 +1413,9 @@ module Notcurses
             # schermo scorre o no secondo il terminale, e il cursore è nello stesso punto nei due casi. Quindi il
             # bitmap non deve finire lì: il cursore scende di rows righe (VT: lo schermo scorre se serve, la colonna
             # resta) e risale, e sotto il frame resta una riga libera. Un frame alto quanto lo schermo non ha una riga
-            # libera: parte dalla riga 0 come prima (direct.c:444). Un movimento fallito solleva DirectError: il
-            # frame partirebbe da un'altra riga
+            # libera: il C lo porta alla riga 0 (direct.c:444) e lascia il cursore sull'ultima riga; la risalita qui
+            # sopra si ferma poi alla riga 0, da dove partono i frame successivi (ICH-567). Un movimento fallito
+            # solleva DirectError: il frame partirebbe da un'altra riga
             if bitmap && rows < FFI.ncdirect_dim_y(ptr)
               cursor_down(count: rows)
               cursor_up(count: rows)
