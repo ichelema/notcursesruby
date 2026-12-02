@@ -202,5 +202,7 @@ lq query 'query { issues(first: 100, filter: { project: { name: { eq: "notcurses
   `Regexp.escape` del valore calcolato.
 - In una sessione entrata in un worktree il controllo rifiuta un heredoc che crea un file, un `cd` in una subshell e
   `git -C` verso il checkout principale (lotto 8c). Crea i file con Write e usa comandi semplici, come `lq` qui sopra.
+  Il controllo rifiuta anche un comando composto che contiene `git` (`&&`, `;`, `$(...)`, un heredoc verso un
+  programma): un comando git per chiamata, e script, JSON e messaggi di commit in un file creato con Write (lotto 26).
 - Per un commit per issue quando un file contiene cambi di più issue: `git diff -U0`, poi
   `git apply --cached --unidiff-zero`. Con `-U1` due cambi vicini formano un hunk solo e finiscono entrambi in stage.

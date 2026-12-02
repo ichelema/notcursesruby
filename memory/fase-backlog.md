@@ -27,11 +27,12 @@ Windows.
   paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`), lotto 19 (gruppo I,
   ICH-605, PR #48, merge `41a9e16`), lotto 20 (gruppo J, ICH-608, PR #49, merge `4519af5`), lotto 21 (gruppo K,
   ICH-609, PR #50, merge `4951f27`), lotto 22 (gruppo K, ICH-611, PR #51, merge `ad3432f`), lotto 23 (gruppo L, ICH-610, PR #52, merge `3a41bcd`), lotto 24 (gruppo R, ICH-628, PR #53, merge `edad2bb`), lotto 25 (gruppo K, ICH-612, PR #54, merge `d2dc550`): il
-  gruppo K è chiuso. La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
+  gruppo K è chiuso. Lotto 26 (gruppo A, ICH-542, PR #55, merge `0fb457f`): il wrapper rifiuta `Plane#qrcode` con
+  il cursore fuori da (0, 0), e la issue resta in Blocked (sotto). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
   del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-02, dopo il lotto 25, restano 36 issue aperte: 13 nei lotti 10–15, 22 senza lotto (con ICH-603 del
+- Al 2026-12-02, dopo il lotto 26, restano 37 issue aperte: 13 nei lotti 10–15, 22 senza lotto (con ICH-603 del
   lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624 del
-  lotto 22 e ICH-630 del lotto 24), ICH-463 in Blocked.
+  lotto 22, ICH-630 del lotto 24 e ICH-634 del lotto 26), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -52,7 +53,7 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
-| ICH-542 | High | Bug | `Plane#qrcode` con il cursore fuori da (0, 0): il C scrive fuori dal buffer di pixel (`fill.c:612-616`) | Lotto 6. Limite nello YARD. Si prova solo con una build di notcurses con libqrcodegen ([ambiente.md](ambiente.md)) |
+| ICH-634 | Medium | Bug | `ncplane_qrcode` nel C di notcurses: il ciclo indicizza il buffer dei pixel con il cursore (`fill.c:612-618`) e il blit non passa `y` e `x` (`fill.c:625-629`) | Lotto 26. Fix nel fork `ichelema/notcurses` e PR a monte, come ICH-463; blocca ICH-542. Si prova solo con una build di notcurses con libqrcodegen ([ambiente.md](ambiente.md)) |
 | ICH-214 | Medium | Bug | Riordino delle righe dopo lo scroll (bug `logrow` di notcurses) | Tolta dal lotto 2, da riprogettare (sotto) |
 | ICH-560 | Medium | Bug | `Direct#close` perde il buffer stdio della libc durante lo stop | Lotto 6. Serve `fflush` nel layer FFI (regola 1): nel lotto 6 l'utente non ha approvato il cambio della Fase 1 |
 | ICH-561 | Medium | Bug | Un blit `:pixel` che restringe il piano taglia un glifo largo | Lotto 6. Anche su `master` |
@@ -114,6 +115,21 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   una versione upstream sono nella PR #27.
 - L'automazione di Linear ha portato la issue a In Progress e a Done anche con `Refs` (il nome del branch contiene
   l'ID): dopo ogni evento della PR controlla lo stato.
+
+## ICH-542 in Blocked
+
+- Scelta dell'utente del 2026-12-02 (lotto 26, PR #55, merge `0fb457f`): il difetto è del C di notcurses, quindi il
+  wrapper rifiuta soltanto la chiamata (`ArgumentError` prima del C con il cursore fuori da (0, 0)) e la issue aspetta
+  il fix a monte. Scartati: disegnare al cursore con un piano temporaneo, e costruire i pixel in Ruby (serve il
+  binding di libqrcodegen nella Fase 1).
+- Il fix del C (`fill.c:612-618`: indici del buffer da 0; `y` e `x` del blit dal cursore) e la PR verso
+  `dankamongmen/notcurses` sono ICH-634, che blocca ICH-542. Al 2026-12-02 il difetto è anche nel ramo principale di
+  notcurses, e nessuna issue o PR a monte lo segnala.
+- Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
+  controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
+  issue.
+- Dopo il merge con `Refs` l'automazione di Linear ha lasciato la issue a In Progress (per ICH-463 l'aveva portata a
+  Done): lo stato Blocked l'ha messo la sessione.
 
 ## Consegne della fase
 

@@ -167,6 +167,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Le lettere di prova contate nei byte del terminale non devono comparire nelle sequenze di escape dell'init e della
   chiusura: `c`, `m`, `n`, `h` e `l` ci sono (`\e[c`, `\e[39m`, `\e[6n`, i modi); con `k`, `w`, `y`, `z` e `j` i
   conteggi del verify del lotto 25 sono risultati esatti.
+- Una spec che chiama nel processo di rspec un metodo che deve fermarsi prima di un C che può abortire vieta la
+  chiamata con `expect(Notcurses::FFI).not_to receive(:funzione)`: se il controllo regredisce la spec fallisce, e
+  su una build con il C vero rspec non abortisce (lotto 26, `ncplane_qrcode` con libqrcodegen). La prova nel figlio
+  con `heap_check` resta; quella nel processo di rspec serve alla coverage.
 
 ## Scelte di design chiuse
 
@@ -290,3 +294,14 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 - Nel terzo giro del lotto 25 `gpt-bridge:reviewer` si è fermato due volte senza usare strumenti (24 s e 58 s, meno
   di 1000 token), anche dopo il `SendMessage` con la richiesta del report. Il ripiego su `trinity:reviewer` ha
   consegnato il report in circa 9 minuti.
+- Nel lotto 26 (PR #55) due giri di review hanno dato 3 e 2 finding, con un HIGH per giro nello stesso punto:
+  `Plane#qrcode` chiama `data.b` sui dati dell'utente, e una sottoclasse di `String` che lo ridefinisce rientra nel
+  wrapper dallo stesso thread (`Guard.run` lo permette). Nel primo giro `b` spostava il cursore dopo il controllo; il
+  fix (controllo dopo `data.b`) ha lasciato il puntatore preso prima, e nel secondo giro `b` chiudeva il piano. In un
+  metodo che chiama metodi Ruby di un oggetto dell'utente l'ordine è: tutte le chiamate sui dati, poi `to_ptr`, poi i
+  controlli di stato, poi il C con sole variabili locali. Un `to_ptr` da solo in testa al metodo tiene `ClosedError`
+  prima degli errori degli argomenti.
+- Nel lotto 26 `gpt-bridge:reviewer` ha finito due volte il lavoro (35–39 chiamate ai tool) senza l'hand-back. Nel
+  primo giro è bastato un `SendMessage`. Nel secondo l'agente ha risposto di nuovo con il solo testo, e ha consegnato
+  dopo un secondo messaggio che chiedeva la chiamata al tool `SubagentHandback` e diceva che il testo della risposta
+  non arriva a nessuno.

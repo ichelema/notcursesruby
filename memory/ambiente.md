@@ -59,10 +59,17 @@
   può usare le librerie di sistema. Il confronto affidabile usa un mount namespace privato
   (`unshare --map-root-user --mount`), il `mount --bind` delle librerie di prova e il controllo degli inode in
   `/proc/self/maps` (lotto 4).
-- La build di notcurses di Arch ha solo lo stub di `ncplane_qrcode`: la spec di `Plane#qrcode` resta pending. ICH-542
-  e ICH-552 si provano solo con una build con libqrcodegen (submodule, `-DUSE_QRCODEGEN=on`). Con
-  `-DUSE_MULTIMEDIA=none` la stessa build dà 11 fallimenti in `spec/notcurses/visual_spec.rb`, uguali su `master`:
-  sono dell'ambiente, non del lotto (lotto 6).
+- La build di notcurses di Arch ha solo lo stub di `ncplane_qrcode`: la spec dei glifi larghi di `Plane#qrcode`
+  resta pending. ICH-542, ICH-552 e ICH-634 si provano solo con una build con libqrcodegen (submodule,
+  `-DUSE_QRCODEGEN=on`, pacchetto `qrcodegen-cmake`). Con `-DUSE_MULTIMEDIA=none` la stessa build dà 11 fallimenti
+  in `spec/notcurses/visual_spec.rb`, uguali su `master`: sono dell'ambiente, non del lotto (lotto 6).
+- Ricetta della build con libqrcodegen (lotto 26, circa 2 minuti): `cmake -S notcurses -B <build>
+  -DCMAKE_BUILD_TYPE=None -DUSE_QRCODEGEN=on -DUSE_MULTIMEDIA=none -DUSE_PANDOC=off -DUSE_POC=off -DUSE_STATIC=off
+  -DBUILD_EXECUTABLES=off -DUSE_CXX=off -DUSE_DOCTEST=off`, poi `cmake --build <build> -j3`. `LD_LIBRARY_PATH` non
+  basta: il `DT_RPATH=/./lib` del Ruby di mise è `/usr/lib`, e il processo carica lo stub di sistema. Uno script
+  lanciato con `unshare --map-root-user --mount bash <script> <comando>` fa il `mount --bind` dei tre file
+  `libnotcurses.so.3.0.17`, `libnotcurses-core.so.3.0.17` e `libnotcurses-ffi.so.3.0.17` della build sopra quelli di
+  `/usr/lib`, poi `exec` del comando. La build giusta è caricata se `/proc/self/maps` contiene `libqrcodegen`.
 
 ## Terminale headless `ncvt`
 
