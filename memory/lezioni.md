@@ -23,6 +23,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   Un carattere `Prepend` (U+0600) staccato a fine riga dà lo stesso risultato di `master`.
 - Una regex con proprietà Unicode su un testo enorme costa: `/(?!\n)\p{Cc}/` su un EGC da 6 MB costa 150–210 ms, la
   stessa ricerca sui byte di `str.b` 5 ms (`TEXT_SUSPECTS` in `plane.rb`, lotto 9c).
+- Per svuotare un glifo tagliato da un resize che fa il C dentro un'altra chiamata (il blit `:pixel`, ICH-561) non
+  leggere le celle prima e svuotare «le stesse» dopo: il resize sposta le righe con `y:` simbolico e su un piano che
+  ha fatto scroll (`notcurses.c:973-991`), e su un piano 1x1 `ncplane_erase_region` copre tutto il piano e toglie il
+  bitmap. Dopo il blit le celle non si leggono con `ncplane_at_yx_cell`: il wrapper scorre l'ultima colonna del
+  framebuffer dai campi privati (`Plane#clear_cut_lefts!`). Design scartato dalla revisione del piano con
+  `trinity:deep-reasoner` (lotto 27).
+- Un taglio fatto dal C sta sul bordo solo finché un altro resize non lo porta dentro il piano: il callback di resize
+  di un figlio può riallargare il piano mentre il blit è ancora nel C. Per questo i resize Ruby controllano i bordi
+  anche prima del resize C (`settle_cut_glyphs!`), ma non su un piano con il bitmap attaccato: lì ogni
+  `ncplane_at_yx_cell` fallisce e scrive «invoked on a sprixel plane» nel log del C (review della PR #56, lotto 27).
 
 ## Gestori trap, segnali e thread
 
@@ -84,7 +94,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Se `gh pr checks --watch` dice "no checks reported" subito dopo un push, aspetta che compaia la run
   (`gh run list --branch`). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un commit
   vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti dello
-  snapshot» per un timeout di `archive.archlinux.org` non dipende dal codice: `gh run rerun <id> --failed`.
+  snapshot» per un timeout di `archive.archlinux.org` non dipende dal codice: `gh run rerun <id> --failed`. Nel
+  lotto 27 la run è comparsa più di 10 minuti dopo il push: uno script aspetta la run dello SHA completo
+  (`gh run list --branch <branch> --json databaseId,headSha`; con lo SHA breve il confronto non trova niente) e poi
+  la segue con `gh run watch <id> --exit-status`.
 
 - Un processo nipote che eredita la pipe dell'output di un figlio tiene la pipe aperta finché vive: chi legge fino
   alla fine della pipe resta fermo anche dopo la morte del figlio. Prima di ICH-593 (lotto 9b) questo fermava
@@ -171,6 +184,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   chiamata con `expect(Notcurses::FFI).not_to receive(:funzione)`: se il controllo regredisce la spec fallisce, e
   su una build con il C vero rspec non abortisce (lotto 26, `ncplane_qrcode` con libqrcodegen). La prova nel figlio
   con `heap_check` resta; quella nel processo di rspec serve alla coverage.
+- Una spec che deve vedere il rilascio di un EGC dall'egcpool riempie il pool con due EGC da 6 MB
+  (`NcHelpers.big_egc`) e ne scrive un terzo dopo l'operazione: con un solo EGC di pochi byte nel pool la spec resta verde
+  anche senza `nccell_release`, perché una cella azzerata sembra rilasciata (review della PR #56, lotto 27).
+- Per fissare che il wrapper non provoca errori falsi nel log del C, lo script di una spec pty apre il contesto con
+  `loglevel: :error` e la spec controlla che il messaggio non sia nell'output: `NcHelpers.run_child` unisce stdout e
+  stderr del figlio (`pixel_cut_glyphs_script`, lotto 27).
+- `spec/coverage_spec.rb` tiene l'elenco delle funzioni FFI che il wrapper non chiama: quando il wrapper comincia a
+  chiamarne una (`nccell_init` nel lotto 27) va tolta dall'elenco, altrimenti la spec fallisce nel gate. Un
+  `attach_function` nuovo cambia anche i due conteggi della stessa spec.
+- La spec di un comportamento del C che il lotto documenta senza cambiare il codice è verde anche prima del fix: è
+  un'eccezione alla regola 11 che approva l'utente (ICH-567, lotto 27), e la PR lo dice.
 
 ## Scelte di design chiuse
 
@@ -214,6 +238,20 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `fileno` (su un file regolare sovrascrive il testo), `pthread_sigmask` attorno alla gemella, i pezzi con
   `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati
   per scelta dell'utente, secondo la regola 23 ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»).
+- `Direct#close` scarica gli stream della libc con `fflush(NULL)` prima di spostare il fd 1 su `/dev/null` (ICH-560,
+  scelte dell'utente del 2026-12-02: cambio della Fase 1 approvato per `attach_function :fflush`). Scartato
+  `fflush(stdout)`: serve anche il simbolo `stdout`, che su macOS si chiama `__stdoutp`. Limiti scritti nello YARD di
+  `Direct#close`, non corretti per scelta: il testo si perde se lo stdout rifiuta la scrittura; `close` aspetta con il
+  GVL se uno stream è fermo (2,8 s misurati con una pipe piena; un SIGINT fa uscire `close` con `Interrupt` e quel
+  testo si perde); `fflush(NULL)` tocca anche gli stream che `Direct` non usa, e se uno rifiuta la scrittura glibc
+  ne scarta il buffer (finding della review, corretto solo nel testo). ICH-630 resta aperta sullo stesso
+  `mute_stdout!`.
+- `Direct#stream` con `:pixel` e frame di altezze diverse ha un esito definito e documentato, senza cambi al codice
+  (ICH-567, scelta dell'utente del 2026-12-02): dopo un frame alto quanto lo schermo i frame successivi partono
+  dalla riga 0 dello schermo, sui due modelli di terminale. Scartato: riportare i frame bassi sulla riga di contenuto
+  del primo. `stream` non può sapere di quanto è scorso lo schermo, perché dopo un bitmap sull'ultima riga il cursore
+  è nello stesso punto sui terminali che scorrono e su quelli che non scorrono. Il ritorno sulle righe del primo
+  frame non è garantito, ma capita (dalla riga 0 senza scorrimento).
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e
@@ -305,3 +343,16 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   primo giro è bastato un `SendMessage`. Nel secondo l'agente ha risposto di nuovo con il solo testo, e ha consegnato
   dopo un secondo messaggio che chiedeva la chiamata al tool `SubagentHandback` e diceva che il testo della risposta
   non arriva a nessuno.
+- Nel lotto 27 (PR #56) due giri di review hanno dato 4 e 2 finding. L'HIGH del primo giro era un callback di resize
+  di un figlio che riallarga il piano durante il blit `:pixel`. Il suo fix, un controllo dei bordi prima di ogni
+  resize Ruby, ha introdotto un LOW del secondo giro: errori falsi nel log del C su un piano con un bitmap. Un
+  controllo nuovo che legge celle si prova anche su un piano con un bitmap e con `loglevel: :error`. L'altro LOW era
+  un assoluto nello YARD («i frame bassi non tornano») smentito da una riga di partenza non provata, la 0: una
+  frase con «mai» o «non» si prova anche ai bordi dell'intervallo. In tutti e due i giri `gpt-bridge:reviewer` ha
+  consegnato il report al primo tentativo e ha letto le issue con `linear.py query`; il fork della skill
+  `trinity:linear` è fallito con il 404 senza effetti.
+- Il verify di un blit `:pixel` si fa sul terminale finto a pixel delle spec, perché `ncvt` non ha la grafica a
+  pixel. Per vedere lo schermo, lo script salva i byte arrivati al master del pty e `ncvt` li riproduce:
+  `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat file"`. Senza `stty -echo` le risposte di Ghostty alle query
+  dell'init finiscono sullo schermo. Una metà sinistra orfana si vede così come un glifo largo in più; con
+  `Plane#at` una metà orfana dà l'EGC una volta sola, un glifo intero due volte (lotto 27).

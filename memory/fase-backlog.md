@@ -30,11 +30,13 @@ Windows.
   gruppo K è chiuso. Lotto 26 (gruppo A, ICH-542, PR #55, merge `0fb457f`): il wrapper rifiuta `Plane#qrcode` con
   il cursore fuori da (0, 0), e la issue resta in Blocked (sotto). Fuori dai lotti, ICH-634 (gruppo T, scelta
   dell'utente del 2026-12-02: nessun worktree e nessuna PR in questo repository): fix di `ncplane_qrcode` nel fork e
-  PR a monte [#2958](https://github.com/dankamongmen/notcurses/pull/2958). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
+  PR a monte [#2958](https://github.com/dankamongmen/notcurses/pull/2958). Lotto 27 (gruppo B, ICH-560, ICH-567 e
+  ICH-561, PR #56, merge `1b15abd`): il gruppo B è chiuso; il lotto ha aperto ICH-635 e ICH-636 (gruppi U e V di
+  [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
   del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-02, dopo il lotto 26 e ICH-634, restano 36 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con
+- Al 2026-12-02, dopo il lotto 27, restano 35 issue aperte: 13 nei lotti 10–15, 20 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
-  del lotto 22 e ICH-630 del lotto 24), ICH-463 e ICH-542 in Blocked.
+  del lotto 22, ICH-630 del lotto 24 e ICH-635 e ICH-636 del lotto 27), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -56,9 +58,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
 | ICH-214 | Medium | Bug | Riordino delle righe dopo lo scroll (bug `logrow` di notcurses) | Tolta dal lotto 2, da riprogettare (sotto) |
-| ICH-560 | Medium | Bug | `Direct#close` perde il buffer stdio della libc durante lo stop | Lotto 6. Serve `fflush` nel layer FFI (regola 1): nel lotto 6 l'utente non ha approvato il cambio della Fase 1 |
-| ICH-561 | Medium | Bug | Un blit `:pixel` che restringe il piano taglia un glifo largo | Lotto 6. Anche su `master` |
-| ICH-567 | Medium | Bug | `Direct#stream` con `:pixel` e frame di altezze diverse, uno alto quanto lo schermo | Lotto 6 |
 | ICH-540 | Low | Bug | `Plane#close`, `#family_destroy`, `Widget#close` e `Context#drop_planes` da un gestore `trap` che torna al codice interrotto non rinviano la distruzione | Lotto 5. Limite nello YARD |
 | ICH-541 | Low | Bug | Un Fiber sospeso dentro un'operazione del wrapper tiene lo stop in attesa per sempre | Lotto 5. Limite nello YARD |
 | ICH-554 | Low | Performance | `Visual#rotate` chiama il C una volta per pixel: circa 0,9 s su 1024x1024 | Lotto 6. Accelerarlo può servire un cambio del layer FFI (regola 1) |

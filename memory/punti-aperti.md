@@ -15,6 +15,9 @@ voce.
   «Issue in Backlog».
 - **`ncdirect_render_frame` non libera `ncv`** quando `rgba_blitter_low` restituisce NULL (`direct.c:750-752`). Letto
   nel C dalla revisione del 2026-11-06, mai riprodotto e senza issue.
+- **Lo sprixel di un blit `:pixel` fallito resta nella lista della pila** (`visual.c:1094`, «FIXME need to pull off
+  the ncpile's sprixellist if anything below fails!»): se `ncvisual_blit_internal` o i passi dopo falliscono, il C
+  esce senza togliere lo sprixel appena creato. Letto nel C nel lotto 27 (ICH-561), mai riprodotto e senza issue.
 - **`ncplane_qrcode` restituisce successo anche se il blit fallisce** (`fill.c:622-646`): `ret = square` precede
   `ncvisual_blit`, quindi il controllo del risultato del blit non cambia niente. Senza `NCBLIT_2x1` (terminale senza
   mezzi blocchi, con `NCVISUAL_OPTION_NODEGRADE`) `ncvisual_geom` esce prima di scrivere `scaley` e `scalex`, e il C

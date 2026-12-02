@@ -12,11 +12,12 @@ studio ICH-602 (fatto: PR #47). Poi, scelta dell'utente del 2026-11-28: gruppo I
 gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K (fatto: ICH-609 nel lotto 21, PR #50; ICH-611 nel lotto 22,
 PR #51; ICH-612 nel lotto 25, PR #54), gruppo L (fatto: ICH-610 nel lotto 23, PR #52), gruppo R (fatto: ICH-628 nel
 lotto 24, PR #53; scelta dell'utente del 2026-12-01, prima di ICH-612), gruppo A (fatto: ICH-542 nel lotto 26, PR #55; la issue resta in
-Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), poi gruppi B, C
+Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), gruppo B (fatto: ICH-560,
+ICH-567 e ICH-561 nel lotto 27, PR #56), poi gruppo C
 (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
-ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
+ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
@@ -40,7 +41,6 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| B | ICH-560, ICH-567, ICH-561 | Bug Medium: `Direct` e blit `:pixel`; ICH-560 chiede l'approvazione della regola 1 |
 | C | ICH-214 | Bug Medium, da riprogettare prima del fix |
 | D | ICH-591, ICH-592 | Bug Low: `plane.rb` e `with_glyph_kept`, cambiati dal lotto 9c |
 | E | ICH-554, ICH-556, ICH-562 | Performance Low: `Visual` e blit; ICH-554 può chiedere un cambio della Fase 1 |
@@ -52,6 +52,8 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 | P | ICH-621, ICH-624 | Performance Low del lotto 22, sulla condizione «nessun altro thread in `"run"`» (`Plane.computing_elsewhere?`, sezione 9 di [studio-gvl.md](studio-gvl.md)): ICH-621 la valuta anche per render, refresh e `scrollup`; ICH-624 rilascia il GVL nelle righe anche con un thread appena svegliato. Dal lotto 25 la stessa condizione vale per le scritture lunghe di `Direct`: subito dopo `Direct.new` conta il thread interno dell'init, e un `Timeout.timeout` diretto attorno alla scrittura fa tenere il GVL (sezione 10 dello studio). Il posto nell'ordine lo sceglie l'utente |
 | Q | ICH-622 | Performance Low del lotto 22: il `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre. Da sola. Il posto nell'ordine lo sceglie l'utente |
 | S | ICH-630 | Bug Medium del lotto 24: su Ruby 3.1–3.4 `Direct#close` con `output:` su file interrompe con `IOError` le scritture su `$stdout` degli altri thread, perché `mute_stdout!`/`unmute_stdout!` (ICH-222) fanno `IO#reopen` sul fd 1: lo stesso meccanismo di ICH-628 ([lezioni.md](lezioni.md), «Test e coverage»). Il rimedio va studiato (`dup2` chiederebbe la regola 1, oppure lo YARD). Da sola. Il posto nell'ordine lo sceglie l'utente |
+| U | ICH-635 | Bug Low del lotto 27: con il cursore sulla riga 2, un frame `:pixel` alto quanto lo schermo di `Direct#stream` parte dalla riga 1, perché `emit_scrolls` del C usa un a capo per una sola riga di scorrimento ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»). Oggi è nello YARD e una spec lo fissa. Un workaround deve sapere prima del raster riga del cursore e altezza del frame; la issue ammette la chiusura senza fix, per scelta dell'utente. Da sola. Il posto nell'ordine lo sceglie l'utente |
+| V | ICH-636 | Bug Low del lotto 27: `Visual#blit(plane:, blitter: :pixel, y: :top)` su un piano esistente sposta il piano di una riga e ne perde la prima; `x: :left` è da misurare ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»). Il caso `top` di `pixel_cut_glyphs_script` fissa oggi le celle spostate. Da sola; tocca `visual.rb` come il gruppo E. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
 
