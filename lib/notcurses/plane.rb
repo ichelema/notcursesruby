@@ -1821,8 +1821,8 @@ module Notcurses
     # di al massimo rows x cols celle. Il cursore deve essere in (0, 0).
     #
     # La build di notcurses senza qrcodegen (per esempio quella di Arch Linux)
-    # ha solo uno stub che fallisce: in quel caso il metodo solleva sempre
-    # PlaneError.
+    # ha solo uno stub che fallisce: in quel caso una chiamata che supera i
+    # controlli degli argomenti e del cursore solleva sempre PlaneError.
     #
     # Glifi larghi (ICH-488): il C disegna il codice con il blitter :half, che
     # scrive ogni cella da sola, e su una metà di un glifo largo lascerebbe
