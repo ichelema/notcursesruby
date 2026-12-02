@@ -2495,20 +2495,37 @@ RSpec.describe Notcurses::Plane do
 
     # Review della PR #55: il controllo del cursore veniva prima di data.b, che una sottoclasse di String può
     # ridefinire. Dopo l'ultimo controllo il wrapper non chiama più metodi dei dati.
-    it 'qrcode controlla il cursore dopo le chiamate Ruby sui dati, e non chiama il C' do
-      moving = Class.new(String) do
-        attr_accessor :plane
+    # String che esegue hook quando il wrapper ne prepara i byte.
+    let(:hooked_string) do
+      Class.new(String) do
+        attr_accessor :hook
 
         def b
-          plane.move_cursor(0, 3)
+          hook.call
           super
         end
       end
+    end
+
+    it 'qrcode controlla il cursore dopo le chiamate Ruby sui dati, e non chiama il C' do
       with_parent(rows: 20, cols: 40) do |c|
-        data = moving.new('x')
-        data.plane = c
+        data = hooked_string.new('x')
+        data.hook = -> { c.move_cursor(0, 3) }
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
         expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+      end
+    end
+
+    # Review mirata della PR #55: il wrapper prendeva il puntatore del piano prima di data.b e lo riusava per
+    # leggere il cursore. Se la preparazione dei dati chiude il piano, il C non riceve il puntatore di un piano
+    # distrutto.
+    it 'qrcode solleva ClosedError se la preparazione dei dati chiude il piano, senza chiamate native' do
+      with_parent(rows: 20, cols: 40) do |c|
+        data = hooked_string.new('x')
+        data.hook = -> { c.close }
+        expect(Notcurses::FFI).not_to receive(:ncplane_cursor_yx)
+        expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(Notcurses::ClosedError)
       end
     end
 
