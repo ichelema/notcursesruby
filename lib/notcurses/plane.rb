@@ -1817,8 +1817,8 @@ module Notcurses
       end
     end
 
-    # Disegna un codice QR dal cursore in poi (+ncplane_qrcode+), in un'area
-    # di al massimo rows x cols celle.
+    # Disegna un codice QR da (0, 0) del piano (+ncplane_qrcode+), in un'area
+    # di al massimo rows x cols celle. Il cursore deve essere in (0, 0).
     #
     # La build di notcurses senza qrcodegen (per esempio quella di Arch Linux)
     # ha solo uno stub che fallisce: in quel caso il metodo solleva sempre
@@ -1830,10 +1830,13 @@ module Notcurses
     # cella vuota, come {Visual.blit_rgba}. Il controllo legge i glifi larghi
     # nelle rows x cols celle da (0, 0): il costo è proporzionale a quell'area.
     #
-    # Bug di 3.0.17 non aggirato: con il cursore fuori da (0, 0) il C scrive
-    # fuori dal proprio buffer di pixel (fill.c:612-616) e corrompe la heap.
-    # Muovi il cursore in (0, 0) prima della chiamata, e per un codice in
-    # un'altra posizione usa un piano figlio.
+    # Cursore (ICH-542): il C di 3.0.17 usa la posizione del cursore come
+    # indice del proprio buffer di pixel (fill.c:612-616). Con il cursore fuori
+    # da (0, 0) scrive oltre il buffer e corrompe la heap, e disegna comunque
+    # il codice da (0, 0) del piano (fill.c:625-629). Il wrapper solleva
+    # ArgumentError prima della chiamata C. Muovi il cursore in (0, 0) prima
+    # della chiamata; per un codice in un'altra posizione disegnalo su un piano
+    # figlio ({#create_child} con y: e x:).
     #
     # @param data [String] byte da codificare, non vuoto
     # @param rows [Integer] righe disponibili, >= 1
@@ -1842,6 +1845,7 @@ module Notcurses
     #   colonne usate]
     # @raise [PlaneError] se il codice non entra nell'area, o senza qrcodegen
     # @raise [TypeError, ArgumentError] se un argomento non è valido
+    # @raise [ArgumentError] se il cursore non è in (0, 0)
     # @raise [ClosedError] se il piano è chiuso
     def qrcode(data, rows:, cols:)
       Guard.run do
@@ -1853,6 +1857,13 @@ module Notcurses
         xmax = ::FFI::MemoryPointer.new(:uint)
         ymax.write_uint(Util.integer!(rows, 'rows', 1..Util::INT32.max))
         xmax.write_uint(Util.integer!(cols, 'cols', 1..Util::INT32.max))
+        # il C indicizza il proprio buffer di square x square pixel con il cursore (fill.c:612-616): fuori da
+        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer
+        cy, cx = WriteState.new(ptr).cursor
+        unless cy.zero? && cx.zero?
+          raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
+                               "Usa move_cursor(0, 0), oppure un piano figlio per un codice in un'altra posizione"
+        end
         bytes = data.b
         buf = ::FFI::MemoryPointer.new(:uchar, bytes.bytesize)
         buf.put_bytes(0, bytes)

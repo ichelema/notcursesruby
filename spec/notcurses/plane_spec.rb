@@ -2478,6 +2478,43 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-542: con il cursore fuori da (0, 0) ncplane_qrcode di 3.0.17 scrive oltre il proprio buffer di pixel
+    # (fill.c:612-616) e corrompe la heap. Il wrapper rifiuta prima del C: le due spec valgono anche sulla build
+    # con il solo stub di ncplane_qrcode.
+    it 'qrcode con il cursore fuori da (0, 0) solleva ArgumentError e lascia il piano invariato' do
+      with_parent(rows: 20, cols: 40) do |c|
+        [[0, 3], [5, 0], [5, 7]].each do |cursor|
+          NcHelpers.occupy_row(c, 1, cursor: cursor)
+          before = NcHelpers.plane_snapshot(c)
+          expect { c.qrcode('x', rows: 12, cols: 23) }
+            .to raise_error(ArgumentError, /cursore in \(#{cursor[0]}, #{cursor[1]}\).*move_cursor\(0, 0\)/m)
+          expect(NcHelpers.plane_snapshot(c)).to eq(before)
+        end
+      end
+    end
+
+    it 'qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)' do
+      script = <<~'RUBY'
+        require 'notcurses'
+        refused = 0
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          [[0, 3], [5, 0], [5, 7]].each do |y, x|
+            20.times do
+              nc.stdplane.create_child(rows: 17, cols: 30) do |pl|
+                pl.move_cursor(y, x)
+                pl.qrcode('x', rows: 12, cols: 23)
+              rescue ArgumentError
+                refused += 1
+              end
+            end
+          end
+        end
+        puts refused
+      RUBY
+      expect(NcHelpers.heap_check(script)).to eq([0, "60\n"])
+    end
+
     # ICH-582: con l'egcpool pieno le scritture con una Cell sollevavano CellError (come se la cella non fosse
     # valida), con l'EGC intero nel messaggio; con il pool quasi pieno il C cambiava il piano prima di fallire.
     describe "con l'egcpool pieno (ICH-582)" do
