@@ -12,7 +12,7 @@ studio ICH-602 (fatto: PR #47). Poi, scelta dell'utente del 2026-11-28: gruppo I
 gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K (fatto: ICH-609 nel lotto 21, PR #50; ICH-611 nel lotto 22,
 PR #51; ICH-612 nel lotto 25, PR #54), gruppo L (fatto: ICH-610 nel lotto 23, PR #52), gruppo R (fatto: ICH-628 nel
 lotto 24, PR #53; scelta dell'utente del 2026-12-01, prima di ICH-612), gruppo A (fatto: ICH-542 nel lotto 26, PR #55; la issue resta in
-Blocked), poi gruppo T (ICH-634, scelta dell'utente del 2026-12-02: nella sessione dopo il lotto 26), poi gruppi B, C
+Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), poi gruppi B, C
 (dopo la riprogettazione), lotti 10–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
@@ -40,7 +40,6 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| T | ICH-634 | Bug Medium del lotto 26: fix di `ncplane_qrcode` nel C di notcurses (`fill.c:612-618`, indici del buffer dei pixel; blit al cursore) e PR verso `dankamongmen/notcurses` dal fork `ichelema/notcurses`, come ICH-463. Blocca ICH-542. Il codice cambia nel fork, non in questo repository: qui cambiano solo `memory/bug-notcurses.md` e `memory/fase-backlog.md`. Da sola |
 | B | ICH-560, ICH-567, ICH-561 | Bug Medium: `Direct` e blit `:pixel`; ICH-560 chiede l'approvazione della regola 1 |
 | C | ICH-214 | Bug Medium, da riprogettare prima del fix |
 | D | ICH-591, ICH-592 | Bug Low: `plane.rb` e `with_glyph_kept`, cambiati dal lotto 9c |

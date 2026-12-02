@@ -28,11 +28,13 @@ Windows.
   ICH-605, PR #48, merge `41a9e16`), lotto 20 (gruppo J, ICH-608, PR #49, merge `4519af5`), lotto 21 (gruppo K,
   ICH-609, PR #50, merge `4951f27`), lotto 22 (gruppo K, ICH-611, PR #51, merge `ad3432f`), lotto 23 (gruppo L, ICH-610, PR #52, merge `3a41bcd`), lotto 24 (gruppo R, ICH-628, PR #53, merge `edad2bb`), lotto 25 (gruppo K, ICH-612, PR #54, merge `d2dc550`): il
   gruppo K è chiuso. Lotto 26 (gruppo A, ICH-542, PR #55, merge `0fb457f`): il wrapper rifiuta `Plane#qrcode` con
-  il cursore fuori da (0, 0), e la issue resta in Blocked (sotto). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
+  il cursore fuori da (0, 0), e la issue resta in Blocked (sotto). Fuori dai lotti, ICH-634 (gruppo T, scelta
+  dell'utente del 2026-12-02: nessun worktree e nessuna PR in questo repository): fix di `ncplane_qrcode` nel fork e
+  PR a monte [#2958](https://github.com/dankamongmen/notcurses/pull/2958). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi
   del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-02, dopo il lotto 26, restano 37 issue aperte: 13 nei lotti 10–15, 22 senza lotto (con ICH-603 del
-  lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624 del
-  lotto 22, ICH-630 del lotto 24 e ICH-634 del lotto 26), ICH-463 e ICH-542 in Blocked.
+- Al 2026-12-02, dopo il lotto 26 e ICH-634, restano 36 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con
+  ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
+  del lotto 22 e ICH-630 del lotto 24), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -53,7 +55,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
-| ICH-634 | Medium | Bug | `ncplane_qrcode` nel C di notcurses: il ciclo indicizza il buffer dei pixel con il cursore (`fill.c:612-618`) e il blit non passa `y` e `x` (`fill.c:625-629`) | Lotto 26. Fix nel fork `ichelema/notcurses` e PR a monte, come ICH-463; blocca ICH-542. Si prova solo con una build di notcurses con libqrcodegen ([ambiente.md](ambiente.md)) |
 | ICH-214 | Medium | Bug | Riordino delle righe dopo lo scroll (bug `logrow` di notcurses) | Tolta dal lotto 2, da riprogettare (sotto) |
 | ICH-560 | Medium | Bug | `Direct#close` perde il buffer stdio della libc durante lo stop | Lotto 6. Serve `fflush` nel layer FFI (regola 1): nel lotto 6 l'utente non ha approvato il cambio della Fase 1 |
 | ICH-561 | Medium | Bug | Un blit `:pixel` che restringe il piano taglia un glifo largo | Lotto 6. Anche su `master` |
@@ -122,9 +123,13 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   wrapper rifiuta soltanto la chiamata (`ArgumentError` prima del C con il cursore fuori da (0, 0)) e la issue aspetta
   il fix a monte. Scartati: disegnare al cursore con un piano temporaneo, e costruire i pixel in Ruby (serve il
   binding di libqrcodegen nella Fase 1).
-- Il fix del C (`fill.c:612-618`: indici del buffer da 0; `y` e `x` del blit dal cursore) e la PR verso
-  `dankamongmen/notcurses` sono ICH-634, che blocca ICH-542. Al 2026-12-02 il difetto è anche nel ramo principale di
-  notcurses, e nessuna issue o PR a monte lo segnala.
+- Il fix del C (`fill.c:612-618`: indici del buffer da 0; `y` e `x` del blit dal cursore) è ICH-634 (Done per
+  scelta dell'utente, all'apertura della PR): PR [#2958](https://github.com/dankamongmen/notcurses/pull/2958) verso
+  `dankamongmen/notcurses`, dal fork `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch
+  `fix/qrcode-cursor-overflow`, commit `5de55293e`, con il subcase `QRCodeAtCursor` in `src/tests/fills.cpp`). Al
+  2026-12-02 la PR è aperta e il difetto è ancora nel ramo principale di notcurses: lo stato si legge con
+  `gh pr view 2958 -R dankamongmen/notcurses`. La review ha lasciato aperti solo finding LOW e NIT sul test e sul
+  testo, non corretti per scelta dell'utente.
 - Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
   controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
   issue.

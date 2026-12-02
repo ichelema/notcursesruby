@@ -70,6 +70,15 @@
   lanciato con `unshare --map-root-user --mount bash <script> <comando>` fa il `mount --bind` dei tre file
   `libnotcurses.so.3.0.17`, `libnotcurses-core.so.3.0.17` e `libnotcurses-ffi.so.3.0.17` della build sopra quelli di
   `/usr/lib`, poi `exec` del comando. La build giusta è caricata se `/proc/self/maps` contiene `libqrcodegen`.
+- Test C del fork di notcurses (ICH-634, 2026-12-02): `ctest` vuole `doctest`, che non è installato. Basta un
+  prefisso locale, senza root: clone di `doctest/doctest` al tag `v2.4.12`, `cmake --install` con
+  `-DCMAKE_INSTALL_PREFIX=<prefisso>`, poi per notcurses `-DCMAKE_PREFIX_PATH=<prefisso>
+  -DCMAKE_CXX_FLAGS=-I<prefisso>/include`. Con `-DUSE_POC=off` `ctest` contiene solo `notcurses-tester`; con
+  `USE_POC=on` e `TERM` impostato al configure i test sono 12. Tester e `ctest` girano su `ncvt` (minimo 50x24):
+  `ncvt -c 80 -r 30 -t <secondi> -- ...`; un solo subcase con `notcurses-tester -p <fork>/data -tc=Fills
+  -sc=<nome> --out=<file>`. Dopo un abort della heap il tester resta fermo, perché notcurses intercetta `SIGABRT`
+  (`unixsig.c`): ogni prova del codice senza fix vuole un timeout con SIGKILL. Un programma C collegato alla build
+  si prova contro due build con `LD_LIBRARY_PATH`: le librerie della build hanno `RUNPATH`, non `RPATH`.
 
 ## Terminale headless `ncvt`
 
