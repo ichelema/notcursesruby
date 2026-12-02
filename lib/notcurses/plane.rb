@@ -2944,6 +2944,40 @@ module Notcurses
       end
     end
 
+    # Svuota le metà sinistre dei glifi larghi nell'ultima colonna del piano:
+    # lì una metà sinistra è sempre orfana. Serve dopo un blit :pixel, che
+    # riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
+    # ncvisual_render_pixels, visual.c:1127) e taglia il glifo a cavallo del
+    # bordo nuovo (ICH-561). Legge e scrive le celle nei campi privati, in
+    # ordine fisico: dopo il blit ncplane_at_yx_cell fallisce su ogni cella
+    # (notcurses.c:279-283), il resize sposta le righe con y: simbolico e su
+    # un piano che ha fatto scroll (notcurses.c:973-991), e
+    # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
+    # (ncplane_erase). La cella si svuota come nel ciclo di
+    # ncplane_erase_region: nccell_release, poi zeri. Senza internals
+    # (libreria diversa dalla 3.0.17) non cambia niente.
+    # @api private
+    # @return [nil]
+    # @raise [ClosedError] se il piano è chiuso
+    def clear_cut_lefts!
+      Guard.run do
+        ptr = to_ptr
+        st = internals(ptr)
+        next if st.nil?
+
+        cols = st[:lenx]
+        st[:leny].times do |row|
+          cell = st[:fb] + (((row * cols) + cols - 1) * CELL_BYTES)
+          gcluster, width = cell.read_bytes(CELL_BYTES).unpack('LxC')
+          next if gcluster.zero? || width < 2
+
+          FFI.nccell_release(ptr, FFI::NcCell.new(cell))
+          cell.write_bytes("\0".b * CELL_BYTES)
+        end
+        nil
+      end
+    end
+
     private
 
     # Puntatore di un altro piano dello stesso contesto.

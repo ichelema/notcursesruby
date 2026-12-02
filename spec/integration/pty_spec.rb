@@ -1224,6 +1224,159 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-561. Dopo un blit :pixel il C riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
+  # ncvisual_render_pixels, visual.c:1127): un glifo largo a cavallo del bordo nuovo perde la metà destra, e la metà
+  # sinistra resta orfana nell'ultima colonna. Ogni caso disegna tre righe di glifi larghi su un piano 4x10, fa il
+  # blit, toglie il bitmap (resize e due render) e stampa le metà di ogni riga: L sinistra, R destra, . altro.
+  # Con y: :top e su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); il secondo blit
+  # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
+  # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
+  def pixel_cut_glyphs_script(kitty: false) = "KITTY = #{kitty}\n" + <<~'RUBY'
+    require 'notcurses'
+    require 'io/console'
+    require 'pty'
+    $stdout.sync = true
+    master, slave = PTY.open
+    slave.winsize = [24, 80, 640, 384]
+    STDIN.reopen(slave)
+    replies = {
+      "\e[6n" => "\e[5;1R", "\e[c" => KITTY ? "\eP>|kitty(0.36.0)\e\\\e_Gi=1;OK\e\\\e[?62;c" : "\e[?62;4;22c",
+      "\e[14t" => "\e[4;384;640t", "\e[18t" => "\e[8;24;80t",
+      "\e[?2;1;0S" => "\e[?2;0;640;384S", "\e[?1;1;0S" => "\e[?1;0;256S"
+    }
+    Thread.new do
+      loop do
+        data = master.readpartial(65_536)
+        data.scan(Regexp.union(replies.keys)) { |q| master.write(replies[q]) }
+      end
+    rescue IOError, Errno::EIO
+    end
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+      puts "pixel #{nc.pixel_support}"
+      ffi = Notcurses::FFI
+      read = lambda do |pl, rows, cols|
+        (0...rows).map do |y|
+          (0...cols).map do |x|
+            cell = ffi::NcCell.new
+            next '?' if ffi.ncplane_at_yx_cell(pl.to_ptr, y, x, cell).negative?
+
+            half = if ffi.nccell_wide_left_p(cell) then 'L'
+                   elsif ffi.nccell_wide_right_p(cell) then 'R'
+                   else '.'
+                   end
+            ffi.nccell_release(pl.to_ptr, cell)
+            half
+          end.join
+        end.join(' ')
+      end
+      unveil = lambda do |pl, rows, cols| # toglie il bitmap: le celle tornano leggibili
+        nc.render
+        pl.resize(rows, cols)
+        2.times { nc.render }
+        read.call(pl, rows, cols)
+      end
+      fill = lambda do |pl|
+        pl.putstr('漢字ab', y: 0, x: 0)
+        pl.putstr('A漢字B', y: 1, x: 0)
+        pl.putstr('CD漢字', y: 2, x: 0)
+      end
+      blit = lambda do |pl, rows, cols, **opts|
+        Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
+          v.blit(plane: pl, blitter: :pixel, scale: :none, **opts)
+        end
+      end
+      bitmap = lambda do |pl| # at solleva PlaneError solo su un piano con un bitmap (ICH-493)
+        pl.at(y: 0, x: 0)
+        false
+      rescue Notcurses::PlaneError
+        true
+      end
+      cases = {
+        'base' => lambda do |pl|
+          blit.call(pl, 32, 24)
+          halves = unveil.call(pl, 3, 5)
+          pl.putstr('中', y: 0, x: 2) # accanto alla colonna 2, dove restava la metà orfana
+          "#{halves} scrittura #{pl.contents(y: 0, rows: 1).inspect} #{pl.contents(y: 1, rows: 1).inspect}"
+        end,
+        'top' => lambda do |pl|
+          blit.call(pl, 32, 24, y: :top)
+          unveil.call(pl, 3, 5)
+        end,
+        'scroll' => lambda do |pl|
+          pl.erase
+          pl.scrolling = true
+          pl.putstr("x\ny\nz\nw\nq\nr", y: 0, x: 0) # il piano scorre: logrow diverso da 0
+          pl.scrolling = false
+          pl.erase_region(0, 0, 4, 9)
+          fill.call(pl)
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 5)
+        end,
+        'secondo' => lambda do |pl|
+          blit.call(pl, 32, 40)
+          nc.render
+          blit.call(pl, 32, 24)
+          unveil.call(pl, 3, 5)
+        end,
+        'uno' => lambda do |pl|
+          blit.call(pl, 12, 8)
+          "bitmap #{bitmap.call(pl)} #{unveil.call(pl, 1, 3)}"
+        end,
+        'blit_rgba' => lambda do |pl|
+          Notcurses::Visual.blit_rgba("\xff".b * (32 * 24 * 4), plane: pl, rows: 32, cols: 24, blitter: :pixel)
+          "bitmap #{bitmap.call(pl)} #{unveil.call(pl, 3, 5)}"
+        end,
+        'callback' => lambda do |pl|
+          pl.create_child(rows: 1, cols: 1, resize: ->(_p) { raise 'boom' })
+          error = begin
+            blit.call(pl, 32, 24)
+            'nessun errore'
+          rescue RuntimeError => e
+            e.message
+          end
+          "#{error} #{pl.dims.inspect} #{read.call(pl, *pl.dims)}"
+        end
+      }
+      cases.each do |name, body|
+        pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 6, x: 0)
+        fill.call(pl)
+        puts "#{name}: #{body.call(pl)}"
+      ensure
+        pl&.family_destroy
+        nc.render
+      end
+    end
+    puts 'fine'
+  RUBY
+
+  # Prima del fix: "base: LRL.. .LR.. ..L..", "top: .LR.. ..L.. .....", "scroll: .LR.. ..L.. LRL..",
+  # "secondo: LRL.. .LR.. ..L..", "uno: bitmap true L..", "callback: boom [3, 3] LRL .LR ..L"; blit_rgba come base.
+  # La scrittura larga accanto alla colonna 2 lasciava già invariata la riga dopo: resta come controllo.
+  # Il bitmap di 32 pixel è alto 3 righe con sixel (36 pixel: multipli di 6) e 2 con Kitty: cambiano le righe che
+  # restano nei casi scroll e callback.
+  def expect_no_cut_glyphs(out, scroll:, callback:)
+    expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: .LR.. ..... .....\n",
+                           "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
+                           "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
+                           "callback: boom #{callback}\n", "fine\n")
+  end
+
+  it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (sixel)' do
+    out, status, timed_out = run_child(pixel_cut_glyphs_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include('pixel sixel')
+    expect_no_cut_glyphs(out, scroll: '.LR.. ..... LR...', callback: '[3, 3] LR. .LR ...')
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it 'un blit :pixel che restringe il piano non lascia la metà sinistra di un glifo largo tagliato (kitty)' do
+    out, status, timed_out = run_child(pixel_cut_glyphs_script(kitty: true), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include('pixel kitty_animated')
+    expect_no_cut_glyphs(out, scroll: '..... LR... .LR..', callback: '[2, 3] LR. .LR')
+    expect(status.exitstatus).to eq(0), out
+  end
+
   # Review della PR #29 (ICH-486, ICH-549): con xterm-256color :quad, :sextant e :octant degradano a :half, e la
   # matrice di visual_spec.rb non li esercita. Il terminale finto si presenta come foot (XTVERSION): notcurses
   # attiva i tre blitter, e no_degrade: true fa fallire il blit se il blitter non c'è.
