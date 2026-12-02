@@ -1857,20 +1857,22 @@ module Notcurses
         xmax = ::FFI::MemoryPointer.new(:uint)
         ymax.write_uint(Util.integer!(rows, 'rows', 1..Util::INT32.max))
         xmax.write_uint(Util.integer!(cols, 'cols', 1..Util::INT32.max))
+        bytes = data.b
+        size = bytes.bytesize
+        buf = ::FFI::MemoryPointer.new(:uchar, size)
+        buf.put_bytes(0, bytes)
         # il C indicizza il proprio buffer di square x square pixel con il cursore (fill.c:612-616): fuori da
-        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer
+        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer. Il controllo viene dopo le chiamate Ruby sui
+        # dati (una sottoclasse di String può ridefinirle e spostare il cursore): da qui al C non ce ne sono altre
         cy, cx = WriteState.new(ptr).cursor
         unless cy.zero? && cx.zero?
           raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
                                "Usa move_cursor(0, 0), oppure un piano figlio per un codice in un'altra posizione"
         end
-        bytes = data.b
-        buf = ::FFI::MemoryPointer.new(:uchar, bytes.bytesize)
-        buf.put_bytes(0, bytes)
         # il C disegna il codice da (0, 0) (fill.c:625-629), in al massimo rows x cols celle; il codice può
         # essere più piccolo: il controllo copre anche l'interno
         version = keeping_glyphs_whole(0, 0, rows, cols, all: true) do
-          FFI.ncplane_qrcode(ptr, ymax, xmax, buf, bytes.bytesize)
+          FFI.ncplane_qrcode(ptr, ymax, xmax, buf, size)
         end
         Util.check!(version, PlaneError, 'ncplane_qrcode (notcurses compilato senza qrcodegen?)')
         [version, ymax.read_uint, xmax.read_uint]
