@@ -150,7 +150,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   `fflush(NULL)` prima di spostare il fd 1: il testo arriva allo stdout, in ordine, e il reset continua a non
   arrivare. Vale anche per lo stop dopo un init fallito. Limiti: se lo stdout rifiuta la scrittura (un fd non
   bloccante pieno, o un segnale durante la scrittura) quel testo si perde come prima; se lo stdout o un altro stream
-  della libc è fermo, per esempio una pipe piena che nessuno legge, `close` aspetta senza rilasciare il GVL. Il layer
+  della libc è fermo, per esempio una pipe piena che nessuno legge, `close` aspetta senza rilasciare il GVL.
+  `fflush(NULL)` svuota anche gli stream che `Direct` non usa, per esempio un `FILE*` di un'estensione nativa: se uno
+  di loro rifiuta la scrittura, la libc può scartare il testo del suo buffer (misurato con glibc). Il layer
   FFI espone `fflush` della libc.
 - `Direct#stream` con `blitter: :pixel` e frame di altezze diverse ha un esito definito (ICH-567): dopo un frame alto
   quanto lo schermo ogni frame successivo parte dalla riga 0 dello schermo, anche se è più basso e se il primo frame

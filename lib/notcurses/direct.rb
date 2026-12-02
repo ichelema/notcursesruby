@@ -397,7 +397,11 @@ module Notcurses
     # scrittura (un fd non bloccante pieno, o un segnale durante la scrittura)
     # quel testo si perde; se lo stdout, o un altro stream della libc, è fermo
     # (per esempio una pipe piena che nessuno legge), close aspetta, senza
-    # rilasciare il GVL. Un processo figlio creato da un
+    # rilasciare il GVL. +fflush(NULL)+ svuota ogni stream di output della
+    # libc, anche quelli che Direct non usa (per esempio un FILE* aperto da
+    # un'estensione nativa): se uno di loro rifiuta la scrittura, la libc può
+    # scartare il testo che aveva nel buffer, e un flush successivo non lo
+    # scrive più (misurato con glibc). Un processo figlio creato da un
     # altro thread (spawn, fork) durante lo stop eredita il fd 1 su /dev/null
     # per tutta la sua vita. Se il fd 1 non si può spostare (per esempio senza
     # descrittori liberi) lo stop avviene lo stesso, e il reset arriva sullo
