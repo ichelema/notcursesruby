@@ -5,16 +5,15 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #57 (lotto 28, gruppo C, ICH-214), merge `b534d8e`. ICH-214 è a Done. Il lotto ha
-  aperto ICH-637 (Bug Medium), ICH-638 (Improvement Low) e ICH-639 (Bug Low), in Backlog: gruppi W, X e Y di
-  [memory/piano.md](memory/piano.md).
-- Chiusura del lotto 28 fatta: memoria (`5d0b2e5`), metriche (`082b9a0`), commenti su Linear e sulla PR, retain in
-  Hindsight (operazione `6b8292fa-dd77-4157-aec4-a112aedf06b3`).
+- Ultimo merge su `master`: PR #58 (lotto 10, ICH-220, ICH-221 e ICH-219), merge `8173c7a`. Le tre issue sono a
+  Done. Il lotto ha aperto ICH-640 (Bug Medium), in Backlog: gruppo Z di [memory/piano.md](memory/piano.md).
+- Chiusura del lotto 10 fatta: memoria (`2867304`), metriche (`8991b88`), commenti su Linear e sulla PR, retain in
+  Hindsight (operazione `b6f61c36-2cc3-4684-bf91-bed173e83270`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI dell'ultimo commit della PR #57 (`1ccf1ba`, run `47002109466`) è verde, e il merge `b534d8e`
+- Ultima suite: la CI dell'ultimo commit della PR #58 (`765610e`, run `47181458850`) è verde, e il merge `8173c7a`
   ha lo stesso albero. I commit dopo il merge sono solo documentazione, con `[skip ci]`.
-- La PR #57 è entrata dopo i fix dei 7 finding della review, con gate e CI verdi, per scelta dell'utente: il verify
-  non è stato rifatto sui commit di fix, e la review mirata non è stata fatta.
+- La PR #58 è entrata dopo i fix di due giri di review (4 finding, poi 1), con gate e CI verdi, per scelta
+  dell'utente: nessun reviewer ha letto l'ultimo commit di fix (`765610e`), e `2_work-verify` non è stato lanciato.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`. Il fix è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
@@ -40,30 +39,36 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
    all'utente la prima domanda di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 10 di [memory/piano.md](memory/piano.md): ICH-220, ICH-221 e ICH-219 (Bug dei widget `Tabbed`, `Tree` e
-   `Menu`). Le tre issue vengono dal gruppo ICH-214…ICH-232, che non ha un formato controllato
-   ([memory/fase-backlog.md](memory/fase-backlog.md), «Note delle issue senza lotto»): se una issue non ha
-   `Acceptance criteria`, proponi il testo all'utente e, dopo la conferma, scrivilo nella issue su Linear prima del
-   fix. Esegui il passo 0, poi proponi:
+3. Lotto 11 di [memory/piano.md](memory/piano.md): ICH-459, ICH-460, ICH-461 e ICH-473 (Bug di `Notcurses::UI`:
+   chiusura dei figli di un contenitore, pulsanti di `Dialog` su un'area stretta, focus di un componente che diventa
+   visibile, esempio YARD di `App`). Esegui il passo 0, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-220 ICH-221 ICH-219 fable
+   /trinity:workflow:1_create-worktree master ICH-459 ICH-460 ICH-461 ICH-473 fable
    ```
 
-4. Dopo il lotto 10 l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 11–14.
+   Prima della review scrivi un test casuale con gli invarianti delle regole, se il lotto tocca un componente che
+   tiene stato fra un disegno e l'altro ([memory/lezioni.md](memory/lezioni.md), «Review», voce del lotto 10).
+4. Dopo il lotto 11 l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 12–14.
 
 ## Decisioni che servono all'utente
 
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
+- Review della PR #58: aprire o no una issue per i due punti di [memory/punti-aperti.md](memory/punti-aperti.md) nati
+  dalla review. Primo punto: `Tabbed` con tab e `Tree` perdono o permutano righe su un piano che ha già fatto
+  scroll. Secondo punto: lo YARD di `Menu#offer_input` dice «Ridisegna il piano» anche per il clic sulla voce già
+  selezionata.
+- Prima del fix di ICH-640, la strada (regola 14): per esempio rifiutare prima della chiamata C le sezioni che
+  `write_header` non riesce a scrivere, oppure ammettere una sola sezione dopo `:right`.
 - ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
   codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- Il posto nell'ordine dei lavori di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e ICH-636 (Bug Low del lotto 27: frame
-  `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con `y: :top` che sposta il piano), di
-  ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono con `IOError` le scritture degli
-  altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q
-  (ICH-622).
+- Il posto nell'ordine dei lavori di ICH-640 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e
+  ICH-636 (Bug Low del lotto 27: frame `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con
+  `y: :top` che sposta il piano), di ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono
+  con `IOError` le scritture degli altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei
+  gruppi P (ICH-621, ICH-624) e Q (ICH-622).
 - Prima del fix di ICH-637, la strada: per esempio rifiutare con un errore chiaro il resize dello stesso piano fatto
   da un callback durante la rotazione (regola 14).
 - La regola 3 di [memory/regole.md](memory/regole.md) non nomina le scritture lunghe di `Direct` né
