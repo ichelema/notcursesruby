@@ -143,6 +143,15 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- L'intestazione di `Tabbed` segue il resize del piano del widget (ICH-220). In notcurses 3.0.17 `nctabbed_redraw`
+  chiede per l'intestazione un resize a -1 righe, che fallisce senza un errore (`tabbed.c:35`, `39`): dopo un piano
+  più largo i nomi restavano tagliati alla larghezza vecchia, dopo un piano più stretto uscivano dal piano. Con
+  `bottom: true` l'intestazione stava sulla penultima riga, sopra l'ultima riga del contenuto (`tabbed.c:37`,
+  `191`). Ora `Tabbed#redraw` porta l'intestazione alla larghezza del piano e, con `bottom: true`, sull'ultima riga,
+  anche subito dopo `Tabbed.new`; senza tab ridimensiona anche il contenuto, che il C in quel caso non tocca. Dopo
+  un resize del piano basta chiamare `redraw`. `Tabbed#ensure_selected_header_visible` usa la larghezza nuova anche
+  prima di `redraw`. Se il piano è stato ridotto a meno di 2 righe `redraw` solleva `WidgetError` e lascia
+  intestazione e contenuto come sono.
 - Un piano che ha fatto scroll tiene le righe nell'ordine che si vede quando viene duplicato, ridimensionato,
   ruotato, fuso o sfumato (ICH-214). Dopo il primo scroll notcurses 3.0.17 tiene le righe in un buffer circolare
   (`logrow`, `notcurses.c:1777`) e in quelle operazioni lo ignora o lo lascia vecchio: `Plane#duplicate` metteva in
