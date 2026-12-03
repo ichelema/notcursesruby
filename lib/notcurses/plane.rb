@@ -724,7 +724,10 @@ module Notcurses
         end
 
         ptr = to_ptr
-        straight = straighten_rows!(ptr)
+        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:842-849): prima
+        # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
+        inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
+        straight = inside ? straighten_rows!(ptr) : 0
         settle_cut_glyphs!(ptr)
         # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:995-997) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
@@ -736,8 +739,7 @@ module Notcurses
         # 1013), controllati qui, e una malloc fallita (notcurses.c:918), controllata dopo il primo passo: negli
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
         # un figlio (che può anche aver spostato il piano)
-        two_steps = extra.positive? && address != @context.stdplane.address &&
-                    keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
+        two_steps = extra.positive? && address != @context.stdplane.address && inside
         st = two_steps && internals(ptr)
         old = st && fb_bytes(st)
         fb = st && st[:fb].address
