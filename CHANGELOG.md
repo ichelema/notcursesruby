@@ -143,6 +143,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- In `Tree` la voce con il fuoco resta nella riga giusta anche con voci di altezze diverse (ICH-221). In notcurses
+  3.0.17 `nctree_prev` toglie alla riga del fuoco l'altezza della voce che lo perde invece di quella che lo prende
+  (`tree.c:349-361`): a ogni `prev` restavano righe vuote in alto e le voci scendevano. `nctree_next` ferma la riga
+  all'ultima del piano (`tree.c:396-408`): una voce di più righe che prendeva il fuoco in fondo mostrava solo la
+  prima riga. Ora la riga la sceglie il wrapper: la voce con il fuoco resta dov'era nell'ultimo disegno e, se lì non
+  sta intera, l'albero scorre solo quanto serve; una voce che non era disegnata entra dal fondo o dall'alto; sopra
+  la prima voce non restano righe vuote. Finché le voci entrano tutte nel piano, ogni voce sta nella riga data
+  dalle altezze delle voci sopra. Il blocco di disegno riceve per la voce con il fuoco un piano alto quanto
+  l'albero. Se il primo disegno lascia righe vuote in alto, per esempio quando la voce che perde il fuoco si
+  accorcia, `Tree#redraw` disegna una seconda volta e chiama il blocco due volte per le voci visibili.
 - L'intestazione di `Tabbed` segue il resize del piano del widget (ICH-220). In notcurses 3.0.17 `nctabbed_redraw`
   chiede per l'intestazione un resize a -1 righe, che fallisce senza un errore (`tabbed.c:35`, `39`): dopo un piano
   più largo i nomi restavano tagliati alla larghezza vecchia, dopo un piano più stretto uscivano dal piano. Con

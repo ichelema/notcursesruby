@@ -25,7 +25,8 @@ module Notcurses
   #
   # Disegno. Il blocco riceve +(plane, value, distance)+: il piano della voce,
   # vuoto, largo quanto l'albero meno l'indentazione e alto quanto lo spazio
-  # rimasto nella direzione di disegno; il valore della voce; la distanza
+  # rimasto nella direzione di disegno (per la voce con il fuoco, disegnata
+  # per prima, quanto l'albero); il valore della voce; la distanza
   # dalla voce con il fuoco (0 = il fuoco, negativa per le voci sopra,
   # positiva per quelle sotto). Il blocco restituisce le righe usate (Integer,
   # ridotto a 1..righe del piano) e il piano viene ridotto a quelle righe. Per
@@ -40,6 +41,17 @@ module Notcurses
   #
   # Ridisegno: come in notcurses, disegnano solo {#initialize} e {#redraw};
   # gli altri metodi cambiano lo stato e lasciano il ridisegno al chiamante.
+  #
+  # Riga del fuoco. Le voci possono avere altezze diverse. A ogni {#redraw}
+  # la voce con il fuoco resta nella riga in cui era nell'ultimo disegno; se
+  # lì non sta intera, l'albero scorre solo quanto serve per mostrarla tutta.
+  # Una voce che non era disegnata entra dal fondo se viene dopo la voce che
+  # aveva il fuoco nell'ultimo disegno, dall'alto se viene prima. Sopra la
+  # prima voce non restano righe vuote. Finché le voci entrano tutte nel
+  # piano, ogni voce sta quindi nella riga data dalle altezze delle voci
+  # sopra. Conta solo il fuoco al momento del disegno: vale lo stesso dopo
+  # più {#next} e {#prev}, {#goto}, {#add} e {#delete}. Una voce più alta
+  # dell'albero mostra le prime righe.
   #
   # Ciclo di vita: l'albero prende possesso del piano e lo distrugge con
   # {#close} (i figli del piano passano al suo genitore). Nel C non è legato
@@ -62,6 +74,11 @@ module Notcurses
   # - le voci di più righe sopra il fuoco si sovrapponevano e i piani già
   #   creati non cambiavano altezza né larghezza (tree.c:419-456): il wrapper
   #   impila le voci da sé e le adatta alla larghezza corrente dell'albero;
+  # - con voci di altezze diverse la riga del fuoco si spostava: +nctree_prev+
+  #   toglie alla riga l'altezza della voce che perde il fuoco e
+  #   +nctree_next+ la ferma all'ultima riga del piano, dove una voce di più
+  #   righe resta tagliata (tree.c:349-361,396-408): il wrapper sceglie la
+  #   riga da sé (vedi "Riga del fuoco");
   # - un'indentazione più larga del piano crea piani di larghezza negativa
   #   (tree.c:444): rifiutata.
   class Tree
@@ -117,6 +134,8 @@ module Notcurses
         @indent = indent
         @drawing = false
         @next_id = 0
+        @rows = {} # id della voce => riga, dall'ultimo disegno riuscito
+        @pass = {} # lo stesso, per il disegno in corso
         @nodes = {}
         @roots = build_nodes(items, 'items')
         check_indent!(max_depth(@roots), plane.dim_x, ArgumentError)
@@ -135,6 +154,8 @@ module Notcurses
         end
 
         attach!(ptr, plane, owns_plane: true)
+        @rows = @pass
+        @focus_id = @roots.first&.id
         return if @context.callback_errors.empty?
 
         close
@@ -143,8 +164,10 @@ module Notcurses
     end
 
     # Ridisegna le voci visibili (+nctree_redraw+), chiamando il blocco per
-    # ognuna. Se il piano è stato rimpicciolito e la riga del fuoco ne è
-    # uscita, il wrapper riporta il fuoco dentro il piano e riprova.
+    # ognuna. La riga della voce con il fuoco la sceglie il wrapper (vedi
+    # "Riga del fuoco" nella classe). Se il disegno lascia righe vuote sopra
+    # la prima voce, il wrapper disegna una seconda volta senza quelle righe:
+    # in quel caso il blocco viene chiamato due volte per le voci visibili.
     #
     # @return [self]
     # @raise [WidgetError] se +nctree_redraw+ fallisce, se il piano è troppo
@@ -155,13 +178,20 @@ module Notcurses
     def redraw
       ptr = idle!
       check_indent!(max_depth(@roots), @plane.dim_x, WidgetError)
-      rc = native_redraw(ptr)
+      rc = draw_pass(ptr)
       unless rc.zero? || @nodes.empty?
-        # la riga del fuoco (activerow) può essere oltre il piano dopo un resize
+        # la riga attiva del C può essere oltre il piano dopo un resize (tree.c:522)
         refocus(ptr, focused_node(ptr).id)
-        rc = native_redraw(ptr)
+        rc = draw_pass(ptr)
       end
       Util.check!(rc, WidgetError, 'nctree_redraw')
+      return self if @nodes.empty?
+
+      focus = focused_node(ptr).id
+      gap = @pass[@roots.first.id]
+      Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw') if gap&.positive?
+      @rows = @pass
+      @focus_id = focus
       self
     end
 
@@ -350,17 +380,24 @@ module Notcurses
       end
     end
 
-    def native_redraw(ptr)
+    # Un disegno del C. focus_row forza la riga della voce con il fuoco.
+    # @return [Integer] esito di nctree_redraw
+    def draw_pass(ptr, focus_row = nil)
+      @pass = {}
+      @focus_row = focus_row
       rc = FFI.nctree_redraw(ptr)
       @context.planes_destroyed!
       @context.raise_callback_errors!
       rc
+    ensure
+      @focus_row = nil
     end
 
     # Trampolino di nctreecb. Il wrapper decide da sé la posizione delle voci:
-    # il C mette le voci sopra il fuoco a partire dalla loro prima riga e non
-    # cambia l'altezza dei piani già creati. Le frontiere seguono quelle del C,
-    # che le ricalcola dalla posizione finale dei piani.
+    # il C mette le voci sopra il fuoco a partire dalla loro prima riga, non
+    # cambia l'altezza dei piani già creati e sbaglia la riga del fuoco
+    # (vedi focus_row). Le frontiere seguono quelle del C, che le ricalcola
+    # dalla posizione finale dei piani (tree.c:469-474).
     def draw_item(plane_ptr, curry, distance)
       Util.guard(@context.callback_errors, -1) do
         @context.planes_destroyed! if plane_ptr.null? # il C ha appena distrutto il piano della voce
@@ -372,20 +409,24 @@ module Notcurses
         ensure
           @drawing = false
         end
-        place_item(plane_ptr, rows, distance, avail) unless plane_ptr.null?
+        place_item(plane_ptr, rows, distance, avail, node.id) unless plane_ptr.null?
         0
       end
     end
 
     # Piano vuoto alto quanto lo spazio libero nella direzione di disegno. Il
-    # fuoco (distance 0) arriva per primo, nella riga attiva del C.
+    # fuoco (distance 0) arriva per primo e ha tutto l'albero: la sua riga si
+    # sceglie dopo, quando il blocco ha detto quante righe usa.
     # @return [Integer] righe disponibili
     def prepare_item(ptr, distance)
-      if distance.zero?
-        @frontier_bottom = FFI.ncplane_y(ptr)
-        @frontier_top = @frontier_bottom - 1
+      height = FFI.ncplane_dim_y(@tree_plane.address_ptr)
+      avail = if distance.zero?
+        height
+      elsif distance.negative?
+        @frontier_top + 1
+      else
+        height - @frontier_bottom
       end
-      avail = distance.negative? ? @frontier_top + 1 : FFI.ncplane_dim_y(@tree_plane.address_ptr) - @frontier_bottom
       raise WidgetError, "nctree: nessuna riga libera per la voce (distance #{distance})" unless avail.positive?
 
       resize_item(ptr, avail)
@@ -393,16 +434,44 @@ module Notcurses
       avail
     end
 
-    # Riduce il piano alle righe usate e lo mette contro la sua frontiera.
-    def place_item(ptr, rows, distance, avail)
+    # Riduce il piano alle righe usate e lo mette nella riga del fuoco o
+    # contro la sua frontiera.
+    def place_item(ptr, rows, distance, avail, id)
       raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{rows.class}" unless rows.is_a?(Integer)
 
       rows = rows.clamp(1, avail)
       resize_item(ptr, rows)
-      y = distance.negative? ? @frontier_top - rows + 1 : @frontier_bottom
+      y = if distance.zero?
+        focus_row(id, avail - rows)
+      elsif distance.negative?
+        @frontier_top - rows + 1
+      else
+        @frontier_bottom
+      end
       Util.check!(FFI.ncplane_move_yx(ptr, y, FFI.ncplane_x(ptr)), WidgetError, 'ncplane_move_yx')
       @frontier_top = y - 1 if distance <= 0
       @frontier_bottom = y + rows if distance >= 0
+      @pass[id] = y
+    end
+
+    # Riga della voce con il fuoco, fra 0 e last (l'ultima riga in cui la voce
+    # sta intera). La riga attiva del C non serve: nctree_prev le toglie
+    # l'altezza della voce che perde il fuoco invece di quella che lo prende
+    # (tree.c:349-361), e nctree_next la ferma all'ultima riga senza guardare
+    # l'altezza della voce nuova (tree.c:396-408). Il wrapper tiene la voce
+    # nella riga dell'ultimo disegno; una voce che non era disegnata entra dal
+    # fondo se segue il fuoco di allora, dall'alto negli altri casi. Dopo il
+    # disegno il C rilegge la riga attiva dalla posizione del piano (tree.c:550).
+    def focus_row(id, last)
+      row = @focus_row || @rows[id]
+      row ||= follows_last_focus?(id) ? last : 0
+      row.clamp(0, last)
+    end
+
+    def follows_last_focus?(id)
+      order = preorder(@roots).map(&:id)
+      before = order.index(@focus_id)
+      !before.nil? && order.index(id) > before
     end
 
     # Anche la larghezza: il C la fissa solo alla creazione del piano (tree.c:456).
