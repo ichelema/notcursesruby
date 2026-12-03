@@ -1,22 +1,24 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-02. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #56 (lotto 27, gruppo B, ICH-560, ICH-567 e ICH-561), merge `1b15abd`. Le tre issue
-  sono a Done. Il lotto ha aperto ICH-635 e ICH-636 (Bug Low, in Backlog: gruppi U e V di
-  [memory/piano.md](memory/piano.md)).
-- Chiusura del lotto 27 fatta: memoria (`32c0450`), metriche (`cfc732e`), commenti su Linear e sulla PR, retain in
-  Hindsight (operazione `1d495448-019f-434b-a35b-1e378218da8d`).
+- Ultimo merge su `master`: PR #57 (lotto 28, gruppo C, ICH-214), merge `b534d8e`. ICH-214 è a Done. Il lotto ha
+  aperto ICH-637 (Bug Medium) e ICH-638 (Improvement Low), in Backlog: gruppi W e X di
+  [memory/piano.md](memory/piano.md).
+- Chiusura del lotto 28 fatta: memoria (`5d0b2e5`), metriche (`082b9a0`), commenti su Linear e sulla PR, retain in
+  Hindsight (operazione `6b8292fa-dd77-4157-aec4-a112aedf06b3`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` sul merge `1b15abd` (run `46971386649`) è verde. I commit dopo il merge sono solo
-  documentazione, con `[skip ci]`.
+- Ultima suite: la CI dell'ultimo commit della PR #57 (`1ccf1ba`, run `47002109466`) è verde, e il merge `b534d8e`
+  ha lo stesso albero. I commit dopo il merge sono solo documentazione, con `[skip ci]`.
+- La PR #57 è entrata dopo i fix dei 7 finding della review, con gate e CI verdi, per scelta dell'utente: il verify
+  non è stato rifatto sui commit di fix, e la review mirata non è stata fatta.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`. Il fix è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Alla chiusura della sessione la PR era aperta, senza commenti né review, con la CI verde su Linux, Windows e macOS.
+  Al 2026-12-03 la PR è aperta, senza commenti né review, con i 3 controlli della CI verdi.
 - `.claude/settings.local.json` ha una regola che permette le mutation di Linear con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`: il comando deve iniziare
   esattamente così, senza variabili prima.
@@ -38,30 +40,35 @@ Aggiornato il 2026-12-02. Questo file dice solo cosa fare nella prossima session
    all'utente la prima domanda di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Gruppo C di [memory/piano.md](memory/piano.md) (ICH-214, Bug Medium: riordino delle righe dopo lo scroll, bug
-   `logrow` di notcurses), lotto 28. La issue va riprogettata prima del fix: leggi la nota su ICH-214 in
-   [memory/fase-backlog.md](memory/fase-backlog.md), «Note delle issue senza lotto». Esegui il passo 0 e porta
-   all'utente la scelta del design (seconda voce di «Decisioni che servono all'utente»). Dopo la scelta proponi:
+3. Lotto 10 di [memory/piano.md](memory/piano.md): ICH-220, ICH-221 e ICH-219 (Bug dei widget `Tabbed`, `Tree` e
+   `Menu`). Le tre issue vengono dal gruppo ICH-214…ICH-232, che non ha un formato controllato
+   ([memory/fase-backlog.md](memory/fase-backlog.md), «Note delle issue senza lotto»): se una issue non ha
+   `Acceptance criteria`, proponi il testo all'utente e, dopo la conferma, scrivilo nella issue su Linear prima del
+   fix. Esegui il passo 0, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-214 fable
+   /trinity:workflow:1_create-worktree master ICH-220 ICH-221 ICH-219 fable
    ```
 
-4. Dopo il gruppo C l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 10–14.
+4. Dopo il lotto 10 l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 11–14.
 
 ## Decisioni che servono all'utente
 
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
-- ICH-214, prima del fix: quale strada. La rotazione del framebuffer da Ruby è scartata dal lotto 2. La issue ammette
-  un `PlaneError` chiaro dopo uno scroll in `resize`, `duplicate`, `rotate_cw`, `rotate_ccw` e `merge_down`, con
-  `FadeContext` che segue l'ordine visibile delle righe. Un helper nel layer FFI chiede un cambio del criterio della
-  issue e l'approvazione della regola 1.
-- Il posto nell'ordine dei lavori di ICH-635 e ICH-636 (Bug Low del lotto 27: frame `:pixel` alto dalla riga 1 con il
-  cursore sulla riga 2; blit `:pixel` con `y: :top` che sposta il piano), di ICH-630 (Bug Medium del lotto 24:
-  `mute_stdout!`/`unmute_stdout!` interrompono con `IOError` le scritture degli altri thread durante
-  `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q (ICH-622).
+- ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
+  codice su `master` la fa), oppure cercare una strada senza quella scrittura.
+- Un `resize` che toglie colonne lascia nell'egcpool gli EGC lunghi delle celle tagliate nelle righe dopo la 0
+  ([memory/punti-aperti.md](memory/punti-aperti.md), misurato il 2026-12-03): aprire una issue o lasciarlo come
+  punto aperto.
+- Il posto nell'ordine dei lavori di ICH-637 e ICH-638 (lotto 28), di ICH-635 e ICH-636 (Bug Low del lotto 27: frame
+  `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con `y: :top` che sposta il piano), di
+  ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono con `IOError` le scritture degli
+  altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q
+  (ICH-622).
+- Prima del fix di ICH-637, la strada: per esempio rifiutare con un errore chiaro il resize dello stesso piano fatto
+  da un callback durante la rotazione (regola 14).
 - La regola 3 di [memory/regole.md](memory/regole.md) non nomina le scritture lunghe di `Direct` né
   `Direct.new(release_gvl: false)` (lotto 25): resta vera, ma l'utente può volere una frase in più.
 - Prima del fix di ICH-619, la scelta del canale di consegna su Ruby 3.x
