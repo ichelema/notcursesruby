@@ -26,15 +26,20 @@ module Notcurses
   # {#initialize} e {#close} rifiutano un piano che ha fra i discendenti il
   # piano di un altro widget aperto.
   #
-  # Bug di 3.0.17 non aggirati: l'intestazione non segue la larghezza del
-  # piano dopo un resize (tabbed.c:35,39) e con bottom: true sta sulla
-  # penultima riga, sopra l'ultima riga del contenuto (tabbed.c:37,191).
+  # Resize: dopo un resize del piano del widget chiama {#redraw}, che porta
+  # l'intestazione alla nuova larghezza e il contenuto alle righe restanti.
+  # Il piano deve tenere almeno 2 righe.
   #
-  # Bug di 3.0.17 aggirati: +nctabbed_rotate+, +nctab_move_left+ e
-  # +nctab_move_right+ senza tab, e un nome o un separatore NULL, vanno in
-  # crash (tabbed.c:335-363,247,457,480); +nctab_move+ con after e before ha il
-  # controllo di adiacenza invertito (tabbed.c:305) e non aggiorna il primo tab
-  # mostrato; nessuna funzione controlla che un tab appartenga al widget.
+  # Bug di 3.0.17 aggirati: l'intestazione non segue la larghezza del piano
+  # (+nctabbed_redraw+ le chiede un resize a -1 righe, che fallisce:
+  # tabbed.c:35,39) e con bottom: true sta sulla penultima riga, sopra
+  # l'ultima riga del contenuto (tabbed.c:37,191); senza tab il C non
+  # ridimensiona nemmeno il contenuto (tabbed.c:27-31). +nctabbed_rotate+,
+  # +nctab_move_left+ e +nctab_move_right+ senza tab, e un nome o un
+  # separatore NULL, vanno in crash (tabbed.c:335-363,247,457,480);
+  # +nctab_move+ con after e before ha il controllo di adiacenza invertito
+  # (tabbed.c:305) e non aggiorna il primo tab mostrato; nessuna funzione
+  # controlla che un tab appartenga al widget.
   class Tabbed
     include Widget
     extend Resource::ClassMethods
@@ -53,8 +58,8 @@ module Notcurses
     # @param header_channels [Channels, Integer] colori degli altri nomi
     # @param separator_channels [Channels, Integer] colori del separatore
     # @param separator [String, nil] testo fra i nomi; nil = nessuno
-    # @param bottom [Boolean] NCTABBED_OPTION_BOTTOM: intestazione in basso
-    #   (in 3.0.17 sulla penultima riga)
+    # @param bottom [Boolean] NCTABBED_OPTION_BOTTOM: intestazione in basso,
+    #   sull'ultima riga del piano
     # @raise [ArgumentError] se il separatore contiene caratteri di controllo o
     #   che notcurses non misura
     # @raise [TypeError] se un argomento ha il tipo sbagliato
@@ -80,6 +85,7 @@ module Notcurses
         opts[:separator] = sep || ::FFI::Pointer::NULL
         opts[:flags] = Util.flag(bottom, FFI::NCTABBED_OPTION_BOTTOM, 'bottom')
         victims = Tabbed.descendants(plane)
+        children = Tabbed.children(plane.to_ptr)
         ptr = FFI.nctabbed_create(plane.to_ptr, opts)
         if ptr.null?
           victims.each(&:invalidate!)
@@ -92,6 +98,11 @@ module Notcurses
         attach!(ptr, plane, owns_plane: true)
         @content_plane = Plane.new(FFI.nctabbed_content_plane(ptr), owned: false, context: @context)
         @content_plane.transfer_to(self)
+        @bottom = bottom
+        # il C non espone il piano dell'intestazione: è il figlio nuovo che non è il contenuto (tabbed.c:187-208)
+        header = Tabbed.children(plane.to_ptr) - children - [@content_plane.address]
+        @header = ::FFI::Pointer.new(header.fetch(0))
+        fit_header!
       end
     end
 
@@ -130,34 +141,49 @@ module Notcurses
 
     # Ridisegna intestazione e contenuto (+nctabbed_redraw+): chiama il blocco
     # del tab selezionato con il piano del contenuto, poi scrive i nomi a
-    # partire da {#leftmost}. Senza tab cancella l'intestazione.
+    # partire da {#leftmost}. Senza tab cancella l'intestazione. Prima porta
+    # intestazione e contenuto alle dimensioni del piano del widget: dopo un
+    # resize del piano basta chiamare redraw.
     #
     # @return [self]
     # @raise [Exception] l'eccezione sollevata dal blocco del tab (i nomi
     #   vengono scritti lo stesso)
-    # @raise [WidgetError] dentro il blocco di un tab
+    # @raise [WidgetError] dentro il blocco di un tab, o se il piano del
+    #   widget è stato ridotto a meno di 2 righe (intestazione e contenuto
+    #   restano come sono)
+    # @raise [PlaneError] se il resize dell'intestazione o del contenuto fallisce
     # @raise [ClosedError] se il widget è chiuso
     def redraw
       ptr = idle!
+      rows, cols = @plane.dims
+      raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
+
+      fit_header!
+      # senza tab nctabbed_redraw esce prima di ridimensionare il contenuto (tabbed.c:27-31)
+      @content_plane.resize(rows - 1, cols) if @tabs.empty? && @content_plane.dims != [rows - 1, cols]
       @drawing = true
       begin
         FFI.nctabbed_redraw(ptr)
       ensure
         @drawing = false
+        fit_header! # con bottom: true il C la riporta sulla penultima riga (tabbed.c:37)
       end
       @context.raise_callback_errors!
       self
     end
 
     # Fa scorrere l'intestazione finché il nome del tab selezionato è almeno in
-    # parte visibile (+nctabbed_ensure_selected_header_visible+). Usa la
-    # larghezza dell'intestazione, che in 3.0.17 non segue i resize del piano.
+    # parte visibile (+nctabbed_ensure_selected_header_visible+). Prima porta
+    # l'intestazione alla larghezza del piano del widget, senza ridisegnarla.
     #
     # @return [self]
     # @raise [WidgetError] dentro il blocco di un tab
+    # @raise [PlaneError] se il resize dell'intestazione fallisce
     # @raise [ClosedError] se il widget è chiuso
     def ensure_selected_header_visible
-      FFI.nctabbed_ensure_selected_header_visible(idle!)
+      ptr = idle!
+      fit_header!
+      FFI.nctabbed_ensure_selected_header_visible(ptr)
       self
     end
 
@@ -423,7 +449,39 @@ module Notcurses
       end
     end
 
+    # Indirizzi dei figli diretti di un piano, letti dalla sua pila.
+    # @api private
+    # @param ptr [::FFI::Pointer] piano C
+    # @return [Array<Integer>]
+    def self.children(ptr)
+      Guard.run do
+        found = []
+        pl = FFI.ncpile_top(ptr)
+        until pl.null?
+          found << pl.address if pl.address != ptr.address && FFI.ncplane_parent(pl).address == ptr.address
+          pl = FFI.ncplane_below(pl)
+        end
+        found
+      end
+    end
+
     private
+
+    # Porta l'intestazione alla larghezza del piano del widget e, con
+    # bottom: true, sulla sua ultima riga: in 3.0.17 nctabbed_redraw le chiede
+    # un resize a -1 righe, che fallisce senza un errore (tabbed.c:35, 39), e
+    # la mette sulla penultima riga (tabbed.c:37). Plane#resize svuota un
+    # glifo largo tagliato dal nuovo bordo.
+    def fit_header!
+      Guard.run do
+        rows, cols = @plane.dims
+        header = @context.plane_for(@header)
+        header.resize(1, cols) unless header.dim_x == cols
+        return unless @bottom
+
+        Util.check!(FFI.ncplane_move_yx(@header, rows - 1, 0), WidgetError, 'ncplane_move_yx')
+      end
+    end
 
     def destroy_native
       Guard.run do
