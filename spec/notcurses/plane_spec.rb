@@ -1339,6 +1339,22 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # review della PR #57: il resize che toglie la colonna in più rilascia gli EGC della sola riga 0
+      # (notcurses.c:995-997), e quelli delle altre righe restavano nell'egcpool (16 MiB)
+      it 'gli EGC lunghi scritti da un callback sulla colonna in più non restano nell\'egcpool' do
+        scrolled do |p|
+          big = ->(base) { "#{base}#{"\u0301" * 3_000_000}" } # 6 MB
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            parent = child.parent
+            [1, 2].each { |y| parent.putstr(big.call('x'), y: y, x: 6) } if parent.dims == [4, 7]
+          })
+          p.autogrow = true
+          expect(p.putstr(big.call('y'), y: 0, x: 0)).to eq(1)
+          expect(p.at(y: 0, x: 0).egc.bytesize).to eq(6_000_001)
+          expect(rows_of(p).last(3)).to eq(visible.last(3))
+        end
+      end
+
       it 'se il primo dei due resize fallisce il piano non cambia' do
         scrolled do |p|
           allow(Notcurses::FFI).to receive(:ncplane_resize).and_return(-1)
