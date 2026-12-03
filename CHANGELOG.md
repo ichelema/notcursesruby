@@ -143,6 +143,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
+  toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
+  (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava
+  la voce selezionata e `Menu#selected` restituiva `nil`. Per una sezione dopo `:right` con il nome più lungo delle
+  voci, e per una sezione a sinistra spostata perché non entrava nel piano, il C cerca il clic in colonne diverse
+  da quelle del riquadro disegnato (`menu.c:471-475` contro `657-664`): con un nome largo 14 e voci larghe 4 lo
+  scarto era di 10 colonne, e `Menu#offer_input` selezionava la voce con un clic nel vuoto e non con un clic sulla
+  voce. Ora `Menu#mouse_selected` e `Menu#offer_input` calcolano in Ruby il riquadro come lo disegna il C. Un clic
+  su un separatore, su una voce disabilitata o fuori dalle voci non cambia nulla, e `offer_input` restituisce
+  `false`. Il wrapper non chiama più `ncmenu_mouse_selected`.
 - In `Tree` la voce con il fuoco resta nella riga giusta anche con voci di altezze diverse (ICH-221). In notcurses
   3.0.17 `nctree_prev` toglie alla riga del fuoco l'altezza della voce che lo perde invece di quella che lo prende
   (`tree.c:349-361`): a ogni `prev` restavano righe vuote in alto e le voci scendevano. `nctree_next` ferma la riga
