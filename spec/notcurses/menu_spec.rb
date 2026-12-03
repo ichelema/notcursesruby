@@ -377,6 +377,44 @@ RSpec.describe Notcurses::Menu do
         parent.close
       end
 
+      [false, true].each do |bottom|
+        it "seleziona una voce che il C cerca fuori dal piano, dopo un resize#{" (barra in basso)" if bottom}" do
+          parent = std.create_child(rows: 8, cols: 20)
+          sections = [{ name: 'File', items: ['N'] }, { name: 'B', items: %w[X Y] }]
+          described_class.open(parent, sections: sections, bottom: bottom) do |menu|
+            menu.unroll(1)
+            parent.resize(8, 9)
+            y = item_row(menu, 1, 2, bottom)
+            expect(drawn(menu, y)).to eq([5]) # il C cerca la voce nella colonna 9 (menu.c:662), il piano ne ha 9
+            expect(menu.mouse_selected(tap(menu, y, 5)).desc).to eq('Y')
+            expect(menu.offer_input(tap(menu, y, 5))).to be true
+            expect(menu.selected.desc).to eq('Y')
+            expect_coherent_clicks(menu, bottom)
+          end
+          parent.close
+        end
+      end
+
+      it 'non trova voci se il riquadro non entra nel piano e notcurses non lo disegna' do
+        wide = { items: %w[AAAAAAA BBBBBBB] }
+        [[wide.merge(name: 'F')], [{ name: 'F', items: ['a'] }, :right, wide.merge(name: 'Z')]].each do |sections|
+          parent = std.create_child(rows: 8, cols: 20)
+          described_class.open(parent, sections: sections) do |menu|
+            menu.unroll(sections.size - 1)
+            # il piano del menu si stringe, poi ncmenu_unroll fallisce prima del riquadro (menu.c:365, 374, 473-482)
+            expect { parent.resize(8, 10) }.to raise_error(Notcurses::PlaneError)
+            expect(menu.plane.dim_x).to eq(10)
+            (1...menu.plane.dim_y).each do |y|
+              expect(row_text(menu.plane, y)).not_to include('│')
+              expect(found(menu, y)).to eq([])
+            end
+            expect_coherent_clicks(menu, false)
+            expect(menu.selected.desc).to eq('AAAAAAA')
+          end
+          parent.close
+        end
+      end
+
       it 'misura come il C le voci con una scorciatoia' do
         items = [{ desc: 'Quit', shortcut: quit }, nil, { desc: 'Apri', shortcut: ev('a'.ord, modifiers: %i[alt ctrl]) },
                  { desc: 'é', shortcut: ev('é'.ord) }]
