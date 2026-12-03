@@ -68,4 +68,27 @@ RSpec.describe Notcurses::FadeContext do
     fc.close
     expect { described_class.new(:plane) }.to raise_error(TypeError)
   end
+
+  # ICH-214: ncfadectx_setup legge i colori in ordine logico (fade.c:38), i passi li scrivono in ordine fisico
+  # (fade.c:122, 185)
+  it 'su un piano che ha fatto scroll sfuma ogni riga con i suoi colori (prima: colori spostati di una riga)' do
+    nc.stdplane.create_child(rows: 3, cols: 2, vscroll: true) do |p|
+      fg = -> { Array.new(3) { |y| p.at(y: y, x: 0).channels.fg_rgb24 } }
+      [0x400000, 0x800000, 0xc00000].each_with_index { |rgb, y| p.set_fg_rgb24(rgb).putstr('ab', y: y, x: 0) }
+      p.set_fg_rgb24(0x00c800).putstr("\ncd")
+      expect(fg.call).to eq([0x800000, 0xc00000, 0x00c800])
+      p.fade_context do |fc|
+        expect(fc.iterations).to eq(200)
+        fc.fadeout(fc.iterations / 2)
+        expect(fg.call).to eq([0x400000, 0x600000, 0x006400])
+        expect(p.contents).to eq('ababcd')
+        # uno scroll dopo la fotografia non sposta i colori delle righe rimaste; la riga nuova prende i colori
+        # della riga uscita
+        p.set_fg_rgb24(0x0000c8).putstr("\nef")
+        fc.fadein(fc.iterations)
+        expect(fg.call).to eq([0xc00000, 0x00c800, 0x800000])
+      end
+      expect(p.contents).to eq('abcdef')
+    end
+  end
 end

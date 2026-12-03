@@ -233,8 +233,9 @@ module Notcurses
     # @api private
     attr_reader :callback_errors
 
-    # Ripristini della cella base in corso (Plane#keeping_base_cell), da eseguire
-    # prima di ogni callback Ruby di resize.
+    # Ripristini della cella base in corso (Plane#keeping_base_cell) e
+    # azzeramenti di logrow (Plane#rewriting_rows), da eseguire prima di ogni
+    # callback Ruby di resize.
     # @return [Array<Proc>]
     # @api private
     attr_reader :base_restores

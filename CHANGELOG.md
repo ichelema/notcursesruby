@@ -143,6 +143,27 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- Un piano che ha fatto scroll tiene le righe nell'ordine che si vede quando viene duplicato, ridimensionato,
+  ruotato, fuso o sfumato (ICH-214). Dopo il primo scroll notcurses 3.0.17 tiene le righe in un buffer circolare
+  (`logrow`, `notcurses.c:1777`) e in quelle operazioni lo ignora o lo lascia vecchio: `Plane#duplicate` metteva in
+  cima l'ultima riga, `Plane#resize` con più righe lasciava righe vuote in mezzo e con meno righe ne perdeva una,
+  un resize che cambiava le colonne, `Plane#rotate_cw`, `#rotate_ccw` e `#merge_down` sul piano di destinazione
+  ruotavano le righe, `FadeContext` (quindi `Plane#fadeout`, `#fadein` e `#pulse`) applicava i colori alla riga
+  sbagliata, e l'autogrow acceso dopo uno scroll perdeva una riga alla prima crescita. Ora `duplicate`, `resize`,
+  `resize_region`, `resize_maximize`, `resize_marginalized`, `autogrow=`, le rotazioni, `merge_down` e
+  `FadeContext` sono corretti; `duplicate`, `merge_down` e `FadeContext` anche sullo stdplane. Il wrapper scrive
+  solo due interi nei campi privati del piano, `logrow` e la colonna del cursore, e solo con la libreria 3.0.17.
+  Prima di un resize, e quando si accende l'autogrow, raddrizza le righe con due resize del C, il primo con una
+  colonna in più: su un piano che ha fatto scroll i callback di resize dei figli girano due volte in più e vedono
+  quella larghezza, con le righe già dritte. Un cursore fermo a fine riga resta a fine riga. Se un callback fa
+  scorrere il piano durante il secondo resize, il wrapper ripete i due resize una volta sola: con un callback che
+  fa scorrere il piano a ogni resize il bug resta. Un gestore `trap` che scrive sul piano in quei passi può
+  scrivere sulla riga sbagliata. Se il secondo dei due resize fallisce per mancanza di memoria, il piano resta
+  con una colonna in più e il metodo solleva `PlaneError`.
+  Con `FadeContext` i colori restano legati alle righe in memoria: se il piano scorre dopo la fotografia, la riga
+  nuova prende i colori della riga uscita. Limiti: restano sbagliati i resize che il C fa da solo su un piano che
+  ha fatto scroll (lo stdplane quando il terminale cambia dimensione, un figlio con `resize: :maximize`, un blit
+  `:pixel` su un piano esistente), e un piano con un bitmap non viene raddrizzato.
 - `Direct#close` (e `#stop`) con `output:` su un file o su un `FILE*` non perde più il testo che codice C ha
   lasciato nel buffer dello stdout della libc, per esempio il `printf` di un'estensione nativa con lo stdout su una
   pipe o su un file (ICH-560). Per nascondere il reset di `ncdirect_stop` il wrapper fa puntare il fd 1 a `/dev/null`
