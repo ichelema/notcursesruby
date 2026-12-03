@@ -34,12 +34,12 @@ Windows.
   ICH-561, PR #56, merge `1b15abd`): il gruppo B è chiuso; il lotto ha aperto ICH-635 e ICH-636 (gruppi U e V di
   [piano.md](piano.md)). Lotto 28 (gruppo C, ICH-214, PR #57, merge `b534d8e`): il gruppo C è chiuso; il wrapper
   tiene l'ordine delle righe dopo uno scroll ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»), e il lotto ha
-  aperto ICH-637 e ICH-638 (gruppi W e X di [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in
-  Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-03, dopo il lotto 28, restano 36 issue aperte: 13 nei lotti 10–15, 21 senza lotto (con
+  aperto ICH-637, ICH-638 e ICH-639 (gruppi W, X e Y di [piano.md](piano.md)). La storia dei lotti sta in git, nelle
+  PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
+- Al 2026-12-03, dopo il lotto 28, restano 37 issue aperte: 13 nei lotti 10–15, 22 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
-  del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27 e ICH-637 e ICH-638 del lotto 28), ICH-463 e
-  ICH-542 in Blocked.
+  del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27 e ICH-637, ICH-638 e ICH-639 del lotto 28),
+  ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
