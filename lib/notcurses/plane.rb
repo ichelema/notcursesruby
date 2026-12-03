@@ -40,11 +40,13 @@ module Notcurses
   # destinazione) e {FadeContext}: le righe restano nell'ordine che si vede.
   # Prima di un resize, e quando si accende l'autogrow, il wrapper raddrizza
   # le righe con due resize del C, il primo con una colonna in più: i callback
-  # di resize dei figli girano due volte in più e vedono quella larghezza. Un
-  # callback di resize o un gestore +trap+ che scrive sul piano durante questi
-  # passi può scrivere sulla riga sbagliata. Se il secondo dei due resize
-  # fallisce (memoria esaurita) il piano resta con una colonna in più e il
-  # metodo solleva PlaneError.
+  # di resize dei figli girano due volte in più e vedono quella larghezza, con
+  # le righe già dritte. Se un callback fa scorrere il piano durante il secondo
+  # resize, il wrapper ripete i due resize una volta sola: con un callback che
+  # fa scorrere il piano a ogni resize il bug resta. Un gestore +trap+ che
+  # scrive sul piano durante questi passi può scrivere sulla riga sbagliata.
+  # Se il secondo dei due resize fallisce (memoria esaurita) il piano resta
+  # con una colonna in più e il metodo solleva PlaneError.
   #
   # Bug noto di 3.0.17 non aggirato: su un piano che ha fatto scroll i resize
   # che il C fa da solo permutano o perdono righe. Sono il resize dello
