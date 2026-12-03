@@ -1459,20 +1459,18 @@ RSpec.describe Notcurses::Plane do
             std.putstr("\nlast")
             ends = ->(pl) { [0, rows - 1].map { |y| pl.contents(y: y, rows: 1, cols: 4).strip } }
             std.duplicate { |copy| puts "dup #{ends.call(copy).join(' ')}" }
+            # la dissolvenza prima della fusione, che azzera logrow; xterm-256color con COLORTERM sa sfumare
+            puts "can_fade #{nc.can_fade?}"
+            std.fade_context { |fc| fc.fadeout(fc.iterations / 2) }
+            puts "fade #{[0, rows - 1].map { |y| std.at(y: y, x: 0).channels.fg_rgb.first }.join(' ')}"
             std.create_child(rows: 1, cols: 1, y: 0, x: 0) { |src| src.merge_down(std) }
             puts "merge #{ends.call(std).join(' ')}"
-            if nc.can_fade?
-              std.fade_context { |fc| fc.fadeout(fc.iterations / 2) }
-              # x: 1: la fusione ha dato alla cella (0, 0) il colore di default di src
-              puts "fade #{[0, rows - 1].map { |y| std.at(y: y, x: 1).channels.fg_rgb.first }.join(' ')}"
-            end
           end
         RUBY
         out, status, timed_out = NcHelpers.run_child(script, timeout: 30, env: {'TERM' => 'xterm-256color', 'COLORTERM' => 'truecolor'})
         expect(timed_out).to be(false), out
         expect(status.exitstatus).to eq(0), out
-        expect(out.force_encoding('UTF-8')).to include('dup r1 last', 'merge r1 last')
-        expect(out).to include('fade 2 100') if out.include?('fade')
+        expect(out.force_encoding('UTF-8')).to include('dup r1 last', 'can_fade true', 'fade 2 100', 'merge r1 last')
       end
     end
   end
