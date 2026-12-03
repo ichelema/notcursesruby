@@ -445,6 +445,7 @@ RSpec.describe Notcurses::Tabbed do
         plane = new_plane
         tabbed = wide(plane, bottom: true)
         expect([2, 3].map { |y| screen_row(y, 40) }).to eq(["r2#{"." * 18}", 'Alfa|Beta|Gamma|Delt'])
+        std.create_child(rows: 1, cols: 1).close # un piano distrutto altrove non ferma il redraw
         plane.resize(6, 30)
         tabbed.redraw
         expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([5, 0, 1, 30])

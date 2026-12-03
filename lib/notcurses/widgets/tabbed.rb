@@ -475,11 +475,11 @@ module Notcurses
     def fit_header!
       Guard.run do
         rows, cols = @plane.dims
+        # un Plane in prestito risulta chiuso appena il contesto distrugge un altro piano (Plane#closed?):
+        # ne serve uno nuovo a ogni chiamata
         header = @context.plane_for(@header)
         header.resize(1, cols) unless header.dim_x == cols
-        return unless @bottom
-
-        Util.check!(FFI.ncplane_move_yx(@header, rows - 1, 0), WidgetError, 'ncplane_move_yx')
+        header.move(rows - 1, 0) if @bottom
       end
     end
 
