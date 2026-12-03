@@ -161,8 +161,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   sta intera, l'albero scorre solo quanto serve; una voce che non era disegnata entra dal fondo o dall'alto; sopra
   la prima voce non restano righe vuote. Finché le voci entrano tutte nel piano, ogni voce sta nella riga data
   dalle altezze delle voci sopra. Il blocco di disegno riceve per la voce con il fuoco un piano alto quanto
-  l'albero. Se il primo disegno lascia righe vuote in alto, per esempio quando la voce che perde il fuoco si
-  accorcia, `Tree#redraw` disegna una seconda volta e chiama il blocco due volte per le voci visibili.
+  l'albero. Se un disegno lascia righe vuote in alto, per esempio quando la voce che perde il fuoco si accorcia,
+  `Tree#redraw` disegna ancora, finché ne restano, e chiama il blocco più volte per le voci visibili.
 - L'intestazione di `Tabbed` segue il resize del piano del widget (ICH-220). In notcurses 3.0.17 `nctabbed_redraw`
   chiede per l'intestazione un resize a -1 righe, che fallisce senza un errore (`tabbed.c:35`, `39`): dopo un piano
   più largo i nomi restavano tagliati alla larghezza vecchia, dopo un piano più stretto uscivano dal piano. Con
