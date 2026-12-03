@@ -1269,6 +1269,62 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # review della PR #57: il wrapper azzerava logrow dopo i callback dei figli, che vedevano le righe ruotate
+      it 'un callback che ridimensiona il genitore durante i due resize vede le righe dritte e non li ripete' do
+        scrolled do |p|
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            parent = child.parent
+            seen << [parent.dims, parent.contents(y: 0, rows: 1, cols: 6)]
+            raise 'troppi giri' if seen.size > 20
+
+            parent.resize(*parent.dims)
+          })
+          p.resize(5, 6)
+          expect(seen).to eq([[[4, 7], 'bbbbbb'], [[4, 6], 'bbbbbb'], [[5, 6], 'bbbbbb']])
+          expect(rows_of(p)).to eq(visible + ['......'])
+        end
+        scrolled do |p|
+          sizes = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            sizes << child.parent.dims
+            raise 'troppi giri' if sizes.size > 20
+
+            child.parent.resize(4, 6) # misura fissa: il secondo resize non serve
+          })
+          p.autogrow = true
+          expect(sizes).to eq([[4, 7], [4, 6]])
+          expect(rows_of(p)).to eq(visible)
+        end
+      end
+
+      { 'primo' => [4, 7], 'secondo' => [4, 6] }.each do |pass, size|
+        it "uno scroll del piano da un callback nel #{pass} dei due resize non fa perdere righe" do
+          scrolled do |p|
+            done = false
+            p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+              next if done || child.parent.dims != size
+
+              done = true
+              child.parent.scrollup
+            })
+            p.resize(3, 6)
+            expect(rows_of(p)).to eq(%w[cccccc dddddd eeeeee])
+          end
+        end
+      end
+
+      it 'un callback che riallarga il piano dopo il secondo resize non passa per un resize fallito' do
+        scrolled do |p|
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            rows, cols = child.parent.dims
+            child.parent.resize(rows, 7) if cols < 7
+          })
+          expect(p.resize(5, 8).dims).to eq([5, 8])
+          expect(rows_of(p)).to eq(visible.map { |row| "#{row}.." } + ['........'])
+        end
+      end
+
       it 'un glifo largo scritto da un callback sulla colonna in più non resta tagliato sul bordo' do
         scrolled do |p|
           writer = lambda do |child|
