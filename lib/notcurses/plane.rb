@@ -3179,6 +3179,10 @@ module Notcurses
       Util.check!(rc, PlaneError, 'ncplane_resize') if st[:fb].address == fb # malloc fallita: piano invariato
       if dims == wider
         cursor = [st[:y], st[:x]]
+        # il resize che toglie la colonna in più rilascia gli EGC delle celle perse solo sulla riga 0
+        # (notcurses.c:995-997: parte dall'indice nel framebuffer nuovo): quelli che un callback ha scritto
+        # sulle altre righe resterebbero nell'egcpool. Li rilascia prima il C, svuotando la colonna
+        Util.check!(FFI.ncplane_erase_region(ptr, 0, cols, rows, 1), PlaneError, 'ncplane_erase_region')
         back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
         rc |= back
         # con la malloc fallita il C restituisce -1 e non tocca il piano. La larghezza da sola non basta: un
