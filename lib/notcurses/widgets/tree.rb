@@ -48,7 +48,11 @@ module Notcurses
   # Una voce che non era disegnata entra dal fondo se viene dopo la voce che
   # aveva il fuoco nell'ultimo disegno, dall'alto se viene prima (se quella
   # voce è stata cancellata, vale il posto che aveva). Sopra la
-  # prima voce non restano righe vuote. Finché le voci entrano tutte nel
+  # prima voce non restano righe vuote. In fondo non restano righe vuote se
+  # sopra ci sono voci nascoste o tagliate, per esempio dopo {#add},
+  # {#delete} o un resize: la voce con il fuoco scende di quelle righe (una
+  # voce è tagliata quando il blocco restituisce più righe di quelle del suo
+  # piano). Finché le voci entrano tutte nel
   # piano, ogni voce sta quindi nella riga data dalle altezze delle voci
   # sopra. Conta solo il fuoco al momento del disegno: vale lo stesso dopo
   # più {#next} e {#prev}, {#goto}, {#add} e {#delete}. Una voce più alta
@@ -168,8 +172,9 @@ module Notcurses
     # ognuna. La riga della voce con il fuoco la sceglie il wrapper (vedi
     # "Riga del fuoco" nella classe). Se il disegno lascia righe vuote sopra
     # la prima voce, il wrapper disegna ancora senza quelle righe, finché ne
-    # restano: in quel caso il blocco viene chiamato più volte per le voci
-    # visibili (due, se le altezze non dipendono dalle righe del piano).
+    # restano; se lascia righe vuote in fondo con voci nascoste o tagliate
+    # sopra, disegna ancora con il fuoco più in basso. In questi casi il
+    # blocco viene chiamato più volte per le voci visibili.
     #
     # @return [self]
     # @raise [WidgetError] se +nctree_redraw+ fallisce, se il piano è troppo
@@ -190,9 +195,12 @@ module Notcurses
       return self if @nodes.empty?
 
       focus = focused_node(ptr).id
-      # ogni disegno in più alza il fuoco di almeno una riga: i disegni sono al massimo quante le righe del piano
-      while (gap = @pass[@roots.first.id])&.positive?
-        Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw')
+      close_top_gap(ptr, focus)
+      # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
+      free = @plane.dim_y - @frontier_bottom
+      if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
+        Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, 'nctree_redraw')
+        close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
       end
       @rows = @pass
       @focus_id = focus
@@ -388,6 +396,7 @@ module Notcurses
     # @return [Integer] esito di nctree_redraw
     def draw_pass(ptr, focus_row = nil)
       @pass = {}
+      @cut_above = false # una voce sopra il fuoco ha chiesto più righe di quelle libere
       @focus_row = focus_row
       rc = FFI.nctree_redraw(ptr)
       @context.planes_destroyed!
@@ -395,6 +404,15 @@ module Notcurses
       rc
     ensure
       @focus_row = nil
+    end
+
+    # Ridisegna finché sopra la prima voce restano righe vuote. Ogni disegno
+    # alza il fuoco di almeno una riga: i disegni sono al massimo quante le
+    # righe del piano.
+    def close_top_gap(ptr, focus)
+      while (gap = @pass[@roots.first.id])&.positive?
+        Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw')
+      end
     end
 
     # Trampolino di nctreecb. Il wrapper decide da sé la posizione delle voci:
@@ -443,6 +461,7 @@ module Notcurses
     def place_item(ptr, rows, distance, avail, id)
       raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{rows.class}" unless rows.is_a?(Integer)
 
+      @cut_above ||= distance.negative? && rows > avail
       rows = rows.clamp(1, avail)
       resize_item(ptr, rows)
       y = if distance.zero?
