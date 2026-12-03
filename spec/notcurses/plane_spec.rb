@@ -1165,6 +1165,23 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # review della PR #57: i due resize, con i callback dei figli, giravano prima del rifiuto del C
+      it 'resize_region rifiuta una regione fuori dal piano senza toccarlo e senza callback' do
+        scrolled do |p|
+          calls = 0
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            calls += 1
+            child.parent.move(2, 3)
+          })
+          state = -> { [p.yx, p.dims, p.cursor, rows_of(p)] }
+          before = state.call
+          expect { p.resize_region(rows: 3, cols: 6, keep_y: 99, keep_rows: 1, keep_cols: 6) }
+            .to raise_error(Notcurses::PlaneError, /ncplane_resize fallita/)
+          expect(calls).to eq(0)
+          expect(state.call).to eq(before)
+        end
+      end
+
       it 'resize_marginalized tiene le righe nel loro ordine' do
         with_parent(rows: 6, cols: 8, y: 0, x: 0) do |parent|
           m = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
