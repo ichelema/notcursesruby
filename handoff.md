@@ -6,9 +6,10 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
 ## Stato
 
 - Ultimo merge su `master`: PR #58 (lotto 10, ICH-220, ICH-221 e ICH-219), merge `8173c7a`. Le tre issue sono a
-  Done. Il lotto ha aperto ICH-640 (Bug Medium), in Backlog: gruppo Z di [memory/piano.md](memory/piano.md).
-- Chiusura del lotto 10 fatta: memoria (`2867304`), metriche (`8991b88`), commenti su Linear e sulla PR, retain in
-  Hindsight (operazione `b6f61c36-2cc3-4684-bf91-bed173e83270`).
+  Done. Il lotto ha aperto ICH-640 (Bug Medium), ICH-642 e ICH-643 (Bug Low), in Backlog: gruppi Z e AA di
+  [memory/piano.md](memory/piano.md).
+- Chiusura del lotto 10 fatta: memoria (`2867304`, e `7095078` per ICH-642 e ICH-643), metriche (`8991b88`),
+  commenti su Linear e sulla PR, retain in Hindsight (operazione `b6f61c36-2cc3-4684-bf91-bed173e83270`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: la CI dell'ultimo commit della PR #58 (`765610e`, run `47181458850`) è verde, e il merge `8173c7a`
   ha lo stesso albero. I commit dopo il merge sono solo documentazione, con `[skip ci]`.
@@ -56,15 +57,13 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
-- Review della PR #58: aprire o no una issue per i due punti di [memory/punti-aperti.md](memory/punti-aperti.md) nati
-  dalla review. Primo punto: `Tabbed` con tab e `Tree` perdono o permutano righe su un piano che ha già fatto
-  scroll. Secondo punto: lo YARD di `Menu#offer_input` dice «Ridisegna il piano» anche per il clic sulla voce già
-  selezionata.
 - Prima del fix di ICH-640, la strada (regola 14): per esempio rifiutare prima della chiamata C le sezioni che
   `write_header` non riesce a scrivere, oppure ammettere una sola sezione dopo `:right`.
+- Prima del fix di ICH-643, la strada: cambiare la frase dello YARD di `Menu#offer_input`, oppure ridisegnare anche
+  al clic sulla voce già selezionata.
 - ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
   codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- Il posto nell'ordine dei lavori di ICH-640 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e
+- Il posto nell'ordine dei lavori di ICH-640, ICH-642 e ICH-643 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e
   ICH-636 (Bug Low del lotto 27: frame `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con
   `y: :top` che sposta il piano), di ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono
   con `IOError` le scritture degli altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei
