@@ -36,13 +36,13 @@ Windows.
   tiene l'ordine delle righe dopo uno scroll ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»), e il lotto ha
   aperto ICH-637, ICH-638 e ICH-639 (gruppi W, X e Y di [piano.md](piano.md)). Lotto 10 (ICH-220, ICH-221 e ICH-219,
   PR #58, merge `8173c7a`): il wrapper aggira i difetti di `Tabbed`, `Tree` e `Menu`
-  ([bug-notcurses.md](bug-notcurses.md), tabelle «Widget A» e «Reel, Tree, Tabbed»), e il lotto ha aperto ICH-640
-  (gruppo Z di [piano.md](piano.md)). La storia dei lotti sta in git, nelle
+  ([bug-notcurses.md](bug-notcurses.md), tabelle «Widget A» e «Reel, Tree, Tabbed»), e il lotto ha aperto ICH-640,
+  ICH-642 e ICH-643 (gruppi Z e AA di [piano.md](piano.md)). La storia dei lotti sta in git, nelle
   PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-03, dopo il lotto 10, restano 35 issue aperte: 10 nei lotti 11–15, 23 senza lotto (con
+- Al 2026-12-03, dopo il lotto 10, restano 37 issue aperte: 10 nei lotti 11–15, 25 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28 e
-  ICH-640 del lotto 10), ICH-463 e ICH-542 in Blocked.
+  ICH-640, ICH-642 e ICH-643 del lotto 10), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 

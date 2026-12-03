@@ -289,8 +289,20 @@ wrapper li aggira.
   (`menu.c:316-334`); nel percorso d'errore `ncmenu_create` distrugge il piano, che ha già il distruttore del widget,
   e poi libera di nuovo lo stesso menu (`menu.c:399-423`). Non aggirato e non nello YARD. I clic sui separatori e
   sulle sezioni a destra sono aggirati dal lotto 10 (ICH-219, tabella «Widget A»).
+- **Tabbed e Tree: un resize permuta o perde le righe di un piano che ha già fatto scroll** (ICH-642, Bug Low,
+  dalla review della PR #58; presente anche prima del lotto 10). È il difetto di `logrow` della prima voce, in due
+  resize che non passano da `Plane#resize`. Con dei tab `nctabbed_redraw` ridimensiona da solo il piano del
+  contenuto (`tabbed.c:36`, `40`): misurato il 2026-12-03 su `96b8e45`, contenuto 4x20 con `B`, `C`, `D`, riga
+  vuota dopo uno scroll; dopo `resize(5, 24)` del piano del widget e `redraw` diventa `C`, `D`, riga vuota, `B`;
+  senza tab resta giusto. Un callback del tab che cancella e riscrive tutto il contenuto lo nasconde.
+  `Tree#resize_item` chiama `ncplane_resize_simple` direttamente: se il blocco fa scorrere il piano della voce
+  (6 righe scritte su 5, 3 righe usate) il piano mostra `a2`, `a3`, riga vuota al posto di `a2`, `a3`, `a4`. Non
+  aggirato e non nello YARD.
 - Tabbed e Tree: l'intestazione di `Tabbed` e la riga del fuoco di `Tree` sono aggirate dal lotto 10 (ICH-220 e
   ICH-221, tabella «Reel, Tree, Tabbed»).
+- Menu: dal lotto 10 il clic sulla voce già selezionata non chiama il C e non ridisegna, ma lo YARD di
+  `Menu#offer_input` dice «Ridisegna il piano» (ICH-643, Bug Low). Conta solo se l'applicazione scrive sul piano del
+  menu fuori dalle API del menu.
 - ProgBar: su un piano largo 1 colonna, e senza UTF-8 anche alto 1 riga, `ncplane_gradient2x1` e `ncplane_gradient`
   vogliono sinistra e destra uguali (`fill.c:192-197`, `238-255`); senza UTF-8 un piano 1x1 vuole i quattro colori
   uguali. Altrimenti ogni `progress=` solleva `WidgetError` (lotto 11, ICH-288).
