@@ -327,6 +327,119 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
+    context 'con voci di altezze diverse (ICH-221)' do
+      let(:heights) { { 'a' => 1, 'b' => 3, 'c' => 2, 'd' => 1, 'e' => 3 } }
+
+      def tall_tree(names, rows:, log: [])
+        described_class.new(new_plane(rows: rows), items: names, &drawer(log, rows: heights))
+      end
+
+      # Esegue i passi con un redraw dopo ognuno: [fuoco, layout] per passo.
+      def walk_layouts(tree, steps)
+        steps.map do |step|
+          tree.public_send(step)
+          tree.redraw
+          [tree.focused, item_layout(tree.plane)]
+        end
+      end
+
+      it 'la voce con il fuoco sta nella riga data dalle altezze delle voci sopra' do
+        tree = tall_tree(%w[a b c], rows: 8)
+        fixed = [[0, 1, 'a.0'], [1, 3, 'b.0'], [4, 2, 'c.0']]
+        expect(item_layout(tree.plane)).to eq(fixed)
+        steps = %i[next next prev prev next prev next next prev next prev prev]
+        expect(walk_layouts(tree, steps)).to eq(%w[b c b a b a b c b c b a].map { |focus| [focus, fixed] })
+        tree.close
+      end
+
+      it 'se le voci non entrano scorre solo quanto serve per mostrare intera la voce con il fuoco' do
+        tree = tall_tree(%w[a b c d e], rows: 5)
+        start = [[0, 1, 'a.0'], [1, 3, 'b.0'], [4, 1, 'c.0']]
+        bottom = [[0, 1, 'c.0'], [1, 1, 'd.0'], [2, 3, 'e.0']]
+        expect(item_layout(tree.plane)).to eq(start)
+        layouts = walk_layouts(tree, %i[next next next next prev prev prev prev])
+        expect(layouts).to eq(
+          [['b', start],
+           ['c', [[0, 3, 'b.0'], [3, 2, 'c.0']]], # c era tagliata: l'albero sale di una riga
+           ['d', [[0, 2, 'b.0'], [2, 2, 'c.0'], [4, 1, 'd.0']]], # d era fuori: entra dal fondo
+           ['e', bottom],
+           ['d', bottom],
+           ['c', [[0, 2, 'c.0'], [2, 1, 'd.0'], [3, 2, 'e.0']]],
+           ['b', [[0, 3, 'b.0'], [3, 2, 'c.0']]], # b era fuori: entra dall'alto
+           ['a', start]]
+        )
+        layouts.each do |focus, layout|
+          y, rows, = layout.find { |_, _, text| text == "#{focus}.0" }
+          expect([rows, y + rows <= 5]).to eq([heights[focus], true])
+        end
+        tree.close
+      end
+
+      it 'non lascia righe vuote in alto quando la voce che perde il fuoco si accorcia' do
+        calls = 0
+        tree = described_class.new(new_plane(rows: 6), items: %w[a b c]) do |plane, value, distance|
+          calls += 1
+          next 0 unless plane
+
+          plane.putstr("#{value}.0", y: 0, x: 0)
+          distance.zero? ? 3 : 1
+        end
+        expect(item_layout(tree.plane)).to eq([[0, 3, 'a.0'], [3, 1, 'b.0'], [4, 1, 'c.0']])
+        calls = 0
+        tree.next
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 3, 'b.0'], [4, 1, 'c.0']])
+        expect(calls).to eq(6) # secondo disegno: il primo lasciava due righe vuote sopra a
+        tree.next
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0'], [2, 3, 'c.0']])
+        calls = 0
+        tree.prev
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 3, 'b.0'], [4, 1, 'c.0']])
+        expect(calls).to eq(3)
+        tree.close
+      end
+
+      it 'vale anche dopo più next senza redraw, goto, delete e un resize del piano' do
+        tree = tall_tree(%w[a b c d e], rows: 5)
+        3.times { tree.next }
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 2, 'b.0'], [2, 2, 'c.0'], [4, 1, 'd.0']])
+        tree.delete([1]) # b: senza il secondo disegno resterebbe una riga vuota sopra a
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 2, 'c.0'], [3, 1, 'd.0'], [4, 1, 'e.0']])
+        tree.goto([3]) # e era tagliata sull'ultima riga
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'c.0'], [1, 1, 'd.0'], [2, 3, 'e.0']])
+        tree.goto([0])
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 2, 'c.0'], [3, 1, 'd.0'], [4, 1, 'e.0']])
+        tree.goto([3])
+        tree.plane.resize(3, 20)
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 3, 'e.0']])
+        tree.close
+      end
+
+      it 'dopo un\'eccezione del blocco il redraw successivo tiene le righe dell\'ultimo disegno riuscito' do
+        boom = false
+        tree = described_class.new(new_plane(rows: 8), items: %w[a b c]) do |plane, value, _distance|
+          raise 'boom' if boom && plane
+
+          plane&.putstr("#{value}.0", y: 0, x: 0)
+          heights.fetch(value)
+        end
+        tree.next
+        boom = true
+        expect { tree.redraw }.to raise_error(RuntimeError, 'boom')
+        boom = false
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 3, 'b.0'], [4, 2, 'c.0']])
+        tree.close
+      end
+    end
+
     it 'passa nil per le voci spinte fuori dallo schermo' do
       log = []
       tree = new_tree((1..6).map { |i| "v#{i}" }, rows: 3, log: log)
