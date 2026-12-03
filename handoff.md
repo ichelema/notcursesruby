@@ -6,7 +6,7 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
 ## Stato
 
 - Ultimo merge su `master`: PR #57 (lotto 28, gruppo C, ICH-214), merge `b534d8e`. ICH-214 è a Done. Il lotto ha
-  aperto ICH-637 (Bug Medium) e ICH-638 (Improvement Low), in Backlog: gruppi W e X di
+  aperto ICH-637 (Bug Medium), ICH-638 (Improvement Low) e ICH-639 (Bug Low), in Backlog: gruppi W, X e Y di
   [memory/piano.md](memory/piano.md).
 - Chiusura del lotto 28 fatta: memoria (`5d0b2e5`), metriche (`082b9a0`), commenti su Linear e sulla PR, retain in
   Hindsight (operazione `6b8292fa-dd77-4157-aec4-a112aedf06b3`).
@@ -59,10 +59,7 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
 - ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
   codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- Un `resize` che toglie colonne lascia nell'egcpool gli EGC lunghi delle celle tagliate nelle righe dopo la 0
-  ([memory/punti-aperti.md](memory/punti-aperti.md), misurato il 2026-12-03): aprire una issue o lasciarlo come
-  punto aperto.
-- Il posto nell'ordine dei lavori di ICH-637 e ICH-638 (lotto 28), di ICH-635 e ICH-636 (Bug Low del lotto 27: frame
+- Il posto nell'ordine dei lavori di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e ICH-636 (Bug Low del lotto 27: frame
   `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con `y: :top` che sposta il piano), di
   ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono con `IOError` le scritture degli
   altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q
