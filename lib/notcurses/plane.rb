@@ -492,7 +492,9 @@ module Notcurses
     # Trampolino C → Ruby per un callback di resize: le eccezioni restano nel
     # contesto e il C riceve -1. Prima del callback rimette la cella base dei
     # piani che il C ha appena ridimensionato senza conservare niente
-    # (keeping_base_cell): il callback può riempire l'egcpool (ICH-531).
+    # (keeping_base_cell): il callback può riempire l'egcpool (ICH-531). Nella
+    # stessa lista c'è l'azzeramento di logrow dei piani che il C ha appena
+    # riscritto dopo uno scroll (rewriting_rows, ICH-214).
     # @api private
     # @return [::FFI::Function]
     def self.ruby_resize_function(context, callable)
@@ -3126,14 +3128,28 @@ module Notcurses
     # framebuffer se è riuscito, o se il framebuffer è cambiato (un callback nativo di un figlio ha restituito -1
     # dopo il resize, notcurses.c:1002-1005); con una rotazione rifiutata o una malloc fallita non lo tocca.
     # Il wrapper scrive solo l'intero logrow, che il C riduce modulo le righe (internal.h:486-489): un gestore
-    # trap o un callback di resize che scrive sul piano prima di questa scrittura trova le righe ruotate.
+    # trap che scrive sul piano prima di questa scrittura trova le righe ruotate. Con early (un resize, che
+    # chiama i callback dei figli dopo aver riscritto il framebuffer, notcurses.c:1002-1005) logrow va a 0
+    # prima del primo callback Ruby di resize (ruby_resize_function): il callback vede le righe dritte, un suo
+    # resize del piano non rientra in straighten_rows! e un suo scroll resta (review della PR #57). Senza early
+    # (la rotazione, che scrive le celle dopo i callback del suo resize) logrow va a 0 solo dopo la chiamata.
     # @return [Integer] il ritorno del blocco
-    def rewriting_rows(ptr)
+    def rewriting_rows(ptr, early: false)
       st = internals(ptr)
       fb = st && st[:fb].address
+      zeroed = false
+      zero = lambda do |_done|
+        next if zeroed
+
+        st[:logrow] = 0
+        zeroed = true
+      end
+      @context.base_restores << zero if early && st
       rc = yield
-      st[:logrow] = 0 if st && (rc.zero? || st[:fb].address != fb)
+      st[:logrow] = 0 if st && !zeroed && (rc.zero? || st[:fb].address != fb)
       rc
+    ensure
+      @context.base_restores.delete(zero)
     end
 
     # Rimette le righe di ptr nell'ordine fisico dopo uno scroll (logrow diverso da 0), prima di un resize o
@@ -3144,10 +3160,13 @@ module Notcurses
     # 967-1000): con keepx e xoff a 0 il ciclo di rilascio di notcurses.c:995-997 tocca solo la colonna in più.
     # I callback di resize dei figli girano due volte; un glifo largo che uno di loro scrive sulla colonna in più
     # resta tagliato dal secondo resize, e il controllo dei bordi lo svuota. Se un callback ha ridimensionato il
-    # piano durante il primo resize, il secondo non serve. Non tocca lo stdplane (ncplane_resize lo rifiuta,
+    # piano durante il primo resize, il secondo non serve. Se un callback fa scorrere il piano nel secondo
+    # resize, logrow torna diverso da 0 e il resize del chiamante sbaglierebbe ancora: il wrapper ripete i due
+    # resize una volta sola (again), perché un callback che fa scorrere il piano a ogni resize non finirebbe mai.
+    # Non tocca lo stdplane (ncplane_resize lo rifiuta,
     # notcurses.c:1013) né un piano con un bitmap (il resize lo staccherebbe, notcurses.c:872-874, 920-934).
     # @return [Integer] 0, o il valore negativo di un callback nativo di un figlio (i resize restano applicati)
-    def straighten_rows!(ptr)
+    def straighten_rows!(ptr, again: true)
       st = internals(ptr)
       return 0 if st.nil? || st[:logrow].zero? || !st[:sprite].null? || !st[:tam].null? ||
                   ptr.address == @context.stdplane.address
@@ -3156,12 +3175,15 @@ module Notcurses
       wider = [rows, cols + 1]
       settle_cut_glyphs!(ptr)
       fb = st[:fb].address
-      rc = rewriting_rows(ptr) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
+      rc = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
       Util.check!(rc, PlaneError, 'ncplane_resize') if st[:fb].address == fb # malloc fallita: piano invariato
       if dims == wider
         cursor = [st[:y], st[:x]]
-        rc |= FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols)
-        if dims == wider
+        back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
+        rc |= back
+        # con la malloc fallita il C restituisce -1 e non tocca il piano. La larghezza da sola non basta: un
+        # callback può aver riallargato il piano dopo un resize riuscito
+        if back != 0 && dims == wider
           @context.raise_callback_errors!
           raise PlaneError, 'ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più ' \
                             "(#{wider.join("x")})"
@@ -3172,6 +3194,7 @@ module Notcurses
         st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
       end
       clear_cut_glyphs!(ptr, force: true)
+      rc |= straighten_rows!(ptr, again: false) if again
       rc
     end
 
