@@ -32,12 +32,31 @@ module Notcurses
   # possono distruggere o riparentare piani: il C sta ancora percorrendo le sue
   # liste (use-after-free). Il wrapper lo impedisce con un'eccezione.
   #
-  # Bug noto di 3.0.17 non aggirato: dopo il primo scroll, {#duplicate}, i
-  # resize (anche la crescita per autogrow), {#rotate_cw}/{#rotate_ccw} e il
-  # merge sul piano di destinazione permutano o perdono righe.
+  # Righe dopo uno scroll. Dopo il primo scroll notcurses 3.0.17 sbaglia
+  # l'ordine delle righe quando duplica, ridimensiona, ruota, fonde o sfuma un
+  # piano. Il wrapper lo corregge in {#duplicate}, {#resize},
+  # {#resize_region}, {#resize_maximize}, {#resize_marginalized},
+  # {#autogrow=}, {#rotate_cw}, {#rotate_ccw}, {#merge_down} (sul piano di
+  # destinazione) e {FadeContext}: le righe restano nell'ordine che si vede.
+  # Prima di un resize, e quando si accende l'autogrow, il wrapper raddrizza
+  # le righe con due resize del C, il primo con una colonna in più: i callback
+  # di resize dei figli girano due volte in più e vedono quella larghezza, con
+  # le righe già dritte. Se un callback fa scorrere il piano durante il secondo
+  # resize, il wrapper ripete i due resize una volta sola: con un callback che
+  # fa scorrere il piano a ogni resize il bug resta. Un gestore +trap+ che
+  # scrive sul piano durante questi passi può scrivere sulla riga sbagliata.
+  # Se il secondo dei due resize fallisce (memoria esaurita) il piano resta
+  # con una colonna in più e il metodo solleva PlaneError.
+  #
+  # Bug noto di 3.0.17 non aggirato: su un piano che ha fatto scroll i resize
+  # che il C fa da solo permutano o perdono righe. Sono il resize dello
+  # stdplane quando il terminale cambia dimensione, quello di un figlio con
+  # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
+  # piano con un bitmap non viene raddrizzato.
   #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
-  # {#contents}, {#resize_region}, il controllo dei glifi larghi tagliati)
+  # {#contents}, {#resize_region}, il controllo dei glifi larghi tagliati,
+  # l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
   # libreria 3.0.17 e se quei campi coincidono con i valori dell'API pubblica;
   # altrimenti non fanno nulla e il bug resta.
@@ -475,7 +494,9 @@ module Notcurses
     # Trampolino C → Ruby per un callback di resize: le eccezioni restano nel
     # contesto e il C riceve -1. Prima del callback rimette la cella base dei
     # piani che il C ha appena ridimensionato senza conservare niente
-    # (keeping_base_cell): il callback può riempire l'egcpool (ICH-531).
+    # (keeping_base_cell): il callback può riempire l'egcpool (ICH-531). Nella
+    # stessa lista c'è l'azzeramento di logrow dei piani che il C ha appena
+    # riscritto dopo uno scroll (rewriting_rows, ICH-214).
     # @api private
     # @return [::FFI::Function]
     def self.ruby_resize_function(context, callable)
@@ -529,7 +550,9 @@ module Notcurses
     # {#resize_realign}): il wrapper li scrive nei campi privati della copia
     # (vedi "Campi privati" nella classe). Un callback di resize interno di un
     # widget non viene copiato (con il C la copia andrebbe in crash al primo
-    # resize).
+    # resize). Di un piano che ha fatto scroll il C copia le righe nell'ordine
+    # della memoria: il wrapper dà alla copia la stessa riga in cima, e la
+    # copia mostra le righe nell'ordine dell'originale.
     #
     # @return [Plane] il duplicato; con un blocco, il valore del blocco (il
     #   duplicato viene distrutto alla fine)
@@ -538,8 +561,14 @@ module Notcurses
     def duplicate(&block)
       created = Guard.run do
         src = to_ptr
+        top = (from = internals(src)) && from[:logrow]
         ptr = FFI.ncplane_dup(src, ::FFI::Pointer::NULL)
         Util.check_ptr!(ptr, PlaneError, 'ncplane_dup')
+        # ncplane_dup copia il framebuffer in ordine fisico e lascia logrow a 0 (notcurses.c:783-788) (ICH-214):
+        # prima di ogni altra chiamata sulla copia, che la leggerebbe con le righe ruotate
+        if top && (to = internals(ptr))
+          to[:logrow] = top % to[:leny]
+        end
         copy = Plane.new(ptr, owned: true, context: @context)
         # il resizecb copiato dal C: un trampolino Ruby deve restare vivo anche per la copia
         copy.adopt_options!(margins: @margins, resizecb: @resize_fn, resize: @resize)
@@ -586,6 +615,10 @@ module Notcurses
     # per riconoscere un piano con un bitmap (vedi "Campi privati" nella
     # classe): senza, quelle celle non contano come glifi.
     #
+    # Su un piano che ha fatto scroll le righe restano nell'ordine che si vede:
+    # prima del resize il wrapper le raddrizza con due resize in più, il primo
+    # con una colonna in più (vedi "Righe dopo uno scroll" nella classe).
+    #
     # @param rows [Integer] nuove righe, >= 1
     # @param cols [Integer] nuove colonne, >= 1
     # @return [self]
@@ -599,8 +632,9 @@ module Notcurses
         Util.integer!(rows, 'rows', 1..Util::UINT32.max)
         Util.integer!(cols, 'cols', 1..Util::UINT32.max)
         ptr = to_ptr
+        rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
-        rc = FFI.ncplane_resize_simple(ptr, rows, cols)
+        rc |= FFI.ncplane_resize_simple(ptr, rows, cols)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_resize_simple')
@@ -626,9 +660,9 @@ module Notcurses
     # toglie. In quel caso, cioè quando keep_x + x_off > -y_off * cols, i
     # callback di resize dei figli vengono chiamati due volte: la prima con il
     # piano più alto e spostato in su rispetto al risultato. Su un piano che ha
-    # già fatto scroll il resize in due passi conserva anche l'ordine delle
-    # righe, che negli altri resize cambia (bug noto, nella descrizione della
-    # classe). Un callback che nel primo passo ridimensiona il piano lavora
+    # fatto scroll le righe restano nell'ordine che si vede, come in {#resize}
+    # (altri due resize prima, vedi "Righe dopo uno scroll" nella classe).
+    # Un callback che nel primo passo ridimensiona il piano lavora
     # sul piano intermedio: ne può togliere le righe conservate invece di
     # quelle vuote in più, e il secondo passo allora fallisce (PlaneError).
     # Il resize in due passi costa di più: circa 2 ms invece di 0,2 su un
@@ -692,6 +726,10 @@ module Notcurses
         end
 
         ptr = to_ptr
+        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:842-849): prima
+        # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
+        inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
+        straight = inside ? straighten_rows!(ptr) : 0
         settle_cut_glyphs!(ptr)
         # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:995-997) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
@@ -703,8 +741,7 @@ module Notcurses
         # 1013), controllati qui, e una malloc fallita (notcurses.c:918), controllata dopo il primo passo: negli
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
         # un figlio (che può anche aver spostato il piano)
-        two_steps = extra.positive? && address != @context.stdplane.address &&
-                    keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
+        two_steps = extra.positive? && address != @context.stdplane.address && inside
         st = two_steps && internals(ptr)
         old = st && fb_bytes(st)
         fb = st && st[:fb].address
@@ -722,7 +759,7 @@ module Notcurses
         release_unused!(ptr, pooled(old)) if old
         clear_cut_glyphs!(ptr, force: true) # con keep_x > 0 il contenuto si sposta anche a dimensioni invariate
         @context.raise_callback_errors!
-        Util.check!(rc, PlaneError, 'ncplane_resize')
+        Util.check!(rc | straight, PlaneError, 'ncplane_resize')
         self
       end
     end
@@ -730,7 +767,9 @@ module Notcurses
     # Ridimensiona il piano alle dimensioni della pila, cioè del terminale
     # (+ncplane_resize_maximize+), tenendo l'origine. Anche per un figlio la
     # misura è la pila, non il genitore. Un glifo largo tagliato dal nuovo bordo
-    # diventa una cella vuota, come in {#resize}.
+    # diventa una cella vuota, come in {#resize}. Su un piano che ha fatto
+    # scroll le righe restano nell'ordine che si vede, come in {#resize}; non
+    # sullo stdplane, che il wrapper non può raddrizzare.
     #
     # @return [self]
     # @raise [PlaneError] se il resize fallisce o se fallisce un callback
@@ -739,8 +778,9 @@ module Notcurses
     def resize_maximize
       Guard.run do
         ptr = to_ptr
+        rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
-        rc = FFI.ncplane_resize_maximize(ptr)
+        rc |= FFI.ncplane_resize_maximize(ptr)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_resize_maximize')
@@ -1314,8 +1354,15 @@ module Notcurses
     # l'output oltre il bordo fa crescere il piano (in basso se il piano
     # scorre, a destra altrimenti) invece di fallire o scorrere.
     #
+    # Su un piano che ha fatto scroll, accendere l'autogrow raddrizza prima le
+    # righe con due resize, che chiamano i callback di resize dei figli (vedi
+    # "Righe dopo uno scroll" nella classe): senza, la crescita perderebbe una
+    # riga.
+    #
     # @param enabled [Boolean]
-    # @raise [PlaneError] sullo stdplane (il C ignora la richiesta)
+    # @raise [PlaneError] sullo stdplane (il C ignora la richiesta), o se uno
+    #   dei due resize fallisce
+    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     # @raise [TypeError] se enabled non è true o false
     # @raise [ClosedError] se il piano è chiuso
     def autogrow=(enabled)
@@ -1324,7 +1371,11 @@ module Notcurses
         value = Util.c_bool(enabled, 'enabled')
         raise PlaneError, "l'autogrow dello stdplane non si può cambiare" if stdplane?
 
+        # la crescita è un realloc dentro il C, che tratta il framebuffer in ordine fisico (notcurses.c:899-914)
+        rc = enabled ? straighten_rows!(ptr) : 0
         FFI.ncplane_set_autogrow(ptr, value)
+        @context.raise_callback_errors!
+        Util.check!(rc, PlaneError, 'ncplane_resize')
       end
     end
 
@@ -1392,7 +1443,8 @@ module Notcurses
     # un numero pari di colonne e celle con soli "", " ", "▀", "▄" o "█"; la
     # rotazione perde informazione (cw e poi ccw non restituisce l'originale).
     # La cella base resta com'era (vedi {#resize_region}, resize che non
-    # conserva niente).
+    # conserva niente). Su un piano che ha fatto scroll ruota le righe
+    # nell'ordine che si vede (vedi "Righe dopo uno scroll" nella classe).
     #
     # @return [self]
     # @raise [PlaneError] se la rotazione non è possibile (anche sullo
@@ -1401,7 +1453,8 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def rotate_cw
       Guard.run do
-        rc = keeping_base_cell { FFI.ncplane_rotate_cw(to_ptr) }
+        ptr = to_ptr
+        rc = keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_cw(ptr) } }
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_rotate_cw')
         self
@@ -1416,7 +1469,8 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def rotate_ccw
       Guard.run do
-        rc = keeping_base_cell { FFI.ncplane_rotate_ccw(to_ptr) }
+        ptr = to_ptr
+        rc = keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_ccw(ptr) } }
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, 'ncplane_rotate_ccw')
         self
@@ -1721,6 +1775,9 @@ module Notcurses
     # (copie vecchie nel pool, PlaneError anche con spazio nel pool) e il
     # processo può andare in crash.
     #
+    # Se dst ha fatto scroll, le sue righe restano nell'ordine che si vede
+    # (vedi "Righe dopo uno scroll" nella classe).
+    #
     # @param dst [Plane] piano di destinazione, della stessa pila
     # @return [self]
     # @raise [PlaneError] se dst è il piano stesso o sta in un'altra pila, se
@@ -1740,9 +1797,13 @@ module Notcurses
         # trap girano comunque: i controlli di release_unused! e undo_merge! rileggono dst prima di toccarlo
         lost = Thread.handle_interrupt(Object => :never) do
           old = (st = internals(target)) && fb_bytes(st)
+          top = st && st[:logrow]
           blanked = blank_orphan_lefts!(ptr)
           begin
             Util.check!(FFI.ncplane_mergedown_simple(ptr, target), PlaneError, 'ncplane_mergedown_simple')
+            # il C ha scritto il framebuffer nuovo dalla riga 0, nell'ordine che si vede, e ha lasciato logrow
+            # (render.c:596-603) (ICH-214); il C fallisce solo prima di cambiare il framebuffer (render.c:521-590)
+            st[:logrow] = 0 if st
           ensure
             blanked.each { |cell, bytes| cell.write_bytes(bytes) }
           end
@@ -1750,7 +1811,12 @@ module Notcurses
           st = old && internals(target)
           fresh = st && fb_bytes(st)
           if fresh && lost_egc?(fresh, st[:lenx])
-            undo_merge!(target, st, old, fresh) ? :undone : :lost
+            if undo_merge!(target, st, old, fresh)
+              st[:logrow] = top # il framebuffer di prima torna con la sua riga in cima
+              :undone
+            else
+              :lost
+            end
           else
             release_unused!(target, pooled(old)) if fresh
             nil
@@ -2870,6 +2936,33 @@ module Notcurses
       Util.with_resource(FadeContext.new(self), &block)
     end
 
+    # Fotografia dei colori per {FadeContext} (+ncfadectx_setup+). Il C legge i
+    # colori nell'ordine che si vede (fade.c:36-38) e i passi li scrivono
+    # nell'ordine della memoria (fade.c:122, 185): su un piano che ha fatto
+    # scroll il wrapper porta logrow a 0 per la sola lettura, così i due
+    # ordini coincidono (ICH-214). Uno scroll fatto da un gestore trap durante
+    # la chiamata sposta logrow: il ripristino lo somma a quello di prima.
+    #
+    # @api private
+    # @return [::FFI::Pointer] ncfadectx*, NULL se il terminale non permette le
+    #   dissolvenze
+    # @raise [ClosedError] se il piano è chiuso
+    def fade_setup
+      Guard.run do
+        ptr = to_ptr
+        st = internals(ptr)
+        top = st ? st[:logrow] : 0
+        return FFI.ncfadectx_setup(ptr) if top.zero?
+
+        st[:logrow] = 0
+        begin
+          FFI.ncfadectx_setup(ptr)
+        ensure
+          st[:logrow] = (st[:logrow] + top) % st[:leny]
+        end
+      end
+    end
+
     # --- registro interno ---
 
     # @api private
@@ -3031,6 +3124,86 @@ module Notcurses
       st = Internals.new(ptr)
       st if st[:leny] == FFI.ncplane_dim_y(ptr) && st[:lenx] == FFI.ncplane_dim_x(ptr) &&
             st[:scrolling] == FFI.ncplane_scrolling_p(ptr) && st[:autogrow] == FFI.ncplane_autogrow_p(ptr)
+    end
+
+    # Esegue il blocco, una chiamata C che riscrive il framebuffer di ptr dalla riga fisica 0 nell'ordine che si
+    # vede, ma lascia logrow com'era dopo l'ultimo scroll (ICH-214): il resize che copia le celle
+    # (notcurses.c:972-1002) e la rotazione (fill.c:446-451). Dopo, porta logrow a 0. Il C ha riscritto il
+    # framebuffer se è riuscito, o se il framebuffer è cambiato (un callback nativo di un figlio ha restituito -1
+    # dopo il resize, notcurses.c:1002-1005); con una rotazione rifiutata o una malloc fallita non lo tocca.
+    # Il wrapper scrive solo l'intero logrow, che il C riduce modulo le righe (internal.h:486-489): un gestore
+    # trap che scrive sul piano prima di questa scrittura trova le righe ruotate. Con early (un resize, che
+    # chiama i callback dei figli dopo aver riscritto il framebuffer, notcurses.c:1002-1005) logrow va a 0
+    # prima del primo callback Ruby di resize (ruby_resize_function): il callback vede le righe dritte, un suo
+    # resize del piano non rientra in straighten_rows! e un suo scroll resta (review della PR #57). Senza early
+    # (la rotazione, che scrive le celle dopo i callback del suo resize) logrow va a 0 solo dopo la chiamata.
+    # @return [Integer] il ritorno del blocco
+    def rewriting_rows(ptr, early: false)
+      st = internals(ptr)
+      fb = st && st[:fb].address
+      zeroed = false
+      zero = lambda do |_done|
+        next if zeroed
+
+        st[:logrow] = 0
+        zeroed = true
+      end
+      @context.base_restores << zero if early && st
+      rc = yield
+      st[:logrow] = 0 if st && !zeroed && (rc.zero? || st[:fb].address != fb)
+      rc
+    ensure
+      @context.base_restores.delete(zero)
+    end
+
+    # Rimette le righe di ptr nell'ordine fisico dopo uno scroll (logrow diverso da 0), prima di un resize o
+    # della crescita per autogrow: a colonne invariate il C riusa il framebuffer com'è (realloc,
+    # notcurses.c:899-914), rilascia gli EGC per riga logica (904-909) e aggiunge o toglie le righe in fondo
+    # alla memoria, quindi perde o sposta righe (ICH-214). Due resize del C a contenuto invariato, il primo con
+    # una colonna in più, passano dal percorso che copia le righe nell'ordine che si vede (notcurses.c:915-918,
+    # 967-1000): con keepx e xoff a 0 il ciclo di rilascio di notcurses.c:995-997 tocca solo la colonna in più.
+    # I callback di resize dei figli girano due volte; un glifo largo che uno di loro scrive sulla colonna in più
+    # resta tagliato dal secondo resize, e il controllo dei bordi lo svuota. Se un callback ha ridimensionato il
+    # piano durante il primo resize, il secondo non serve. Se un callback fa scorrere il piano nel secondo
+    # resize, logrow torna diverso da 0 e il resize del chiamante sbaglierebbe ancora: il wrapper ripete i due
+    # resize una volta sola (again), perché un callback che fa scorrere il piano a ogni resize non finirebbe mai.
+    # Non tocca lo stdplane (ncplane_resize lo rifiuta,
+    # notcurses.c:1013) né un piano con un bitmap (il resize lo staccherebbe, notcurses.c:872-874, 920-934).
+    # @return [Integer] 0, o il valore negativo di un callback nativo di un figlio (i resize restano applicati)
+    def straighten_rows!(ptr, again: true)
+      st = internals(ptr)
+      return 0 if st.nil? || st[:logrow].zero? || !st[:sprite].null? || !st[:tam].null? ||
+                  ptr.address == @context.stdplane.address
+
+      rows, cols = dims
+      wider = [rows, cols + 1]
+      settle_cut_glyphs!(ptr)
+      fb = st[:fb].address
+      rc = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
+      Util.check!(rc, PlaneError, 'ncplane_resize') if st[:fb].address == fb # malloc fallita: piano invariato
+      if dims == wider
+        cursor = [st[:y], st[:x]]
+        # il resize che toglie la colonna in più rilascia gli EGC delle celle perse solo sulla riga 0
+        # (notcurses.c:995-997: parte dall'indice nel framebuffer nuovo): quelli che un callback ha scritto
+        # sulle altre righe resterebbero nell'egcpool. Li rilascia prima il C, svuotando la colonna
+        Util.check!(FFI.ncplane_erase_region(ptr, 0, cols, rows, 1), PlaneError, 'ncplane_erase_region')
+        back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
+        rc |= back
+        # con la malloc fallita il C restituisce -1 e non tocca il piano. La larghezza da sola non basta: un
+        # callback può aver riallargato il piano dopo un resize riuscito
+        if back != 0 && dims == wider
+          @context.raise_callback_errors!
+          raise PlaneError, 'ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più ' \
+                            "(#{wider.join("x")})"
+        end
+        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:937-939), e
+        # la scrittura dopo coprirebbe l'ultimo carattere. ncplane_cursor_move_yx rifiuta x == colonne
+        # (notcurses.c:729): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
+        st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
+      end
+      clear_cut_glyphs!(ptr, force: true)
+      rc |= straighten_rows!(ptr, again: false) if again
+      rc
     end
 
     # Esegue il blocco, che fa un resize del C senza conservare niente (anche la rotazione, che ridimensiona il
@@ -4236,9 +4409,11 @@ module Notcurses
   # fotografia è solo memoria, non dipende dalla vita del piano o del
   # contesto: {#close} la libera, e se dimentichi di chiuderla la libera il GC.
   #
-  # Bug noto di 3.0.17 non aggirato: su un piano che ha già fatto scroll i
-  # colori fotografati vengono applicati alle righe sbagliate. Dopo un resize
-  # del piano i colori non corrispondono più (senza rischi per la memoria).
+  # Su un piano che ha fatto scroll ogni riga tiene i suoi colori (vedi "Righe
+  # dopo uno scroll" in {Plane}), anche sullo stdplane. I colori restano legati
+  # alle righe in memoria: se il piano scorre dopo la fotografia, la riga nuova
+  # prende i colori fotografati della riga uscita. Dopo un resize del piano i
+  # colori non corrispondono più (senza rischi per la memoria).
   #
   # @example
   #   plane.fade_context do |fc|
@@ -4276,7 +4451,7 @@ module Notcurses
       Guard.run do
         raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
-        raw = FFI.ncfadectx_setup(plane.to_ptr)
+        raw = plane.fade_setup
         raise PlaneError, 'ncfadectx_setup ha restituito NULL: il terminale non permette le dissolvenze' if raw.null?
 
         @ptr = ::FFI::AutoPointer.new(raw, RELEASER)

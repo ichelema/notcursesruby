@@ -1090,6 +1090,389 @@ RSpec.describe Notcurses::Plane do
         expect { odd.rotate_cw }.to raise_error(Notcurses::PlaneError)
       end
     end
+
+    # ICH-214. Dopo uno scroll logrow non è 0 (notcurses.c:1777), e il C di 3.0.17 sbaglia l'ordine delle righe:
+    # ncplane_dup copia il framebuffer in ordine fisico (notcurses.c:788), il resize a colonne invariate lo
+    # riusa in ordine fisico (notcurses.c:899-914), quello che cambia le colonne, la rotazione e la fusione lo
+    # riscrivono dalla riga 0 senza azzerare logrow (notcurses.c:972-1002, fill.c:448-451, render.c:602-603).
+    describe 'ordine delle righe dopo uno scroll (ICH-214)' do
+      let(:texts) { %w[aaaaaa bbbbbb cccccc dddddd eeeeee] }
+      let(:visible) { texts.last(4) }
+
+      def rows_of(plane)
+        rows, cols = plane.dims
+        Array.new(rows) { |y| Array.new(cols) { |x| (egc = plane.at(y: y, x: x).egc).empty? ? '.' : egc }.join }
+      end
+
+      # Piano 4x6 che ha fatto uno scroll: mostra lines[1..4]. paint gira prima di ogni riga.
+      def scrolled(lines = texts, paint: nil)
+        with_parent(rows: 4, cols: 6, y: 0, x: 0, vscroll: true) do |p|
+          lines.first(4).each_with_index do |line, y|
+            paint&.call(p)
+            p.putstr(line, y: y, x: 0)
+          end
+          p.putstr("\n#{lines[4]}")
+          yield p
+        end
+      end
+
+      it 'duplicate copia le righe nel loro ordine, e la copia scorre come il piano (prima: ultima riga in cima)' do
+        scrolled do |p|
+          p.duplicate do |copy|
+            expect(rows_of(copy)).to eq(visible)
+            expect(copy.contents).to eq(p.contents)
+            copy.putstr("\nffffff")
+            expect(rows_of(copy)).to eq(%w[cccccc dddddd eeeeee ffffff])
+          end
+          expect(rows_of(p)).to eq(visible)
+        end
+      end
+
+      {
+        'con più righe (prima: righe vuote in mezzo)' => [[6, 6], %w[bbbbbb cccccc dddddd eeeeee ...... ......]],
+        'con meno righe (prima: una riga persa)' => [[3, 6], %w[bbbbbb cccccc dddddd]],
+        'con più colonne (prima: righe ruotate)' => [[4, 8], %w[bbbbbb.. cccccc.. dddddd.. eeeeee..]],
+        'con meno colonne (prima: righe ruotate)' => [[4, 4], %w[bbbb cccc dddd eeee]],
+        'con meno righe e più colonne' => [[2, 7], %w[bbbbbb. cccccc.]]
+      }.each do |name, (size, want)|
+        it "resize #{name} tiene le righe nel loro ordine" do
+          scrolled do |p|
+            expect(p.resize(*size)).to equal(p)
+            expect(rows_of(p)).to eq(want)
+            first = want.first.delete('.')
+            expect(p.contents(y: 0, rows: 1, cols: first.size)).to eq(first)
+          end
+        end
+      end
+
+      it 'dopo il resize il piano continua a scorrere nel suo ordine' do
+        scrolled do |p|
+          p.resize(4, 8)
+          p.putstr("\nffffffff", y: 3, x: 0)
+          expect(rows_of(p)).to eq(%w[cccccc.. dddddd.. eeeeee.. ffffffff])
+        end
+      end
+
+      it 'resize_region a colonne invariate e resize_maximize tengono le righe nel loro ordine' do
+        scrolled do |p|
+          p.resize_region(rows: 5, cols: 6, keep_rows: 4, keep_cols: 6)
+          expect(rows_of(p)).to eq(visible + ['......'])
+        end
+        scrolled do |p|
+          p.resize_maximize
+          expect(p.dims).to eq(nc.dims)
+          expect(Array.new(4) { |y| p.contents(y: y, rows: 1, cols: 6) }).to eq(visible)
+        end
+      end
+
+      # review della PR #57: i due resize, con i callback dei figli, giravano prima del rifiuto del C
+      it 'resize_region rifiuta una regione fuori dal piano senza toccarlo e senza callback' do
+        scrolled do |p|
+          calls = 0
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            calls += 1
+            child.parent.move(2, 3)
+          })
+          state = -> { [p.yx, p.dims, p.cursor, rows_of(p)] }
+          before = state.call
+          expect { p.resize_region(rows: 3, cols: 6, keep_y: 99, keep_rows: 1, keep_cols: 6) }
+            .to raise_error(Notcurses::PlaneError, /ncplane_resize fallita/)
+          expect(calls).to eq(0)
+          expect(state.call).to eq(before)
+        end
+      end
+
+      it 'resize_marginalized tiene le righe nel loro ordine' do
+        with_parent(rows: 6, cols: 8, y: 0, x: 0) do |parent|
+          m = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
+          texts.first(4).each_with_index { |line, y| m.putstr(line, y: y, x: 0) }
+          m.putstr("\n#{texts[4]}")
+          parent.resize(7, 8)
+          expect(rows_of(m.resize_marginalized)).to eq(visible + ['......'])
+        end
+      end
+
+      it 'autogrow = true raddrizza le righe: la crescita non ne perde (prima: una riga persa)' do
+        scrolled do |p|
+          p.autogrow = true
+          p.putstr("\nffffff")
+          expect(rows_of(p)).to eq(visible + ['ffffff'])
+          expect(p.autogrow?).to be(true)
+        end
+      end
+
+      # review della PR #57: il secondo dei due resize porta il cursore da x == colonne all'ultima colonna
+      # (notcurses.c:937-939), e la scrittura dopo copriva l'ultimo carattere
+      it 'i due resize lasciano il cursore a fine riga: la scrittura dopo non copre l\'ultimo carattere' do
+        scrolled do |p|
+          expect(p.cursor).to eq([3, 6])
+          p.autogrow = true
+          expect(p.cursor).to eq([3, 6])
+          p.putstr('Z')
+          expect(rows_of(p)).to eq(visible + ['Z.....'])
+        end
+        scrolled do |p|
+          p.resize(4, 8)
+          p.putstr('Z')
+          expect(rows_of(p).last).to eq('eeeeeeZ.')
+        end
+      end
+
+      it 'rotate_cw e rotate_ccw ruotano le righe visibili (prima: risultato ruotato di una riga)' do
+        blocks = Array.new(5) { |i| ('█' * (i + 1)) + (' ' * (5 - i)) }
+        paint = lambda do |p|
+          p.set_fg_rgb(255, 255, 255)
+          p.set_bg_rgb(0, 0, 80)
+        end
+        scrolled(blocks, paint: paint) do |p|
+          expect(rows_of(p.rotate_cw)).to eq(%w[████████ ████▀▀██ ▀▀██████])
+        end
+        scrolled(blocks, paint: paint) do |p|
+          expect(rows_of(p.rotate_ccw)).to eq(%w[██████▀▀ ██▀▀████ ████████])
+        end
+      end
+
+      it 'una rotazione rifiutata lascia le righe nel loro ordine' do
+        scrolled do |p|
+          expect { p.rotate_cw }.to raise_error(Notcurses::PlaneError)
+          expect(rows_of(p)).to eq(visible)
+        end
+      end
+
+      it 'merge_down su una destinazione che ha fatto scroll tiene le righe nel loro ordine (prima: ruotate)' do
+        scrolled do |dst|
+          std.create_child(rows: 4, cols: 6, y: 0, x: 0) do |src|
+            src.putstr('X', y: 0, x: 0)
+            expect(src.merge_down(dst)).to equal(src)
+          end
+          expect(rows_of(dst)).to eq(%w[Xbbbbb cccccc dddddd eeeeee])
+          dst.putstr("\nffffff")
+          expect(rows_of(dst)).to eq(%w[cccccc dddddd eeeeee ffffff])
+        end
+      end
+
+      it 'una fusione annullata lascia la destinazione nel suo ordine' do
+        with_parent(rows: 2, cols: 4, y: 0, x: 0, vscroll: true) do |dst|
+          dst.set_base(egc: "d#{"\u0301" * 6_000_000}")
+          dst.putstr('abcd', y: 0, x: 0)
+          dst.putstr('WXYZ', y: 1, x: 0)
+          dst.putstr("\nlast")
+          std.create_child(rows: 1, cols: 4, y: 1, x: 0) do |src|
+            src.putstr("B#{"\u0301" * 2_500_000}", y: 0, x: 0) # 5 MB: con la base e la copia non entra nei 16 MiB
+            expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /dst non è cambiato/)
+          end
+          expect([dst.contents(y: 0, rows: 1), dst.contents(y: 1, rows: 1)]).to eq(%w[WXYZ last])
+        end
+      end
+
+      it 'il resize conserva gli EGC lunghi di ogni riga' do
+        lines = %w[a b c d e].map { |base| "#{base}\u0301\u0302" * 6 } # 6 EGC di 5 byte: stanno nell'egcpool
+        scrolled(lines) do |p|
+          p.resize(5, 6)
+          expect(rows_of(p)).to eq(lines.last(4) + ['......'])
+          p.duplicate { |copy| expect(rows_of(copy)).to eq(rows_of(p)) }
+        end
+      end
+
+      it 'i callback di resize dei figli vedono anche la larghezza intermedia, una colonna in più' do
+        scrolled do |p|
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: ->(child) { seen << child.parent.dims })
+          p.resize(5, 6)
+          expect(seen).to eq([[4, 7], [4, 6], [5, 6]])
+          seen.clear
+          p.resize(6, 6) # il piano non ha più fatto scroll: un solo giro
+          expect(seen).to eq([[6, 6]])
+        end
+      end
+
+      # review della PR #57: il wrapper azzerava logrow dopo i callback dei figli, che vedevano le righe ruotate
+      it 'un callback che ridimensiona il genitore durante i due resize vede le righe dritte e non li ripete' do
+        scrolled do |p|
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            parent = child.parent
+            seen << [parent.dims, parent.contents(y: 0, rows: 1, cols: 6)]
+            raise 'troppi giri' if seen.size > 20
+
+            parent.resize(*parent.dims)
+          })
+          p.resize(5, 6)
+          expect(seen).to eq([[[4, 7], 'bbbbbb'], [[4, 6], 'bbbbbb'], [[5, 6], 'bbbbbb']])
+          expect(rows_of(p)).to eq(visible + ['......'])
+        end
+        scrolled do |p|
+          sizes = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            sizes << child.parent.dims
+            raise 'troppi giri' if sizes.size > 20
+
+            child.parent.resize(4, 6) # misura fissa: il secondo resize non serve
+          })
+          p.autogrow = true
+          expect(sizes).to eq([[4, 7], [4, 6]])
+          expect(rows_of(p)).to eq(visible)
+        end
+      end
+
+      { 'primo' => [4, 7], 'secondo' => [4, 6] }.each do |pass, size|
+        it "uno scroll del piano da un callback nel #{pass} dei due resize non fa perdere righe" do
+          scrolled do |p|
+            done = false
+            p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+              next if done || child.parent.dims != size
+
+              done = true
+              child.parent.scrollup
+            })
+            p.resize(3, 6)
+            expect(rows_of(p)).to eq(%w[cccccc dddddd eeeeee])
+          end
+        end
+      end
+
+      it 'un callback che riallarga il piano dopo il secondo resize non passa per un resize fallito' do
+        scrolled do |p|
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            rows, cols = child.parent.dims
+            child.parent.resize(rows, 7) if cols < 7
+          })
+          expect(p.resize(5, 8).dims).to eq([5, 8])
+          expect(rows_of(p)).to eq(visible.map { |row| "#{row}.." } + ['........'])
+        end
+      end
+
+      it 'un glifo largo scritto da un callback sulla colonna in più non resta tagliato sul bordo' do
+        scrolled do |p|
+          writer = lambda do |child|
+            parent = child.parent
+            4.times { |y| parent.putstr('界', y: y, x: 5) } if parent.dims == [4, 7]
+          end
+          p.create_child(rows: 1, cols: 1, resize: writer)
+          p.resize(5, 6)
+          expect(Array.new(5) { |y| p.at(y: y, x: 5).width }).to all(be < 2)
+          expect(p.putstr('zz', y: 0, x: 4)).to eq(2)
+          expect(rows_of(p)[1]).to start_with('ccccc')
+        end
+      end
+
+      # review della PR #57: il resize che toglie la colonna in più rilascia gli EGC della sola riga 0
+      # (notcurses.c:995-997), e quelli delle altre righe restavano nell'egcpool (16 MiB)
+      it 'gli EGC lunghi scritti da un callback sulla colonna in più non restano nell\'egcpool' do
+        scrolled do |p|
+          big = ->(base) { "#{base}#{"\u0301" * 3_000_000}" } # 6 MB
+          p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+            parent = child.parent
+            [1, 2].each { |y| parent.putstr(big.call('x'), y: y, x: 6) } if parent.dims == [4, 7]
+          })
+          p.autogrow = true
+          expect(p.putstr(big.call('y'), y: 0, x: 0)).to eq(1)
+          expect(p.at(y: 0, x: 0).egc.bytesize).to eq(6_000_001)
+          expect(rows_of(p).last(3)).to eq(visible.last(3))
+        end
+      end
+
+      it 'se il primo dei due resize fallisce il piano non cambia' do
+        scrolled do |p|
+          allow(Notcurses::FFI).to receive(:ncplane_resize).and_return(-1)
+          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /ncplane_resize fallita/)
+          expect([p.dims, rows_of(p)]).to eq([[4, 6], visible])
+        end
+      end
+
+      it 'se il secondo dei due resize fallisce il piano resta con una colonna in più, e il metodo lo dice' do
+        scrolled do |p|
+          calls = 0
+          allow(Notcurses::FFI).to receive(:ncplane_resize).and_wrap_original do |original, *args|
+            ((calls += 1) == 2) ? -1 : original.call(*args)
+          end
+          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /una colonna in più/)
+          expect([p.dims, rows_of(p)]).to eq([[4, 7], %w[bbbbbb. cccccc. dddddd. eeeeee.]])
+        end
+      end
+
+      it 'senza i campi privati (libreria diversa dalla 3.0.17) non corregge e non solleva' do
+        scrolled do |p|
+          allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
+          expect(p.duplicate(&:dims)).to eq([4, 6])
+          expect { p.rotate_cw }.to raise_error(Notcurses::PlaneError)
+          p.autogrow = true
+          expect(p.resize(4, 8).dims).to eq([4, 8])
+          expect(p.fade_context(&:iterations)).to be_between(1, 255) if nc.can_fade?
+        end
+      end
+
+      # regola 23: un callback di resize che cambia il piano durante i due resize
+      it 'un callback che fa scorrere, svuota o ridimensiona il piano durante i due resize non corrompe la memoria' do
+        skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+        script = <<~'RUBY'
+          require 'notcurses'
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            actions = [->(pl) { pl.putstr("\nzzzzzz") }, ->(pl) { pl.erase }, ->(pl) { pl.resize(2, 3) },
+                       ->(pl) { pl.resize(6, 9) }, ->(pl) { pl.putstr('界界界界', y: 0, x: 0) }]
+            actions.each do |action|
+              pl = nc.stdplane.create_child(rows: 4, cols: 6, vscroll: true)
+              ["a\u0301\u0302aaaaa", 'bbbbbb', 'cccccc', 'dddddd'].each_with_index { |s, y| pl.putstr(s, y: y, x: 0) }
+              pl.putstr("\neeeeee")
+              busy = false
+              pl.create_child(rows: 1, cols: 1, resize: lambda { |child|
+                next if busy
+
+                busy = true
+                begin
+                  action.call(child.parent)
+                ensure
+                  busy = false
+                end
+              })
+              [-> { pl.resize(5, 6) }, -> { pl.duplicate(&:contents) }, -> { pl.putstr("\nffffff") },
+               -> { pl.autogrow = true }, -> { pl.putstr("\ngggggg") }, -> { pl.contents }].each do |step|
+                step.call
+              rescue Notcurses::Error => e
+                puts e.class
+              end
+              pl.family_destroy
+            end
+            puts 'fine'
+          end
+        RUBY
+        status, out = NcHelpers.heap_check(script)
+        expect(status).to eq(0), out
+        expect(out).to include('fine')
+      end
+
+      # lo stdplane che scorre resta così per tutto il contesto: in un processo figlio
+      it 'sullo stdplane che ha fatto scroll duplicate, merge_down e le dissolvenze seguono le righe visibili' do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            std = nc.stdplane
+            rows, = std.dims
+            std.scrolling = true
+            rows.times do |y|
+              std.set_fg_rgb(2 * (y + 1), 0, 0)
+              std.putstr("r#{y}", y: y, x: 0)
+            end
+            std.set_fg_rgb(200, 0, 0)
+            std.putstr("\nlast")
+            ends = ->(pl) { [0, rows - 1].map { |y| pl.contents(y: y, rows: 1, cols: 4).strip } }
+            std.duplicate { |copy| puts "dup #{ends.call(copy).join(' ')}" }
+            # la dissolvenza prima della fusione, che azzera logrow; xterm-256color con COLORTERM sa sfumare
+            puts "can_fade #{nc.can_fade?}"
+            std.fade_context { |fc| fc.fadeout(fc.iterations / 2) }
+            puts "fade #{[0, rows - 1].map { |y| std.at(y: y, x: 0).channels.fg_rgb.first }.join(' ')}"
+            std.create_child(rows: 1, cols: 1, y: 0, x: 0) { |src| src.merge_down(std) }
+            puts "merge #{ends.call(std).join(' ')}"
+          end
+        RUBY
+        out, status, timed_out = NcHelpers.run_child(script, timeout: 30, env: {'TERM' => 'xterm-256color', 'COLORTERM' => 'truecolor'})
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out.force_encoding('UTF-8')).to include('dup r1 last', 'can_fade true', 'fade 2 100', 'merge r1 last')
+      end
+    end
   end
 
   describe 'cursore' do

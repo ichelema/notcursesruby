@@ -1171,6 +1171,38 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-214. Su un piano che ha fatto scroll il wrapper raddrizza le righe con due resize del C prima di un resize
+  # e quando si accende l'autogrow. Un piano con un bitmap resta com'è: il primo resize staccherebbe il bitmap
+  # (notcurses.c:872-874), e il figlio vedrebbe due resize.
+  def scrolled_bitmap_script = pixel_terminal_script(kitty: false) + <<~'RUBY'
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+      puts "pixel #{nc.pixel_support}"
+      host = nc.stdplane.create_child(rows: 4, cols: 10, vscroll: true)
+      host.putstr("a\nb\nc\nd\ne", y: 0, x: 0) # il piano scorre: logrow diverso da 0
+      rgba = "\xff".b * (32 * 80 * 4)
+      Notcurses::Visual.from_rgba(rgba, rows: 32, cols: 80) { |v| v.blit(plane: host, blitter: :pixel, scale: :none) }
+      seen = []
+      host.create_child(rows: 1, cols: 1, resize: ->(_) { seen << host.dims })
+      puts "logrow #{host.send(:internals, host.to_ptr)[:logrow]}"
+      host.autogrow = true
+      bitmap = begin
+        host.at(y: 0, x: 0)
+        'staccato'
+      rescue Notcurses::PlaneError
+        'attaccato'
+      end
+      puts "autogrow #{host.autogrow?} bitmap #{bitmap} resize #{seen.size}"
+    end
+    puts 'fine'
+  RUBY
+
+  it 'accendere l\'autogrow su un piano con un bitmap che ha fatto scroll non stacca il bitmap' do
+    out, status, timed_out = run_child(scrolled_bitmap_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include('pixel sixel', 'logrow 1', 'autogrow true bitmap attaccato resize 0', 'fine')
+    expect(status.exitstatus).to eq(0), out
+  end
+
   # ICH-550. Un blit :pixel su un piano esistente non scrive celle, e dopo il blit ncplane_at_yx_cell fallisce su
   # ogni cella (notcurses.c:274-277): il controllo dei glifi larghi di ICH-486 li prendeva per coperti a metà e
   # svuotava la sola metà sinistra. Il resize e i due render tolgono il bitmap: le celle tornano leggibili.
