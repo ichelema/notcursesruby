@@ -432,6 +432,13 @@ RSpec.describe Notcurses::Tree do
         expect(tree.focused).to eq('e')
         expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0'], [2, 2, 'e.0']])
         tree.close
+
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c], &drawer)
+        tree.delete([0]) # la prima voce: nessuna voce la precedeva
+        tree.redraw
+        expect(tree.focused).to eq('b')
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0']])
+        tree.close
       end
 
       it 'non lascia righe vuote in alto quando una voce si accorcia perché il secondo disegno le dà meno righe' do
@@ -448,6 +455,53 @@ RSpec.describe Notcurses::Tree do
         tree.next
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0']])
+        tree.close
+      end
+
+      it 'non lascia righe vuote in fondo se sopra ci sono voci nascoste, dopo add e delete' do
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c], &drawer)
+        tree.goto([2])
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0'], [2, 1, 'c.0']]) # tutte visibili: c non scende
+        tree.add([0], 'z')
+        tree.redraw
+        expect(tree.focused).to eq('c')
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'z.0'], [1, 1, 'a.0'], [2, 1, 'b.0'], [3, 1, 'c.0']])
+        tree.close
+
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e], &drawer)
+        tree.goto([4])
+        tree.redraw
+        3.times { tree.prev }
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0'], [2, 1, 'd.0'], [3, 1, 'e.0']])
+        tree.delete([4])
+        tree.redraw
+        expect(tree.focused).to eq('b')
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0'], [2, 1, 'c.0'], [3, 1, 'd.0']])
+        tree.close
+
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e], &drawer(rows: { 'e' => 4 }))
+        tree.goto([4])
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 4, 'e.0']])
+        tree.delete([4])
+        tree.redraw
+        expect(tree.focused).to eq('d')
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0'], [2, 1, 'c.0'], [3, 1, 'd.0']])
+        tree.close
+      end
+
+      it 'non lascia righe vuote in fondo se la voce sopra è tagliata, e scende solo quanto serve' do
+        tree = described_class.new(new_plane(rows: 5), items: %w[b c d e], &drawer(rows: { 'b' => 2, 'e' => 2 }))
+        tree.goto([3])
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0'], [2, 1, 'd.0'], [3, 2, 'e.0']]) # b tagliata
+        tree.delete([3])
+        tree.redraw
+        expect(tree.focused).to eq('d')
+        # d scende di 2 righe, b torna intera e lascia una riga vuota in alto: l'albero risale di una riga
+        expect(item_layout(tree.plane)).to eq([[0, 2, 'b.0'], [2, 1, 'c.0'], [3, 1, 'd.0']])
         tree.close
       end
 
