@@ -276,6 +276,24 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   FFI; un retry senza limite dei due resize quando un callback fa scorrere il piano (un solo giro in più, il resto è
   un limite scritto nello YARD); sopprimere i callback durante i due resize (cambierebbe il comportamento approvato).
   Non provata: una coppia di resize che arriva direttamente alle dimensioni chieste, con un giro di callback in meno.
+- Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58, scelte dell'utente del 2026-12-03):
+  - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
+    wrapper non mette un callback di resize sul piano del chiamante.
+  - `Tree` (ICH-221), riga del fuoco: scorrimento minimo. Il fuoco resta nella riga dell'ultimo disegno; se lì non
+    sta intero, l'albero scorre solo quanto serve. Una voce non disegnata entra dal fondo se segue il fuoco
+    dell'ultimo disegno, dall'alto se lo precede; per una voce cancellata vale il posto che aveva. Sopra la prima
+    voce non restano righe vuote. Dopo la seconda review: in fondo non restano righe vuote se sopra ci sono voci
+    nascoste o tagliate, e il fuoco scende di quelle righe. Scartato: lasciare il comportamento e restringere la
+    frase dello YARD. Limite scritto nello YARD: il wrapper riconosce una voce tagliata solo se il blocco
+    restituisce più righe di quelle del suo piano.
+  - `Menu` (ICH-219): un solo calcolo in Ruby del riquadro disegnato corregge insieme `mouse_selected` per le
+    sezioni a destra, `offer_input` per le sezioni a destra e le sezioni a sinistra che il C sposta perché non
+    entrano (due criteri aggiunti alla issue). Un clic su un separatore, su una voce disabilitata o fuori dalle voci
+    restituisce `false` senza chiamare il C.
+- Un `Plane` preso in prestito (`Context#plane_for`, `tracked: false`) risulta `closed?` appena il contesto
+  distrugge un altro piano, perché confronta la generazione del contesto (`Plane#closed?`). Un widget che usa un
+  piano del C non suo conserva il puntatore e chiede un `Plane` nuovo a ogni uso (`Tabbed#fit_header!`, lotto 10):
+  tenere il `Plane` in una variabile d'istanza dava `ClosedError` al `redraw` dopo la chiusura di un piano estraneo.
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e
@@ -384,6 +402,21 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   dopo un'operazione che aveva già corretto lo stato: passava anche con il fix spento. Per una spec di questo tipo
   spegni il fix a mano e controlla che fallisca. `gpt-bridge:reviewer` ha consegnato il report al primo tentativo.
   L'utente ha fatto il merge dopo i fix, con gate e CI verdi, senza rilanciare il verify e la review mirata.
+- Nel lotto 10 (PR #58) due giri di review hanno dato 4 finding (1 HIGH) e 1 finding MEDIUM. Tutti e cinque
+  nascevano da un cambio fatto dopo il primo disegno, che le spec del lotto non costruivano: resize del genitore con
+  una sezione del menu aperta, `delete` della voce con il fuoco, `add` sopra il fuoco, altezze delle voci che
+  dipendono dalle righe del piano. Per un widget che tiene stato fra un disegno e l'altro prova ogni regola anche
+  dopo resize, `add` e `delete`. Il secondo reviewer ha trovato il suo finding con un test casuale: 600 alberi,
+  sequenze di `next`, `prev`, `goto`, `add`, `delete` e `redraw`, con gli invarianti delle regole (fuoco intero nel
+  piano, nessuna riga vuota in alto, voci impilate quando entrano tutte): 12 fallimenti. Un test così, scritto
+  prima della review, costa pochi minuti. Altre due lezioni dei finding: una geometria ricalcolata in Ruby non prova
+  che il C abbia disegnato (dopo un resize fallito `ncmenu_unroll` lascia la sezione aperta senza riquadro); un
+  metodo che restituisce `true` per «fatto» controlla lo stato dopo la chiamata C, non la sola chiamata
+  (`Menu#offer_input` e `selected`). Nel primo giro `gpt-bridge:reviewer` ha consegnato il report al primo
+  tentativo. Nel secondo ha finito tre volte senza l'hand-back (50 chiamate ai tool), anche dopo due `SendMessage`,
+  il secondo con la richiesta esplicita del tool `SubagentHandback`: il ripiego su `trinity:reviewer` ha consegnato
+  in circa 10 minuti. L'utente ha fatto il merge dopo il fix del secondo giro, con gate e CI verdi, senza review
+  mirata su quel commit e senza verify.
 - Il verify di un blit `:pixel` si fa sul terminale finto a pixel delle spec, perché `ncvt` non ha la grafica a
   pixel. Per vedere lo schermo, lo script salva i byte arrivati al master del pty e `ncvt` li riproduce:
   `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat file"`. Senza `stty -echo` le risposte di Ghostty alle query

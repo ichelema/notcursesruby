@@ -13,19 +13,17 @@ gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K (fatto: ICH-609 nel lot
 PR #51; ICH-612 nel lotto 25, PR #54), gruppo L (fatto: ICH-610 nel lotto 23, PR #52), gruppo R (fatto: ICH-628 nel
 lotto 24, PR #53; scelta dell'utente del 2026-12-01, prima di ICH-612), gruppo A (fatto: ICH-542 nel lotto 26, PR #55; la issue resta in
 Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), gruppo B (fatto: ICH-560,
-ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), poi lotti 10–14, gruppi
+ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
+ICH-221 e ICH-219, PR #58), poi lotti 11–14, gruppi
 D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
-ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
+ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, nata nel lotto 10, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
 | Lotto | Prefisso | Issue | Titolo |
 | --- | --- | --- | --- |
-| 10 | `bug` | ICH-220 | Fai seguire l'intestazione di Tabbed ai ridimensionamenti del piano |
-| 10 | `bug` | ICH-221 | Correggi lo scostamento del focus in Tree con elementi di altezza diversa |
-| 10 | `bug` | ICH-219 | Correggi la perdita della selezione in Menu al clic su un separatore e mouse_selected per le sezioni allineate a destra |
 | 11 | `bug` | ICH-459 | Chiudi ogni figlio di un contenitore UI quando la chiusura di un figlio o il cambio di focus solleva un'eccezione |
 | 11 | `bug` | ICH-460 | Mantieni visibili tutti i pulsanti di Dialog su un'area molto stretta |
 | 11 | `bug` | ICH-461 | Dai il focus a un componente che diventa visibile quando nessuno ha il focus |
@@ -56,6 +54,7 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 | W | ICH-637 | Bug Medium del lotto 28: `Plane#rotate_cw` e `#rotate_ccw` corrompono la memoria quando il callback di resize di un figlio ridimensiona il piano durante la rotazione (`fill.c:446-451`; [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»). Presente anche prima del lotto 28. Prima del fix l'utente sceglie la strada (regola 14): per esempio rifiutare con un errore chiaro il resize dello stesso piano fatto da un callback durante la rotazione. Da sola; tocca `plane.rb`. Il posto nell'ordine lo sceglie l'utente |
 | X | ICH-638 | Improvement Low del lotto 28: dopo i due resize di `straighten_rows!` il wrapper rimette il cursore a fine riga scrivendo il campo privato `x`, oltre a `logrow` (finding 1 della review della PR #57). La issue chiede una strada senza quella scrittura, oppure la conferma dell'utente ([lezioni.md](lezioni.md), «Scelte di design chiuse»). Già scartati: `ncplane_cursor_move_yx` e `_rel`, riscrivere l'ultima cella, un'altra coppia di resize. Da sola; tocca `plane.rb`. Il posto nell'ordine lo sceglie l'utente |
 | Y | ICH-639 | Bug Low del lotto 28 (chiusura): `Plane#resize` e `#resize_region` che tolgono colonne lasciano nell'egcpool gli EGC lunghi delle celle tagliate nelle righe dopo la 0 (`notcurses.c:995-997`; [bug-notcurses.md](bug-notcurses.md), tabella «Piani»). Misurato il 2026-12-03 su `b534d8e`: piano 4x7 con due EGC da 6 MB in colonna 6 delle righe 1 e 2, `resize(4, 5)`, poi una scrittura da 6 MB fallisce per pool pieno; con gli stessi EGC nella riga 0 riesce. Strada possibile: svuotare le colonne tagliate con `ncplane_erase_region` prima del resize, come fa `straighten_rows!` per la sua colonna in più; da controllare glifi larghi a cavallo del taglio, bitmap e resize rifiutato dal C. Da sola; tocca `plane.rb` come i gruppi D, W e X. Il posto nell'ordine lo sceglie l'utente |
+| Z | ICH-640 | Bug Medium del lotto 10: `Menu.new` con due sezioni dopo il divisore `:right` può terminare il processo con SIGABRT (`free(): invalid pointer` in `ncmenu_create`; [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»). Misurato il 2026-12-03 su `12931cc`; la causa è letta nel C e non provata con un debugger. Prima del fix l'utente sceglie la strada (regola 14): per esempio rifiutare prima della chiamata C le sezioni che `write_header` non riesce a scrivere, oppure ammettere una sola sezione dopo `:right`. Da sola; tocca `widgets/menu.rb`. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
 

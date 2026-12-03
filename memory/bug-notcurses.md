@@ -142,7 +142,10 @@ di copertura.
 | `ncmenu_item_set_status`: `strcmp` su NULL (divisori, separatori), logica invertita (`menu.c:788-791`) | rifiuto, e doppia chiamata solo quando lo stato cambia |
 | `ncmenu_nextitem`/`previtem` leggono `sections[-1]` se la sezione 0 non si apre (`menu.c:599`, `620`) | il wrapper apre prima un'altra sezione |
 | `ncmenu_nextsection`/`prevsection`: ciclo infinito senza sezioni apribili (`menu.c:566-589`) | false senza chiamare il C |
-| Un clic su una voce la seleziona ma restituisce false (`menu.c:721-726`) | `offer_input` restituisce true |
+| Un clic su una voce la seleziona ma restituisce false (`menu.c:721-726`) | `offer_input` restituisce true; dal lotto 10 il clic sulle voci non arriva più al C (righe sotto) |
+| `dup_menu_section` non inizializza il flag `disabled` dei separatori (`menu.c:172-175`) e `ncmenu_offer_input` lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventa la voce selezionata e `ncmenu_selected` restituisce NULL (20 menu su 20 in due corse, 0 su 20 in altre due) | fuori dalla barra `Menu#offer_input` trova da sé la voce sotto il clic (`item_under`) e non passa il clic al C: un clic su un separatore, su una voce disabilitata o fuori dalle voci restituisce false e non cambia nulla (lotto 10, ICH-219) |
+| `ncsection_click_index` cerca le voci in colonne diverse da quelle del riquadro che disegna `ncmenu_unroll` (`menu.c:657-664` contro `471-475`): per una sezione dopo `:right` usa la larghezza delle voci e non quella del nome (con nome largo 14 e voci larghe 4 lo scarto è di 10 colonne), e ignora lo spostamento a sinistra di un riquadro che non entra. Dopo un resize che stringe il piano la colonna cercata può essere fuori dal piano, e il C scarta il clic (`menu.c:715-717`) | lo specchio delle sezioni tiene `xoff` e `bodycols` come li calcola il C (`menu.c:138-165`, `202-211`) e `item_under` ricalcola il riquadro disegnato; `mouse_selected` è scritto in Ruby e `ncmenu_mouse_selected` non è più chiamata; `offer_input` sposta la selezione con `ncmenu_nextitem` (al massimo tante chiamate quante le voci) e restituisce true solo se la voce cliccata è quella selezionata (lotto 10, ICH-219) |
+| Dopo un resize del genitore che non lascia spazio al riquadro della sezione aperta, `resize_menu` stringe il piano (`menu.c:365`) e `ncmenu_unroll` segna la sezione come aperta (`menu.c:466`) ma fallisce prima di disegnare il riquadro (`menu.c:473-482`): il resize solleva `PlaneError`, il piano resta con la sola barra e `ncmenu_selected` dà ancora una voce | `item_under` non trova voci se l'origine calcolata del riquadro è negativa. Misurato: alla creazione il piano del menu è largo quanto serve alla sezione più larga e alto quanto la sezione più alta, anche oltre il genitore (genitore 8x10, piano 5x11), quindi il caso nasce solo da un resize (lotto 10, ICH-219) |
 | Un evento con id 0 apre la prima sezione senza scorciatoia (`menu.c:746`) | in tutti i widget gli eventi con id 0 e `0xffffffff` non vanno al C |
 | `ncreader_offer_input` con 4 codepoint legge oltre `eff_text` (`reader.c:404-410`) | il testo dell'evento lo scrive il wrapper, come farebbe il C |
 | Backspace a inizio riga sposta solo la copia nascosta, poi abort (`reader.c:265`, `90`) | il wrapper riallinea vista e cursore del terminale |
@@ -174,11 +177,13 @@ di copertura.
 | Indentazione più larga del piano: piani di larghezza negativa (`tree.c:444`) | rifiutata |
 | Dopo un resize più piccolo la riga attiva resta fuori dal piano e `nctree_redraw` fallisce (`tree.c:522`) | fuoco riposizionato e nuovo tentativo |
 | `nctree_goto` è uno stub (`tree.c:609-616`) | `Tree#goto` in Ruby |
+| Con voci di altezze diverse la riga del fuoco è sbagliata: `nctree_prev` toglie alla riga attiva l'altezza della voce che perde il fuoco, non di quella che lo prende (`tree.c:349-361`), e `nctree_next` ferma la riga all'ultima del piano senza guardare l'altezza della voce nuova (`tree.c:396-408`). Misurato: righe vuote in alto dopo ogni `prev`; dopo `next` una voce di più righe in fondo mostra solo la prima riga | la riga del fuoco la sceglie il wrapper (`Tree#focus_row`): il fuoco riceve un piano alto quanto l'albero e va nella riga dell'ultimo disegno riuscito, limitata perché la voce stia intera; il C rilegge la riga attiva dalla posizione di quel piano (`tree.c:550`), senza campi privati. `redraw` ridisegna finché restano righe vuote in alto, e una volta con il fuoco più in basso se restano righe vuote in fondo con voci nascoste o tagliate sopra. Le regole sono in «Scelte di design chiuse» di [lezioni.md](lezioni.md) (lotto 10, ICH-221) |
 | `nctabbed_rotate`, `nctab_move_left`/`right` senza tab: crash (`tabbed.c:335-363`) | `rotate` senza tab non fa nulla; gli altri due non si possono chiamare (il `Tab` è chiuso) |
 | Nome di un tab o separatore NULL: crash (`tabbed.c:247`, `457`, `480`) | `TypeError`/`ArgumentError`; rifiutati anche i caratteri di controllo |
 | `nctab_move` con `after` e `before` ha il controllo di adiacenza invertito (`tabbed.c:305`) | si accetta solo uno dei due |
 | `nctab_move` non aggiorna `leftmost` (`tabbed.c:303-332`) | corretto con `nctabbed_rotate` |
 | Nessuna funzione di `tabbed.c` controlla che un tab appartenga al widget | controllo in Ruby (`ArgumentError`) |
+| `nctabbed_redraw` chiede al piano dell'intestazione un resize a -1 righe, che fallisce senza errore (`tabbed.c:35`, `39`): l'intestazione non segue il resize del piano. Con `NCTABBED_OPTION_BOTTOM` la mette sulla riga `rows - 2` (`tabbed.c:37`, `191`), sopra l'ultima riga del contenuto. Senza tab esce prima di ridimensionare il contenuto (`tabbed.c:27-31`) | il C non espone il piano dell'intestazione: `Tabbed.new` lo trova come figlio nuovo del piano del widget che non è il contenuto (`ncpile_top`, `ncplane_below`, `ncplane_parent`). `redraw` e `ensure_selected_header_visible` lo portano alla larghezza del piano con `Plane#resize` (`fit_header!`), con `bottom: true` lo spostano sull'ultima riga, anche subito dopo `new`; senza tab `redraw` ridimensiona anche il contenuto, e sotto 2 righe solleva `WidgetError` (lotto 10, ICH-220) |
 
 Il `Reel` in Ruby segue l'header di `ncreel` dove il C non lo fa: `infinite_scroll:` e `circular:` funzionano (il C è
 sempre circolare). Differenze volute: `add` senza `after:`/`before:` mette il tablet in fondo (il C lo mette prima del
@@ -275,12 +280,17 @@ wrapper li aggira.
   dell'area di testo nella vista con l'offset `xproject` (`reader.c:94-100`): può lasciare la metà destra di un
   glifo largo in colonna 0 della vista senza un resize, e il controllo di ICH-271 (basato sulle dimensioni) non la
   vede in una scrittura su `Reader#plane`.
-- Menu: un clic su un separatore può togliere la selezione (`menu.c:722`, flag non inizializzato); `mouse_selected` è
-  impreciso per le sezioni allineate a destra.
-- Tabbed: l'intestazione non segue il resize del piano (`tabbed.c:35`, `39`); con `bottom: true` sta sulla penultima
-  riga (`tabbed.c:37`, `191`).
-- Tree: il C calcola la riga attiva con l'altezza della voce che aveva il fuoco prima: con voci di altezze diverse il
-  fuoco si sposta di qualche riga.
+- **Menu: `Menu.new` con due sezioni dopo `:right` può terminare il processo** (ICH-640, Bug Medium, trovato nel
+  lotto 10). Misurato il 2026-12-03 su `12931cc`, terminale di 40 colonne: con `File`, `:right`, `Uno` e `Due` il
+  processo esce con SIGABRT (`free(): invalid pointer`) dentro `ncmenu_create`; con `Aiuto` e `Z` dopo `:right` il
+  menu si crea. Causa letta nel C, non provata con un debugger: ogni sezione dopo il divisore prende
+  `xoff = -(colonne del nome + 2)` (`menu.c:207-208`, «FIXME handle more than one right-aligned section»);
+  `write_header` scrive la seconda dalla colonna `dimx - 2` e fallisce se il nome ha più di 2 colonne
+  (`menu.c:316-334`); nel percorso d'errore `ncmenu_create` distrugge il piano, che ha già il distruttore del widget,
+  e poi libera di nuovo lo stesso menu (`menu.c:399-423`). Non aggirato e non nello YARD. I clic sui separatori e
+  sulle sezioni a destra sono aggirati dal lotto 10 (ICH-219, tabella «Widget A»).
+- Tabbed e Tree: l'intestazione di `Tabbed` e la riga del fuoco di `Tree` sono aggirate dal lotto 10 (ICH-220 e
+  ICH-221, tabella «Reel, Tree, Tabbed»).
 - ProgBar: su un piano largo 1 colonna, e senza UTF-8 anche alto 1 riga, `ncplane_gradient2x1` e `ncplane_gradient`
   vogliono sinistra e destra uguali (`fill.c:192-197`, `238-255`); senza UTF-8 un piano 1x1 vuole i quattro colori
   uguali. Altrimenti ogni `progress=` solleva `WidgetError` (lotto 11, ICH-288).

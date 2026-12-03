@@ -23,6 +23,17 @@ voce.
   mezzi blocchi, con `NCVISUAL_OPTION_NODEGRADE`) `ncvisual_geom` esce prima di scrivere `scaley` e `scalex`, e il C
   divide per `yscale` e `xscale` non impostati. Letto nel C dalla review di ICH-634 (2026-12-02), mai riprodotto:
   `ncvt` ha sempre i mezzi blocchi. Senza issue (scelta dell'utente del 2026-12-02).
+- **`Tabbed` e `Tree`: righe permutate o perse su un piano che ha già fatto scroll** (review della PR #58, lotto 10;
+  mostrati dal reviewer su `12931cc`, non ripetuti dalla sessione, senza issue). Con dei tab `nctabbed_redraw`
+  ridimensiona da solo il piano del contenuto (`tabbed.c:34`): se il contenuto ha già fatto scroll, il resize ruota
+  le righe (`B C D vuoto` diventa `C D vuoto B`); senza tab il wrapper usa `Plane#resize` e l'ordine è giusto. Se
+  il blocco di `Tree` fa scorrere il piano della voce prima di restituire le righe usate, il taglio del piano
+  (`Tree#resize_item`, `ncplane_resize_simple`) può perdere righe. È la stessa causa dei resize fatti dal C, in
+  [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati», prima voce.
+- **`Menu#offer_input`: lo YARD dice «Ridisegna il piano», ma un clic sulla voce già selezionata non ridisegna**
+  (review della PR #58, fuori dall'uso normale): dal lotto 10 quel clic non chiama il C. Conta solo se
+  l'applicazione scrive sul piano del menu fuori dalle API del menu. La frase si può cambiare in «ridisegna se la
+  selezione cambia». Senza issue.
 - **Esempio instabile di `getvec` in `spec/integration/pty_spec.rb`**: «get attende senza GVL, getvec legge più
   eventi, il timeout scade con nil e un Interrupt esce da get» (riga 433 al 2026-11-23, prima riga 173). La causa è
   una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti. Se fallisce, ripeti la suite con lo stesso seme
