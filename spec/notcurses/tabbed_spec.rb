@@ -23,6 +23,18 @@ RSpec.describe Notcurses::Tabbed do
     (0...cols).map { |x| nc.at(y, x)&.egc.to_s }.join
   end
 
+  # Piano dell'intestazione: il figlio del piano del widget che non è il contenuto (il C non lo espone).
+  def header_of(tabbed)
+    found = []
+    pl = tabbed.plane.pile_top
+    while pl
+      found << pl if pl.parent.equal?(tabbed.plane) && !pl.equal?(tabbed.content_plane)
+      pl = pl.below
+    end
+    expect(found.size).to eq(1)
+    found.first
+  end
+
   # Tabbed con i tab a, b, c, in quest'ordine; il blocco scrive il nome nel contenuto.
   def abc(plane = new_plane, **opts)
     tabbed = described_class.new(plane, **opts)
@@ -52,13 +64,14 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
-    it 'con bottom: true il contenuto sta in alto (e in 3.0.17 l\'intestazione sulla penultima riga)' do
+    it 'con bottom: true il contenuto sta in alto e l\'intestazione sull\'ultima riga (ICH-220)' do
       tabbed = described_class.new(new_plane, bottom: true)
       expect(tabbed.content_plane.y).to eq(0)
       expect(tabbed.content_plane.dim_y).to eq(3)
+      expect(header_of(tabbed).y).to eq(3) # il C la crea sulla penultima (tabbed.c:191)
       tabbed.add('Basso') { |_tab, content| 3.times { |i| content.putstr("r#{i}", y: i, x: 0) } }
       tabbed.redraw
-      expect([0, 1, 2, 3].map { |y| screen_row(y) }).to eq(['r0', 'r1', 'Basso', ''])
+      expect([0, 1, 2, 3].map { |y| screen_row(y) }).to eq(%w[r0 r1 r2 Basso])
       tabbed.close
     end
 
@@ -394,6 +407,102 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.redraw
       expect(screen_row(0, 12)).to eq('T3|T4|T5|T')
       tabbed.close
+    end
+
+    context 'dopo un resize del piano (ICH-220)' do
+      # Sei tab, 34 colonne di intestazione: riempie ogni larghezza provata. Il blocco numera le righe del contenuto.
+      def wide(plane, **opts)
+        tabbed = described_class.new(plane, separator: '|', **opts)
+        %w[Alfa Beta Gamma Delta Epsilon Zeta].each do |n|
+          tabbed.add(n, after: tabbed.tabs.last) do |_tab, content|
+            content.erase
+            content.dim_y.times { |r| content.putstr("r#{r}#{"." * (content.dim_x - 2)}", y: r, x: 0) }
+          end
+        end
+        tabbed.redraw
+      end
+
+      it 'l\'intestazione copre la nuova larghezza e il contenuto le righe restanti' do
+        plane = new_plane
+        tabbed = wide(plane)
+        expect(screen_row(0, 40)).to eq('Alfa|Beta|Gamma|Delt')
+        plane.resize(4, 30)
+        tabbed.redraw
+        expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([0, 0, 1, 30])
+        expect(tabbed.content_plane.yx + tabbed.content_plane.dims).to eq([1, 0, 3, 30])
+        expect(screen_row(0, 40)).to eq('Alfa|Beta|Gamma|Delta|Epsilon|')
+        expect(screen_row(3, 40)).to eq("r2#{"." * 28}")
+        plane.resize(6, 12)
+        tabbed.redraw
+        expect(header_of(tabbed).dims).to eq([1, 12])
+        expect(tabbed.content_plane.dims).to eq([5, 12])
+        expect(screen_row(0, 40)).to eq('Alfa|Beta|Ga') # prima una colonna usciva dal piano
+        expect(screen_row(5, 40)).to eq("r4#{"." * 10}")
+        tabbed.close
+      end
+
+      it 'con bottom: true l\'intestazione resta sull\'ultima riga' do
+        plane = new_plane
+        tabbed = wide(plane, bottom: true)
+        expect([2, 3].map { |y| screen_row(y, 40) }).to eq(["r2#{"." * 18}", 'Alfa|Beta|Gamma|Delt'])
+        std.create_child(rows: 1, cols: 1).close # un piano distrutto altrove non ferma il redraw
+        plane.resize(6, 30)
+        tabbed.redraw
+        expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([5, 0, 1, 30])
+        expect(tabbed.content_plane.yx + tabbed.content_plane.dims).to eq([0, 0, 5, 30])
+        expect([4, 5].map { |y| screen_row(y, 40) }).to eq(["r4#{"." * 28}", 'Alfa|Beta|Gamma|Delta|Epsilon|'])
+        plane.resize(3, 12)
+        tabbed.redraw
+        expect([1, 2].map { |y| screen_row(y, 40) }).to eq(["r1#{"." * 10}", 'Alfa|Beta|Ga'])
+        tabbed.close
+      end
+
+      it 'senza tab redraw aggiorna lo stesso intestazione e contenuto' do
+        [false, true].each do |bottom|
+          plane = new_plane
+          tabbed = described_class.new(plane, bottom: bottom)
+          plane.resize(6, 30)
+          tabbed.redraw
+          expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([bottom ? 5 : 0, 0, 1, 30])
+          expect(tabbed.content_plane.yx + tabbed.content_plane.dims).to eq([bottom ? 0 : 1, 0, 5, 30])
+          tabbed.close
+        end
+      end
+
+      it 'ensure_selected_header_visible usa la nuova larghezza anche prima di redraw' do
+        plane = new_plane(rows: 3, cols: 30)
+        tabbed = described_class.new(plane, separator: '|')
+        tabs = %w[T1 T2 T3 T4 T5 T6].map { |n| tabbed.add(n, after: tabbed.tabs.last) }
+        plane.resize(3, 10)
+        tabbed.select(tabs.last)
+        tabbed.ensure_selected_header_visible
+        expect(tabbed.leftmost.name).to eq('T3')
+        tabbed.close
+      end
+
+      it 'un glifo largo tagliato dal nuovo bordo non lascia una metà nell\'intestazione' do
+        plane = new_plane(rows: 3, cols: 10)
+        tabbed = described_class.new(plane)
+        tab = tabbed.add('abc漢')
+        tabbed.redraw
+        plane.resize(3, 4)
+        tabbed.select(tab)
+        tabbed.ensure_selected_header_visible # ridimensiona l'intestazione senza ridisegnarla
+        expect(screen_row(0, 12)).to eq('abc')
+        tabbed.close
+      end
+
+      it 'con il piano ridotto a 1 riga redraw solleva WidgetError e lascia i piani come sono' do
+        plane = new_plane
+        tabbed = wide(plane)
+        plane.resize(1, 12)
+        expect { tabbed.redraw }.to raise_error(Notcurses::WidgetError, /almeno 2 righe \(ne ha 1\)/)
+        expect(header_of(tabbed).dims).to eq([1, 20])
+        expect(tabbed.content_plane.dims).to eq([3, 20])
+        plane.resize(4, 12)
+        expect(tabbed.redraw.content_plane.dims).to eq([3, 12])
+        tabbed.close
+      end
     end
 
     it 'colori: valori iniziali, getter e setter' do
