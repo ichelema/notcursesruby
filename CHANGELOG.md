@@ -152,7 +152,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   scarto era di 10 colonne, e `Menu#offer_input` selezionava la voce con un clic nel vuoto e non con un clic sulla
   voce. Ora `Menu#mouse_selected` e `Menu#offer_input` calcolano in Ruby il riquadro come lo disegna il C. Un clic
   su un separatore, su una voce disabilitata o fuori dalle voci non cambia nulla, e `offer_input` restituisce
-  `false`. Il wrapper non chiama più `ncmenu_mouse_selected`.
+  `false`. `offer_input` seleziona la voce con `ncmenu_nextitem`: dopo un resize che stringe il piano il C può
+  cercare il clic in una colonna fuori dal piano (`menu.c:657-664`, `715-717`). Se dopo il resize la sezione aperta
+  non entra più nel piano, notcurses non la disegna e i clic non trovano voci. Il wrapper non chiama più
+  `ncmenu_mouse_selected`.
 - In `Tree` la voce con il fuoco resta nella riga giusta anche con voci di altezze diverse (ICH-221). In notcurses
   3.0.17 `nctree_prev` toglie alla riga del fuoco l'altezza della voce che lo perde invece di quella che lo prende
   (`tree.c:349-361`): a ogni `prev` restavano righe vuote in alto e le voci scendevano. `nctree_next` ferma la riga
