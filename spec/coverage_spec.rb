@@ -55,6 +55,8 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     reel: 'bug di 3.0.17 (heap corrotto in trim_reel_overhang, reel.c:494-544; infinite_scroll e circular validati e poi ignorati, reel.c:774-781): Reel e Tablet sono scritti in Ruby',
     tree_goto: 'stub in 3.0.17 (tree.c:609-616): Tree#goto è scritto in Ruby con nctree_next/nctree_prev',
     tab_cb: 'restituisce il puntatore C del trampolino: Tab#callback restituisce il Proc Ruby',
+    menu_mouse: 'cerca le voci in colonne diverse da quelle disegnate (menu.c:471-475, 657-664): ' \
+                'Menu#mouse_selected è scritto in Ruby (ICH-219)',
     tab_userptr: 'il curry passato al C è sempre NULL: i dati dell\'utente stanno nel Tab e nella closure del blocco',
     tabbed_channels: 'chiamata attraverso le inline nctabbed_hdrchan, nctabbed_selchan e nctabbed_sepchan'
   }.freeze
@@ -101,7 +103,8 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     'ncsubproc_createv' => :subproc, 'ncsubproc_createvp' => :subproc, 'ncsubproc_createvpe' => :subproc,
     'ncsubproc_plane' => :subproc, 'ncsubproc_destroy' => :subproc,
     'nctree_goto' => :tree_goto, 'nctab_cb' => :tab_cb, 'nctab_userptr' => :tab_userptr,
-    'nctab_set_userptr' => :tab_userptr, 'nctabbed_channels' => :tabbed_channels
+    'nctab_set_userptr' => :tab_userptr, 'nctabbed_channels' => :tabbed_channels,
+    'ncmenu_mouse_selected' => :menu_mouse
   }
   %w[ncreel_create ncreel_plane ncreel_add ncreel_tabletcount ncreel_del ncreel_redraw ncreel_offer_input
      ncreel_focused ncreel_next ncreel_prev ncreel_destroy nctablet_plane nctablet_userptr].each do |name|
