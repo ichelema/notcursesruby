@@ -23,6 +23,12 @@ voce.
   mezzi blocchi, con `NCVISUAL_OPTION_NODEGRADE`) `ncvisual_geom` esce prima di scrivere `scaley` e `scalex`, e il C
   divide per `yscale` e `xscale` non impostati. Letto nel C dalla review di ICH-634 (2026-12-02), mai riprodotto:
   `ncvt` ha sempre i mezzi blocchi. Senza issue (scelta dell'utente del 2026-12-02).
+- **`Plane#resize` e `#resize_region` con meno colonne lasciano nell'egcpool gli EGC lunghi delle celle tagliate**
+  nelle righe dopo la 0 (`notcurses.c:995-997`, [bug-notcurses.md](bug-notcurses.md), tabella «Piani»). Misurato il
+  2026-12-03 su `b534d8e`: piano 4x7 con due EGC da 6 MB in colonna 6 delle righe 1 e 2, `resize(4, 5)`, poi una
+  scrittura da 6 MB fallisce per pool pieno; con gli stessi EGC nella riga 0 riesce. Il lotto 28 lo aggira solo per
+  la colonna in più di `straighten_rows!`. Un rimedio possibile è svuotare le colonne tagliate con
+  `ncplane_erase_region` prima del resize. Senza issue: la scelta spetta all'utente.
 - **Esempio instabile di `getvec` in `spec/integration/pty_spec.rb`**: «get attende senza GVL, getvec legge più
   eventi, il timeout scade con nil e un Interrupt esce da get» (riga 433 al 2026-11-23, prima riga 173). La causa è
   una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti. Se fallisce, ripeti la suite con lo stesso seme

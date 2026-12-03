@@ -56,7 +56,19 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   il Ctrl+C dopo 10000 tasti si è perso, di rado (commento su ICH-536, lotto 3).
 - Dopo uno scroll non riordinare il framebuffer da Ruby copiandolo e riscrivendolo: fra la copia e la scrittura un
   `trap` o un altro thread può ridimensionare il piano e invalidare la destinazione (lotto 2 delle issue in Backlog).
-  Il registro dei bug descrive `logrow`; questa è la ragione per cui il rimedio è scartato.
+  Il registro dei bug descrive `logrow`; questa è la ragione per cui il rimedio è scartato. Il lotto 28 (ICH-214) ha
+  corretto l'ordine senza copie, con resize del C e la scrittura di due interi privati («Scelte di design chiuse»).
+- Il C chiama i callback di resize dei figli dentro `ncplane_resize`, dopo aver riscritto il framebuffer
+  (`notcurses.c:1002-1005`). Una correzione di stato che il callback deve vedere (la cella base di ICH-531, `logrow`
+  di ICH-214) va fatta prima del primo callback Ruby, nella lista `Context#base_restores` che
+  `Plane.ruby_resize_function` esegue; fatta dopo la chiamata C, il callback vede lo stato vecchio. Nel lotto 28 un
+  callback che ridimensionava il genitore rientrava nei due resize senza fine, e uno scroll fatto dal callback andava
+  perso (finding 2 e 3 della review della PR #57).
+- Dopo un resize del C il confronto dell'indirizzo del framebuffer non prova che il resize sia fallito, se dei
+  callback sono girati: glibc può ridare a un'allocazione della stessa misura l'indirizzo appena liberato, e un
+  callback che riporta il piano alla misura di prima può riottenere l'indirizzo di prima (11 volte su 20 in una prova
+  del 2026-12-03, piani da 4x6 a 23x6). Per il fallimento vale il valore di ritorno del C (finding 5 della stessa
+  review).
 - Un `trap` che scarta i segnali delle ripetizioni non sostituisce il filtro dei tasti: per Ctrl+Z notcurses alza
   `SIGSTOP`, che non si intercetta. La distinzione fra pressione e ripetizione va prima del segnale (lotto 3).
 - In Ruby il gestore di un segnale si legge solo sostituendolo: `Signal.trap('CONT', 'SYSTEM_DEFAULT')` in uno script
@@ -252,6 +264,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   del primo. `stream` non può sapere di quanto è scorso lo schermo, perché dopo un bitmap sull'ultima riga il cursore
   è nello stesso punto sui terminali che scorrono e su quelli che non scorrono. Il ritorno sulle righe del primo
   frame non è garantito, ma capita (dalla riga 0 senza scorrimento).
+- Ordine delle righe dopo uno scroll (ICH-214, lotto 28, scelte dell'utente del 2026-12-02 e del 2026-12-03): il
+  wrapper corregge l'ordine, non rifiuta l'operazione, e non aggiunge `PlaneError` per i piani che hanno fatto
+  scroll. Usa funzioni pubbliche del C e scrive solo interi nei campi privati: `logrow` e, dal giro di fix della
+  review, la colonna `x` del cursore (nessuna funzione pubblica rimette il cursore a `x == colonne`; ICH-638 tiene
+  aperta la scelta fra confermare quella scrittura e trovare un'altra strada). Il framebuffer non viene copiato né
+  riscritto da Ruby e la Fase 1 non cambia. Prima di un resize e di `autogrow = true` il wrapper fa due resize del C,
+  il primo con una colonna in più: i callback di resize dei figli girano due volte in più e vedono la larghezza
+  intermedia (approvato). `FadeContext` lega i colori alle righe in memoria: dopo uno scroll la riga nuova prende i
+  colori della riga uscita (approvato). Scartati: il `PlaneError` chiaro che la issue ammetteva; un helper nel layer
+  FFI; un retry senza limite dei due resize quando un callback fa scorrere il piano (un solo giro in più, il resto è
+  un limite scritto nello YARD); sopprimere i callback durante i due resize (cambierebbe il comportamento approvato).
+  Non provata: una coppia di resize che arriva direttamente alle dimensioni chieste, con un giro di callback in meno.
 - Tre alternative escluse dalla superficie idiomatica: niente `Plane#putchar`, perché l'unità a schermo è l'EGC e
   `putegc` accetta già un codepoint; niente troncamento silenzioso di una riga troppo lunga, perché maschera una
   richiesta che non entra; niente seconda classe per il plot `double`, perché le due famiglie C condividono operazioni e
@@ -351,6 +375,15 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   frase con «mai» o «non» si prova anche ai bordi dell'intervallo. In tutti e due i giri `gpt-bridge:reviewer` ha
   consegnato il report al primo tentativo e ha letto le issue con `linear.py query`; il fork della skill
   `trinity:linear` è fallito con il 404 senza effetti.
+- Nel lotto 28 (PR #57) la review ha dato 7 finding in un giro, 3 HIGH, tutti nati dai due resize in più di
+  `straighten_rows!`. Le spec del lotto non li vedevano per tre motivi. Ogni scrittura di prova dopo il resize
+  cominciava con `"\n"` o aveva le coordinate, e nascondeva il cursore di fine riga spostato dal secondo resize: dopo
+  un resize di servizio prova anche una scrittura senza coordinate. La spec dei callback che cambiano il piano
+  controllava solo che il processo arrivasse in fondo, non l'ordine delle righe, il numero dei giri e lo spazio nel
+  pool. Una spec in un processo figlio aveva un'asserzione condizionata (`if out.include?('fade')`) e il fade veniva
+  dopo un'operazione che aveva già corretto lo stato: passava anche con il fix spento. Per una spec di questo tipo
+  spegni il fix a mano e controlla che fallisca. `gpt-bridge:reviewer` ha consegnato il report al primo tentativo.
+  L'utente ha fatto il merge dopo i fix, con gate e CI verdi, senza rilanciare il verify e la review mirata.
 - Il verify di un blit `:pixel` si fa sul terminale finto a pixel delle spec, perché `ncvt` non ha la grafica a
   pixel. Per vedere lo schermo, lo script salva i byte arrivati al master del pty e `ncvt` li riproduce:
   `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat file"`. Senza `stty -echo` le risposte di Ghostty alle query
