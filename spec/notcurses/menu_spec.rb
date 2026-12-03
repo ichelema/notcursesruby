@@ -260,6 +260,178 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
+    context 'clic sulle voci della sezione aperta (ICH-219)' do
+      let(:right_long) do
+        [{ name: 'File', items: ['New', nil, 'Quit'] }, :right, { name: 'Aiuto in linea', items: ['Info', nil, 'Sito'] }]
+      end
+
+      # Clic in coordinate del piano del menu.
+      def tap(menu, y, x) = click(menu.plane.abs_y + y, menu.plane.abs_x + x)
+
+      # Colonne della riga y fra i due bordi verticali del riquadro disegnato.
+      def drawn(menu, y)
+        ptr = menu.plane.to_ptr
+        bars = (0...menu.plane.dim_x).select do |x|
+          Notcurses::Util.take_string(Notcurses::FFI.ncplane_at_yx(ptr, y, x, nil, nil)) == '│'
+        end
+        expect(bars.size).to eq(2)
+        ((bars[0] + 1)...bars[1]).to_a
+      end
+
+      # Colonne della riga y in cui mouse_selected trova una voce.
+      def found(menu, y) = (0...menu.plane.dim_x).select { |x| menu.mouse_selected(tap(menu, y, x)) }
+
+      # Riga della voce index di una sezione aperta con count voci.
+      def item_row(menu, index, count, bottom) = bottom ? menu.plane.dim_y - count - 2 + index : 2 + index
+
+      # In ogni cella fuori dalla barra offer_input seleziona la voce che mouse_selected trova lì, o non cambia nulla.
+      def expect_coherent_clicks(menu, bottom)
+        bar = bottom ? menu.plane.dim_y - 1 : 0
+        (0...menu.plane.dim_y).each do |y|
+          next if y == bar
+
+          (0...menu.plane.dim_x).each do |x|
+            before = menu.selected
+            under = menu.mouse_selected(tap(menu, y, x))
+            expect(menu.offer_input(tap(menu, y, x))).to be(!under.nil?)
+            expect(menu.selected).to equal(under || before)
+          end
+        end
+      end
+
+      it 'un clic su un separatore non toglie la selezione' do
+        # il C leggeva un flag non inizializzato (menu.c:172-175, 722): il difetto dipendeva dalla memoria
+        20.times do
+          new_menu do |menu|
+            menu.unroll(0)
+            expect(menu.offer_input(click(3, 4))).to be false
+            expect(menu.selected.desc).to eq('New')
+          end
+        end
+      end
+
+      it 'un clic su un separatore, su una voce disabilitata o fuori dalle voci non arriva al C' do
+        new_menu do |menu|
+          menu.set_item_enabled('Edit', 'Copy', false)
+          menu.unroll(0)
+          expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
+          expect(menu.offer_input(click(3, 4))).to be false # separatore
+          expect(menu.selected.desc).to eq('New')
+          menu.unroll(1)
+          expect(menu.offer_input(click(3, 10))).to be false # "Copy", disabilitata
+          expect(menu.offer_input(click(4, 10))).to be false # bordo inferiore
+          expect(menu.offer_input(click(2, 20))).to be false # a destra del riquadro
+          expect(menu.selected.desc).to eq('Cut')
+          menu.rollup
+          expect(menu.offer_input(click(2, 10))).to be false # nessuna sezione aperta
+        end
+      end
+
+      it 'una sezione aperta senza voce selezionata non riceve clic' do
+        described_class.open(std, sections: [{ name: 'S', items: ['a', nil] }]) do |menu|
+          menu.set_item_enabled('S', 'a', false)
+          expect(menu.unroll(0)).to be true # il C conta il separatore fra le voci abilitate (menu.c:178)
+          expect(menu.selected).to be_nil
+          expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
+          [2, 3].each do |y|
+            expect(menu.mouse_selected(click(y, 3))).to be_nil
+            expect(menu.offer_input(click(y, 3))).to be false
+          end
+        end
+      end
+
+      [false, true].each do |bottom|
+        it "trova le voci di una sezione a destra con il nome più lungo delle voci#{" (barra in basso)" if bottom}" do
+          described_class.open(std, sections: right_long, bottom: bottom) do |menu|
+            menu.unroll(2)
+            info, sep, sito = Array.new(3) { |i| item_row(menu, i, 3, bottom) }
+            cols = drawn(menu, info)
+            expect(cols.size).to eq(4)
+            expect(found(menu, info)).to eq(cols)
+            expect(found(menu, sito)).to eq(cols)
+            expect(found(menu, sep)).to eq([])
+            expect(menu.mouse_selected(tap(menu, sito, cols.first)).desc).to eq('Sito')
+            expect(menu.selected.desc).to eq('Info') # mouse_selected non cambia la selezione
+            # il C cercava le voci 10 colonne più a destra: larghezza del nome meno larghezza delle voci
+            expect(menu.offer_input(tap(menu, sito, cols.last + 10))).to be false
+            expect(menu.selected.desc).to eq('Info')
+            expect(menu.offer_input(tap(menu, sito, cols.last))).to be true
+            expect(menu.selected.desc).to eq('Sito')
+            expect_coherent_clicks(menu, bottom)
+          end
+        end
+      end
+
+      it 'trova le voci di una sezione a sinistra che notcurses sposta perché non entra' do
+        parent = std.create_child(rows: 8, cols: 58)
+        sections = [{ name: 'File', items: ['New'] }, { name: 'Larga', items: ['x' * 49, 'B'] }]
+        described_class.open(parent, sections: sections) do |menu|
+          expect(menu.plane.dim_x).to eq(59)
+          menu.unroll(1)
+          cols = drawn(menu, 2)
+          expect(cols).to eq((7..55).to_a) # il nome parte dalla colonna 8, il riquadro dalla 6
+          expect(found(menu, 2)).to eq(cols)
+          expect(found(menu, 3)).to eq(cols)
+          expect_coherent_clicks(menu, false)
+        end
+        parent.close
+      end
+
+      [false, true].each do |bottom|
+        it "seleziona una voce che il C cerca fuori dal piano, dopo un resize#{" (barra in basso)" if bottom}" do
+          parent = std.create_child(rows: 8, cols: 20)
+          sections = [{ name: 'File', items: ['N'] }, { name: 'B', items: %w[X Y] }]
+          described_class.open(parent, sections: sections, bottom: bottom) do |menu|
+            menu.unroll(1)
+            parent.resize(8, 9)
+            y = item_row(menu, 1, 2, bottom)
+            expect(drawn(menu, y)).to eq([5]) # il C cerca la voce nella colonna 9 (menu.c:662), il piano ne ha 9
+            expect(menu.mouse_selected(tap(menu, y, 5)).desc).to eq('Y')
+            expect(menu.offer_input(tap(menu, y, 5))).to be true
+            expect(menu.selected.desc).to eq('Y')
+            expect_coherent_clicks(menu, bottom)
+          end
+          parent.close
+        end
+      end
+
+      it 'non trova voci se il riquadro non entra nel piano e notcurses non lo disegna' do
+        wide = { items: %w[AAAAAAA BBBBBBB] }
+        [[wide.merge(name: 'F')], [{ name: 'F', items: ['a'] }, :right, wide.merge(name: 'Z')]].each do |sections|
+          parent = std.create_child(rows: 8, cols: 20)
+          described_class.open(parent, sections: sections) do |menu|
+            menu.unroll(sections.size - 1)
+            # il piano del menu si stringe, poi ncmenu_unroll fallisce prima del riquadro (menu.c:365, 374, 473-482)
+            expect { parent.resize(8, 10) }.to raise_error(Notcurses::PlaneError)
+            expect(menu.plane.dim_x).to eq(10)
+            (1...menu.plane.dim_y).each do |y|
+              expect(row_text(menu.plane, y)).not_to include('│')
+              expect(found(menu, y)).to eq([])
+            end
+            expect_coherent_clicks(menu, false)
+            expect(menu.selected.desc).to eq('AAAAAAA')
+          end
+          parent.close
+        end
+      end
+
+      it 'misura come il C le voci con una scorciatoia' do
+        items = [{ desc: 'Quit', shortcut: quit }, nil, { desc: 'Apri', shortcut: ev('a'.ord, modifiers: %i[alt ctrl]) },
+                 { desc: 'é', shortcut: ev('é'.ord) }]
+        rows = [2, 4, 5]
+        [[{ name: 'File', items: items }], [{ name: 'F', items: ['a'] }, :right, { name: 'Z', items: items }]].each do |sections|
+          described_class.open(std, sections: sections) do |menu|
+            menu.unroll(sections.size - 1)
+            cols = drawn(menu, 2)
+            expect(cols.size).to eq(16) # "Apri", due spazi, "Alt+Ctrl+A"
+            rows.each { |y| expect(found(menu, y)).to eq(cols) }
+            expect(found(menu, 3)).to eq([])
+            expect_coherent_clicks(menu, false)
+          end
+        end
+      end
+    end
+
     it 'valida le sezioni prima della chiamata C' do
       item_sc = ->(id) { [{ name: 'S', items: [{ desc: 'a', shortcut: ev(id) }] }] }
       expect { described_class.new(:std, sections: sections) }.to raise_error(TypeError)

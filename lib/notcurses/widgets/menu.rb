@@ -26,6 +26,11 @@ module Notcurses
   # una lettera ASCII minuscola diventa maiuscola (Ctrl+q arriva come 'Q' con
   # Ctrl), evtype :press, coordinate 0.
   #
+  # Mouse: {#offer_input} e {#mouse_selected} trovano una voce nelle celle in
+  # cui è disegnata, anche nelle sezioni allineate a destra e in quelle che
+  # notcurses sposta a sinistra perché non entrano nel piano; un clic su un
+  # separatore non cambia la selezione.
+  #
   # NCMENU_OPTION_HIDING non è offerto: in 3.0.17 non è implementato.
   #
   # @example
@@ -118,6 +123,7 @@ module Notcurses
         ptr = Util.check_ptr!(FFI.ncmenu_create(parent_ptr, opts), WidgetError, 'ncmenu_create')
         # il piano del menu lo crea il C e lo distrugge ncmenu_destroy
         attach!(ptr, Plane.new(FFI.ncmenu_plane(ptr), owned: false, context: ctx))
+        @bottom = bottom
       end
     end
 
@@ -247,15 +253,18 @@ module Notcurses
       end
     end
 
-    # Voce sotto un clic (+ncmenu_mouse_selected+), senza cambiare la
-    # selezione. Serve per decidere da sé, prima di {#offer_input}, cosa fare
-    # di un clic.
+    # Voce sotto un clic, senza cambiare la selezione. Serve per decidere da
+    # sé, prima di {#offer_input}, cosa fare di un clic.
+    #
+    # Scritto in Ruby: +ncmenu_mouse_selected+ di 3.0.17 cerca le voci in
+    # colonne diverse da quelle in cui +ncmenu_unroll+ le disegna, per le
+    # sezioni allineate a destra con il nome più lungo delle voci e per le
+    # sezioni spostate a sinistra perché non entravano (menu.c:471-475,
+    # 657-664). Il wrapper ricalcola il riquadro come lo disegna il C.
     #
     # @param click [Input] evento del mouse: conta solo il rilascio del tasto 1
     #   ({Key::BUTTON1}, evtype :release), con le coordinate dell'area di
-    #   rendering, su una voce abilitata della sezione aperta. Il calcolo del
-    #   C è impreciso per le sezioni allineate a destra o spostate perché non
-    #   entravano
+    #   rendering, su una voce abilitata della sezione aperta
     # @return [Item, nil] la voce, o nil
     # @raise [TypeError] se click non è un Input
     # @raise [ClosedError] se il menu è chiuso
@@ -263,10 +272,11 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         ni = input_struct(click)
-        return nil if ni.nil?
+        return nil unless ni && button1_release?(ni)
 
-        out = FFI::NcInput.new
-        item_at(FFI.ncmenu_mouse_selected(ptr, ni, out), out)
+        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        sec, index = item_under(ptr, y, x) if inside
+        sec && sec[:items][index]
       end
     end
 
@@ -280,10 +290,18 @@ module Notcurses
     # - con una sezione aperta: sinistra e destra cambiano sezione, su, giù e
     #   la rotella cambiano voce, Esc chiude la sezione.
     # I clic fuori dal menu non chiudono la sezione aperta, e le scorciatoie
-    # delle voci non sono gestite. Un clic su un separatore può togliere la
-    # selezione ({#selected} restituisce nil fino al tasto successivo): il C
-    # di 3.0.17 legge il flag non inizializzato del separatore (menu.c:722).
-    # Ridisegna il piano, senza render.
+    # delle voci non sono gestite. Un clic su un separatore, su una voce
+    # disabilitata o fuori dalle voci non cambia nulla. Ridisegna il piano,
+    # senza render.
+    #
+    # Bug di 3.0.17 aggirati nei clic sulle voci: il C legge il flag non
+    # inizializzato dei separatori (menu.c:172-175, 722), e un clic su un
+    # separatore poteva togliere la selezione; cerca le voci in colonne
+    # diverse da quelle disegnate (vedi {#mouse_selected}), che dopo un resize
+    # possono essere fuori dal piano. Fuori dalla barra il wrapper trova da sé
+    # la voce sotto il clic e non passa il clic al C: sposta la selezione
+    # sulla voce con +ncmenu_nextitem+. Se la sezione aperta non entra nel
+    # piano, notcurses non la disegna e nessuna voce riceve il clic.
     #
     # @param input [Input] evento, per esempio da {Context#get}
     # @return [Boolean] true se il menu ha consumato l'evento; false anche per
@@ -296,10 +314,24 @@ module Notcurses
         ptr = to_ptr
         ni = input_struct(input)
         return false if ni.nil?
-        return true if FFI.ncmenu_offer_input(ptr, ni)
+        return FFI.ncmenu_offer_input(ptr, ni) unless button1_release?(ni)
 
-        # menu.c:721-726: il clic su una voce abilitata la seleziona ma restituisce false
-        input.id == Key::BUTTON1 && input.release? && !FFI.ncmenu_mouse_selected(ptr, ni, nil).nil?
+        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        return false unless inside # come il C (menu.c:715-717)
+        return FFI.ncmenu_offer_input(ptr, ni) if y == (@bottom ? @plane.dim_y - 1 : 0) # barra
+
+        sec, index = item_under(ptr, y, x)
+        return false if sec.nil?
+
+        # non con ncmenu_offer_input: la colonna in cui cerca la voce può essere fuori dal piano (menu.c:657-664,
+        # 715-717). ncmenu_nextitem salta separatori e voci disabilitate e ridisegna (menu.c:599-611)
+        item = sec[:items][index]
+        sec[:items].size.times do
+          break if selected.equal?(item)
+
+          FFI.ncmenu_nextitem(ptr)
+        end
+        selected.equal?(item)
       end
     end
 
@@ -369,15 +401,23 @@ module Notcurses
     def destroy_native = Guard.run { FFI.ncmenu_destroy(to_ptr) }
 
     # Specchio Ruby delle sezioni: nil per il divisore; per le altre
-    # { name:, shortcut:, items: [Item o nil], enabled: [Boolean o nil] }.
+    # { name:, shortcut:, items: [Item o nil], enabled: [Boolean o nil],
+    # xoff:, bodycols: }. xoff e bodycols sono quelli che calcola il C
+    # (menu.c:138-165, 202-211): la colonna del nome nella barra, negativa
+    # (dal bordo destro) dopo il divisore, e le colonne della voce più larga.
     def mirror_sections(sections)
       raise TypeError, "sections deve essere un Array, non #{sections.class}" unless sections.is_a?(Array)
       raise ArgumentError, 'sections deve avere almeno una sezione' if sections.empty?
       raise ArgumentError, 'sections ammette al massimo un divisore :right' if sections.count(:right) > 1
       raise ArgumentError, "il divisore :right non può essere l'unica sezione" if sections == [:right]
 
+      xoff = 2
+      right = false
       sections.each_with_index.map do |sec, si|
-        next nil if sec == :right
+        if sec == :right
+          right = true
+          next nil
+        end
 
         where = "sections[#{si}]"
         raise TypeError, "#{where} deve essere un Hash o :right, non #{sec.inspect}" unless sec.is_a?(Hash)
@@ -391,9 +431,55 @@ module Notcurses
         raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
-        { name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
-          items: entries, enabled: entries.map { |entry| entry && true } }
+        cols = FFI.ncstrwidth(name, nil, nil)
+        mirror = { name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
+                   items: entries, enabled: entries.map { |entry| entry && true },
+                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max }
+        xoff += cols + 2
+        mirror
       end
+    end
+
+    # Colonne di una voce nel riquadro: la descrizione e, con una scorciatoia,
+    # due spazi e il suo testo ("Alt+", "Ctrl+" e il carattere: menu.c:94-126,
+    # 159-162).
+    def item_cols(item)
+      cols = FFI.ncstrwidth(item.desc, nil, nil)
+      key = item.shortcut
+      return cols if key.nil?
+
+      mods = key.modifiers
+      label = "#{'Alt+' if mods.anybits?(FFI::NCKEY_MOD_ALT)}#{'Ctrl+' if mods.anybits?(FFI::NCKEY_MOD_CTRL)}" \
+              "#{[key.id].pack('U')}"
+      cols + 2 + FFI.ncstrwidth(label, nil, nil)
+    end
+
+    def button1_release?(ni) = ni[:id] == Key::BUTTON1 && ni[:evtype] == FFI::NCTYPE_RELEASE
+
+    # Voce abilitata disegnata nel punto (y, x) del piano del menu. Il
+    # riquadro è quello di ncmenu_unroll (menu.c:466-476, 484-485): parte da
+    # xoff, o dal bordo destro per le sezioni dopo il divisore, e si sposta a
+    # sinistra se non entra; se non entra neanche così, il C non lo disegna
+    # (menu.c:473-482) e nessuna voce è cliccabile. La sezione aperta si
+    # ricava dalla voce selezionata, che porta la sua posizione (vedi
+    # c_items); senza una voce selezionata nessuna voce abilitata è cliccabile.
+    #
+    # @return [Array(Hash, Integer), nil] la sezione aperta e l'indice della voce
+    def item_under(ptr, y, x)
+      selected = FFI::NcInput.new
+      return nil if FFI.ncmenu_selected(ptr, selected).nil?
+
+      sec = @sections[selected[:ypx]]
+      dimy, dimx = @plane.dims
+      body = sec[:bodycols]
+      left = sec[:xoff].negative? ? dimx + sec[:xoff] - 2 : sec[:xoff]
+      left = dimx - (body + 4) if left + body + 2 >= dimx
+      return nil if left.negative?
+
+      index = @bottom ? y - (dimy - sec[:items].size) + 2 : y - 2
+      return nil unless x.between?(left + 1, left + body) && index.between?(0, sec[:items].size - 1) && sec[:enabled][index]
+
+      [sec, index]
     end
 
     # @return [Item, nil] nil per un separatore
@@ -430,8 +516,8 @@ module Notcurses
 
     # Vettore C delle voci di una sezione. Ogni voce porta in ypx/xpx della
     # sua scorciatoia, campi che il C non usa per le voci, la posizione
-    # (sezione, voce): ncmenu_selected e ncmenu_mouse_selected ricopiano la
-    # scorciatoia, e il wrapper riconosce la voce anche con descrizioni ripetute.
+    # (sezione, voce): ncmenu_selected ricopia la scorciatoia, e il wrapper
+    # riconosce la voce, e la sezione aperta, anche con descrizioni ripetute.
     def c_items(items, si, keep)
       vec = ::FFI::MemoryPointer.new(FFI::NcMenuItem, items.size)
       keep << vec

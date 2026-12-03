@@ -143,6 +143,39 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
+  toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
+  (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava
+  la voce selezionata e `Menu#selected` restituiva `nil`. Per una sezione dopo `:right` con il nome più lungo delle
+  voci, e per una sezione a sinistra spostata perché non entrava nel piano, il C cerca il clic in colonne diverse
+  da quelle del riquadro disegnato (`menu.c:471-475` contro `657-664`): con un nome largo 14 e voci larghe 4 lo
+  scarto era di 10 colonne, e `Menu#offer_input` selezionava la voce con un clic nel vuoto e non con un clic sulla
+  voce. Ora `Menu#mouse_selected` e `Menu#offer_input` calcolano in Ruby il riquadro come lo disegna il C. Un clic
+  su un separatore, su una voce disabilitata o fuori dalle voci non cambia nulla, e `offer_input` restituisce
+  `false`. `offer_input` seleziona la voce con `ncmenu_nextitem`: dopo un resize che stringe il piano il C può
+  cercare il clic in una colonna fuori dal piano (`menu.c:657-664`, `715-717`). Se dopo il resize la sezione aperta
+  non entra più nel piano, notcurses non la disegna e i clic non trovano voci. Il wrapper non chiama più
+  `ncmenu_mouse_selected`.
+- In `Tree` la voce con il fuoco resta nella riga giusta anche con voci di altezze diverse (ICH-221). In notcurses
+  3.0.17 `nctree_prev` toglie alla riga del fuoco l'altezza della voce che lo perde invece di quella che lo prende
+  (`tree.c:349-361`): a ogni `prev` restavano righe vuote in alto e le voci scendevano. `nctree_next` ferma la riga
+  all'ultima del piano (`tree.c:396-408`): una voce di più righe che prendeva il fuoco in fondo mostrava solo la
+  prima riga. Ora la riga la sceglie il wrapper: la voce con il fuoco resta dov'era nell'ultimo disegno e, se lì non
+  sta intera, l'albero scorre solo quanto serve; una voce che non era disegnata entra dal fondo o dall'alto; sopra
+  la prima voce non restano righe vuote; in fondo non restano righe vuote se sopra ci sono voci nascoste o
+  tagliate, per esempio dopo `add` o `delete`. Finché le voci entrano tutte nel piano, ogni voce sta nella riga data
+  dalle altezze delle voci sopra. Il blocco di disegno riceve per la voce con il fuoco un piano alto quanto
+  l'albero. Se un disegno lascia righe vuote in alto, per esempio quando la voce che perde il fuoco si accorcia,
+  `Tree#redraw` disegna ancora, finché ne restano, e chiama il blocco più volte per le voci visibili.
+- L'intestazione di `Tabbed` segue il resize del piano del widget (ICH-220). In notcurses 3.0.17 `nctabbed_redraw`
+  chiede per l'intestazione un resize a -1 righe, che fallisce senza un errore (`tabbed.c:35`, `39`): dopo un piano
+  più largo i nomi restavano tagliati alla larghezza vecchia, dopo un piano più stretto uscivano dal piano. Con
+  `bottom: true` l'intestazione stava sulla penultima riga, sopra l'ultima riga del contenuto (`tabbed.c:37`,
+  `191`). Ora `Tabbed#redraw` porta l'intestazione alla larghezza del piano e, con `bottom: true`, sull'ultima riga,
+  anche subito dopo `Tabbed.new`; senza tab ridimensiona anche il contenuto, che il C in quel caso non tocca. Dopo
+  un resize del piano basta chiamare `redraw`. `Tabbed#ensure_selected_header_visible` usa la larghezza nuova anche
+  prima di `redraw`. Se il piano è stato ridotto a meno di 2 righe `redraw` solleva `WidgetError` e lascia
+  intestazione e contenuto come sono.
 - Un piano che ha fatto scroll tiene le righe nell'ordine che si vede quando viene duplicato, ridimensionato,
   ruotato, fuso o sfumato (ICH-214). Dopo il primo scroll notcurses 3.0.17 tiene le righe in un buffer circolare
   (`logrow`, `notcurses.c:1777`) e in quelle operazioni lo ignora o lo lascia vecchio: `Plane#duplicate` metteva in
