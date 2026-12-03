@@ -1184,6 +1184,23 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # review della PR #57: il secondo dei due resize porta il cursore da x == colonne all'ultima colonna
+      # (notcurses.c:937-939), e la scrittura dopo copriva l'ultimo carattere
+      it 'i due resize lasciano il cursore a fine riga: la scrittura dopo non copre l\'ultimo carattere' do
+        scrolled do |p|
+          expect(p.cursor).to eq([3, 6])
+          p.autogrow = true
+          expect(p.cursor).to eq([3, 6])
+          p.putstr('Z')
+          expect(rows_of(p)).to eq(visible + ['Z.....'])
+        end
+        scrolled do |p|
+          p.resize(4, 8)
+          p.putstr('Z')
+          expect(rows_of(p).last).to eq('eeeeeeZ.')
+        end
+      end
+
       it 'rotate_cw e rotate_ccw ruotano le righe visibili (prima: risultato ruotato di una riga)' do
         blocks = Array.new(5) { |i| ('█' * (i + 1)) + (' ' * (5 - i)) }
         paint = lambda do |p|
