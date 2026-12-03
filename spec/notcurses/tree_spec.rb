@@ -422,6 +422,35 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
+      it 'dopo delete della voce con il fuoco, la voce che prende il suo posto entra dal fondo se non era disegnata' do
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e f g], &drawer(rows: { 'd' => 2, 'e' => 2 }))
+        tree.goto([3])
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0'], [2, 2, 'd.0']])
+        tree.delete([3])
+        tree.redraw
+        expect(tree.focused).to eq('e')
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'b.0'], [1, 1, 'c.0'], [2, 2, 'e.0']])
+        tree.close
+      end
+
+      it 'non lascia righe vuote in alto quando una voce si accorcia perché il secondo disegno le dà meno righe' do
+        tree = described_class.new(new_plane(rows: 6), items: %w[a b]) do |plane, value, distance|
+          next 0 unless plane
+
+          plane.putstr("#{value}.0", y: 0, x: 0)
+          next 1 if value == 'b'
+          next 4 if distance.zero?
+
+          plane.dim_y >= 4 ? 2 : 1
+        end
+        expect(item_layout(tree.plane)).to eq([[0, 4, 'a.0'], [4, 1, 'b.0']])
+        tree.next
+        tree.redraw
+        expect(item_layout(tree.plane)).to eq([[0, 1, 'a.0'], [1, 1, 'b.0']])
+        tree.close
+      end
+
       it 'dopo un\'eccezione del blocco il redraw successivo tiene le righe dell\'ultimo disegno riuscito' do
         boom = false
         tree = described_class.new(new_plane(rows: 8), items: %w[a b c]) do |plane, value, _distance|

@@ -46,7 +46,8 @@ module Notcurses
   # la voce con il fuoco resta nella riga in cui era nell'ultimo disegno; se
   # lì non sta intera, l'albero scorre solo quanto serve per mostrarla tutta.
   # Una voce che non era disegnata entra dal fondo se viene dopo la voce che
-  # aveva il fuoco nell'ultimo disegno, dall'alto se viene prima. Sopra la
+  # aveva il fuoco nell'ultimo disegno, dall'alto se viene prima (se quella
+  # voce è stata cancellata, vale il posto che aveva). Sopra la
   # prima voce non restano righe vuote. Finché le voci entrano tutte nel
   # piano, ogni voce sta quindi nella riga data dalle altezze delle voci
   # sopra. Conta solo il fuoco al momento del disegno: vale lo stesso dopo
@@ -166,8 +167,9 @@ module Notcurses
     # Ridisegna le voci visibili (+nctree_redraw+), chiamando il blocco per
     # ognuna. La riga della voce con il fuoco la sceglie il wrapper (vedi
     # "Riga del fuoco" nella classe). Se il disegno lascia righe vuote sopra
-    # la prima voce, il wrapper disegna una seconda volta senza quelle righe:
-    # in quel caso il blocco viene chiamato due volte per le voci visibili.
+    # la prima voce, il wrapper disegna ancora senza quelle righe, finché ne
+    # restano: in quel caso il blocco viene chiamato più volte per le voci
+    # visibili (due, se le altezze non dipendono dalle righe del piano).
     #
     # @return [self]
     # @raise [WidgetError] se +nctree_redraw+ fallisce, se il piano è troppo
@@ -188,8 +190,10 @@ module Notcurses
       return self if @nodes.empty?
 
       focus = focused_node(ptr).id
-      gap = @pass[@roots.first.id]
-      Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw') if gap&.positive?
+      # ogni disegno in più alza il fuoco di almeno una riga: i disegni sono al massimo quante le righe del piano
+      while (gap = @pass[@roots.first.id])&.positive?
+        Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw')
+      end
       @rows = @pass
       @focus_id = focus
       self
@@ -335,10 +339,10 @@ module Notcurses
       gone.each { |id| @nodes.delete(id) }
       return self if @roots.empty?
 
-      if gone.include?(focus_id)
-        order = preorder(@roots)
-        focus_id = order[[index, order.size - 1].min].id
-      end
+      order = preorder(@roots)
+      # il fuoco dell'ultimo disegno non c'è più: in follows_last_focus? vale la voce che lo precedeva
+      @focus_id = index.zero? ? nil : order[index - 1].id if gone.include?(@focus_id)
+      focus_id = order[[index, order.size - 1].min].id if gone.include?(focus_id)
       refocus(ptr, focus_id)
       self
     end
