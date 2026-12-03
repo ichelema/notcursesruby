@@ -3159,12 +3159,17 @@ module Notcurses
       rc = rewriting_rows(ptr) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
       Util.check!(rc, PlaneError, 'ncplane_resize') if st[:fb].address == fb # malloc fallita: piano invariato
       if dims == wider
+        cursor = [st[:y], st[:x]]
         rc |= FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols)
         if dims == wider
           @context.raise_callback_errors!
           raise PlaneError, 'ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più ' \
                             "(#{wider.join("x")})"
         end
+        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:937-939), e
+        # la scrittura dopo coprirebbe l'ultimo carattere. ncplane_cursor_move_yx rifiuta x == colonne
+        # (notcurses.c:729): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
+        st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
       end
       clear_cut_glyphs!(ptr, force: true)
       rc
