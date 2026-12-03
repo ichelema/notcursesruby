@@ -152,11 +152,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   sbagliata, e l'autogrow acceso dopo uno scroll perdeva una riga alla prima crescita. Ora `duplicate`, `resize`,
   `resize_region`, `resize_maximize`, `resize_marginalized`, `autogrow=`, le rotazioni, `merge_down` e
   `FadeContext` sono corretti; `duplicate`, `merge_down` e `FadeContext` anche sullo stdplane. Il wrapper scrive
-  solo l'intero `logrow` nei campi privati del piano e solo con la libreria 3.0.17. Prima di un resize, e quando
-  si accende l'autogrow, raddrizza le righe con due resize del C, il primo con una colonna in più: su un piano che
-  ha fatto scroll i callback di resize dei figli girano due volte in più e vedono quella larghezza, e un callback o
-  un gestore `trap` che scrive sul piano in quei passi può scrivere sulla riga sbagliata. Se il secondo dei due
-  resize fallisce per mancanza di memoria, il piano resta con una colonna in più e il metodo solleva `PlaneError`.
+  solo due interi nei campi privati del piano, `logrow` e la colonna del cursore, e solo con la libreria 3.0.17.
+  Prima di un resize, e quando si accende l'autogrow, raddrizza le righe con due resize del C, il primo con una
+  colonna in più: su un piano che ha fatto scroll i callback di resize dei figli girano due volte in più e vedono
+  quella larghezza, con le righe già dritte. Un cursore fermo a fine riga resta a fine riga. Se un callback fa
+  scorrere il piano durante il secondo resize, il wrapper ripete i due resize una volta sola: con un callback che
+  fa scorrere il piano a ogni resize il bug resta. Un gestore `trap` che scrive sul piano in quei passi può
+  scrivere sulla riga sbagliata. Se il secondo dei due resize fallisce per mancanza di memoria, il piano resta
+  con una colonna in più e il metodo solleva `PlaneError`.
   Con `FadeContext` i colori restano legati alle righe in memoria: se il piano scorre dopo la fotografia, la riga
   nuova prende i colori della riga uscita. Limiti: restano sbagliati i resize che il C fa da solo su un piano che
   ha fatto scroll (lo stdplane quando il terminale cambia dimensione, un figlio con `resize: :maximize`, un blit
