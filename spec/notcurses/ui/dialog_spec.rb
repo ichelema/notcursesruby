@@ -185,6 +185,8 @@ RSpec.describe Notcurses::UI::Dialog do
     app.focus(nil)
     expect { described_class.new(app, text: 'Sicuro?') }.to raise_error(ArgumentError, 'pulsante rotto')
     expect(app.focused).to be_nil # nessun focus prima, nessun focus dopo
+    Notcurses::UI::Label.new(app.root, text: 'x', size: 1).close # il layout dopo la chiusura non toglie il focus(nil)
+    expect(app.focused).to be_nil
   end
 
   it 'un resize che nasconde i pulsanti e poi li mostra ridà il focus; Esc ed Enter arrivano (ICH-292)' do
@@ -263,6 +265,40 @@ RSpec.describe Notcurses::UI::Dialog do
       key(Notcurses::Key::ESC)
     end
     expect(app.focused).to equal(second)
+  end
+
+  it 'un dialogo aperto a terminale piccolo prende il focus quando il resize mostra i pulsanti (ICH-461)' do
+    Notcurses::UI::Label.new(app.root, text: 'x', size: 1) # nessun componente focusabile sotto
+    choices = []
+    dialog = nil
+    shrink_and_restore do
+      allow(nc).to receive(:dims).and_return([2, 80])
+      dialog = described_class.new(app, text: 'Quit?', buttons: %w[Yes No]) { |c| choices << c }
+      expect(app.focused).to be_nil # i pulsanti non hanno spazio
+    end
+    expect(app.focused).to equal(buttons_of(dialog).first)
+    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter arriva al pulsante senza Tab
+    expect(choices).to eq(['Yes'])
+  end
+
+  it 'il focus(nil) della radice non vale nel dialogo, e torna quando il dialogo si chiude (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(nil)
+    dialog = described_class.new(app, text: 'Quit?')
+    expect(app.focused).to equal(buttons_of(dialog).first)
+    key(Notcurses::Key::ESC)
+    expect(app.focused).to be_nil # torna il focus(nil), non il primo candidato
+    dialog = nil
+    shrink_and_restore do
+      allow(nc).to receive(:dims).and_return([2, 80])
+      dialog = described_class.new(app, text: 'Quit?', buttons: %w[Yes No])
+    end
+    expect(app.focused).to equal(buttons_of(dialog).first) # anche aperto a terminale piccolo
+    dialog.close
+    expect([app.focused, under.visible?]).to eq([nil, true])
+    app.focus(under)
+    described_class.new(app, text: 'Quit?').close
+    expect(app.focused).to equal(under) # senza focus(nil) il focus torna dove era
   end
 
   it 'il rollback chiude il dialogo anche se il ridisegno del focus che torna solleva (ICH-291)' do
