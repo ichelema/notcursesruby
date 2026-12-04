@@ -644,8 +644,9 @@ module Notcurses
     # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
     # (con ogni eccezione, anche Interrupt) o esce con throw, perché i passi
     # rimasti girano in un ensure. Poi rilancia la prima eccezione, anche se
-    # un passo dopo esce con throw; senza eccezioni prima, il throw prosegue.
-    # Lo usa la chiusura dei componenti di Notcurses::UI (ICH-459).
+    # uno o più passi dopo escono con throw; senza eccezioni prima, il throw
+    # prosegue. Un Thread#kill ferma il thread dopo i passi rimasti. Lo usa
+    # la chiusura dei componenti di Notcurses::UI (ICH-459).
     # @param steps [Array<#call>] i passi
     # @return [nil]
     # @raise [Exception] la prima eccezione dei passi
@@ -662,13 +663,15 @@ module Notcurses
         end
         finished = true
       ensure
-        unless finished # un passo è uscito con throw: i passi rimasti girano lo stesso
+        unless finished # un passo è uscito con throw (o un Thread#kill): i passi rimasti girano lo stesso
           begin
             run_steps(*steps.drop(started))
           rescue Exception # rubocop:disable Lint/RescueException
             nil # vale l'eccezione di prima o il throw, non un errore che viene dopo
+          ensure
+            # la prima eccezione vale più dei throw che vengono dopo, anche di quelli dei passi rimasti; non ferma un kill
+            raise error if error && Thread.current.status != 'aborting'
           end
-          raise error if error # la prima eccezione vale più del throw che viene dopo
         end
       end
       raise error if error
