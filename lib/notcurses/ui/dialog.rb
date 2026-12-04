@@ -16,6 +16,28 @@ module Notcurses
     #     app.stop if choice == 'Sì'
     #   end
     class Dialog < Container
+      # Riga dei pulsanti: divide lo spazio come un {Container}, ma finché
+      # c'è una colonna per pulsante nessun pulsante resta nascosto (ICH-460).
+      # @api private
+      class ButtonRow < Container
+        private
+
+        # Il pulsante a 0 colonne prende una colonna dal più largo: con i pesi
+        # delle etichette (ICH-293) una riga stretta nascondeva l'etichetta
+        # più corta. Con una riga larga nessun pulsante arriva a 0.
+        def distribute(space)
+          shares = super
+          return shares if space < shares.size
+
+          while (empty = shares.index(0))
+            shares[shares.index(shares.max)] -= 1
+            shares[empty] = 1
+          end
+          shares
+        end
+      end
+      private_constant :ButtonRow
+
       # @return [String] testo
       attr_reader :text
 
@@ -51,7 +73,7 @@ module Notcurses
         super(app, border: true, title: title, channels: channels)
         close_on_error(before) do
           @body = Label.new(self, text: '', align: :center, channels: channels)
-          row = Container.new(self, direction: :horizontal, size: 1, channels: channels)
+          row = ButtonRow.new(self, direction: :horizontal, size: 1, channels: channels)
           # i pesi sono le larghezze che place somma: ogni etichetta entra intera
           @buttons.each do |label|
             Button.new(row, label, channels: channels, weight: Notcurses.strwidth(label) + 5) { finish(label) }
