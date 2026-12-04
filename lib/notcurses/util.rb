@@ -642,23 +642,35 @@ module Notcurses
     end
 
     # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
-    # (con ogni eccezione, anche Interrupt) o esce con throw o break, perché
-    # il resto gira in un ensure. Poi rilancia la prima eccezione; un'uscita
-    # non locale prosegue. Lo usa la chiusura dei componenti di
-    # Notcurses::UI (ICH-459).
+    # (con ogni eccezione, anche Interrupt) o esce con throw, perché i passi
+    # rimasti girano in un ensure. Poi rilancia la prima eccezione, anche se
+    # un passo dopo esce con throw; senza eccezioni prima, il throw prosegue.
+    # Lo usa la chiusura dei componenti di Notcurses::UI (ICH-459).
     # @param steps [Array<#call>] i passi
     # @return [nil]
     # @raise [Exception] la prima eccezione dei passi
     def run_steps(*steps)
       error = nil
-      run = lambda do |rest|
-        rest.first.call
-      rescue Exception => e # rubocop:disable Lint/RescueException
-        error ||= e
+      started = 0
+      finished = false
+      begin
+        steps.each do |step|
+          started += 1
+          step.call
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          error ||= e
+        end
+        finished = true
       ensure
-        run.call(rest.drop(1)) if rest.size > 1
+        unless finished # un passo è uscito con throw: i passi rimasti girano lo stesso
+          begin
+            run_steps(*steps.drop(started))
+          rescue Exception # rubocop:disable Lint/RescueException
+            nil # vale l'eccezione di prima o il throw, non un errore che viene dopo
+          end
+          raise error if error # la prima eccezione vale più del throw che viene dopo
+        end
       end
-      run.call(steps)
       raise error if error
     end
 

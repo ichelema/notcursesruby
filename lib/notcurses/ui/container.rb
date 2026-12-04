@@ -121,13 +121,8 @@ module Notcurses
 
       def close_parts
         @closing = true
-        error = nil
-        children.reverse_each do |child| # una copia: child.close toglie il figlio da @children
-          child.close
-        rescue Exception => e # rubocop:disable Lint/RescueException
-          error ||= e # anche con un Ctrl-C gli altri figli si chiudono: nessun piano resta aperto (ICH-459)
-        end
-        raise error if error
+        # anche con un Ctrl-C o un throw gli altri figli si chiudono: nessun piano resta aperto (ICH-459)
+        Util.run_steps(*children.reverse.map { |child| -> { child.close } })
       end
 
       def layout_children
