@@ -207,6 +207,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `attach_function` nuovo cambia anche i due conteggi della stessa spec.
 - La spec di un comportamento del C che il lotto documenta senza cambiare il codice è verde anche prima del fix: è
   un'eccezione alla regola 11 che approva l'utente (ICH-567, lotto 27), e la PR lo dice.
+- rspec-core 3.13 calcola gli id degli esempi con una regex costruita dal percorso della directory corrente senza
+  escape (`Metadata.relative_path_regex`). In un worktree con `+` nel nome (`bug+…`, `review+…`) il percorso non
+  corrisponde, gli id restano assoluti e `--order rand:N` dà un ordine diverso da quello della CI. Per ripetere
+  l'ordine della CI esporta l'albero in una directory senza `+` (`git archive <sha> | tar -x -C <dir>`, più il link
+  `notcurses/data`) e lancia rspec da lì: con il seme 55347 l'ordine è risultato uguale a quello della CI (PR #59,
+  lotto 11). Nel log della CI lo stderr arriva prima dei punti di rspec, che passano da uno stdout bufferizzato: la
+  posizione di un messaggio su stderr non dice in quale esempio è nato.
 
 ## Scelte di design chiuse
 

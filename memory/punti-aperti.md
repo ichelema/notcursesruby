@@ -27,6 +27,13 @@ voce.
   eventi, il timeout scade con nil e un Interrupt esce da get» (riga 433 al 2026-11-23, prima riga 173). La causa è
   una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti. Se fallisce, ripeti la suite con lo stesso seme
   prima di cercare una regressione.
+- **Esempio instabile in `spec/notcurses/context_spec.rb:94`** («un errore nel rollback del thread di init lascia al
+  chiamante il suo RuntimeError…»). Nella CI della PR #59 (2026-12-04, commit `a7d7f09`, job «Ruby 3.4.12, ordine
+  casuale», seme 55347) l'interruzione di `NcHelpers.raise_at_c_return(:pop, …)` non è arrivata: `open_context` ha
+  restituito un `Context` aperto, lo stesso di `Notcurses.active_context`, e la spec non lo chiude. Da lì 998 esempi
+  sono falliti con `InitError` («un Notcurses::Context è già attivo»). In locale lo stesso seme e lo stesso ordine
+  (albero esportato senza `+`, vedi [lezioni.md](lezioni.md), «Test e coverage») con Ruby 3.4.12 danno 1653/0, e la
+  spec da sola passa 40 volte su 40. Causa non trovata; il rilancio del job (`gh run rerun <id> --failed`) è verde.
 - **Blocco non riprodotto in `spec/notcurses/ui/event_loop_spec.rb:716`** (lotto 3, `Thread#kill` durante la pulizia
   di `run`). Alla chiusura del lotto 7 la prima suite su `master` si è fermata lì una volta, con un `F` iniziale in
   `spec/ci_workflow_spec.rb:8` senza messaggio (rspec fermato prima del riepilogo). L'esempio passa da solo 5 volte su
