@@ -51,16 +51,16 @@ module Notcurses
     # {#run}); gli altri thread usano {#post}.
     #
     # @example
-    #   Notcurses::Context.open do |nc|
+    #   reason, text = Notcurses::Context.open do |nc|
     #     app = Notcurses::UI::App.new(nc)
     #     form = Notcurses::UI::Container.new(app.root, border: true, title: 'Accesso')
     #     Notcurses::UI::Label.new(form, text: 'Nome:', size: 1)
     #     name = Notcurses::UI::TextInput.new(form, size: 1)
     #     Notcurses::UI::Button.new(form, 'Entra', size: 3) { app.stop }
     #     app.on_key('x', ctrl: true) { app.stop }
-    #     app.run
-    #     puts name.text
+    #     [app.run, name.text] # :stop, :eof o :interrupt (Ctrl+C)
     #   end
+    #   puts "#{reason}: #{text}" # dopo il blocco: la chiusura esce dallo schermo alternativo
     #
     # @example Un task legge un processo figlio senza thread ({EventLoop#async})
     #   Notcurses::Context.open do |nc|

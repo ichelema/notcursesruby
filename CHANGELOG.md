@@ -160,6 +160,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   componente che prende tutto lo spazio e poi si chiude. Un `focus(nil)` esplicito resta dopo i layout e i resize.
   Nel `Dialog` che si apre non vale, e ora torna quando il dialogo si chiude, come dice lo YARD di `Dialog`; prima
   il focus andava al primo componente focusabile.
+- L'esempio YARD di `Notcurses::UI::App` stampa il testo dopo il blocco di `Context.open`, come l'esempio del
+  README (ICH-473). Dentro il blocco la riga finiva sullo schermo alternativo, e la chiusura la cancellava.
 - In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
   toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
   (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava
