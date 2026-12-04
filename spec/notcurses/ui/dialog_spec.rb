@@ -400,6 +400,31 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(under) # non il primo candidato
   end
 
+  it 'se la scelta alla chiusura del dialogo solleva una volta sola, il focus torna subito al componente salvato (ICH-461)' do
+    once = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable?
+        return true unless armed
+
+        self.armed = false # solleva una volta sola
+        raise 'focusable? rotto'
+      end
+    end
+    Notcurses::UI::Button.new(app.root, 'Primo', size: 1) {}
+    under = once.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect(dialog).to be_closed
+    expect(app.focused).to equal(under) # non il primo candidato
+  end
+
   it 'senza il focus salvato la chiusura dà il focus al primo candidato, senza chiedere focusable? a quelli dopo (ICH-461)' do
     pressed = []
     first = Notcurses::UI::Button.new(app.root, 'Primo', size: 1) { pressed << :first }
