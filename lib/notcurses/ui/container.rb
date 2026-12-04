@@ -82,7 +82,7 @@ module Notcurses
       # @api private
       def add_child(child)
         @children << child
-        layout_children if @visible
+        @app.keeping_focus { layout_children } if @visible
         self
       end
 
@@ -99,7 +99,7 @@ module Notcurses
         @children.delete(child)
         return self unless @visible && !@closing
 
-        layout_children
+        @app.keeping_focus { layout_children }
         @app.restore_focus # un fratello nascosto può avere ora lo spazio (ICH-461)
         self
       end
