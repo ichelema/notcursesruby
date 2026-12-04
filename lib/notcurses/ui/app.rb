@@ -277,9 +277,10 @@ module Notcurses
       end
 
       # Il componente si chiude o si nasconde: se il focus è nel componente
-      # (o in un suo discendente), passa al successivo. Se la scelta del
-      # successivo solleva, il focus va a nessuno e il componente che lo
-      # aveva resta da ridare.
+      # (o in un suo discendente), passa al successivo. Se un componente è
+      # già da ridare (un dialogo che si chiude dopo una scelta del focus
+      # fallita), passa prima a quello. Se la scelta solleva, il focus va a
+      # nessuno e il componente che lo aveva resta da ridare.
       #
       # @param component [Component]
       # @return [void]
@@ -290,10 +291,14 @@ module Notcurses
 
         lost = @focused
         begin
-          order = focus_candidates(all: true)
-          index = order.index(@focused)
-          order = order.rotate(index + 1) if index
-          change_focus(order.find { |c| c.visible? && !inside?(c, component) })
+          if @lost_focus # c'è insieme al focus solo se la scelta di close_modal ha sollevato: il dialogo è già fuori
+            change_focus(focus_target)
+          else
+            order = focus_candidates(all: true)
+            index = order.index(@focused)
+            order = order.rotate(index + 1) if index
+            change_focus(order.find { |c| c.visible? && !inside?(c, component) })
+          end
         ensure
           @focused = nil if @focused.equal?(lost) # il focus non resta nel componente che si chiude o si nasconde
           # resized lo ridà quando torna visibile, anche dopo un errore; non copre il focus salvato da un
