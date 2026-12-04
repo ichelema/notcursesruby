@@ -82,19 +82,26 @@ module Notcurses
       # @api private
       def add_child(child)
         @children << child
-        layout_children if @visible
+        @app.keeping_focus { layout_children } if @visible
         self
       end
 
       # Toglie un figlio e rifà il layout (non durante la chiusura del
-      # contenitore). Lo chiama il figlio alla chiusura.
+      # contenitore); se nessuno ha il focus, l'App lo dà a un componente che
+      # il layout ha mostrato ({App#restore_focus}). Lo chiama il figlio alla
+      # chiusura.
       #
       # @param child [Component]
       # @return [self]
+      # @raise [Exception] la prima eccezione, del disegno di un figlio o del
+      #   componente che prende il focus
       # @api private
       def remove_child(child)
         @children.delete(child)
-        layout_children if @visible && !@closing
+        return self unless @visible && !@closing
+
+        # un fratello nascosto può avere ora lo spazio, anche se il suo primo disegno solleva (ICH-461)
+        Util.run_steps(-> { @app.keeping_focus { layout_children } }, -> { @app.restore_focus })
         self
       end
 
@@ -114,7 +121,8 @@ module Notcurses
 
       def close_parts
         @closing = true
-        @children.reverse.each(&:close)
+        # anche con un Ctrl-C o un throw gli altri figli si chiudono: nessun piano resta aperto (ICH-459)
+        Util.run_steps(*children.reverse.map { |child| -> { child.close } })
       end
 
       def layout_children

@@ -641,6 +641,52 @@ module Notcurses
       raise error
     end
 
+    # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
+    # (con ogni eccezione, anche Interrupt) o esce con throw, perché i passi
+    # rimasti girano in un ensure. Vince la prima uscita: la prima eccezione,
+    # anche se dopo dei passi escono con throw; senza eccezioni prima, il
+    # primo throw, e le eccezioni e i throw dei passi rimasti si perdono.
+    # Durante un Thread#kill i passi rimasti girano, poi il thread si ferma
+    # (se un passo rimasto non esce a sua volta con throw). Lo usa la
+    # chiusura dei componenti di Notcurses::UI (ICH-459).
+    # @param steps [Array<#call>] i passi
+    # @return [nil]
+    # @raise [Exception] la prima eccezione dei passi
+    def run_steps(*steps)
+      error = nil
+      started = 0
+      finished = false
+      begin
+        steps.each do |step|
+          started += 1
+          step.call
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          error ||= e
+        end
+        finished = true
+      ensure
+        unless finished # un passo è uscito con throw (o un Thread#kill): i passi rimasti girano lo stesso
+          steps.drop(started).each { |step| run_step_after_exit(step) }
+          raise error if error && Thread.current.status != 'aborting' # la prima eccezione vale più del throw; non ferma un kill
+        end
+      end
+      raise error if error
+    end
+
+    # Un passo rimasto di {run_steps} dopo un'uscita non locale: la sua
+    # eccezione o il suo throw non sostituiscono la prima uscita. Durante un
+    # Thread#kill non trattiene niente, come {guard}.
+    # @param step [#call] il passo
+    # @return [nil]
+    def run_step_after_exit(step)
+      step.call
+      nil
+    rescue Exception # rubocop:disable Lint/RescueException
+      nil # vince la prima uscita
+    ensure
+      return nil unless Thread.current.status == 'aborting' # rubocop:disable Lint/EnsureReturn -- ferma il throw del passo
+    end
+
     # Thread interno dell'init di {Context} e {Direct}: chiama il C e, se il
     # chiamante non adotta il contesto, esegue il rollback. Il thread è
     # l'unico proprietario del rollback: un secondo Ctrl-C o un Thread#kill

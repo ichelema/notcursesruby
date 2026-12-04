@@ -143,6 +143,25 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Container#close` chiude ogni figlio anche quando la chiusura di un figlio solleva, e `Component#close` chiude i
+  figli anche quando solleva il ridisegno del componente che prende il focus (ICH-459). Prima i figli rimasti
+  restavano aperti e registrati nell'App, e una loro `close` successiva sollevava `ClosedError`. Ora `close`
+  rilancia la prima eccezione dopo aver chiuso tutto, anche con un `Interrupt` o un `SystemExit`.
+- Su un'area stretta `Dialog` mantiene visibili tutti i pulsanti finché la riga ha una colonna per pulsante
+  (ICH-460). Con i pesi delle etichette (ICH-293) il pulsante con l'etichetta più corta poteva restare a 0 colonne:
+  con `%w[No Yes]` a 4 colonne `No` si nascondeva, il focus passava a `Yes` e ci restava anche dopo che l'area
+  tornava larga. Ora un pulsante a 0 colonne prende una colonna dal pulsante più largo. Su un'area larga la
+  divisione non cambia, e gli altri contenitori dividono lo spazio come prima.
+- Quando nessuno ha il focus, l'App lo dà a un componente che diventa visibile dopo un resize o dopo la chiusura di
+  un componente (ICH-461). Prima il focus restava a nessuno fino a un Tab in tre casi: un `Dialog` aperto a
+  terminale piccolo dopo il resize che mostra i pulsanti (Enter non arrivava ai pulsanti), un componente creato
+  nascosto, e un fratello nascosto che riceve lo spazio del componente con il focus che si chiude. Il focus va al
+  componente che lo aveva perso, se è di nuovo visibile, altrimenti al primo candidato visibile: anche dopo un
+  componente che prende tutto lo spazio e poi si chiude. Un `focus(nil)` esplicito resta dopo i layout e i resize.
+  Nel `Dialog` che si apre non vale, e ora torna quando il dialogo si chiude, come dice lo YARD di `Dialog`; prima
+  il focus andava al primo componente focusabile.
+- L'esempio YARD di `Notcurses::UI::App` stampa il testo dopo il blocco di `Context.open`, come l'esempio del
+  README (ICH-473). Dentro il blocco la riga finiva sullo schermo alternativo, e la chiusura la cancellava.
 - In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
   toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
   (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava

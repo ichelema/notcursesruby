@@ -52,6 +52,31 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(buttons_of(even).map { |b| b.plane.dim_x }.minmax.then { |lo, hi| hi - lo }).to be <= 1
   end
 
+  it 'con almeno una colonna per pulsante ogni pulsante resta visibile e il focus non cambia (ICH-460)' do
+    dialog = described_class.new(app, text: 'Delete?', buttons: %w[No Yes])
+    first = buttons_of(dialog).first
+    dialog.place(24, 4) # la riga dei pulsanti ha 2 colonne
+    expect(buttons_of(dialog)).to all(be_visible)
+    expect(buttons_of(dialog).map { |b| b.plane.dim_x }).to eq([1, 1])
+    expect(app.focused).to equal(first)
+    dialog.close
+    [%w[No Yes], ['No', 'Yes, delete all the files now'], %w[Salva Annulla Aiuto], %w[A B Longest]].each do |labels|
+      dialog = described_class.new(app, text: 'Delete?', buttons: labels)
+      buttons = buttons_of(dialog)
+      (labels.size + 2..dialog.plane.dim_x).reverse_each do |cols| # bordo: 2 colonne
+        dialog.place(24, cols)
+        widths = buttons.map { |b| b.visible? ? b.plane.dim_x : 0 }
+        expect([widths.min.positive?, widths.sum, app.focused]).to eq([true, cols - 2, buttons.first]), "#{labels} a #{cols}"
+      end
+      dialog.close
+    end
+    row = Notcurses::UI::Container.new(app.root, direction: :horizontal, size: 1)
+    narrow = Notcurses::UI::Label.new(row, text: 'x', weight: 7)
+    Notcurses::UI::Label.new(row, text: 'y', weight: 8)
+    row.layout(1, 2)
+    expect(narrow).not_to be_visible # gli altri contenitori dividono lo spazio come prima
+  end
+
   it 'su un terminale stretto il testo va a capo sulle parole e il dialogo resta dentro lo schermo' do
     dialog = described_class.new(app, text: 'uno due tre quattro cinque sei')
     dialog.place(24, 14)
@@ -160,6 +185,8 @@ RSpec.describe Notcurses::UI::Dialog do
     app.focus(nil)
     expect { described_class.new(app, text: 'Sicuro?') }.to raise_error(ArgumentError, 'pulsante rotto')
     expect(app.focused).to be_nil # nessun focus prima, nessun focus dopo
+    Notcurses::UI::Label.new(app.root, text: 'x', size: 1).close # il layout dopo la chiusura non toglie il focus(nil)
+    expect(app.focused).to be_nil
   end
 
   it 'un resize che nasconde i pulsanti e poi li mostra ridà il focus; Esc ed Enter arrivano (ICH-292)' do
@@ -238,6 +265,226 @@ RSpec.describe Notcurses::UI::Dialog do
       key(Notcurses::Key::ESC)
     end
     expect(app.focused).to equal(second)
+  end
+
+  it 'un dialogo aperto a terminale piccolo prende il focus quando il resize mostra i pulsanti (ICH-461)' do
+    Notcurses::UI::Label.new(app.root, text: 'x', size: 1) # nessun componente focusabile sotto
+    choices = []
+    dialog = nil
+    shrink_and_restore do
+      allow(nc).to receive(:dims).and_return([2, 80])
+      dialog = described_class.new(app, text: 'Quit?', buttons: %w[Yes No]) { |c| choices << c }
+      expect(app.focused).to be_nil # i pulsanti non hanno spazio
+    end
+    expect(app.focused).to equal(buttons_of(dialog).first)
+    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter arriva al pulsante senza Tab
+    expect(choices).to eq(['Yes'])
+  end
+
+  it 'il focus(nil) della radice non vale nel dialogo, e torna quando il dialogo si chiude (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(nil)
+    dialog = described_class.new(app, text: 'Quit?')
+    expect(app.focused).to equal(buttons_of(dialog).first)
+    key(Notcurses::Key::ESC)
+    expect(app.focused).to be_nil # torna il focus(nil), non il primo candidato
+    dialog = nil
+    shrink_and_restore do
+      allow(nc).to receive(:dims).and_return([2, 80])
+      dialog = described_class.new(app, text: 'Quit?', buttons: %w[Yes No])
+    end
+    expect(app.focused).to equal(buttons_of(dialog).first) # anche aperto a terminale piccolo
+    dialog.close
+    expect([app.focused, under.visible?]).to eq([nil, true])
+    app.focus(under)
+    described_class.new(app, text: 'Quit?').close
+    expect(app.focused).to equal(under) # senza focus(nil) il focus torna dove era
+  end
+
+  it 'il focus(nil) della radice torna anche se il dialogo sotto si chiude prima di quello in cima (ICH-461)' do
+    Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(nil)
+    lower = described_class.new(app, text: 'A')
+    upper = described_class.new(app, text: 'B')
+    lower.close
+    expect(app.focused).to equal(buttons_of(upper).first) # il dialogo in cima tiene il focus
+    upper.close
+    expect(app.focused).to be_nil
+  end
+
+  it 'se il ridisegno del componente che perde il focus solleva, il focus è già tornato sotto il dialogo (ICH-461)' do
+    shy = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = true
+
+      private
+
+      def draw = (raise 'disegno alla perdita del focus' if armed && !focused?)
+    end
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    inner = shy.new(dialog)
+    app.focus(inner)
+    inner.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'disegno alla perdita del focus')
+    expect([dialog, inner]).to all(be_closed)
+    expect(app.focused).to equal(under)
+  end
+
+  it 'la chiusura del dialogo non tiene da ridare un componente chiuso sotto il dialogo (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close
+    dialog.close
+    expect(app.focused).to be_nil
+    expect(app.focus_state).to eq([nil, nil, false]) # niente focus in sospeso
+  end
+
+  # Componente di prova: con armed, focusable? solleva.
+  let(:moody_class) do
+    Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = (armed ? raise('focusable? rotto') : true)
+    end
+  end
+
+  it 'la chiusura del dialogo ridà il focus salvato senza chiedere focusable? agli altri componenti (ICH-461)' do
+    pressed = []
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) { pressed << :under }
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    other.armed = true
+    dialog.close
+    expect(app.focused).to equal(under)
+    expect(key(Notcurses::Key::ENTER)).to be(true)
+    expect(pressed).to eq([:under])
+    other.armed = false
+  end
+
+  it 'se la scelta del focus alla chiusura del dialogo solleva, il focus non resta nel dialogo chiuso (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close # il focus salvato non si può ridare: serve un altro candidato
+    other.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect(dialog).to be_closed
+    expect(app.focused).to be_nil # non un pulsante del dialogo chiuso
+    other.armed = false
+    app.send(:resized, *nc.dims)
+    expect(app.focused).to equal(other)
+  end
+
+  it 'se la chiusura del dialogo solleva, il resize dopo ridà il focus salvato dal dialogo (ICH-461)' do
+    Notcurses::UI::Button.new(app.root, 'Primo', size: 1) {}
+    under = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.armed = true # il focus salvato è ancora nell'albero, ma la scelta solleva
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect([dialog.closed?, app.focused]).to eq([true, nil])
+    under.armed = false
+    app.send(:resized, *nc.dims)
+    expect(app.focused).to equal(under) # non il primo candidato
+  end
+
+  it 'se la scelta alla chiusura del dialogo solleva una volta sola, il focus torna subito al componente salvato (ICH-461)' do
+    once = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable?
+        return true unless armed
+
+        self.armed = false # solleva una volta sola
+        raise 'focusable? rotto'
+      end
+    end
+    Notcurses::UI::Button.new(app.root, 'Primo', size: 1) {}
+    under = once.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect(dialog).to be_closed
+    expect(app.focused).to equal(under) # non il primo candidato
+  end
+
+  it 'senza il focus salvato la chiusura dà il focus al primo candidato, senza chiedere focusable? a quelli dopo (ICH-461)' do
+    pressed = []
+    first = Notcurses::UI::Button.new(app.root, 'Primo', size: 1) { pressed << :first }
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close # il focus salvato non si può ridare
+    other.armed = true
+    dialog.close
+    expect(app.focused).to equal(first)
+    expect(key(Notcurses::Key::ENTER)).to be(true)
+    expect(pressed).to eq([:first])
+    other.armed = false
+  end
+
+  it 'la chiusura del dialogo ridà il focus salvato senza visitare gli altri rami dell\'albero (ICH-461)' do
+    counting = Class.new(Notcurses::UI::Container) do
+      attr_accessor :visits
+
+      def children
+        self.visits = (visits || 0) + 1
+        super
+      end
+    end
+    branch = counting.new(app.root, size: 2)
+    Notcurses::UI::Label.new(branch, text: 'x', size: 1)
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    branch.visits = 0
+    dialog.close
+    expect(app.focused).to equal(under)
+    expect(branch.visits).to eq(0)
+  end
+
+  it 'se il ridisegno alla perdita del focus e la chiusura di un figlio sollevano, il dialogo rilancia il primo errore (ICH-459)' do
+    faulty = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = true
+
+      private
+
+      def draw = (raise 'disegno alla perdita del focus' if armed && !focused?)
+
+      def close_parts = (raise 'chiusura del figlio' if armed)
+    end
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    inner = faulty.new(dialog)
+    app.focus(inner)
+    inner.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'disegno alla perdita del focus')
+    expect([dialog, inner]).to all(be_closed)
+    expect(app.focused).to equal(under)
   end
 
   it 'il rollback chiude il dialogo anche se il ridisegno del focus che torna solleva (ICH-291)' do

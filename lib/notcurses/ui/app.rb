@@ -10,11 +10,14 @@ module Notcurses
     # Focus. Un solo componente alla volta, o nessuno. Il primo componente
     # focusabile e visibile che nasce prende il focus se nessuno lo ha.
     # Quando il componente con il focus si chiude o diventa invisibile, il
-    # focus passa al successivo. Se un resize nasconde tutti i candidati, il
-    # focus resta a nessuno; il resize che li mostra di nuovo lo ridà al
-    # componente che lo aveva (se è ancora aperto, visibile e nella radice
-    # attiva), altrimenti al primo candidato visibile. Un {#focus}(nil)
-    # esplicito resta anche dopo un resize. Tab e Shift+Tab seguono l'ordine
+    # focus passa al successivo; se nessun candidato è visibile, il focus
+    # resta a nessuno. Dopo un resize e dopo la chiusura di un componente, se
+    # nessuno ha il focus, l'App lo dà al componente che lo aveva perso (se è
+    # ancora aperto, visibile e nella radice attiva), altrimenti al primo
+    # candidato visibile. Un {#focus}(nil) esplicito resta dopo i layout e i
+    # resize, finché un componente non prende il focus (un componente nuovo,
+    # Tab, un clic, {#focus}); nel {Dialog} che si apre non vale, e torna
+    # quando il dialogo si chiude. Tab e Shift+Tab seguono l'ordine
     # dell'albero dei componenti (in profondità, nell'ordine di creazione)
     # dalla radice attiva: il {Dialog} in cima, se c'è, altrimenti {#root}.
     #
@@ -48,16 +51,16 @@ module Notcurses
     # {#run}); gli altri thread usano {#post}.
     #
     # @example
-    #   Notcurses::Context.open do |nc|
+    #   reason, text = Notcurses::Context.open do |nc|
     #     app = Notcurses::UI::App.new(nc)
     #     form = Notcurses::UI::Container.new(app.root, border: true, title: 'Accesso')
     #     Notcurses::UI::Label.new(form, text: 'Nome:', size: 1)
     #     name = Notcurses::UI::TextInput.new(form, size: 1)
     #     Notcurses::UI::Button.new(form, 'Entra', size: 3) { app.stop }
     #     app.on_key('x', ctrl: true) { app.stop }
-    #     app.run
-    #     puts name.text
+    #     [app.run, name.text] # :stop, :eof o :interrupt (Ctrl+C)
     #   end
+    #   puts "#{reason}: #{text}" # dopo il blocco: la chiusura esce dallo schermo alternativo
     #
     # @example Un task legge un processo figlio senza thread ({EventLoop#async})
     #   Notcurses::Context.open do |nc|
@@ -99,6 +102,7 @@ module Notcurses
         @saved_focus = []
         @focused = nil
         @lost_focus = nil # componente nascosto senza un sostituto visibile
+        @focus_off = false # focus(nil) esplicito nella radice attiva
         @cursor_at = nil
         @held = [] # tasti BUTTON1..3 premuti e non ancora rilasciati
         # sulla console Linux il mouse viene da gpm, che manda solo pressioni (gpm.c:31)
@@ -167,7 +171,8 @@ module Notcurses
       end
 
       # Dà il focus a un componente (nil = a nessuno) e ridisegna il
-      # componente che lo perde e quello che lo prende.
+      # componente che lo perde e quello che lo prende. nil resta dopo i
+      # layout e i resize (il paragrafo «Focus» della classe).
       #
       # @param component [Component, nil]
       # @return [self]
@@ -186,6 +191,7 @@ module Notcurses
           raise ArgumentError, 'il componente è fuori dalla finestra modale aperta' unless inside?(component, active_root)
         end
         @lost_focus = nil # una scelta esplicita, anche nil, vale più di quella da ripristinare
+        @focus_off = component.nil?
         change_focus(component)
         self
       end
@@ -259,7 +265,9 @@ module Notcurses
           component.layout(*context.dims)
         else
           @modals << component
-          @saved_focus << (@focused || @lost_focus) # anche il focus che un resize deve ridare
+          # anche il focus che un resize deve ridare, e un focus(nil) esplicito, che nel dialogo non vale
+          @saved_focus << [@focused || @lost_focus, @focus_off]
+          @focus_off = false
           change_focus(nil)
           component.place(*context.dims)
         end
@@ -269,7 +277,10 @@ module Notcurses
       end
 
       # Il componente si chiude o si nasconde: se il focus è nel componente
-      # (o in un suo discendente), passa al successivo.
+      # (o in un suo discendente), passa al successivo. Se un componente è
+      # già da ridare (un dialogo che si chiude dopo una scelta del focus
+      # fallita), passa prima a quello. Se la scelta solleva, il focus va a
+      # nessuno e il componente che lo aveva resta da ridare.
       #
       # @param component [Component]
       # @return [void]
@@ -279,11 +290,21 @@ module Notcurses
         return @focused = nil if @closing
 
         lost = @focused
-        order = focus_candidates(all: true)
-        index = order.index(@focused)
-        order = order.rotate(index + 1) if index
-        change_focus(order.find { |c| c.visible? && !inside?(c, component) })
-        @lost_focus = lost if @focused.nil? # resized lo ridà quando torna visibile
+        begin
+          if @lost_focus # c'è insieme al focus solo se la scelta di close_modal ha sollevato: il dialogo è già fuori
+            change_focus(focus_target)
+          else
+            order = focus_candidates(all: true)
+            index = order.index(@focused)
+            order = order.rotate(index + 1) if index
+            change_focus(order.find { |c| c.visible? && !inside?(c, component) })
+          end
+        ensure
+          @focused = nil if @focused.equal?(lost) # il focus non resta nel componente che si chiude o si nasconde
+          # resized lo ridà quando torna visibile, anche dopo un errore; non copre il focus salvato da un
+          # dialogo che si chiude, già messo da close_modal se la sua scelta ha sollevato
+          @lost_focus ||= lost if @focused.nil?
+        end
       end
 
       # @param component [Component] componente chiuso
@@ -304,11 +325,15 @@ module Notcurses
         @stale << component unless @stale.include?(component)
       end
 
-      # Il dialogo si chiude: il focus torna dove era prima dell'apertura (o
-      # al primo componente della nuova radice attiva).
+      # Il dialogo si chiude: il focus torna dove era prima dell'apertura,
+      # anche a nessuno dopo un {#focus}(nil) esplicito (o al primo
+      # componente della nuova radice attiva). Se il dialogo non è in cima,
+      # il dialogo sopra tornerà dove sarebbe tornato questo.
       #
       # @param dialog [Dialog]
       # @return [void]
+      # @raise [Exception] l'eccezione del ridisegno di un componente: il
+      #   focus è già passato
       # @api private
       def close_modal(dialog)
         index = @modals.index(dialog)
@@ -316,38 +341,107 @@ module Notcurses
 
         @modals.delete_at(index)
         saved = @saved_focus.delete_at(index)
-        return if @closing || index < @modals.size
+        return if @closing
 
-        usable = saved && !saved.closed? && saved.visible? && inside?(saved, active_root)
-        target = usable ? saved : focus_candidates.first
-        change_focus(target)
-        @lost_focus = saved if target.nil? && saved && !saved.closed? # nascosto: resized lo ridà
+        if index < @modals.size
+          @saved_focus[index] = saved # lo stato salvato dal dialogo sopra stava dentro questo dialogo
+          return
+        end
+
+        focus, off = saved
+        @lost_focus = (off || focus.nil? || focus.closed?) ? nil : focus # se è nascosto, resized lo ridà
+        @focus_off = off
+        change_focus(off ? nil : focus_target) # una sola transizione: il focus è al suo posto prima dei ridisegni
       end
 
-      # Stato del focus prima di una creazione: il componente con il focus e
-      # quello che un resize deve ridare.
+      # Stato del focus prima di una creazione: il componente con il focus,
+      # quello che un resize deve ridare e il {#focus}(nil) esplicito.
       #
-      # @return [Array(Component, Component)] i due componenti, o nil
+      # @return [Array(Component, Component, Boolean)] i due componenti (o
+      #   nil) e true dopo un focus(nil) esplicito
       # @api private
-      def focus_state = [@focused, @lost_focus]
+      def focus_state = [@focused, @lost_focus, @focus_off]
 
       # Rimette lo stato del focus dopo una creazione fallita.
       #
-      # @param state [Array(Component, Component)] valore di {#focus_state}
+      # @param state [Array(Component, Component, Boolean)] valore di
+      #   {#focus_state}
       # @return [void]
       # @raise [ArgumentError, ClosedError] come {#focus}, se il componente
       #   non può più avere il focus
       # @api private
       def restore_focus_state(state)
-        focused, lost = state
+        focused, lost, off = state
         focus(focused) unless @focused.equal?(focused)
       ensure
-        @lost_focus = lost if @focused.nil?
+        if @focused.nil?
+          @lost_focus = lost
+          @focus_off = off
+        end
+      end
+
+      # Dopo un layout che può mostrare dei componenti (un resize, la
+      # chiusura di un componente): se nessuno ha il focus, e non per un
+      # {#focus}(nil) esplicito, lo dà al componente che lo aveva perso, se è
+      # ancora aperto, visibile e nella radice attiva, altrimenti al primo
+      # candidato visibile.
+      #
+      # @return [void]
+      # @raise [Exception] l'eccezione del disegno del componente che prende
+      #   il focus
+      # @api private
+      def restore_focus
+        return if @focused || @focus_off || @closing
+
+        target = focus_target
+        change_focus(target) if target
+      end
+
+      # Esegue un layout (il blocco) che può nascondere il componente con il
+      # focus: se alla fine nessuno ha il focus, il componente da ridare è
+      # quello che lo aveva prima del layout, non l'ultimo che lo ha perso,
+      # anche se il blocco solleva.
+      #
+      # @return [void]
+      # @raise [Exception] l'eccezione del blocco
+      # @api private
+      def keeping_focus
+        before = @focused
+        yield
+      ensure
+        # durante il layout il focus può passare a un candidato che si nasconde subito dopo: conta quello di prima
+        @lost_focus = before if before && @lost_focus
       end
 
       private
 
       def active_root = @modals.last || @root
+
+      # Il componente che ha perso il focus, se è ancora un candidato, o il
+      # primo candidato visibile. Il componente da ridare deve stare
+      # nell'albero (un componente che si sta chiudendo è già fuori dal
+      # contenitore) e si controlla senza visitare il resto dell'albero; il
+      # primo candidato si cerca senza chiedere focusable? a quelli dopo.
+      def focus_target
+        lost = @lost_focus
+        return lost if lost && in_tree?(lost) && lost.visible? && lost.focusable?
+
+        enum_for(:each_node, active_root).find { |c| c.visible? && c.focusable? }
+      end
+
+      # @return [Boolean] true se component sta nell'albero della radice
+      #   attiva: ogni contenitore sulla strada verso la radice lo ha ancora
+      #   fra i figli (un componente che si chiude ha ancora il parent)
+      def in_tree?(component)
+        node = component
+        until node.equal?(active_root)
+          parent = node.parent
+          return false if parent.nil? || parent.children.none? { |c| c.equal?(node) }
+
+          node = parent
+        end
+        true
+      end
 
       # @return [Boolean] true se component è ancestor o un suo discendente
       def inside?(component, ancestor)
@@ -365,7 +459,10 @@ module Notcurses
       end
 
       def change_focus(component)
-        @lost_focus = nil if component
+        if component
+          @lost_focus = nil
+          @focus_off = false
+        end
         return if component.equal?(@focused)
 
         old = @focused
@@ -388,13 +485,13 @@ module Notcurses
 
       # Componenti focusabili della radice attiva, nell'ordine di Tab.
       def focus_candidates(all: false)
-        walk(active_root, []).select { |c| c.focusable? && (all || c.visible?) }
+        enum_for(:each_node, active_root).select { |c| c.focusable? && (all || c.visible?) }
       end
 
-      def walk(component, out)
-        out << component
-        component.children.each { |child| walk(child, out) } if component.is_a?(Container)
-        out
+      # Passa al blocco component e i suoi discendenti, nell'ordine di Tab.
+      def each_node(component, &block)
+        yield component
+        component.children.each { |child| each_node(child, &block) } if component.is_a?(Container)
       end
 
       # @return [Boolean] true se un componente ha consumato l'evento
@@ -446,24 +543,12 @@ module Notcurses
       end
 
       def resized(rows, cols)
-        before = @focused
-        @root.layout(rows, cols)
-        @modals.each { |dialog| dialog.place(rows, cols) }
-        # durante il layout il focus può passare a un candidato che si nasconde subito dopo: conta quello di prima
-        @lost_focus = before if before && @lost_focus
+        keeping_focus do
+          @root.layout(rows, cols)
+          @modals.each { |dialog| dialog.place(rows, cols) }
+        end
         restore_focus
         super
-      end
-
-      # Dopo un resize che ha tolto il focus a tutti: il componente che lo
-      # ha perso, se è ancora utilizzabile, o il primo candidato visibile.
-      def restore_focus
-        lost = @lost_focus
-        return unless lost && @focused.nil?
-
-        lost = nil unless !lost.closed? && lost.visible? && inside?(lost, active_root)
-        target = lost || focus_candidates.first
-        change_focus(target) if target
       end
 
       def render_frame
