@@ -1,24 +1,27 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-04. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #58 (lotto 10, ICH-220, ICH-221 e ICH-219), merge `8173c7a`. Le tre issue sono a
-  Done. Il lotto ha aperto ICH-640 (Bug Medium), ICH-642 e ICH-643 (Bug Low), in Backlog: gruppi Z e AA di
+- Ultimo merge su `master`: PR #59 (lotto 11, ICH-459, ICH-460, ICH-461 e ICH-473), merge `be19cea`. Le quattro
+  issue sono a Done. Il lotto ha aperto ICH-646 (Bug Low), in Backlog: gruppo AB di
   [memory/piano.md](memory/piano.md).
-- Chiusura del lotto 10 fatta: memoria (`2867304`, e `7095078` per ICH-642 e ICH-643), metriche (`8991b88`),
-  commenti su Linear e sulla PR, retain in Hindsight (operazione `b6f61c36-2cc3-4684-bf91-bed173e83270`).
+- Chiusura del lotto 11 fatta: memoria (`78154df` e `58f9b62`), metriche (`27a34aa`), commenti su Linear (decisioni
+  su ICH-459) e sulla PR, retain in Hindsight (operazione `7ca465d1-79a5-4bfd-9ecf-c4f520b37ec5`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI dell'ultimo commit della PR #58 (`765610e`, run `47181458850`) è verde, e il merge `8173c7a`
-  ha lo stesso albero. I commit dopo il merge sono solo documentazione, con `[skip ci]`.
-- La PR #58 è entrata dopo i fix di due giri di review (4 finding, poi 1), con gate e CI verdi, per scelta
-  dell'utente: nessun reviewer ha letto l'ultimo commit di fix (`765610e`), e `2_work-verify` non è stato lanciato.
+- Ultima suite: la CI di `master` sul merge `be19cea` (run `47387687305`) è verde su tutti i 10 job. Il merge ha un
+  albero diverso dall'ultimo commit della PR per il commit di memoria `78154df`, quindi la run su `master` è servita.
+  I commit dopo il merge sono solo documentazione, con `[skip ci]`.
+- La PR #59 è entrata dopo i fix di 5 giri di review mirata, con gate e CI verdi: `2_work-verify` non è stato
+  rilanciato dopo i fix della review, e nessun reviewer ha letto gli ultimi due commit (`7e94a5e` e `3c4d03d`).
+- Al 2026-12-04 GPT (`litellm-bridge:*`) non aveva crediti: gli ultimi due giri di review del lotto 11 sono girati
+  su `trinity:reviewer` con `model: fable` e il verify su `opus`, per scelta dell'utente.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`. Il fix è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Al 2026-12-03 la PR è aperta, senza commenti né review, con i 3 controlli della CI verdi.
+  Al 2026-12-03 la PR era aperta, senza commenti né review, con i 3 controlli della CI verdi.
 - `.claude/settings.local.json` ha una regola che permette le mutation di Linear con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`: il comando deve iniziare
   esattamente così, senza variabili prima.
@@ -40,20 +43,22 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
    all'utente la prima domanda di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 11 di [memory/piano.md](memory/piano.md): ICH-459, ICH-460, ICH-461 e ICH-473 (Bug di `Notcurses::UI`:
-   chiusura dei figli di un contenitore, pulsanti di `Dialog` su un'area stretta, focus di un componente che diventa
-   visibile, esempio YARD di `App`). Esegui il passo 0, poi proponi:
+3. Lotto 12 di [memory/piano.md](memory/piano.md): ICH-227 (le interruzioni di `close` di `FdPlane` non devono
+   raggiungere i metodi di testo del wrapper su Ruby 3.1). Esegui il passo 0, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-459 ICH-460 ICH-461 ICH-473
+   /trinity:workflow:1_create-worktree master ICH-227
    ```
 
-   Prima della review scrivi un test casuale con gli invarianti delle regole, se il lotto tocca un componente che
-   tiene stato fra un disegno e l'altro ([memory/lezioni.md](memory/lezioni.md), «Review», voce del lotto 10).
-4. Dopo il lotto 11 l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 12–14.
+   Il lotto tocca le interruzioni durante una chiusura: prima della review prova i casi della voce del lotto 11 in
+   [memory/lezioni.md](memory/lezioni.md), «Review» (eccezione, `Interrupt`, `throw`, `Thread#kill`, errore che
+   capita una volta sola, secondo errore nella stessa chiusura).
+4. Dopo il lotto 12 l'ordine di [memory/piano.md](memory/piano.md) prosegue con i lotti 13–14.
 
 ## Decisioni che servono all'utente
 
+- Il reviewer dei comandi di review, se GPT è ancora senza crediti: nel lotto 11 l'utente ha scelto
+  `trinity:reviewer` con `model: fable` e il verify su `opus`.
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
@@ -63,7 +68,8 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
   al clic sulla voce già selezionata.
 - ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
   codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- Il posto nell'ordine dei lavori di ICH-640, ICH-642 e ICH-643 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e
+- Il posto nell'ordine dei lavori di ICH-646 (lotto 11: `App#close` salta la radice se la chiusura di un dialogo
+  solleva), di ICH-640, ICH-642 e ICH-643 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e
   ICH-636 (Bug Low del lotto 27: frame `:pixel` alto dalla riga 1 con il cursore sulla riga 2; blit `:pixel` con
   `y: :top` che sposta il piano), di ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/`unmute_stdout!` interrompono
   con `IOError` le scritture degli altri thread durante `Direct#close`), di ICH-603, ICH-614, ICH-619, ICH-620 e dei
