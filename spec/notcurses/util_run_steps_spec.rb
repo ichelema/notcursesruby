@@ -20,6 +20,23 @@ RSpec.describe "Notcurses::Util.run_steps" do
     expect(ran).to eq([:ultimo])
   end
 
+  it "fra due throw prosegue il primo, e i passi rimasti girano (ICH-459)" do
+    ran = []
+    result = catch(:a) do
+      inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo }) }
+      [:dopo_b, inner]
+    end
+    expect(result).to eq(:va)
+    expect(ran).to eq([:ultimo])
+  end
+
+  it "dopo un throw l'eccezione di un passo rimasto si perde, anche un Interrupt: vince la prima uscita (ICH-459)" do
+    ran = []
+    result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :ultimo }) }
+    expect(result).to eq(:va)
+    expect(ran).to eq([:ultimo])
+  end
+
   it "un Thread#kill durante un passo ferma il thread anche dopo un'eccezione raccolta (ICH-459)" do
     log = []
     ready = Queue.new

@@ -643,10 +643,12 @@ module Notcurses
 
     # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
     # (con ogni eccezione, anche Interrupt) o esce con throw, perché i passi
-    # rimasti girano in un ensure. Poi rilancia la prima eccezione, anche se
-    # uno o più passi dopo escono con throw; senza eccezioni prima, il throw
-    # prosegue. Un Thread#kill ferma il thread dopo i passi rimasti. Lo usa
-    # la chiusura dei componenti di Notcurses::UI (ICH-459).
+    # rimasti girano in un ensure. Vince la prima uscita: la prima eccezione,
+    # anche se dopo dei passi escono con throw; senza eccezioni prima, il
+    # primo throw, e le eccezioni e i throw dei passi rimasti si perdono.
+    # Durante un Thread#kill i passi rimasti girano, poi il thread si ferma
+    # (se un passo rimasto non esce a sua volta con throw). Lo usa la
+    # chiusura dei componenti di Notcurses::UI (ICH-459).
     # @param steps [Array<#call>] i passi
     # @return [nil]
     # @raise [Exception] la prima eccezione dei passi
@@ -664,17 +666,25 @@ module Notcurses
         finished = true
       ensure
         unless finished # un passo è uscito con throw (o un Thread#kill): i passi rimasti girano lo stesso
-          begin
-            run_steps(*steps.drop(started))
-          rescue Exception # rubocop:disable Lint/RescueException
-            nil # vale l'eccezione di prima o il throw, non un errore che viene dopo
-          ensure
-            # la prima eccezione vale più dei throw che vengono dopo, anche di quelli dei passi rimasti; non ferma un kill
-            raise error if error && Thread.current.status != 'aborting'
-          end
+          steps.drop(started).each { |step| run_step_after_exit(step) }
+          raise error if error && Thread.current.status != 'aborting' # la prima eccezione vale più del throw; non ferma un kill
         end
       end
       raise error if error
+    end
+
+    # Un passo rimasto di {run_steps} dopo un'uscita non locale: la sua
+    # eccezione o il suo throw non sostituiscono la prima uscita. Durante un
+    # Thread#kill non trattiene niente, come {guard}.
+    # @param step [#call] il passo
+    # @return [nil]
+    def run_step_after_exit(step)
+      step.call
+      nil
+    rescue Exception # rubocop:disable Lint/RescueException
+      nil # vince la prima uscita
+    ensure
+      return nil unless Thread.current.status == 'aborting' # rubocop:disable Lint/EnsureReturn -- ferma il throw del passo
     end
 
     # Thread interno dell'init di {Context} e {Direct}: chiama il C e, se il
