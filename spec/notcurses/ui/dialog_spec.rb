@@ -345,6 +345,48 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focus_state).to eq([nil, nil, false]) # niente focus in sospeso
   end
 
+  # Componente di prova: con armed, focusable? solleva.
+  let(:moody_class) do
+    Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = (armed ? raise('focusable? rotto') : true)
+    end
+  end
+
+  it 'la chiusura del dialogo ridà il focus salvato senza chiedere focusable? agli altri componenti (ICH-461)' do
+    pressed = []
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) { pressed << :under }
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    other.armed = true
+    dialog.close
+    expect(app.focused).to equal(under)
+    expect(key(Notcurses::Key::ENTER)).to be(true)
+    expect(pressed).to eq([:under])
+    other.armed = false
+  end
+
+  it 'se la scelta del focus alla chiusura del dialogo solleva, il focus non resta nel dialogo chiuso (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close # il focus salvato non si può ridare: serve un altro candidato
+    other.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect(dialog).to be_closed
+    expect(app.focused).to be_nil # non un pulsante del dialogo chiuso
+    other.armed = false
+    app.send(:resized, *nc.dims)
+    expect(app.focused).to equal(other)
+  end
+
   it 'il rollback chiude il dialogo anche se il ridisegno del focus che torna solleva (ICH-291)' do
     touchy = Class.new do
       include Notcurses::UI::Component

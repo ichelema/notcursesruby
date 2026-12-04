@@ -277,7 +277,8 @@ module Notcurses
       end
 
       # Il componente si chiude o si nasconde: se il focus è nel componente
-      # (o in un suo discendente), passa al successivo.
+      # (o in un suo discendente), passa al successivo. Se la scelta del
+      # successivo solleva, il focus va a nessuno.
       #
       # @param component [Component]
       # @return [void]
@@ -287,10 +288,14 @@ module Notcurses
         return @focused = nil if @closing
 
         lost = @focused
-        order = focus_candidates(all: true)
-        index = order.index(@focused)
-        order = order.rotate(index + 1) if index
-        change_focus(order.find { |c| c.visible? && !inside?(c, component) })
+        begin
+          order = focus_candidates(all: true)
+          index = order.index(@focused)
+          order = order.rotate(index + 1) if index
+          change_focus(order.find { |c| c.visible? && !inside?(c, component) })
+        ensure
+          @focused = nil if @focused.equal?(lost) # il focus non resta nel componente che si chiude o si nasconde
+        end
         @lost_focus = lost if @focused.nil? # resized lo ridà quando torna visibile
       end
 
@@ -403,11 +408,15 @@ module Notcurses
       def active_root = @modals.last || @root
 
       # Il componente che ha perso il focus, se è ancora un candidato, o il
-      # primo candidato visibile. I candidati vengono dall'albero: un
-      # componente che si sta chiudendo è già fuori dal contenitore.
+      # primo candidato visibile. Il componente da ridare si controlla per
+      # primo, senza chiedere focusable? agli altri componenti, e deve stare
+      # nell'albero: un componente che si sta chiudendo è già fuori dal
+      # contenitore.
       def focus_target
-        candidates = focus_candidates
-        candidates.find { |c| c.equal?(@lost_focus) } || candidates.first
+        lost = @lost_focus
+        return lost if lost&.visible? && lost.focusable? && walk(active_root, []).any? { |c| c.equal?(lost) }
+
+        focus_candidates.first
       end
 
       # @return [Boolean] true se component è ancestor o un suo discendente
