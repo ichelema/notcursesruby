@@ -143,6 +143,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Container#close` chiude ogni figlio anche quando la chiusura di un figlio solleva, e `Component#close` chiude i
+  figli anche quando solleva il ridisegno del componente che prende il focus (ICH-459). Prima i figli rimasti
+  restavano aperti e registrati nell'App, e una loro `close` successiva sollevava `ClosedError`. Ora `close`
+  rilancia la prima eccezione dopo aver chiuso tutto, anche con un `Interrupt` o un `SystemExit`.
 - In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
   toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
   (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava
