@@ -321,40 +321,36 @@ module Notcurses
 
       # Chiude il componente: i figli, poi il piano. Il focus passa al
       # componente successivo; il contenitore rifà il layout. Idempotente.
-      # Se il ridisegno del componente che prende il focus o la chiusura di
-      # un figlio sollevano, gli altri passi continuano e close rilancia la
-      # prima eccezione.
+      # Se un passo solleva (il ridisegno del componente che prende il focus,
+      # la chiusura di un figlio, il layout del contenitore), gli altri passi
+      # continuano e close rilancia la prima eccezione.
       #
       # @return [nil]
       # @raise [PlaneError] se notcurses segnala un errore alla distruzione
       #   del piano (il componente risulta comunque chiuso)
-      # @raise [Exception] l'eccezione del ridisegno del focus o della
-      #   chiusura di un figlio: il componente e i figli risultano comunque
-      #   chiusi
+      # @raise [Exception] la prima eccezione dei passi: il componente e i
+      #   figli risultano comunque chiusi
       def close
         return nil if @closed
 
-        begin
-          begin
-            @app.release_focus(self)
-          rescue Exception => e # rubocop:disable Lint/RescueException
-            begin
-              close_parts # i figli si chiudono anche se il focus che passa solleva (ICH-459)
-            rescue Exception # rubocop:disable Lint/RescueException
-              nil # conta l'errore del focus, che viene prima
-            end
-            raise e
-          end
-          close_parts
-        ensure
-          begin # anche se il ridisegno del focus o la chiusura dei figli sollevano
-            @app.unregister(self)
-            @parent&.remove_child(self)
-          ensure
+        error = nil
+        # ogni passo gira anche se uno prima solleva, con ogni eccezione: conta la prima (ICH-459)
+        [
+          -> { @app.release_focus(self) },
+          -> { close_parts },
+          -> { @app.unregister(self) },
+          -> { @parent&.remove_child(self) },
+          lambda {
             @closed = true
             @plane.close
-          end
+          }
+        ].each do |step|
+          step.call
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          error ||= e
         end
+        raise error if error
+
         nil
       end
 
