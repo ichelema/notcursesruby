@@ -187,6 +187,63 @@ RSpec.describe Notcurses::UI::Container do
     expect { app.root.layout(*nc.dims) }.not_to raise_error
   end
 
+  it 'un throw dalla chiusura chiude comunque il componente e lo toglie dal contenitore e dall\'App (ICH-459)' do
+    leaver = Class.new do
+      include Notcurses::UI::Component
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      private
+
+      def close_parts = throw(:leave, :via)
+    end
+    box = described_class.new(app.root, size: 3)
+    kid = leaver.new(box)
+    spot = kid.plane.abs_yx
+    expect(catch(:leave) { kid.close }).to eq(:via)
+    expect(kid).to be_closed
+    expect(box.children).to eq([])
+    expect(unreachable?([kid], [spot])).to be(true)
+  end
+
+  it 'se il primo disegno del fratello che la chiusura mostra solleva, il fratello prende comunque il focus (ICH-461)' do
+    late = Class.new do
+      include Notcurses::UI::Component
+
+      attr_reader :keys
+
+      def initialize(parent, error)
+        @error = error
+        @keys = []
+        attach_component!(parent, size: 1, weight: nil)
+      end
+
+      def focusable? = true
+
+      def offer_input(input)
+        @keys << input.id
+        true
+      end
+
+      private
+
+      def draw # il primo disegno solleva, quelli dopo riescono
+        error = @error
+        @error = nil
+        raise error if error
+      end
+    end
+    first = RuntimeError.new('primo disegno')
+    wide = Notcurses::UI::Button.new(app.root, 'Tutto', size: nc.dims.first) {} # tutte le righe: il fratello è nascosto
+    sibling = late.new(app.root, first)
+    expect([app.focused, sibling.visible?]).to eq([wide, false])
+    expect { wide.close }.to raise_error { |e| expect(e).to equal(first) }
+    expect(wide).to be_closed
+    expect(app.focused).to equal(sibling)
+    expect(app.dispatch(Notcurses::Input.synthesize(Notcurses::Key::ENTER))).to be(true)
+    expect(sibling.keys).to eq([Notcurses::Key::ENTER])
+  end
+
   it 'valida gli argomenti' do
     expect { described_class.new(app.root, direction: :diagonal) }.to raise_error(ArgumentError)
     expect { described_class.new(app.root, size: 2, weight: 1) }.to raise_error(ArgumentError)
