@@ -278,7 +278,8 @@ module Notcurses
 
       # Il componente si chiude o si nasconde: se il focus è nel componente
       # (o in un suo discendente), passa al successivo. Se la scelta del
-      # successivo solleva, il focus va a nessuno.
+      # successivo solleva, il focus va a nessuno e il componente che lo
+      # aveva resta da ridare.
       #
       # @param component [Component]
       # @return [void]
@@ -295,8 +296,8 @@ module Notcurses
           change_focus(order.find { |c| c.visible? && !inside?(c, component) })
         ensure
           @focused = nil if @focused.equal?(lost) # il focus non resta nel componente che si chiude o si nasconde
+          @lost_focus = lost if @focused.nil? # resized lo ridà quando torna visibile, anche dopo un errore
         end
-        @lost_focus = lost if @focused.nil? # resized lo ridà quando torna visibile
       end
 
       # @param component [Component] componente chiuso
@@ -408,15 +409,29 @@ module Notcurses
       def active_root = @modals.last || @root
 
       # Il componente che ha perso il focus, se è ancora un candidato, o il
-      # primo candidato visibile. Il componente da ridare si controlla per
-      # primo, senza chiedere focusable? agli altri componenti, e deve stare
-      # nell'albero: un componente che si sta chiudendo è già fuori dal
-      # contenitore.
+      # primo candidato visibile. Il componente da ridare deve stare
+      # nell'albero (un componente che si sta chiudendo è già fuori dal
+      # contenitore) e si controlla senza visitare il resto dell'albero; il
+      # primo candidato si cerca senza chiedere focusable? a quelli dopo.
       def focus_target
         lost = @lost_focus
-        return lost if lost&.visible? && lost.focusable? && walk(active_root, []).any? { |c| c.equal?(lost) }
+        return lost if lost && in_tree?(lost) && lost.visible? && lost.focusable?
 
-        focus_candidates.first
+        enum_for(:each_node, active_root).find { |c| c.visible? && c.focusable? }
+      end
+
+      # @return [Boolean] true se component sta nell'albero della radice
+      #   attiva: ogni contenitore sulla strada verso la radice lo ha ancora
+      #   fra i figli (un componente che si chiude ha ancora il parent)
+      def in_tree?(component)
+        node = component
+        until node.equal?(active_root)
+          parent = node.parent
+          return false if parent.nil? || parent.children.none? { |c| c.equal?(node) }
+
+          node = parent
+        end
+        true
       end
 
       # @return [Boolean] true se component è ancestor o un suo discendente
@@ -461,13 +476,13 @@ module Notcurses
 
       # Componenti focusabili della radice attiva, nell'ordine di Tab.
       def focus_candidates(all: false)
-        walk(active_root, []).select { |c| c.focusable? && (all || c.visible?) }
+        enum_for(:each_node, active_root).select { |c| c.focusable? && (all || c.visible?) }
       end
 
-      def walk(component, out)
-        out << component
-        component.children.each { |child| walk(child, out) } if component.is_a?(Container)
-        out
+      # Passa al blocco component e i suoi discendenti, nell'ordine di Tab.
+      def each_node(component, &block)
+        yield component
+        component.children.each { |child| each_node(child, &block) } if component.is_a?(Container)
       end
 
       # @return [Boolean] true se un componente ha consumato l'evento

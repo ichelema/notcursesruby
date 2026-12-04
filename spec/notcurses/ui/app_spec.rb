@@ -508,6 +508,55 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to be_nil
     end
 
+    it 'la scelta del focus non chiede focusable? al componente che si chiude: il fratello mostrato lo prende (ICH-461)' do
+      fickle = Class.new do
+        include Notcurses::UI::Component
+
+        def initialize(parent, rows)
+          @alive = true
+          attach_component!(parent, size: rows, weight: nil)
+        end
+
+        def focusable? = @alive || raise('focusable? dopo la chiusura')
+
+        private
+
+        def close_parts = (@alive = false)
+      end
+      wide = fickle.new(app.root, nc.dims.first) # tutte le righe: il fratello è nascosto
+      sibling = probe(size: 1, consume: true)
+      expect([app.focused, sibling.visible?]).to eq([wide, false])
+      expect { wide.close }.not_to raise_error
+      expect(app.focused).to equal(sibling)
+      expect(app.dispatch(syn(Notcurses::Key::ENTER))).to be(true)
+      expect(sibling.log).to eq([Notcurses::Key::ENTER])
+    end
+
+    it 'se la scelta del focus solleva in un resize, il resize dopo ridà il focus al componente che lo aveva (ICH-292)' do
+      flaky = Class.new do
+        include Notcurses::UI::Component
+
+        attr_accessor :armed
+
+        def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+        def focusable?
+          return true unless armed
+
+          self.armed = false # solleva una volta sola
+          raise 'focusable? rotto'
+        end
+      end
+      first = flaky.new(app.root)
+      second = probe(size: 1)
+      app.focus(second)
+      first.armed = true
+      expect { app.send(:resized, 1, 80) }.to raise_error(RuntimeError, 'focusable? rotto') # second si nasconde
+      expect([second.visible?, app.focused]).to eq([false, nil])
+      app.send(:resized, 24, 80)
+      expect(app.focused).to equal(second) # non il primo candidato
+    end
+
     # Test casuale con gli invarianti del focus: creazioni, chiusure (anche
     # con un errore), resize, focus, focus(nil), Tab, apertura e chiusura di
     # Dialog. Il test tiene da sé lo stato del focus(nil) esplicito: una pila,
