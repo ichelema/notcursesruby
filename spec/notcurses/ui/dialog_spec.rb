@@ -52,6 +52,31 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(buttons_of(even).map { |b| b.plane.dim_x }.minmax.then { |lo, hi| hi - lo }).to be <= 1
   end
 
+  it 'con almeno una colonna per pulsante ogni pulsante resta visibile e il focus non cambia (ICH-460)' do
+    dialog = described_class.new(app, text: 'Delete?', buttons: %w[No Yes])
+    first = buttons_of(dialog).first
+    dialog.place(24, 4) # la riga dei pulsanti ha 2 colonne
+    expect(buttons_of(dialog)).to all(be_visible)
+    expect(buttons_of(dialog).map { |b| b.plane.dim_x }).to eq([1, 1])
+    expect(app.focused).to equal(first)
+    dialog.close
+    [%w[No Yes], ['No', 'Yes, delete all the files now'], %w[Salva Annulla Aiuto], %w[A B Longest]].each do |labels|
+      dialog = described_class.new(app, text: 'Delete?', buttons: labels)
+      buttons = buttons_of(dialog)
+      (labels.size + 2..dialog.plane.dim_x).reverse_each do |cols| # bordo: 2 colonne
+        dialog.place(24, cols)
+        widths = buttons.map { |b| b.visible? ? b.plane.dim_x : 0 }
+        expect([widths.min.positive?, widths.sum, app.focused]).to eq([true, cols - 2, buttons.first]), "#{labels} a #{cols}"
+      end
+      dialog.close
+    end
+    row = Notcurses::UI::Container.new(app.root, direction: :horizontal, size: 1)
+    narrow = Notcurses::UI::Label.new(row, text: 'x', weight: 7)
+    Notcurses::UI::Label.new(row, text: 'y', weight: 8)
+    row.layout(1, 2)
+    expect(narrow).not_to be_visible # gli altri contenitori dividono lo spazio come prima
+  end
+
   it 'su un terminale stretto il testo va a capo sulle parole e il dialogo resta dentro lo schermo' do
     dialog = described_class.new(app, text: 'uno due tre quattro cinque sei')
     dialog.place(24, 14)

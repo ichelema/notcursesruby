@@ -147,6 +147,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   figli anche quando solleva il ridisegno del componente che prende il focus (ICH-459). Prima i figli rimasti
   restavano aperti e registrati nell'App, e una loro `close` successiva sollevava `ClosedError`. Ora `close`
   rilancia la prima eccezione dopo aver chiuso tutto, anche con un `Interrupt` o un `SystemExit`.
+- Su un'area stretta `Dialog` mantiene visibili tutti i pulsanti finché la riga ha una colonna per pulsante
+  (ICH-460). Con i pesi delle etichette (ICH-293) il pulsante con l'etichetta più corta poteva restare a 0 colonne:
+  con `%w[No Yes]` a 4 colonne `No` si nascondeva, il focus passava a `Yes` e ci restava anche dopo che l'area
+  tornava larga. Ora un pulsante a 0 colonne prende una colonna dal pulsante più largo. Su un'area larga la
+  divisione non cambia, e gli altri contenitori dividono lo spazio come prima.
 - In `Menu` i clic del mouse trovano le voci nelle celle in cui sono disegnate, e un clic su un separatore non
   toglie più la selezione (ICH-219). Notcurses 3.0.17 non inizializza il flag `disabled` dei separatori
   (`menu.c:172-175`) e lo legge al clic (`menu.c:722`): secondo il contenuto della memoria il separatore diventava
