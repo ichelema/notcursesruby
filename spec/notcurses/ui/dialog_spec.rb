@@ -301,6 +301,50 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(under) # senza focus(nil) il focus torna dove era
   end
 
+  it 'il focus(nil) della radice torna anche se il dialogo sotto si chiude prima di quello in cima (ICH-461)' do
+    Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(nil)
+    lower = described_class.new(app, text: 'A')
+    upper = described_class.new(app, text: 'B')
+    lower.close
+    expect(app.focused).to equal(buttons_of(upper).first) # il dialogo in cima tiene il focus
+    upper.close
+    expect(app.focused).to be_nil
+  end
+
+  it 'se il ridisegno del componente che perde il focus solleva, il focus è già tornato sotto il dialogo (ICH-461)' do
+    shy = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = true
+
+      private
+
+      def draw = (raise 'disegno alla perdita del focus' if armed && !focused?)
+    end
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    inner = shy.new(dialog)
+    app.focus(inner)
+    inner.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'disegno alla perdita del focus')
+    expect([dialog, inner]).to all(be_closed)
+    expect(app.focused).to equal(under)
+  end
+
+  it 'la chiusura del dialogo non tiene da ridare un componente chiuso sotto il dialogo (ICH-461)' do
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close
+    dialog.close
+    expect(app.focused).to be_nil
+    expect(app.focus_state).to eq([nil, nil, false]) # niente focus in sospeso
+  end
+
   it 'il rollback chiude il dialogo anche se il ridisegno del focus che torna solleva (ICH-291)' do
     touchy = Class.new do
       include Notcurses::UI::Component

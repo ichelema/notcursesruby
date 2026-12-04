@@ -314,23 +314,31 @@ module Notcurses
 
       # Il dialogo si chiude: il focus torna dove era prima dell'apertura,
       # anche a nessuno dopo un {#focus}(nil) esplicito (o al primo
-      # componente della nuova radice attiva).
+      # componente della nuova radice attiva). Se il dialogo non è in cima,
+      # il dialogo sopra tornerà dove sarebbe tornato questo.
       #
       # @param dialog [Dialog]
       # @return [void]
+      # @raise [Exception] l'eccezione del ridisegno di un componente: il
+      #   focus è già passato
       # @api private
       def close_modal(dialog)
         index = @modals.index(dialog)
         return unless index
 
         @modals.delete_at(index)
-        saved, off = @saved_focus.delete_at(index)
-        return if @closing || index < @modals.size
+        saved = @saved_focus.delete_at(index)
+        return if @closing
 
-        change_focus(nil)
-        @lost_focus = off ? nil : saved # se è nascosto, resized lo ridà
+        if index < @modals.size
+          @saved_focus[index] = saved # lo stato salvato dal dialogo sopra stava dentro questo dialogo
+          return
+        end
+
+        focus, off = saved
+        @lost_focus = (off || focus.nil? || focus.closed?) ? nil : focus # se è nascosto, resized lo ridà
         @focus_off = off
-        restore_focus
+        change_focus(off ? nil : focus_target) # una sola transizione: il focus è al suo posto prima dei ridisegni
       end
 
       # Stato del focus prima di una creazione: il componente con il focus,
@@ -372,9 +380,7 @@ module Notcurses
       def restore_focus
         return if @focused || @focus_off || @closing
 
-        # i candidati vengono dall'albero: un componente che si sta chiudendo è già fuori dal contenitore
-        candidates = focus_candidates
-        target = candidates.include?(@lost_focus) ? @lost_focus : candidates.first
+        target = focus_target
         change_focus(target) if target
       end
 
@@ -395,6 +401,14 @@ module Notcurses
       private
 
       def active_root = @modals.last || @root
+
+      # Il componente che ha perso il focus, se è ancora un candidato, o il
+      # primo candidato visibile. I candidati vengono dall'albero: un
+      # componente che si sta chiudendo è già fuori dal contenitore.
+      def focus_target
+        candidates = focus_candidates
+        candidates.find { |c| c.equal?(@lost_focus) } || candidates.first
+      end
 
       # @return [Boolean] true se component è ancestor o un suo discendente
       def inside?(component, ancestor)

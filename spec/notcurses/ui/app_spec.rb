@@ -529,7 +529,7 @@ RSpec.describe Notcurses::UI::App do
         off = [false] # focus(nil) esplicito della radice attiva; un Dialog ne aggiunge uno
         25.times do |step|
           top = dialogs.last || ui_app.root
-          op = %i[create create create close resize resize nil focus tab dialog esc].sample(random: rng)
+          op = %i[create create create close resize resize nil focus tab dialog esc under].sample(random: rng)
           off_before = off.last
           case op
           when :create
@@ -575,6 +575,13 @@ RSpec.describe Notcurses::UI::App do
             ui_app.dispatch(syn(Notcurses::Key::ESC))
             dialogs.pop
             off.pop
+          when :under # chiude il dialogo sotto quello in cima: il focus non cambia
+            next if dialogs.size < 2
+
+            kept = ui_app.focused
+            dialogs.shift.close
+            off.delete_at(1) # il dialogo in cima torna dove tornava quello chiuso
+            expect(ui_app.focused).to equal(kept), "run #{run}, passo #{step}, under"
           end
           top = dialogs.last || ui_app.root
           focused = ui_app.focused
