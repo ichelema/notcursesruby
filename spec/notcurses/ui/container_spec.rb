@@ -100,6 +100,81 @@ RSpec.describe Notcurses::UI::Container do
     expect(box.inspect).to include('chiuso')
   end
 
+  # Componente di prova: la chiusura solleva error (se c'è); con
+  # focusable: true il primo disegno con il focus solleva una volta.
+  let(:fragile_class) do
+    Class.new do
+      include Notcurses::UI::Component
+
+      def initialize(parent, error: nil, focusable: false)
+        @error = error
+        @can_focus = focusable
+        attach_component!(parent, size: 1, weight: nil)
+      end
+
+      def focusable? = @can_focus
+
+      private
+
+      def draw
+        return unless focused? && @can_focus == true
+
+        @can_focus = :drawn # il disegno successivo riesce
+        raise 'disegno con il focus'
+      end
+
+      def close_parts = (raise @error if @error)
+    end
+  end
+
+  # true se nessun punto del piano di ogni componente porta più a lui (registro dell'App ripulito)
+  def unreachable?(components, spots)
+    components.zip(spots).all? { |c, (y, x)| !app.component_at(y, x).equal?(c) }
+  end
+
+  it 'se la chiusura di un figlio solleva, gli altri figli si chiudono e close rilancia il primo errore (ICH-459)' do
+    box = described_class.new(app.root, size: 6)
+    a = Notcurses::UI::Label.new(box, text: 'a', size: 1)
+    first = fragile_class.new(box, error: RuntimeError.new('primo'))
+    b = Notcurses::UI::Label.new(box, text: 'b', size: 1)
+    last = fragile_class.new(box, error: RuntimeError.new('ultimo')) # i figli si chiudono dall'ultimo
+    d = Notcurses::UI::Label.new(box, text: 'd', size: 1)
+    kids = [a, first, b, last, d]
+    spots = kids.map { |k| k.plane.abs_yx }
+    expect { box.close }.to raise_error(RuntimeError, 'ultimo')
+    expect([box, *kids]).to all(be_closed)
+    expect(unreachable?(kids, spots)).to be(true)
+    expect(app.root.children).to eq([])
+    expect { app.root.layout(*nc.dims) }.not_to raise_error
+    expect(app.close).to be_nil
+  end
+
+  it 'un Interrupt dalla chiusura di un figlio non lascia aperti gli altri figli (ICH-459)' do
+    box = described_class.new(app.root, size: 3)
+    a = Notcurses::UI::Label.new(box, text: 'a', size: 1)
+    stop = fragile_class.new(box, error: Interrupt)
+    b = Notcurses::UI::Label.new(box, text: 'b', size: 1)
+    expect { box.close }.to raise_error(Interrupt)
+    expect([box, a, stop, b]).to all(be_closed)
+    expect(app.root.children).to eq([])
+  end
+
+  it 'se il componente che prende il focus solleva, i figli del contenitore che si chiude si chiudono (ICH-459)' do
+    box = described_class.new(app.root, size: 2)
+    button = Notcurses::UI::Button.new(box, 'dentro', size: 1) {}
+    label = Notcurses::UI::Label.new(box, text: 'x', size: 1)
+    touchy = fragile_class.new(app.root, focusable: true) # prende il focus quando box si chiude
+    app.focus(button)
+    spots = [button, label].map { |k| k.plane.abs_yx }
+    expect { box.close }.to raise_error(RuntimeError, 'disegno con il focus')
+    expect([box, button, label]).to all(be_closed)
+    expect(unreachable?([button, label], spots)).to be(true)
+    expect(app.focused).to equal(touchy)
+    expect(app.root.children).to eq([touchy])
+    expect { app.root.layout(*nc.dims) }.not_to raise_error
+    expect(app.close).to be_nil
+  end
+
   it 'valida gli argomenti' do
     expect { described_class.new(app.root, direction: :diagonal) }.to raise_error(ArgumentError)
     expect { described_class.new(app.root, size: 2, weight: 1) }.to raise_error(ArgumentError)
