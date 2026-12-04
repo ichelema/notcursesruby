@@ -349,12 +349,14 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   lib di `master` e con quella della PR, e confronta gli output con `diff`: deve cambiare solo il pid. `screen` usa la
   lib del proprio checkout: per il confronto lancia `ncvt` direttamente con `ruby -I<lib> -r<skill>/snap.rb`,
   con le variabili d'ambiente di `screen`.
-- `3_independent-review` lancia `gpt-bridge:reviewer` (GPT) e ripiega su `trinity:reviewer` se GPT non risponde. Per
-  un altro modello GPT o Gemini la sessione lancia `gpt-bridge:reviewer` con la riga `[gpt-model: <alias>]` e il
-  prompt che il comando darebbe al suo subagente (studio ICH-600, Gemini 4 Neon). Una skill che gira come agente
-  separato, per esempio `trinity:linear`, dentro quel reviewer fallisce con 404 `model_not_found`: usa il modello
-  base dell'agente gpt-bridge, senza la riga `[gpt-model: ...]`. Nel prompt metti il testo delle issue e indica
-  `linear.py query` per altre letture.
+- `3_independent-review` lancia `litellm-bridge:reviewer` (GPT di default) e ripiega su `trinity:reviewer` se il
+  modello non risponde. Per un altro modello LiteLLM (GPT, Gemini, DeepSeek, Kimi) la sessione lancia
+  `litellm-bridge:reviewer` con la riga `[litellm-model: <alias>]` e il prompt che il comando darebbe al suo
+  subagente (studio ICH-600, Gemini 4 Neon). Una skill che gira come agente separato, per esempio `trinity:linear`,
+  dentro quel reviewer fallisce con 404 `model_not_found`: usa il modello base dell'agente litellm-bridge, senza la
+  riga `[litellm-model: ...]`. Nel prompt metti il testo delle issue e indica `linear.py query` per altre letture.
+  Fino al 2026-12-04 la mod si chiamava `gpt-bridge` e la riga `[gpt-model: ...]`: le voci dei lotti qui sotto usano
+  i nomi di allora.
 - Un reviewer GPT può finire senza report. Cause viste nel 2026-11: il tunnel SSH verso LiteLLM (porta 4000, host
   `litellm-vps`) cadeva dopo pochi minuti, con `ssh` uscito con 144 e nessun errore; il modello rispondeva
   `usage_limit_reached` (si vede con una richiesta diretta al proxy); il subagente non chiamava l'hand-back. Prima di
