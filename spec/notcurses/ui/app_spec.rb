@@ -487,6 +487,18 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(other) # non il primo candidato
     end
 
+    it 'dopo un layout senza resize torna il focus di prima, non quello passato di mano durante il layout (ICH-461)' do
+      a = probe
+      b = probe
+      c = probe
+      app.focus(b)
+      filler = probe(focusable: false, size: nc.dims.first) # b perde il focus, c lo prende e si nasconde subito dopo
+      expect([a, b, c].map(&:visible?)).to eq([false, false, false])
+      expect(app.focused).to be_nil
+      filler.close
+      expect(app.focused).to equal(b)
+    end
+
     it 'focus(nil) resta dopo la chiusura di un componente che mostra un fratello nascosto (ICH-461)' do
       big = probe(size: 24)
       sibling = probe(size: 3)

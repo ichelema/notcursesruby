@@ -378,6 +378,20 @@ module Notcurses
         change_focus(target) if target
       end
 
+      # Esegue un layout (il blocco) che può nascondere il componente con il
+      # focus: se alla fine nessuno ha il focus, il componente da ridare è
+      # quello che lo aveva prima del layout, non l'ultimo che lo ha perso.
+      #
+      # @return [void]
+      # @raise [Exception] l'eccezione del blocco
+      # @api private
+      def keeping_focus
+        before = @focused
+        yield
+        # durante il layout il focus può passare a un candidato che si nasconde subito dopo: conta quello di prima
+        @lost_focus = before if before && @lost_focus
+      end
+
       private
 
       def active_root = @modals.last || @root
@@ -482,11 +496,10 @@ module Notcurses
       end
 
       def resized(rows, cols)
-        before = @focused
-        @root.layout(rows, cols)
-        @modals.each { |dialog| dialog.place(rows, cols) }
-        # durante il layout il focus può passare a un candidato che si nasconde subito dopo: conta quello di prima
-        @lost_focus = before if before && @lost_focus
+        keeping_focus do
+          @root.layout(rows, cols)
+          @modals.each { |dialog| dialog.place(rows, cols) }
+        end
         restore_focus
         super
       end
