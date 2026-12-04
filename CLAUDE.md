@@ -64,21 +64,20 @@ anche per le review. I comandi di suite, coverage e prove sono in [memory/comand
 ### Comandi
 
 L'utente lancia i comandi della tabella: il modello non può invocarli. Proponi il comando con i suoi argomenti in un
-blocco di codice e fermati. `<ID...>` sono gli ID delle issue del lotto, nell'ordine di `memory/piano.md`.
-`<modello>` è il suffisso scelto al passo 1 (`fable` per i lotti nuovi; fino al lotto 25, ICH-612, è `opus`): i comandi
-successivi lo usano per trovare il worktree, quindi resta lo stesso anche se la sessione usa un altro modello.
+blocco di codice e fermati. `<ID...>` sono gli ID delle issue del lotto, nell'ordine di `memory/piano.md`. I comandi
+successivi trovano il worktree da quegli ID, quindi passali sempre nello stesso ordine.
 
 | Passo | Comando | Cosa fa |
 |---|---|---|
 | 0 | — | Spiega all'utente le issue del lotto (regola «Passo 0»), poi proponi il passo 1 |
-| 1 | `/trinity:workflow:1_create-worktree master <ID...> <modello>` | Crea il branch `<prefisso>/<ID-numeri>-<modello>` (per esempio `bug/ICH-582-586-fable`) e il worktree in `.claude/worktrees/` |
-| 2 | `/trinity:workflow:2_work-issue <ID...> <modello>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
-| 3 | `/trinity:workflow:2_work-simplify <ID...> <modello>` | Semplifica il codice della PR |
-| 4 | `/trinity:workflow:2_work-verify <ID...> <modello>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> <modello> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
-| 6 | `/trinity:workflow:4_review-fix-loop <ID...> <modello>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
+| 1 | `/trinity:workflow:1_create-worktree master <ID...>` | Crea il branch `<prefisso>/<ID-numeri>` (per esempio `bug/ICH-582-586`) e il worktree in `.claude/worktrees/` |
+| 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
+| 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
+| 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
+| 5 | `/trinity:workflow:3_independent-review <ID...> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
-| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>-<modello>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
+| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
 
 I passi 3–5 sono la catena dei lotti 7, 8b e 8c. Il lotto 8 ha saltato la review: l'utente era assente e ha
 autorizzato il merge.

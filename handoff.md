@@ -45,7 +45,7 @@ Aggiornato il 2026-12-03. Questo file dice solo cosa fare nella prossima session
    visibile, esempio YARD di `App`). Esegui il passo 0, poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-459 ICH-460 ICH-461 ICH-473 fable
+   /trinity:workflow:1_create-worktree master ICH-459 ICH-460 ICH-461 ICH-473
    ```
 
    Prima della review scrivi un test casuale con gli invarianti delle regole, se il lotto tocca un componente che
