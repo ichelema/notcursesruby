@@ -175,6 +175,18 @@ RSpec.describe Notcurses::UI::Container do
     expect(app.close).to be_nil
   end
 
+  it 'close rilancia la prima eccezione anche se il layout dopo la chiusura ne solleva un\'altra (ICH-459)' do
+    first = RuntimeError.new('errore figlio')
+    box = described_class.new(app.root, size: nc.dims.first) # tutte le righe: il fratello è nascosto
+    kid = fragile_class.new(box, error: first)
+    sibling = fragile_class.new(app.root, focusable: true) # il layout lo mostra; con il focus solleva
+    expect(sibling).not_to be_visible
+    expect { box.close }.to raise_error { |e| expect(e).to equal(first) }
+    expect([box, kid]).to all(be_closed)
+    expect(app.focused).to equal(sibling)
+    expect { app.root.layout(*nc.dims) }.not_to raise_error
+  end
+
   it 'valida gli argomenti' do
     expect { described_class.new(app.root, direction: :diagonal) }.to raise_error(ArgumentError)
     expect { described_class.new(app.root, size: 2, weight: 1) }.to raise_error(ArgumentError)
