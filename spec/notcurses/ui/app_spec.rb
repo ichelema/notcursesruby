@@ -459,6 +459,140 @@ RSpec.describe Notcurses::UI::App do
       expect(shrink_and_restore { a.close }[24]).to equal(b)
     end
 
+    it 'un componente creato nascosto prende il focus quando il resize lo mostra (ICH-461)' do
+      Notcurses::UI::Label.new(app.root, text: 'x', size: 2)
+      hidden = nil
+      seen = shrink_and_restore { hidden = Notcurses::UI::TextInput.new(app.root, size: 1) }
+      expect(seen[2]).to be_nil # nato senza spazio: nessun focus
+      expect(seen[24]).to equal(hidden)
+    end
+
+    it 'se il componente con il focus si chiude e il layout mostra un fratello nascosto, il fratello prende il focus (ICH-461)' do
+      big = probe(size: 24)
+      sibling = probe(size: 3)
+      expect([app.focused, sibling.visible?]).to eq([big, false])
+      big.close
+      expect(sibling).to be_visible
+      expect(app.focused).to equal(sibling)
+    end
+
+    it 'il focus perso per un layout senza resize torna al componente che lo aveva quando torna visibile (ICH-461)' do
+      first = probe
+      other = probe
+      app.focus(other)
+      filler = probe(focusable: false, size: 24) # prende tutte le righe: first e other si nascondono
+      expect(app.focused).to be_nil
+      filler.close
+      expect([first, other]).to all(be_visible)
+      expect(app.focused).to equal(other) # non il primo candidato
+    end
+
+    it 'focus(nil) resta dopo la chiusura di un componente che mostra un fratello nascosto (ICH-461)' do
+      big = probe(size: 24)
+      sibling = probe(size: 3)
+      app.focus(nil)
+      big.close
+      expect(sibling).to be_visible
+      expect(app.focused).to be_nil
+    end
+
+    # Test casuale con gli invarianti del focus: creazioni, chiusure (anche
+    # con un errore), resize, focus, focus(nil), Tab, apertura e chiusura di
+    # Dialog. Il test tiene da sé lo stato del focus(nil) esplicito: una pila,
+    # perché un Dialog lo ricorda e lo rimette alla chiusura.
+    it 'test casuale: il focus segue le regole dopo ogni operazione (ICH-459, ICH-460, ICH-461)' do
+      ui = Notcurses::UI
+      fragile = Class.new(probe_class) do
+        private
+
+        def close_parts = raise('chiusura rotta')
+      end
+      tree = ->(c) { [c, *(c.is_a?(ui::Container) ? c.children.flat_map { |k| tree.call(k) } : [])] }
+      size = [24, 80]
+      allow(nc).to receive(:dims) { size }
+      rng = Random.new(461)
+      150.times do |run|
+        ui_app = described_class.new(nc)
+        dialogs = []
+        off = [false] # focus(nil) esplicito della radice attiva; un Dialog ne aggiunge uno
+        25.times do |step|
+          top = dialogs.last || ui_app.root
+          op = %i[create create create close resize resize nil focus tab dialog esc].sample(random: rng)
+          off_before = off.last
+          case op
+          when :create
+            host = tree.call(ui_app.root).select { |c| c.is_a?(ui::Container) && !c.is_a?(ui::Dialog) }.sample(random: rng)
+            layout = rng.rand(2).zero? ? { size: rng.rand(1..6) } : { weight: rng.rand(1..3) }
+            case rng.rand(4)
+            when 0 then probe(host, **layout)
+            when 1 then probe(host, focusable: false, **layout)
+            when 2 then ui::Container.new(host, direction: %i[vertical horizontal].sample(random: rng), **layout)
+            else fragile.new(host, **layout)
+            end
+          when :close
+            victim = tree.call(ui_app.root).drop(1).sample(random: rng)
+            if victim
+              family = tree.call(victim)
+              begin
+                victim.close
+              rescue RuntimeError
+                nil # un fragile solleva: gli altri si chiudono lo stesso (ICH-459)
+              end
+              expect(family).to all(be_closed), "run #{run}, passo #{step}"
+            end
+          when :resize
+            size = [rng.rand(1..30), rng.rand(1..90)]
+            ui_app.send(:resized, *size)
+          when :nil
+            ui_app.focus(nil)
+            off[-1] = true
+          when :focus
+            target = tree.call(top).select { |c| c.focusable? && c.visible? }.sample(random: rng)
+            ui_app.focus(target) if target
+          when :tab
+            ui_app.focus_next
+          when :dialog
+            next if dialogs.size >= 2
+
+            buttons = Array.new(rng.rand(1..3)) { |i| %w[No Sì Annulla][i] }
+            dialogs << ui::Dialog.new(ui_app, text: 'Sicuro?', buttons: buttons)
+            off << false
+          when :esc
+            next if dialogs.empty?
+
+            ui_app.dispatch(syn(Notcurses::Key::ESC))
+            dialogs.pop
+            off.pop
+          end
+          top = dialogs.last || ui_app.root
+          focused = ui_app.focused
+          where = "run #{run}, passo #{step}, #{op}"
+          if focused
+            expect([focused.closed?, focused.visible?, focused.focusable?]).to eq([false, true, true]), where
+            expect(tree.call(top)).to include(focused), where
+          end
+          expect(focused).to be_nil, where if off_before && %i[close resize].include?(op) # focus(nil) resta
+          expect(focused).to be_nil, where if op == :esc && off.last # il dialogo rimette il focus(nil)
+          candidates = tree.call(top).select { |c| c.focusable? && c.visible? }
+          expect(focused).not_to be_nil, where unless off.last || candidates.empty?
+          off[-1] = false if focused # un focus non nil chiude il focus(nil) esplicito
+          expect(tree.call(ui_app.root)).to all(satisfy { |c| !c.closed? }), where
+          dialogs.each do |dialog|
+            row = dialog.children.last
+            next unless row.visible? && row.plane.dim_x >= row.children.size
+
+            expect(row.children).to all(be_visible), "#{where}: pulsanti del Dialog (ICH-460)"
+          end
+        end
+        begin
+          ui_app.close
+        rescue RuntimeError
+          nil # un fragile ancora aperto solleva: App#close chiude lo stesso
+        end
+        expect(ui_app).to be_closed
+      end
+    end
+
     it 'resize: root prende le nuove dimensioni prima degli handler di on_resize' do
       seen = nil
       app.on_resize do |rows, cols|

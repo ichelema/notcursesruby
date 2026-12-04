@@ -87,14 +87,20 @@ module Notcurses
       end
 
       # Toglie un figlio e rifà il layout (non durante la chiusura del
-      # contenitore). Lo chiama il figlio alla chiusura.
+      # contenitore); se nessuno ha il focus, l'App lo dà a un componente che
+      # il layout ha mostrato ({App#restore_focus}). Lo chiama il figlio alla
+      # chiusura.
       #
       # @param child [Component]
       # @return [self]
+      # @raise [Exception] l'eccezione del disegno di un figlio
       # @api private
       def remove_child(child)
         @children.delete(child)
-        layout_children if @visible && !@closing
+        return self unless @visible && !@closing
+
+        layout_children
+        @app.restore_focus # un fratello nascosto può avere ora lo spazio (ICH-461)
         self
       end
 
