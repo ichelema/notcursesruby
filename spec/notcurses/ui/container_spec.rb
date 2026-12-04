@@ -187,8 +187,9 @@ RSpec.describe Notcurses::UI::Container do
     expect { app.root.layout(*nc.dims) }.not_to raise_error
   end
 
-  it 'un throw dalla chiusura chiude comunque il componente e lo toglie dal contenitore e dall\'App (ICH-459)' do
-    leaver = Class.new do
+  # Componente di prova: la chiusura esce con throw(:leave, :via).
+  let(:leaver_class) do
+    Class.new do
       include Notcurses::UI::Component
 
       def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
@@ -197,13 +198,36 @@ RSpec.describe Notcurses::UI::Container do
 
       def close_parts = throw(:leave, :via)
     end
+  end
+
+  it 'un throw dalla chiusura chiude comunque il componente e lo toglie dal contenitore e dall\'App (ICH-459)' do
     box = described_class.new(app.root, size: 3)
-    kid = leaver.new(box)
+    kid = leaver_class.new(box)
     spot = kid.plane.abs_yx
     expect(catch(:leave) { kid.close }).to eq(:via)
     expect(kid).to be_closed
     expect(box.children).to eq([])
     expect(unreachable?([kid], [spot])).to be(true)
+  end
+
+  it 'un throw dalla chiusura di un figlio non lascia aperti gli altri figli (ICH-459)' do
+    box = described_class.new(app.root, size: 3)
+    label = Notcurses::UI::Label.new(box, text: 'a', size: 1)
+    kid = leaver_class.new(box) # i figli si chiudono dall'ultimo: label si chiude dopo il throw
+    spots = [label, kid].map { |k| k.plane.abs_yx }
+    expect(catch(:leave) { box.close }).to eq(:via)
+    expect([box, label, kid]).to all(be_closed)
+    expect(unreachable?([label, kid], spots)).to be(true)
+    expect(app.root.children).to eq([])
+  end
+
+  it 'un throw dopo un\'eccezione della chiusura non toglie al chiamante la prima eccezione (ICH-459)' do
+    box = described_class.new(app.root, size: 3)
+    kid = leaver_class.new(box) # si chiude per secondo ed esce con throw
+    stop = fragile_class.new(box, error: SystemExit.new(7)) # si chiude per primo e solleva
+    expect { catch(:leave) { box.close } }.to raise_error(SystemExit) { |e| expect(e.status).to eq(7) }
+    expect([box, kid, stop]).to all(be_closed)
+    expect(app.root.children).to eq([])
   end
 
   it 'se il primo disegno del fratello che la chiusura mostra solleva, il fratello prende comunque il focus (ICH-461)' do
