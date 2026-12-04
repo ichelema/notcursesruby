@@ -322,8 +322,8 @@ module Notcurses
       # Chiude il componente: i figli, poi il piano. Il focus passa al
       # componente successivo; il contenitore rifà il layout. Idempotente.
       # Se un passo solleva (il ridisegno del componente che prende il focus,
-      # la chiusura di un figlio, il layout del contenitore), gli altri passi
-      # continuano e close rilancia la prima eccezione.
+      # la chiusura di un figlio, il layout del contenitore) o esce con
+      # throw, gli altri passi continuano; close rilancia la prima eccezione.
       #
       # @return [nil]
       # @raise [PlaneError] se notcurses segnala un errore alla distruzione
@@ -333,9 +333,8 @@ module Notcurses
       def close
         return nil if @closed
 
-        error = nil
-        # ogni passo gira anche se uno prima solleva, con ogni eccezione: conta la prima (ICH-459)
-        [
+        # ogni passo gira anche se uno prima solleva, con ogni eccezione, o esce con throw: conta la prima (ICH-459)
+        Util.run_steps(
           -> { @app.release_focus(self) },
           -> { close_parts },
           -> { @app.unregister(self) },
@@ -344,13 +343,7 @@ module Notcurses
             @closed = true
             @plane.close
           }
-        ].each do |step|
-          step.call
-        rescue Exception => e # rubocop:disable Lint/RescueException
-          error ||= e
-        end
-        raise error if error
-
+        )
         nil
       end
 

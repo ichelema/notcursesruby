@@ -93,14 +93,15 @@ module Notcurses
       #
       # @param child [Component]
       # @return [self]
-      # @raise [Exception] l'eccezione del disegno di un figlio
+      # @raise [Exception] la prima eccezione, del disegno di un figlio o del
+      #   componente che prende il focus
       # @api private
       def remove_child(child)
         @children.delete(child)
         return self unless @visible && !@closing
 
-        @app.keeping_focus { layout_children }
-        @app.restore_focus # un fratello nascosto può avere ora lo spazio (ICH-461)
+        # un fratello nascosto può avere ora lo spazio, anche se il suo primo disegno solleva (ICH-461)
+        Util.run_steps(-> { @app.keeping_focus { layout_children } }, -> { @app.restore_focus })
         self
       end
 

@@ -95,18 +95,18 @@ module Notcurses
       end
 
       # Chiude il dialogo senza chiamare il blocco; il focus torna dove era
-      # prima dell'apertura. Idempotente.
+      # prima dell'apertura. Idempotente. Il dialogo si chiude anche se il
+      # ridisegno del focus che torna solleva.
       #
       # @return [nil]
       # @raise [PlaneError] come {Component#close}
+      # @raise [Exception] la prima eccezione, del ridisegno del focus che
+      #   torna o dei passi di {Component#close}
       def close
         return nil if @closed
 
-        begin
-          @app.close_modal(self)
-        ensure
-          super # anche se il ridisegno del focus che torna solleva
-        end
+        # conta la prima eccezione, anche se la chiusura dopo ne solleva un'altra (ICH-459)
+        Util.run_steps(-> { @app.close_modal(self) }, -> { super })
         nil
       end
 

@@ -641,6 +641,27 @@ module Notcurses
       raise error
     end
 
+    # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
+    # (con ogni eccezione, anche Interrupt) o esce con throw o break, perché
+    # il resto gira in un ensure. Poi rilancia la prima eccezione; un'uscita
+    # non locale prosegue. Lo usa la chiusura dei componenti di
+    # Notcurses::UI (ICH-459).
+    # @param steps [Array<#call>] i passi
+    # @return [nil]
+    # @raise [Exception] la prima eccezione dei passi
+    def run_steps(*steps)
+      error = nil
+      run = lambda do |rest|
+        rest.first.call
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        error ||= e
+      ensure
+        run.call(rest.drop(1)) if rest.size > 1
+      end
+      run.call(steps)
+      raise error if error
+    end
+
     # Thread interno dell'init di {Context} e {Direct}: chiama il C e, se il
     # chiamante non adotta il contesto, esegue il rollback. Il thread è
     # l'unico proprietario del rollback: un secondo Ctrl-C o un Thread#kill

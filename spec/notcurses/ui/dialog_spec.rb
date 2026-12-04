@@ -387,6 +387,32 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(other)
   end
 
+  it 'se il ridisegno alla perdita del focus e la chiusura di un figlio sollevano, il dialogo rilancia il primo errore (ICH-459)' do
+    faulty = Class.new do
+      include Notcurses::UI::Component
+
+      attr_accessor :armed
+
+      def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+      def focusable? = true
+
+      private
+
+      def draw = (raise 'disegno alla perdita del focus' if armed && !focused?)
+
+      def close_parts = (raise 'chiusura del figlio' if armed)
+    end
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    dialog = described_class.new(app, text: 'Quit?')
+    inner = faulty.new(dialog)
+    app.focus(inner)
+    inner.armed = true
+    expect { dialog.close }.to raise_error(RuntimeError, 'disegno alla perdita del focus')
+    expect([dialog, inner]).to all(be_closed)
+    expect(app.focused).to equal(under)
+  end
+
   it 'il rollback chiude il dialogo anche se il ridisegno del focus che torna solleva (ICH-291)' do
     touchy = Class.new do
       include Notcurses::UI::Component
