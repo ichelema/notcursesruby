@@ -387,6 +387,42 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(other)
   end
 
+  it 'senza il focus salvato la chiusura dà il focus al primo candidato, senza chiedere focusable? a quelli dopo (ICH-461)' do
+    pressed = []
+    first = Notcurses::UI::Button.new(app.root, 'Primo', size: 1) { pressed << :first }
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    other = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.close # il focus salvato non si può ridare
+    other.armed = true
+    dialog.close
+    expect(app.focused).to equal(first)
+    expect(key(Notcurses::Key::ENTER)).to be(true)
+    expect(pressed).to eq([:first])
+    other.armed = false
+  end
+
+  it 'la chiusura del dialogo ridà il focus salvato senza visitare gli altri rami dell\'albero (ICH-461)' do
+    counting = Class.new(Notcurses::UI::Container) do
+      attr_accessor :visits
+
+      def children
+        self.visits = (visits || 0) + 1
+        super
+      end
+    end
+    branch = counting.new(app.root, size: 2)
+    Notcurses::UI::Label.new(branch, text: 'x', size: 1)
+    under = Notcurses::UI::Button.new(app.root, 'Sotto', size: 1) {}
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    branch.visits = 0
+    dialog.close
+    expect(app.focused).to equal(under)
+    expect(branch.visits).to eq(0)
+  end
+
   it 'se il ridisegno alla perdita del focus e la chiusura di un figlio sollevano, il dialogo rilancia il primo errore (ICH-459)' do
     faulty = Class.new do
       include Notcurses::UI::Component
