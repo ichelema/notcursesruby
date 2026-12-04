@@ -557,6 +557,37 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(second) # non il primo candidato
     end
 
+    it 'se la scelta del focus solleva a metà di un resize, il resize dopo ridà il focus al componente di prima (ICH-461)' do
+      second_ask = Class.new do
+        include Notcurses::UI::Component
+
+        attr_accessor :asks # nil: non armato; poi conta le domande e solleva alla seconda
+
+        def initialize(parent) = attach_component!(parent, size: 1, weight: nil)
+
+        def focusable?
+          return true unless asks
+
+          self.asks += 1
+          raise 'focusable? rotto' if asks == 2
+
+          true
+        end
+      end
+      box = Notcurses::UI::Container.new(app.root, border: true, size: 5)
+      a = probe(box, size: 1)
+      probe(box, size: 1)
+      c = second_ask.new(box)
+      app.focus(a)
+      c.asks = 0
+      # due righe con il bordo: a si nasconde e il focus passa a b; b si nasconde e la scelta solleva
+      expect { app.send(:resized, 2, 80) }.to raise_error(RuntimeError, 'focusable? rotto')
+      expect(app.focused).to be_nil
+      c.asks = nil
+      app.send(:resized, 24, 80)
+      expect(app.focused).to equal(a) # non b, che ha avuto il focus solo durante il resize
+    end
+
     # Test casuale con gli invarianti del focus: creazioni, chiusure (anche
     # con un errore), resize, focus, focus(nil), Tab, apertura e chiusura di
     # Dialog. Il test tiene da sé lo stato del focus(nil) esplicito: una pila,

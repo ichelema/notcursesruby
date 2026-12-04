@@ -387,6 +387,19 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(other)
   end
 
+  it 'se la chiusura del dialogo solleva, il resize dopo ridà il focus salvato dal dialogo (ICH-461)' do
+    Notcurses::UI::Button.new(app.root, 'Primo', size: 1) {}
+    under = moody_class.new(app.root)
+    app.focus(under)
+    dialog = described_class.new(app, text: 'Quit?')
+    under.armed = true # il focus salvato è ancora nell'albero, ma la scelta solleva
+    expect { dialog.close }.to raise_error(RuntimeError, 'focusable? rotto')
+    expect([dialog.closed?, app.focused]).to eq([true, nil])
+    under.armed = false
+    app.send(:resized, *nc.dims)
+    expect(app.focused).to equal(under) # non il primo candidato
+  end
+
   it 'senza il focus salvato la chiusura dà il focus al primo candidato, senza chiedere focusable? a quelli dopo (ICH-461)' do
     pressed = []
     first = Notcurses::UI::Button.new(app.root, 'Primo', size: 1) { pressed << :first }

@@ -296,7 +296,9 @@ module Notcurses
           change_focus(order.find { |c| c.visible? && !inside?(c, component) })
         ensure
           @focused = nil if @focused.equal?(lost) # il focus non resta nel componente che si chiude o si nasconde
-          @lost_focus = lost if @focused.nil? # resized lo ridà quando torna visibile, anche dopo un errore
+          # resized lo ridà quando torna visibile, anche dopo un errore; non copre il focus salvato da un
+          # dialogo che si chiude, già messo da close_modal se la sua scelta ha sollevato
+          @lost_focus ||= lost if @focused.nil?
         end
       end
 
@@ -392,7 +394,8 @@ module Notcurses
 
       # Esegue un layout (il blocco) che può nascondere il componente con il
       # focus: se alla fine nessuno ha il focus, il componente da ridare è
-      # quello che lo aveva prima del layout, non l'ultimo che lo ha perso.
+      # quello che lo aveva prima del layout, non l'ultimo che lo ha perso,
+      # anche se il blocco solleva.
       #
       # @return [void]
       # @raise [Exception] l'eccezione del blocco
@@ -400,6 +403,7 @@ module Notcurses
       def keeping_focus
         before = @focused
         yield
+      ensure
         # durante il layout il focus può passare a un candidato che si nasconde subito dopo: conta quello di prima
         @lost_focus = before if before && @lost_focus
       end
