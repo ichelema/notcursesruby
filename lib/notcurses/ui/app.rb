@@ -327,15 +327,10 @@ module Notcurses
         saved, off = @saved_focus.delete_at(index)
         return if @closing || index < @modals.size
 
+        change_focus(nil)
+        @lost_focus = off ? nil : saved # se è nascosto, resized lo ridà
         @focus_off = off
-        if off
-          @lost_focus = nil
-          return change_focus(nil)
-        end
-        usable = saved && !saved.closed? && saved.visible? && inside?(saved, active_root)
-        target = usable ? saved : focus_candidates.first
-        change_focus(target)
-        @lost_focus = saved if target.nil? && saved && !saved.closed? # nascosto: resized lo ridà
+        restore_focus
       end
 
       # Stato del focus prima di una creazione: il componente con il focus,
