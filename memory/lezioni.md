@@ -297,6 +297,19 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
     sezioni a destra, `offer_input` per le sezioni a destra e le sezioni a sinistra che il C sposta perché non
     entrano (due criteri aggiunti alla issue). Un clic su un separatore, su una voce disabilitata o fuori dalle voci
     restituisce `false` senza chiamare il C.
+- Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
+  - Chiusura (ICH-459): `Component#close`, `Dialog#close` e `Container#close_parts` usano `Util.run_steps`: ogni
+    passo e ogni figlio si chiudono anche dopo un'eccezione, anche `Interrupt` e `SystemExit`, o un `throw`. Vince la
+    prima uscita: la prima eccezione, anche se dopo dei passi escono con `throw`; senza eccezioni prima, il primo
+    `throw`, e le eccezioni dei passi dopo, anche un `Interrupt`, si perdono (scelta A, dopo la quinta review).
+    Durante un `Thread#kill` i passi rimasti girano e il thread si ferma. `App#close` non è ancora coperto: ICH-646.
+  - Focus (ICH-461): un `focus(nil)` esplicito della radice non vale nel `Dialog` che si apre e torna alla sua
+    chiusura. Il focus perso per un layout senza resize torna al componente che lo aveva; un componente nuovo e
+    visibile prende il focus anche dopo un `focus(nil)`; una chiamata diretta a `Component#layout` non assegna il
+    focus. Il componente da ridare si controlla nell'albero prima di chiedergli `focusable?`, e il primo candidato si
+    cerca senza chiedere `focusable?` a quelli dopo.
+  - `Dialog` stretto (ICH-460): sotto una colonna per pulsante il comportamento resta quello di prima; sopra, un
+    pulsante a 0 colonne prende una colonna dal pulsante più largo.
 - Un `Plane` preso in prestito (`Context#plane_for`, `tracked: false`) risulta `closed?` appena il contesto
   distrugge un altro piano, perché confronta la generazione del contesto (`Plane#closed?`). Un widget che usa un
   piano del C non suo conserva il puntatore e chiede un `Plane` nuovo a ogni uso (`Tabbed#fit_header!`, lotto 10):
@@ -344,6 +357,10 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   - «le escape brevi non aspettano» era provato solo con spazio libero nel buffer del pty;
   - dopo una decisione dell'utente sul perimetro due sezioni si contraddicevano;
   - un p95 su 1–3 campioni era presentato come p95, e gli intervalli come limiti.
+- Nel lotto 11 (PR #59) i percorsi d'errore della chiusura e del focus hanno chiesto 5 giri di review mirata: ogni fix
+  apriva un caso vicino. Prima di correggere un percorso d'errore di `close` o del focus, prova insieme: un'eccezione,
+  `Interrupt` e `SystemExit`, un `throw`, un `Thread#kill`, un predicato dell'utente (`focusable?`, `draw`) che
+  solleva sempre e uno che solleva una volta sola, e un secondo errore nella stessa chiusura.
 
   Dopo ogni decisione dell'utente rileggi tutte le sezioni che nominano le stesse funzioni. Prova ogni fatto anche nel
   caso sfavorevole: un buffer pieno o un terminale fermo. Sotto 20 campioni scrivi il massimo, non il p95.
