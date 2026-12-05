@@ -49,6 +49,15 @@ RSpec.describe Notcurses::UI::App do
 
     after { app.close }
 
+    it 'new accetta queue_limit di EventLoop e lo controlla prima di creare la radice' do
+      limited = described_class.new(nc, queue_limit: 1)
+      limited.post { nil }
+      expect(limited.try_post { nil }).to be(false)
+      limited.close
+      expect { described_class.new(nc, queue_limit: 0) }.to raise_error(ArgumentError, /queue_limit/)
+      expect { described_class.new(nc, queue_limit: '1') }.to raise_error(TypeError, /queue_limit/)
+    end
+
     it 'il primo componente focusabile e visibile prende il focus; focus(nil) lo toglie' do
       label = probe(focusable: false, size: 1)
       expect(app.focused).to be_nil

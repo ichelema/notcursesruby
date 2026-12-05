@@ -11,8 +11,8 @@ RSpec.describe Notcurses::UI::EventLoop do
 
   # Ciclo con un timer di sicurezza: un risveglio mancato fa fallire l'esempio
   # (:timeout) invece di bloccare la suite.
-  def new_loop(context = nc)
-    ev = described_class.new(context)
+  def new_loop(context = nc, **opts)
+    ev = described_class.new(context, **opts)
     ev.after(5) { ev.stop && (@timed_out = true) }
     ev
   end
@@ -84,6 +84,150 @@ RSpec.describe Notcurses::UI::EventLoop do
     ensure
       Signal.trap('USR1', old1 || 'SYSTEM_DEFAULT')
       Signal.trap('USR2', old2 || 'SYSTEM_DEFAULT')
+    end
+
+    # ICH-231: limite opzionale della coda di post.
+    context 'con queue_limit' do
+      it 'new controlla queue_limit: nil o un Integer maggiore di 0' do
+        expect(described_class.new(nc, queue_limit: nil)).to be_a(described_class)
+        expect(described_class.new(nc, queue_limit: 1)).to be_a(described_class)
+        expect { described_class.new(nc, queue_limit: '2') }.to raise_error(TypeError, /queue_limit/)
+        expect { described_class.new(nc, queue_limit: 2.0) }.to raise_error(TypeError, /queue_limit/)
+        expect { described_class.new(nc, queue_limit: 0) }.to raise_error(ArgumentError, /queue_limit/)
+        expect { described_class.new(nc, queue_limit: -1) }.to raise_error(ArgumentError, /queue_limit/)
+      end
+
+      it 'un produttore più veloce del ciclo resta entro il limite, senza perdere blocchi, nell\'ordine di arrivo' do
+        ev = new_loop(queue_limit: 2)
+        got = []
+        queued = [] # blocchi in coda, al massimo, quando un blocco gira
+        sent = 0
+        producer = Thread.new do
+          200.times do |i|
+            ev.post do
+              # i post finiti meno i blocchi partiti, contato questo: sent conta un post solo dopo il suo ritorno
+              queued << (sent - got.size - 1)
+              got << i
+              sleep 0.001
+              ev.stop if got.size == 200
+            end
+            sent += 1
+          end
+        end
+        expect(run_loop(ev)).to eq(:stop)
+        expect(producer.join(2)).to equal(producer)
+        expect(got).to eq((0...200).to_a)
+        expect(queued.max).to be_between(1, 2)
+      ensure
+        producer&.kill&.join
+      end
+
+      it 'senza limite try_post accoda sempre e restituisce true' do
+        ev = new_loop
+        log = []
+        3.times { |i| expect(ev.try_post { log << i }).to be(true) }
+        ev.post { ev.stop }
+        expect(run_loop(ev)).to eq(:stop)
+        expect(log).to eq([0, 1, 2])
+      end
+
+      it 'fuori da run un altro thread con la coda piena attende il run successivo' do
+        ev = new_loop(queue_limit: 1)
+        log = []
+        ev.post { log << :primo }
+        waiter = Thread.new do
+          ev.post do
+            log << :attesa
+            ev.stop
+          end
+        end
+        sleep 0.01 until waiter.status == 'sleep'
+        expect(ev.try_post { log << :no }).to be(false)
+        expect(run_loop(ev)).to eq(:stop)
+        expect(waiter.join(2)).to equal(waiter)
+        expect(log).to eq(%i[primo attesa])
+      ensure
+        waiter&.kill&.join
+      end
+
+      it 'un produttore fermato con kill mentre attende non toglie posti alla coda' do
+        ev = new_loop(queue_limit: 1)
+        results = []
+        ev.post do
+          # la coda è vuota: il posto del produttore fermato deve essere libero
+          results << ev.try_post { results << :primo }
+          results << ev.try_post { results << :secondo } # dal thread del ciclo: false, non oltre il limite
+          ev.post { ev.stop }
+        end
+        producer = Thread.new { ev.post { results << :fermato } }
+        sleep 0.01 until producer.status == 'sleep'
+        producer.kill.join
+        expect(run_loop(ev)).to eq(:stop)
+        expect(results).to eq([true, false, :primo])
+      end
+
+      # Un post che attende nel thread del ciclo bloccherebbe il processo: il caso gira in un figlio.
+      it 'dal thread del ciclo, anche da un trap, post con la coda piena accoda oltre il limite e non attende' do
+        script = <<~RUBY
+          require "notcurses"
+          opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+          Notcurses::Context.open(**opts) do |nc|
+            ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
+            ev.after(5) { ev.stop && $stdout.write("timeout\\n") }
+            log = []
+            got = nil
+            ev.post do
+              log << :a
+              ev.post { log << :b } # riempie la coda
+              trapped = false
+              Signal.trap("USR1") do
+                ev.post { log << :trap } # trap nel thread del ciclo, coda piena
+                got = ev.try_post { log << :no }
+                trapped = true
+              end
+              Process.kill("USR1", Process.pid)
+              sleep 0.01 until trapped
+              ev.post { log << :c } # handler, coda piena
+              ev.post do
+                ev.post { log << :resta } # resta in coda dopo stop
+                ev.stop
+              end
+            end
+            ev.run
+            $stdout.write("run: \#{log.inspect} try_post=\#{got.inspect}\\n")
+            # dopo run il thread che lo ha eseguito non attende, anche da un trap
+            done = false
+            Signal.trap("USR1") do
+              ev.post { log << :trap_dopo }
+              done = true
+            end
+            Process.kill("USR1", Process.pid)
+            sleep 0.01 until done
+            ev.post { log << :dopo }
+            ev.post { ev.stop }
+            ev.run
+            $stdout.write("dopo: \#{log.inspect}\\n")
+          end
+        RUBY
+        output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+        expect(timed_out).to be(false), output
+        expect(status).to be_success, output
+        expect(output).to eq("run: [:a, :b, :trap, :c] try_post=false\n" \
+                             "dopo: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
+      end
+
+      it 'try_post da un trap con la coda piena restituisce false senza attendere' do
+        ev = new_loop(queue_limit: 1)
+        ev.post { nil }
+        got = nil
+        old = Signal.trap('USR1') { got = ev.try_post { nil } }
+        Process.kill('USR1', Process.pid)
+        t0 = clock
+        sleep 0.01 while got.nil? && clock - t0 < 2
+        expect(got).to be(false)
+      ensure
+        Signal.trap('USR1', old || 'SYSTEM_DEFAULT')
+      end
     end
 
     it 'stop non consegna altri eventi: un blocco arrivato insieme allo stop resta per il run successivo' do
