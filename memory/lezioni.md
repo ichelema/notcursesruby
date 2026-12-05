@@ -145,8 +145,6 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `not_to equal(root)` (lotto 12).
 - Per una prova di timer usa un `EventLoop` nuovo per ogni coppia di tasti: i timer di sicurezza dei run precedenti
   sono già scaduti e svegliano il ciclo (lotto 13).
-- `findReferences` di ruby-lsp su un `attach_function` restituisce tutte le chiamate e indicizza il repository
-  principale: per i chiamanti delle funzioni FFI usa `ugrep`.
 - YARD: un `@` in un commento apre un tag sconosciuto (`@held`) e `--fail-on-warning` fallisce; il link a una classe
   annidata si scrive `{Direct::Image#initialize}`.
 - Nei prompt dei reviewer vieta i segnali al process group (`Process.kill(signal, 0)`) e tieni i comandi con `rm`
