@@ -487,7 +487,9 @@ module Notcurses
       # l'attesa lascia la coda com'era. Dal thread del ciclo (handler, timer,
       # blocchi di post, task di {#async}, gestori +trap+ del thread che
       # esegue run) post non attende, perché solo quel thread svuota la coda:
-      # con la coda piena accoda oltre il limite. Il thread del ciclo è quello
+      # con la coda piena accoda oltre il limite. Anche il risultato di un job
+      # di {#background} entra oltre il limite, un blocco per job. Il thread
+      # del ciclo è quello
       # dell'ultimo run, anche dopo la sua fine; prima del primo run non c'è, e
       # un thread che riempie la coda prima di chiamare run si blocca nel post
       # che attende. Un gestore +trap+ attende come il thread in cui gira (il
@@ -519,6 +521,19 @@ module Notcurses
 
         wake
         true
+      end
+
+      # Come {#post}, ma con la coda piena accoda sempre oltre il limite: per
+      # il thread di consegna dei job di {#background}, uno per processo, che
+      # non deve attendere sulla coda di un ciclo e fermare gli altri cicli.
+      # Un blocco in più per job, e i job partono dal thread del ciclo.
+      #
+      # @yield blocco da eseguire nel thread del ciclo
+      # @return [void]
+      # @api private
+      def post_result(&block)
+        enqueue(block, :over)
+        wake
       end
 
       # Crea un {Task}: il blocco gira in un Fiber dello scheduler di {#run},
@@ -942,8 +957,9 @@ module Notcurses
       end
 
       # Accoda un blocco di post. Con il limite: :wait attende un posto, :try
-      # restituisce false con la coda piena, :over allarga la coda di un posto.
-      # Solo run_posted riporta max verso il limite: niente contatori a parte,
+      # restituisce false con la coda piena, :over allarga la coda di un posto
+      # (dal thread del ciclo, ma anche dal thread di consegna dei job). Solo
+      # run_posted riporta max verso il limite: niente contatori a parte,
       # che un trap o un kill fra due passi lascerebbero incoerenti.
       #
       # @return [Boolean] false solo per :try con la coda piena

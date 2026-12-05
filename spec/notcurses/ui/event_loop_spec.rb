@@ -219,6 +219,46 @@ RSpec.describe Notcurses::UI::EventLoop do
                              "dopo: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
       end
 
+      # Il thread di consegna dei job è uno per processo: se resta fermo nel post di un ciclo pieno, nel processo di
+      # rspec bloccherebbe le spec di background che seguono. Il caso gira in un figlio.
+      it 'il risultato di un job entra anche nella coda piena di un ciclo fermo, e i job degli altri cicli arrivano' do
+        script = <<~RUBY
+          require "notcurses"
+          module Twice
+            def self.call(x) = x * 2
+          end
+          module SlowTwice
+            def self.call(x)
+              sleep 0.3
+              x * 2
+            end
+          end
+          opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+          Notcurses::Context.open(**opts) do |nc|
+            log = []
+            a = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
+            a.post { log << :a_primo } # coda piena, e il ciclo non gira
+            a.background(Twice, 1) { |r| log << [:a, r] }
+            b = Notcurses::UI::EventLoop.new(nc)
+            b.after(5) { b.stop && log << :timeout_b }
+            b.background(SlowTwice, 2) do |r|
+              log << [:b, r]
+              b.stop
+            end
+            b.run
+            a.after(5) { a.stop && log << :timeout_a }
+            a.every(0.01) { a.stop if log.include?([:a, 2]) }
+            a.run
+            # la coda torna al limite: un posto solo
+            $stdout.write("\#{log.inspect} \#{a.try_post { nil }} \#{a.try_post { nil }}\\n")
+          end
+        RUBY
+        output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+        expect(timed_out).to be(false), output
+        expect(status).to be_success, output
+        expect(output).to eq("[[:b, 4], :a_primo, [:a, 2]] true false\n")
+      end
+
       it 'try_post da un trap con la coda piena restituisce false senza attendere' do
         ev = new_loop(queue_limit: 1)
         ev.post { nil }
