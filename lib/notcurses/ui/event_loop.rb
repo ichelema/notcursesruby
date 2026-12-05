@@ -495,7 +495,10 @@ module Notcurses
       # thread giri run: lì un'attesa non si fermerebbe nemmeno con Ctrl+C.
       # Con la coda piena accoda oltre il limite; per scartare il blocco, nel
       # trap usa {#try_post}. Anche il risultato di un job di {#background}
-      # entra oltre il limite, un blocco per job.
+      # entra oltre il limite, un blocco per job. Mentre arrivano blocchi
+      # oltre il limite, un altro thread che attende può accodare per un
+      # momento oltre il limite anche lui: la coda torna al limite quando il
+      # ciclo toglie quei blocchi.
       #
       # @yield blocco da eseguire nel thread del ciclo
       # @return [self]
@@ -563,7 +566,9 @@ module Notcurses
       end
 
       # Esegue job.call(*args) in un Ractor e passa il risultato al blocco,
-      # nel thread del ciclo, tramite {#post} (ICH-608). Il ciclo continua a
+      # nel thread del ciclo, tramite la coda di {#post} (ICH-608); con
+      # queue_limit ({#initialize}) il risultato entra anche nella coda piena,
+      # oltre il limite, un blocco per job. Il ciclo continua a
       # consegnare eventi mentre il job calcola: un calcolo di qualche
       # centinaio di ms in un handler, o in un Thread, ritarda ogni tasto
       # di altrettanto. Il wrapper e notcurses restano nel Ractor principale:
@@ -959,9 +964,12 @@ module Notcurses
 
       # true se post gira in un gestore trap: lì Ruby rinvia gli altri
       # segnali, e un'attesa non si fermerebbe nemmeno con Ctrl+C. Ruby non ha
-      # un'API per saperlo: Mutex#lock solleva ThreadError solo in un trap, e
-      # un Mutex nuovo non è mai conteso. I gestori girano nel thread
-      # principale: negli altri thread, e senza limite, nessuna sonda.
+      # un'API per saperlo: Mutex#lock solleva ThreadError in un trap, e un
+      # Mutex nuovo non è mai conteso. Solleva anche in un finalizer che il GC
+      # esegue con la stessa maschera dei trap (non sempre: dipende da come
+      # Ruby lo esegue), dove i segnali sono rinviati allo stesso modo: lì
+      # post accoda oltre il limite. I gestori girano nel thread principale:
+      # negli altri thread, e senza limite, nessuna sonda.
       def trap_context?
         @queue_limit && Thread.current.equal?(Thread.main) && Mutex.new.synchronize { false }
       rescue ThreadError

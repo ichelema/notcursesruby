@@ -6,8 +6,8 @@ module Notcurses
   module UI
     # Job di {EventLoop#background} (ICH-608): un calcolo che gira in un
     # Ractor, mentre il ciclo continua a consegnare eventi. Il risultato
-    # arriva al blocco di background nel thread del ciclo, tramite
-    # {EventLoop#post}.
+    # arriva al blocco di background nel thread del ciclo, tramite la coda
+    # di {EventLoop#post} ({EventLoop#post_result}: anche con la coda piena).
     #
     # Il job finisce in tre modi: consegna il risultato, solleva
     # un'eccezione (vedi {EventLoop#background}), oppure riceve {#cancel}.
@@ -101,7 +101,8 @@ module Notcurses
         # Avvia job.call(*args) in un Ractor nuovo. Lo chiama
         # {EventLoop#background}, che ha già controllato gli argomenti.
         #
-        # @param loop [EventLoop] riceve il risultato con {EventLoop#post}
+        # @param loop [EventLoop] riceve il risultato con
+        #   {EventLoop#post_result}
         # @param job [#call] oggetto condivisibile
         # @param args [Array] argomenti di job.call
         # @param on_result [Proc] il blocco di background
