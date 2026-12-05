@@ -59,10 +59,13 @@ module Notcurses
   # piano con l'autogrow notcurses chiama i callback di resize dei figli
   # dentro la scrittura, a ogni crescita: un callback Ruby che aspetta
   # (sleep, IO, Queue, ...) è un'attesa del blocco, e lì {#close} ferma la
-  # scrittura. Il piano è già cresciuto, il testo è scritto fino a quel punto
-  # e il cursore è all'inizio della riga scritta: una scrittura successiva
-  # senza coordinate la copre. Gli altri metodi che scrivono più volte non
-  # hanno questa garanzia. Per scrivere il testo in ogni caso:
+  # scrittura. Il piano è già cresciuto e il testo è scritto fino a quel
+  # punto. Se il piano scorre (la creazione dell'FdPlane attiva lo
+  # scrolling), il cursore è all'inizio della riga scritta: una scrittura
+  # successiva senza coordinate la copre. Se il blocco ha spento lo
+  # scrolling, il piano cresce in larghezza e il cursore resta dopo il testo
+  # scritto. Gli altri metodi che scrivono più volte non hanno questa
+  # garanzia. Per scrivere il testo in ogni caso:
   # Thread.handle_interrupt(Object => :never) { f.plane.putstr(text) }.
   # Dentro quella maschera {#close} aspetta anche un callback di resize che
   # aspetta: il callback non deve aspettare il thread che chiama close.
