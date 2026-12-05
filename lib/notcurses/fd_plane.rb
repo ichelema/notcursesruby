@@ -54,11 +54,18 @@ module Notcurses
   # 3.2 solo per un cluster di oltre cento codepoint). Lì un'interruzione può
   # fermare il metodo. {Plane#putstr} e {Plane#puttext} fanno questi
   # controlli prima della prima scrittura: il testo è scritto per intero
-  # oppure non è scritto. Fa eccezione lo stdplane che scorre, dove
-  # un'interruzione può arrivare a un a capo (vedi {Plane#putstr}). Gli altri
-  # metodi che scrivono più volte non hanno questa garanzia. Per scrivere il
-  # testo in ogni caso:
+  # oppure non è scritto. Fanno eccezione due casi. Sullo stdplane che scorre
+  # un'interruzione può arrivare a un a capo (vedi {Plane#putstr}). Su un
+  # piano con l'autogrow notcurses chiama i callback di resize dei figli
+  # dentro la scrittura, a ogni crescita: un callback Ruby che aspetta
+  # (sleep, IO, Queue, ...) è un'attesa del blocco, e lì {#close} ferma la
+  # scrittura. Il piano è già cresciuto, il testo è scritto fino a quel punto
+  # e il cursore è all'inizio della riga scritta: una scrittura successiva
+  # senza coordinate la copre. Gli altri metodi che scrivono più volte non
+  # hanno questa garanzia. Per scrivere il testo in ogni caso:
   # Thread.handle_interrupt(Object => :never) { f.plane.putstr(text) }.
+  # Dentro quella maschera {#close} aspetta anche un callback di resize che
+  # aspetta: il callback non deve aspettare il thread che chiama close.
   #
   # Errori del blocco. Un'eccezione nel blocco o in on_done: ferma la lettura
   # (on_done: non viene chiamato) e viene rilanciata da {#close}, dopo aver
