@@ -223,7 +223,9 @@ module Notcurses
       # Dal thread di consegna: passa il risultato al thread del ciclo. Il
       # controllo della cancellazione sta nel blocco di post: un cancel fra
       # l'arrivo del messaggio e il giro del ciclo deve valere, e la coda di
-      # post sopravvive a run.
+      # post sopravvive a run. Con queue_limit il blocco entra anche nella coda
+      # piena ({EventLoop#post_result}): il thread di consegna è uno per
+      # processo, e un'attesa fermerebbe i job di tutti i cicli.
       #
       # @param status [Symbol] :ok o :error
       # @param value [Object] il risultato, o l'eccezione
@@ -232,7 +234,7 @@ module Notcurses
       # @return [void]
       # @api private
       def deliver(status, value, standard)
-        @loop.post do
+        @loop.post_result do
           @loop.forget_job(self)
           on_result, on_error = finish
           next unless on_result
