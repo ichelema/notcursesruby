@@ -302,13 +302,14 @@ RSpec.describe Notcurses::FdPlane do
         'bandiere ed emoji ZWJ' => texts['bandiere ed emoji ZWJ']
       }.freeze
 
-      # Un piano come quello di un FdPlane (lo scrolling è acceso), chiuso alla fine del blocco.
-      def with_page(rows)
-        page = nc.stdplane.create_child(rows: rows, cols: 100)
-        page.scrolling = true
-        yield page
+      # Un piano come quello di un FdPlane (lo scrolling è acceso), chiuso alla fine del blocco. Con page: il blocco
+      # riceve quel piano, che resta di chi lo ha creato.
+      def with_page(rows, page: nil)
+        own = nc.stdplane.create_child(rows: rows, cols: 100) unless page
+        own&.scrolling = true
+        yield(page || own)
       ensure
-        page&.close
+        own&.close
       end
 
       # Il contenuto del piano dopo la scrittura intera, fatta dal thread della spec.
@@ -327,13 +328,13 @@ RSpec.describe Notcurses::FdPlane do
         Thread.pending_interrupt?
       end
 
-      # Esegue il blocco nel thread di lettura di un FdPlane, su un piano nuovo, e chiama close quando ready
-      # riceve un valore.
+      # Esegue il blocco nel thread di lettura di un FdPlane, su un piano nuovo o su page, e chiama close quando
+      # ready riceve un valore.
       # @return [String] il contenuto del piano dopo close
-      def contents_after_close(rows, ready)
-        with_page(rows) do |page|
+      def contents_after_close(rows, ready, page: nil)
+        with_page(rows, page: page) do |target|
           reader, writer = IO.pipe
-          fdp = described_class.new(page, reader) { |f, _bytes| yield f.plane }
+          fdp = described_class.new(target, reader) { |f, _bytes| yield f.plane }
           begin
             writer.write('x')
             pop(ready)
@@ -341,7 +342,7 @@ RSpec.describe Notcurses::FdPlane do
             # anche se l'attesa di ready scade: il lettore si ferma prima che with_page chiuda il piano
             fdp.close
           end
-          page.contents
+          target.contents
         ensure
           writer&.close
         end
@@ -364,7 +365,7 @@ RSpec.describe Notcurses::FdPlane do
       # lettura subito dopo la prima ncplane_putegc_yx riuscita sul piano, cioè dopo il primo EGC del testo, finché
       # close non ha mandato il kill. Il resto del primo pezzo lo scrive il ciclo Ruby di FFI.ncplane_putstr_yx
       # (inline_reimpl.rb), una ncplane_putegc_yx per EGC, con il kill già in attesa.
-      def close_after_first_write(rows = 30)
+      def close_after_first_write(rows = 30, page: nil)
         first_write = Queue.new
         target = pending = nil
         allow(Notcurses::FFI).to receive(:ncplane_putegc_yx).and_wrap_original do |original, *args|
@@ -375,7 +376,7 @@ RSpec.describe Notcurses::FdPlane do
           end
           rc
         end
-        contents = contents_after_close(rows, first_write) do |plane|
+        contents = contents_after_close(rows, first_write, page: page) do |plane|
           target = plane.to_ptr.address
           yield plane
         end
@@ -419,6 +420,26 @@ RSpec.describe Notcurses::FdPlane do
           expect(pending).to be(true)
           expect(contents).to eq(whole(&write))
         end
+      end
+
+      # Review mirata della PR #60, finding N1. Un callback di resize può portare a 1 colonna anche un piano con
+      # l'autogrow, non solo lo stdplane che scorre. write_text! controlla allora di nuovo i caratteri larghi, a
+      # metà testo: non deve dividere di nuovo il testo in grapheme, che per Ruby 3.1 è un'attesa.
+      it 'puttext scrive tutto il testo se un callback di resize porta il piano a 1 colonna dopo la prima scrittura C' do
+        page = nc.stdplane.create_child(rows: 1, cols: 6, autogrow: true)
+        shrunk = false
+        child = page.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
+          next if shrunk
+
+          shrunk = true
+          page.resize(2, 1)
+        })
+        contents, pending = close_after_first_write(page: page) { |p| p.puttext("a\nb") }
+        expect([pending, shrunk]).to eq([true, true])
+        expect([contents, page.dims]).to eq(['ab', [2, 1]])
+      ensure
+        child&.close
+        page&.close
       end
 
       # Review della PR #60, finding 1: limite documentato (scelta dell'utente del 2026-12-05). Su un piano con
