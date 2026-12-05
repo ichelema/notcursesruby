@@ -52,10 +52,11 @@ end
 
 | Metodo | Thread | Effetto |
 | --- | --- | --- |
-| `new(context)` | ciclo | nessuna risorsa: il pipe di risveglio nasce in `run` |
+| `new(context, queue_limit: nil)` | ciclo | nessuna risorsa: il pipe di risveglio nasce in `run`; `queue_limit:` limita la coda di `post` (ICH-231) |
 | `run` → Symbol | ciclo | esegue il ciclo fino a `stop`, `Key::EOF` o `Interrupt` |
 | `stop` → self | qualsiasi, anche un `trap` | `run` esce alla fine del giro, senza leggere altri eventi |
 | `post(&block)` → self | qualsiasi, anche un `trap` | il blocco gira nel thread del ciclo, nell'ordine di arrivo |
+| `try_post(&block)` → Boolean | qualsiasi, anche un `trap` | come `post`, ma con `queue_limit` e la coda piena non accoda e restituisce false (ICH-231) |
 | `after(seconds, &block)` → Timer | ciclo | blocco una volta, dopo `seconds` |
 | `every(seconds, &block)` → Timer | ciclo | blocco ogni `seconds` |
 | `on_key(key, ctrl:, alt:, shift:, &block)` → self | ciclo | tasto globale (D5); il blocco riceve l'`Input` |
@@ -115,7 +116,8 @@ in ritardo di più di un intervallo, i giri persi saltano (nessuna raffica). A p
 `post`: `Queue#push` più un byte sul pipe con `write_nonblock(exception: false)`. Dentro un `trap` `Queue#push` e
 `write_nonblock` funzionano, `Mutex` no (provato su Ruby 4.0.7 e 3.1.7): il ciclo non usa lock. Il passo 5 esegue solo
 i blocchi presenti all'inizio del passo, quindi un blocco che si ripubblica non ferma il ciclo. Un `post` fatto quando
-`run` non gira resta in coda e parte al `run` successivo.
+`run` non gira resta in coda e parte al `run` successivo. Con `queue_limit:` (ICH-231, lotto 13) la coda è una
+`SizedQueue`: la scelta e i suoi limiti sono in [lezioni.md](lezioni.md), «Scelte di design chiuse».
 
 ## 2. Focus e consegna degli eventi: `App`
 
@@ -284,7 +286,7 @@ subito e non durante un layout successivo.
 
 - Solo il thread che esegue `run` chiama notcurses. `App`, i componenti, `on_*`, `after` ed `every` si usano da quel
   thread (o prima di `run`). Il wrapper non aggiunge lock (regola 3): lo dice il YARD.
-- `post` e `stop` sono gli unici metodi per gli altri thread e per i `trap`.
+- `post`, `try_post` e `stop` sono gli unici metodi per gli altri thread e per i `trap`.
 - Un timer è una scadenza controllata a ogni giro: il timeout di `IO.select` è il tempo che manca al primo timer.
 - `trap('WINCH')` imposta un flag e scrive sul pipe; non chiama notcurses.
 - `FdPlane` e `Subprocess` restano come nella Fase 2; il loro blocco gira nel thread di lettura e passa i dati al

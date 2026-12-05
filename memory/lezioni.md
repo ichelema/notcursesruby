@@ -94,6 +94,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Un'interruzione che arriva in un callback Ruby chiamato dal C salta i frame C sopra di lui: dopo un `kill` nel
   callback di resize chiamato da `scroll_down` il piano è già cresciuto ma il cursore è rimasto sulla riga vecchia
   (`notcurses.c:1763` eseguita, `1768` saltata; lotto 12).
+- Dentro un gestore `trap` `SizedQueue#push(x, true)` solleva subito `ThreadError` con la coda piena, e
+  `SizedQueue#max=` funziona; la `push` bloccante non solleva ma attende, e lì Ruby rinvia gli altri segnali: Ctrl+C
+  non la interrompe. Abbassare `max` sotto la dimensione non solleva, e un `kill` di un produttore in attesa non
+  consuma posti (provato il 2026-12-05 su Ruby 3.1.7, 3.4.12 e 4.0.7; lotto 13).
+- Ruby non ha un'API che dica se si è in un `trap`. La sonda `Mutex.new.synchronize { }` solleva `ThreadError` in un
+  trap (anche in un Fiber o in un `Enumerator#next` dentro il trap, e in `trap('EXIT')`), mai fuori: un Mutex nuovo
+  non è conteso, e non passa dal Fiber scheduler. Solleva anche, non sempre, in un finalizer che il GC esegue con la
+  stessa maschera dei trap. `Mutex#try_lock` non solleva e non serve come sonda. Costo circa 200 ns e un oggetto
+  (provato su Ruby 3.1.7, 3.2.11, 3.3.13, 3.4.12 e 4.0.7; lotto 13, `EventLoop#trap_context?`). È un comportamento
+  dell'implementazione, non una promessa: una spec in un processo figlio lo segnala se cambia.
 
 ## Test e coverage
 
@@ -224,6 +234,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `notcurses/data`) e lancia rspec da lì: con il seme 55347 l'ordine è risultato uguale a quello della CI (PR #59,
   lotto 11). Nel log della CI lo stderr arriva prima dei punti di rspec, che passano da uno stdout bufferizzato: la
   posizione di un messaggio su stderr non dice in quale esempio è nato.
+- Con `queue_limit:` una spec che chiama `post` dal thread principale con la coda piena, prima del primo `run`, si
+  blocca: il thread principale non è ancora il thread del ciclo, e attende un `run` che lui stesso dovrebbe avviare.
+  Il blocco che ferma il ciclo va accodato da un altro thread o da un blocco già in coda (lotto 13). Una spec che
+  attende `Thread#status == "sleep"` usa una scadenza (`wait_sleeping` di `event_loop_spec.rb`), e un caso con un
+  trap che può attendere gira in `NcHelpers.run_child` (finding 4 della review della PR #61).
+- In una sessione di Claude Code isolata in un worktree (`EnterWorktree`) un comando Bash con la parola `trap` viene
+  rifiutato, anche come argomento di `rspec -e`: filtra le spec sul nome del contesto (lotto 13).
 
 ## Scelte di design chiuse
 
@@ -357,6 +374,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   se un callback di resize allargherebbe il piano durante la scrittura (su `master` in quel caso la riga entrava).
   `wrap_lines` misura la parola intera e la scrittura i pezzi di `text_plan`: per pochi testi Unicode le due misure
   non coincidono, e vale quella della scrittura.
+- Limite della coda di `EventLoop#post` (ICH-231, lotto 13, PR #61, scelte dell'utente del 2026-12-05). Keyword
+  `queue_limit:` di `EventLoop.new` e `App.new`, da 1 a 2**31 - 1, default `nil` (nessun limite). Con il limite la
+  coda è una `SizedQueue`: `post` da un altro thread attende un posto, anche con `run` fermo (fino al run
+  successivo); dal thread del ciclo (quello dell'ultimo `run`, anche dopo la sua fine) e in un gestore `trap`, in
+  qualunque thread giri `run`, non attende e accoda oltre il limite: `max += 1`, e `run_posted` riporta `max` verso
+  il limite prima di ogni pop. Niente contatori a parte: un trap o un `kill` fra due passi lascia al più un posto in
+  più, riassorbito al pop successivo. `try_post` non attende mai e restituisce false con la coda piena, anche dal
+  thread del ciclo. Il risultato dei job di `background` entra oltre il limite (`EventLoop#post_result`, `@api
+  private`): il thread di consegna è uno per processo, e un'attesa fermava i job di tutti i cicli. Il trap si
+  riconosce con la sonda `Mutex.new.synchronize` (sezione «Gestori trap, segnali e thread»), solo nel thread
+  principale e solo con il limite. Scartati, dopo il parere di `trinity:deep-reasoner`: sollevare un errore in un
+  trap (l'eccezione arriva al thread principale nel punto interrotto); un thread di consegna per ciclo (su Ruby 3.x
+  due thread non attendono insieme un Ractor); `try_post` con ripiego per i job; la sola documentazione. Limiti
+  scritti nello YARD: un thread che riempie la coda prima di chiamare `run` si blocca; mentre arrivano blocchi oltre
+  il limite, un altro thread può accodare per un momento oltre il limite (26 blocchi su 70658 su Ruby 3.1.7, 0 su
+  3.4.12 e 4.0.7, review della PR #61).
 
 ## Review
 
