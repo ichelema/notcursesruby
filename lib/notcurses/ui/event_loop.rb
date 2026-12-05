@@ -89,9 +89,11 @@ module Notcurses
     # che esegue {#run}. Solo quel thread chiama notcurses, tranne il thread di
     # input del contesto, che durante run legge i tasti con
     # +notcurses_getvec+ (notcurses lo permette in parallelo al render; vedi
-    # {Context#get}). {#post} e {#stop} sono gli unici
+    # {Context#get}). {#post}, {#try_post} e {#stop} sono gli unici
     # metodi per gli altri thread e per i gestori +trap+ (usano una Queue e un
-    # byte sul pipe, niente Mutex, che in un trap non si può usare). Gli altri
+    # byte sul pipe, niente Mutex, che in un trap non si può usare). Con
+    # queue_limit ({#initialize}) la coda di {#post} ha un limite, e un
+    # produttore più veloce del ciclo attende (vedi {#post}). Gli altri
     # metodi si chiamano dal thread del ciclo, o prima di {#run}. Il ciclo non
     # aggiunge lock: un altro thread che chiama notcurses durante {#run} lo fa
     # insieme al ciclo. Per +FdPlane+ e +Subprocess+ il blocco del thread di
@@ -186,14 +188,22 @@ module Notcurses
       attr_reader :context
 
       # @param context [Context] contesto aperto
-      # @raise [TypeError] se context non è un Context
+      # @param queue_limit [Integer, nil] blocchi di {#post} in coda, al
+      #   massimo: oltre, gli altri thread attendono. nil (il default) lascia
+      #   la coda senza limite
+      # @raise [TypeError] se context non è un Context, o queue_limit non è un
+      #   Integer o nil
+      # @raise [ArgumentError] se queue_limit non è maggiore di 0
       # @raise [ClosedError] se il contesto è chiuso
-      def initialize(context)
+      def initialize(context, queue_limit: nil)
         raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
 
+        Util.integer!(queue_limit, 'queue_limit', 1..) unless queue_limit.nil?
         context.to_ptr
         @context = context
-        @queue = Queue.new
+        @queue_limit = queue_limit
+        @queue = queue_limit ? SizedQueue.new(queue_limit) : Queue.new
+        @loop_thread = nil # il thread dell'ultimo run: i suoi post non attendono
         @timers = []
         @seq = 0
         @key_bindings = []
@@ -346,6 +356,7 @@ module Notcurses
 
         @context.to_ptr
         @running = true
+        @loop_thread = Thread.current
         wake_r = nil
         winch = false
         ixon = false
@@ -467,9 +478,21 @@ module Notcurses
 
       # Esegue il blocco nel thread del ciclo, al giro successivo, nell'ordine
       # di arrivo. Si può chiamare da qualsiasi thread e da un gestore +trap+.
-      # La coda non ha limite: un produttore più veloce del ciclo la fa
-      # crescere. Un blocco aggiunto quando run non gira aspetta il run
-      # successivo.
+      # Un blocco aggiunto quando run non gira aspetta il run successivo.
+      #
+      # Senza queue_limit ({#initialize}) la coda non ha limite: un produttore
+      # più veloce del ciclo la fa crescere. Con queue_limit e la coda piena,
+      # post da un altro thread attende che il ciclo tolga un blocco, anche
+      # quando run non gira (fino al run successivo); un Thread#kill durante
+      # l'attesa lascia la coda com'era. Dal thread del ciclo (handler, timer,
+      # blocchi di post, task di {#async}, gestori +trap+ del thread che
+      # esegue run) post non attende, perché solo quel thread svuota la coda:
+      # con la coda piena accoda oltre il limite. Il thread del ciclo è quello
+      # dell'ultimo run, anche dopo la sua fine; prima del primo run non c'è, e
+      # un thread che riempie la coda prima di chiamare run si blocca nel post
+      # che attende. Un gestore +trap+ attende come il thread in cui gira (il
+      # thread principale): se run gira in un altro thread, nel trap usa
+      # {#try_post}.
       #
       # @yield blocco da eseguire nel thread del ciclo
       # @return [self]
@@ -477,9 +500,25 @@ module Notcurses
       def post(&block)
         raise ArgumentError, 'post: serve un blocco' unless block
 
-        @queue << block
+        enqueue(block, Thread.current.equal?(@loop_thread) ? :over : :wait)
         wake
         self
+      end
+
+      # Come {#post}, ma non attende mai: con queue_limit ({#initialize}) e la
+      # coda piena non accoda il blocco, anche dal thread del ciclo. Si può
+      # chiamare da qualsiasi thread e da un gestore +trap+.
+      #
+      # @yield blocco da eseguire nel thread del ciclo
+      # @return [Boolean] true se il blocco è in coda, false se la coda è
+      #   piena; senza queue_limit sempre true
+      # @raise [ArgumentError] senza blocco
+      def try_post(&block)
+        raise ArgumentError, 'try_post: serve un blocco' unless block
+        return false unless enqueue(block, :try)
+
+        wake
+        true
       end
 
       # Crea un {Task}: il blocco gira in un Fiber dello scheduler di {#run},
@@ -902,6 +941,26 @@ module Notcurses
         raise error if error && !pending
       end
 
+      # Accoda un blocco di post. Con il limite: :wait attende un posto, :try
+      # restituisce false con la coda piena, :over allarga la coda di un posto.
+      # Solo run_posted riporta max verso il limite: niente contatori a parte,
+      # che un trap o un kill fra due passi lascerebbero incoerenti.
+      #
+      # @return [Boolean] false solo per :try con la coda piena
+      def enqueue(block, mode)
+        if @queue_limit.nil? || mode == :wait
+          @queue.push(block)
+        else
+          @queue.push(block, true)
+        end
+        true
+      rescue ThreadError # coda piena; un altro thread può prendere il posto nuovo prima di questo push
+        return false if mode == :try
+
+        @queue.max += 1
+        retry
+      end
+
       def drain(reader)
         loop do
           data = reader.read_nonblock(4096, exception: false)
@@ -964,6 +1023,9 @@ module Notcurses
         count.times do
           break unless live?
 
+          # prima del pop: la coda allargata dai post del thread del ciclo torna verso il limite senza svegliare
+          # un produttore in attesa
+          @queue.max -= 1 if @queue_limit && @queue.max > @queue_limit
           @queue.pop(true).call
         end
         count.positive?

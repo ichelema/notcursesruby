@@ -48,7 +48,7 @@ module Notcurses
     # {Context#close}; {#close} chiude i dialoghi e {#root}.
     #
     # Thread: come {EventLoop}, solo dal thread del ciclo (o prima di
-    # {#run}); gli altri thread usano {#post}.
+    # {#run}); gli altri thread usano {#post} o {#try_post}.
     #
     # @example
     #   reason, text = Notcurses::Context.open do |nc|
@@ -92,9 +92,13 @@ module Notcurses
       attr_reader :focused
 
       # @param context [Context] contesto aperto
-      # @raise [TypeError] se context non è un Context
+      # @param queue_limit [Integer, nil] limite della coda di {#post}, come
+      #   in {EventLoop#initialize}; nil (il default) la lascia senza limite
+      # @raise [TypeError] se context non è un Context, o queue_limit non è un
+      #   Integer o nil
+      # @raise [ArgumentError] se queue_limit non è maggiore di 0
       # @raise [ClosedError] se il contesto è chiuso
-      def initialize(context)
+      def initialize(context, queue_limit: nil)
         super
         @components = {} # indirizzo del piano => componente
         @stale = [] # componenti da ridisegnare prima del render (redraw_later)
