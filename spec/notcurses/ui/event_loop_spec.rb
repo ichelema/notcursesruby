@@ -88,9 +88,12 @@ RSpec.describe Notcurses::UI::EventLoop do
 
     # ICH-231: limite opzionale della coda di post.
     context 'con queue_limit' do
-      it 'new controlla queue_limit: nil o un Integer maggiore di 0' do
+      it 'new controlla queue_limit: nil o un Integer da 1 a 2**31 - 1' do
         expect(described_class.new(nc, queue_limit: nil)).to be_a(described_class)
         expect(described_class.new(nc, queue_limit: 1)).to be_a(described_class)
+        expect(described_class.new(nc, queue_limit: 2**31 - 1)).to be_a(described_class)
+        expect { described_class.new(nc, queue_limit: 2**31) }.to raise_error(ArgumentError, /queue_limit/)
+        expect { described_class.new(nc, queue_limit: 2**63) }.to raise_error(ArgumentError, /queue_limit/)
         expect { described_class.new(nc, queue_limit: '2') }.to raise_error(TypeError, /queue_limit/)
         expect { described_class.new(nc, queue_limit: 2.0) }.to raise_error(TypeError, /queue_limit/)
         expect { described_class.new(nc, queue_limit: 0) }.to raise_error(ArgumentError, /queue_limit/)
