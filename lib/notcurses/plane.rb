@@ -2191,7 +2191,13 @@ module Notcurses
           # legava a quello spazio apre la riga da solo, e output_text! non lo ha controllato così
           zero_width_egc!(ptr, [line[/\A\X/]], 'text') if ZERO_WIDTH_CANDIDATES.match?(line[0])
           # le righe sono pezzi del testo già controllato: una riga che è tutto il testo ne riusa i grapheme
-          text_plan(line, (graphemes if line == str), columns, cols)
+          plan = text_plan(line, (graphemes if line == str), columns, cols)
+          # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
+          # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
+          total = plan[2].sum
+          raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+
+          plan
         end
         written = 0
         lines.zip(plans) do |line, plan|

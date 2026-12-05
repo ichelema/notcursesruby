@@ -1936,6 +1936,22 @@ RSpec.describe Notcurses::Plane do
         end
       end
     end
+
+    # Review della PR #60, finding 2. wrap_lines misura la parola intera e la scrittura i suoi pezzi (text_plan):
+    # per pochi testi Unicode le due misure non coincidono. Qui la seconda riga misura 5 colonne per wrap_lines e 7
+    # per la scrittura, su un piano di 6: il rifiuto arriva prima della riga 0, non dopo.
+    it 'puttext rifiuta, senza scrivere, una riga che per la scrittura è più larga del piano' do
+      text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
+      [false, true].each do |scroll|
+        with_parent(rows: 4, cols: 6) do |p|
+          p.scrolling = scroll
+          NcHelpers.occupy_row(p, 0, cursor: [0, 0])
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano/), "scrolling #{scroll}"
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), "scrolling #{scroll}"
+        end
+      end
+    end
   end
 
   describe 'stile e colori' do
