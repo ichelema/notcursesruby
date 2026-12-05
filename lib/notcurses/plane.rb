@@ -3882,10 +3882,15 @@ module Notcurses
       [graphemes, segments, widths, cols]
     end
 
-    # Rifiuta str, con i suoi grapheme cluster se già divisi, su un piano
-    # largo 1 colonna, se ha un carattere largo 2.
+    # Rifiuta str su un piano largo 1 colonna, se ha un carattere largo 2.
+    # graphemes sono i grapheme cluster del {#text_plan} di str: nil per un
+    # testo senza caratteri che si legano, dove ogni codepoint è un grapheme
+    # cluster. Non divide il testo e non lo cerca con una regex, che per Ruby
+    # sono attese: {#write_text!} lo chiama anche a metà testo, dopo un
+    # resize, e lì un'interruzione rimandata lascerebbe il testo a metà
+    # (ICH-227).
     def narrow_plane_text!(str, graphemes)
-      return unless (graphemes || str.grapheme_clusters).any? { |g| Notcurses.strwidth(g) > 1 }
+      return unless (graphemes || str.each_char).any? { |g| Util.segments_width(g, [g]) > 1 }
 
       raise PlaneError, 'un carattere largo 2 colonne non entra in un piano largo 1'
     end
@@ -3898,7 +3903,8 @@ module Notcurses
     # non cambia le dimensioni. Sugli altri, dopo ogni segmento si rilegge.
     def write_text!(ptr, str, plan, state, y:, x:, align:, stained:)
       graphemes, segments, widths, planned_cols = plan
-      # il piano è sceso a 1 colonna dopo text_plan: solo lo stdplane che scorre, nel render di un a capo
+      # il piano è sceso a 1 colonna dopo text_plan: lo stdplane che scorre, nel render di un a capo, o un piano
+      # con l'autogrow ristretto da un callback di resize
       narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
       sync_scrolling_stdplane!(ptr, state) do
