@@ -193,12 +193,12 @@ module Notcurses
       #   la coda senza limite
       # @raise [TypeError] se context non è un Context, o queue_limit non è un
       #   Integer o nil
-      # @raise [ArgumentError] se queue_limit non è maggiore di 0
+      # @raise [ArgumentError] se queue_limit non è fra 1 e 2**31 - 1
       # @raise [ClosedError] se il contesto è chiuso
       def initialize(context, queue_limit: nil)
         raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
 
-        Util.integer!(queue_limit, 'queue_limit', 1..) unless queue_limit.nil?
+        Util.integer!(queue_limit, 'queue_limit', 1..Util::NONNEG_INT.max) unless queue_limit.nil?
         context.to_ptr
         @context = context
         @queue_limit = queue_limit

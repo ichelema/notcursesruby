@@ -96,7 +96,7 @@ module Notcurses
       #   in {EventLoop#initialize}; nil (il default) la lascia senza limite
       # @raise [TypeError] se context non è un Context, o queue_limit non è un
       #   Integer o nil
-      # @raise [ArgumentError] se queue_limit non è maggiore di 0
+      # @raise [ArgumentError] se queue_limit non è fra 1 e 2**31 - 1
       # @raise [ClosedError] se il contesto è chiuso
       def initialize(context, queue_limit: nil)
         super
