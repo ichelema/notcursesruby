@@ -6,8 +6,8 @@ module Notcurses
   module UI
     # Job di {EventLoop#background} (ICH-608): un calcolo che gira in un
     # Ractor, mentre il ciclo continua a consegnare eventi. Il risultato
-    # arriva al blocco di background nel thread del ciclo, tramite
-    # {EventLoop#post}.
+    # arriva al blocco di background nel thread del ciclo, tramite la coda
+    # di {EventLoop#post} ({EventLoop#post_result}: anche con la coda piena).
     #
     # Il job finisce in tre modi: consegna il risultato, solleva
     # un'eccezione (vedi {EventLoop#background}), oppure riceve {#cancel}.
@@ -101,7 +101,8 @@ module Notcurses
         # Avvia job.call(*args) in un Ractor nuovo. Lo chiama
         # {EventLoop#background}, che ha già controllato gli argomenti.
         #
-        # @param loop [EventLoop] riceve il risultato con {EventLoop#post}
+        # @param loop [EventLoop] riceve il risultato con
+        #   {EventLoop#post_result}
         # @param job [#call] oggetto condivisibile
         # @param args [Array] argomenti di job.call
         # @param on_result [Proc] il blocco di background
@@ -223,7 +224,9 @@ module Notcurses
       # Dal thread di consegna: passa il risultato al thread del ciclo. Il
       # controllo della cancellazione sta nel blocco di post: un cancel fra
       # l'arrivo del messaggio e il giro del ciclo deve valere, e la coda di
-      # post sopravvive a run.
+      # post sopravvive a run. Con queue_limit il blocco entra anche nella coda
+      # piena ({EventLoop#post_result}): il thread di consegna è uno per
+      # processo, e un'attesa fermerebbe i job di tutti i cicli.
       #
       # @param status [Symbol] :ok o :error
       # @param value [Object] il risultato, o l'eccezione
@@ -232,7 +235,7 @@ module Notcurses
       # @return [void]
       # @api private
       def deliver(status, value, standard)
-        @loop.post do
+        @loop.post_result do
           @loop.forget_job(self)
           on_result, on_error = finish
           next unless on_result

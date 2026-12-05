@@ -34,9 +34,13 @@ module Notcurses
     # successivo. Fuori da run il disegno è subito.
     #
     # Thread: {#append} solo dal thread del ciclo; il thread di lettura passa
-    # i dati con {EventLoop#post}.
+    # i dati con {EventLoop#post}. Senza queue_limit ({EventLoop#initialize})
+    # un processo che scrive più in fretta del ciclo fa crescere la coda e la
+    # memoria; con queue_limit il thread di lettura attende quando la coda è
+    # piena, e il processo attende sulla pipe.
     #
     # @example
+    #   app = Notcurses::UI::App.new(nc, queue_limit: 64)
     #   log = Notcurses::UI::LogView.new(app.root)
     #   Notcurses::Subprocess.new(log.plane, 'ping', '-c', '3', 'localhost') do |_s, bytes|
     #     app.post { log.append(bytes) unless log.closed? }

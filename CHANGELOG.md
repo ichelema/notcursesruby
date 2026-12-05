@@ -57,6 +57,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   processo si può bloccare nell'attesa del thread che riceve i risultati (nelle prove circa un'esecuzione su
   quattro con 8 job per 20 volte e 300 String per risultato; mai su Ruby 4.0). `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
   codice finale, e il prototipo `benchmark/ractor/background.rb` esce dal repository.
+- `Notcurses::UI::EventLoop.new` e `App.new` accettano `queue_limit:` (ICH-231): il numero massimo di blocchi di
+  `post` in coda. Il default `nil` lascia la coda senza limite, come prima. Con la coda piena `post` da un altro
+  thread attende che il ciclo tolga un blocco, anche fuori da `run`; dal thread del ciclo (handler, timer, task) e in
+  un gestore `trap`, in qualunque thread giri `run`, non attende e accoda oltre il limite. Anche il risultato di un
+  job di `background` entra oltre il limite, un blocco per job: il thread di consegna, uno per processo, non resta
+  fermo sulla coda di un ciclo. `EventLoop#try_post` non attende mai, funziona anche da un gestore `trap` e
+  restituisce `false` con la coda piena. L'esempio di `LogView` usa
+  `queue_limit:`: il thread di lettura di `Subprocess` attende, e il processo attende sulla pipe.
 
 ### Modificato
 
