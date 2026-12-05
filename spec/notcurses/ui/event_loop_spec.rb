@@ -219,6 +219,72 @@ RSpec.describe Notcurses::UI::EventLoop do
                              "dopo: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
       end
 
+      # Dentro un trap Ruby rinvia gli altri segnali: un post che attende lì non si ferma nemmeno con Ctrl+C. Il caso
+      # gira in un figlio.
+      it 'in un trap fuori dal thread del ciclo post con la coda piena accoda oltre il limite e non attende' do
+        script = <<~RUBY
+          require "notcurses"
+          clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+          opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+          Notcurses::Context.open(**opts) do |nc|
+            # prima del primo run: nessun thread del ciclo
+            ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
+            log = []
+            ev.post { log << :primo }
+            done = false
+            Signal.trap("USR1") do
+              ev.post { log << :trap }
+              done = true
+            end
+            Process.kill("USR1", Process.pid)
+            sleep 0.01 until done
+            ev.after(5) { ev.stop && log << :timeout }
+            ev.every(0.01) { ev.stop if log.size == 2 }
+            ev.run
+            $stdout.write("prima di run: \#{log.inspect} \#{ev.try_post { nil }} \#{ev.try_post { nil }}\\n")
+
+            # run in un altro thread, fermo in un blocco
+            ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
+            log = []
+            busy = Queue.new
+            release = Queue.new
+            runner = Thread.new { ev.run }
+            ev.post do
+              busy << true
+              release.pop
+              log << :occupato
+            end
+            busy.pop
+            ev.post { log << :pieno }
+            done = false
+            Signal.trap("USR1") do
+              ev.post { log << :trap }
+              done = true
+            end
+            Process.kill("USR1", Process.pid)
+            sleep 0.01 until done
+            $stdout.write("trap tornato con il ciclo fermo: \#{runner.alive? && release.num_waiting == 1}\\n")
+            # fuori dal trap il thread principale attende ancora
+            Thread.new do
+              sleep 0.3
+              release << true
+            end
+            t0 = clock.call
+            ev.post { ev.stop }
+            $stdout.write("attesa fuori dal trap: \#{clock.call - t0 >= 0.2}\\n")
+            runner.join(5)
+            $stdout.write("\#{log.inspect}\\n")
+          end
+        RUBY
+        output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+        expect(timed_out).to be(false), output
+        expect(status).to be_success, output
+        expect(output).to eq("prima di run: [:primo, :trap] true false\n" \
+                             "trap tornato con il ciclo fermo: true\n" \
+                             "attesa fuori dal trap: true\n" \
+                             "[:occupato, :pieno, :trap]\n")
+      end
+
       # Il thread di consegna dei job è uno per processo: se resta fermo nel post di un ciclo pieno, nel processo di
       # rspec bloccherebbe le spec di background che seguono. Il caso gira in un figlio.
       it 'il risultato di un job entra anche nella coda piena di un ciclo fermo, e i job degli altri cicli arrivano' do
