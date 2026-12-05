@@ -2,6 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
+require 'json'
 require 'tempfile'
 require 'timeout'
 require_relative '../support/nc_helpers'
@@ -181,7 +182,7 @@ RSpec.describe Notcurses::FdPlane do
         inside << true
         deadline = now + 5
         # il kill di close resta in attesa fino alla prima attesa del blocco: Thread.pass non lo consegna
-        # (su Ruby 3.1 lo consegna anche String#grapheme_clusters, che Plane#putstr usa)
+        # (lo consegnano anche i controlli del testo di Plane#putstr e #puttext: vedi le spec di ICH-227)
         Thread.pass until Thread.pending_interrupt? || now > deadline
         seen << f.plane
       end
@@ -282,6 +283,258 @@ RSpec.describe Notcurses::FdPlane do
       expect(fdp).to be_closed
       expect(reader).to be_closed
       writer.close
+    end
+
+    # ICH-227. Per Ruby sono attese anche la ricerca con una regex su un testo lungo (da Ruby 3.2, da 127
+    # caratteri) e la divisione in grapheme cluster (su Ruby 3.1 sempre): lì il kill di close arriva anche sotto
+    # Thread.handle_interrupt(Object => :on_blocking). putstr e puttext le fanno tutte prima della prima scrittura
+    # C: close li ferma prima che scrivano, mai a metà testo.
+    describe 'close durante un metodo di testo (ICH-227)' do
+      texts = {
+        'ASCII' => 'parola ' * 60,
+        'lettere accentate' => 'pàrola ' * 60,
+        'segni combinanti' => "cafe\u{301} " * 60,
+        'bandiere ed emoji ZWJ' => "\u{1F1EE}\u{1F1F9} \u{1F468}\u{200D}\u{1F469} " * 20
+      }.freeze
+      # testi che putstr scrive in più pezzi, cioè con più chiamate C: righe, EGC lunghi, sequenze ZWJ
+      pieces = {
+        'righe con lettere accentate' => "riga é\n" * 20,
+        'righe con segni combinanti' => "cafe\u{301}\n" * 20,
+        'bandiere ed emoji ZWJ' => texts['bandiere ed emoji ZWJ']
+      }.freeze
+
+      # Un piano come quello di un FdPlane (lo scrolling è acceso), chiuso alla fine del blocco. Con page: il blocco
+      # riceve quel piano, che resta di chi lo ha creato.
+      def with_page(rows, page: nil)
+        own = nc.stdplane.create_child(rows: rows, cols: 100) unless page
+        own&.scrolling = true
+        yield(page || own)
+      ensure
+        own&.close
+      end
+
+      # Il contenuto del piano dopo la scrittura intera, fatta dal thread della spec.
+      def whole(rows = 30)
+        with_page(rows) do |page|
+          yield page
+          page.contents
+        end
+      end
+
+      # Nel thread di lettura: aspetta che close mandi il kill. Thread.pass non lo consegna.
+      # @return [Boolean] true se il kill è in attesa
+      def await_kill
+        deadline = now + 5
+        Thread.pass until Thread.pending_interrupt? || now > deadline
+        Thread.pending_interrupt?
+      end
+
+      # Esegue il blocco nel thread di lettura di un FdPlane, su un piano nuovo o su page, e chiama close quando
+      # ready riceve un valore.
+      # @return [String] il contenuto del piano dopo close
+      def contents_after_close(rows, ready, page: nil)
+        with_page(rows, page: page) do |target|
+          reader, writer = IO.pipe
+          fdp = described_class.new(target, reader) { |f, _bytes| yield f.plane }
+          begin
+            writer.write('x')
+            pop(ready)
+          ensure
+            # anche se l'attesa di ready scade: il lettore si ferma prima che with_page chiuda il piano
+            fdp.close
+          end
+          target.contents
+        ensure
+          writer&.close
+        end
+      end
+
+      # Esegue il blocco nel thread di lettura di un FdPlane, con il kill di close già in attesa.
+      # @return [Array(String, Boolean)] il contenuto del piano dopo close; true se il kill era in attesa
+      def close_before(rows = 30)
+        inside = Queue.new
+        pending = nil
+        contents = contents_after_close(rows, inside) do |plane|
+          inside << true
+          pending = await_kill
+          yield plane
+        end
+        [contents, pending]
+      end
+
+      # Come close_before, ma il kill arriva dopo la prima scrittura C del blocco: lo stub ferma il thread di
+      # lettura subito dopo la prima ncplane_putegc_yx riuscita sul piano, cioè dopo il primo EGC del testo, finché
+      # close non ha mandato il kill. Il resto del primo pezzo lo scrive il ciclo Ruby di FFI.ncplane_putstr_yx
+      # (inline_reimpl.rb), una ncplane_putegc_yx per EGC, con il kill già in attesa.
+      def close_after_first_write(rows = 30, page: nil)
+        first_write = Queue.new
+        target = pending = nil
+        allow(Notcurses::FFI).to receive(:ncplane_putegc_yx).and_wrap_original do |original, *args|
+          rc = original.call(*args)
+          if pending.nil? && !rc.negative? && args.first.address == target
+            first_write << true
+            pending = await_kill
+          end
+          rc
+        end
+        contents = contents_after_close(rows, first_write, page: page) do |plane|
+          target = plane.to_ptr.address
+          yield plane
+        end
+        [contents, pending]
+      end
+
+      %i[putstr puttext].each do |method|
+        it "#{method} con il kill di close già in attesa scrive tutto il testo oppure niente" do
+          texts.each do |name, text|
+            write = ->(p) { p.public_send(method, text) }
+            contents, pending = close_before(&write)
+            expect(pending).to be(true), name
+            expect(['', whole(&write)]).to include(contents), name
+          end
+        end
+
+        it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto il testo anche con il kill in attesa" do
+          texts.each do |name, text|
+            write = ->(p) { p.public_send(method, text) }
+            contents, pending = close_before { |p| Thread.handle_interrupt(Object => :never) { write.call(p) } }
+            expect(pending).to be(true), name
+            expect(contents).to eq(whole(&write)), name
+          end
+        end
+      end
+
+      # con 3 righe il piano scorre: fra una riga e l'altra c'è anche lo scroll
+      texts.to_a.product([30, 3]).each do |(name, text), rows|
+        it "puttext scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}, piano di #{rows} righe" do
+          write = ->(p) { p.puttext(text) }
+          contents, pending = close_after_first_write(rows, &write)
+          expect(pending).to be(true)
+          expect(contents).to eq(whole(rows, &write))
+        end
+      end
+
+      pieces.each do |name, text|
+        it "putstr scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}" do
+          write = ->(p) { p.putstr(text) }
+          contents, pending = close_after_first_write(&write)
+          expect(pending).to be(true)
+          expect(contents).to eq(whole(&write))
+        end
+      end
+
+      # Review mirata della PR #60, finding N1. Un callback di resize può portare a 1 colonna anche un piano con
+      # l'autogrow, non solo lo stdplane che scorre. write_text! controlla allora di nuovo i caratteri larghi, a
+      # metà testo: non deve dividere di nuovo il testo in grapheme, che per Ruby 3.1 è un'attesa.
+      it 'puttext scrive tutto il testo se un callback di resize porta il piano a 1 colonna dopo la prima scrittura C' do
+        page = nc.stdplane.create_child(rows: 1, cols: 6, autogrow: true)
+        shrunk = false
+        child = page.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
+          next if shrunk
+
+          shrunk = true
+          page.resize(2, 1)
+        })
+        contents, pending = close_after_first_write(page: page) { |p| p.puttext("a\nb") }
+        expect([pending, shrunk]).to eq([true, true])
+        expect([contents, page.dims]).to eq(['ab', [2, 1]])
+      ensure
+        child&.close
+        page&.close
+      end
+
+      # Review della PR #60, finding 1: limite documentato (scelta dell'utente del 2026-12-05). Su un piano con
+      # l'autogrow il C chiama i callback di resize dei figli dentro la scrittura, a ogni crescita (scroll_down,
+      # notcurses.c:1766-1767; ncplane_resize_internal, notcurses.c:1006; resize_callbacks_children,
+      # notcurses.c:804-812). Un callback Ruby che aspetta è un'attesa del blocco: lì arriva il kill di close, che
+      # salta il resto di scroll_down (il cursore resta sulla riga vecchia, notcurses.c:1763 e 1768).
+      describe 'su un piano con l\'autogrow, mentre il callback di resize di un figlio aspetta' do
+        # Il caso gira in un processo figlio con una scadenza (regola 11): close aspetta un thread fermo in un
+        # callback, e una regressione che la blocca non deve fermare la suite né toccare gli esempi dopo. Nel
+        # figlio il blocco di un FdPlane scrive su un piano con l'autogrow, e il callback di resize di un figlio
+        # del piano aspetta gate. NC_MODE sceglie il caso: limite (close mentre il callback aspetta), maschera (la
+        # scrittura dentro Thread.handle_interrupt(Object => :never)), orizzontale (come limite, ma il blocco
+        # spegne lo scrolling). Il figlio stampa una riga JSON con lo stato del piano dopo close.
+        def callback_script = <<~'RUBY'
+          require 'json'
+          require 'notcurses'
+
+          method = ENV.fetch('NC_METHOD').to_sym
+          mode = ENV.fetch('NC_MODE')
+          wide = mode == 'orizzontale'
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            page = nc.stdplane.create_child(rows: wide ? 2 : 1, cols: wide ? 3 : 8, autogrow: true)
+            ready = Queue.new
+            gate = Queue.new
+            reader_thread = nil
+            page.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
+              reader_thread = Thread.current
+              ready << true
+              gate.pop
+            })
+            reader, writer = IO.pipe
+            fdp = Notcurses::FdPlane.new(page, reader) do |f, _bytes|
+              f.plane.scrolling = false if wide
+              write = -> { f.plane.public_send(method, wide ? 'abcdef' : "abc\ndef") }
+              mode == 'maschera' ? Thread.handle_interrupt(Object => :never) { write.call } : write.call
+            end
+            writer.write('x')
+            ready.pop
+            state = {}
+            if mode == 'maschera'
+              closer = Thread.new { fdp.close }
+              # gate si apre solo quando close ha mandato il kill: il thread di lettura lo ha in attesa
+              sleep 0.01 until reader_thread.pending_interrupt? || !closer.alive?
+              state[:waiting] = closer.join(0.3).nil?
+              gate.close
+              state[:returned] = !closer.join(5).nil?
+            else
+              started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              fdp.close
+              state[:close_ms] = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+              gate.close
+            end
+            state.merge!(contents: page.contents, dims: page.dims, cursor: page.cursor)
+            unless mode == 'maschera'
+              # una scrittura senza coordinate parte dal cursore lasciato dall'interruzione
+              page.putstr('Z')
+              state[:after] = page.contents
+            end
+            puts JSON.generate(state)
+          end
+        RUBY
+
+        # @return [Hash] lo stato stampato dal figlio
+        def callback_case(method, mode)
+          env = {'TERM' => 'xterm-256color', 'NC_METHOD' => method.to_s, 'NC_MODE' => mode}
+          out, status, timed_out = NcHelpers.run_child(callback_script, timeout: 10, env: env)
+          expect([timed_out, status.exitstatus]).to eq([false, 0]), out
+          JSON.parse(out.force_encoding('UTF-8').lines.last)
+        end
+
+        %i[putstr puttext].each do |method|
+          it "close ferma #{method} all'attesa del callback: il testo resta scritto fino a lì" do
+            state = callback_case(method, 'limite')
+            expect(state['close_ms']).to be < 1000
+            # il piano è già cresciuto e il cursore è all'inizio della riga scritta: la scrittura dopo la copre
+            expect(state.values_at('contents', 'dims', 'cursor', 'after')).to eq(['abc', [2, 8], [0, 0], 'Zbc'])
+          end
+
+          # il consiglio dello YARD (regola 22), con la sua avvertenza: close aspetta anche il callback
+          it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto, e close aspetta il callback" do
+            state = callback_case(method, 'maschera')
+            expect(state.values_at('waiting', 'returned', 'contents', 'dims')).to eq([true, true, 'abcdef', [2, 8]])
+          end
+        end
+
+        # Review mirata, finding N3: senza scrolling l'autogrow allarga il piano (ncplane_put, notcurses.c:1892-1893)
+        # e non riporta il cursore a inizio riga.
+        it 'con lo scrolling spento dal blocco il piano cresce in larghezza e il cursore resta dopo il testo' do
+          state = callback_case(:putstr, 'orizzontale')
+          expect(state.values_at('contents', 'dims', 'cursor', 'after')).to eq(['abc', [2, 4], [0, 3], 'abcZ'])
+        end
+      end
     end
   end
 
