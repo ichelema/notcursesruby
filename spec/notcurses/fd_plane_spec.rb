@@ -420,6 +420,65 @@ RSpec.describe Notcurses::FdPlane do
           expect(contents).to eq(whole(&write))
         end
       end
+
+      # Review della PR #60, finding 1: limite documentato (scelta dell'utente del 2026-12-05). Su un piano con
+      # l'autogrow il C chiama i callback di resize dei figli dentro la scrittura, a ogni crescita (scroll_down,
+      # notcurses.c:1766-1767; ncplane_resize_internal, notcurses.c:1006; resize_callbacks_children,
+      # notcurses.c:804-812). Un callback Ruby che aspetta è un'attesa del blocco: lì arriva il kill di close, che
+      # salta il resto di scroll_down (il cursore resta sulla riga vecchia, notcurses.c:1763 e 1768).
+      describe 'su un piano con l\'autogrow, mentre il callback di resize di un figlio aspetta' do
+        # Un piano 1x8 con l'autogrow e un figlio con un callback di resize che aspetta gate. Il blocco di un
+        # FdPlane esegue write sul piano; il metodo cede il controllo quando il callback è partito.
+        # @yieldparam fdp [Notcurses::FdPlane]
+        # @yieldparam page [Notcurses::Plane]
+        # @yieldparam gate [Queue] chiuderla fa tornare il callback
+        def with_waiting_callback(write)
+          page = nc.stdplane.create_child(rows: 1, cols: 8, autogrow: true)
+          ready = Queue.new
+          gate = Queue.new
+          child = page.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
+            ready << true
+            gate.pop
+          })
+          reader, writer = IO.pipe
+          fdp = described_class.new(page, reader) { |f, _bytes| write.call(f.plane) }
+          writer.write('x')
+          pop(ready)
+          yield fdp, page, gate
+        ensure
+          gate&.close
+          fdp&.close
+          writer&.close
+          child&.close
+          page&.close
+        end
+
+        %i[putstr puttext].each do |method|
+          it "close ferma #{method} all'attesa del callback: il testo resta scritto fino a lì" do
+            with_waiting_callback(->(p) { p.public_send(method, "abc\ndef") }) do |fdp, page, _gate|
+              started = now
+              fdp.close
+              expect(now - started).to be < 1
+              expect(page.contents).to eq('abc')
+              # il piano è già cresciuto e il cursore è all'inizio della riga scritta
+              expect([page.dims, page.cursor]).to eq([[2, 8], [0, 0]])
+            end
+          end
+
+          # il consiglio dello YARD (regola 22), con la sua avvertenza: close aspetta anche il callback
+          it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto, e close aspetta il callback" do
+            write = ->(p) { Thread.handle_interrupt(Object => :never) { p.public_send(method, "abc\ndef") } }
+            with_waiting_callback(write) do |fdp, page, gate|
+              closer = Thread.new { fdp.close } # rubocop:disable ThreadSafety/NewThread -- close resta in attesa
+              expect(closer.join(0.3)).to be_nil
+              gate.close
+              expect(closer.join(5)).to equal(closer)
+              expect(page.contents).to eq('abcdef')
+              expect(page.dims).to eq([2, 8])
+            end
+          end
+        end
+      end
     end
   end
 
