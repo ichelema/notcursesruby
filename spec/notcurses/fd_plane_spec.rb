@@ -357,20 +357,24 @@ RSpec.describe Notcurses::FdPlane do
       end
 
       # Come close_before, ma il kill arriva dopo la prima scrittura C del blocco: lo stub ferma il thread di
-      # lettura subito dopo la prima ncplane_putstr_yx, finché close non ha mandato il kill.
-      def close_after_first_write(rows = 30, &work)
-        spec_thread = Thread.current
+      # lettura subito dopo la prima ncplane_putegc_yx riuscita sul piano, cioè dopo il primo EGC del testo, finché
+      # close non ha mandato il kill. Il resto del primo pezzo lo scrive il ciclo Ruby di FFI.ncplane_putstr_yx
+      # (inline_reimpl.rb), una ncplane_putegc_yx per EGC, con il kill già in attesa.
+      def close_after_first_write(rows = 30)
         first_write = Queue.new
-        pending = nil
-        allow(Notcurses::FFI).to receive(:ncplane_putstr_yx).and_wrap_original do |original, *args|
+        target = pending = nil
+        allow(Notcurses::FFI).to receive(:ncplane_putegc_yx).and_wrap_original do |original, *args|
           rc = original.call(*args)
-          if pending.nil? && !Thread.current.equal?(spec_thread)
+          if pending.nil? && !rc.negative? && args.first.address == target
             first_write << true
             pending = await_kill
           end
           rc
         end
-        contents = contents_after_close(rows, first_write, &work)
+        contents = contents_after_close(rows, first_write) do |plane|
+          target = plane.to_ptr.address
+          yield plane
+        end
         [contents, pending]
       end
 
