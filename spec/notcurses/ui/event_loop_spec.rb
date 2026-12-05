@@ -25,6 +25,13 @@ RSpec.describe Notcurses::UI::EventLoop do
 
   def open_fds = NcHelpers.open_fd_count
 
+  # Attende che thread dorma, al massimo 2 s: un post che non attende fa fallire l'esempio invece di bloccarlo.
+  def wait_sleeping(thread)
+    t0 = clock
+    sleep 0.01 until thread.status == 'sleep' || !thread.alive? || clock - t0 > 2
+    expect(thread.status).to eq('sleep')
+  end
+
   context 'con un contesto notcurses' do
     include_context 'con un contesto notcurses'
 
@@ -144,7 +151,7 @@ RSpec.describe Notcurses::UI::EventLoop do
             ev.stop
           end
         end
-        sleep 0.01 until waiter.status == 'sleep'
+        wait_sleeping(waiter)
         expect(ev.try_post { log << :no }).to be(false)
         expect(run_loop(ev)).to eq(:stop)
         expect(waiter.join(2)).to equal(waiter)
@@ -163,10 +170,27 @@ RSpec.describe Notcurses::UI::EventLoop do
           ev.post { ev.stop }
         end
         producer = Thread.new { ev.post { results << :fermato } }
-        sleep 0.01 until producer.status == 'sleep'
+        wait_sleeping(producer)
         producer.kill.join
         expect(run_loop(ev)).to eq(:stop)
         expect(results).to eq([true, false, :primo])
+      ensure
+        producer&.kill&.join
+      end
+
+      it 'dopo i post oltre il limite del thread del ciclo la coda torna al limite' do
+        ev = new_loop(queue_limit: 2)
+        results = []
+        ev.post do
+          4.times { |i| ev.post { results << i } } # due oltre il limite
+          ev.post do
+            # la coda è vuota: accetta di nuovo solo due blocchi
+            results << Array.new(3) { ev.try_post { nil } }
+            ev.post { ev.stop }
+          end
+        end
+        expect(run_loop(ev)).to eq(:stop)
+        expect(results).to eq([0, 1, 2, 3, [true, true, false]])
       end
 
       # Un post che attende nel thread del ciclo bloccherebbe il processo: il caso gira in un figlio.
@@ -325,17 +349,25 @@ RSpec.describe Notcurses::UI::EventLoop do
         expect(output).to eq("[[:b, 4], :a_primo, [:a, 2]] true false\n")
       end
 
+      # Un try_post che attende nel trap bloccherebbe il processo: il caso gira in un figlio.
       it 'try_post da un trap con la coda piena restituisce false senza attendere' do
-        ev = new_loop(queue_limit: 1)
-        ev.post { nil }
-        got = nil
-        old = Signal.trap('USR1') { got = ev.try_post { nil } }
-        Process.kill('USR1', Process.pid)
-        t0 = clock
-        sleep 0.01 while got.nil? && clock - t0 < 2
-        expect(got).to be(false)
-      ensure
-        Signal.trap('USR1', old || 'SYSTEM_DEFAULT')
+        script = <<~RUBY
+          require "notcurses"
+          opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+          Notcurses::Context.open(**opts) do |nc|
+            ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
+            ev.post { nil }
+            got = nil
+            Signal.trap("USR1") { got = ev.try_post { nil } }
+            Process.kill("USR1", Process.pid)
+            sleep 0.01 while got.nil?
+            $stdout.write("\#{got}\\n")
+          end
+        RUBY
+        output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+        expect(timed_out).to be(false), output
+        expect(status).to be_success, output
+        expect(output).to eq("false\n")
       end
     end
 
