@@ -334,9 +334,13 @@ RSpec.describe Notcurses::FdPlane do
         with_page(rows) do |page|
           reader, writer = IO.pipe
           fdp = described_class.new(page, reader) { |f, _bytes| yield f.plane }
-          writer.write('x')
-          pop(ready)
-          fdp.close
+          begin
+            writer.write('x')
+            pop(ready)
+          ensure
+            # anche se l'attesa di ready scade: il lettore si ferma prima che with_page chiuda il piano
+            fdp.close
+          end
           page.contents
         ensure
           writer&.close
