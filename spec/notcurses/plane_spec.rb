@@ -1784,6 +1784,20 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-227: i pezzi e le larghezze del testo si calcolano prima della scrittura (text_plan), per le colonne di quel
+    # momento. Lo stdplane che scorre può scendere a 1 colonna dopo, nel render di un a capo: la scrittura controlla
+    # di nuovo.
+    it 'la scrittura rifiuta un carattere largo anche se il piano scende a 1 colonna dopo i controlli del testo' do
+      with_parent(rows: 2, cols: 1) do |p|
+        p.scrolling = true
+        plan = p.send(:text_plan, 'a漢', nil, nil, 4)
+        state = described_class.const_get(:WriteState).new(p.to_ptr)
+        expect { p.send(:write_text!, p.to_ptr, 'a漢', plan, state, y: nil, x: nil, align: nil, stained: false) }
+          .to raise_error(Notcurses::PlaneError, /piano largo 1/)
+        expect(p.contents).to eq('')
+      end
+    end
+
     it 'putstr con stained: prende stile e colori delle celle sostituite' do
       with_parent(rows: 2, cols: 5) do |p|
         p.set_fg_rgb24(0x112233)
@@ -1916,7 +1930,8 @@ RSpec.describe Notcurses::Plane do
           with_parent(rows: 4, cols: cols) do |p|
             p.scrolling = scroll
             expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /larghezza zero/), "#{text.dump}, scrolling #{scroll}"
-            expect(p.contents(y: 1, rows: 1)).to eq('')
+            # i controlli di ogni riga girano prima della prima scrittura (ICH-227): neanche la riga 0 resta scritta
+            expect(p.contents).to eq('')
           end
         end
       end

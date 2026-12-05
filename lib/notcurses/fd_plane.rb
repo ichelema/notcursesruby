@@ -39,15 +39,26 @@ module Notcurses
   # è protetto. Dentro il blocco le interruzioni asincrone (Thread#kill,
   # Thread#raise, Timeout) arrivano solo alle attese (sleep, IO, Queue, ...,
   # anche l'attesa all'ingresso di una chiamata mentre un altro thread scrive
-  # il frame senza GVL) e alle chiamate che rilasciano il GVL ({Visual#stream} e le letture di un
-  # file: {Visual.from_file}, {Visual#decode}, {Visual#decode_loop}), mai a
-  # metà delle altre chiamate del wrapper. Durante una lettura l'interruzione
-  # sveglia la chiamata C e arriva al suo ritorno: {Visual.from_file}
-  # distrugge prima il visual eventualmente creato, che chiude il file, e il
-  # kill di {#close} arriva dopo. Eccezione su Ruby 3.1 (su 4.0.7
-  # no): anche +String#grapheme_clusters+ e +each_grapheme_cluster+ sono
-  # attese, e i metodi di testo del wrapper li usano (per esempio
-  # {Plane#putstr}), quindi lì un'interruzione può fermarli a metà testo.
+  # il frame senza GVL) e alle chiamate che rilasciano il GVL
+  # ({Visual#stream} e le letture di un file: {Visual.from_file},
+  # {Visual#decode}, {Visual#decode_loop}), non fra due chiamate C qualsiasi
+  # del wrapper. Durante una lettura l'interruzione sveglia la chiamata C e
+  # arriva al suo ritorno: {Visual.from_file} distrugge prima il visual
+  # eventualmente creato, che chiude il file, e il kill di {#close} arriva
+  # dopo.
+  #
+  # Per Ruby sono attese anche due operazioni sulle stringhe, che i metodi di
+  # testo del wrapper usano per controllare il testo: la ricerca con una
+  # regex su un testo non corto (da Ruby 3.2: nelle misure bastano 60 lettere
+  # accentate) e la divisione in grapheme cluster (su Ruby 3.1 sempre, dalla
+  # 3.2 solo per un cluster di oltre cento codepoint). Lì un'interruzione può
+  # fermare il metodo. {Plane#putstr} e {Plane#puttext} fanno questi
+  # controlli prima della prima scrittura: il testo è scritto per intero
+  # oppure non è scritto. Fa eccezione lo stdplane che scorre, dove
+  # un'interruzione può arrivare a un a capo (vedi {Plane#putstr}). Gli altri
+  # metodi che scrivono più volte non hanno questa garanzia. Per scrivere il
+  # testo in ogni caso:
+  # Thread.handle_interrupt(Object => :never) { f.plane.putstr(text) }.
   #
   # Errori del blocco. Un'eccezione nel blocco o in on_done: ferma la lettura
   # (on_done: non viene chiamato) e viene rilanciata da {#close}, dopo aver
@@ -201,9 +212,10 @@ module Notcurses
 
     # Corpo del thread. Il kill di {#close} arriva subito durante le attese
     # del wrapper (:immediate), e dentro il blocco solo alle attese del blocco
-    # (:on_blocking): mai a metà di una chiamata del wrapper, che lascerebbe
-    # il suo stato incoerente con il C, tranne le chiamate che rilasciano il
-    # GVL (vedi il commento della classe).
+    # (:on_blocking): non fra due chiamate C qualsiasi del wrapper, che
+    # lascerebbe il suo stato incoerente con il C. Per Ruby sono attese anche
+    # le chiamate che rilasciano il GVL e i controlli del testo (vedi il
+    # commento della classe).
     def run
       Thread.handle_interrupt(Object => :on_blocking) do
         Util.guard(@errors, nil) do
