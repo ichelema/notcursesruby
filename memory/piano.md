@@ -15,7 +15,8 @@ lotto 24, PR #53; scelta dell'utente del 2026-12-01, prima di ICH-612), gruppo A
 Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), gruppo B (fatto: ICH-560,
 ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
 ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), lotto 12 (fatto:
-ICH-227, PR #60), poi lotti 13–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
+ICH-227, PR #60), poi lotti 13, 13b e 14 (scelta dell'utente del 2026-12-05: ICH-231 e ICH-457 in due lotti
+separati, in due sessioni), gruppi D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
 ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, e ICH-647, nata nel lotto 12, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
@@ -25,7 +26,7 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 | Lotto | Prefisso | Issue | Titolo |
 | --- | --- | --- | --- |
 | 13 | `improvments` | ICH-231 | Aggiungi un limite opzionale alla coda e un post non bloccante a EventLoop (funzionalità nuova: scelta dell'utente) |
-| 13 | `improvments` | ICH-457 | Consegna il movimento del trascinamento del mouse al componente da cui è iniziato il trascinamento (cattura del puntatore) (funzionalità nuova: scelta dell'utente) |
+| 13b | `improvments` | ICH-457 | Consegna il movimento del trascinamento del mouse al componente da cui è iniziato il trascinamento (cattura del puntatore) (funzionalità nuova: scelta dell'utente) |
 | 14 | `bug` | ICH-483 | Liberare le stringhe di ncplane_putwegc con l'allocatore usato da notcurses (layer FFI) (Fase 1: approvazione dell'utente prima del fix, regola 1) |
 | 15 | `improvments` | ICH-469 | Applica le autocorrezioni sicure di RuboCop e passa alle virgolette doppie |
 | 15 | `improvments` | ICH-470 | Rimuovere il commento rubocop:disable ridondante in ui/component.rb |
