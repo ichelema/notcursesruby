@@ -2032,7 +2032,8 @@ module Notcurses
         Util.bool!(stained, 'stained')
         return 0 if str.empty?
 
-        write_text!(ptr, str, graphemes, columns, WriteState.new(ptr), y: y, x: x, align: align, stained: stained)
+        state = WriteState.new(ptr)
+        write_text!(ptr, str, text_plan(str, graphemes, columns, state.cols), state, y: y, x: x, align: align, stained: stained)
       end
     end
 
@@ -2147,6 +2148,8 @@ module Notcurses
     # stdplane lo scroll rilascia il GVL come l'a capo di {#putstr}); sugli
     # altri deve entrare nelle righe rimaste. Un'eccezione asincrona durante
     # lo scroll arriva dopo lo scroll e prima della riga: vedi {#putstr}.
+    # Tutti i controlli del testo avvengono prima della prima scrittura: un
+    # testo che il wrapper rifiuta non lascia righe scritte.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.17 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
@@ -2179,21 +2182,27 @@ module Notcurses
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
+        # i controlli di ogni riga prima della prima scrittura: dopo, fino all'ultima riga, non restano attese
+        # per Ruby, e un'interruzione rimandata non lascia il testo a metà (vedi text_plan, ICH-227)
+        plans = lines.map do |line|
+          next if line.empty?
+
+          # wrap_lines toglie lo spazio dove va a capo: un segno combinante o uno ZWJ che nel testo si
+          # legava a quello spazio apre la riga da solo, e output_text! non lo ha controllato così
+          zero_width_egc!(ptr, [line[/\A\X/]], 'text') if ZERO_WIDTH_CANDIDATES.match?(line[0])
+          # le righe sono pezzi del testo già controllato: una riga che è tutto il testo ne riusa i grapheme
+          text_plan(line, (graphemes if line == str), columns, cols)
+        end
         written = 0
-        lines.each do |line|
+        lines.zip(plans) do |line, plan|
           if row >= state.rows
             # non scrollup: annidato nella Guard.run di puttext terrebbe sempre il GVL (ICH-611)
             scroll_lines!(ptr, 1, scrolling_stdplane?(state) && line_release?)
             state.forget!
             row = state.rows - 1
           end
-          unless line.empty?
-            # wrap_lines toglie lo spazio dove va a capo: un segno combinante o uno ZWJ che nel testo si
-            # legava a quello spazio apre la riga da solo, e output_text! non lo ha controllato così
-            zero_width_egc!(ptr, [line[/\A\X/]], 'text') if ZERO_WIDTH_CANDIDATES.match?(line[0])
-            # le righe sono pezzi del testo già controllato: una riga che è tutto il testo ne riusa i grapheme
-            line_graphemes = graphemes if line == str
-            written += write_text!(ptr, line, line_graphemes, columns, state, y: row, x: nil, align: align, stained: false)
+          if plan
+            written += write_text!(ptr, line, plan, state, y: row, x: nil, align: align, stained: false)
             state.fixed? ? state.forget_cursor! : state.forget!
           end
           row += 1
@@ -3842,23 +3851,49 @@ module Notcurses
       Util.check_ptr!(FFI.ncplane_create(ptr, opts), PlaneError, 'ncplane_create')
     end
 
-    # Scrive str, già controllato da output_text!, come {#putstr}. graphemes
-    # sono i suoi grapheme cluster e columns le colonne dei grapheme che ha
-    # misurato, se output_text! li ha già (nil = non segmentato). state è lo
-    # stato letto del piano: {#puttext} lo passa a ogni riga, e il piano si
-    # legge una volta sola (ICH-594). Sui piani che non scorrono e non
-    # crescono i segmenti non rileggono niente: il C sposta il cursore della
-    # larghezza scritta (notcurses.c:1953-1975) e non cambia le dimensioni.
-    # Sugli altri, dopo ogni segmento si rilegge.
-    def write_text!(ptr, str, graphemes, columns, state, y:, x:, align:, stained:)
+    # Quello che {#write_text!} ricava dal testo str, già controllato da
+    # output_text!, prima di scriverlo su un piano largo cols colonne: i
+    # grapheme cluster, se il testo ha caratteri che si legano, i pezzi per il
+    # C e le loro colonne. graphemes sono i grapheme cluster di str e columns
+    # le colonne dei grapheme misurati, se output_text! li ha già (nil = non
+    # segmentato).
+    #
+    # Sta fuori da write_text! perché per Ruby la ricerca con una regex su un
+    # testo lungo (da Ruby 3.2) e la divisione in grapheme cluster (su Ruby
+    # 3.1) sono attese: lì arriva un'interruzione rimandata con
+    # Thread.handle_interrupt(Object => :on_blocking), come il kill di
+    # {FdPlane#close}. Chi scrive più volte ({#puttext}) calcola il piano di
+    # ogni scrittura prima della prima: dopo non restano attese, e il testo
+    # non resta a metà (ICH-227).
+    # @return [Array] [grapheme cluster o nil, pezzi, colonne dei pezzi, cols]
+    # @raise [PlaneError] se cols è 1 e str ha un carattere largo 2
+    def text_plan(str, graphemes, columns, cols)
       graphemes ||= str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS)
-      if state.cols == 1 && (graphemes || str.grapheme_clusters).any? { |g| Notcurses.strwidth(g) > 1 }
-        raise PlaneError, 'un carattere largo 2 colonne non entra in un piano largo 1'
-      end
-
+      narrow_plane_text!(str, graphemes) if cols == 1
       segments = text_segments(str, graphemes)
       # le colonne di un grapheme già misurato da output_text! non si misurano di nuovo
       widths = segments.map { |seg, single| (single && columns&.[](seg)) || Util.segments_width(seg, [seg]) }
+      [graphemes, segments, widths, cols]
+    end
+
+    # Rifiuta str, con i suoi grapheme cluster se già divisi, su un piano
+    # largo 1 colonna, se ha un carattere largo 2.
+    def narrow_plane_text!(str, graphemes)
+      return unless (graphemes || str.grapheme_clusters).any? { |g| Notcurses.strwidth(g) > 1 }
+
+      raise PlaneError, 'un carattere largo 2 colonne non entra in un piano largo 1'
+    end
+
+    # Scrive str, già controllato da output_text!, come {#putstr}. plan è il
+    # {#text_plan} di str. state è lo stato letto del piano: {#puttext} lo
+    # passa a ogni riga, e il piano si legge una volta sola (ICH-594). Sui
+    # piani che non scorrono e non crescono i segmenti non rileggono niente:
+    # il C sposta il cursore della larghezza scritta (notcurses.c:1953-1975) e
+    # non cambia le dimensioni. Sugli altri, dopo ogni segmento si rilegge.
+    def write_text!(ptr, str, plan, state, y:, x:, align:, stained:)
+      graphemes, segments, widths, planned_cols = plan
+      # il piano è sceso a 1 colonna dopo text_plan: solo lo stdplane che scorre, nel render di un a capo
+      narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
       sync_scrolling_stdplane!(ptr, state) do
         str.include?("\n") || total > state.cols - (x.is_a?(Integer) ? x : state.cursor[1])

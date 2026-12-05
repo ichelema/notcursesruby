@@ -181,7 +181,7 @@ RSpec.describe Notcurses::FdPlane do
         inside << true
         deadline = now + 5
         # il kill di close resta in attesa fino alla prima attesa del blocco: Thread.pass non lo consegna
-        # (su Ruby 3.1 lo consegna anche String#grapheme_clusters, che Plane#putstr usa)
+        # (lo consegnano anche i controlli del testo di Plane#putstr e #puttext: vedi le spec di ICH-227)
         Thread.pass until Thread.pending_interrupt? || now > deadline
         seen << f.plane
       end
@@ -282,6 +282,134 @@ RSpec.describe Notcurses::FdPlane do
       expect(fdp).to be_closed
       expect(reader).to be_closed
       writer.close
+    end
+
+    # ICH-227. Per Ruby sono attese anche la ricerca con una regex su un testo lungo (da Ruby 3.2, da 127
+    # caratteri) e la divisione in grapheme cluster (su Ruby 3.1 sempre): lì il kill di close arriva anche sotto
+    # Thread.handle_interrupt(Object => :on_blocking). putstr e puttext le fanno tutte prima della prima scrittura
+    # C: close li ferma prima che scrivano, mai a metà testo.
+    describe 'close durante un metodo di testo (ICH-227)' do
+      texts = {
+        'ASCII' => 'parola ' * 60,
+        'lettere accentate' => 'pàrola ' * 60,
+        'segni combinanti' => "cafe\u{301} " * 60,
+        'bandiere ed emoji ZWJ' => "\u{1F1EE}\u{1F1F9} \u{1F468}\u{200D}\u{1F469} " * 20
+      }.freeze
+      # testi che putstr scrive in più pezzi, cioè con più chiamate C: righe, EGC lunghi, sequenze ZWJ
+      pieces = {
+        'righe con lettere accentate' => "riga é\n" * 20,
+        'righe con segni combinanti' => "cafe\u{301}\n" * 20,
+        'bandiere ed emoji ZWJ' => texts['bandiere ed emoji ZWJ']
+      }.freeze
+
+      # Un piano come quello di un FdPlane (lo scrolling è acceso), chiuso alla fine del blocco.
+      def with_page(rows)
+        page = nc.stdplane.create_child(rows: rows, cols: 100)
+        page.scrolling = true
+        yield page
+      ensure
+        page&.close
+      end
+
+      # Il contenuto del piano dopo la scrittura intera, fatta dal thread della spec.
+      def whole(rows = 30)
+        with_page(rows) do |page|
+          yield page
+          page.contents
+        end
+      end
+
+      # Esegue il blocco nel thread di lettura di un FdPlane, con il kill di close già in attesa.
+      # @return [Array(String, Boolean)] il contenuto del piano dopo close; true se il kill era in attesa
+      def close_before(rows = 30)
+        with_page(rows) do |page|
+          reader, writer = IO.pipe
+          inside = Queue.new
+          pending = nil
+          fdp = described_class.new(page, reader) do |f, _bytes|
+            inside << true
+            deadline = now + 5
+            Thread.pass until Thread.pending_interrupt? || now > deadline
+            pending = Thread.pending_interrupt?
+            yield f.plane
+          end
+          writer.write('x')
+          pop(inside)
+          fdp.close
+          [page.contents, pending]
+        ensure
+          writer&.close
+        end
+      end
+
+      # Come close_before, ma il kill arriva dopo la prima scrittura C del blocco: lo stub ferma il thread di
+      # lettura subito dopo la prima ncplane_putstr_yx, finché close non ha mandato il kill.
+      def close_after_first_write(rows = 30)
+        with_page(rows) do |page|
+          reader, writer = IO.pipe
+          spec_thread = Thread.current
+          first_write = Queue.new
+          pending = nil
+          allow(Notcurses::FFI).to receive(:ncplane_putstr_yx).and_wrap_original do |original, *args|
+            rc = original.call(*args)
+            if pending.nil? && !Thread.current.equal?(spec_thread)
+              first_write << true
+              deadline = now + 5
+              Thread.pass until Thread.pending_interrupt? || now > deadline
+              pending = Thread.pending_interrupt?
+            end
+            rc
+          end
+          fdp = described_class.new(page, reader) { |f, _bytes| yield f.plane }
+          writer.write('x')
+          pop(first_write)
+          fdp.close
+          [page.contents, pending]
+        ensure
+          writer&.close
+        end
+      end
+
+      %i[putstr puttext].each do |method|
+        it "#{method} con il kill di close già in attesa scrive tutto il testo oppure niente" do
+          texts.each do |name, text|
+            expected = whole { |p| p.public_send(method, text) }
+            contents, pending = close_before { |p| p.public_send(method, text) }
+            expect(pending).to be(true), name
+            expect(['', expected]).to include(contents), name
+          end
+        end
+
+        it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto il testo anche con il kill in attesa" do
+          texts.each do |name, text|
+            expected = whole { |p| p.public_send(method, text) }
+            contents, pending = close_before do |p|
+              Thread.handle_interrupt(Object => :never) { p.public_send(method, text) }
+            end
+            expect(pending).to be(true), name
+            expect(contents).to eq(expected), name
+          end
+        end
+      end
+
+      # con 3 righe il piano scorre: fra una riga e l'altra c'è anche lo scroll
+      texts.to_a.product([30, 3]).each do |(name, text), rows|
+        it "puttext scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}, piano di #{rows} righe" do
+          expected = whole(rows) { |p| p.puttext(text) }
+          contents, pending = close_after_first_write(rows) { |p| p.puttext(text) }
+          expect(pending).to be(true)
+          expect(contents).to eq(expected)
+        end
+      end
+
+      pieces.each do |name, text|
+        it "putstr scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}" do
+          expected = whole { |p| p.putstr(text) }
+          contents, pending = close_after_first_write { |p| p.putstr(text) }
+          expect(pending).to be(true)
+          expect(contents).to eq(expected)
+        end
+      end
     end
   end
 
