@@ -157,9 +157,8 @@ autorizzato il merge.
   il merge Linear porta le issue a Done.
 - **Acceptance criteria**: se un criterio si rivela sbagliato o impossibile, non cambiarlo da solo. Proponi il testo
   nuovo all'utente e, dopo la conferma, aggiorna la issue su Linear.
-- **Review**: `4_review-fix-loop` lancia una review con `litellm-bridge:reviewer` e una con `trinity:reviewer`. Per la
-  seconda passa `model: sonnet` ed `effort: max` al posto di quelli dell'agente (scelta dell'utente del 2026-11-18). Il
-  comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la conferma all'utente
+- **Review**: `4_review-fix-loop` lancia una review con `litellm-bridge:reviewer` e una con `trinity:reviewer`, con i
+  modelli che indica il comando. Il comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la conferma all'utente
   (regola 16). Le istruzioni per i reviewer sono le regole 23 e 24 di [memory/regole.md](memory/regole.md).
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un worktree di lotto usa
   `--force` solo se il worktree ha in più il submodule `notcurses` e `git status` è vuoto (scelta dell'utente del
