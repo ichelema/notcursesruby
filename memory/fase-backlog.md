@@ -40,12 +40,16 @@ Windows.
   ICH-642 e ICH-643 (gruppi Z e AA di [piano.md](piano.md)). Lotto 11 (ICH-459, ICH-460, ICH-461 e ICH-473, PR #59,
   merge `be19cea`): chiusura e focus di `Notcurses::UI` anche nei percorsi d'errore ([lezioni.md](lezioni.md),
   «Scelte di design chiuse»), dopo 5 giri di review mirata; il lotto ha aperto ICH-646 (gruppo AB di
-  [piano.md](piano.md)). La storia dei lotti sta in git, nelle
+  [piano.md](piano.md)). Lotto 12 (ICH-227, PR #60, merge `a239f4d`): `Plane#puttext` fa tutti i controlli del testo
+  prima della prima scrittura, e una `close` di `FdPlane` non lascia più `putstr` e `puttext` a metà testo, con due
+  limiti documentati ([lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo 2 giri di review; il lotto ha
+  aperto ICH-647 (gruppo AC di [piano.md](piano.md)). La storia dei lotti sta in git, nelle
   PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al lotto 25 (ICH-612).
-- Al 2026-12-04, dopo il lotto 11, restano 34 issue aperte: 6 nei lotti 12–15, 26 senza lotto (con
+- Al 2026-12-05, dopo il lotto 12, restano 34 issue aperte: 5 nei lotti 13–15, 27 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
-  ICH-640, ICH-642 e ICH-643 del lotto 10 e ICH-646 del lotto 11), ICH-463 e ICH-542 in Blocked.
+  ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11 e ICH-647 del lotto 12), ICH-463 e ICH-542 in
+  Blocked.
 
 ## Criteri dei lotti
 
@@ -83,7 +87,7 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 
 - ICH-554 e ICH-556 hanno solo la label `Performance`: `1_create-worktree` può chiedere il prefisso del branch.
   ICH-591 e ICH-592 toccano `plane.rb` e `with_glyph_kept`, cambiati dal lotto 9c.
-- ICH-227 (lotto 12) e ICH-231 (lotto 13) vengono dal gruppo ICH-214…ICH-232, che non ha un formato
+- ICH-231 (lotto 13) viene dal gruppo ICH-214…ICH-232, come ICH-227 del lotto 12, che non ha un formato
   controllato: se una issue non ha `Acceptance criteria`, proponi il testo all'utente e, dopo la conferma, scrivilo
   nella issue su Linear prima del fix.
 

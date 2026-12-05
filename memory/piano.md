@@ -14,17 +14,16 @@ PR #51; ICH-612 nel lotto 25, PR #54), gruppo L (fatto: ICH-610 nel lotto 23, PR
 lotto 24, PR #53; scelta dell'utente del 2026-12-01, prima di ICH-612), gruppo A (fatto: ICH-542 nel lotto 26, PR #55; la issue resta in
 Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), gruppo B (fatto: ICH-560,
 ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
-ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), poi lotti 12–14, gruppi
-D, E, F, G, lotto 15. Il gruppo H e gli
+ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), lotto 12 (fatto:
+ICH-227, PR #60), poi lotti 13–14, gruppi D, E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
-ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
+ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, e ICH-647, nata nel lotto 12, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
 | Lotto | Prefisso | Issue | Titolo |
 | --- | --- | --- | --- |
-| 12 | `improvments` | ICH-227 | Impedisci alle interruzioni di close di FdPlane di raggiungere i metodi di testo del wrapper su Ruby 3.1 |
 | 13 | `improvments` | ICH-231 | Aggiungi un limite opzionale alla coda e un post non bloccante a EventLoop (funzionalità nuova: scelta dell'utente) |
 | 13 | `improvments` | ICH-457 | Consegna il movimento del trascinamento del mouse al componente da cui è iniziato il trascinamento (cattura del puntatore) (funzionalità nuova: scelta dell'utente) |
 | 14 | `bug` | ICH-483 | Liberare le stringhe di ncplane_putwegc con l'allocatore usato da notcurses (layer FFI) (Fase 1: approvazione dell'utente prima del fix, regola 1) |
@@ -54,6 +53,7 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 | Z | ICH-643 | Bug Low del lotto 10 (seconda review della PR #58): lo YARD di `Menu#offer_input` dice «Ridisegna il piano», ma il clic sulla voce già selezionata non chiama il C e non ridisegna. Prima del fix l'utente sceglie fra cambiare la frase e ridisegnare anche in quel caso. La issue chiede anche due spec: clic sulla voce già selezionata, e clic con la voce selezionata disabilitata. Stesso file di ICH-640 |
 | AA | ICH-642 | Bug Low del lotto 10 (review della PR #58), presente anche prima: con dei tab `nctabbed_redraw` ridimensiona da solo il piano del contenuto di `Tabbed`, e `Tree#resize_item` chiama `ncplane_resize_simple` direttamente; su un piano che ha già fatto scroll il resize permuta o perde righe ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»). Strada possibile: raddrizzare le righe come fa `Plane#resize` dal lotto 28 (`straighten_rows!`); da controllare i callback di resize dei figli e i piani con un bitmap. Da sola; tocca `widgets/tabbed.rb` e `widgets/tree.rb`. Il posto nell'ordine lo sceglie l'utente |
 | AB | ICH-646 | Bug Low del lotto 11 (quarta review della PR #59), presente anche prima: `App#close` salta `@root.close` se la chiusura di un dialogo solleva un'eccezione o esce con `throw`, e la radice e i suoi figli restano aperti con i loro piani. Strada possibile: `Util.run_steps`, come `Component#close`, `Dialog#close` e `Container#close_parts` dal lotto 11 ([lezioni.md](lezioni.md), «Scelte di design chiuse»). Da sola; tocca `ui/app.rb`. Il posto nell'ordine lo sceglie l'utente |
+| AC | ICH-647 | Improvement Low del lotto 12 (review della PR #60), presente anche prima: su un piano con l'autogrow il C chiama i callback di resize dei figli dentro la scrittura, e un callback Ruby che aspetta fa arrivare lì il `kill` di `FdPlane#close`, che lascia `putstr` e `puttext` a metà testo. ICH-227 lo ha chiuso come limite documentato ([lezioni.md](lezioni.md), «Scelte di design chiuse»). La issue propone di rinviare a fine scrittura i callback di resize dell'utente: cambia un comportamento approvato (nel lotto 28 l'utente ha scartato la soppressione dei callback), quindi prima del fix l'utente conferma la strada. La proposta viene da un parere fatto con la sola lettura: non c'è un prototipo. Da sola; tocca `plane.rb` e `context.rb`. Il posto nell'ordine lo sceglie l'utente |
 
 ## Studi di design
 

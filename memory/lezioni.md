@@ -82,6 +82,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - `IO#wait_writable` prima di una scrittura vale solo per un terminale (`IO#tty?`): una pipe di Linux con l'ultimo
   slot pieno a metà non segnala `POLLOUT` ma accetta la `write`, e l'attesa resta ferma per sempre. Il difetto è
   entrato con un fix della review della PR #54 e l'ha trovato la review mirata (lotto 25).
+- Sotto `Thread.handle_interrupt(Object => :on_blocking)` Ruby consegna un'interruzione rimandata anche in due
+  operazioni sulle stringhe, che non sembrano attese (ICH-227, misure del 2026-12-05). Su Ruby 3.1.7 ogni match di
+  `\X` (`grapheme_clusters`, `each_grapheme_cluster`, `[/\A\X/]`, `scan(/\X/)`), anche su `"hello"`; lì
+  `match?(/\p{Cc}/)` non la consegna. Da Ruby 3.2 (3.2.11, 3.3.13, 3.4.12, 4.0.7) una ricerca con una regex da 127
+  caratteri in su, anche ASCII, e la divisione di un cluster da circa 114 segni combinanti. `each_char` e le
+  chiamate FFI non la consegnano. Un fatto del 2026-10-26 in Hindsight («`scan` e `match?` non consegnano mai») è
+  falso per i testi lunghi da Ruby 3.2. Un metodo che scrive più volte fa quindi tutte le ricerche e le divisioni
+  prima della prima scrittura (`Plane#text_plan`), e un controllo ripetuto a metà scrittura usa i grapheme già
+  calcolati o `each_char` (`Plane#narrow_plane_text!`, finding N1 della review della PR #60).
+- Un'interruzione che arriva in un callback Ruby chiamato dal C salta i frame C sopra di lui: dopo un `kill` nel
+  callback di resize chiamato da `scroll_down` il piano è già cresciuto ma il cursore è rimasto sulla riga vecchia
+  (`notcurses.c:1763` eseguita, `1768` saltata; lotto 12).
 
 ## Test e coverage
 
@@ -333,6 +345,20 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   con `move: true`, che manda in segfault Ruby 3.4.12 con più job concorrenti. Il blocco di Ruby 3.3/3.4 nel
   `Ractor.receive` del thread di consegna è scritto nello YARD, e il canale nuovo è ICH-619
   ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D6–D8).
+- `FdPlane#close` e i metodi di testo (ICH-227, lotto 12, scelte dell'utente del 2026-12-05). `Plane#puttext` fa
+  tutti i controlli del testo prima della prima scrittura C, come `Plane#putstr`: una `close` li ferma prima che
+  scrivano, mai a metà testo. Scartate: una maschera `Thread.handle_interrupt(Object => :never)` nei thread di
+  lettura di `FdPlane` e `Subprocess`, e la sola correzione dello YARD. `Reader`, `Cell` e `box` restano senza
+  questa garanzia. Due limiti documentati nello YARD di `FdPlane`: lo stdplane che scorre (ICH-611) e un piano con
+  l'autogrow mentre il callback di resize Ruby di un figlio aspetta (quell'attesa è del blocco). Per il secondo,
+  dopo il parere di `trinity:deep-reasoner`, scartate la crescita del piano prima della scrittura (per `putstr`
+  serve scrivere il testo due volte) e il rinvio del `kill` attorno al callback (`close` fa `join` senza scadenza);
+  la strada che lo toglie, il rinvio dei callback dell'utente a fine scrittura, è ICH-647. Dentro
+  `handle_interrupt(:never)` `close` aspetta anche un callback di resize che aspetta: lo YARD lo dice. La larghezza
+  che il piano ha alla chiamata è il vincolo di `puttext`: una riga più larga è rifiutata prima di scrivere, anche
+  se un callback di resize allargherebbe il piano durante la scrittura (su `master` in quel caso la riga entrava).
+  `wrap_lines` misura la parola intera e la scrittura i pezzi di `text_plan`: per pochi testi Unicode le due misure
+  non coincidono, e vale quella della scrittura.
 
 ## Review
 
@@ -448,3 +474,20 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat file"`. Senza `stty -echo` le risposte di Ghostty alle query
   dell'init finiscono sullo schermo. Una metà sinistra orfana si vede così come un glifo largo in più; con
   `Plane#at` una metà orfana dà l'EGC una volta sola, un glifo intero due volte (lotto 27).
+- Nel lotto 12 (PR #60) due giri di review hanno dato 5 e 5 finding, quasi tutti su un callback di resize che
+  cambia o ferma il piano durante una scrittura: aspetta, restringe il piano a 1 colonna, lo allarga. Prima della
+  review di un fix che tocca `putstr` o `puttext`, prova un piano con l'autogrow e un figlio con un callback di
+  resize, con e senza scrolling. Un fix che anticipa un controllo va provato anche con un callback che cambia la
+  geometria su cui il controllo si basa (finding N2). Il merge è entrato senza un terzo giro di review sui fix del
+  secondo, per scelta dell'utente.
+- Una spec «il `kill` arriva dopo la prima scrittura C» aggancia `FFI.ncplane_putegc_yx` sul puntatore del piano
+  della spec, non `FFI.ncplane_putstr_yx`, che è un ciclo Ruby di una `ncplane_putegc_yx` per EGC
+  (`inline_reimpl.rb`). Una spec che prova che `close` aspetta legge `Thread#pending_interrupt?` del thread di
+  lettura prima di sbloccarlo, e gira in un processo figlio con `NcHelpers.run_child` (regola 11): una `close`
+  bloccata nel processo di RSpec lascia un lettore vivo agli esempi dopo (lotto 12).
+- Un `trinity:deep-reasoner` lanciato mentre la sessione è dentro un worktree può trovare Bash rifiutato per ogni
+  comando: nel lotto 12 ha dato un parere dalla sola lettura. Le misure che il parere chiede vanno fatte dalla
+  sessione prima di scriverle nello YARD.
+- Un ciclo di attesa `while pgrep -f '<testo>'` in un comando in background trova se stesso, perché il testo è nella
+  sua riga di comando, e non finisce mai: nel lotto 12 ha tenuto fermo il gate per un'ora e mezza. Aspetta un pid
+  con `kill -0 <pid>`, oppure lascia che `.claude/scripts/gate` rifiuti di partire e rilancialo.
