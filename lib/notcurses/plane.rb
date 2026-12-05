@@ -2150,7 +2150,10 @@ module Notcurses
     # altri deve entrare nelle righe rimaste. Un'eccezione asincrona durante
     # lo scroll arriva dopo lo scroll e prima della riga: vedi {#putstr}.
     # Tutti i controlli del testo avvengono prima della prima scrittura: un
-    # testo che il wrapper rifiuta non lascia righe scritte.
+    # testo che il wrapper rifiuta non lascia righe scritte. Il testo va a
+    # capo per la larghezza che il piano ha alla chiamata: una riga più larga
+    # di quella larghezza è rifiutata anche se un callback di resize
+    # allargherebbe il piano durante la scrittura.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.17 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
