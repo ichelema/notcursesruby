@@ -5,19 +5,17 @@ Aggiornato il 2026-12-05. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #60 (lotto 12, ICH-227), merge `a239f4d`. La issue è a Done. Il lotto ha aperto
-  ICH-647 (Improvement Low), in Backlog: gruppo AC di [memory/piano.md](memory/piano.md).
-- Chiusura del lotto 12 fatta: memoria (`529f87e`), metriche (`cadc815`), commenti su Linear (tre commenti con le
-  decisioni su ICH-227) e sulla PR, retain in Hindsight (operazione `80964fbf-860a-4896-9876-d9e3e4d779ee`).
+- Ultimo merge su `master`: PR #61 (lotto 13, ICH-231), merge `6f29fc3`. La issue è a Done. Il lotto ha aperto
+  ICH-651 (Bug Low), in Backlog: gruppo AD di [memory/piano.md](memory/piano.md).
+- Il lotto 13 originale è diviso per scelta dell'utente del 2026-12-05: lotto 13 (ICH-231, fatto) e lotto 13b
+  (ICH-457), da fare in una sessione nuova.
+- Chiusura del lotto 13 fatta: memoria (`c80016d`), metriche (`d41c80d`), commenti su Linear (due commenti con le
+  decisioni su ICH-231) e sulla PR, retain in Hindsight (operazione `42ea3c29-aac2-4dad-ba40-47650727268f`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI dell'ultimo commit della PR #60, `f91cce8` (run `47542157329`), è verde su tutti i 10 job. Il
-  merge `a239f4d` ha lo stesso albero, quindi la run su `master` non è servita. I commit dopo il merge sono solo
-  documentazione, con `[skip ci]`.
-- La PR #60 è entrata dopo 2 giri di review (5 e 5 finding, tutti corretti) e un verify PASS sull'ultimo commit.
-  Nessun reviewer ha letto i fix del secondo giro (`0e4ae9d`, `f7b73cc`, `94c4758`, `f91cce8`): l'utente ha fatto
-  il merge con gate, CI e verify verdi.
-- Al 2026-12-05 GPT (`litellm-bridge:reviewer`) ha risposto: i due giri di review del lotto 12 sono girati su GPT,
-  con il verify su Sonnet.
+- Ultima suite: la CI di `master` sul merge `6f29fc3` (run `47562617605`) è verde su tutti i 10 job. I commit dopo il
+  merge sono solo documentazione e metriche, con `[skip ci]`.
+- La PR #61 è entrata dopo 2 giri di review (5 e 3 finding, tutti corretti) senza `2_work-verify`: il diff non cambia
+  lo schermo, e i consigli dello YARD sul `trap` sono provati da spec in un processo figlio.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`. Il fix è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
@@ -43,23 +41,30 @@ Aggiornato il 2026-12-05. Questo file dice solo cosa fare nella prossima session
    all'utente la seconda domanda di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 13 di [memory/piano.md](memory/piano.md): ICH-231 (limite opzionale alla coda e `post` non bloccante di
-   `EventLoop`) e ICH-457 (cattura del puntatore durante il trascinamento del mouse). Sono funzionalità nuove:
-   prima del piano servono le scelte dell'utente (regola 14). ICH-231 viene da un gruppo senza formato controllato:
-   se manca `Acceptance criteria`, proponi il testo all'utente e scrivilo su Linear dopo la conferma
-   ([memory/fase-backlog.md](memory/fase-backlog.md), «Note delle issue senza lotto»). Esegui il passo 0, poi
-   proponi:
+3. Lotto 13b di [memory/piano.md](memory/piano.md): ICH-457 (cattura del puntatore durante il trascinamento del
+   mouse), funzionalità nuova con i criteri di accettazione già scritti. Esegui il passo 0. Le scelte aperte già
+   viste il 2026-12-05:
+   - l'API del movimento: un metodo separato del componente (per esempio `offer_drag(input)`, default false, che
+     lascia invariati `Button`, `ListView` e `TextInput`) oppure un predicato sull'evento dentro `offer_input` (ogni
+     componente deve ignorare il movimento, altrimenti `Button` scatta di nuovo);
+   - la cattura che si interrompe: il componente si chiude o si nasconde, o si apre un `Dialog` durante il drag;
+   - un rilascio perso: oggi costa un clic, con la cattura il clic dopo va come movimento al componente di prima.
+
+   Oggi il rilascio va al componente sotto il puntatore (`App#offer`), e sulla console Linux (gpm) il drag non si
+   riconosce. La issue cita `memory/fase3-design.md:323`, ma la riga del drag è nella sezione dei widget proposti
+   (cerca «drag del mouse»). Dopo il passo 0 proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-231 ICH-457
+   /trinity:workflow:1_create-worktree master ICH-457
    ```
 
-4. Dopo il lotto 13 l'ordine di [memory/piano.md](memory/piano.md) prosegue con il lotto 14 (ICH-483, layer FFI:
+4. Dopo il lotto 13b l'ordine di [memory/piano.md](memory/piano.md) prosegue con il lotto 14 (ICH-483, layer FFI:
    serve l'approvazione dell'utente prima del fix, regola 1).
 
 ## Decisioni che servono all'utente
 
-- Lotto 13: se ICH-231 e ICH-457 entrano davvero (sono funzionalità nuove) e con quale API.
+- Lotto 13b: l'API con cui un componente riconosce il movimento del drag, e cosa succede alla cattura interrotta
+  (regola 14, dopo il worktree).
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
@@ -72,7 +77,8 @@ Aggiornato il 2026-12-05. Questo file dice solo cosa fare nella prossima session
   al clic sulla voce già selezionata.
 - ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
   codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- Il posto nell'ordine dei lavori di ICH-647 (lotto 12), di ICH-646 (lotto 11: `App#close` salta la radice se la
+- Il posto nell'ordine dei lavori di ICH-651 (lotto 13: i job cancellati all'uscita di `run` lasciano in coda un
+  blocco che tiene il risultato), di ICH-647 (lotto 12), di ICH-646 (lotto 11: `App#close` salta la radice se la
   chiusura di un dialogo solleva), di ICH-640, ICH-642 e ICH-643 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto
   28), di ICH-635 e ICH-636 (Bug Low del lotto 27: frame `:pixel` alto dalla riga 1 con il cursore sulla riga 2;
   blit `:pixel` con `y: :top` che sposta il piano), di ICH-630 (Bug Medium del lotto 24: `mute_stdout!`/
