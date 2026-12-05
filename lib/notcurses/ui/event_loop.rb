@@ -91,7 +91,8 @@ module Notcurses
     # +notcurses_getvec+ (notcurses lo permette in parallelo al render; vedi
     # {Context#get}). {#post}, {#try_post} e {#stop} sono gli unici
     # metodi per gli altri thread e per i gestori +trap+ (usano una Queue e un
-    # byte sul pipe, niente Mutex, che in un trap non si può usare). Con
+    # byte sul pipe, senza attendere un Mutex, che in un trap non si può
+    # usare). Con
     # queue_limit ({#initialize}) la coda di {#post} ha un limite, e un
     # produttore più veloce del ciclo attende (vedi {#post}). Gli altri
     # metodi si chiamano dal thread del ciclo, o prima di {#run}. Il ciclo non
@@ -487,14 +488,14 @@ module Notcurses
       # l'attesa lascia la coda com'era. Dal thread del ciclo (handler, timer,
       # blocchi di post, task di {#async}, gestori +trap+ del thread che
       # esegue run) post non attende, perché solo quel thread svuota la coda:
-      # con la coda piena accoda oltre il limite. Anche il risultato di un job
-      # di {#background} entra oltre il limite, un blocco per job. Il thread
-      # del ciclo è quello
+      # con la coda piena accoda oltre il limite. Il thread del ciclo è quello
       # dell'ultimo run, anche dopo la sua fine; prima del primo run non c'è, e
       # un thread che riempie la coda prima di chiamare run si blocca nel post
-      # che attende. Un gestore +trap+ attende come il thread in cui gira (il
-      # thread principale): se run gira in un altro thread, nel trap usa
-      # {#try_post}.
+      # che attende. In un gestore +trap+ post non attende mai, in qualunque
+      # thread giri run: lì un'attesa non si fermerebbe nemmeno con Ctrl+C.
+      # Con la coda piena accoda oltre il limite; per scartare il blocco, nel
+      # trap usa {#try_post}. Anche il risultato di un job di {#background}
+      # entra oltre il limite, un blocco per job.
       #
       # @yield blocco da eseguire nel thread del ciclo
       # @return [self]
@@ -502,7 +503,7 @@ module Notcurses
       def post(&block)
         raise ArgumentError, 'post: serve un blocco' unless block
 
-        enqueue(block, Thread.current.equal?(@loop_thread) ? :over : :wait)
+        enqueue(block, Thread.current.equal?(@loop_thread) || trap_context? ? :over : :wait)
         wake
         self
       end
@@ -954,6 +955,17 @@ module Notcurses
           error ||= e
         end
         raise error if error && !pending
+      end
+
+      # true se post gira in un gestore trap: lì Ruby rinvia gli altri
+      # segnali, e un'attesa non si fermerebbe nemmeno con Ctrl+C. Ruby non ha
+      # un'API per saperlo: Mutex#lock solleva ThreadError solo in un trap, e
+      # un Mutex nuovo non è mai conteso. I gestori girano nel thread
+      # principale: negli altri thread, e senza limite, nessuna sonda.
+      def trap_context?
+        @queue_limit && Thread.current.equal?(Thread.main) && Mutex.new.synchronize { false }
+      rescue ThreadError
+        true
       end
 
       # Accoda un blocco di post. Con il limite: :wait attende un posto, :try
