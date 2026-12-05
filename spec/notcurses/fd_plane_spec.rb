@@ -319,75 +319,77 @@ RSpec.describe Notcurses::FdPlane do
         end
       end
 
-      # Esegue il blocco nel thread di lettura di un FdPlane, con il kill di close già in attesa.
-      # @return [Array(String, Boolean)] il contenuto del piano dopo close; true se il kill era in attesa
-      def close_before(rows = 30)
+      # Nel thread di lettura: aspetta che close mandi il kill. Thread.pass non lo consegna.
+      # @return [Boolean] true se il kill è in attesa
+      def await_kill
+        deadline = now + 5
+        Thread.pass until Thread.pending_interrupt? || now > deadline
+        Thread.pending_interrupt?
+      end
+
+      # Esegue il blocco nel thread di lettura di un FdPlane, su un piano nuovo, e chiama close quando ready
+      # riceve un valore.
+      # @return [String] il contenuto del piano dopo close
+      def contents_after_close(rows, ready)
         with_page(rows) do |page|
           reader, writer = IO.pipe
-          inside = Queue.new
-          pending = nil
-          fdp = described_class.new(page, reader) do |f, _bytes|
-            inside << true
-            deadline = now + 5
-            Thread.pass until Thread.pending_interrupt? || now > deadline
-            pending = Thread.pending_interrupt?
-            yield f.plane
-          end
+          fdp = described_class.new(page, reader) { |f, _bytes| yield f.plane }
           writer.write('x')
-          pop(inside)
+          pop(ready)
           fdp.close
-          [page.contents, pending]
+          page.contents
         ensure
           writer&.close
         end
       end
 
+      # Esegue il blocco nel thread di lettura di un FdPlane, con il kill di close già in attesa.
+      # @return [Array(String, Boolean)] il contenuto del piano dopo close; true se il kill era in attesa
+      def close_before(rows = 30)
+        inside = Queue.new
+        pending = nil
+        contents = contents_after_close(rows, inside) do |plane|
+          inside << true
+          pending = await_kill
+          yield plane
+        end
+        [contents, pending]
+      end
+
       # Come close_before, ma il kill arriva dopo la prima scrittura C del blocco: lo stub ferma il thread di
       # lettura subito dopo la prima ncplane_putstr_yx, finché close non ha mandato il kill.
-      def close_after_first_write(rows = 30)
-        with_page(rows) do |page|
-          reader, writer = IO.pipe
-          spec_thread = Thread.current
-          first_write = Queue.new
-          pending = nil
-          allow(Notcurses::FFI).to receive(:ncplane_putstr_yx).and_wrap_original do |original, *args|
-            rc = original.call(*args)
-            if pending.nil? && !Thread.current.equal?(spec_thread)
-              first_write << true
-              deadline = now + 5
-              Thread.pass until Thread.pending_interrupt? || now > deadline
-              pending = Thread.pending_interrupt?
-            end
-            rc
+      def close_after_first_write(rows = 30, &work)
+        spec_thread = Thread.current
+        first_write = Queue.new
+        pending = nil
+        allow(Notcurses::FFI).to receive(:ncplane_putstr_yx).and_wrap_original do |original, *args|
+          rc = original.call(*args)
+          if pending.nil? && !Thread.current.equal?(spec_thread)
+            first_write << true
+            pending = await_kill
           end
-          fdp = described_class.new(page, reader) { |f, _bytes| yield f.plane }
-          writer.write('x')
-          pop(first_write)
-          fdp.close
-          [page.contents, pending]
-        ensure
-          writer&.close
+          rc
         end
+        contents = contents_after_close(rows, first_write, &work)
+        [contents, pending]
       end
 
       %i[putstr puttext].each do |method|
         it "#{method} con il kill di close già in attesa scrive tutto il testo oppure niente" do
           texts.each do |name, text|
-            expected = whole { |p| p.public_send(method, text) }
-            contents, pending = close_before { |p| p.public_send(method, text) }
+            write = ->(p) { p.public_send(method, text) }
+            contents, pending = close_before(&write)
             expect(pending).to be(true), name
-            expect(['', expected]).to include(contents), name
+            expect(['', whole(&write)]).to include(contents), name
           end
         end
 
         it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto il testo anche con il kill in attesa" do
           texts.each do |name, text|
-            expected = whole { |p| p.public_send(method, text) }
-            contents, pending = close_before do |p|
-              Thread.handle_interrupt(Object => :never) { p.public_send(method, text) }
-            end
+            write = ->(p) { p.public_send(method, text) }
+            contents, pending = close_before { |p| Thread.handle_interrupt(Object => :never) { write.call(p) } }
             expect(pending).to be(true), name
-            expect(contents).to eq(expected), name
+            expect(contents).to eq(whole(&write)), name
           end
         end
       end
@@ -395,19 +397,19 @@ RSpec.describe Notcurses::FdPlane do
       # con 3 righe il piano scorre: fra una riga e l'altra c'è anche lo scroll
       texts.to_a.product([30, 3]).each do |(name, text), rows|
         it "puttext scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}, piano di #{rows} righe" do
-          expected = whole(rows) { |p| p.puttext(text) }
-          contents, pending = close_after_first_write(rows) { |p| p.puttext(text) }
+          write = ->(p) { p.puttext(text) }
+          contents, pending = close_after_first_write(rows, &write)
           expect(pending).to be(true)
-          expect(contents).to eq(expected)
+          expect(contents).to eq(whole(rows, &write))
         end
       end
 
       pieces.each do |name, text|
         it "putstr scrive tutto il testo se il kill arriva dopo la prima scrittura C: #{name}" do
-          expected = whole { |p| p.putstr(text) }
-          contents, pending = close_after_first_write { |p| p.putstr(text) }
+          write = ->(p) { p.putstr(text) }
+          contents, pending = close_after_first_write(&write)
           expect(pending).to be(true)
-          expect(contents).to eq(expected)
+          expect(contents).to eq(whole(&write))
         end
       end
     end
