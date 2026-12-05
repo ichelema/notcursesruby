@@ -2033,7 +2033,8 @@ module Notcurses
         return 0 if str.empty?
 
         state = WriteState.new(ptr)
-        write_text!(ptr, str, text_plan(str, graphemes, columns, state.cols), state, y: y, x: x, align: align, stained: stained)
+        plan = text_plan(str, graphemes, columns, state.cols)
+        write_text!(ptr, str, plan, state, y: y, x: x, align: align, stained: stained)
       end
     end
 
@@ -2182,8 +2183,7 @@ module Notcurses
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
-        # i controlli di ogni riga prima della prima scrittura: dopo, fino all'ultima riga, non restano attese
-        # per Ruby, e un'interruzione rimandata non lascia il testo a metà (vedi text_plan, ICH-227)
+        # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227)
         plans = lines.map do |line|
           next if line.empty?
 
