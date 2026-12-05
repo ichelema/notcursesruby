@@ -503,7 +503,7 @@ module Notcurses
       def post(&block)
         raise ArgumentError, 'post: serve un blocco' unless block
 
-        enqueue(block, Thread.current.equal?(@loop_thread) || trap_context? ? :over : :wait)
+        enqueue(block, (Thread.current.equal?(@loop_thread) || trap_context?) ? :over : :wait)
         wake
         self
       end
