@@ -201,6 +201,19 @@ module NcHelpers
     plane.move_cursor(*cursor)
   end
 
+  # Come occupy_row, per un piano più stretto di 4 colonne: "X" nella cella
+  # (0, 0), stili e colori del piano non di default e il cursore su quella
+  # cella, dove una scrittura dalla riga 0 arriva per prima.
+  #
+  # @param plane [Notcurses::Plane]
+  # @return [void]
+  def occupy_cell(plane)
+    plane.putstr('X', y: 0, x: 0)
+    plane.channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
+    plane.styles = :bold
+    plane.move_cursor(0, 0)
+  end
+
   # Fotografia di plane da confrontare prima e dopo una scrittura che deve
   # fallire senza cambiarlo: per ogni cella EGC, stili, colori e larghezza
   # (Plane#at legge anche con l'egcpool pieno), poi cursore, stili e colori del
