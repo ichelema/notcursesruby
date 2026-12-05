@@ -1956,6 +1956,29 @@ RSpec.describe Notcurses::Plane do
         end
       end
     end
+
+    # Review mirata della PR #60, finding N2 (scelta dell'utente del 2026-12-05): la larghezza che il piano ha alla
+    # chiamata è il vincolo. puttext manda a capo il testo per quella larghezza e rifiuta la riga più larga anche se
+    # un callback di resize allargherebbe il piano durante la scrittura: il callback non parte. Su master il
+    # callback portava il piano a 8 colonne e la riga entrava.
+    it 'puttext rifiuta la riga più larga del piano anche se un callback di resize lo allargherebbe' do
+      text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
+      with_parent(rows: 1, cols: 6) do |p|
+        p.scrolling = true
+        p.autogrow = true
+        calls = 0
+        widen = lambda { |_plane|
+          calls += 1
+          p.resize(2, 8) if calls == 1
+        }
+        p.create_child(rows: 1, cols: 1, resize: widen) do
+          NcHelpers.occupy_row(p, 0, cursor: [0, 0])
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano \(6\)/)
+          expect([NcHelpers.plane_snapshot(p), calls]).to eq([before, 0])
+        end
+      end
+    end
   end
 
   describe 'stile e colori' do

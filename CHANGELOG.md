@@ -151,9 +151,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   non lo scrive. Fanno eccezione lo stdplane che scorre e un piano con l'autogrow quando il callback di resize Ruby
   di un suo figlio aspetta: quell'attesa è del blocco, e lì `close` ferma la scrittura. Un testo che `puttext`
   rifiuta per un carattere di larghezza zero a inizio riga, o per una riga che per la scrittura è più larga del
-  piano, non lascia più scritte le righe precedenti. Lo YARD di `FdPlane` non dà più il limite per la sola Ruby 3.1
-  e dice come scrivere il testo in ogni caso: `Thread.handle_interrupt(Object => :never)` attorno alla scrittura,
-  nel blocco. Dentro quella maschera `close` aspetta anche un callback di resize che aspetta.
+  piano, non lascia più scritte le righe precedenti. Vale la larghezza che il piano ha alla chiamata: `puttext`
+  rifiuta quella riga anche se un callback di resize allargherebbe il piano durante la scrittura, mentre prima in
+  quel caso la scriveva. Lo YARD di `FdPlane` non dà più il limite per la sola Ruby 3.1 e dice come scrivere il
+  testo in ogni caso: `Thread.handle_interrupt(Object => :never)` attorno alla scrittura, nel blocco. Dentro quella
+  maschera `close` aspetta anche un callback di resize che aspetta.
 - `Container#close` chiude ogni figlio anche quando la chiusura di un figlio solleva, e `Component#close` chiude i
   figli anche quando solleva il ridisegno del componente che prende il focus (ICH-459). Prima i figli rimasti
   restavano aperti e registrati nell'App, e una loro `close` successiva sollevava `ClosedError`. Ora `close`
