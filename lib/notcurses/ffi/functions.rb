@@ -648,12 +648,13 @@ module Notcurses
     # libc
     # ═══════════════════════════════════════
     # fopen/fclose servono per il FILE* di notcurses_init/ncdirect_init, free
-    # (legata a ncpalette_free, sotto) per la memoria ALLOC, tcgetattr/tcsetattr per il controllo di flusso (IXON), che
-    # notcurses non tocca, e per leggere ISIG, le altre per le reimplementazioni
-    # inline. fileno dà il fd del FILE* di ncdirect_init: una scrittura lunga
-    # di Direct fa fflush e poi scrive sul fd da Ruby, senza GVL, come
-    # fbuf_finalize (fbuf.h:317-329); una gemella _nogvl di ncdirect_putstr
-    # perderebbe testo, perché fputs non ripete la write dopo EINTR (ICH-612).
+    # (legata a ncpalette_free, sotto) per la memoria ALLOC, tcgetattr/tcsetattr
+    # per il controllo di flusso (IXON), che notcurses non tocca, e per leggere
+    # ISIG, le altre per le reimplementazioni inline. fileno dà il fd del FILE*
+    # di ncdirect_init: una scrittura lunga di Direct fa fflush e poi scrive sul
+    # fd da Ruby, senza GVL, come fbuf_finalize (fbuf.h:317-329); una gemella
+    # _nogvl di ncdirect_putstr perderebbe testo, perché fputs non ripete la
+    # write dopo EINTR (ICH-612).
     # fflush(NULL) svuota gli stream di output della libc prima che lo stop di
     # Direct sposti il fd 1 su /dev/null: ncdirect_stop svuota lo stdout della
     # libc a fd già spostato (fbuf.h:321), e il testo in quel buffer andrebbe
