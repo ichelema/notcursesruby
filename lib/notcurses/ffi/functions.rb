@@ -647,8 +647,8 @@ module Notcurses
     # ═══════════════════════════════════════
     # libc
     # ═══════════════════════════════════════
-    # fopen/fclose servono per il FILE* di notcurses_init/ncdirect_init, free per la
-    # memoria ALLOC, tcgetattr/tcsetattr per il controllo di flusso (IXON), che
+    # fopen/fclose servono per il FILE* di notcurses_init/ncdirect_init, free
+    # (legata a ncpalette_free, sotto) per la memoria ALLOC, tcgetattr/tcsetattr per il controllo di flusso (IXON), che
     # notcurses non tocca, e per leggere ISIG, le altre per le reimplementazioni
     # inline. fileno dà il fd del FILE* di ncdirect_init: una scrittura lunga
     # di Direct fa fflush e poi scrive sul fd da Ruby, senza GVL, come
@@ -666,7 +666,13 @@ module Notcurses
     attach_function :fflush, [:pointer], :int
 
     # --- memoria ---
-    attach_function :free, [:pointer], :void
+    # free è ncpalette_free di libnotcurses-core, che esegue solo free(p)
+    # (notcurses.c:2591-2593): la chiamata passa dal linker dinamico e arriva
+    # all'allocatore del processo, anche a quello di LD_PRELOAD (jemalloc,
+    # tcmalloc, libc_malloc_debug), con cui hanno allocato strdup e notcurses.
+    # La free cercata con dlsym() nell'handle di libc sarebbe sempre quella di
+    # glibc, e con un altro allocatore terminerebbe il processo (ICH-449, ICH-483).
+    attach_function :free, :ncpalette_free, [:pointer], :void
     # ALLOC: restituisce memoria da liberare con free()
     attach_function :strdup, [:string], :pointer
 
