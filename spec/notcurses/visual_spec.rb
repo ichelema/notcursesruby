@@ -906,6 +906,19 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # ICH-562: il wrapper creava un ncvisual per il rettangolo del controllo dei glifi larghi, e ncblit_rgba ne
+      # creava un altro con gli stessi pixel (blit.c:1463). Ora il wrapper disegna il suo con ncvisual_blit.
+      it 'blit_rgba crea un solo ncvisual (ICH-562)' do
+        nc.stdplane.create_child(rows: 60, cols: 200) do |plane|
+          allow(ffi).to receive(:ncvisual_from_rgba).and_call_original
+          allow(ffi).to receive(:ncblit_rgba).and_call_original
+          described_class.blit_rgba(rgba([1, 2, 3, 255]), plane: plane, rows: 1, cols: 1, blitter: :ascii, y: 0, x: 0)
+          expect(ffi).to have_received(:ncvisual_from_rgba).once
+          expect(ffi).not_to have_received(:ncblit_rgba)
+          expect(cell(plane, 0, 0)[1]).to eq(0x010203)
+        end
+      end
+
       # ICH-569: un'eccezione asincrona al ritorno di ncvisual_from_rgba, prima dell'ensure, lasciava allocato il
       # visual temporaneo della geometria.
       it 'un Thread#raise al ritorno di ncvisual_from_rgba distrugge una volta il visual temporaneo' do
