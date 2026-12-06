@@ -65,7 +65,7 @@ RSpec.describe Notcurses::FFI do
 
   # ICH-483: FFI.free libera con l'allocatore del processo, anche quello di
   # LD_PRELOAD, la memoria di strdup (ncwcsrtombs, e quindi ncplane_putwegc) e
-  # quella allocata da notcurses (ncplane_at_yx). La stringa di 2000 byte fa
+  # quella allocata da notcurses (ncplane_contents). La stringa di 2000 byte fa
   # terminare la free di glibc già alla prima chiamata: sotto i 1032 byte glibc
   # mette il blocco nella tcache senza controlli, e l'abort dipende dall'heap.
   it 'FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD' do
@@ -90,8 +90,12 @@ RSpec.describe Notcurses::FFI do
           rc = F.ncplane_putwegc(plane, kan, sbytes)
           raise "putwegc: #{rc}" unless rc == 2
         end
-        20.times { F.free(F.ncwcsrtombs(kan)) }
-        20.times { F.free(F.ncplane_at_yx(plane, 0, 0, nil, nil)) }
+        # free dirette di blocchi oltre i 1032 byte: falliscono anche se putwegc
+        # liberasse per un'altra via
+        20.times { F.free(F.ncwcsrtombs(long)) }
+        full = nc.stdplane.create_child(rows: 30, cols: 80).to_ptr
+        30.times { |y| F.ncplane_putstr_yx(full, y, 0, 'x' * 80) }
+        20.times { F.free(F.ncplane_contents(full, 0, 0, 0, 0)) }
       end
       puts 'ok'
     RUBY
