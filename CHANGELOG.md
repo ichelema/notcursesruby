@@ -651,8 +651,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   del contenitore sollevavano `NoMethodError` (ICH-282).
 - `UI::App`: un drag con BUTTON1..3 premuto non ripete più il clic. notcurses consegna il movimento come nuove
   pressioni dello stesso tasto: un `Button` chiamava il blocco a ogni cella e il focus passava a ogni componente
-  attraversato. Ora una pressione con lo stesso tasto già premuto non cambia il focus e arriva solo a `on_input`.
-  Sulla console Linux (gpm, senza rilasci) ogni pressione resta un clic (ICH-283).
+  attraversato. Ora una pressione con lo stesso tasto già premuto non cambia il focus e non arriva ai componenti come
+  pressione: va a `Component#offer_drag` del componente della prima pressione (vedi «Aggiunto», ICH-457), poi a
+  `on_input` se nessuno la consuma. Sulla console Linux (gpm, senza rilasci) ogni pressione resta un clic (ICH-283).
 - `Direct#stream` disegna ogni frame sopra il precedente: con i frame più stretti del terminale prima saliva di una
   riga in meno, ogni frame scendeva di una riga, la prima riga dei frame precedenti restava sullo schermo e in fondo
   al terminale lo schermo scorreva a ogni frame (ICH-284). Con il blitter `:pixel` e un frame più basso dello schermo
