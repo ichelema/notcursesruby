@@ -4037,18 +4037,28 @@ module Notcurses
       rc
     end
 
-    # [y, colonna, EGC, stili, canali] del glifo che copre (y, x), letto con
-    # ncplane_at_yx (strdup, senza passare dal pool); nil su un piano con un
-    # bitmap, dove il C rifiuta la scrittura prima di toccare le celle.
+    # [y, colonna, EGC, stili, canali] del glifo che copre (y, x); nil su un
+    # piano con un bitmap, dove il C rifiuta la scrittura prima di toccare le
+    # celle. ncplane_at_yx_cell dà "" per una cella vuota, dove ncplane_at_yx
+    # darebbe l'EGC e gli stili della base (notcurses.c:255-264). Se non
+    # riesce a copiare l'EGC nel pool pieno, la cella ha un EGC di più di 4
+    # byte: lo copia ncplane_at_yx, con strdup, senza passare dal pool.
     def kept_glyph(ptr, y, x)
       half = half_at(ptr, y, x)
       return nil if half.nil?
 
       left = half == :right ? x - 1 : x
+      cell = FFI::NcCell.new
+      unless FFI.ncplane_at_yx_cell(ptr, y, left, cell).negative?
+        return [y, left, FFI.nccell_extended_gcluster(ptr, cell) || +'', cell[:stylemask], cell[:channels]]
+      end
+
       styles = ::FFI::MemoryPointer.new(:uint16)
       channels = ::FFI::MemoryPointer.new(:uint64)
       egc = Util.take_string(FFI.ncplane_at_yx(ptr, y, left, styles, channels))
       egc && [y, left, egc, styles.read_uint16, channels.read_uint64]
+    ensure
+      FFI.nccell_release(ptr, cell) if cell
     end
 
     # Riscrive il glifo di kept_glyph e porta il cursore in (cy, cx), su un
