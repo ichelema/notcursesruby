@@ -457,6 +457,43 @@ RSpec.describe Notcurses::UI::App do
       expect(seen).to eq(%i[press release release])
     end
 
+    describe 'mouse: il rilascio non sale al contenitore se il suo callback (ICH-457)' do
+      let(:b1) { Notcurses::Key::BUTTON1 }
+      let(:box) { Notcurses::UI::Container.new(app.root, size: 2) }
+      let!(:a) { probe(box, size: 2) }
+      let(:seen) { [] }
+
+      before do
+        app.dispatch(syn(b1, y: 0, x: 1)) # a cattura il drag
+        allow(box).to receive(:offer_input).and_return(true) # il contenitore consumerebbe il rilascio
+        app.on_input { |input| seen << input.evtype }
+      end
+
+      def expect_release_to_on_input
+        expect(app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))).to be(false)
+        expect(box).not_to have_received(:offer_input)
+        expect(seen).to eq(%i[release])
+      end
+
+      it 'apre un Dialog che resta aperto' do
+        dialog = nil
+        allow(a).to receive(:offer_input) do
+          dialog = Notcurses::UI::Dialog.new(app, text: 'x')
+          false
+        end
+        expect_release_to_on_input
+        expect(dialog).not_to be_closed
+      end
+
+      it 'nasconde il componente catturato' do
+        allow(a).to receive(:offer_input) do
+          a.layout(0, 0)
+          false
+        end
+        expect_release_to_on_input
+      end
+    end
+
     it 'mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)' do
       b1 = Notcurses::Key::BUTTON1
       a = probe(size: 2)
