@@ -10,8 +10,9 @@ module Notcurses
     extend ::FFI::Library
 
     # libnotcurses esporta solo notcurses_init/ncdirect_init: il resto dell'API
-    # vive in libnotcurses-core. libc serve per fopen/fclose/free e per le
-    # reimplementazioni delle funzioni static inline.
+    # vive in libnotcurses-core. libc serve per fopen/fclose e per le
+    # reimplementazioni delle funzioni static inline; free viene da
+    # libnotcurses-core (ncpalette_free, functions.rb).
     ffi_lib ['notcurses', 'libnotcurses.so', 'libnotcurses.dylib',
              'libnotcurses.so.3', 'libnotcurses.3.dylib'],
             ['notcurses-core', 'libnotcurses-core.so', 'libnotcurses-core.dylib',

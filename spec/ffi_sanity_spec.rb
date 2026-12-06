@@ -6,6 +6,7 @@ require 'fileutils'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
+require_relative 'support/nc_helpers'
 
 RSpec.describe Notcurses::FFI do
   it 'loads the library without error' do
@@ -60,5 +61,40 @@ RSpec.describe Notcurses::FFI do
       expect(status.exitstatus).to eq(0), out
       expect(out).to include('ok')
     end
+  end
+
+  # ICH-483: FFI.free libera con l'allocatore del processo, anche quello di
+  # LD_PRELOAD, la memoria di strdup (ncwcsrtombs, e quindi ncplane_putwegc) e
+  # quella allocata da notcurses (ncplane_at_yx). La stringa di 2000 byte fa
+  # terminare la free di glibc già alla prima chiamata: sotto i 1032 byte glibc
+  # mette il blocco nella tcache senza controlli, e l'abort dipende dall'heap.
+  it 'FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD' do
+    skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+    script = <<~'RUBY'
+      require 'notcurses'
+      F = Notcurses::FFI
+      wide = lambda do |str|
+        FFI::MemoryPointer.new(:int32, str.size + 1).tap { |buf| buf.write_array_of_int32(str.codepoints + [0]) }
+      end
+      Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        plane = nc.stdplane.create_child(rows: 2, cols: 10).to_ptr
+        sbytes = FFI::MemoryPointer.new(:size_t)
+        long = wide.('a' * 2000)
+        kan = wide.('漢')
+        200.times do
+          rc = F.ncplane_putwegc_yx(plane, 0, 0, long, sbytes)
+          raise "putwegc_yx: #{rc}" unless rc == 1
+        end
+        2000.times do
+          F.ncplane_cursor_move_yx(plane, 0, 0)
+          rc = F.ncplane_putwegc(plane, kan, sbytes)
+          raise "putwegc: #{rc}" unless rc == 2
+        end
+        20.times { F.free(F.ncwcsrtombs(kan)) }
+        20.times { F.free(F.ncplane_at_yx(plane, 0, 0, nil, nil)) }
+      end
+      puts 'ok'
+    RUBY
+    expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
   end
 end

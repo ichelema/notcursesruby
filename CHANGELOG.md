@@ -159,6 +159,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::FFI.free` libera la memoria con l'allocatore del processo (ICH-483). Prima era la `free` di glibc,
+  che ffi cerca con `dlsym()` nella libc: con un allocatore caricato con `LD_PRELOAD` (jemalloc, tcmalloc,
+  `libc_malloc_debug`) liberava memoria di un altro allocatore e poteva terminare il processo. Succedeva in
+  `FFI.ncplane_putwegc` e `FFI.ncplane_putwegc_yx`, che liberano la stringa di `ncwcsrtombs`, e a chi liberava
+  con `FFI.free` la memoria ALLOC del layer FFI. Ora `FFI.free` è `ncpalette_free` di libnotcurses-core, che
+  esegue solo `free(p)`. Il wrapper non usava `FFI.free` dal fix di ICH-449.
 - `Plane#puttext` fa tutti i controlli del testo prima di scrivere la prima riga (ICH-227). Prima controllava ogni
   riga subito prima di scriverla, e per Ruby quei controlli sono attese: nel blocco di un `FdPlane` o di un
   `Subprocess`, `close` poteva fermare `puttext` fra una riga e l'altra e lasciare il testo a metà. Succedeva su
