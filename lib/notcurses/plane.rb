@@ -1592,9 +1592,9 @@ module Notcurses
     end
 
     # Cella base (+ncplane_base+): il contenuto mostrato dove il piano non ha
-    # scritto nulla. Con notcurses 3.0.17 il wrapper legge la base dai campi
-    # privati del piano, senza copiarne l'EGC nell'egcpool: la lettura riesce
-    # anche con il pool pieno.
+    # scritto nulla. ncplane_base copia l'EGC della base nell'egcpool: se il
+    # pool è pieno, con notcurses 3.0.17 il wrapper legge la base dai campi
+    # privati del piano, senza copia, e la lettura riesce lo stesso.
     #
     # @return [Cell]
     # @raise [PlaneError] solo con una versione di notcurses diversa dalla
@@ -1604,21 +1604,21 @@ module Notcurses
     def base
       Guard.run do
         ptr = to_ptr
-        # ncplane_base copia l'EGC della base nel pool (nccell_duplicate, notcurses.c:1572-1574, render.c:133-139), e
-        # con il pool pieno fallisce; nccell_extended_gcluster lo legge dove sta (ICH-592)
-        st = internals(ptr)
-        return cell_content(ptr, st[:basecell]) if st
-
         cell = FFI::NcCell.new
         begin
-          if FFI.ncplane_base(ptr, cell).negative?
-            raise PlaneError, "ncplane_base fallita: l'egcpool del piano (16 MiB) non ha spazio per una copia della base"
-          end
-
-          cell_content(ptr, cell)
+          return cell_content(ptr, cell) unless FFI.ncplane_base(ptr, cell).negative?
         ensure
           FFI.nccell_release(ptr, cell)
         end
+        # ncplane_base fallisce solo se la copia nel pool non entra (nccell_duplicate, notcurses.c:1572-1574,
+        # render.c:133-139, internal.h:909-926): i 16 byte della base, letti in una volta dai campi privati, e l'EGC
+        # dove sta (ICH-592)
+        st = internals(ptr)
+        raise PlaneError, "ncplane_base fallita: l'egcpool del piano (16 MiB) non ha spazio per una copia della base" unless st
+
+        copy = FFI::NcCell.new
+        copy.to_ptr.put_bytes(0, st[:basecell].to_ptr.read_bytes(CELL_BYTES))
+        cell_content(ptr, copy)
       end
     end
 
