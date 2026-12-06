@@ -185,9 +185,12 @@ pressione con il tasto già premuto va a `Component#offer_drag` di quel componen
 false), il rilascio a `offer_input`; gli altri componenti non li vedono e il focus non cambia. Un movimento che nessuno
 consuma arriva a `on_input`. Se il componente si chiude, si nasconde o esce dalla radice attiva (un `Dialog` aperto),
 o se la pressione non cade su un componente, il resto del drag, rilascio compreso, va solo a `on_input`, anche se il
-componente torna visibile prima del movimento dopo: `App` fa cadere la cattura subito, in `release_focus` (nascosto o
-chiuso) e all'apertura di un `Dialog`, e ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
-risalita, che si ferma se un callback fa cadere la cattura (review della PR #62). Scartati: un predicato sull'evento dentro
+componente torna visibile prima del movimento dopo: `App#release_capture` fa cadere la cattura subito, da
+`Component#layout(0, 0)` prima del resize del piano (che può sollevare) e da `release_focus` (chiuso), e così
+l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
+risalita, che si ferma se un callback fa cadere la cattura. La cattura si registra dopo il cambio di focus della
+pressione (se il ridisegno solleva, il tasto resta premuto senza cattura) e il rilascio libera il tasto prima dei
+callback (una pressione che mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
 `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
 autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si
 riconosce.
