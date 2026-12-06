@@ -16,7 +16,7 @@ Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamo
 ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
 ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), lotto 12 (fatto:
 ICH-227, PR #60), lotto 13 (fatto: ICH-231, PR #61), lotto 13b (fatto: ICH-457, PR #62; scelta dell'utente del
-2026-12-05: ICH-231 e ICH-457 in due lotti separati, in due sessioni), lotto 14 (fatto: ICH-483, PR #63), poi gruppi D, E, F, G, lotto 15. Il gruppo H e gli
+2026-12-05: ICH-231 e ICH-457 in due lotti separati, in due sessioni), lotto 14 (fatto: ICH-483, PR #63), gruppo D (fatto: ICH-591 e ICH-592 nel lotto 29, PR #64), poi gruppi E, F, G, lotto 15. Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
 ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, e ICH-647, nata nel lotto 12, e ICH-651, nata nel lotto 13, e ICH-658 e ICH-659, nate nel lotto 13b, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
@@ -32,7 +32,6 @@ ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| D | ICH-591, ICH-592 | Bug Low: `plane.rb` e `with_glyph_kept`, cambiati dal lotto 9c |
 | E | ICH-554, ICH-556, ICH-562 | Performance Low: `Visual` e blit; ICH-554 può chiedere un cambio della Fase 1 |
 | F | ICH-540, ICH-541 | Bug Low: dopo il gruppo H (ICH-541 è collegata a ICH-600) |
 | G | ICH-590, ICH-596 | Bug Low: ognuna chiede una scelta dell'utente prima del fix |

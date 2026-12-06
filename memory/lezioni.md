@@ -14,6 +14,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Per sapere se una scrittura con un EGC lungo entra nel pool non prevederlo con caricamenti di prova: il C rilascia
   la cella di arrivo prima di copiare, e linee, box e riempimenti fanno più copie. Prova la stessa chiamata C su una
   copia del piano (`Plane#rehearse!`, `ncplane_dup`), che ha lo stesso pool (lotto 8d, ICH-582).
+- `ncplane_at_yx` dà per una cella vuota l'EGC e lo stylemask della base (`notcurses.c:255-264`): per riscrivere una
+  cella com'era leggila prima con `ncplane_at_yx_cell` (`""` per una cella vuota) e usa `ncplane_at_yx` (`strdup`)
+  solo se la copia nel pool non entra, cioè per un EGC lungo (`Plane#kept_glyph`, review della PR #64, lotto 29).
+- Un ripristino dopo una scrittura fallita parte dalla cella che il C ha lasciato, non da quella di prima: con un EGC
+  largo che non entra nel pool la cella di arrivo resta una metà destra ([bug-notcurses.md](bug-notcurses.md),
+  `pool_blit_direct`), e la review della PR #64 l'ha trovato solo con un EGC largo. Le spec di una scrittura fallita
+  provano un EGC stretto e uno largo (lotto 29).
 - Una misura delle larghezze su `ncvt` vale per Ghostty solo con il modo 2027 acceso ([ambiente.md](ambiente.md)):
   nel lotto 8b la bandiera larga 4 di `ncvt` sembrava un difetto di Ghostty, e Ghostty 1.4 e Kitty la disegnano
   larga 2 (lotto 8d, ICH-586).
