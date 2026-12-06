@@ -422,7 +422,8 @@ RSpec.describe Notcurses::Visual do
 
     describe '#rotate' do
       # Review della PR #29 (round 2): un'eccezione asincrona durante la scrittura dei pixel lasciava il visual con
-      # le dimensioni nuove e i pixel in parte vecchi: ora è tutto ruotato o tutto com'era.
+      # le dimensioni nuove e i pixel in parte vecchi: ora è tutto ruotato o tutto com'era. Dal lotto 30 (ICH-554)
+      # i pixel si scrivono in blocco dopo il resize: l'eccezione arriva al ritorno del resize.
       it 'un Thread#raise durante la scrittura dei pixel non lascia un visual a metà' do
         pixels = [[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255], [4, 0, 0, 255], [5, 0, 0, 255], [6, 0, 0, 255]]
         reds = ->(v) { (0...v.dims[0]).map { |y| (0...v.dims[1]).map { |x| v.at(y, x).to_a[0] } } }
@@ -431,7 +432,7 @@ RSpec.describe Notcurses::Visual do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :ncvisual_set_yx && Thread.current[:pausa] && !Thread.current[:fatto]
+            next unless t.method_id == :ncvisual_resize_noninterpolative && Thread.current[:pausa] && !Thread.current[:fatto]
 
             Thread.current[:fatto] = true
             paused << true
@@ -566,6 +567,103 @@ RSpec.describe Notcurses::Visual do
       it 'valida l\'angolo' do
         expect { visual.rotate('1') }.to raise_error(TypeError)
         expect { visual.rotate(Float::NAN) }.to raise_error(ArgumentError)
+      end
+
+      # ICH-554: l'algoritmo di Visual#rotate prima dell'accelerazione (lotto 6, ICH-223), riferimento pixel per
+      # pixel per quello nuovo.
+      def reference_rotation(pixels, rows, cols, rads)
+        rads = -rads
+        s = Math.sin(rads)
+        c = Math.cos(rads)
+        real = pixels.each_index.reject { |i| pixels[i].zero? }
+        ys = real.map { |i| i / cols }
+        xs = real.map { |i| i % cols }
+        centy = (rows - 1) / 2
+        centx = (cols - 1) / 2
+        turn = ->(y, x) { [(((x - centx) * s) + ((y - centy) * c)).round, (((x - centx) * c) - ((y - centy) * s)).round] }
+        corners = [[ys.min, xs.min], [ys.min, xs.max], [ys.max, xs.max], [ys.max, xs.min]].map { |y, x| turn.call(y, x) }
+        offy, offx = corners.map(&:first).min, corners.map(&:last).min
+        out_rows = corners.map(&:first).max - offy + 1
+        out_cols = corners.map(&:last).max - offx + 1
+        data = Array.new(out_rows * out_cols, 0)
+        real.each do |i|
+          ty, tx = turn.call(i / cols, i % cols)
+          data[((ty - offy) * out_cols) + tx - offx] = pixels[i]
+        end
+        data.each_slice(out_cols).to_a
+      end
+
+      # 256x256 pixel distinti, con bordi trasparenti diversi sui lati (3 righe sopra, 5 colonne a destra)
+      def big_visual
+        pixels = Array.new(256 * 256) do |i|
+          y, x = i.divmod(256)
+          y < 3 || x > 250 || (i % 7).zero? ? 0 : 0xff000000 | (y << 8) | x
+        end
+        [described_class.from_rgba(pixels.pack('L<*'), rows: 256, cols: 256), pixels]
+      end
+
+      it 'un 256x256 con pixel distinti ruotato è uguale, pixel per pixel, all\'algoritmo di prima (ICH-554)' do
+        [Math::PI / 2, -Math::PI / 2, Math::PI, 0.3, -2.0].each do |angle|
+          v, pixels = big_visual
+          v.rotate(angle)
+          expect(pixels_of(v)).to eq(reference_rotation(pixels, 256, 256, angle)), "angolo #{angle}"
+        ensure
+          v&.close
+        end
+      end
+
+      # ICH-554: con i campi privati di struct ncvisual (libreria 3.0.17) i pixel si leggono e si scrivono in
+      # blocco, non con una chiamata C per pixel.
+      it 'legge e scrive i pixel in blocco, senza ncvisual_at_yx e ncvisual_set_yx (ICH-554)' do
+        v, pixels = big_visual
+        expect(ffi).not_to receive(:ncvisual_at_yx)
+        expect(ffi).not_to receive(:ncvisual_set_yx)
+        v.rotate(0.3)
+        expect(v.dims).to eq(reference_rotation(pixels, 256, 256, 0.3).then { |r| [r.size, r.first.size] })
+      ensure
+        v&.close
+      end
+
+      it 'senza i campi privati (libreria diversa dalla 3.0.17) ruota pixel per pixel con lo stesso risultato' do
+        allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
+        allow(ffi).to receive(:ncvisual_set_yx).and_call_original
+        v, pixels = big_visual
+        v.rotate(Math::PI / 2)
+        expect(ffi).to have_received(:ncvisual_set_yx).at_least(256 * 200).times
+        expect(pixels_of(v)).to eq(reference_rotation(pixels, 256, 256, Math::PI / 2))
+      ensure
+        v&.close
+      end
+
+      # ICH-554: fra la lettura dei campi privati e la scrittura in blocco un gestore trap (o un callback) che
+      # rialloca il buffer del visual farebbe scrivere rotate in memoria liberata: durante la rotazione le
+      # operazioni che riallocano il buffer dello stesso visual sollevano VisualError.
+      it 'durante la rotazione rifiuta le operazioni che riallocano il buffer dello stesso visual (ICH-554)' do
+        described_class.from_file(png) do |v|
+          before = pixels_of(v)
+          refused = []
+          calls = {
+            resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
+            rotate: -> { v.rotate(1.0) }, decode: -> { v.decode }, decode_loop: -> { v.decode_loop },
+            stream: -> { v.stream(plane: nc.stdplane) }
+          }
+          tp = TracePoint.new(:c_return) do |t|
+            next unless t.method_id == :ncvisual_resize_noninterpolative && refused.empty?
+
+            calls.each do |name, call|
+              call.call
+              refused << [name, :eseguita]
+            rescue Notcurses::VisualError => e
+              refused << [name, e.message]
+            end
+          end
+          tp.enable { v.rotate(Math::PI / 2) }
+          expect(refused.map(&:first)).to eq(calls.keys)
+          refused.each { |name, message| expect(message).to match(/Visual#rotate/), "#{name}: #{message}" }
+          expect(v.dims).to eq([2, 4])
+          expect(pixels_of(v)).to eq((0..1).map { |y| (0..3).map { |x| before[x][1 - y] } })
+          expect { v.resize(1, 1) }.not_to raise_error # finita la rotazione, il visual torna libero
+        end
       end
     end
 
