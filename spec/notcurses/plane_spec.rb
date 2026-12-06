@@ -1718,6 +1718,91 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-591: il ripristino del glifo di arrivo caricava il glifo in una nccell e poi lo scriveva, due copie nel pool;
+    # con il pool quasi pieno non entravano, e il glifo vecchio spariva.
+    it "con l'egcpool quasi pieno una scrittura che non entra rimette il glifo di arrivo lungo (prima: lo perdeva)" do
+      mid = ->(c) { "#{c}#{"\u0301" * 1_500_000}" } # 3 MB: con due EGC da 6 MB il pool arriva a circa 15 MB
+      {stretto: [mid.('m'), 7], largo: [mid.('漢'), 5]}.each do |kind, (glyph, x)|
+        with_parent(rows: 3, cols: 8) do |p|
+          p.channels = Notcurses::Channels.rgb(0, 255, 0, 0, 0, 255)
+          p.styles = :italic
+          p.putstr(glyph, y: 0, x: x)
+          NcHelpers.occupy_row(p, 0)
+          NcHelpers.fill_egcpool(p, ys: [1, 2])
+          big = NcHelpers.big_egc('z')
+          writes = {putstr: -> { p.putstr(big, y: 0, x: x) }, putegc: -> { p.putegc(big, y: 0, x: x) }}
+          if kind == :stretto
+            writes[:puttext] = -> { p.puttext(big, y: 0, align: :right) }
+          else
+            writes[:meta_destra] = -> { p.putstr(big, y: 0, x: x + 1) }
+          end
+          writes.each do |name, write|
+            p.move_cursor(0, 1)
+            before = NcHelpers.plane_snapshot(p)
+            expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), "#{kind} #{name}"
+            expect(NcHelpers.plane_snapshot(p)).to eq(before), "#{kind} #{name}"
+          end
+        end
+      end
+    end
+
+    # Review di ICH-591: pool_blit_direct scrive la larghezza nella cella prima di egcpool_stash (internal.h:1459);
+    # dopo una scrittura larga fallita la cella sembrava una metà destra, e il ripristino svuotava la cella a sinistra.
+    it "una scrittura larga che non entra nell'egcpool lascia com'era la cella a sinistra (prima: la svuotava)" do
+      with_parent(rows: 4, cols: 8) do |p|
+        NcHelpers.fill_egcpool(p, ys: [2, 3])
+        p.putstr(NcHelpers.big_egc('c')[0, 1 + 1_500_000], y: 3, x: 5) # 3 MB: il pool arriva a circa 15 MB
+        p.putstr('AB', y: 0, x: 2)
+        p.putstr('Z', y: 0, x: 7)
+        p.putstr('k', y: 1, x: 0)
+        wide = NcHelpers.big_egc('漢')
+        {putstr: -> { p.putstr(wide, y: 0, x: 3) }, putegc: -> { p.putegc(wide, y: 0, x: 3) },
+         colonna_0: -> { p.putstr(wide, y: 1, x: 0) }}.each do |name, write|
+          p.move_cursor(0, 1)
+          before = NcHelpers.plane_snapshot(p)
+          expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), name.to_s
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), name.to_s
+        end
+      end
+    end
+
+    it "una scrittura larga che non entra nell'egcpool nella cella (0, 0) non scrive fuori dal piano (prima: abort)" do
+      skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          pl = nc.stdplane.create_child(rows: 4, cols: 8)
+          big = ->(c, n) { c + ([0x301].pack('U') * n) }
+          pl.putstr(big.('a', 3_000_000), y: 2, x: 0)
+          pl.putstr(big.('b', 3_000_000), y: 3, x: 0)
+          pl.putstr(big.('c', 1_500_000), y: 3, x: 5)
+          pl.putstr('k', y: 0, x: 0)
+          begin
+            pl.putstr(big.('漢', 3_000_000), y: 0, x: 0)
+          rescue Notcurses::PlaneError
+            nil
+          end
+          puts "#{pl.contents(y: 0, rows: 1)} #{pl.at(y: 2, x: 0).egc.bytesize}"
+        end
+      RUBY
+      expect(NcHelpers.heap_check(script)).to eq([0, "k 6000001\n"])
+    end
+
+    # Review di ICH-591: ncplane_at_yx dà per una cella vuota l'EGC e gli stili della base (notcurses.c:255-264), e il
+    # ripristino scriveva nella cella una copia della base.
+    it "una scrittura che non entra nell'egcpool lascia vuota una cella vuota con una base (prima: una copia della base)" do
+      with_parent(rows: 3, cols: 8) do |p|
+        NcHelpers.fill_egcpool(p, ys: [1, 2])
+        p.set_base(egc: '.', channels: Notcurses::Channels.rgb(0, 0, 255, 0, 0, 0))
+        before = p.contents
+        expect { p.putstr(NcHelpers.big_egc('z'), y: 0, x: 3) }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect(p.contents).to eq(before)
+        p.set_base(egc: '#')
+        expect(p.at(y: 0, x: 3).egc).to eq('#')
+      end
+    end
+
     # Review di ICH-533: il C rilascia l'EGC della cella che sovrascrive prima di copiare il nuovo, quindi un EGC lungo
     # su una cella con un EGC lungo entra anche con il pool pieno; il controllo prima della scrittura lo rifiutava.
     it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
@@ -3165,6 +3250,27 @@ RSpec.describe Notcurses::Plane do
           expect { p.hline(Notcurses::Cell.new(egc: wide), 2) }.to raise_error(ArgumentError, &short)
           expect { p.gradient(wide, grad, grad, grad, grad) }.to raise_error(ArgumentError, &short)
           expect { p.box(2, 2, set: ([dash] * 5) + [Notcurses::Cell.new(egc: wide)]) }.to raise_error(ArgumentError, &short)
+        end
+      end
+
+      # ICH-592: ncplane_base copia l'EGC della base nel pool (notcurses.c:1572-1574): con il pool pieno la lettura
+      # falliva, e la base era corretta.
+      it "base legge una cella base lunga anche con l'egcpool pieno (prima: PlaneError)" do
+        with_parent(rows: 2, cols: 4) do |p|
+          big = NcHelpers.big_egc('b')
+          red = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
+          p.set_base(egc: big, styles: :bold, channels: red)
+          NcHelpers.fill_egcpool(p, ys: [0])
+          expect(p.base).to eq(Notcurses::Cell.new(egc: big, styles: :bold, channels: red))
+        end
+      end
+
+      it "senza i campi privati base con il pool pieno solleva PlaneError che nomina l'egcpool (prima: senza motivo)" do
+        with_parent(rows: 2, cols: 4) do |p|
+          p.set_base(egc: NcHelpers.big_egc('b'))
+          NcHelpers.fill_egcpool(p, ys: [0])
+          allow(p).to receive(:internals).and_return(nil)
+          expect { p.base }.to raise_error(Notcurses::PlaneError, /ncplane_base.*egcpool/)
         end
       end
     end
