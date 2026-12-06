@@ -462,8 +462,10 @@ module Notcurses
     # l'altra metà, che diventa una cella vuota, come {Plane#polyfill}. Il
     # controllo legge solo i glifi a cavallo dei lati del rettangolo del blit
     # (ICH-549): il costo è proporzionale alle righe del blit. Con :braille,
-    # che non tocca le celle con soli pixel trasparenti, legge anche i glifi
-    # dentro il rettangolo: il costo è proporzionale all'area del blit.
+    # che non tocca le celle con soli pixel trasparenti, cerca anche i glifi
+    # dentro il rettangolo: con notcurses 3.0.17 in una copia del framebuffer
+    # del piano, circa 1 ms su un piano 60x200 (ICH-556); con un'altra
+    # versione cella per cella, con un costo proporzionale all'area del blit.
     #
     # @param data [String] pixel R, G, B, A; almeno rows * rowstride byte
     # @param plane [Plane] piano su cui disegnare (non se ne crea uno nuovo)

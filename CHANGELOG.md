@@ -158,6 +158,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   un'altra versione resta una chiamata C per pixel. Durante la rotazione `Visual#resize`, `#resize_noninterpolative`,
   `#rotate`, `#decode`, `#decode_loop` e `#stream` sullo stesso visual, chiamati da un gestore `trap` o da un
   callback, sollevano `VisualError`: riallocherebbero il buffer che il wrapper sta scrivendo.
+- Il controllo dei glifi larghi di un blit `:braille` su un piano esistente (`Visual#blit(plane:)`, `Visual.blit_rgba`
+  e gli altri `blit_*`) cerca i glifi dentro il rettangolo in una copia del framebuffer, e chiede al C solo le celle
+  larghe (ICH-556): un blit di un piano 60x200 costa circa 0,8 ms invece di 23 ms. Prima leggeva ogni cella con
+  `ncplane_at_yx_cell`. Il risultato non cambia. Lo stesso vale per `Plane#polyfill` e `Plane#qrcode`, che usano
+  lo stesso controllo. Con una versione di notcurses diversa dalla 3.0.17 il controllo legge ancora ogni cella.
 
 ### Rimosso
 

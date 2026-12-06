@@ -1118,6 +1118,38 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # ICH-556: il controllo di :braille dentro il rettangolo leggeva ogni cella con ncplane_at_yx_cell (20 ms su
+      # un piano 60x200). Ora cerca le celle larghe in una copia del framebuffer e chiede al C solo quelle.
+      it "un blit :braille di un'immagine opaca senza glifi larghi legge celle che non crescono con l'area (ICH-556)" do
+        reads = [[4, 8], [60, 200]].map do |rows, cols|
+          nc.stdplane.create_child(rows: rows, cols: cols) do |p|
+            p.putstr('x' * cols, y: rows - 1, x: 0)
+            cell_reads do
+              described_class.from_rgba(red, rows: 1, cols: 1) { |v| v.blit(plane: p, blitter: :braille, scale: :stretch) }
+            end
+          end
+        end
+        expect(reads[1]).to eq(reads[0])
+        expect(reads[1]).to be <= 4
+      end
+
+      it 'il blitter :braille trova i glifi dentro il rettangolo anche su un piano che ha fatto scroll (ICH-556)' do
+        on = [255, 0, 0, 255]
+        off = [0, 0, 0, 0]
+        nc.stdplane.create_child(rows: 2, cols: 5) do |p|
+          p.scrolling = true
+          p.scrollup(lines: 1)
+          expect(Notcurses::Plane.const_get(:Internals).new(p.to_ptr)[:logrow]).not_to eq(0)
+          p.putstr('a漢bc', y: 0, x: 0)
+          p.putstr('VWXYZ', y: 1, x: 0)
+          pixels = rgba([on, on, off].flat_map { |c| [c, c] } * 4)
+          described_class.blit_rgba(pixels, plane: p, rows: 4, cols: 6, blitter: :braille, y: 0, x: 0)
+          expect(p.at(y: 0, x: 2).egc).to eq('')
+          p.putstr('中', y: 0, x: 1)
+          expect(p.contents(y: 1, rows: 1)).to eq('VWXYZ')
+        end
+      end
+
       it 'il rettangolo segue y: e x: simbolici, lo scaling e la regione del visual' do
         one = ->(p, **o) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: :ascii, **o) }
         region = lambda do |p|
