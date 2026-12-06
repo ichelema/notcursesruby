@@ -321,6 +321,60 @@ RSpec.describe Notcurses::UI::App do
         expect([b.log, b.drags]).to eq([[], []])
         expect(seen).to eq([[2, :press], [0, :press], [0, :release]])
       end
+
+      # senza un evento del mouse durante l'interruzione: la cattura cade quando App la vede, non al movimento dopo
+      [
+        ['se il componente catturato si nasconde e torna visibile prima del movimento',
+         lambda {
+           a.layout(0, 0)
+           app.root.layout(*nc.dims)
+         }],
+        ['se un Dialog si apre e si chiude prima del movimento', -> { Notcurses::UI::Dialog.new(app, text: 'x').close }]
+      ].each do |name, interrupt|
+        it name do
+          instance_exec(&interrupt)
+          expect(app.component_at(0, 1)).to equal(a)
+          expect(app.dispatch(syn(b1, y: 0, x: 1))).to be(false)
+          app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+          expect([a.log, a.drags]).to eq([[b1], []])
+          expect(seen).to eq([[0, :press], [0, :release]])
+          app.dispatch(syn(b1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
+          expect(a.log).to eq([b1, b1])
+        end
+      end
+    end
+
+    it 'mouse: la risalita del drag si ferma se il componente catturato fa cadere la cattura durante la consegna ' \
+       '(ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      box = Notcurses::UI::Container.new(app.root, size: 2)
+      a = probe(box, size: 2)
+      seen = []
+      dialog = nil
+      app.dispatch(syn(b1, y: 0, x: 1))
+      allow(box).to receive(:offer_drag).and_return(true) # il contenitore consumerebbe il movimento
+      allow(box).to receive(:offer_input).and_return(true) # e il rilascio
+      app.on_input { |input| seen << input.evtype }
+      allow(a).to receive(:offer_drag) do
+        dialog = Notcurses::UI::Dialog.new(app, text: 'x') # box resta sotto la finestra modale
+        false
+      end
+      expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+      expect(box).not_to have_received(:offer_drag)
+      dialog.close
+      app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
+      expect(box).not_to have_received(:offer_input)
+      expect(seen).to eq(%i[press release])
+      # il componente catturato si chiude durante il rilascio: il rilascio non sale al contenitore
+      app.dispatch(syn(b1, y: 0, x: 1)) # clic nuovo: a non lo consuma, box sì
+      expect(box).to have_received(:offer_input).once
+      allow(a).to receive(:offer_input) do
+        a.close
+        false
+      end
+      expect(app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))).to be(false)
+      expect(box).to have_received(:offer_input).once
+      expect(seen).to eq(%i[press release release])
     end
 
     it 'mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)' do

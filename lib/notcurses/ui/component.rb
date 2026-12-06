@@ -260,9 +260,11 @@ module Notcurses
       # nessuno consuma arriva a {App#on_input}.
       #
       # Se il componente si chiude, si nasconde o esce dalla radice attiva
-      # (si apre un {Dialog}), la cattura cade: il resto del drag, rilascio
-      # compreso, va solo a {App#on_input}. Sulla console Linux (gpm) {App}
-      # non riconosce il drag: questo metodo non viene chiamato.
+      # (si apre un {Dialog}), anche dentro questo metodo, la cattura cade:
+      # l'evento non sale più ai contenitori, e il resto del drag, rilascio
+      # compreso, va solo a {App#on_input}, anche se il componente torna
+      # visibile o il dialogo si chiude. Sulla console Linux (gpm) {App} non
+      # riconosce il drag: questo metodo non viene chiamato.
       #
       # @example Un cursore che segue il mouse
       #   class Slider
