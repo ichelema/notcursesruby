@@ -39,6 +39,17 @@ module Notcurses
     SIXEL_BODY = /\A(?>[?-~$-]|#\d{1,5}(?>;2;\d{1,3};\d{1,3};\d{1,3})?|!\d{1,9}[?-~])*\z/
     private_constant :ROW_ALIGN, :SIXEL_COLORS, :SIXEL_BODY
 
+    # Campi di +struct ncvisual+ (notcurses 3.0.17, src/lib/visual-details.h:22-29):
+    # l'API pubblica legge e scrive un pixel alla volta. {#rotate} li usa solo
+    # attraverso Internal.buffer, che controlla la versione della libreria e i
+    # campi; +details+ non si tocca.
+    #
+    # @api private
+    class Internals < ::FFI::Struct
+      layout :details, :pointer, :data, :pointer, :pixx, :uint, :pixy, :uint, :rowstride, :uint, :owndata, :bool
+    end
+    private_constant :Internals
+
     # Geometria di un blit calcolata da notcurses (+ncvgeom+), copiata in un
     # oggetto immutabile. I campi in pixel si riferiscono all'immagine, quelli
     # in celle al piano.
@@ -144,6 +155,7 @@ module Notcurses
       @closed = false
       @file = file
       @in_use = [] # un oggetto per decode, decode_loop o stream in corso: rinviano ncvisual_destroy
+      @reshaping = false # true mentre rotate tiene il buffer dei pixel (reshaping)
       @claims = [] # richieste di ncvisual_destroy: la esegue solo la prima (release_native!)
       @destroyed = false
       context.adopt(self)
@@ -726,10 +738,12 @@ module Notcurses
     # @return [Boolean] true se c'è un nuovo frame, false a fine stream (il
     #   visual conserva l'ultimo frame; il C restituisce 1, che non è un errore)
     # @raise [VisualError] se il visual non viene da un file o se la
-    #   decodifica fallisce
+    #   decodifica fallisce, o durante {#rotate} dello stesso visual (da un
+    #   gestore +trap+ o da un callback)
     # @raise [ClosedError] se il visual è chiuso
     def decode
       visual_guard do
+        reshape_free!('Visual#decode')
         rc = FFI.ncvisual_decode(to_ptr)
         raise VisualError, 'ncvisual_decode fallita (il visual non viene da un file?)' if rc.negative?
 
@@ -746,10 +760,12 @@ module Notcurses
     # @return [Boolean] true se c'è il frame successivo, false se è ripartito
     #   dall'inizio (il visual contiene il primo frame)
     # @raise [VisualError] se il visual non viene da un file o se la
-    #   decodifica o il riavvolgimento falliscono
+    #   decodifica o il riavvolgimento falliscono, o durante {#rotate} dello
+    #   stesso visual (da un gestore +trap+ o da un callback)
     # @raise [ClosedError] se il visual è chiuso
     def decode_loop
       visual_guard do
+        reshape_free!('Visual#decode_loop')
         rc = FFI.ncvisual_decode_loop(to_ptr)
         raise VisualError, 'ncvisual_decode_loop fallita (il visual non viene da un file?)' if rc.negative?
 
@@ -781,34 +797,48 @@ module Notcurses
     # +ncvisual_bounding_box+ del C (visual.c:537-628)
     # a volte lo calcola più stretto (due pixel sulla diagonale di un 2x2 danno
     # una sola colonna), e in quei casi le dimensioni sono diverse da quelle
-    # del C. Il wrapper legge ogni pixel con +ncvisual_at_yx+, porta il visual alle
-    # dimensioni nuove con +ncvisual_resize_noninterpolative+ e riscrive ogni
-    # pixel con +ncvisual_set_yx+. Il costo è proporzionale all'area, con una
-    # chiamata C per pixel. Un'eccezione asincrona (per esempio +Thread#raise+)
-    # arriva dopo la scrittura dei pixel: il visual è tutto ruotato o com'era.
+    # del C. Il wrapper porta il visual alle dimensioni nuove con
+    # +ncvisual_resize_noninterpolative+ e scrive i pixel ruotati.
+    #
+    # Con notcurses 3.0.17 il wrapper legge e scrive i pixel in blocco, dai campi
+    # privati del visual: circa 0,2 s per un'immagine 1024x1024 (0,9 s con una
+    # chiamata C per pixel). Durante la rotazione {#resize},
+    # {#resize_noninterpolative}, {#rotate}, {#decode}, {#decode_loop} e
+    # {#stream} sullo stesso visual (da un gestore +trap+ o da un callback)
+    # sollevano VisualError: riallocherebbero il buffer che il wrapper sta
+    # scrivendo. Con un'altra versione di notcurses il wrapper usa
+    # +ncvisual_at_yx+ e +ncvisual_set_yx+, una chiamata C per pixel. Il costo è
+    # proporzionale all'area. Un'eccezione asincrona (per esempio
+    # +Thread#raise+) arriva dopo la scrittura dei pixel: il visual è tutto
+    # ruotato o com'era.
     #
     # @param radians [Numeric] angolo; positivo = senso antiorario
     # @return [self]
     # @raise [VisualError] se la rotazione fallisce (per esempio nessun pixel
-    #   opaco)
+    #   opaco), o se il visual è già in rotazione (un gestore +trap+ o un
+    #   callback durante {#rotate})
     # @raise [TypeError, ArgumentError] se radians non è un numero finito
     # @raise [ClosedError] se il visual è chiuso
     def rotate(radians)
       Guard.run do
         ptr = to_ptr
         rads = Util.float!(radians, 'radians')
-        rows, cols = dims
-        pixels = Internal.read_pixels(ptr, rows, cols)
-        rotated = Internal.rotate_pixels(pixels, rows, cols, rads)
-        raise VisualError, 'ncvisual_rotate fallita (nessun pixel opaco?)' if rotated.nil?
+        reshaping do
+          rows, cols = dims
+          bulk = Internal.buffer(ptr, rows, cols)
+          bytes = bulk ? Internal.read_buffer(bulk, rows, cols) : Internal.read_pixels(ptr, rows, cols)
+          rotated = Internal.rotate_pixels(bytes, rows, cols, rads)
+          raise VisualError, 'ncvisual_rotate fallita (nessun pixel opaco?)' if rotated.nil?
 
-        data, new_rows, new_cols = rotated
-        Internal.dims!(new_rows, new_cols)
-        # resize e scrittura senza eccezioni asincrone in mezzo: il visual è tutto ruotato o tutto com'era
-        Thread.handle_interrupt(Object => :never) do
-          Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, new_rows, new_cols), VisualError,
-                      "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
-          Internal.write_pixels(ptr, data, new_cols)
+          data, new_rows, new_cols = rotated
+          Internal.dims!(new_rows, new_cols)
+          # resize e scrittura senza eccezioni asincrone in mezzo: il visual è tutto ruotato o tutto com'era
+          Thread.handle_interrupt(Object => :never) do
+            Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, new_rows, new_cols), VisualError,
+                        "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
+            bulk &&= Internal.buffer(ptr, new_rows, new_cols)
+            bulk ? Internal.write_buffer(bulk, data, new_rows, new_cols) : Internal.write_pixels(ptr, data, new_cols)
+          end
         end
         self
       end
@@ -820,11 +850,13 @@ module Notcurses
     # @param rows [Integer] nuove righe in pixel, >= 1
     # @param cols [Integer] nuove colonne in pixel, >= 1
     # @return [self]
-    # @raise [VisualError] se il resize fallisce
+    # @raise [VisualError] se il resize fallisce, o durante {#rotate} dello
+    #   stesso visual (da un gestore +trap+ o da un callback)
     # @raise [TypeError, ArgumentError] se rows o cols non sono validi
     # @raise [ClosedError] se il visual è chiuso
     def resize(rows, cols)
       Guard.run do
+        reshape_free!('Visual#resize')
         Internal.dims!(rows, cols)
         Util.check!(FFI.ncvisual_resize(to_ptr, rows, cols), VisualError, "ncvisual_resize(#{rows}, #{cols})")
         self
@@ -838,11 +870,13 @@ module Notcurses
     # @param rows [Integer] nuove righe in pixel, >= 1
     # @param cols [Integer] nuove colonne in pixel, >= 1
     # @return [self]
-    # @raise [VisualError] se il resize fallisce
+    # @raise [VisualError] se il resize fallisce, o durante {#rotate} dello
+    #   stesso visual (da un gestore +trap+ o da un callback)
     # @raise [TypeError, ArgumentError] se rows o cols non sono validi
     # @raise [ClosedError] se il visual è chiuso
     def resize_noninterpolative(rows, cols)
       Guard.run do
+        reshape_free!('Visual#resize_noninterpolative')
         Internal.dims!(rows, cols)
         rc = FFI.ncvisual_resize_noninterpolative(to_ptr, rows, cols)
         Util.check!(rc, VisualError, "ncvisual_resize_noninterpolative(#{rows}, #{cols})")
@@ -1115,7 +1149,8 @@ module Notcurses
     # @return [Boolean] true se lo stream è arrivato alla fine, false se il
     #   blocco l'ha fermato
     # @raise [VisualError] se il visual non viene da un file (in 3.0.17 il C
-    #   andrebbe in crash) o se +ncvisual_stream+ fallisce
+    #   andrebbe in crash) o se +ncvisual_stream+ fallisce, o durante
+    #   {#rotate} dello stesso visual (da un gestore +trap+ o da un callback)
     # @raise [Exception] l'eccezione sollevata dal blocco o da un callback di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi,
@@ -1124,6 +1159,7 @@ module Notcurses
       Guard.run do
         visual_guard do
           ptr = to_ptr
+          reshape_free!('Visual#stream')
           raise VisualError, 'stream: il visual non viene da un file (from_file/open)' unless @file
 
           scale = Util.float!(timescale, 'timescale')
@@ -1147,6 +1183,30 @@ module Notcurses
     end
 
     private
+
+    # Esegue il blocco di {#rotate}, che legge i campi privati del visual e poi
+    # scrive nel suo buffer di pixel: fino alla fine del blocco le operazioni
+    # che riallocano il buffer (reshape_free!) sollevano VisualError. Un gestore
+    # trap gira anche fra la lettura dei campi e la scrittura, e
+    # Thread.handle_interrupt non lo rinvia: senza questo rifiuto il wrapper
+    # scriverebbe in un buffer liberato.
+    def reshaping
+      reshape_free!('Visual#rotate')
+      begin
+        @reshaping = true
+        yield
+      ensure
+        @reshaping = false
+      end
+    end
+
+    # @raise [VisualError] se {#rotate} dello stesso visual è in corso
+    def reshape_free!(name)
+      return unless @reshaping
+
+      raise VisualError, "#{name} durante Visual#rotate dello stesso visual (da un gestore trap o da un callback): " \
+                         'il buffer dei pixel è in uso'
+    end
 
     # Esegue il blocco come operazione in corso sul visual: un {#close}
     # arrivato durante il blocco (da un gestore trap o da un altro thread)
@@ -1374,14 +1434,50 @@ module Notcurses
         Util.check_ptr!(FFI.ncvisual_from_rgba(out, leny, lenx * 4, lenx), VisualError, 'ncvisual_from_rgba')
       end
 
-      # I pixel di ptr (rows x cols), a righe, con ncvisual_at_yx.
-      # @return [Array<Integer>] rows * cols valori a 32 bit
+      # Campi privati (Internals) del ncvisual* ptr, se la libreria è la 3.0.17
+      # e i campi descrivono rows x cols pixel come li alloca il C: data non
+      # NULL, rowstride multiplo di 4 e di almeno cols pixel (visual.c:779-807,
+      # 998-1011). nil altrimenti: i pixel si leggono e si scrivono uno per uno.
+      # @return [Internals, nil]
+      def buffer(ptr, rows, cols)
+        return unless Notcurses.lib_version_components.first(3) == [3, 0, 17]
+
+        st = Internals.new(ptr)
+        stride = st[:rowstride]
+        st if st[:pixy] == rows && st[:pixx] == cols && !st[:data].null? && (stride % 4).zero? && stride >= cols * 4
+      end
+
+      # I pixel del buffer st (rows x cols) in una sola lettura, senza il
+      # padding delle righe: rows * cols valori a 32 bit nativi.
+      # @return [String]
+      def read_buffer(st, rows, cols)
+        line = cols * 4
+        stride = st[:rowstride]
+        bytes = st[:data].read_bytes(((rows - 1) * stride) + line)
+        stride == line ? bytes : Array.new(rows) { |row| bytes.byteslice(row * stride, line) }.join
+      end
+
+      # Scrive data (rows x cols valori, a righe) nel buffer st in una sola
+      # scrittura, con il padding delle righe a 0. La scrittura resta dentro
+      # il buffer di rows * rowstride byte di ncvisual_resize_noninterpolative
+      # (internal.h:1737), e un gestore trap non può fermarla a metà.
+      def write_buffer(st, data, rows, cols)
+        line = cols * 4
+        stride = st[:rowstride]
+        bytes = data.pack('L*')
+        bytes = Array.new(rows) { |row| bytes.byteslice(row * line, line).ljust(stride, "\0") }.join if stride != line
+        st[:data].put_bytes(0, bytes, 0, ((rows - 1) * stride) + line)
+      end
+
+      # I pixel di ptr (rows x cols), a righe, con ncvisual_at_yx, come
+      # read_buffer.
+      # @return [String]
       def read_pixels(ptr, rows, cols)
         px = ::FFI::MemoryPointer.new(:uint32)
         Array.new(rows * cols) do |i|
           Util.check!(FFI.ncvisual_at_yx(ptr, i / cols, i % cols, px), VisualError, 'ncvisual_at_yx')
           px.read_uint32
-        end
+        end.pack('L*')
       end
 
       # Scrive ogni valore di data (a righe di cols pixel) con ncvisual_set_yx.
@@ -1396,58 +1492,67 @@ module Notcurses
       # +>+, visual.c:746). Gli angoli del riquadro dei pixel reali ruotano attorno
       # al centro dell'immagine, come i pixel: il C li ruota attorno al centro del
       # riquadro (visual.c:658-705), e con bordi trasparenti diversi sui lati i
-      # pixel finiscono fuori. Un pixel è reale se vale diverso da 0.
-      # @param pixels [Array<Integer>] rows * cols valori a 32 bit, a righe
+      # pixel finiscono fuori. Un pixel è reale se vale diverso da 0. Ogni pixel
+      # finisce dove lo porta rotate_point di visual.c, con gli stessi prodotti
+      # in virgola mobile: quelli che dipendono solo dalla colonna si calcolano
+      # una volta per colonna, quelli della riga una volta per riga.
+      # @param bytes [String] rows * cols valori a 32 bit nativi, a righe
       # @param rads [Float] angolo, positivo = senso antiorario
       # @return [Array(Array<Integer>, Integer, Integer), nil] pixel, righe e colonne
       #   del risultato; nil se non ci sono pixel reali
-      def rotate_pixels(pixels, rows, cols, rads)
+      def rotate_pixels(bytes, rows, cols, rads)
         rads = -rads # il C usa un piano cartesiano sinistrorso
         stheta = Math.sin(rads)
         ctheta = Math.cos(rads)
-        box = bounding_box(pixels, rows, cols)
+        box = bounding_box(bytes, rows, cols)
         return if box.nil?
 
+        top, bottom, left, right = box
         centy = (rows - 1) / 2
         centx = (cols - 1) / 2
-        corners = [[box[0], box[2]], [box[0], box[3]], [box[1], box[3]], [box[1], box[2]]]
-        rotated = corners.map { |y, x| rotate_point(y, x, stheta, ctheta, centy, centx) }
-        offy = rotated.map(&:first).min
-        offx = rotated.map(&:last).min
-        out_rows = rotated.map(&:first).max - offy + 1
-        out_cols = rotated.map(&:last).max - offx + 1
+        across = Array.new(cols) { |x| (x - centx) * stheta }
+        down = Array.new(cols) { |x| (x - centx) * ctheta }
+        turn = ->(y, x) { [(across[x] + ((y - centy) * ctheta)).round, (down[x] - ((y - centy) * stheta)).round] }
+        corners = [turn.call(top, left), turn.call(top, right), turn.call(bottom, right), turn.call(bottom, left)]
+        offy = corners.map(&:first).min
+        offx = corners.map(&:last).min
+        out_rows = corners.map(&:first).max - offy + 1
+        out_cols = corners.map(&:last).max - offx + 1
 
-        # la rotazione è lineare e round è monotono: ogni pixel del riquadro finisce fra gli angoli ruotati
+        # la rotazione è lineare e round è monotono: ogni pixel del riquadro finisce fra gli angoli ruotati, e i
+        # pixel fuori dal riquadro valgono 0, come lo sfondo di data
+        pixels = bytes.unpack('L*')
         data = Array.new(out_rows * out_cols, 0)
-        rows.times do |y|
-          cols.times do |x|
-            pixel = pixels[(y * cols) + x]
-            next if pixel.zero? # 0 come lo sfondo di data
-
-            targy, targx = rotate_point(y, x, stheta, ctheta, centy, centx)
-            data[((targy - offy) * out_cols) + targx - offx] = pixel
+        (top..bottom).each do |y|
+          cy = (y - centy) * ctheta
+          sy = (y - centy) * stheta
+          row = y * cols
+          x = left
+          while x <= right
+            pixel = pixels[row + x]
+            data[((((across[x] + cy).round - offy) * out_cols) + (down[x] - sy).round) - offx] = pixel if pixel != 0
+            x += 1
           end
         end
         [data, out_rows, out_cols]
       end
 
-      # rotate_point di visual.c: [y, x] ruotato attorno a [centy, centx].
-      def rotate_point(y, x, stheta, ctheta, centy, centx)
-        convx = x - centx
-        convy = y - centy
-        [((convx * stheta) + (convy * ctheta)).round, ((convx * ctheta) - (convy * stheta)).round]
-      end
-
-      # Il riquadro dei pixel reali (diversi da 0), come ncvisual_bounding_box.
+      # Il riquadro dei pixel reali (diversi da 0), come ncvisual_bounding_box:
+      # le righe con un byte diverso da 0, poi le colonne in quelle righe.
+      # @param bytes [String] rows * cols valori a 32 bit, a righe
       # @return [Array(Integer, Integer, Integer, Integer), nil] prima e ultima riga,
       #   prima e ultima colonna; nil se non ce ne sono
-      def bounding_box(pixels, rows, cols)
-        real = pixels.each_index.reject { |i| pixels[i].zero? }
-        return if real.empty?
+      def bounding_box(bytes, rows, cols)
+        line = cols * 4
+        blank = "\0".b * line
+        ys = (0...rows).reject { |y| bytes.byteslice(y * line, line) == blank }
+        return if ys.empty?
 
-        ys = real.map { |i| i / cols }
-        xs = real.map { |i| i % cols }
-        [ys.min, ys.max, xs.min, xs.max]
+        xs = ys.flat_map do |y|
+          row = bytes.byteslice(y * line, line).unpack('L*')
+          [row.index { |pixel| pixel != 0 }, row.rindex { |pixel| pixel != 0 }]
+        end
+        [ys.first, ys.last, xs.min, xs.max]
       end
 
       # @raise [ArgumentError] se il decoder sixel di 3.0.17 uscirebbe dai buffer
