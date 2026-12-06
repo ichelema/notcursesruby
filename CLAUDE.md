@@ -273,8 +273,19 @@ che non stanno nel repository. Per il formato completo carica la skill `trinity:
     branch; per un fatto valido in tutti i progetti usa solo `claude-code`. Nessun altro tag.
 - Non salvare segreti, stato della sessione, output grezzo dei tool, fatti già nel codice o nella storia git, o
   regole già scritte in questo file o in `memory/regole.md`.
-- **Reflect** (`mcp__hindsight__reflect`) solo negli studi di design (per esempio ICH-601 e ICH-602), per mettere
-  insieme misure, decisioni e approcci scartati prima del passo 0. Costa una decina di chiamate LLM: per un fatto
-  singolo bastano recall e pagine.
+- **Reflect** (`mcp__hindsight__reflect`) quando serve una sintesi o un giudizio su molte memorie, non un fatto
+  singolo:
+  - negli studi di design (per esempio ICH-601 e ICH-602), prima del passo 0, per mettere insieme misure, decisioni e
+    approcci scartati;
+  - quando l'utente chiede un approfondimento più esaustivo («cosa sai di…», «ricostruisci tutto su…»), dopo le
+    ricerche larghe e mirate di `references/consultare-memoria.md` della skill `trinity:hindsight`.
+
+  ```json
+  {"query": "<domanda>", "context": "<perché serve>", "budget": "mid", "max_tokens": 2000, "tags": ["claude-code", "repo:notcursesruby"], "tags_match": "any"}
+  ```
+
+  Fai sempre prima il recall: reflect costa più chiamate LLM. Confronta la risposta con i fatti dei recall: reflect
+  mette ordine, non aggiunge fatti. Controlla sul codice ogni fatto mutabile. Per un fatto singolo bastano recall e
+  pagine.
 - I subagenti non leggono Hindsight: copia nel loro prompt i fatti utili, con la data o la fonte.
 - Se il server non risponde, prosegui e dillo in una riga.
