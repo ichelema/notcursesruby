@@ -189,8 +189,8 @@ componente torna visibile prima del movimento dopo: `App#release_capture` fa cad
 `Component#layout(0, 0)` prima del resize del piano (che può sollevare) e da `release_focus` (chiuso), e così
 l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
 risalita: il movimento si ferma se un callback fa cadere la cattura, il rilascio se il componente non è più visibile o
-nella radice attiva (una cattura caduta e ripristinata nello stesso callback del rilascio non lo ferma: issue aperta
-dalla review della PR #62). La cattura si registra dopo il cambio di focus della
+nella radice attiva (una cattura caduta e ripristinata nello stesso callback del rilascio non lo ferma: ICH-659, dalla
+review della PR #62; ICH-658 per la cattura sostituita durante il cambio di focus della pressione). La cattura si registra dopo il cambio di focus della
 pressione (se il ridisegno solleva, il tasto resta premuto senza cattura) e il rilascio libera il tasto prima dei
 callback (una pressione che mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
 `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
