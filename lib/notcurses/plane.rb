@@ -4026,7 +4026,14 @@ module Notcurses
       tx = x.negative? ? cx : x
       kept = kept_glyph(ptr, ty, tx) if tx + width <= state.cols
       rc = yield
-      restore_glyph!(ptr, kept, cy, cx, state.cols) if kept && rc != width
+      if kept && rc != width
+        # pool_blit_direct scrive la larghezza prima di egcpool_stash (internal.h:1446-1466): dopo un EGC largo la
+        # cella di arrivo resta con gcluster 0 e larghezza 2, una metà destra, e ncplane_put del ripristino andrebbe a
+        # svuotare la cella a sinistra, in (0, 0) fuori dal framebuffer (notcurses.c:1917-1923). Con width > 1 il
+        # piano ha almeno due colonne: la regione 1x1 non è mai il piano intero (notcurses.c:2526-2534).
+        FFI.ncplane_erase_region(ptr, ty, tx, 1, 1) if width > 1
+        restore_glyph!(ptr, kept, cy, cx, state.cols)
+      end
       rc
     end
 
