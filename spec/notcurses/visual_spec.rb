@@ -1163,6 +1163,40 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # Review di ICH-556: il controllo copia il framebuffer una riga alla volta, in Ruby. Un gestore trap che fra
+      # due righe rimpicciolisce il piano faceva leggere oltre il nuovo framebuffer (SIGSEGV). Qui il resize dopo la
+      # prima riga copiata fa da trap, e lo stub ferma ogni lettura fuori dal framebuffer prima della copia.
+      it 'il controllo :braille non legge oltre il framebuffer se il piano si rimpicciolisce fra due righe' do
+        internals = Notcurses::Plane.const_get(:Internals)
+        cell = Notcurses::Plane.const_get(:CELL_BYTES)
+        nc.stdplane.create_child(rows: 20, cols: 20) do |p|
+          outside = []
+          shrunk = false
+          allow_any_instance_of(FFI::Pointer).to receive(:get_bytes).and_wrap_original do |original, offset, length|
+            st = internals.new(p.to_ptr)
+            next original.call(offset, length) unless original.receiver.address == st[:fb].address
+
+            size = st[:leny] * st[:lenx] * cell
+            if offset + length > size
+              outside << [offset, length, size]
+              next "\0".b * length
+            end
+
+            bytes = original.call(offset, length)
+            p.resize(1, 1) unless shrunk
+            shrunk = true
+            bytes
+          end
+          begin
+            described_class.blit_rgba(red * (80 * 40), plane: p, rows: 80, cols: 40, blitter: :braille, y: 0, x: 0)
+          rescue Notcurses::Error
+            nil # il blit sul piano rimpicciolito può fallire: conta solo la lettura
+          end
+          expect(shrunk).to be(true)
+          expect(outside).to eq([])
+        end
+      end
+
       it 'il rettangolo segue y: e x: simbolici, lo scaling e la regione del visual' do
         one = ->(p, **o) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: :ascii, **o) }
         region = lambda do |p|

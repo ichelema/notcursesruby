@@ -3049,9 +3049,10 @@ module Notcurses
     # controllo legge solo i glifi a cavallo dei lati del rettangolo (ICH-549):
     # il costo è proporzionale alle sue righe. Con all: true legge anche quelli
     # dentro, per un blit che non scrive ogni cella del rettangolo: con
-    # notcurses 3.0.17 il wrapper copia una volta il framebuffer e chiede al C
-    # solo le celle larghe (ICH-556); con un'altra versione legge ogni cella, e
-    # il costo è proporzionale all'area. La parte del rettangolo fuori dal piano
+    # notcurses 3.0.17 il wrapper copia dal framebuffer, una riga alla volta,
+    # le celle del rettangolo e chiede al C solo le celle larghe (ICH-556); con
+    # un'altra versione o su un piano con un bitmap legge ogni cella, e il costo
+    # è proporzionale all'area. La parte del rettangolo fuori dal piano
     # non conta.
     # @api private
     # @param top [Integer] prima riga del rettangolo
@@ -3644,17 +3645,23 @@ module Notcurses
     # glyph_at? può valere true, perché ncplane_at_yx_cell copia width dalla
     # cella del framebuffer (notcurses.c:296-297, internal.h:913). La riga y sta
     # nella riga fisica (y + logrow) % leny (internal.h:486-495). nil senza
-    # internals: glyph_at? legge ogni cella.
+    # internals, su un piano con un bitmap (decisione del piano di ICH-556) o
+    # se le dimensioni cambiano fra due righe: glyph_at? legge ogni cella. Un
+    # gestore trap che ridimensiona il piano fra due righe farebbe leggere
+    # oltre il framebuffer: le dimensioni si rileggono prima di ogni copia, e
+    # resta la finestra fra il controllo e la copia della stessa riga.
     # @return [Hash{Integer => Array<Integer>}, nil]
     def wide_cells(ptr, ys, xs)
       st = internals(ptr)
-      return if st.nil?
+      return if st.nil? || !st[:sprite].null?
 
       rows = st[:leny]
       cols = st[:lenx]
       first = xs.min + 1 # la cella x + 1 della prima colonna
       count = [xs.max + 1, cols - 1].min - first + 1
       ys.to_h do |y|
+        return nil unless st[:leny] == rows && st[:lenx] == cols
+
         offset = ((((y + st[:logrow]) % rows) * cols) + first) * CELL_BYTES
         widths = st[:fb].get_bytes(offset, count * CELL_BYTES).unpack(CELL_WIDTH * count)
         [y, widths.max < 2 ? [] : (0...count).select { |i| widths[i] >= 2 }.map { |i| first + i - 1 }]
