@@ -279,6 +279,7 @@ module Notcurses
           component.layout(*context.dims)
         else
           @modals << component
+          @held.transform_values! { nil } # ogni cattura del drag esce dalla radice attiva e cade
           # anche il focus che un resize deve ridare, e un focus(nil) esplicito, che nel dialogo non vale
           @saved_focus << [@focused || @lost_focus, @focus_off]
           @focus_off = false
@@ -300,6 +301,8 @@ module Notcurses
       # @return [void]
       # @api private
       def release_focus(component)
+        # la cattura del drag cade subito, anche se il componente torna visibile prima del movimento dopo
+        @held.each { |id, captor| @held[id] = nil if captor && inside?(captor, component) }
         return unless @focused && inside?(@focused, component)
         return @focused = nil if @closing
 
@@ -530,13 +533,19 @@ module Notcurses
 
       # Un movimento del drag va a offer_drag del componente catturato e dei
       # suoi contenitori, il rilascio a offer_input; senza cattura, a nessuno.
+      # Se un componente fa cadere la cattura durante la consegna, l'evento
+      # non sale più.
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_captured(input)
-        captor = captor(input.id)
-        return offer_up(captor) { |component| component.offer_drag(input) } unless input.release?
+        id = input.id
+        target = captor(id)
+        offer_up(target) do |component|
+          break false unless captor(id).equal?(target)
 
-        @held.delete(input.id)
-        offer_up(captor) { |component| component.offer_input(input) }
+          input.release? ? component.offer_input(input) : component.offer_drag(input)
+        end
+      ensure
+        @held.delete(id) if input.release?
       end
 
       # Il componente catturato dal tasto, se è ancora visibile e nella radice
