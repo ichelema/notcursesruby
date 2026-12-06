@@ -665,6 +665,30 @@ RSpec.describe Notcurses::Visual do
           expect { v.resize(1, 1) }.not_to raise_error # finita la rotazione, il visual torna libero
         end
       end
+
+      # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
+      # sollevano ClosedError, come su master e come stream, e non VisualError.
+      it 'durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)' do
+        described_class.from_file(png) do |v|
+          errors = []
+          calls = { resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
+                    rotate: -> { v.rotate(1.0) } }
+          tp = TracePoint.new(:c_return) do |t|
+            next unless t.method_id == :ncvisual_resize_noninterpolative && errors.empty?
+
+            v.close
+            calls.each do |name, call|
+              call.call
+              errors << [name, :eseguita]
+            rescue Notcurses::Error => e
+              errors << [name, e.class]
+            end
+          end
+          tp.enable { v.rotate(Math::PI / 2) }
+          expect(errors).to eq(calls.keys.map { |name| [name, Notcurses::ClosedError] })
+          expect(v).to be_closed
+        end
+      end
     end
 
     describe '#resize e #resize_noninterpolative' do

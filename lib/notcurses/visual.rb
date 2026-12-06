@@ -1212,9 +1212,11 @@ module Notcurses
     end
 
     # @raise [VisualError] se {#rotate} dello stesso visual è in corso
+    # @raise [ClosedError] se {#rotate} è in corso e il visual è chiuso
     def reshape_free!(name)
       return unless @reshaping
 
+      to_ptr # un visual chiuso durante la rotazione solleva ClosedError, come stream e come fuori dalla rotazione
       raise VisualError, "#{name} durante Visual#rotate dello stesso visual (da un gestore trap o da un callback): " \
                          'il buffer dei pixel è in uso'
     end
