@@ -1746,6 +1746,49 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # Review di ICH-591: pool_blit_direct scrive la larghezza nella cella prima di egcpool_stash (internal.h:1459);
+    # dopo una scrittura larga fallita la cella sembrava una metà destra, e il ripristino svuotava la cella a sinistra.
+    it "una scrittura larga che non entra nell'egcpool lascia com'era la cella a sinistra (prima: la svuotava)" do
+      with_parent(rows: 4, cols: 8) do |p|
+        NcHelpers.fill_egcpool(p, ys: [2, 3])
+        p.putstr(NcHelpers.big_egc('c')[0, 1 + 1_500_000], y: 3, x: 5) # 3 MB: il pool arriva a circa 15 MB
+        p.putstr('AB', y: 0, x: 2)
+        p.putstr('Z', y: 0, x: 7)
+        p.putstr('k', y: 1, x: 0)
+        wide = NcHelpers.big_egc('漢')
+        {putstr: -> { p.putstr(wide, y: 0, x: 3) }, putegc: -> { p.putegc(wide, y: 0, x: 3) },
+         colonna_0: -> { p.putstr(wide, y: 1, x: 0) }}.each do |name, write|
+          p.move_cursor(0, 1)
+          before = NcHelpers.plane_snapshot(p)
+          expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), name.to_s
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), name.to_s
+        end
+      end
+    end
+
+    it "una scrittura larga che non entra nell'egcpool nella cella (0, 0) non scrive fuori dal piano (prima: abort)" do
+      skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          pl = nc.stdplane.create_child(rows: 4, cols: 8)
+          big = ->(c, n) { c + ([0x301].pack('U') * n) }
+          pl.putstr(big.('a', 3_000_000), y: 2, x: 0)
+          pl.putstr(big.('b', 3_000_000), y: 3, x: 0)
+          pl.putstr(big.('c', 1_500_000), y: 3, x: 5)
+          pl.putstr('k', y: 0, x: 0)
+          begin
+            pl.putstr(big.('漢', 3_000_000), y: 0, x: 0)
+          rescue Notcurses::PlaneError
+            nil
+          end
+          puts "#{pl.contents(y: 0, rows: 1)} #{pl.at(y: 2, x: 0).egc.bytesize}"
+        end
+      RUBY
+      expect(NcHelpers.heap_check(script)).to eq([0, "k 6000001\n"])
+    end
+
     # Review di ICH-533: il C rilascia l'EGC della cella che sovrascrive prima di copiare il nuovo, quindi un EGC lungo
     # su una cella con un EGC lungo entra anche con il pool pieno; il controllo prima della scrittura lo rifiutava.
     it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
