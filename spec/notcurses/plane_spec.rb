@@ -1718,6 +1718,34 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-591: il ripristino del glifo di arrivo caricava il glifo in una nccell e poi lo scriveva, due copie nel pool;
+    # con il pool quasi pieno non entravano, e il glifo vecchio spariva.
+    it "con l'egcpool quasi pieno una scrittura che non entra rimette il glifo di arrivo lungo (prima: lo perdeva)" do
+      mid = ->(c) { "#{c}#{"\u0301" * 1_500_000}" } # 3 MB: con due EGC da 6 MB il pool arriva a circa 15 MB
+      {stretto: [mid.('m'), 7], largo: [mid.('漢'), 5]}.each do |kind, (glyph, x)|
+        with_parent(rows: 3, cols: 8) do |p|
+          p.channels = Notcurses::Channels.rgb(0, 255, 0, 0, 0, 255)
+          p.styles = :italic
+          p.putstr(glyph, y: 0, x: x)
+          NcHelpers.occupy_row(p, 0)
+          NcHelpers.fill_egcpool(p, ys: [1, 2])
+          big = NcHelpers.big_egc('z')
+          writes = {putstr: -> { p.putstr(big, y: 0, x: x) }, putegc: -> { p.putegc(big, y: 0, x: x) }}
+          if kind == :stretto
+            writes[:puttext] = -> { p.puttext(big, y: 0, align: :right) }
+          else
+            writes[:meta_destra] = -> { p.putstr(big, y: 0, x: x + 1) }
+          end
+          writes.each do |name, write|
+            p.move_cursor(0, 1)
+            before = NcHelpers.plane_snapshot(p)
+            expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), "#{kind} #{name}"
+            expect(NcHelpers.plane_snapshot(p)).to eq(before), "#{kind} #{name}"
+          end
+        end
+      end
+    end
+
     # Review di ICH-533: il C rilascia l'EGC della cella che sovrascrive prima di copiare il nuovo, quindi un EGC lungo
     # su una cella con un EGC lungo entra anche con il pool pieno; il controllo prima della scrittura lo rifiutava.
     it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
