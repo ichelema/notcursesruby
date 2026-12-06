@@ -394,13 +394,10 @@ module Notcurses
       end
     end
 
-    # Libera memoria ALLOC del C di notcurses. Non usa FFI.free: ffi la cerca con
-    # dlsym() nella libreria e trova sempre la free di glibc, anche quando
-    # LD_PRELOAD mette un altro allocatore (jemalloc, tcmalloc,
-    # libc_malloc_debug), con cui notcurses ha allocato: la free sbagliata
-    # termina il processo (ICH-449). +ncpalette_free+ è solo free(p) dentro
-    # libnotcurses-core (notcurses.c:2591-2593), quindi usa lo stesso allocatore
-    # delle malloc di notcurses.
+    # Libera memoria ALLOC del C di notcurses con +ncpalette_free+, solo free(p)
+    # dentro libnotcurses-core: usa l'allocatore di notcurses anche con
+    # LD_PRELOAD (ICH-449). Dal fix di ICH-483 anche FFI.free è ncpalette_free
+    # (il perché è nel commento di free in ffi/functions.rb).
     # @param ptr [::FFI::Pointer] puntatore non NULL allocato dal C
     # @return [void]
     def free(ptr) = FFI.ncpalette_free(FFI::NcPalette.new(ptr))
