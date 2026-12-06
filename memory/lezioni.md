@@ -219,6 +219,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Una spec che deve vedere il rilascio di un EGC dall'egcpool riempie il pool con due EGC da 6 MB
   (`NcHelpers.big_egc`) e ne scrive un terzo dopo l'operazione: con un solo EGC di pochi byte nel pool la spec resta verde
   anche senza `nccell_release`, perché una cella azzerata sembra rilasciata (review della PR #56, lotto 27).
+- Una spec di una `free` con l'allocatore sbagliato (`heap_check`, `libc_malloc_debug`) libera blocchi oltre i 1032
+  byte: sotto la soglia glibc 2.44 mette il blocco nella tcache senza controlli e l'abort dipende dall'heap (misurato:
+  ok fino a 1020 caratteri, abort da 1030; con «漢» da 4 byte il codice rotto passava 6 volte su 10). Con 2000 byte
+  l'abort arriva alla prima `free` (`free(): invalid next size (normal)`), su Ruby 3.1–4.0. Prova la spec anche
+  contro una variante «mutante» che corregge solo il sintomo: nel lotto 14 le `free` dirette di 4 byte non la
+  trovavano (finding della review della PR #63).
 - Per fissare che il wrapper non provoca errori falsi nel log del C, lo script di una spec pty apre il contesto con
   `loglevel: :error` e la spec controlla che il messaggio non sia nell'output: `NcHelpers.run_child` unisce stdout e
   stderr del figlio (`pixel_cut_glyphs_script`, lotto 27).
@@ -284,6 +290,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `fileno` (su un file regolare sovrascrive il testo), `pthread_sigmask` attorno alla gemella, i pezzi con
   `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati
   per scelta dell'utente, secondo la regola 23 ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»).
+- `FFI.free` è `ncpalette_free` di libnotcurses-core (`attach_function :free, :ncpalette_free, [:pointer], :void`;
+  ICH-483, scelta dell'utente del 2026-12-06: cambio della Fase 1 approvato, dopo i pareri di
+  `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). `ncpalette_free` è solo `free(p)`
+  (`notcurses.c:2591-2593`; nel binario è `jmp *free@GOT`), quindi arriva all'allocatore del processo anche con
+  `LD_PRELOAD`; la `free` cercata con `dlsym()` nell'handle di libc è sempre quella di glibc. Così le note `ALLOC` del
+  layer FFI («liberare con free()») e la convenzione «`char*` del chiamato da liberare con `FFI.free`» sono vere.
+  `Util.free` resta (ICH-449), ora equivalente. Scartati: `ncpalette_free` nel solo `ncplane_putwegc` (una ventina di
+  note `ALLOC` resterebbero un consiglio sbagliato), la conversione senza `strdup` (resta aperto il contratto di
+  `ncwcsrtombs`) e `FFI.free` come metodo Ruby (`NcPalette.new(nil)` alloca una struct, e cambiano i conteggi di
+  `coverage_spec`). Trappola: `coverage_spec.rb` vede `free` «usata» solo per il testo `FFI.free` nel commento di
+  `Util.free`; se il testo sparisce, la spec fallisce.
 - `Direct#close` scarica gli stream della libc con `fflush(NULL)` prima di spostare il fd 1 su `/dev/null` (ICH-560,
   scelte dell'utente del 2026-12-02: cambio della Fase 1 approvato per `attach_function :fflush`). Scartato
   `fflush(stdout)`: serve anche il simbolo `stdout`, che su macOS si chiama `__stdoutp`. Limiti scritti nello YARD di
