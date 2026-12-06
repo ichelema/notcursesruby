@@ -171,7 +171,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   ripristino usa una copia sola, che entra nel posto lasciato libero dal glifo. Con un EGC largo 2 colonne che non
   entra, il ripristino svuotava anche la cella a sinistra del glifo, cioè l'ultima della riga sopra in colonna 0; nella
   cella (0, 0) scriveva fuori dal piano e poteva terminare il processo. Il C lascia nella cella di arrivo la larghezza
-  dell'EGC che non ha scritto: ora il wrapper svuota la cella prima del ripristino.
+  dell'EGC che non ha scritto: ora il wrapper svuota la cella prima del ripristino. Una scrittura fallita su una
+  cella vuota non scrive più nella cella una copia della cella base, che non seguiva i cambi della base.
 - `Notcurses::FFI.free` libera la memoria con l'allocatore del processo (ICH-483). Prima era la `free` di glibc,
   che ffi cerca con `dlsym()` nella libc: con un allocatore caricato con `LD_PRELOAD` (jemalloc, tcmalloc,
   `libc_malloc_debug`) liberava memoria di un altro allocatore e poteva terminare il processo. Succedeva in

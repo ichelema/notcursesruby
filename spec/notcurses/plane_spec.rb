@@ -1789,6 +1789,20 @@ RSpec.describe Notcurses::Plane do
       expect(NcHelpers.heap_check(script)).to eq([0, "k 6000001\n"])
     end
 
+    # Review di ICH-591: ncplane_at_yx dà per una cella vuota l'EGC e gli stili della base (notcurses.c:255-264), e il
+    # ripristino scriveva nella cella una copia della base.
+    it "una scrittura che non entra nell'egcpool lascia vuota una cella vuota con una base (prima: una copia della base)" do
+      with_parent(rows: 3, cols: 8) do |p|
+        NcHelpers.fill_egcpool(p, ys: [1, 2])
+        p.set_base(egc: '.', channels: Notcurses::Channels.rgb(0, 0, 255, 0, 0, 0))
+        before = p.contents
+        expect { p.putstr(NcHelpers.big_egc('z'), y: 0, x: 3) }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect(p.contents).to eq(before)
+        p.set_base(egc: '#')
+        expect(p.at(y: 0, x: 3).egc).to eq('#')
+      end
+    end
+
     # Review di ICH-533: il C rilascia l'EGC della cella che sovrascrive prima di copiare il nuovo, quindi un EGC lungo
     # su una cella con un EGC lungo entra anche con il pool pieno; il controllo prima della scrittura lo rifiutava.
     it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
