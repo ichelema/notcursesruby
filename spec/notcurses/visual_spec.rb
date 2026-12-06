@@ -1221,6 +1221,29 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # Round 2 della review di ICH-556: un trap che rimpicciolisce il piano fra il ritaglio del rettangolo e la
+      # prima copia lasciava wide_cells senza colonne da leggere (NoMethodError). Ora torna al controllo cella per
+      # cella, e l'errore del blit è quello di master. Il TracePoint fa da trap al ritorno di ncplane_dim_yx.
+      it 'il controllo :braille regge un piano rimpicciolito prima della prima copia (review di ICH-556)' do
+        nc.stdplane.create_child(rows: 2, cols: 4) do |p|
+          shrunk = false
+          tp = TracePoint.new(:c_return) do |t|
+            next unless t.method_id == :ncplane_dim_yx && !shrunk
+
+            shrunk = true
+            p.resize(2, 1)
+          end
+          error = nil
+          tp.enable do
+            described_class.blit_rgba(red * 8, plane: p, rows: 4, cols: 2, blitter: :braille, y: 0, x: 1)
+          rescue => e
+            error = e
+          end
+          expect(shrunk).to be(true)
+          expect(error).to be_nil.or be_a(Notcurses::Error)
+        end
+      end
+
       it 'il rettangolo segue y: e x: simbolici, lo scaling e la regione del visual' do
         one = ->(p, **o) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: :ascii, **o) }
         region = lambda do |p|

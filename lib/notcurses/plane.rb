@@ -3659,6 +3659,8 @@ module Notcurses
       cols = st[:lenx]
       first = xs.min + 1 # la cella x + 1 della prima colonna
       count = [xs.max + 1, cols - 1].min - first + 1
+      return if count <= 0 # piano rimpicciolito dopo il ritaglio del rettangolo (trap)
+
       ys.to_h do |y|
         return nil unless st[:leny] == rows && st[:lenx] == cols
 
