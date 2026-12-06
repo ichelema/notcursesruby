@@ -624,6 +624,23 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
+      # Review di ICH-554, round 3: la scrittura copre tutto il buffer di ncvisual_resize_noninterpolative, padding
+      # dell'ultima riga compreso (decisione del piano: una put_bytes di righe * rowstride byte).
+      it 'scrive righe * rowstride byte, con le righe con padding (review di ICH-554)' do
+        writes = []
+        allow_any_instance_of(FFI::Pointer).to receive(:put_bytes).and_wrap_original do |original, *args|
+          writes << [original.receiver.address, args[3] || args[1].bytesize - args[2].to_i]
+          original.call(*args)
+        end
+        described_class.from_rgba("\xff\x00\x00\xff".b * 6, rows: 2, cols: 3) do |v|
+          v.rotate(Math::PI / 2)
+          st = described_class.const_get(:Internals).new(v.to_ptr)
+          expect(st[:rowstride]).to be > v.dims[1] * 4
+          expect(writes.select { |address, _| address == st[:data].address })
+            .to eq([[st[:data].address, v.dims[0] * st[:rowstride]]])
+        end
+      end
+
       it 'senza i campi privati (libreria diversa dalla 3.0.17) ruota pixel per pixel con lo stesso risultato' do
         allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
         allow(ffi).to receive(:ncvisual_set_yx).and_call_original
@@ -1225,22 +1242,25 @@ RSpec.describe Notcurses::Visual do
       # prima copia lasciava wide_cells senza colonne da leggere (NoMethodError). Ora torna al controllo cella per
       # cella, e l'errore del blit è quello di master. Il TracePoint fa da trap al ritorno di ncplane_dim_yx.
       it 'il controllo :braille regge un piano rimpicciolito prima della prima copia (review di ICH-556)' do
-        nc.stdplane.create_child(rows: 2, cols: 4) do |p|
-          shrunk = false
-          tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :ncplane_dim_yx && !shrunk
+        # x: 1 lascia 0 colonne da leggere, x: 2 un numero negativo (round 3 della review)
+        [1, 2].each do |x|
+          nc.stdplane.create_child(rows: 2, cols: 4) do |p|
+            shrunk = false
+            tp = TracePoint.new(:c_return) do |t|
+              next unless t.method_id == :ncplane_dim_yx && !shrunk
 
-            shrunk = true
-            p.resize(2, 1)
+              shrunk = true
+              p.resize(2, 1)
+            end
+            error = nil
+            tp.enable do
+              described_class.blit_rgba(red * 8, plane: p, rows: 4, cols: 2, blitter: :braille, y: 0, x: x)
+            rescue => e
+              error = e
+            end
+            expect(shrunk).to be(true)
+            expect(error).to be_nil.or be_a(Notcurses::Error)
           end
-          error = nil
-          tp.enable do
-            described_class.blit_rgba(red * 8, plane: p, rows: 4, cols: 2, blitter: :braille, y: 0, x: 1)
-          rescue => e
-            error = e
-          end
-          expect(shrunk).to be(true)
-          expect(error).to be_nil.or be_a(Notcurses::Error)
         end
       end
 
