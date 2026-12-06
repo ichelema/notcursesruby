@@ -42,8 +42,10 @@ module Notcurses
     # cade su un componente, il drag, rilascio compreso, va solo a
     # {#on_input}. Un rilascio perso costa un clic: la pressione dopo è un
     # movimento del drag. notcurses scarta gli eventi del mouse nei margini
-    # del contesto (+margins:+), anche il rilascio: un drag che finisce lì
-    # lo perde. La rotella (BUTTON4 e BUTTON5) non ha rilascio e non cambia.
+    # del contesto (+margins:+), anche il rilascio, secondo le dimensioni
+    # che conosce: un drag che finisce lì lo perde (subito dopo un resize
+    # che stringe il terminale una colonna dei margini nuovi può ancora
+    # arrivare). La rotella (BUTTON4 e BUTTON5) non ha rilascio e non cambia.
     # Sulla console Linux ({Context#detected_terminal} "FBcon" o "VT") il
     # mouse viene da gpm, che manda ogni evento come pressione di BUTTON1,
     # anche il rilascio: lì ogni pressione è un clic, e un drag ripete il clic.
@@ -546,8 +548,9 @@ module Notcurses
 
       # Un movimento del drag va a offer_drag del componente catturato e dei
       # suoi contenitori, il rilascio a offer_input; senza cattura, a nessuno.
-      # Se un componente fa cadere la cattura durante la consegna, l'evento
-      # non sale più.
+      # Il movimento non sale più se un componente fa cadere la cattura
+      # durante la consegna; il rilascio, se il componente catturato non è
+      # più visibile o nella radice attiva.
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_captured(input)
         id = input.id
