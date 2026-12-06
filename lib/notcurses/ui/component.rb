@@ -239,11 +239,61 @@ module Notcurses
       # Gestisce un evento. {App} lo offre al componente con il focus (al
       # componente sotto il mouse per il mouse), poi ai contenitori sopra di
       # lui, fino a quando uno lo consuma. I rilasci dei tasti non arrivano ai
-      # componenti; quelli del mouse sì.
+      # componenti; quelli del mouse sì. Il rilascio che chiude un drag arriva
+      # al componente della pressione, non a quello sotto il mouse (vedi
+      # {#offer_drag}).
       #
       # @param input [Input] l'evento
       # @return [Boolean] true se il componente consuma l'evento (default false)
       def offer_input(input) # rubocop:disable Lint/UnusedMethodArgument
+        false
+      end
+
+      # Gestisce un movimento del mouse durante un drag partito su questo
+      # componente (cattura del puntatore). notcurses consegna il movimento
+      # con un tasto premuto come una nuova pressione dello stesso tasto:
+      # {App} la offre qui, al componente che ha ricevuto la prima pressione
+      # di BUTTON1..3, poi ai contenitori sopra di lui, anche quando il
+      # puntatore è uscito dal componente ({Input#y} e {Input#x} possono
+      # stare fuori dal piano). Il focus non cambia. Il rilascio che chiude
+      # il drag arriva a {#offer_input} di questo componente. Un movimento che
+      # nessuno consuma arriva a {App#on_input}.
+      #
+      # Se il componente si chiude, si nasconde o esce dalla radice attiva
+      # (si apre un {Dialog}), la cattura cade: il resto del drag, rilascio
+      # compreso, va solo a {App#on_input}. Sulla console Linux (gpm) {App}
+      # non riconosce il drag: questo metodo non viene chiamato.
+      #
+      # @example Un cursore che segue il mouse
+      #   class Slider
+      #     include Notcurses::UI::Component
+      #
+      #     attr_reader :pos
+      #
+      #     def initialize(parent)
+      #       @pos = 0
+      #       attach_component!(parent, size: 1, weight: nil)
+      #     end
+      #
+      #     def offer_input(input) = input.id == Notcurses::Key::BUTTON1 && input.press? && move_to(input.x)
+      #     def offer_drag(input) = input.id == Notcurses::Key::BUTTON1 && move_to(input.x)
+      #
+      #     private
+      #
+      #     def move_to(x)
+      #       @pos = (x - plane.abs_x).clamp(0, plane.dim_x - 1)
+      #       redraw
+      #       true
+      #     end
+      #
+      #     def draw = plane.putstr('#', y: 0, x: @pos)
+      #   end
+      #   slider = Slider.new(app.root)
+      #
+      # @param input [Input] il movimento: una pressione del tasto del drag
+      # @return [Boolean] true se il componente consuma il movimento (default
+      #   false)
+      def offer_drag(input) # rubocop:disable Lint/UnusedMethodArgument
         false
       end
 

@@ -65,6 +65,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   fermo sulla coda di un ciclo. `EventLoop#try_post` non attende mai, funziona anche da un gestore `trap` e
   restituisce `false` con la coda piena. L'esempio di `LogView` usa
   `queue_limit:`: il thread di lettura di `Subprocess` attende, e il processo attende sulla pipe.
+- `Notcurses::UI::Component#offer_drag(input)` (ICH-457): cattura del puntatore durante un drag del mouse. Il
+  movimento con BUTTON1..3 premuto, che notcurses consegna come nuove pressioni dello stesso tasto, va a `offer_drag`
+  del componente che ha ricevuto la prima pressione e dei suoi contenitori, anche fuori dal componente; il rilascio
+  va a `offer_input` dello stesso componente, non a quello sotto il puntatore. Gli altri componenti non vedono il
+  drag e il focus non cambia. Il default restituisce `false`: `Button`, `ListView` e `TextInput` non cambiano, e un
+  movimento che nessuno consuma arriva a `App#on_input` come prima. Se il componente si chiude, si nasconde o esce
+  dalla radice attiva (si apre un `Dialog`), il resto del drag, rilascio compreso, va solo a `on_input`. Sulla console
+  Linux (gpm) il drag non si riconosce.
 
 ### Modificato
 
