@@ -1515,7 +1515,8 @@ module Notcurses
         rads = -rads # il C usa un piano cartesiano sinistrorso
         stheta = Math.sin(rads)
         ctheta = Math.cos(rads)
-        box = bounding_box(bytes, rows, cols)
+        pixels = bytes.unpack('L*')
+        box = bounding_box(bytes, pixels, rows, cols)
         return if box.nil?
 
         top, bottom, left, right = box
@@ -1532,7 +1533,6 @@ module Notcurses
 
         # la rotazione è lineare e round è monotono: ogni pixel del riquadro finisce fra gli angoli ruotati, e i
         # pixel fuori dal riquadro valgono 0, come lo sfondo di data
-        pixels = bytes.unpack('L*')
         data = Array.new(out_rows * out_cols, 0)
         (top..bottom).each do |y|
           cy = (y - centy) * ctheta
@@ -1551,16 +1551,17 @@ module Notcurses
       # Il riquadro dei pixel reali (diversi da 0), come ncvisual_bounding_box:
       # le righe con un byte diverso da 0, poi le colonne in quelle righe.
       # @param bytes [String] rows * cols valori a 32 bit, a righe
+      # @param pixels [Array<Integer>] gli stessi valori, bytes.unpack('L*')
       # @return [Array(Integer, Integer, Integer, Integer), nil] prima e ultima riga,
       #   prima e ultima colonna; nil se non ce ne sono
-      def bounding_box(bytes, rows, cols)
+      def bounding_box(bytes, pixels, rows, cols)
         line = cols * 4
         blank = "\0".b * line
         ys = (0...rows).reject { |y| bytes.byteslice(y * line, line) == blank }
         return if ys.empty?
 
         xs = ys.flat_map do |y|
-          row = bytes.byteslice(y * line, line).unpack('L*')
+          row = pixels[y * cols, cols]
           [row.index { |pixel| pixel != 0 }, row.rindex { |pixel| pixel != 0 }]
         end
         [ys.first, ys.last, xs.min, xs.max]
