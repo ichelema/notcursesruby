@@ -3638,12 +3638,13 @@ module Notcurses
       clear_orphan_halves!(ptr, ys, left..(left + width)) if glyphs && !done
     end
 
-    # Per ogni riga di ys, le colonne x di xs con la cella x + 1 larga (width
-    # >= 2) nel framebuffer, letto in una copia sola dai campi privati (ICH-556):
-    # le sole dove glyph_at? può valere true, perché ncplane_at_yx_cell copia
-    # width dalla cella del framebuffer (notcurses.c:296-297, internal.h:913).
-    # La riga y sta nella riga fisica (y + logrow) % leny (internal.h:486-495).
-    # nil senza internals: glyph_at? legge ogni cella.
+    # Per ogni riga di ys, le colonne x di xs (un intervallo) con la cella
+    # x + 1 larga (width >= 2) nel framebuffer, letto dai campi privati con una
+    # copia per riga delle sole celle del rettangolo (ICH-556): le sole dove
+    # glyph_at? può valere true, perché ncplane_at_yx_cell copia width dalla
+    # cella del framebuffer (notcurses.c:296-297, internal.h:913). La riga y sta
+    # nella riga fisica (y + logrow) % leny (internal.h:486-495). nil senza
+    # internals: glyph_at? legge ogni cella.
     # @return [Hash{Integer => Array<Integer>}, nil]
     def wide_cells(ptr, ys, xs)
       st = internals(ptr)
@@ -3651,11 +3652,12 @@ module Notcurses
 
       rows = st[:leny]
       cols = st[:lenx]
-      logrow = st[:logrow]
-      widths = fb_bytes(st).unpack(CELL_WIDTH * (rows * cols))
+      first = xs.min + 1 # la cella x + 1 della prima colonna
+      count = [xs.max + 1, cols - 1].min - first + 1
       ys.to_h do |y|
-        row = widths[((y + logrow) % rows) * cols, cols]
-        [y, row.max < 2 ? [] : xs.select { |x| x + 1 < cols && row[x + 1] >= 2 }]
+        offset = ((((y + st[:logrow]) % rows) * cols) + first) * CELL_BYTES
+        widths = st[:fb].get_bytes(offset, count * CELL_BYTES).unpack(CELL_WIDTH * count)
+        [y, widths.max < 2 ? [] : (0...count).select { |i| widths[i] >= 2 }.map { |i| first + i - 1 }]
       end
     end
 
