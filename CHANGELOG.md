@@ -159,6 +159,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#putstr`, `#putegc` e `#puttext` che falliscono perché l'egcpool non ha spazio per un EGC di più di 4 byte
+  lasciano com'era il glifo di arrivo anche con il pool quasi pieno (ICH-591). Il wrapper rimetteva il glifo con
+  due copie nel pool, e quando il glifo era a sua volta un EGC lungo la seconda copia poteva non entrare: per
+  esempio, con un glifo da 3 MB e il pool a 15 MB, una scrittura da 6 MB sopra il glifo lo cancellava. Ora il
+  ripristino usa una copia sola, che entra nel posto lasciato libero dal glifo.
 - `Notcurses::FFI.free` libera la memoria con l'allocatore del processo (ICH-483). Prima era la `free` di glibc,
   che ffi cerca con `dlsym()` nella libc: con un allocatore caricato con `LD_PRELOAD` (jemalloc, tcmalloc,
   `libc_malloc_debug`) liberava memoria di un altro allocatore e poteva terminare il processo. Succedeva in

@@ -4020,12 +4020,32 @@ module Notcurses
     end
 
     # Riscrive il glifo di kept_glyph e porta il cursore in (cy, cx), su un
-    # piano di cols colonne. Il C ha già rilasciato la copia vecchia, quindi
-    # nel pool lo spazio c'è.
+    # piano di cols colonne. Il C ha già rilasciato la copia vecchia
+    # (notcurses.c:1922-1926, egcpool.h:168-178): nel pool entra una copia del
+    # glifo, non due. Un EGC di più di 4 byte passa da ncplane_putegc_yx, che
+    # mette nel pool solo la copia della cella, con stili e canali del piano
+    # (notcurses.c:2001-2012): per un momento il piano prende quelli del
+    # glifo. nccell_prime e ncplane_putc_yx ne terrebbero due, la nccell e la
+    # cella (ICH-591); per un EGC più corto, fuori dal pool, restano.
     def restore_glyph!(ptr, kept, cy, cx, cols)
       y, x, egc, styles, channels = kept
-      cell = FFI::NcCell.new
-      FFI.ncplane_putc_yx(ptr, y, x, cell) if FFI.nccell_prime(ptr, cell, egc, styles, channels) == egc.bytesize
+      if egc.bytesize > 4
+        st = internals(ptr)
+        # ncplane_channels scarta i bit di NC_NOBACKGROUND_MASK, ncplane_set_channels li scrive (notcurses.h:340-362)
+        plane_channels = st ? st[:channels] : FFI.ncplane_channels(ptr)
+        plane_styles = FFI.ncplane_styles(ptr)
+        begin
+          FFI.ncplane_set_styles(ptr, styles)
+          FFI.ncplane_set_channels(ptr, channels)
+          FFI.ncplane_putegc_yx(ptr, y, x, egc, nil)
+        ensure
+          FFI.ncplane_set_styles(ptr, plane_styles)
+          FFI.ncplane_set_channels(ptr, plane_channels)
+        end
+      else
+        cell = FFI::NcCell.new
+        FFI.ncplane_putc_yx(ptr, y, x, cell) if FFI.nccell_prime(ptr, cell, egc, styles, channels) == egc.bytesize
+      end
       restore_cursor!(ptr, cy, cx, cols)
     ensure
       FFI.nccell_release(ptr, cell) if cell
