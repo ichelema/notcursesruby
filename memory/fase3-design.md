@@ -163,6 +163,8 @@ solo i componenti focusabili e visibili.
 mouse   → component_at(y, x) nella radice attiva
             pressione di BUTTON1..3 su un componente focusabile → focus
             offer_input al componente, poi ai contenitori sopra di lui
+drag    → (pressione con lo stesso tasto già premuto, o rilascio) componente della prima pressione
+            movimento: offer_drag, rilascio: offer_input, poi ai contenitori sopra di lui; focus invariato
 tastiera → offer_input al componente con il focus, poi ai contenitori sopra di lui
 non consumato → on_key (il primo che corrisponde) → Tab / Shift+Tab → on_input
 ```
@@ -175,6 +177,25 @@ piano che contiene il punto (`Plane#translate_abs`) e appartiene a un componente
 più vicino appartiene a un componente. I piani che non sono di un componente non fermano la ricerca. Gli eventi del
 mouse arrivano solo dopo `Context#mice_enable`, che serve un tty e l'applicazione chiama da sé; gli eventi sintetici
 (`Input.synthesize(Key::BUTTON1, y:, x:)`) funzionano anche su `/dev/null`.
+
+**Drag del mouse** (cattura del puntatore, ICH-457, scelte dell'utente del 2026-12-06). notcurses 3.0.17 perde il bit
+del movimento (`in.c:610-620`): il movimento con un tasto premuto arriva come una nuova pressione dello stesso tasto.
+`App` tiene in `@held` i tasti BUTTON1..3 premuti, ognuno con il componente della sua prima pressione (ICH-283). Una
+pressione con il tasto già premuto va a `Component#offer_drag` di quel componente e dei suoi contenitori (default
+false), il rilascio a `offer_input`; gli altri componenti non li vedono e il focus non cambia. Un movimento che nessuno
+consuma arriva a `on_input`. Se il componente si chiude, si nasconde o esce dalla radice attiva (un `Dialog` aperto),
+o se la pressione non cade su un componente, il resto del drag, rilascio compreso, va solo a `on_input`, anche se il
+componente torna visibile prima del movimento dopo: `App#release_capture` fa cadere la cattura subito, da
+`Component#layout(0, 0)` prima del resize del piano (che può sollevare) e da `release_focus` (chiuso), e così
+l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
+risalita: il movimento si ferma se un callback fa cadere la cattura, il rilascio se il componente non è più visibile o
+nella radice attiva (una cattura caduta e ripristinata nello stesso callback del rilascio non lo ferma: ICH-659, dalla
+review della PR #62; ICH-658 per la cattura sostituita durante il cambio di focus della pressione). La cattura si registra dopo il cambio di focus della
+pressione (se il ridisegno solleva, il tasto resta premuto senza cattura) e il rilascio libera il tasto prima dei
+callback (una pressione che mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
+`offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
+autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si
+riconosce.
 
 **Cursore del terminale.** Prima del render `App` chiede `focused.cursor` (posizione nel piano del componente, o nil)
 e chiama `Context#cursor_enable` o `#cursor_disable` solo quando la posizione cambia. Senza un tty
@@ -219,6 +240,7 @@ del contenitore (o dello stdplane per `root` e `Dialog`), creato con `Plane#crea
 | `app`, `parent`, `context` | applicazione, contenitore (nil per `root` e `Dialog`), contesto |
 | `plane` | piano del componente; `ClosedError` se il componente è chiuso |
 | `offer_input(input)` → Boolean | gestisce l'evento; true se lo consuma. Default false |
+| `offer_drag(input)` → Boolean | gestisce un movimento del drag partito sul componente (cattura del puntatore, sezione 2); true se lo consuma. Default false |
 | `focusable?` | default false |
 | `focused?`, `focus` | true se ha il focus; `focus` lo chiede ad `App#focus` |
 | `visible?` | false se il contenitore non gli ha dato spazio (o se non lo è un antenato) |
@@ -335,7 +357,8 @@ scelta dell'utente riguardava le regioni lette da un piano.
 - `run` gira nel thread principale per ricevere `Interrupt`; in un altro thread Ctrl-C arriva al thread principale.
 - Con `no_winch_sighandler: false` il resize arriva con il tasto successivo (limite del C, sezione 3).
 - Esclusi: i widget C della Fase 2 come componenti (si ospitano in un componente dell'utente), `TextArea` a più righe,
-  temi globali, scorciatoie per contenitore, drag del mouse, incolla con bracketed paste.
+  temi globali, scorciatoie per contenitore, incolla con bracketed paste. Il drag del mouse non è più escluso: dal
+  lotto 13b (ICH-457) un componente lo riceve con `offer_drag` (paragrafo «Drag del mouse», sezione 2).
 - `post` senza limite di coda (sezione 5).
 
 ## 9. Decisioni dell'utente (2026-10-26)
