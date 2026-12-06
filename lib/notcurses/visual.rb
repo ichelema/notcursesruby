@@ -455,7 +455,10 @@ module Notcurses
       end
     end
 
-    # Disegna pixel RGBA su un piano senza creare un Visual (+ncblit_rgba+).
+    # Disegna pixel RGBA su un piano senza creare un Visual, come
+    # +ncblit_rgba+: il wrapper copia i pixel in un ncvisual temporaneo
+    # (+ncvisual_from_rgba+), che serve anche al controllo dei glifi larghi, e
+    # lo disegna con +ncvisual_blit+ (ICH-562).
     #
     # Glifi larghi (ICH-486): il C scrive ogni cella da sola, e un blit su una
     # metà di un glifo largo lascerebbe l'altra metà orfana. Il wrapper svuota
@@ -476,12 +479,16 @@ module Notcurses
     # @param options [Hash] y:, x:, scale:, blitter:, pxoffy:, pxoffx:,
     #   no_degrade:, blend:, no_interpolate:, transcolor:, come in {#blit}
     # @return [Plane] plane
-    # @raise [VisualError] se +ncblit_rgba+ fallisce
+    # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgba(data, plane:, rows:, cols:, rowstride: nil, **options)
-      buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
-      blit_buffer(plane, rows, cols, 'ncblit_rgba', options, pixels: buf) { |vopts| FFI.ncblit_rgba(buf, cols * 4, vopts) }
+      Guard.run do
+        buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
+        blit_buffer(plane, rows, cols, 'ncvisual_blit', options, pixels: buf) do |vopts, src|
+          FFI.ncvisual_blit(plane.context.to_ptr, src, vopts).null? ? -1 : 0
+        end
+      end
     end
 
     # Disegna pixel BGRx su un piano (+ncblit_bgrx+): 4 byte per pixel, B, G,
@@ -577,7 +584,9 @@ module Notcurses
     # Esegue una ncblit_* sul piano: leny/lenx = l'immagine intera. Il
     # rettangolo del blit si calcola su visual, o senza visual su un ncvisual
     # temporaneo con i byte di pixels: conta solo la sua dimensione, uguale a
-    # quella del ncvisual che la ncblit_* crea nel C (blit.c:1463).
+    # quella del ncvisual che la ncblit_* crea nel C (blit.c:1463). Il blocco
+    # riceve vopts e il ncvisual* (visual o quello temporaneo): {.blit_rgba} lo
+    # disegna, senza un secondo ncvisual nel C.
     # @param plane [Plane] piano su cui disegnare
     # @param rows [Integer] righe dell'immagine
     # @param cols [Integer] colonne dell'immagine
@@ -603,7 +612,7 @@ module Notcurses
           Thread.handle_interrupt(Object => :never) { src = visual || FFI.ncvisual_from_rgba(pixels, rows, cols * 4, cols) }
           raise VisualError, "#{what}: ncvisual_from_rgba ha restituito NULL" if src.null?
 
-          Internal.keeping_glyphs_whole(ctx, plane, src, vopts) { yield vopts }
+          Internal.keeping_glyphs_whole(ctx, plane, src, vopts) { yield vopts, src }
         ensure
           FFI.ncvisual_destroy(src) unless visual || src.nil? || src.null?
         end

@@ -45,6 +45,8 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     simple_streamer: 'va in crash con vopts->n NULL; Visual#stream senza blocco ne fa il lavoro in Ruby (render e attesa) per ' \
                      'controllare a ogni frame se il visual o il contesto sono stati chiusi',
     blit_rgb_packed: 'bug di 3.0.17 (passo di 1 byte invece di 3): Visual.blit_rgb_packed usa ncvisual_from_rgb_packed e ncvisual_blit',
+    blit_rgba: 'crea un secondo ncvisual con gli stessi pixel (blit.c:1463): Visual.blit_rgba disegna con ncvisual_blit il ' \
+               'ncvisual che crea per il controllo dei glifi larghi (ICH-562)',
     from_palidx: 'bug di 3.0.17 (ignora i colori della palette, visual.c:969): Visual.from_palidx costruisce i pixel RGBA in Ruby',
     rotate: 'bug di 3.0.17 (perde la prima riga e la prima colonna, visual.c:746): Visual#rotate è scritto in Ruby',
     byte_order: 'macro di byte order: in Ruby i pixel si leggono e scrivono con pack/unpack',
@@ -93,7 +95,7 @@ RSpec.describe 'Copertura delle funzioni FFI' do
     'nccell_load_char' => :cell_load, 'nccell_load_egc32' => :cell_load, 'nccell_load_ucs32' => :cell_load,
     'notcurses_get' => :get, 'notcurses_get_blocking' => :get_blocking, 'ncdirect_get_blocking' => :get_blocking,
     'ncdirect_printf_aligned' => :direct_printf, 'ncdirect_stream' => :direct_stream, 'ncdirect_get' => :direct_get,
-    'ncvisual_simple_streamer' => :simple_streamer, 'ncblit_rgb_packed' => :blit_rgb_packed,
+    'ncvisual_simple_streamer' => :simple_streamer, 'ncblit_rgb_packed' => :blit_rgb_packed, 'ncblit_rgba' => :blit_rgba,
     'ncvisual_from_palidx' => :from_palidx, 'ncvisual_rotate' => :rotate,
     'htole' => :byte_order,
     'NCMETRICFWIDTH' => :printf_format, 'NCPREFIXFMT' => :printf_format, 'NCIPREFIXFMT' => :printf_format,
