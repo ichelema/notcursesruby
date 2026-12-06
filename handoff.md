@@ -5,14 +5,14 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #63 (lotto 14, ICH-483), merge `427e7ee`. La issue è a Done. Il lotto non ha aperto
-  issue nuove.
-- Chiusura del lotto 14 fatta: memoria (`9c02514`), metriche (`f688271`), commenti su Linear (decisioni del piano e
-  chiusura su ICH-483) e sulla PR (esito della review; verify non eseguito), retain in Hindsight (operazione
-  `448cb030-fb4f-4460-8112-2ae683570528`).
+- Ultimo merge su `master`: PR #64 (lotto 29, gruppo D, ICH-591 e ICH-592), merge `0f4eac8`. Le issue sono a Done.
+  Il lotto non ha aperto issue nuove.
+- Chiusura del lotto 29 fatta: memoria (`ef53fc9`), commenti di chiusura su ICH-591, ICH-592 e sulla PR #64 (esito
+  della review; verify non eseguito), retain in Hindsight (operazione `65a3b00f-d4ce-4797-951a-5ab6c9dee74c`). Il
+  record delle metriche della PR #64 lo scrive `5_remove-worktree` dopo questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` sul merge `427e7ee` (run `47609507239`) è verde su tutti i 10 job. I commit dopo il
-  merge sono solo memoria e metriche, con `[skip ci]`.
+- Ultima suite: il merge `0f4eac8` ha lo stesso albero dell'ultimo commit della PR, `d6c0f9d`, con la CI verde su
+  tutti i 12 controlli (run `47620523514`). I commit dopo il merge sono solo memoria e metriche, con `[skip ci]`.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`. Il fix è nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
@@ -37,15 +37,16 @@ Aggiornato il 2026-12-06. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 29, gruppo D di [memory/piano.md](memory/piano.md): ICH-591 e ICH-592 (Bug Low su `plane.rb`:
-   `with_glyph_kept` in `putstr`/`putegc` con l'egcpool quasi pieno, e `Plane#base` con una base lunga e il pool
-   pieno). Esegui il passo 0 (problema, causa, dati, scelte aperte, con un esempio), poi proponi:
+3. Lotto 30, gruppo E di [memory/piano.md](memory/piano.md): ICH-554, ICH-556 e ICH-562 (Performance Low su `Visual`
+   e sui blit). ICH-554 può chiedere un cambio della Fase 1 (regola 1); ICH-554 e ICH-556 hanno solo la label
+   `Performance`, quindi il prefisso è `improvments`. Esegui il passo 0 (problema, causa, dati, scelte aperte, con un
+   esempio), poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-591 ICH-592
+   /trinity:workflow:1_create-worktree master ICH-554 ICH-556 ICH-562
    ```
 
-4. Dopo il gruppo D l'ordine di [memory/piano.md](memory/piano.md) prosegue con i gruppi E, F, G e il lotto 15.
+4. Dopo il gruppo E l'ordine di [memory/piano.md](memory/piano.md) prosegue con i gruppi F, G e il lotto 15.
 
 ## Decisioni che servono all'utente
 
