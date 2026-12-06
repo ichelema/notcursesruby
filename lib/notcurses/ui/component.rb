@@ -288,7 +288,10 @@ module Notcurses
       #       true
       #     end
       #
-      #     def draw = plane.putstr('#', y: 0, x: @pos)
+      #     def draw
+      #       @pos = @pos.clamp(0, plane.dim_x - 1) # anche dopo un resize che stringe il piano
+      #       plane.putstr('#', y: 0, x: @pos)
+      #     end
       #   end
       #   slider = Slider.new(app.root)
       #
