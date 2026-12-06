@@ -467,9 +467,10 @@ module Notcurses
     # (ICH-549): il costo è proporzionale alle righe del blit. Con :braille,
     # che non tocca le celle con soli pixel trasparenti, cerca anche i glifi
     # dentro il rettangolo: con notcurses 3.0.17 in una copia del framebuffer
-    # del piano, circa 1 ms su un piano 60x200 (ICH-556); con un'altra
-    # versione, o su un piano con un bitmap, cella per cella, con un costo
-    # proporzionale all'area del blit.
+    # del piano, circa 1 ms su un piano 60x200 senza glifi larghi (ICH-556),
+    # più le letture di celle di ogni glifo largo nel rettangolo; con
+    # un'altra versione, o su un piano con un bitmap, cella per cella, con un
+    # costo proporzionale all'area del blit.
     #
     # @param data [String] pixel R, G, B, A; almeno rows * rowstride byte
     # @param plane [Plane] piano su cui disegnare (non se ne crea uno nuovo)
@@ -1480,7 +1481,7 @@ module Notcurses
         stride = st[:rowstride]
         bytes = data.pack('L*')
         bytes = Array.new(rows) { |row| bytes.byteslice(row * line, line).ljust(stride, "\0") }.join if stride != line
-        st[:data].put_bytes(0, bytes, 0, ((rows - 1) * stride) + line)
+        st[:data].put_bytes(0, bytes) # rows * stride byte, padding dell'ultima riga compreso
       end
 
       # I pixel di ptr (rows x cols), a righe, con ncvisual_at_yx, come
