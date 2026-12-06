@@ -323,24 +323,25 @@ RSpec.describe Notcurses::UI::App do
       end
 
       # senza un evento del mouse durante l'interruzione: la cattura cade quando App la vede, non al movimento dopo
-      [
-        ['se il componente catturato si nasconde e torna visibile prima del movimento',
-         lambda {
-           a.layout(0, 0)
-           app.root.layout(*nc.dims)
-         }],
-        ['se un Dialog si apre e si chiude prima del movimento', -> { Notcurses::UI::Dialog.new(app, text: 'x').close }]
-      ].each do |name, interrupt|
-        it name do
-          instance_exec(&interrupt)
-          expect(app.component_at(0, 1)).to equal(a)
-          expect(app.dispatch(syn(b1, y: 0, x: 1))).to be(false)
-          app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
-          expect([a.log, a.drags]).to eq([[b1], []])
-          expect(seen).to eq([[0, :press], [0, :release]])
-          app.dispatch(syn(b1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
-          expect(a.log).to eq([b1, b1])
-        end
+      def expect_capture_dropped
+        expect(app.component_at(0, 1)).to equal(a)
+        expect(app.dispatch(syn(b1, y: 0, x: 1))).to be(false)
+        app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+        expect([a.log, a.drags]).to eq([[b1], []])
+        expect(seen).to eq([[0, :press], [0, :release]])
+        app.dispatch(syn(b1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
+        expect(a.log).to eq([b1, b1])
+      end
+
+      it 'se il componente catturato si nasconde e torna visibile prima del movimento' do
+        a.layout(0, 0)
+        app.root.layout(*nc.dims)
+        expect_capture_dropped
+      end
+
+      it 'se un Dialog si apre e si chiude prima del movimento' do
+        Notcurses::UI::Dialog.new(app, text: 'x').close
+        expect_capture_dropped
       end
     end
 
