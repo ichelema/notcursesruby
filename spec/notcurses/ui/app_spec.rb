@@ -343,6 +343,85 @@ RSpec.describe Notcurses::UI::App do
         Notcurses::UI::Dialog.new(app, text: 'x').close
         expect_capture_dropped
       end
+
+      it 'se layout(0, 0) solleva dopo aver nascosto il componente catturato' do
+        fail_once = true
+        child = a.plane.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
+          next 0 unless fail_once
+
+          fail_once = false
+          raise 'boom' # un callback di resize di un piano figlio, durante il resize del piano che si nasconde
+        })
+        expect { a.layout(0, 0) }.to raise_error(RuntimeError, 'boom')
+        app.root.layout(*nc.dims)
+        expect_capture_dropped
+      ensure
+        child&.close
+      end
+
+      it 'se App non vede più il componente catturato al movimento (controllo a ogni evento)' do
+        allow(a).to receive(:visible?).and_return(false)
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        allow(a).to receive(:visible?).and_call_original
+        seen.clear
+        expect_capture_dropped
+      end
+    end
+
+    it 'mouse: la cattura cade se un contenitore antenato si nasconde e torna visibile prima del movimento (ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      outer = Notcurses::UI::Container.new(app.root, size: 2)
+      a = probe(outer, size: 2)
+      seen = []
+      app.dispatch(syn(b1, y: 0, x: 1))
+      app.on_input { |input| seen << input.evtype }
+      outer.layout(0, 0)
+      app.root.layout(*nc.dims)
+      expect(app.component_at(0, 1)).to equal(a)
+      app.dispatch(syn(b1, y: 0, x: 1))
+      app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+      expect([a.log, a.drags]).to eq([[b1], []])
+      expect(seen).to eq(%i[press release])
+    end
+
+    it 'mouse: se il cambio di focus della pressione solleva, il drag va solo a on_input (ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      probe(size: 2) # ha il focus
+      b = probe(size: 2)
+      fail_once = true
+      allow(b).to receive(:redraw).and_wrap_original do |original|
+        next original.call unless fail_once
+
+        fail_once = false
+        raise 'boom'
+      end
+      seen = []
+      app.on_input { |input| seen << input.evtype }
+      expect { app.dispatch(syn(b1, y: 2, x: 1)) }.to raise_error(RuntimeError, 'boom')
+      app.dispatch(syn(b1, y: 3, x: 1))
+      app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
+      expect([b.log, b.drags]).to eq([[], []]) # b non ha visto la pressione: niente movimento né rilascio
+      expect(seen).to eq(%i[press release])
+      app.dispatch(syn(b1, y: 2, x: 1)) # dopo il rilascio è un clic nuovo
+      expect(b.log).to eq([b1])
+    end
+
+    it 'mouse: una pressione mandata da un callback del rilascio è un clic nuovo (ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      a = probe(size: 2)
+      b = probe(size: 2)
+      app.dispatch(syn(b1, y: 0, x: 1))
+      allow(a).to receive(:offer_input).and_wrap_original do |original, input|
+        app.dispatch(syn(b1, y: 2, x: 1)) if input.release? # una pressione nuova su b
+        original.call(input)
+      end
+      app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+      expect(b.log).to eq([b1])
+      expect(a.drags).to eq([])
+      app.dispatch(syn(b1, y: 0, x: 1)) # movimento della cattura nuova, anche sopra a
+      expect(b.drags).to eq([[b1, 0]])
+      app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+      expect(b.log).to eq([b1, b1])
     end
 
     it 'mouse: la risalita del drag si ferma se il componente catturato fa cadere la cattura durante la consegna ' \

@@ -41,8 +41,9 @@ module Notcurses
     # esce dalla radice attiva (si apre un {Dialog}), o se la pressione non
     # cade su un componente, il drag, rilascio compreso, va solo a
     # {#on_input}. Un rilascio perso costa un clic: la pressione dopo è un
-    # movimento del drag. La rotella (BUTTON4 e BUTTON5) non ha rilascio e
-    # non cambia.
+    # movimento del drag. notcurses scarta gli eventi del mouse nei margini
+    # del contesto (+margins:+), anche il rilascio: un drag che finisce lì
+    # lo perde. La rotella (BUTTON4 e BUTTON5) non ha rilascio e non cambia.
     # Sulla console Linux ({Context#detected_terminal} "FBcon" o "VT") il
     # mouse viene da gpm, che manda ogni evento come pressione di BUTTON1,
     # anche il rilascio: lì ogni pressione è un clic, e un drag ripete il clic.
@@ -301,8 +302,7 @@ module Notcurses
       # @return [void]
       # @api private
       def release_focus(component)
-        # la cattura del drag cade subito, anche se il componente torna visibile prima del movimento dopo
-        @held.each { |id, captor| @held[id] = nil if captor && inside?(captor, component) }
+        release_capture(component)
         return unless @focused && inside?(@focused, component)
         return @focused = nil if @closing
 
@@ -322,6 +322,18 @@ module Notcurses
           # dialogo che si chiude, già messo da close_modal se la sua scelta ha sollevato
           @lost_focus ||= lost if @focused.nil?
         end
+      end
+
+      # Il componente si nasconde o si chiude: la cattura del drag nel
+      # componente (o in un suo discendente) cade subito, anche se torna
+      # visibile prima del movimento dopo. Lo chiamano {#release_focus} e
+      # {Component#layout}, prima del resize del piano, che può sollevare.
+      #
+      # @param component [Component]
+      # @return [void]
+      # @api private
+      def release_capture(component)
+        @held.each { |id, captor| @held[id] = nil if captor && inside?(captor, component) }
       end
 
       # @param component [Component] componente chiuso
@@ -520,8 +532,9 @@ module Notcurses
 
           target = component_at(input.y, input.x)
           if MOUSE_FOCUS.include?(input.id) && input.press?
-            @held[input.id] = target if @releases
+            @held[input.id] = nil if @releases # premuto, ma senza cattura se il cambio di focus solleva
             change_focus(target) if target&.focusable? && !target.equal?(@focused)
+            @held[input.id] = target if @releases
           end
         else
           return false if input.release?
@@ -539,13 +552,20 @@ module Notcurses
       def offer_captured(input)
         id = input.id
         target = captor(id)
-        offer_up(target) do |component|
-          break false unless captor(id).equal?(target)
+        unless input.release?
+          return offer_up(target) do |component|
+            break false unless captor(id).equal?(target)
 
-          input.release? ? component.offer_input(input) : component.offer_drag(input)
+            component.offer_drag(input)
+          end
         end
-      ensure
-        @held.delete(id) if input.release?
+
+        @held.delete(id) # prima dei callback: una pressione che mandano è un clic nuovo
+        offer_up(target) do |component|
+          break false unless capturable?(target)
+
+          component.offer_input(input)
+        end
       end
 
       # Il componente catturato dal tasto, se è ancora visibile e nella radice
@@ -554,10 +574,12 @@ module Notcurses
       # @return [Component, nil]
       def captor(id)
         captor = @held[id]
-        return captor if captor.nil? || (captor.visible? && in_tree?(captor))
+        return captor if captor.nil? || capturable?(captor)
 
         @held[id] = nil
       end
+
+      def capturable?(component) = component.visible? && in_tree?(component)
 
       # Offre l'evento (il blocco) a target e ai suoi contenitori, fino alla
       # radice attiva, fino a quando uno lo consuma. Con target nil, false.

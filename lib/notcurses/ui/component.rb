@@ -342,6 +342,7 @@ module Notcurses
         Util.nonneg_int!(cols, 'cols')
         if rows.zero? || cols.zero?
           @visible = false
+          @app.release_capture(self) # prima del resize: un callback di resize di un piano figlio può sollevare
           @plane.resize(1, 1) unless @plane.dims == [1, 1]
           @plane.move(OFFSCREEN, OFFSCREEN)
           @app.release_focus(self)
