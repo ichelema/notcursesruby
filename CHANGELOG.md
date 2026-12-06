@@ -159,6 +159,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#base` legge una cella base con un EGC di più di 4 byte anche quando l'egcpool del piano è pieno
+  (ICH-592). `ncplane_base` copia l'EGC della base nel pool, e con il pool pieno `base` sollevava `PlaneError`
+  («ncplane_base fallita (-1)») anche se la base era corretta. Ora il wrapper legge la base dai campi privati del
+  piano, senza copia. Con una versione di notcurses diversa dalla 3.0.17 usa ancora `ncplane_base`, e il messaggio
+  dell'errore nomina l'egcpool.
 - `Plane#putstr`, `#putegc` e `#puttext` che falliscono perché l'egcpool non ha spazio per un EGC di più di 4 byte
   lasciano com'era il glifo di arrivo anche con il pool quasi pieno (ICH-591). Il wrapper rimetteva il glifo con
   due copie nel pool, e quando il glifo era a sua volta un EGC lungo la seconda copia poteva non entrare: per

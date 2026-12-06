@@ -3195,6 +3195,27 @@ RSpec.describe Notcurses::Plane do
           expect { p.box(2, 2, set: ([dash] * 5) + [Notcurses::Cell.new(egc: wide)]) }.to raise_error(ArgumentError, &short)
         end
       end
+
+      # ICH-592: ncplane_base copia l'EGC della base nel pool (notcurses.c:1572-1574): con il pool pieno la lettura
+      # falliva, e la base era corretta.
+      it "base legge una cella base lunga anche con l'egcpool pieno (prima: PlaneError)" do
+        with_parent(rows: 2, cols: 4) do |p|
+          big = NcHelpers.big_egc('b')
+          red = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
+          p.set_base(egc: big, styles: :bold, channels: red)
+          NcHelpers.fill_egcpool(p, ys: [0])
+          expect(p.base).to eq(Notcurses::Cell.new(egc: big, styles: :bold, channels: red))
+        end
+      end
+
+      it "senza i campi privati base con il pool pieno solleva PlaneError che nomina l'egcpool (prima: senza motivo)" do
+        with_parent(rows: 2, cols: 4) do |p|
+          p.set_base(egc: NcHelpers.big_egc('b'))
+          NcHelpers.fill_egcpool(p, ys: [0])
+          allow(p).to receive(:internals).and_return(nil)
+          expect { p.base }.to raise_error(Notcurses::PlaneError, /ncplane_base.*egcpool/)
+        end
+      end
     end
   end
 
