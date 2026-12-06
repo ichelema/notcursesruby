@@ -1592,17 +1592,29 @@ module Notcurses
     end
 
     # Cella base (+ncplane_base+): il contenuto mostrato dove il piano non ha
-    # scritto nulla.
+    # scritto nulla. Con notcurses 3.0.17 il wrapper legge la base dai campi
+    # privati del piano, senza copiarne l'EGC nell'egcpool: la lettura riesce
+    # anche con il pool pieno.
     #
     # @return [Cell]
-    # @raise [PlaneError] se la lettura fallisce
+    # @raise [PlaneError] solo con una versione di notcurses diversa dalla
+    #   3.0.17, se l'egcpool del piano (16 MiB) non ha spazio per una copia
+    #   dell'EGC della base
     # @raise [ClosedError] se il piano è chiuso
     def base
       Guard.run do
         ptr = to_ptr
+        # ncplane_base copia l'EGC della base nel pool (nccell_duplicate, notcurses.c:1572-1574, render.c:133-139), e
+        # con il pool pieno fallisce; nccell_extended_gcluster lo legge dove sta (ICH-592)
+        st = internals(ptr)
+        return cell_content(ptr, st[:basecell]) if st
+
         cell = FFI::NcCell.new
         begin
-          Util.check!(FFI.ncplane_base(ptr, cell), PlaneError, 'ncplane_base')
+          if FFI.ncplane_base(ptr, cell).negative?
+            raise PlaneError, "ncplane_base fallita: l'egcpool del piano (16 MiB) non ha spazio per una copia della base"
+          end
+
           cell_content(ptr, cell)
         ensure
           FFI.nccell_release(ptr, cell)
