@@ -390,6 +390,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   scritti nello YARD: un thread che riempie la coda prima di chiamare `run` si blocca; mentre arrivano blocchi oltre
   il limite, un altro thread può accodare per un momento oltre il limite (26 blocchi su 70658 su Ruby 3.1.7, 0 su
   3.4.12 e 4.0.7, review della PR #61).
+- Drag del mouse con cattura del puntatore (ICH-457, lotto 13b, PR #62, scelte dell'utente del 2026-12-06; design in
+  [fase3-design.md](fase3-design.md), sezione 2, «Drag del mouse»). Metodo separato `Component#offer_drag`, default
+  false; il rilascio va a `offer_input` del componente catturato; una cattura interrotta (chiuso, nascosto, `Dialog`
+  aperto) manda il resto del drag solo a `on_input`, anche se il componente torna visibile; un movimento consumato non
+  arriva a `on_input`. Scartati: un predicato sull'evento dentro `offer_input` e l'evtype `:repeat`. Lezione dei 3
+  giri di review: uno stato che deve cadere a una transizione (nascosto, dialogo aperto) va azzerato nel punto della
+  transizione (`App#release_capture`, da `Component#layout(0, 0)` prima del resize e da `release_focus`; ramo dei
+  dialoghi di `attached`), non controllato al prossimo uso: il controllo pigro non vede un'interruzione già finita.
+  Limiti aperti: ICH-658 (cattura sostituita da un ridisegno durante il cambio di focus della pressione) e ICH-659
+  (rilascio che sale se il suo callback fa cadere e ripristina la cattura): servono un'identità per ogni cattura.
 
 ## Review
 

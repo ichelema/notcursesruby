@@ -46,14 +46,18 @@ Windows.
   aperto ICH-647 (gruppo AC di [piano.md](piano.md)). Lotto 13 (ICH-231, PR #61, merge `6f29fc3`; il lotto 13
   originale è diviso: ICH-457 è il lotto 13b): `EventLoop.new` e `App.new` accettano `queue_limit:`, e
   `EventLoop#try_post` non attende mai ([lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo 2 giri di
-  review, senza `2_work-verify`; il lotto ha aperto ICH-651 (gruppo AD di [piano.md](piano.md)). La storia dei lotti
+  review, senza `2_work-verify`; il lotto ha aperto ICH-651 (gruppo AD di [piano.md](piano.md)). Lotto 13b (ICH-457,
+  PR #62, merge `4f20dd1`): cattura del puntatore durante il drag del mouse con `Component#offer_drag`
+  ([lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo 3 giri di `4_review-fix-loop`, con un `2_work-verify`
+  PASS prima della review e il merge senza un secondo verify; il lotto ha aperto ICH-658 e ICH-659 (gruppo AE di
+  [piano.md](piano.md)). La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-05, dopo il lotto 13, restano 34 issue aperte: 4 nei lotti 13b–15, 28 senza lotto (con
+- Al 2026-12-06, dopo il lotto 13b, restano 35 issue aperte: 3 nei lotti 14 e 15, 30 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
-  ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12 e ICH-651 del lotto 13),
-  ICH-463 e ICH-542 in Blocked.
+  ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
+  ICH-659 del lotto 13b), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 

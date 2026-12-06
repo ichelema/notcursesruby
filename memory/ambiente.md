@@ -95,6 +95,14 @@
   `cursor_enable(y: 10, x: 5)`.
 - Il file di controllo di `ncvt -s` si crea con un rename, come fanno `snap.rb` e `verify_reader.rb`. Con
   `File.write` a volte `ncvt` lo legge ancora vuoto e stampa "punto di controllo" al posto dell'etichetta.
+- Mouse (verify di ICH-457, 2026-12-06): `ncvt` non ha un canale per l'input dell'utente, e il kernel ha
+  `dev.tty.legacy_tiocsti = 0` (niente `TIOCSTI` senza `CAP_SYS_ADMIN`). libghostty-vt risponde che supporta il modo
+  1016 (mouse in pixel), quindi notcurses legge i report SGR come pixel; il pty di `ncvt` ha `ws_xpixel` e `ws_ypixel`
+  a 0, e `pixelmouse_click` scarta ogni clic (`in.c:559-562`), mentre i tasti arrivano. Ricetta provata: una copia di
+  `ncvt.c` in `~/.claude/tmp/verify.*` con un'opzione `-i FILE` (quando lo script crea FILE, i byte vanno sul master
+  del pty e FILE si cancella) e la `winsize` con celle di 10x20 pixel; lo script manda le coordinate in pixel,
+  1-based, al centro della cella (`x*10+6`, `y*20+11`). Uno snapshot di `ncvt -s` aspetta 200 ms senza output: un
+  timer che fa un render a ogni giro lo blocca fino alla fine del processo.
 
 ## CI
 
