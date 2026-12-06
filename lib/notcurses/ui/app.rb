@@ -533,11 +533,10 @@ module Notcurses
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_captured(input)
         captor = captor(input.id)
-        @held.delete(input.id) if input.release?
-        return false unless captor
-        return offer_up(captor) { |component| component.offer_input(input) } if input.release?
+        return offer_up(captor) { |component| component.offer_drag(input) } unless input.release?
 
-        offer_up(captor) { |component| component.offer_drag(input) }
+        @held.delete(input.id)
+        offer_up(captor) { |component| component.offer_input(input) }
       end
 
       # Il componente catturato dal tasto, se è ancora visibile e nella radice
@@ -552,7 +551,7 @@ module Notcurses
       end
 
       # Offre l'evento (il blocco) a target e ai suoi contenitori, fino alla
-      # radice attiva, fino a quando uno lo consuma.
+      # radice attiva, fino a quando uno lo consuma. Con target nil, false.
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_up(target)
         top = active_root
