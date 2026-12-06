@@ -468,7 +468,8 @@ module Notcurses
     # che non tocca le celle con soli pixel trasparenti, cerca anche i glifi
     # dentro il rettangolo: con notcurses 3.0.17 in una copia del framebuffer
     # del piano, circa 1 ms su un piano 60x200 (ICH-556); con un'altra
-    # versione cella per cella, con un costo proporzionale all'area del blit.
+    # versione, o su un piano con un bitmap, cella per cella, con un costo
+    # proporzionale all'area del blit.
     #
     # @param data [String] pixel R, G, B, A; almeno rows * rowstride byte
     # @param plane [Plane] piano su cui disegnare (non se ne crea uno nuovo)

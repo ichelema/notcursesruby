@@ -162,7 +162,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   e gli altri `blit_*`) cerca i glifi dentro il rettangolo in una copia del framebuffer, e chiede al C solo le celle
   larghe (ICH-556): un blit di un piano 60x200 costa circa 0,9 ms invece di 23 ms. Prima leggeva ogni cella con
   `ncplane_at_yx_cell`. Il risultato non cambia. Lo stesso vale per `Plane#polyfill` e `Plane#qrcode`, che usano
-  lo stesso controllo. Con una versione di notcurses diversa dalla 3.0.17 il controllo legge ancora ogni cella.
+  lo stesso controllo. Con una versione di notcurses diversa dalla 3.0.17, o su un piano con un bitmap, il controllo
+  legge ancora ogni cella.
 - `Visual.blit_rgba` crea un solo `ncvisual` temporaneo invece di due (ICH-562): disegna con `ncvisual_blit` quello
   che il wrapper crea per il controllo dei glifi larghi, invece di chiamare `ncblit_rgba`, che ne creava un altro
   con gli stessi pixel. I pixel si copiano una volta sola; il tempo di un blit resta quasi lo stesso. Un errore del
