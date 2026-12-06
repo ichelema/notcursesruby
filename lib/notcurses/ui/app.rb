@@ -31,9 +31,18 @@ module Notcurses
     #
     # Drag: notcurses consegna il movimento con un tasto premuto come nuove
     # pressioni dello stesso tasto. Una pressione di BUTTON1..3 con lo stesso
-    # tasto già premuto (senza rilascio) è un drag: non cambia il focus, non
-    # va ai componenti e arriva solo a {#on_input}. Così un drag non ripete
-    # il clic. La rotella (BUTTON4 e BUTTON5) non ha rilascio e non cambia.
+    # tasto già premuto (senza rilascio) è un movimento del drag: non cambia
+    # il focus e va a {Component#offer_drag} del componente che ha ricevuto
+    # la prima pressione (cattura del puntatore), poi ai suoi contenitori,
+    # anche fuori dal componente; se nessuno lo consuma, a {#on_input}. Il
+    # rilascio va a {Component#offer_input} dello stesso componente. Così
+    # un drag non ripete il clic, e gli altri componenti non lo vedono. Ogni
+    # tasto ha la sua cattura. Se il componente si chiude, si nasconde o
+    # esce dalla radice attiva (si apre un {Dialog}), o se la pressione non
+    # cade su un componente, il drag, rilascio compreso, va solo a
+    # {#on_input}. Un rilascio perso costa un clic: la pressione dopo è un
+    # movimento del drag. La rotella (BUTTON4 e BUTTON5) non ha rilascio e
+    # non cambia.
     # Sulla console Linux ({Context#detected_terminal} "FBcon" o "VT") il
     # mouse viene da gpm, che manda ogni evento come pressione di BUTTON1,
     # anche il rilascio: lì ogni pressione è un clic, e un drag ripete il clic.
@@ -108,7 +117,7 @@ module Notcurses
         @lost_focus = nil # componente nascosto senza un sostituto visibile
         @focus_off = false # focus(nil) esplicito nella radice attiva
         @cursor_at = nil
-        @held = [] # tasti BUTTON1..3 premuti e non ancora rilasciati
+        @held = {} # tasto BUTTON1..3 premuto e non ancora rilasciato => componente catturato (o nil)
         # sulla console Linux il mouse viene da gpm, che manda solo pressioni (gpm.c:31)
         @releases = !LINUX_CONSOLE.match?(context.detected_terminal.to_s.b) # la versione può non essere UTF-8
         @closed = false
@@ -167,6 +176,7 @@ module Notcurses
           @focused = nil
           @modals.clear
           @saved_focus.clear
+          @held.clear
           @components.clear
           @stale.clear
           context.disown(self)
@@ -501,39 +511,56 @@ module Notcurses
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer(input)
         if input.mouse?
-          return false if drag?(input)
+          # notcurses 3.0.17 perde il bit del movimento (in.c:610-620): durante un drag ogni cella arriva come una
+          # nuova pressione dello stesso tasto. I tasti premuti costano un solo clic se un rilascio si perde.
+          return offer_captured(input) if @held.key?(input.id) && (input.press? || input.release?)
 
           target = component_at(input.y, input.x)
-          if target&.focusable? && MOUSE_FOCUS.include?(input.id) && input.press? && !target.equal?(@focused)
-            change_focus(target)
+          if MOUSE_FOCUS.include?(input.id) && input.press?
+            @held[input.id] = target if @releases
+            change_focus(target) if target&.focusable? && !target.equal?(@focused)
           end
         else
           return false if input.release?
 
           target = @focused || active_root
         end
+        offer_up(target) { |component| component.offer_input(input) }
+      end
+
+      # Un movimento del drag va a offer_drag del componente catturato e dei
+      # suoi contenitori, il rilascio a offer_input; senza cattura, a nessuno.
+      # @return [Boolean] true se un componente ha consumato l'evento
+      def offer_captured(input)
+        captor = captor(input.id)
+        @held.delete(input.id) if input.release?
+        return false unless captor
+        return offer_up(captor) { |component| component.offer_input(input) } if input.release?
+
+        offer_up(captor) { |component| component.offer_drag(input) }
+      end
+
+      # Il componente catturato dal tasto, se è ancora visibile e nella radice
+      # attiva; altrimenti la cattura cade per il resto del drag, anche se il
+      # componente torna visibile o il dialogo si chiude.
+      # @return [Component, nil]
+      def captor(id)
+        captor = @held[id]
+        return captor if captor.nil? || (captor.visible? && in_tree?(captor))
+
+        @held[id] = nil
+      end
+
+      # Offre l'evento (il blocco) a target e ai suoi contenitori, fino alla
+      # radice attiva, fino a quando uno lo consuma.
+      # @return [Boolean] true se un componente ha consumato l'evento
+      def offer_up(target)
         top = active_root
         while target && !target.closed?
-          return true if target.offer_input(input)
+          return true if yield(target)
           break if target.equal?(top)
 
           target = target.parent
-        end
-        false
-      end
-
-      # notcurses 3.0.17 perde il bit del movimento (in.c:610-620): durante
-      # un drag ogni cella arriva come una nuova pressione dello stesso tasto.
-      # L'elenco dei tasti premuti costa un solo clic se un rilascio si perde.
-      def drag?(input)
-        return false unless @releases && MOUSE_FOCUS.include?(input.id)
-
-        if input.release?
-          @held.delete(input.id)
-        elsif input.press?
-          return true if @held.include?(input.id)
-
-          @held << input.id
         end
         false
       end

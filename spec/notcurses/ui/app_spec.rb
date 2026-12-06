@@ -7,20 +7,23 @@ require_relative '../../support/nc_helpers'
 RSpec.describe Notcurses::UI::App do
   def syn(id, **opts) = Notcurses::Input.synthesize(id, **opts)
 
-  # Componente dell'utente per le prove: registra gli eventi offerti e i
-  # disegni; consuma gli eventi se consume è true.
+  # Componente dell'utente per le prove: registra gli eventi offerti, i
+  # movimenti dei drag e i disegni; consuma gli eventi se consume è true, i
+  # movimenti se consume_drag è true.
   let(:probe_class) do
     Class.new do
       include Notcurses::UI::Component
 
-      attr_reader :log, :draws
-      attr_accessor :consume
+      attr_reader :log, :drags, :draws
+      attr_accessor :consume, :consume_drag
 
       def initialize(parent, focusable: true, consume: false, cursor: nil, size: nil, weight: nil)
         @can_focus = focusable
         @consume = consume
+        @consume_drag = false
         @cursor_pos = cursor
         @log = []
+        @drags = []
         @draws = 0
         attach_component!(parent, size: size, weight: weight)
       end
@@ -30,6 +33,11 @@ RSpec.describe Notcurses::UI::App do
       def offer_input(input)
         @log << input.id
         @consume
+      end
+
+      def offer_drag(input)
+        @drags << [input.id, input.y]
+        @consume_drag
       end
 
       def cursor = @cursor_pos
@@ -201,39 +209,132 @@ RSpec.describe Notcurses::UI::App do
       expect(label.log).to eq([Notcurses::Key::BUTTON1])
       app.dispatch(syn(Notcurses::Key::BUTTON4, y: 0, x: 1)) # rotella: niente focus
       expect(app.focused).to equal(b)
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 0, x: 1, evtype: :release)) # rilascio: niente focus
+      # rilascio: niente focus; va a label, che ha la pressione (cattura del puntatore, ICH-457)
+      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 0, x: 1, evtype: :release))
       expect(app.focused).to equal(b)
-      expect(a.log).to eq([Notcurses::Key::BUTTON4, Notcurses::Key::BUTTON1])
+      expect(a.log).to eq([Notcurses::Key::BUTTON4])
+      expect(label.log).to eq([Notcurses::Key::BUTTON1, Notcurses::Key::BUTTON1])
+      app.dispatch(syn(Notcurses::Key::BUTTON2, y: 0, x: 1, evtype: :release)) # rilascio senza pressione: sotto il mouse
+      expect(a.log).to eq([Notcurses::Key::BUTTON4, Notcurses::Key::BUTTON2])
     ensure
       extra&.close
       loose&.close
     end
 
-    it 'mouse: una pressione con lo stesso tasto già premuto è un drag: va solo a on_input, il focus resta (ICH-283)' do
+    it 'mouse: una pressione con lo stesso tasto già premuto è un drag: va al componente catturato, il focus resta ' \
+       '(ICH-283, ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      b3 = Notcurses::Key::BUTTON3
       a = probe(size: 2)
       b = probe(size: 2)
       seen = []
       app.on_input { |input| seen << [input.id, input.y] }
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 0, x: 1))
-      expect(app.dispatch(syn(Notcurses::Key::BUTTON1, y: 2, x: 1))).to be(false) # drag da a su b
+      app.dispatch(syn(b1, y: 0, x: 1))
+      expect(a.log).to eq([b1])
+      expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false) # drag da a su b: a non consuma il movimento
       expect(app.focused).to equal(a)
-      expect(b.log).to eq([])
-      expect(seen.last).to eq([Notcurses::Key::BUTTON1, 2])
-      app.dispatch(syn(Notcurses::Key::BUTTON3, y: 2, x: 1)) # un altro tasto non è un drag
+      expect(a.drags).to eq([[b1, 2]])
+      expect([b.log, b.drags]).to eq([[], []])
+      expect(seen.last).to eq([b1, 2]) # nessuno lo consuma: arriva a on_input
+      app.dispatch(syn(b3, y: 2, x: 1)) # un altro tasto non è un drag: apre la sua cattura
       expect(app.focused).to equal(b)
-      expect(b.log).to eq([Notcurses::Key::BUTTON3])
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 2, x: 1, evtype: :release)) # il rilascio arriva ancora
-      expect(b.log).to eq([Notcurses::Key::BUTTON3, Notcurses::Key::BUTTON1])
-      app.dispatch(syn(Notcurses::Key::BUTTON3, y: 0, x: 1)) # il rilascio di BUTTON1 lascia premuto BUTTON3
+      expect(b.log).to eq([b3])
+      app.dispatch(syn(b1, y: 2, x: 1, evtype: :release)) # il rilascio va al componente catturato, non a b
+      expect(a.log).to eq([b1, b1])
+      expect(b.log).to eq([b3])
+      app.dispatch(syn(b3, y: 0, x: 1)) # il rilascio di BUTTON1 lascia premuto BUTTON3, catturato da b
       expect(app.focused).to equal(b)
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
+      expect(b.drags).to eq([[b3, 0]])
+      expect(a.drags).to eq([[b1, 2]])
+      app.dispatch(syn(b1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
       expect(app.focused).to equal(a)
-      # un rilascio perso costa al massimo un clic: la pressione seguente è un drag, il suo rilascio pulisce
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 2, x: 1))
+      # un rilascio perso costa al massimo un clic: la pressione seguente è un movimento del componente catturato,
+      # il suo rilascio chiude la cattura
+      app.dispatch(syn(b1, y: 2, x: 1))
       expect(app.focused).to equal(a)
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 2, x: 1, evtype: :release))
-      app.dispatch(syn(Notcurses::Key::BUTTON1, y: 2, x: 1))
+      expect(a.drags.last).to eq([b1, 2])
+      expect(b.log).to eq([b3])
+      app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
+      app.dispatch(syn(b1, y: 2, x: 1))
       expect(app.focused).to equal(b)
+    end
+
+    it 'mouse: il movimento consumato non sale ai contenitori né a on_input; quello non consumato sale (ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      box = Notcurses::UI::Container.new(app.root, size: 2)
+      a = probe(box, size: 2)
+      b = probe(size: 2)
+      allow(box).to receive(:offer_drag).and_call_original # il default di Component: false
+      seen = []
+      app.dispatch(syn(b1, y: 0, x: 1))
+      app.on_input { |input| seen << input.y }
+      a.consume_drag = true
+      expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(true)
+      expect(box).not_to have_received(:offer_drag)
+      expect([a.drags, seen, b.drags, b.log]).to eq([[[b1, 2]], [], [], []])
+      a.consume_drag = false
+      expect(app.dispatch(syn(b1, y: 3, x: 1))).to be(false)
+      expect(box).to have_received(:offer_drag).once # risale ai contenitori, poi on_input
+      expect(seen).to eq([3])
+      expect(app.focused).to equal(a)
+    end
+
+    describe 'mouse: la cattura cade per il resto del drag: movimenti e rilascio vanno solo a on_input (ICH-457)' do
+      let(:b1) { Notcurses::Key::BUTTON1 }
+      let!(:a) { probe(size: 2) }
+      let!(:b) { probe(size: 2) }
+      let(:seen) { [] }
+
+      before do
+        app.dispatch(syn(b1, y: 0, x: 1)) # a cattura il drag
+        app.on_input { |input| seen << [input.y, input.evtype] }
+      end
+
+      it 'se il componente catturato si chiude' do
+        a.close # b sale sulle righe 0 e 1
+        expect(app.dispatch(syn(b1, y: 0, x: 1))).to be(false)
+        app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+        expect([a.log, a.drags]).to eq([[b1], []])
+        expect([b.log, b.drags]).to eq([[], []]) # nessun componente riceve un rilascio senza la sua pressione
+        expect(seen).to eq([[0, :press], [0, :release]])
+      end
+
+      it 'se il componente catturato si nasconde, anche quando torna visibile' do
+        a.layout(0, 0)
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        app.root.layout(*nc.dims) # a torna visibile sulle righe 0 e 1
+        expect(app.component_at(0, 1)).to equal(a)
+        app.dispatch(syn(b1, y: 0, x: 1))
+        app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+        expect([a.log, a.drags]).to eq([[b1], []])
+        expect([b.log, b.drags]).to eq([[], []])
+        expect(seen).to eq([[2, :press], [0, :press], [0, :release]])
+      end
+
+      it 'se si apre un Dialog, anche dopo la sua chiusura' do
+        dialog = Notcurses::UI::Dialog.new(app, text: 'x')
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        dialog.close
+        app.dispatch(syn(b1, y: 0, x: 1))
+        app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+        expect([a.log, a.drags]).to eq([[b1], []])
+        expect([b.log, b.drags]).to eq([[], []])
+        expect(seen).to eq([[2, :press], [0, :press], [0, :release]])
+      end
+    end
+
+    it 'mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)' do
+      b1 = Notcurses::Key::BUTTON1
+      a = probe(size: 2)
+      seen = []
+      app.on_input { |input| seen << input.evtype }
+      app.dispatch(syn(b1, y: 24, x: 1)) # fuori dall'area di rendering: nessun componente
+      app.dispatch(syn(b1, y: 0, x: 1))
+      app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
+      expect([a.log, a.drags]).to eq([[], []])
+      expect(seen).to eq(%i[press press release])
+      app.dispatch(syn(b1, y: 0, x: 1)) # dopo il rilascio è un clic nuovo
+      expect(a.log).to eq([b1])
     end
 
     it 'mouse: sulla console Linux (gpm, senza rilasci) ogni pressione arriva ai componenti (ICH-283)' do

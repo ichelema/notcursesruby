@@ -54,7 +54,8 @@ module Notcurses
       def focusable? = true
 
       # Invio, Spazio o un clic con BUTTON1 chiamano il blocco. Durante un
-      # drag {App} non offre le pressioni ripetute: il blocco scatta una volta.
+      # drag {App} offre le pressioni ripetute a {#offer_drag}, non a questo
+      # metodo: il blocco scatta una volta.
       #
       # @param input [Input] l'evento
       # @return [Boolean] true se l'evento attiva il pulsante

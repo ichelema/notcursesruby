@@ -46,6 +46,27 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
       name = ui::TextInput.new(form, size: 1)
       pressed = []
       ui::Button.new(form, 'Invia', size: 3) { pressed << name.text }
+      # componente dell'utente che gestisce il drag (ICH-457): registra pressioni, movimenti e rilasci del mouse
+      track = Class.new do
+        include Notcurses::UI::Component
+
+        attr_reader :events
+
+        def initialize(parent)
+          @events = []
+          attach_component!(parent, size: 1, weight: nil)
+        end
+
+        def offer_input(input)
+          @events << [input.release? ? :release : :press, input.y] if input.mouse?
+          true
+        end
+
+        def offer_drag(input)
+          @events << [:drag, input.y]
+          true
+        end
+      end.new(app.root)
       log = ui::LogView.new(app.root)
       sizes = []
       app.on_resize { |rows, cols| sizes << [rows, cols, app.root.plane.dims, log.plane.dims] }
@@ -66,6 +87,11 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
         wait_for('drag') { pressed.size == 2 }
         type.("\e[<0;5;2M\e[<0;5;2m") # clic SGR su riga 2, colonna 5 (in base 1): il TextInput
         wait_for('clic') { app.focused.equal?(name) }
+        # drag dal componente dell'utente (riga 6) sul Button (riga 4) e sul LogView (riga 9): movimenti e rilascio
+        # vanno solo al componente della pressione, il Button non scatta e il focus resta (ICH-457)
+        type.("\e[<0;3;6M\e[<32;4;4M\e[<32;5;9M\e[<0;5;9m")
+        wait_for('drag catturato') { track.events.size == 4 }
+        raise "focus dopo il drag: #{app.focused.class}" unless app.focused.equal?(name)
         type.("c\x18") # c e Ctrl+X
         wait_for('Ctrl+X') { name.text == 'abc' && ctrl_x == 1 }
         slave.winsize = [30, 100] # il kernel manda SIGWINCH
@@ -91,6 +117,7 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
       puts "reason #{reason}"
       puts "pressed #{pressed.inspect} text #{name.text.inspect} ctrl_x #{ctrl_x}"
       puts "sizes #{sizes.inspect}"
+      puts "track #{track.events.inspect}"
       puts "log #{log.lines.inspect}"
     end
     puts 'fine'
@@ -651,7 +678,7 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     puts 'fine'
   RUBY
 
-  it 'tasti veri, clic SGR, resize dal kernel, dati di FdPlane e Subprocess con post, Ctrl-C → :interrupt' do
+  it 'tasti veri, clic e drag SGR, resize dal kernel, dati di FdPlane e Subprocess con post, Ctrl-C → :interrupt' do
     skip 'TIOCSCTTY e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
 
     out, status, timed_out = run_child(app_script, timeout: 30)
@@ -660,7 +687,8 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).not_to include('failure'), out
     expect(out).to include('reason interrupt')
     expect(out).to include('pressed ["ab", "ab"] text "abc" ctrl_x 1')
-    expect(out).to include('sizes [[30, 100, [30, 100], [25, 100]]]')
+    expect(out).to include('sizes [[30, 100, [30, 100], [24, 100]]]')
+    expect(out).to include('track [[:press, 5], [:drag, 3], [:drag, 8], [:release, 8]]')
     expect(out).to include('"riga 1"', '"riga 2"', '"dal figlio"') # FdPlane e Subprocess arrivano in ordine qualsiasi
     expect(out).to end_with("fine\n")
   end
