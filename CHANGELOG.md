@@ -159,6 +159,20 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#base` legge una cella base con un EGC di più di 4 byte anche quando l'egcpool del piano è pieno
+  (ICH-592). `ncplane_base` copia l'EGC della base nel pool, e con il pool pieno `base` sollevava `PlaneError`
+  («ncplane_base fallita (-1)») anche se la base era corretta. Ora, quando la copia non entra, il wrapper legge la
+  base dai campi privati del piano, senza copia. Con una versione di notcurses diversa dalla 3.0.17 usa ancora `ncplane_base`, e il messaggio
+  dell'errore nomina l'egcpool.
+- `Plane#putstr`, `#putegc` e `#puttext` che falliscono perché l'egcpool non ha spazio per un EGC di più di 4 byte
+  lasciano com'era il glifo di arrivo anche con il pool quasi pieno (ICH-591). Il wrapper rimetteva il glifo con
+  due copie nel pool, e quando il glifo era a sua volta un EGC lungo la seconda copia poteva non entrare: per
+  esempio, con un glifo da 3 MB e il pool a 15 MB, una scrittura da 6 MB sopra il glifo lo cancellava. Ora il
+  ripristino usa una copia sola, che entra nel posto lasciato libero dal glifo. Con un EGC largo 2 colonne che non
+  entra, il ripristino svuotava anche la cella a sinistra del glifo, cioè l'ultima della riga sopra in colonna 0; nella
+  cella (0, 0) scriveva fuori dal piano e poteva terminare il processo. Il C lascia nella cella di arrivo la larghezza
+  dell'EGC che non ha scritto: ora il wrapper svuota la cella prima del ripristino. Una scrittura fallita su una
+  cella vuota non scrive più nella cella una copia della cella base, che non seguiva i cambi della base.
 - `Notcurses::FFI.free` libera la memoria con l'allocatore del processo (ICH-483). Prima era la `free` di glibc,
   che ffi cerca con `dlsym()` nella libc: con un allocatore caricato con `LD_PRELOAD` (jemalloc, tcmalloc,
   `libc_malloc_debug`) liberava memoria di un altro allocatore e poteva terminare il processo. Succedeva in
