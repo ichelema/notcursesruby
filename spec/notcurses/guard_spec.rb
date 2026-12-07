@@ -406,6 +406,20 @@ RSpec.describe Notcurses::Guard do
       expect(later_queue).to be_empty
     end
 
+    # review della PR #66, finding 7
+    it "un errore della chiamata non ferma le altre: girano alla stessa uscita, poi esce il primo errore" do
+      calls = []
+      expect do
+        described_class.run do
+          described_class.later { raise Notcurses::PlaneError, "prima" }
+          described_class.later { calls << :second }
+          described_class.later { raise Notcurses::WidgetError, "terza" }
+        end
+      end.to raise_error(Notcurses::PlaneError, "prima").and output(/chiusura rinviata fallita: terza/).to_stderr
+      expect(calls).to eq([:second])
+      expect(later_queue).to be_empty
+    end
+
     it "con un'eccezione già in volo l'errore diventa un avviso e le chiamate dopo girano" do
       calls = []
       expect do

@@ -341,10 +341,12 @@ module Notcurses
       # chiamata rieseguita, che apre la sua) o in un gestore che ha
       # interrotto un'operazione, sulla pila c'è un'altra run. La chiamata
       # esce dalla coda dopo l'esecuzione: un'eccezione asincrona fra le due
-      # la fa rieseguire, e la chiamata ricontrolla se l'oggetto è chiuso.
-      # Un ClosedError vuol dire che l'oggetto è già chiuso. Con failed
-      # (un'eccezione già in volo) l'errore di una chiamata diventa un avviso,
-      # come in settle.
+      # la fa rieseguire, e la chiamata ricontrolla se l'oggetto è chiuso;
+      # un'eccezione asincrona durante la chiamata la toglie dalla coda come
+      # un suo errore. Un ClosedError vuol dire che l'oggetto è già chiuso.
+      # Un errore non ferma le chiamate dopo: esce alla fine, e gli errori
+      # successivi diventano avvisi, come tutti con failed (un'eccezione già
+      # in volo) e come in settle.
       def resume(failed)
         return unless Thread.current.equal?(Thread.main)
 
@@ -354,20 +356,22 @@ module Notcurses
         end
         return if runs > 1
 
+        error = nil
         while (job = @later.first)
           begin
             job.call
           rescue ClosedError
             nil
           rescue Exception => e # rubocop:disable Lint/RescueException
-            @later.shift
-            raise unless failed
-
-            warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
-            next
+            if failed || error
+              warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+            else
+              error = e
+            end
           end
           @later.shift
         end
+        raise error if error
       end
     end
     # rubocop:enable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable
