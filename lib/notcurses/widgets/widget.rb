@@ -62,14 +62,16 @@ module Notcurses
     # {#close} eseguito subito, anche da un gestore +trap+: lo usa il wrapper
     # quando chiude un widget dentro una sua operazione (per esempio
     # {Context#drop_planes}, che poi distrugge i piani). Una sola operazione
-    # per tutta la chiusura: le chiamate rinviate non girano a metà.
+    # per tutta la chiusura: le chiamate rinviate non girano a metà. Con il
+    # contesto in chiusura non fa niente: il widget resta fra i figli, e lo
+    # chiude lo stop.
     #
     # @api private
     # @return [nil]
     # @raise [WidgetError] come {#close}
     def close_now
       Guard.run do
-        return nil if @closed
+        return nil if closed?
 
         @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
         begin
