@@ -157,10 +157,10 @@ nello stesso ordine.
   lotto, neanche con `Refs`: l'automazione GitHub → Linear le sposta a In Progress. Dopo ogni evento
   della PR controlla lo stato delle issue in Linear.
 - **CI**: prima della review e prima di chiedere il merge, segui la CI dell'ultimo commit spinto con
-  `gh pr checks <n> --watch` (ICH-465: un job rosso è emerso solo nella review). Alla fine di
-  `2_work-issue` non aspettarla: scrivi all'utente che la CI è in corso e non verificata, con il
-  link della run, o che la run non c'è ancora. La run continua da sola: un push la cancella solo se
-  è ancora in corso (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di
+  `gh pr checks <n> --watch`: senza questo controllo un job rosso emerge solo nella review. Alla
+  fine di `2_work-issue` non aspettarla: scrivi all'utente che la CI è in corso e non verificata,
+  con il link della run, o che la run non c'è ancora. La run continua da sola: un push la cancella
+  solo se è ancora in corso (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di
   `2_work-simplify` e prima del suo push guarda lo stato senza aspettare (`gh pr checks <n>`: exit 0
   verde, 8 in corso, altro rosso): se è rosso, fermati e mostralo. Segui la CI alla fine di
   `2_work-simplify`, anche se simplify non spinge niente, e dopo ogni push di fix della review. Se
