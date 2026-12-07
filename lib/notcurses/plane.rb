@@ -237,7 +237,9 @@ module Notcurses
 
     # Byte di una cella (sizeof(nccell)).
     CELL_BYTES = FFI::NcCell.size
-    private_constant :CELL_BYTES
+    # unpack del byte width di ogni cella di una copia del framebuffer.
+    CELL_WIDTH = "x#{FFI::NcCell.offset_of(:width)}Cx#{CELL_BYTES - FFI::NcCell.offset_of(:width) - 1}".freeze
+    private_constant :CELL_BYTES, :CELL_WIDTH
 
     # @return [Context] contesto a cui appartiene il piano
     attr_reader :context
@@ -3046,9 +3048,12 @@ module Notcurses
     # ha coperto solo a metà, come i riempimenti (ICH-450, ICH-486). Il
     # controllo legge solo i glifi a cavallo dei lati del rettangolo (ICH-549):
     # il costo è proporzionale alle sue righe. Con all: true legge anche quelli
-    # dentro, per un blit che non scrive ogni cella del rettangolo: il costo è
-    # proporzionale alla sua area. La parte del rettangolo fuori dal piano non
-    # conta.
+    # dentro, per un blit che non scrive ogni cella del rettangolo: con
+    # notcurses 3.0.17 il wrapper copia dal framebuffer, una riga alla volta,
+    # le celle del rettangolo e chiede al C solo le celle larghe (ICH-556); con
+    # un'altra versione o su un piano con un bitmap legge ogni cella, e il costo
+    # è proporzionale all'area. La parte del rettangolo fuori dal piano
+    # non conta.
     # @api private
     # @param top [Integer] prima riga del rettangolo
     # @param left [Integer] prima colonna del rettangolo
@@ -3612,7 +3617,8 @@ module Notcurses
     def keep_glyphs_whole(ptr, top, left, height, width, all: false, long_fill: false)
       ys = top...(top + height)
       xs = all ? ((left - 1)...(left + width)) : [left - 1, left + width - 1]
-      glyphs = ys.flat_map { |y| xs.select { |x| glyph_at?(ptr, y, x) }.map { |x| [y, x] } }
+      wide = wide_cells(ptr, ys, xs) if all
+      glyphs = ys.flat_map { |y| (wide ? wide[y] : xs).select { |x| glyph_at?(ptr, y, x) }.map { |x| [y, x] } }
       done = false
       rc = yield
       done = true
@@ -3631,6 +3637,37 @@ module Notcurses
         end
       end
       clear_orphan_halves!(ptr, ys, left..(left + width)) if glyphs && !done
+    end
+
+    # Per ogni riga di ys, le colonne x di xs (un intervallo) con la cella
+    # x + 1 larga (width >= 2) nel framebuffer, letto dai campi privati con una
+    # copia per riga delle sole celle del rettangolo (ICH-556): le sole dove
+    # glyph_at? può valere true, perché ncplane_at_yx_cell copia width dalla
+    # cella del framebuffer (notcurses.c:296-297, internal.h:913). La riga y sta
+    # nella riga fisica (y + logrow) % leny (internal.h:486-495). nil senza
+    # internals, su un piano con un bitmap (decisione del piano di ICH-556) o
+    # se le dimensioni cambiano fra due righe: glyph_at? legge ogni cella. Un
+    # gestore trap che ridimensiona il piano fra due righe farebbe leggere
+    # oltre il framebuffer: le dimensioni si rileggono prima di ogni copia, e
+    # resta la finestra fra il controllo e la copia della stessa riga.
+    # @return [Hash{Integer => Array<Integer>}, nil]
+    def wide_cells(ptr, ys, xs)
+      st = internals(ptr)
+      return if st.nil? || !st[:sprite].null?
+
+      rows = st[:leny]
+      cols = st[:lenx]
+      first = xs.min + 1 # la cella x + 1 della prima colonna
+      count = [xs.max + 1, cols - 1].min - first + 1
+      return if count <= 0 # piano rimpicciolito dopo il ritaglio del rettangolo (trap)
+
+      ys.to_h do |y|
+        return nil unless st[:leny] == rows && st[:lenx] == cols
+
+        offset = ((((y + st[:logrow]) % rows) * cols) + first) * CELL_BYTES
+        widths = st[:fb].get_bytes(offset, count * CELL_BYTES).unpack(CELL_WIDTH * count)
+        [y, widths.max < 2 ? [] : (0...count).select { |i| widths[i] >= 2 }.map { |i| first + i - 1 }]
+      end
     end
 
     # true se (y, x + 1) è una metà destra e (y, x) la sua metà sinistra, o una
