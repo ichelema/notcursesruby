@@ -152,6 +152,23 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   radice, non cambia niente, anche dentro un `Fiber.new`. Su Ruby 3.1, sotto uno scheduler, il blocco gira in un
   Fiber bloccante nuovo: `Fiber.current` e i valori locali al Fiber del chiamante cambiano, e un `throw` verso fuori
   dal blocco diventa `UncaughtThrowError` al posto di `LocalJumpError`.
+- `Visual#rotate` legge e scrive i pixel in blocco (ICH-554): su un'immagine 1024x1024 costa circa 0,2 s invece di
+  0,9 s, con lo stesso risultato pixel per pixel. Prima chiamava `ncvisual_at_yx` e `ncvisual_set_yx` una volta per
+  pixel. Con notcurses 3.0.17 il wrapper legge i campi privati del visual (pixel, dimensioni, `rowstride`); con
+  un'altra versione resta una chiamata C per pixel. Durante la rotazione `Visual#resize`, `#resize_noninterpolative`,
+  `#rotate`, `#decode`, `#decode_loop` e `#stream` sullo stesso visual, chiamati da un gestore `trap` o da un
+  callback, sollevano `VisualError`: riallocherebbero il buffer che il wrapper sta scrivendo.
+- Il controllo dei glifi larghi di un blit `:braille` su un piano esistente (`Visual#blit(plane:)`, `Visual.blit_rgba`
+  e gli altri `blit_*`) cerca i glifi dentro il rettangolo in una copia del framebuffer, e chiede al C solo le celle
+  larghe (ICH-556): un blit di un piano 60x200 senza glifi larghi costa circa 0,9 ms invece di 23 ms. Prima leggeva
+  ogni cella con `ncplane_at_yx_cell`. Ogni glifo largo nel rettangolo aggiunge le sue letture: con il piano pieno di
+  glifi larghi il costo resta quello di prima. Il risultato non cambia. Lo stesso vale per `Plane#polyfill` e `Plane#qrcode`, che usano
+  lo stesso controllo. Con una versione di notcurses diversa dalla 3.0.17, o su un piano con un bitmap, il controllo
+  legge ancora ogni cella.
+- `Visual.blit_rgba` crea un solo `ncvisual` temporaneo invece di due (ICH-562): disegna con `ncvisual_blit` quello
+  che il wrapper crea per il controllo dei glifi larghi, invece di chiamare `ncblit_rgba`, che ne creava un altro
+  con gli stessi pixel. I pixel si copiano una volta sola; il tempo di un blit resta quasi lo stesso. Un errore del
+  blit nomina `ncvisual_blit`.
 
 ### Rimosso
 
@@ -446,7 +463,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   per il colore di default) e crea il visual come `from_rgba`; un indice >= `palette.size` solleva ancora
   `VisualError`, e una voce della palette con un indice di palette (`Channel.palindex`), che non ha un colore RGB,
   solleva `ArgumentError` (ICH-551). `rotate` ripete in Ruby l'algoritmo del C con le due correzioni, senza cambiare
-  il puntatore del visual: il costo è proporzionale all'area, con una chiamata C per pixel. Un'eccezione asincrona
+  il puntatore del visual: il costo è proporzionale all'area (pixel letti e scritti in blocco da ICH-554, nella
+  sezione «Modificato»). Un'eccezione asincrona
   (per esempio `Thread#raise`) arriva dopo la scrittura dei pixel: il visual è tutto ruotato o com'era.
 - `Visual.blit_rgba`, `.blit_bgrx`, `.blit_rgb_loose`, `.blit_rgb_packed` e `Visual#blit` su un piano esistente
   sopra una metà di un glifo largo non lasciano più l'altra metà orfana (ICH-486): il C scrive ogni cella da sola, e

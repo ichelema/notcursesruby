@@ -1153,6 +1153,39 @@ RSpec.describe 'Attese del terminale senza GVL (integrazione, pty)' do
     puts 'fine'
   RUBY
 
+  # Review di ICH-556 (decisione del piano confermata dall'utente): su un piano con un bitmap il controllo dei glifi
+  # larghi di polyfill resta quello cella per cella, senza la copia del framebuffer. Lo script conta le letture:
+  # glyph_at? legge ogni cella che ha una cella a destra, cioè righe x (colonne - 1) celle.
+  def bitmap_polyfill_script = pixel_terminal_script(kitty: false) + <<~'RUBY'
+    module CountReads
+      READS = [0]
+      def ncplane_at_yx_cell(*args)
+        READS[0] += 1
+        super
+      end
+    end
+    Notcurses::FFI.singleton_class.prepend(CountReads)
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+      host = nc.stdplane.create_child(rows: 5, cols: 8)
+      rgba = "\xff".b * (64 * 64 * 4)
+      bm = Notcurses::Visual.from_rgba(rgba, rows: 64, cols: 64) { |v| v.blit(plane: host, blitter: :pixel, child: true) }
+      CountReads::READS[0] = 0
+      filled = bm.polyfill('x', y: 0, x: 0)
+      rows, cols = bm.dims
+      puts "riempite #{filled} letture #{CountReads::READS[0]} righe #{rows} colonne #{cols}"
+    end
+    puts 'fine'
+  RUBY
+
+  it 'su un piano con un bitmap polyfill controlla i glifi larghi cella per cella (review di ICH-556)' do
+    out, status, timed_out = run_child(bitmap_polyfill_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(status.exitstatus).to eq(0), out
+    filled, reads, rows, cols = out[/riempite \d+ letture \d+ righe \d+ colonne \d+/].to_s.scan(/\d+/).map(&:to_i)
+    expect(filled).to eq(rows * cols), out
+    expect(reads).to be >= rows * (cols - 1), out
+  end
+
   # ICH-493 (opzione A dell'utente): at solleva PlaneError su ogni piano con un bitmap, sixel compreso, come
   # contents; prima restituiva la sequenza dello sprixel (sixel) o andava in SIGSEGV (kitty dopo il render).
   it 'su un piano con un bitmap at solleva PlaneError, erase_region, gradient e polyfill funzionano come prima' do
