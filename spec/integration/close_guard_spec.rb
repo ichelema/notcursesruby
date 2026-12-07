@@ -640,4 +640,238 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       20.times { expect_exit(script) }
     end
   end
+
+  # Per ICH-540, dopo il prelude: $log registra l'ordine delle chiamate C, fire
+  # manda USR1 al proprio pid dal punto armato in $armed (il gestore gira prima
+  # del ritorno di kill), e un piano o un widget passato al suo distruttore che
+  # torna al C fa uscire il figlio con 6 (use! del prelude).
+  def plane_hooks = <<~RUBY
+    $log = []
+    $armed = nil
+    def fire(where)
+      return unless $armed == where
+
+      $armed = nil
+      Process.kill('USR1', Process.pid)
+    end
+    def destroyed!(p, what) = (use!(p, what); $log << what; $freed[p.address] = true)
+    Notcurses::FFI.singleton_class.prepend(Module.new do
+      def ncplane_destroy(p) = (fire(:destroy); destroyed!(p, :ncplane_destroy); super)
+      def ncplane_family_destroy(p) = (fire(:family); destroyed!(p, :ncplane_family_destroy); super)
+      def ncprogbar_destroy(p) = (fire(:progbar); destroyed!(p, :ncprogbar_destroy); super)
+      def ncplane_create(*) = super.tap { |p| $freed.delete(p.address) }
+      def ncplane_dim_yx(p, *rest) = (fire(:dim); use!(p, :ncplane_dim_yx); $log << :dim; super)
+      def ncplane_putegc_yx(p, *rest) = (use!(p, :ncplane_putegc_yx); super)
+      def notcurses_stop(nc) = ($log << :notcurses_stop; super)
+    end)
+    nc = Notcurses::Context.new(**CTX_OPTS)
+  RUBY
+
+  describe "gestore trap che chiude un piano o un widget durante un'operazione (ICH-540)" do
+    # dims interrotta prima della chiamata C da un gestore che chiude l'oggetto:
+    # dims restituisce il suo valore, la chiamata dopo solleva ClosedError, e
+    # il distruttore arriva dopo la chiamata C
+    {
+      "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 3)", "target.close", "[2, 3]",
+        :ncplane_destroy],
+      "Plane#family_destroy" => ["parent = nc.stdplane.create_child(rows: 3, cols: 3)\n" \
+                                 "target = parent.create_child(rows: 1, cols: 2)", "parent.family_destroy", "[1, 2]",
+        :ncplane_family_destroy],
+      "Widget#close" => ["bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))\n" \
+                         "target = bar.plane", "bar.close", "[1, 10]", :ncprogbar_destroy]
+    }.each do |name, (setup, close, dims, destroy)|
+      it "#{name}: l'oggetto si distrugge alla fine dell'operazione interrotta" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{setup}
+          trap('USR1') { #{close} }
+          $log.clear # la creazione dei piani chiama già ncplane_dim_yx
+          $armed = :dim
+          dims = target.dims
+          begin
+            target.dims
+            warn "nessun ClosedError: log=\#{$log.inspect}"
+            exit 3
+          rescue Notcurses::ClosedError
+            at = $log.index(#{destroy.inspect})
+            warn "dims=\#{dims.inspect} log=\#{$log.inspect}"
+            exit(dims == #{dims} && at && $log.index(:dim) < at ? 0 : 4)
+          ensure
+            nc.close
+          end
+        RUBY
+      end
+    end
+
+    it "Plane#close durante putstr: la scrittura finisce sul piano ancora vivo" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 20)
+        trap('USR1') { target.close }
+        $armed = :dim
+        target.putstr('hello world')
+        ok = target.closed? && $log.count(:ncplane_destroy) == 1
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "nel gestore l'oggetto chiuso resta aperto fino alla fine dell'operazione" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 1, cols: 5)
+        seen = nil
+        trap('USR1') { target.close; seen = target.closed? }
+        $armed = :dim
+        nc.stdplane.dims
+        ok = seen == false && target.closed?
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "Context#drop_planes solleva ContextError e non distrugge niente; fuori dal gestore funziona" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 3)
+        err = nil
+        trap('USR1') do
+          nc.drop_planes
+        rescue Notcurses::ContextError => e
+          err = e
+        end
+        $armed = :dim
+        dims = target.dims
+        warn "errore: \#{err&.message} log=\#{$log.inspect}"
+        ok = err && dims == [2, 3] && target.dims == [2, 3] && !$log.include?(:ncplane_destroy)
+        # il consiglio del messaggio: il gestore segna la richiesta, drop_planes gira dopo l'operazione
+        want = false
+        trap('USR1') { want = true }
+        $armed = :dim
+        target.dims
+        nc.drop_planes if want
+        exit(ok && want && target.closed? ? 0 : 4)
+      RUBY
+    end
+
+    it "un gestore a riposo che chiama drop_planes con un widget aperto lo distrugge subito, una volta" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
+        seen = nil
+        trap('USR1') do
+          nc.drop_planes
+          seen = [bar.closed?, $log.count(:ncprogbar_destroy)]
+        end
+        Process.kill('USR1', Process.pid) # nessuna operazione in corso
+        nc.stdplane.dims
+        nc.close
+        exit(seen == [true, 1] && $log.count(:ncprogbar_destroy) == 1 ? 0 : 4)
+      RUBY
+    end
+
+    # Il gestore arriva dentro il distruttore e chiude lo stesso oggetto: una
+    # sola distruzione
+    {
+      "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 2)", "target.close", :destroy,
+        "target.close", "$log.count(:ncplane_destroy) == 1 && target.closed?"],
+      "Widget#close" => ["target = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))",
+        "target.close", :progbar, "target.close", "$log.count(:ncprogbar_destroy) == 1 && target.closed?"],
+      "Plane#family_destroy di un antenato" => ["parent = nc.stdplane.create_child(rows: 3, cols: 3)\n" \
+                                                "target = parent.create_child(rows: 1, cols: 1)", "target.close",
+        :family, "parent.family_destroy", "!$log.include?(:ncplane_destroy) && target.closed? && parent.closed?"]
+    }.each do |name, (setup, close, point, call, ok)|
+      it "#{name} interrotto nel distruttore da un gestore che chiude lo stesso oggetto: una distruzione" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{setup}
+          trap('USR1') { #{close} }
+          $armed = #{point.inspect}
+          #{call}
+          nc.stdplane.dims
+          warn "log=\#{$log.inspect}"
+          ok = #{ok}
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+    end
+
+    ["target.close; nc.close", "nc.close; target.close"].each do |handler|
+      it "gestore { #{handler} }: nessuna ncplane_destroy dopo lo stop, uno stop" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          target = nc.stdplane.create_child(rows: 2, cols: 2)
+          trap('USR1') { #{handler} }
+          $armed = :dim
+          dims = target.dims
+          stop = $log.index(:notcurses_stop)
+          warn "log=\#{$log.inspect}"
+          exit(dims == [2, 2] && stop && !$log[stop..].include?(:ncplane_destroy) && $stops == 1 ? 0 : 4)
+        RUBY
+      end
+    end
+
+    it "dentro un callback di resize il close dal gestore solleva PlaneError, come prima" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        parent = nc.stdplane.create_child(rows: 4, cols: 4)
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        err = nil
+        trap('USR1') do
+          target.close
+        rescue Notcurses::PlaneError => e
+          err = e
+        end
+        parent.create_child(rows: 1, cols: 1, resize: ->(_p) { Process.kill('USR1', Process.pid) })
+        parent.resize(5, 5)
+        ok = err && !target.closed? && !$log.include?(:ncplane_destroy)
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "gestore { close; exit 7 }: il piano si distrugge mentre l'eccezione esce, prima dello stop" do
+      output = expect_exit(<<~RUBY, status: 7)
+        #{prelude}
+        #{plane_hooks}
+        at_exit { puts "log=\#{$log.inspect}" } # gira prima dell'at_exit del wrapper
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        trap('USR1') { target.close; exit 7 }
+        $log.clear # la creazione del piano chiama già ncplane_dim_yx
+        $armed = :dim
+        target.dims
+        exit 3
+      RUBY
+      expect(output).to include("log=[:ncplane_destroy]")
+    end
+
+    it "con un altro thread dentro un'operazione la distruzione avviene alla fine dell'operazione interrotta" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        trap('USR1') { target.close }
+        $armed = :dim
+        target.dims
+        now = [$log.include?(:ncplane_destroy), target.closed?]
+        release << 1
+        t.join
+        nc.close
+        exit(now == [true, true] ? 0 : 4)
+      RUBY
+    end
+  end
 end

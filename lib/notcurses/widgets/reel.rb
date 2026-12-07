@@ -136,24 +136,33 @@ module Notcurses
     end
 
     # Distrugge i piani dei tablet e il piano del reel (i figli creati
-    # dall'utente passano al genitore). Idempotente.
+    # dall'utente passano al genitore). Idempotente. Da un gestore +trap+ vale
+    # quanto detto in {Widget#close}.
     #
     # @return [nil]
     # @raise [WidgetError] dentro il blocco di un tablet o un altro callback, o
     #   se un piano di un tablet ospita un altro widget aperto (chiudi prima
     #   quel widget)
-    def close
-      return nil if closed?
-
-      @context.check_not_in_callback!('Notcurses::Reel#close', WidgetError)
-      check_hosted_widgets!(@tablets)
-      super
-      @tablets.each(&:invalidate!)
-      @tablets = []
-      @focused = nil
-      nil
-    end
+    def close = super
     alias destroy close
+
+    # {#close} eseguito subito (vedi {Widget#close_now}).
+    # @api private
+    # @return [nil]
+    # @raise [WidgetError] come {#close}
+    def close_now
+      Guard.run do
+        return nil if closed?
+
+        @context.check_not_in_callback!('Notcurses::Reel#close', WidgetError)
+        check_hosted_widgets!(@tablets)
+        super
+        @tablets.each(&:invalidate!)
+        @tablets = []
+        @focused = nil
+        nil
+      end
+    end
 
     # Aggiunge un tablet e ridisegna. Il primo tablet di un reel vuoto prende
     # il fuoco.

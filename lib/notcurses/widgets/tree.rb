@@ -163,7 +163,7 @@ module Notcurses
         @focus_id = @roots.first&.id
         return if @context.callback_errors.empty?
 
-        close
+        close_now # subito anche in un gestore trap: il widget non è mai uscito da new
         @context.raise_callback_errors!
       end
     end

@@ -783,47 +783,26 @@ module Notcurses
     # esce da drop_planes: i piani già distrutti sono invalidi, gli altri
     # restano usabili, e un drop_planes successivo distrugge il resto.
     #
+    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper
+    # drop_planes solleva ContextError e non distrugge niente: l'operazione
+    # interrotta può usare uno qualsiasi dei piani, e rinviato distruggerebbe
+    # anche i piani creati dopo la richiesta. Il gestore può segnare la
+    # richiesta, e il codice principale chiamare drop_planes dopo (ICH-540).
+    #
     # @return [self]
-    # @raise [ContextError] dentro un callback chiamato da notcurses
+    # @raise [ContextError] dentro un callback chiamato da notcurses, o da un
+    #   gestore +trap+ che ha interrotto un'operazione del wrapper
     # @raise [ClosedError] se il contesto è chiuso
     # @raise [Exception] la prima eccezione sollevata dal close di un oggetto
     #   figlio, dopo il drop
     def drop_planes
-      Guard.run do
-        ptr = to_ptr
-        check_not_in_callback!('drop_planes', ContextError)
-        first_error = close_children
-        std = @stdplane.address
-        tops = {}
-        tracked_planes.each do |plane|
-          top = FFI.ncpile_top(plane.address_ptr)
-          tops[top.address] = top
-        end
-        victims = []
-        tops.each_value do |top|
-          plane = top
-          until plane.null?
-            victims << plane unless plane.address == std
-            plane = FFI.ncplane_below(plane)
-          end
-        end
-        # ogni wrapper diventa invalido prima della sua distruzione: Ruby consegna un Ctrl-C al ritorno della
-        # chiamata C, e un wrapper ancora aperto su un piano liberato farebbe un double free
-        begin
-          victims.each do |plane|
-            @planes[plane.address]&.invalidate!
-            FFI.ncplane_destroy(plane)
-          end
-          @planes.each_value { |plane| plane.invalidate! unless plane.equal?(@stdplane) }
-          @planes.select! { |_addr, plane| plane.equal?(@stdplane) }
-          FFI.notcurses_drop_planes(ptr)
-        ensure
-          planes_destroyed!
-        end
-        raise first_error if first_error
-
-        self
+      # prima della guardia: dentro la sua operazione anche un gestore a riposo risulterebbe interrompere
+      if Guard.interrupting?
+        raise ContextError, "drop_planes da un gestore trap durante un'operazione del wrapper: i piani sono in uso " \
+                            '(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)'
       end
+
+      drop_planes_now
     end
 
     # Nuova pila con un piano radice (+ncpile_create+). Il piano restituito è
@@ -1562,6 +1541,45 @@ module Notcurses
 
     private
 
+    # {#drop_planes} eseguito subito.
+    def drop_planes_now
+      Guard.run do
+        ptr = to_ptr
+        check_not_in_callback!('drop_planes', ContextError)
+        first_error = close_children
+        std = @stdplane.address
+        tops = {}
+        tracked_planes.each do |plane|
+          top = FFI.ncpile_top(plane.address_ptr)
+          tops[top.address] = top
+        end
+        victims = []
+        tops.each_value do |top|
+          plane = top
+          until plane.null?
+            victims << plane unless plane.address == std
+            plane = FFI.ncplane_below(plane)
+          end
+        end
+        # ogni wrapper diventa invalido prima della sua distruzione: Ruby consegna un Ctrl-C al ritorno della
+        # chiamata C, e un wrapper ancora aperto su un piano liberato farebbe un double free
+        begin
+          victims.each do |plane|
+            @planes[plane.address]&.invalidate!
+            FFI.ncplane_destroy(plane)
+          end
+          @planes.each_value { |plane| plane.invalidate! unless plane.equal?(@stdplane) }
+          @planes.select! { |_addr, plane| plane.equal?(@stdplane) }
+          FFI.notcurses_drop_planes(ptr)
+        ensure
+          planes_destroyed!
+        end
+        raise first_error if first_error
+
+        self
+      end
+    end
+
     # Chiude gli oggetti adottati in ordine inverso di creazione, anche se un
     # close solleva: un reader rimasto aperto farebbe un double free nello stop
     # o nel drop. Anche SystemExit e Interrupt, che il blocco di un FdPlane può
@@ -1573,7 +1591,10 @@ module Notcurses
     def close_children(kind = Object)
       first_error = nil
       @children.keys.reverse_each do |child|
-        child.close if child.is_a?(kind)
+        next unless child.is_a?(kind)
+
+        # subito anche in un gestore trap (Widget#close_now): drop_planes distrugge poi i piani dei widget
+        child.respond_to?(:close_now) ? child.close_now : child.close
       rescue Exception => e # rubocop:disable Lint/RescueException
         first_error ||= e
       end

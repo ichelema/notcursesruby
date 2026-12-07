@@ -18,6 +18,15 @@ module Notcurses
   # at_exit, rimette in coda una chiusura che un'eccezione asincrona ha tolto
   # dalla coda): +release_native!+ esegue la chiusura una volta sola.
   #
+  # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
+  # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
+  # gestore +trap+ che ha interrotto un'operazione ({interrupting?}), mettono in
+  # coda la chiamata intera ({later}), che il thread principale riesegue tale e
+  # quale all'uscita della sua operazione più esterna. Fino ad allora l'oggetto
+  # resta aperto: non c'è uno stato a metà da annullare se l'operazione
+  # interrotta distrugge lo stesso oggetto, perché la chiamata rieseguita
+  # ricontrolla se l'oggetto è chiuso.
+  #
   # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
   # Array per le operazioni in corso, +<<+ e +shift+ per la coda), che né un
   # gestore trap né un cambio di thread interrompono a metà: con un intero e
@@ -93,6 +102,7 @@ module Notcurses
     @exclusive = nil
     @waiting = [] # un elemento per thread fermo all'ingresso
     @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
+    @later = [] # chiamate rinviate da un gestore trap del thread principale (ICH-540)
 
     class << self
       # @return [Integer] operazioni del wrapper in corso
@@ -101,11 +111,13 @@ module Notcurses
       # Esegue il blocco come operazione in corso: una chiusura richiesta
       # durante il blocco avviene alla sua uscita (o a quella dell'ultima
       # operazione ancora in corso). Se un altro thread è in una chiamata
-      # senza GVL ({exclusive}), prima aspetta che finisca.
+      # senza GVL ({exclusive}), prima aspetta che finisca. All'uscita
+      # dell'operazione più esterna del thread principale esegue le chiamate
+      # rinviate con {later}.
       #
       # @return [Object] il valore del blocco
       # @raise [Exception] l'eccezione del blocco, oppure l'errore della
-      #   chiusura rinviata eseguita all'uscita
+      #   chiusura o della chiamata rinviata eseguita all'uscita
       def run
         @ops << true
         counted = true
@@ -129,6 +141,7 @@ module Notcurses
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
           end
+          resume(failed) unless @later.empty?
         end
       end
 
@@ -200,6 +213,39 @@ module Notcurses
       # @return [Boolean]
       def running_here?
         !@ops.empty? && caller_locations.any? { |l| l.path == __FILE__ && l.base_label == "run" }
+      end
+
+      # true se il chiamante è un gestore +trap+ (che gira sempre nel thread
+      # principale) che ha interrotto un'operazione del wrapper: la chiusura
+      # di un oggetto va rinviata con {later}. Ruby non dice se si è in un
+      # trap: lì Mutex#synchronize solleva ThreadError, anche su un Mutex nuovo
+      # (comportamento provato da Ruby 3.1 a 4.0, non documentato). Falso
+      # fuori dai gestori, anche dentro un'operazione. Vero anche in un
+      # gestore a riposo dentro un'operazione aperta dal gestore stesso: per
+      # questo il wrapper che chiude un oggetto dentro una sua operazione usa
+      # la chiusura immediata (+close_now+; per esempio +drop_planes+ chiude i
+      # widget prima di distruggerne i piani).
+      #
+      # @return [Boolean]
+      def interrupting?
+        return false unless Thread.current.equal?(Thread.main) && !@ops.empty?
+
+        begin
+          Mutex.new.synchronize { nil }
+          false
+        rescue ThreadError
+          running_here?
+        end
+      end
+
+      # Mette in coda una chiamata che il thread principale esegue
+      # all'uscita della sua operazione più esterna (vedi {interrupting?}).
+      # La chiamata ricontrolla da sé se l'oggetto è già chiuso.
+      #
+      # @return [nil]
+      def later(&call)
+        @later << call
+        nil
       end
 
       # Esegue le chiusure in coda se nessuna operazione è in corso.
@@ -290,6 +336,40 @@ module Notcurses
             warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
             break
           end
+        end
+      end
+
+      # Le chiamate di {later}, solo nel thread principale all'uscita della
+      # sua operazione più esterna: dentro un'operazione annidata (anche la
+      # chiamata rieseguita, che apre la sua) o in un gestore che ha
+      # interrotto un'operazione, sulla pila c'è un'altra run. La chiamata
+      # esce dalla coda dopo l'esecuzione: un'eccezione asincrona fra le due
+      # la fa rieseguire, e la chiamata ricontrolla se l'oggetto è chiuso.
+      # Un ClosedError vuol dire che l'oggetto è già chiuso. Con failed
+      # (un'eccezione già in volo) l'errore di una chiamata diventa un avviso,
+      # come in settle.
+      def resume(failed)
+        return unless Thread.current.equal?(Thread.main)
+
+        # su Ruby 3.1-3.3, con un'eccezione in volo, l'ensure di run ha un frame suo ("ensure in run")
+        runs = caller_locations.count do |l|
+          l.path == __FILE__ && l.base_label == "run" && !l.label.start_with?("ensure in ", "rescue in ")
+        end
+        return if runs > 1
+
+        while (call = @later.first)
+          begin
+            call.call
+          rescue ClosedError
+            nil
+          rescue Exception => e # rubocop:disable Lint/RescueException
+            @later.shift
+            raise unless failed
+
+            warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+            next
+          end
+          @later.shift
         end
       end
     end
