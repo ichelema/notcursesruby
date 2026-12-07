@@ -492,10 +492,15 @@ module Notcurses
     # init solleva InitError). Se il processo esce prima che l'operazione
     # torni, il terminale può restare non ripristinato. {Visual.from_file},
     # {Visual#decode} e {Visual#decode_loop} non usano il contesto nel C e non
-    # rinviano lo stop. Un'operazione sospesa in un Fiber (per esempio un
-    # Enumerator esterno lasciato a metà su un metodo che passa i dati a un
-    # blocco) resta in corso finché il Fiber non riprende: fino ad allora lo
-    # stop resta in attesa, anche all'uscita del processo (ICH-541).
+    # rinviano lo stop. I blocchi che il wrapper chiama da Ruby (per esempio
+    # quello di {Visual.from_plane}) girano fuori dalle operazioni. Un Fiber
+    # sospeso nel blocco di un callback chiamato dal C (per esempio un
+    # Enumerator esterno lasciato a metà sul blocco di {Visual#stream} o su un
+    # callback di resize) tiene invece l'operazione in corso: fino a quando il
+    # Fiber non riprende lo stop resta in attesa, anche all'uscita del
+    # processo. Riprendere l'Enumerator (+next+) fa finire l'operazione, e
+    # alla sua fine avviene lo stop (ICH-541; per {Visual#stream} +next+
+    # solleva poi ClosedError).
     #
     # Un'eccezione asincrona (per esempio un secondo Ctrl-C) prima dello stop
     # esce da close e lascia lo stop in attesa: un close successivo o l'hook
