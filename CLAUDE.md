@@ -205,9 +205,8 @@ committare: segnala all'utente che la chiusura resta da fare.
    del lotto siano a Done, oppure nello stato scelto con l'utente (lotto 4: ICH-463 in Blocked).
 2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
    (regola 11).
-3. Le decisioni dell'utente del lotto in un commento sulla issue Linear (la skill permette
-   `commentCreate`; `issueUpdate` è bloccato dal classificatore dei permessi). L'esito di review e
-   verify in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`.
+3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
+   in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`.
 4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi». In
    [memory/fase-backlog.md](memory/fase-backlog.md) aggiorna «Avanzamento».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
