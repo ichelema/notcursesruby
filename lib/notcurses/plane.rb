@@ -319,7 +319,7 @@ module Notcurses
       return nil if closed? || !@owned
 
       @context.check_not_in_callback!('Plane#close', PlaneError)
-      Guard.later { close }
+      Guard.later { close_now }
     end
     alias destroy close
 
@@ -342,7 +342,7 @@ module Notcurses
       return family_destroy_now unless Guard.interrupting?
 
       family_victims(widgets: false)
-      Guard.later { family_destroy }
+      Guard.later { family_destroy_now }
     end
 
     # --- creazione ---

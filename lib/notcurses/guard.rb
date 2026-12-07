@@ -21,13 +21,15 @@ module Notcurses
   # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
   # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
   # gestore +trap+ che ha interrotto un'operazione ({interrupting?}), mettono in
-  # coda la chiamata intera ({later}), che il thread principale riesegue tale e
-  # quale all'uscita dell'operazione più esterna del Fiber interrotto (un
-  # Enumerator può sospendere un Fiber dentro un'operazione mentre gli altri
-  # Fiber del thread ne aprono e chiudono altre). Fino ad allora l'oggetto
-  # resta aperto: non c'è uno stato a metà da annullare se l'operazione
-  # interrotta distrugge lo stesso oggetto, perché la chiamata rieseguita
-  # ricontrolla se l'oggetto è chiuso.
+  # coda la loro forma immediata ({later}, +close_now+ e
+  # +family_destroy_now+), che il thread principale esegue all'uscita
+  # dell'operazione più esterna del Fiber interrotto (un Enumerator può
+  # sospendere un Fiber dentro un'operazione mentre gli altri Fiber del thread
+  # ne aprono e chiudono altre). La forma immediata non si rimette in coda,
+  # anche se gira dentro un altro gestore. Fino ad allora l'oggetto resta
+  # aperto: non c'è uno stato a metà da annullare se l'operazione interrotta
+  # distrugge lo stesso oggetto, perché la chiamata rieseguita ricontrolla se
+  # l'oggetto è chiuso.
   #
   # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
   # Array per le operazioni in corso, +<<+ e +shift+ per la coda), che né un

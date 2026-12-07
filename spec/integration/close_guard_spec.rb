@@ -874,6 +874,40 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
+    # Una chiamata rimasta in coda (simulata: per esempio dopo un'eccezione
+    # asincrona fra l'esecuzione e l'uscita dalla coda), rieseguita da un
+    # gestore a riposo con un altro thread in un'operazione: la riesecuzione
+    # usa la chiusura immediata e non si rimette in coda all'infinito (review
+    # della PR #66, finding 6)
+    it "una chiamata rimasta, rieseguita in un gestore a riposo con un altro thread in un'operazione, distrugge subito" do
+      expect_exit(<<~RUBY, timeout: 10)
+        #{prelude}
+        #{plane_hooks}
+        later = Notcurses::Guard.instance_variable_get(:@later)
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        kept = nil
+        trap('USR1') { target.close; kept = later.pop }
+        $armed = :dim
+        nc.stdplane.dims
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        seen = nil
+        trap('USR1') do
+          later << kept
+          nc.stdplane.dims # l'uscita di questa operazione riesegue la chiamata
+          seen = [target.closed?, later.size]
+        end
+        Process.kill('USR1', Process.pid)
+        release << 1
+        t.join
+        warn "seen=\#{seen.inspect} log=\#{$log.inspect}"
+        nc.close
+        exit(kept && seen == [true, 0] && $log.count(:ncplane_destroy) == 1 ? 0 : 4)
+      RUBY
+    end
+
     # La chiamata rinviata appartiene al Fiber dell'operazione interrotta: le
     # operazioni degli altri Fiber non la eseguono (review della PR #66,
     # finding 4)
