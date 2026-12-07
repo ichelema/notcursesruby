@@ -97,7 +97,7 @@ module Notcurses
     HAND_OFF_S = 0.002
     HAND_OFF_STEP_S = 0.0001
     # Chiave locale al Fiber (Thread#[]): nel Fiber bloccante nuovo di
-    # {exclusive} (Ruby 3.1 con uno scheduler) il Fiber dell'operazione, la
+    # {blocking} (Ruby 3.1 con uno scheduler) il Fiber dell'operazione, la
     # cui run non è sulla pila del Fiber nuovo.
     OP_FIBER = :notcurses_guard_op_fiber
     private_constant :WAIT_STEP_S, :HAND_OFF_S, :HAND_OFF_STEP_S, :OP_FIBER
@@ -183,9 +183,7 @@ module Notcurses
       def exclusive(enabled, veto: nil)
         return yield false unless enabled && !veto&.call
 
-        op_fiber = Fiber.current
-        Util.blocking do
-          Thread.current[OP_FIBER] = op_fiber unless Fiber.current.equal?(op_fiber) # per primo: vedi OP_FIBER
+        blocking do
           Thread.handle_interrupt(Object => :never) do
             nested = @gate.owned? # annidata nello stesso Fiber: la porta è già di questo thread
             free = false
@@ -208,6 +206,24 @@ module Notcurses
         end
       end
 
+      # {Util.blocking} per il codice che gira dentro un'operazione del
+      # thread: la chiamata C di {exclusive} e i callback chiamati dal C
+      # ({Util.guard}). Su Ruby 3.1 con uno scheduler la run dell'operazione
+      # non è sulla pila del Fiber bloccante nuovo: il blocco scrive per primo
+      # il Fiber dell'operazione in OP_FIBER, letto da {running_here?} e
+      # {later}. Il ciclo di EventLoop, fuori dalle operazioni, usa
+      # {Util.blocking}.
+      #
+      # @return [Object] il valore del blocco
+      # @raise [Exception] l'eccezione del blocco
+      def blocking
+        op_fiber = Fiber.current
+        Util.blocking do
+          Thread.current[OP_FIBER] = op_fiber unless Fiber.current.equal?(op_fiber) # per primo: vedi OP_FIBER
+          yield
+        end
+      end
+
       # Mette in coda la chiusura fisica di obj (+release_native!+). Il
       # chiamante ha già segnato obj chiuso per le chiamate nuove.
       #
@@ -221,7 +237,7 @@ module Notcurses
       # true se il thread corrente è dentro un'operazione del wrapper: per
       # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
       # Fiber, quindi costa solo a chi lo chiama ({Visual#close}); nel Fiber
-      # nuovo di {exclusive} su Ruby 3.1 legge il segno di exclusive.
+      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking.
       #
       # @return [Boolean]
       def running_here?
