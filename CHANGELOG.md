@@ -75,8 +75,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   Linux (gpm) il drag non si riconosce.
 - `Notcurses.break_conjuncts(text)`: il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante dopo in un
   coniugato ("क्ष" → "क्\u200Cष"), per i 20 virama di Unicode 17 che Kitty 0.51 unisce (devanagari, bengali,
-  gujarati, oriya, telugu, malayalam, birmano, khmer e altre 12 scritture). Con quel testo Kitty, Ghostty e
-  notcurses contano le stesse colonne. Il virama si vede (niente legatura) e `Plane#contents` restituisce anche lo
+  gujarati, oriya, telugu, malayalam, birmano, khmer e altre 12 scritture). Con quel testo Kitty conta le stesse
+  colonne di notcurses. Solo per Kitty: Ghostty 1.4 disegna larga 2 una consonante con un segno vocalico con
+  spaziatura (`"रि"`), che notcurses conta larga 1, e un coniugato come `"त्रि"` lo nasconde; il metodo lo divide e su
+  Ghostty il testo dopo si sposta. Il virama si vede (niente legatura) e `Plane#contents` restituisce anche lo
   U+200C. Nessun metodo di scrittura lo chiama da solo (ICH-590).
 
 ### Modificato

@@ -200,18 +200,29 @@ module Notcurses
     end
 
     # Il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante
-    # dopo in un coniugato ("क्ष" → "क्\u200Cष"), per scrivere su Kitty.
+    # dopo in un coniugato ("क्ष" → "क्\u200Cष"), solo per scrivere su
+    # Kitty (vedi sotto).
     #
     # notcurses 3.0.17 divide un coniugato in due caratteri larghi 1 colonna e
     # lo conta largo 2, come Ghostty 1.4; Kitty 0.51 lo disegna largo 1, anche
     # quando la consonante arriva con una scrittura successiva nella cella
     # dopo. Su Kitty il testo dopo il coniugato si sposta di una colonna a
     # sinistra e una scrittura successiva lascia residui. Con U+200C dopo il
-    # virama Kitty, Ghostty e notcurses contano le stesse colonne (misurato il
-    # 2026-12-07 su devanagari, bengali, gujarati, oriya, telugu e malayalam).
-    # Nessun metodo di scrittura lo fa da solo: chiamalo sul testo da scrivere
-    # con {Plane#putstr} e gli altri metodi di testo, anche su un pezzo che
+    # virama Kitty conta le stesse colonne di notcurses (misurato il
+    # 2026-12-07 su devanagari, bengali, gujarati, oriya, telugu e malayalam,
+    # anche con i segni vocalici dopo la consonante). Nessun metodo di
+    # scrittura lo fa da solo: su Kitty chiamalo sul testo da scrivere con
+    # {Plane#putstr} e gli altri metodi di testo, anche su un pezzo che
     # finisce con un virama.
+    #
+    # Solo per Kitty, per esempio con
+    # <tt>nc.detected_terminal.start_with?("Kitty")</tt>
+    # ({Context#detected_terminal}): su Ghostty 1.4 il metodo peggiora il
+    # testo. Ghostty disegna larga 2 colonne una consonante con un segno
+    # vocalico con spaziatura ("रा", "रि", "री", "रो"), che notcurses conta
+    # larga 1, anche senza il metodo. In un coniugato ("त्रि") il cluster
+    # intero vale 2 e nasconde la differenza; il metodo lo divide
+    # ("त्\u200Cरि") e su Ghostty il testo dopo si sposta.
     #
     # Effetti visibili: il virama si vede (non c'è la legatura del
     # coniugato); per birmano, khmer e le altre scritture in cui il virama

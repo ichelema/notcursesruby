@@ -84,7 +84,9 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
   devanagari, bengali, gujarati, oriya, telugu e malayalam (`क्ष` `ক্ষ` `ક્ષ` `କ୍ଷ` `క్ష` `ക്ഷ`) sono larghi 1 su
   Kitty e 2 per notcurses e per ncvt con 2027; con U+200C dopo il virama (`Notcurses.break_conjuncts`) sono larghi 2
   dappertutto. Gurmukhi, tamil e kannada sono larghi 2 anche su Kitty. Con `"क्षab|"`, un render, poi `"X"` in
-  colonna 3 e un altro render, Kitty mostra `"क्षabX"`: il residuo si vede solo con due render.
+  colonna 3 e un altro render, Kitty mostra `"क्षabX"`: il residuo si vede solo con due render. Una consonante con un
+  segno vocalico con spaziatura (`"रा"` `"रि"` `"री"` `"रो"`) è larga 1 per notcurses e Kitty, 2 per ncvt con 2027;
+  dentro un coniugato (`"त्रि"`) ncvt è giusto, ma con U+200C (`"त्"` + U+200C + `"रि"`) il testo dopo si sposta.
 
 ### Prova rapida: `screen`
 
