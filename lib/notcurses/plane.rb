@@ -1991,6 +1991,11 @@ module Notcurses
     #   celle larghe 1: Ghostty e Kitty la disegnano larga 2, un terminale che
     #   non raggruppa i grapheme (libghostty-vt senza il modo 2027) larga 4.
     #
+    # Kitty 0.51 disegna largo 1 colonna un coniugato indiano ("क्ष") che
+    # notcurses e Ghostty 1.4 contano largo 2: su Kitty il testo dopo si sposta
+    # a sinistra e una scrittura successiva lascia residui. Il wrapper non
+    # cambia il testo: su Kitty scrivi il testo di {Notcurses.break_conjuncts}.
+    #
     # Bug di 3.0.17 aggirati:
     # - dopo uno ZWJ (U+200D) il C unisce tutto il resto del testo allo stesso
     #   carattere; il wrapper spezza il testo dopo ogni grapheme cluster con

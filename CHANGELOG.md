@@ -73,6 +73,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   movimento che nessuno consuma arriva a `App#on_input` come prima. Se il componente si chiude, si nasconde o esce
   dalla radice attiva (si apre un `Dialog`), il resto del drag, rilascio compreso, va solo a `on_input`. Sulla console
   Linux (gpm) il drag non si riconosce.
+- `Notcurses.break_conjuncts(text)`: il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante dopo in un
+  coniugato ("क्ष" → "क्\u200Cष"), per i 20 virama di Unicode 17 che Kitty 0.51 unisce (devanagari, bengali,
+  gujarati, oriya, telugu, malayalam, birmano, khmer e altre 12 scritture). Con quel testo Kitty, Ghostty e
+  notcurses contano le stesse colonne. Il virama si vede (niente legatura) e `Plane#contents` restituisce anche lo
+  U+200C. Nessun metodo di scrittura lo chiama da solo (ICH-590).
 
 ### Modificato
 
@@ -176,6 +181,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- Su Kitty un testo con un coniugato indiano ("क्ष", "नमस्ते") resta allineato se l'applicazione lo passa da
+  `Notcurses.break_conjuncts` (ICH-590). Kitty 0.51 disegna il coniugato largo 1 colonna, anche quando la consonante
+  arriva con una scrittura successiva, mentre notcurses 3.0.17 e Ghostty 1.4 lo contano largo 2: il testo dopo si
+  spostava a sinistra e una scrittura successiva lasciava caratteri vecchi sullo schermo (`"क्षab|"`, poi `"X"` in
+  colonna 3, mostrava `"क्षabX"`). Il wrapper non cambia il testo da solo: lo YARD di `Plane#putstr`, `Cell`,
+  `Notcurses.strwidth` e `Reader#write` rimanda al metodo.
 - `Direct#stream` e `Visual.from_plane` chiamano il blocco fuori dalle operazioni del wrapper (ICH-541). Prima un
   Fiber sospeso nel blocco, per esempio un Enumerator esterno lasciato a metà su `Direct#stream`, teneva
   un'operazione in corso per sempre: `close` e l'hook `at_exit` non fermavano notcurses, il terminale restava non
