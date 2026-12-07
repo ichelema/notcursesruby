@@ -3,7 +3,8 @@
 Le regole valgono per ogni lotto e per ogni modifica al codice: leggile per intero prima di `2_work-issue`. Sono
 vincolanti, non un consiglio come il resto della memoria, e valgono anche per le review. Le regole 1–10 vengono dalle
 fasi 1–5, le regole 11–17 dai lotti della revisione del 2026-11-06, le regole 18–22 dai lotti successivi. Le regole
-23–25, sulle review e sulle prove, raccolgono istruzioni dei lotti e della Fase 5 (2026-11-23). Spec, script e log
+23–25, sulle review e sulle prove, raccolgono istruzioni dei lotti e della Fase 5 (2026-11-23). La regola 26 viene
+dalla review del lotto 30 (2026-12-07). Spec, script e log
 citano le regole per numero: non rinumerarle. Una regola nuova prende il numero successivo.
 
 1. Non cambiare la Fase 1 (`lib/notcurses/ffi/`, `lib/notcurses/ffi.rb`) senza l'approvazione dell'utente. Se un
@@ -86,3 +87,10 @@ citano le regole per numero: non rinumerarle. Una regola nuova prende il numero 
     `pgrep` i processi orfani fermi nell'init.
 25. Dopo una prova su un terminale vero, per esempio Kitty, il terminale torna pulito: modo del tty, schermo normale,
     cursore visibile, immagini kitty cancellate (regola 16 della Fase 5).
+26. Una modifica di `2_work-simplify` che cambia come il wrapper legge o scrive memoria C (campi privati,
+    `get_bytes`, `put_bytes`, `read_bytes`, framebuffer, egcpool, buffer di un `ncvisual`) confronta prima e dopo:
+    quante letture dello stato C, quale codice Ruby sta fra una lettura e l'uso del dato (lì gira un gestore
+    `trap`), e se offset e misure vengono dalle dimensioni lette nella stessa espressione della copia. Se il
+    confronto apre una finestra nuova, una spec la prova prima del commit (regola 11), oppure la modifica non si fa.
+    Con una spec nuova il gate di fine simplify è quello completo (lotto 30: `60e5565` ha diviso in righe la copia
+    del framebuffer di `Plane#wide_cells`, e un `trap` che rimpiccioliva il piano fra due righe dava SIGSEGV).
