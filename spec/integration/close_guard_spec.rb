@@ -874,6 +874,35 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
+    # Il controllo dei widget aperti di family_destroy avviene alla
+    # riesecuzione: un close del widget nello stesso gestore, anche lui
+    # rinviato, conta (il consiglio «chiudi prima il widget»; review della PR
+    # #66, finding 3)
+    it "gestore { bar.close; parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        parent = nc.stdplane.create_child(rows: 3, cols: 10)
+        bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+        other = nc.stdplane.create_child(rows: 1, cols: 1)
+        err = nil
+        trap('USR1') do
+          bar.close
+          parent.family_destroy
+        rescue Notcurses::Error => e
+          err = e
+        end
+        $log.clear
+        $armed = :dim
+        other.dims
+        warn "err=\#{err&.message} log=\#{$log.inspect}"
+        order = [$log.index(:ncprogbar_destroy), $log.index(:ncplane_family_destroy)]
+        ok = err.nil? && bar.closed? && parent.closed? && order.all? && order[0] < order[1]
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
     # Con il contesto in chiusura il close rieseguito non fa niente: il widget
     # resta fra i figli, e lo stop lo distrugge prima di notcurses_stop
     # (review della PR #66, finding 2)
