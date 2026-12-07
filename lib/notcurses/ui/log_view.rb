@@ -11,12 +11,16 @@ module Notcurses
     #
     # {#append} accetta anche i byte grezzi del thread di lettura: la riga
     # non finita (anche un carattere UTF-8 spezzato fra due blocchi) resta da
-    # parte fino al "\n" successivo, al massimo max_partial_bytes byte: oltre
-    # il limite i byte più vecchi escono, a partire da un inizio di carattere
-    # UTF-8. "\r" sostituisce la riga: resta l'ultimo pezzo non vuoto fra due
-    # "\r", quindi una barra di avanzamento mostra l'ultimo valore
-    # ("10%\r20%\r30%" mostra "30%") e la sua memoria resta limitata. I "\r"
-    # in coda non cancellano niente: "\r\n" vale "\n", anche in due blocchi.
+    # parte fino al "\n" successivo. Ogni riga, finita o no, tiene al massimo
+    # max_line_bytes byte: oltre il limite i byte più vecchi escono, a partire
+    # da un inizio di carattere UTF-8. "\r" sostituisce la riga: resta
+    # l'ultimo pezzo non vuoto fra due "\r", e il limite vale per quel pezzo,
+    # quindi una barra di avanzamento mostra l'ultimo valore ("10%\r20%\r30%"
+    # mostra "30%") e la sua memoria resta limitata. I "\r" in coda non
+    # cancellano niente: "\r\n" vale "\n", anche in due blocchi. Memoria
+    # delle righe nel caso peggiore: max_lines righe da max_line_bytes byte,
+    # più la riga non finita (con i default 1000 righe da 65 536 byte,
+    # 62,5 MiB). Per tenere righe più lunghe alza max_line_bytes.
     # Il testo viene ripulito solo al disegno, solo per le righe visibili
     # (UTF-8 non valido e caratteri di controllo diventano "?", TAB diventa
     # spazi). Non prende il focus.
@@ -51,27 +55,30 @@ module Notcurses
       # @return [Integer] righe tenute in memoria
       attr_reader :max_lines
 
-      # @return [Integer] byte tenuti al massimo nella riga non finita, senza
-      #   un "\r" in coda
-      attr_reader :max_partial_bytes
+      # @return [Integer] byte tenuti al massimo in ogni riga, finita o no,
+      #   dopo l'ultimo "\r"; un "\r" in coda della riga non finita non conta.
+      #   {#lines} può restituire più byte: sostituisce i byte non validi con
+      #   U+FFFD (3 byte)
+      attr_reader :max_line_bytes
 
       # @param parent [Container] contenitore
       # @param max_lines [Integer] righe finite da tenere, >= 1: le più
       #   vecchie escono per prime
-      # @param max_partial_bytes [Integer] byte da tenere nella riga non
-      #   finita, >= 4 (un carattere UTF-8 spezzato in coda deve starci): i
-      #   più vecchi escono per primi; un "\r" in coda non conta
+      # @param max_line_bytes [Integer] byte da tenere in ogni riga, finita o
+      #   no, >= 4 (un carattere UTF-8 spezzato in coda alla riga non finita
+      #   deve starci): i più vecchi escono per primi; un "\r" in coda non
+      #   conta
       # @param channels [Channels, Integer] colori del testo e dello sfondo
       # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
       # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @raise [ArgumentError] se max_lines è minore di 1, se max_partial_bytes
+      # @raise [ArgumentError] se max_lines è minore di 1, se max_line_bytes
       #   è minore di 4, con size e weight insieme, se channels ha lo sfondo
       #   con alpha :highcontrast
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
-      def initialize(parent, max_lines: 1000, max_partial_bytes: 65_536, channels: 0, size: nil, weight: nil)
+      def initialize(parent, max_lines: 1000, max_line_bytes: 65_536, channels: 0, size: nil, weight: nil)
         @max_lines = Util.integer!(max_lines, 'max_lines', 1..Util::NONNEG_INT.max)
-        @max_partial_bytes = Util.integer!(max_partial_bytes, 'max_partial_bytes', 4..Util::NONNEG_INT.max)
+        @max_line_bytes = Util.integer!(max_line_bytes, 'max_line_bytes', 4..Util::NONNEG_INT.max)
         @channels = Util.plane_channels_value(channels, 'channels')
         @lines = []
         @partial = ''.b
@@ -80,8 +87,9 @@ module Notcurses
 
       # Aggiunge testo e ridisegna: durante {App#run} prima del render
       # successivo, fuori da run subito. In ogni riga "\r" sostituisce il
-      # testo prima di lui (resta l'ultimo pezzo non vuoto); la riga non
-      # finita tiene al massimo {#max_partial_bytes} byte, gli ultimi.
+      # testo prima di lui (resta l'ultimo pezzo non vuoto); ogni riga, finita
+      # o no, tiene al massimo {#max_line_bytes} byte di quel pezzo, gli
+      # ultimi.
       #
       # @param data [String] testo o byte grezzi, anche con righe non finite
       # @return [self]
@@ -93,11 +101,12 @@ module Notcurses
 
         parts = (@partial + data.b).split("\n", -1)
         partial = parts.pop || ''.b # "".split("\n", -1) è []
-        text = bound(partial[latest(partial)])
+        text = bound(partial)
+        text = ''.b + text if text.equal?(partial) # l'ultima parte di split condivide il buffer di tutto il blocco
         # un solo "\r" in coda basta per "\r\n" in due blocchi; fuori dal limite, così non toglie testo nel taglio
         text << "\r" if partial.end_with?("\r")
         @partial = text
-        @lines.concat(parts.map { |line| line[latest(line)] })
+        @lines.concat(parts.map { |line| bound(line) })
         @lines.shift(@lines.size - @max_lines) if @lines.size > @max_lines
         changed
       end
@@ -136,16 +145,22 @@ module Notcurses
         (cr ? cr + 1 : 0)...stop
       end
 
-      # Toglie i byte più vecchi oltre max_partial_bytes, da un inizio di carattere UTF-8: salta al massimo 3 byte di
-      # continuazione (0b10xxxxxx), quanti ne ha un carattere valido. Con max_partial_bytes >= 4 il taglio resta prima
-      # dell'ultimo byte e non tocca un carattere spezzato in coda.
-      def bound(partial)
-        cut = partial.bytesize - @max_partial_bytes
-        return partial unless cut.positive?
+      # Il testo più recente di line ({latest}) senza i byte più vecchi oltre max_line_bytes: line stessa se non cambia,
+      # altrimenti una String nuova, perché una fetta lunga condivide il buffer di line e la riga tenuta tratterrebbe
+      # tutto il blocco (ICH-596: 20 righe da 4 MB tagliate a 65 536 byte trattenevano 80 MB). Il taglio parte da un
+      # inizio di carattere UTF-8: salta al massimo 3 byte di continuazione (0b10xxxxxx), quanti ne ha un carattere
+      # valido. Con max_line_bytes >= 4 il taglio resta prima dell'ultimo byte e non tocca un carattere spezzato in coda.
+      def bound(line)
+        range = latest(line)
+        cut = range.begin
+        if range.size > @max_line_bytes
+          cut = range.end - @max_line_bytes
+          stop = cut + 3
+          cut += 1 while cut < stop && (line.getbyte(cut) & 0xC0) == 0x80
+        end
+        return line if cut.zero? && range.end == line.bytesize
 
-        stop = cut + 3
-        cut += 1 while cut < stop && (partial.getbyte(cut) & 0xC0) == 0x80
-        partial.byteslice(cut..)
+        ''.b + line.byteslice(cut...range.end)
       end
 
       def draw
