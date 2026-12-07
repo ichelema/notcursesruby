@@ -183,28 +183,30 @@ module Notcurses
     #   lì; l'albero resta utilizzabile)
     # @raise [ClosedError] se l'albero è chiuso
     def redraw
-      ptr = idle!
-      check_indent!(max_depth(@roots), @plane.dim_x, WidgetError)
-      rc = draw_pass(ptr)
-      unless rc.zero? || @nodes.empty?
-        # la riga attiva del C può essere oltre il piano dopo un resize (tree.c:522)
-        refocus(ptr, focused_node(ptr).id)
+      Guard.run do
+        ptr = idle!
+        check_indent!(max_depth(@roots), @plane.dim_x, WidgetError)
         rc = draw_pass(ptr)
-      end
-      Util.check!(rc, WidgetError, 'nctree_redraw')
-      return self if @nodes.empty?
+        unless rc.zero? || @nodes.empty?
+          # la riga attiva del C può essere oltre il piano dopo un resize (tree.c:522)
+          refocus(ptr, focused_node(ptr).id)
+          rc = draw_pass(ptr)
+        end
+        Util.check!(rc, WidgetError, 'nctree_redraw')
+        return self if @nodes.empty?
 
-      focus = focused_node(ptr).id
-      close_top_gap(ptr, focus)
-      # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
-      free = @plane.dim_y - @frontier_bottom
-      if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
-        Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, 'nctree_redraw')
-        close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
+        focus = focused_node(ptr).id
+        close_top_gap(ptr, focus)
+        # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
+        free = @plane.dim_y - @frontier_bottom
+        if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
+          Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, 'nctree_redraw')
+          close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
+        end
+        @rows = @pass
+        @focus_id = focus
+        self
       end
-      @rows = @pass
-      @focus_id = focus
-      self
     end
 
     # Passa un evento all'albero (+nctree_offer_input+): frecce su e giù,
@@ -220,10 +222,12 @@ module Notcurses
     def offer_input(input)
       raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
 
-      ptr = idle!
-      return false if @nodes.empty?
+      Guard.run do
+        ptr = idle!
+        return false if @nodes.empty?
 
-      FFI.nctree_offer_input(ptr, input.to_ffi)
+        FFI.nctree_offer_input(ptr, input.to_ffi)
+      end
     end
 
     # Valore della voce con il fuoco (+nctree_focused+).
@@ -232,8 +236,10 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def focused
-      ptr = idle!
-      @nodes.empty? ? nil : focused_node(ptr).value
+      Guard.run do
+        ptr = idle!
+        @nodes.empty? ? nil : focused_node(ptr).value
+      end
     end
 
     # Percorso della voce con il fuoco.
@@ -242,8 +248,10 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def focused_path
-      ptr = idle!
-      @nodes.empty? ? nil : path_of(focused_node(ptr).id)
+      Guard.run do
+        ptr = idle!
+        @nodes.empty? ? nil : path_of(focused_node(ptr).id)
+      end
     end
 
     # Sposta il fuoco sulla voce successiva in pre-ordine: il primo figlio, poi
@@ -254,8 +262,10 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def next
-      ptr = idle!
-      @nodes.empty? ? nil : @nodes.fetch(FFI.nctree_next(ptr).address).value
+      Guard.run do
+        ptr = idle!
+        @nodes.empty? ? nil : @nodes.fetch(FFI.nctree_next(ptr).address).value
+      end
     end
 
     # Sposta il fuoco sulla voce precedente in pre-ordine (+nctree_prev+).
@@ -265,8 +275,10 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def prev
-      ptr = idle!
-      @nodes.empty? ? nil : @nodes.fetch(FFI.nctree_prev(ptr).address).value
+      Guard.run do
+        ptr = idle!
+        @nodes.empty? ? nil : @nodes.fetch(FFI.nctree_prev(ptr).address).value
+      end
     end
 
     # Sposta il fuoco sulla voce del percorso. Scritto in Ruby: +nctree_goto+
@@ -280,10 +292,12 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def goto(path)
-      ptr = idle!
-      node = node_at(path!(path))
-      refocus(ptr, node.id)
-      node.value
+      Guard.run do
+        ptr = idle!
+        node = node_at(path!(path))
+        refocus(ptr, node.id)
+        node.value
+      end
     end
 
     # Aggiunge una voce senza figli nella posizione del percorso
@@ -299,26 +313,28 @@ module Notcurses
     # @raise [WidgetError] se +nctree_add+ fallisce, o dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def add(path, value)
-      ptr = idle!
-      path!(path, insert: true)
-      check_indent!(path.size, @plane.dim_x, ArgumentError)
-      focus_id = @nodes.empty? ? nil : focused_node(ptr).id
-      node = new_node(value, [])
-      item = FFI::NcTreeItem.new
-      item[:curry] = ::FFI::Pointer.new(node.id)
-      item[:subs] = ::FFI::Pointer::NULL
-      item[:subcount] = 0
-      spec = ::FFI::MemoryPointer.new(:uint, path.size + 1)
-      spec.write_array_of_uint(path + [UINT_MAX])
-      rc = FFI.nctree_add(ptr, spec, item)
-      if rc.negative?
-        @nodes.delete(node.id)
-        raise WidgetError, "nctree_add fallita (#{rc})"
-      end
+      Guard.run do
+        ptr = idle!
+        path!(path, insert: true)
+        check_indent!(path.size, @plane.dim_x, ArgumentError)
+        focus_id = @nodes.empty? ? nil : focused_node(ptr).id
+        node = new_node(value, [])
+        item = FFI::NcTreeItem.new
+        item[:curry] = ::FFI::Pointer.new(node.id)
+        item[:subs] = ::FFI::Pointer::NULL
+        item[:subcount] = 0
+        spec = ::FFI::MemoryPointer.new(:uint, path.size + 1)
+        spec.write_array_of_uint(path + [UINT_MAX])
+        rc = FFI.nctree_add(ptr, spec, item)
+        if rc.negative?
+          @nodes.delete(node.id)
+          raise WidgetError, "nctree_add fallita (#{rc})"
+        end
 
-      level(path[0...-1]).insert(path.last, node)
-      refocus(ptr, focus_id || node.id)
-      self
+        level(path[0...-1]).insert(path.last, node)
+        refocus(ptr, focus_id || node.id)
+        self
+      end
     end
 
     # Cancella la voce del percorso e tutti i suoi discendenti (+nctree_del+),
@@ -332,27 +348,29 @@ module Notcurses
     # @raise [WidgetError] se +nctree_del+ fallisce, o dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def delete(path)
-      ptr = idle!
-      victim = node_at(path!(path))
-      gone = preorder([victim]).map(&:id)
-      focus_id = focused_node(ptr).id
-      index = preorder(@roots).index(victim)
-      # nctree_del legge spec[-1] come ultimo indice (tree.c:253): l'ultimo indice va anche davanti
-      buf = ::FFI::MemoryPointer.new(:uint, path.size + 2)
-      buf.write_array_of_uint([path.last] + path + [UINT_MAX])
-      rc = FFI.nctree_del(ptr, buf + ::FFI.type_size(:uint))
-      @context.planes_destroyed!
-      Util.check!(rc, WidgetError, 'nctree_del')
-      level(path[0...-1]).delete_at(path.last)
-      gone.each { |id| @nodes.delete(id) }
-      return self if @roots.empty?
+      Guard.run do
+        ptr = idle!
+        victim = node_at(path!(path))
+        gone = preorder([victim]).map(&:id)
+        focus_id = focused_node(ptr).id
+        index = preorder(@roots).index(victim)
+        # nctree_del legge spec[-1] come ultimo indice (tree.c:253): l'ultimo indice va anche davanti
+        buf = ::FFI::MemoryPointer.new(:uint, path.size + 2)
+        buf.write_array_of_uint([path.last] + path + [UINT_MAX])
+        rc = FFI.nctree_del(ptr, buf + ::FFI.type_size(:uint))
+        @context.planes_destroyed!
+        Util.check!(rc, WidgetError, 'nctree_del')
+        level(path[0...-1]).delete_at(path.last)
+        gone.each { |id| @nodes.delete(id) }
+        return self if @roots.empty?
 
-      order = preorder(@roots)
-      # il fuoco dell'ultimo disegno non c'è più: in follows_last_focus? vale la voce che lo precedeva
-      @focus_id = index.zero? ? nil : order[index - 1].id if gone.include?(@focus_id)
-      focus_id = order[[index, order.size - 1].min].id if gone.include?(focus_id)
-      refocus(ptr, focus_id)
-      self
+        order = preorder(@roots)
+        # il fuoco dell'ultimo disegno non c'è più: in follows_last_focus? vale la voce che lo precedeva
+        @focus_id = index.zero? ? nil : order[index - 1].id if gone.include?(@focus_id)
+        focus_id = order[[index, order.size - 1].min].id if gone.include?(focus_id)
+        refocus(ptr, focus_id)
+        self
+      end
     end
 
     # @return [Integer] numero di voci, a tutti i livelli

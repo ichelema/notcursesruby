@@ -163,22 +163,24 @@ module Notcurses
     # @raise [PlaneError] se il resize dell'intestazione o del contenuto fallisce
     # @raise [ClosedError] se il widget è chiuso
     def redraw
-      ptr = idle!
-      rows, cols = @plane.dims
-      raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
+      Guard.run do
+        ptr = idle!
+        rows, cols = @plane.dims
+        raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
 
-      fit_header!
-      # senza tab nctabbed_redraw esce prima di ridimensionare il contenuto (tabbed.c:27-31)
-      @content_plane.resize(rows - 1, cols) if @tabs.empty? && @content_plane.dims != [rows - 1, cols]
-      @drawing = true
-      begin
-        FFI.nctabbed_redraw(ptr)
-      ensure
-        @drawing = false
-        fit_header! # con bottom: true il C la riporta sulla penultima riga (tabbed.c:37)
+        fit_header!
+        # senza tab nctabbed_redraw esce prima di ridimensionare il contenuto (tabbed.c:27-31)
+        @content_plane.resize(rows - 1, cols) if @tabs.empty? && @content_plane.dims != [rows - 1, cols]
+        @drawing = true
+        begin
+          FFI.nctabbed_redraw(ptr)
+        ensure
+          @drawing = false
+          fit_header! # con bottom: true il C la riporta sulla penultima riga (tabbed.c:37)
+        end
+        @context.raise_callback_errors!
+        self
       end
-      @context.raise_callback_errors!
-      self
     end
 
     # Fa scorrere l'intestazione finché il nome del tab selezionato è almeno in
@@ -190,10 +192,12 @@ module Notcurses
     # @raise [PlaneError] se il resize dell'intestazione fallisce
     # @raise [ClosedError] se il widget è chiuso
     def ensure_selected_header_visible
-      ptr = idle!
-      fit_header!
-      FFI.nctabbed_ensure_selected_header_visible(ptr)
-      self
+      Guard.run do
+        ptr = idle!
+        fit_header!
+        FFI.nctabbed_ensure_selected_header_visible(ptr)
+        self
+      end
     end
 
     # Aggiunge un tab (+nctabbed_add+). Senza after: e before: il tab va
@@ -213,19 +217,22 @@ module Notcurses
     # @raise [WidgetError] se +nctabbed_add+ fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def add(name, after: nil, before: nil, &block)
-      ptr = idle!
-      text = Tabbed.label!(name, 'name')
-      aptr = member_ptr(after, 'after', nil_ok: true)
-      bptr = member_ptr(before, 'before', nil_ok: true)
-      if after && before && FFI.nctab_next(aptr).address != bptr.address
-        raise ArgumentError, 'add: before deve essere il tab subito dopo after'
-      end
+      Guard.run do
+        ptr = idle!
+        text = Tabbed.label!(name, 'name')
+        aptr = member_ptr(after, 'after', nil_ok: true)
+        bptr = member_ptr(before, 'before', nil_ok: true)
+        if after && before && FFI.nctab_next(aptr).address != bptr.address
+          raise ArgumentError, 'add: before deve essere il tab subito dopo after'
+        end
 
-      tab = Tab.new(self, block)
-      tptr = FFI.nctabbed_add(ptr, aptr, bptr, block ? tab.function : ::FFI::Pointer::NULL, text, ::FFI::Pointer::NULL)
-      Util.check_ptr!(tptr, WidgetError, 'nctabbed_add')
-      tab.attach!(tptr)
-      @tabs[tptr.address] = tab
+        tab = Tab.new(self, block)
+        function = block ? tab.function : ::FFI::Pointer::NULL
+        tptr = FFI.nctabbed_add(ptr, aptr, bptr, function, text, ::FFI::Pointer::NULL)
+        Util.check_ptr!(tptr, WidgetError, 'nctabbed_add')
+        tab.attach!(tptr)
+        @tabs[tptr.address] = tab
+      end
     end
 
     # Cancella un tab (+nctabbed_del+). Se era selezionato o primo mostrato, il
@@ -238,12 +245,14 @@ module Notcurses
     # @raise [WidgetError] se +nctabbed_del+ fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def delete(tab)
-      ptr = idle!
-      tptr = member_ptr(tab, 'tab')
-      Util.check!(FFI.nctabbed_del(ptr, tptr), WidgetError, 'nctabbed_del')
-      @tabs.delete(tptr.address)
-      tab.invalidate!
-      self
+      Guard.run do
+        ptr = idle!
+        tptr = member_ptr(tab, 'tab')
+        Util.check!(FFI.nctabbed_del(ptr, tptr), WidgetError, 'nctabbed_del')
+        @tabs.delete(tptr.address)
+        tab.invalidate!
+        self
+      end
     end
 
     # @return [Tab, nil] tab selezionato (+nctabbed_selected+), nil senza tab
@@ -289,8 +298,10 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def select(tab)
-      ptr = idle!
-      tab_for(FFI.nctabbed_select(ptr, member_ptr(tab, 'tab')))
+      Guard.run do
+        ptr = idle!
+        tab_for(FFI.nctabbed_select(ptr, member_ptr(tab, 'tab')))
+      end
     end
 
     # Seleziona il tab successivo nella lista circolare (+nctabbed_next+). Non
@@ -299,14 +310,14 @@ module Notcurses
     # @return [Tab, nil] il nuovo tab selezionato, nil senza tab
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
-    def next = tab_for(FFI.nctabbed_next(idle!))
+    def next = Guard.run { tab_for(FFI.nctabbed_next(idle!)) }
 
     # Seleziona il tab precedente (+nctabbed_prev+). Non ridisegna.
     #
     # @return [Tab, nil] il nuovo tab selezionato, nil senza tab
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
-    def prev = tab_for(FFI.nctabbed_prev(idle!))
+    def prev = Guard.run { tab_for(FFI.nctabbed_prev(idle!)) }
 
     # Fa scorrere l'intestazione (+nctabbed_rotate+): con amt > 0 il primo tab
     # mostrato diventa quello amt posti più a sinistra, con amt < 0 quello amt
@@ -319,15 +330,17 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def rotate(amt)
-      ptr = idle!
-      raise TypeError, "amt deve essere Integer, non #{amt.class}" unless amt.is_a?(Integer)
+      Guard.run do
+        ptr = idle!
+        raise TypeError, "amt deve essere Integer, non #{amt.class}" unless amt.is_a?(Integer)
 
-      count = FFI.nctabbed_tabcount(ptr)
-      return self if count.zero?
+        count = FFI.nctabbed_tabcount(ptr)
+        return self if count.zero?
 
-      steps = amt.remainder(count)
-      FFI.nctabbed_rotate(ptr, steps) unless steps.zero?
-      self
+        steps = amt.remainder(count)
+        FFI.nctabbed_rotate(ptr, steps) unless steps.zero?
+        self
+      end
     end
 
     # @return [Channels] colori dei nomi non selezionati (+nctabbed_hdrchan+)
@@ -350,7 +363,7 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def header_channels=(channels)
-      FFI.nctabbed_set_hdrchan(idle!, Util.channels_value(channels, 'channels'))
+      Guard.run { FFI.nctabbed_set_hdrchan(idle!, Util.channels_value(channels, 'channels')) }
     end
 
     # Cambia i colori del nome selezionato (+nctabbed_set_selchan+).
@@ -360,7 +373,7 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def selected_channels=(channels)
-      FFI.nctabbed_set_selchan(idle!, Util.channels_value(channels, 'channels'))
+      Guard.run { FFI.nctabbed_set_selchan(idle!, Util.channels_value(channels, 'channels')) }
     end
 
     # Cambia i colori del separatore (+nctabbed_set_sepchan+).
@@ -370,7 +383,7 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def separator_channels=(channels)
-      FFI.nctabbed_set_sepchan(idle!, Util.channels_value(channels, 'channels'))
+      Guard.run { FFI.nctabbed_set_sepchan(idle!, Util.channels_value(channels, 'channels')) }
     end
 
     # @return [String, nil] separatore (+nctabbed_separator+), nil se non c'è
@@ -387,11 +400,13 @@ module Notcurses
     # @raise [WidgetError] se la copia fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
     def separator=(separator)
-      ptr = idle!
-      raise ArgumentError, 'separator non può essere nil: usa "" per non mostrarlo' if separator.nil?
+      Guard.run do
+        ptr = idle!
+        raise ArgumentError, 'separator non può essere nil: usa "" per non mostrarlo' if separator.nil?
 
-      text = Tabbed.label!(separator, 'separator')
-      Util.check!(FFI.nctabbed_set_separator(ptr, text), WidgetError, 'nctabbed_set_separator')
+        text = Tabbed.label!(separator, 'separator')
+        Util.check!(FFI.nctabbed_set_separator(ptr, text), WidgetError, 'nctabbed_set_separator')
+      end
     end
 
     # @return [Integer] colonne del separatore (+nctabbed_separator_width+), 0 senza
