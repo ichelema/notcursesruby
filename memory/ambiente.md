@@ -149,8 +149,8 @@
 - L'automazione GitHub → Linear cambia lo stato delle issue citate da una PR. Con un `Refs ICH-<n>` nel corpo una
   issue fuori dal lotto va a In Progress (lotto 2 della revisione; lotto 6 con ICH-542). ICH-463, con l'ID nel nome
   del branch, è andata a In Progress e a Done anche con `Refs` (lotto 4).
-- Il classificatore dei permessi di Claude Code, il 2026-11-24, ha lasciato passare `issueCreate` (ICH-603) e ha
-  bloccato `issueUpdate` sulla descrizione di ICH-594 («External System Writes»). La skill prepara la mutation in
-  file dello scratchpad, e l'utente la lancia con `linear.py mutation <file> --variables @<file>`. Sempre il
-  2026-11-24 sono passati anche `issueRelationCreate` e `commentCreate` (studio ICH-600: ICH-604…ICH-607 e il
-  commento su ICH-602).
+- Una regola di `.claude/settings.local.json` permette le mutation di Linear (`issueCreate`, `issueUpdate`,
+  `issueRelationCreate`, `commentCreate`) se il comando inizia esattamente con
+  `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza variabili prima e
+  fuori da un ciclo. Senza la regola il classificatore dei permessi bloccava `issueUpdate` («External System
+  Writes», 2026-11-24); con la regola `issueUpdate` è passato il 2026-12-06 (criterio di ICH-554).
