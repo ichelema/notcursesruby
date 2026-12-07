@@ -640,4 +640,678 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       20.times { expect_exit(script) }
     end
   end
+
+  # Per ICH-540, dopo il prelude: $log registra l'ordine delle chiamate C, fire
+  # manda USR1 al proprio pid dal punto armato in $armed (il gestore gira prima
+  # del ritorno di kill), e un piano o un widget passato al suo distruttore che
+  # torna al C fa uscire il figlio con 6 (use! del prelude).
+  def plane_hooks = <<~RUBY
+    $log = []
+    $armed = nil
+    def fire(where)
+      return unless $armed == where
+
+      $armed = nil
+      Process.kill('USR1', Process.pid)
+    end
+    def destroyed!(p, what) = (use!(p, what); $log << what; $freed[p.address] = true)
+    Notcurses::FFI.singleton_class.prepend(Module.new do
+      def ncplane_destroy(p) = (fire(:destroy); destroyed!(p, :ncplane_destroy); super)
+      def ncplane_family_destroy(p) = (fire(:family); destroyed!(p, :ncplane_family_destroy); super)
+      def ncprogbar_destroy(p) = (fire(:progbar); destroyed!(p, :ncprogbar_destroy); super)
+      def ncplane_create(*) = super.tap { |p| $freed.delete(p.address) }
+      def ncplane_dim_yx(p, *rest) = (fire(:dim); use!(p, :ncplane_dim_yx); $log << :dim; super)
+      def ncplane_putegc_yx(p, *rest) = (use!(p, :ncplane_putegc_yx); super)
+      def notcurses_stop(nc) = ($log << :notcurses_stop; super)
+    end)
+    nc = Notcurses::Context.new(**CTX_OPTS)
+  RUBY
+
+  describe "gestore trap che chiude un piano o un widget durante un'operazione (ICH-540)" do
+    # dims interrotta prima della chiamata C da un gestore che chiude l'oggetto:
+    # dims restituisce il suo valore, la chiamata dopo solleva ClosedError, e
+    # il distruttore arriva dopo la chiamata C
+    {
+      "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 3)", "target.close", "[2, 3]",
+        :ncplane_destroy],
+      "Plane#family_destroy" => ["parent = nc.stdplane.create_child(rows: 3, cols: 3)\n" \
+                                 "target = parent.create_child(rows: 1, cols: 2)", "parent.family_destroy", "[1, 2]",
+        :ncplane_family_destroy],
+      "Widget#close" => ["bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))\n" \
+                         "target = bar.plane", "bar.close", "[1, 10]", :ncprogbar_destroy]
+    }.each do |name, (setup, close, dims, destroy)|
+      it "#{name}: l'oggetto si distrugge alla fine dell'operazione interrotta" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{setup}
+          trap('USR1') { #{close} }
+          $log.clear # la creazione dei piani chiama già ncplane_dim_yx
+          $armed = :dim
+          dims = target.dims
+          begin
+            target.dims
+            warn "nessun ClosedError: log=\#{$log.inspect}"
+            exit 3
+          rescue Notcurses::ClosedError
+            at = $log.index(#{destroy.inspect})
+            warn "dims=\#{dims.inspect} log=\#{$log.inspect}"
+            exit(dims == #{dims} && at && $log.index(:dim) < at ? 0 : 4)
+          ensure
+            nc.close
+          end
+        RUBY
+      end
+    end
+
+    it "Plane#close durante putstr: la scrittura finisce sul piano ancora vivo" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 20)
+        trap('USR1') { target.close }
+        $armed = :dim
+        target.putstr('hello world')
+        ok = target.closed? && $log.count(:ncplane_destroy) == 1
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "nel gestore l'oggetto chiuso resta aperto fino alla fine dell'operazione" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 1, cols: 5)
+        seen = nil
+        trap('USR1') { target.close; seen = target.closed? }
+        $armed = :dim
+        nc.stdplane.dims
+        ok = seen == false && target.closed?
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "Context#drop_planes solleva ContextError e non distrugge niente; fuori dal gestore funziona" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 3)
+        err = nil
+        trap('USR1') do
+          nc.drop_planes
+        rescue Notcurses::ContextError => e
+          err = e
+        end
+        $armed = :dim
+        dims = target.dims
+        warn "errore: \#{err&.message} log=\#{$log.inspect}"
+        ok = err && dims == [2, 3] && target.dims == [2, 3] && !$log.include?(:ncplane_destroy)
+        # il consiglio del messaggio: il gestore segna la richiesta, drop_planes gira dopo l'operazione
+        want = false
+        trap('USR1') { want = true }
+        $armed = :dim
+        target.dims
+        nc.drop_planes if want
+        exit(ok && want && target.closed? ? 0 : 4)
+      RUBY
+    end
+
+    it "un gestore a riposo che chiama drop_planes con un widget aperto lo distrugge subito, una volta" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
+        seen = nil
+        trap('USR1') do
+          nc.drop_planes
+          seen = [bar.closed?, $log.count(:ncprogbar_destroy)]
+        end
+        Process.kill('USR1', Process.pid) # nessuna operazione in corso
+        nc.stdplane.dims
+        nc.close
+        exit(seen == [true, 1] && $log.count(:ncprogbar_destroy) == 1 ? 0 : 4)
+      RUBY
+    end
+
+    # Il gestore arriva dentro il distruttore e chiude lo stesso oggetto: una
+    # sola distruzione
+    {
+      "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 2)", "target.close", :destroy,
+        "target.close", "$log.count(:ncplane_destroy) == 1 && target.closed?"],
+      "Widget#close" => ["target = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))",
+        "target.close", :progbar, "target.close", "$log.count(:ncprogbar_destroy) == 1 && target.closed?"],
+      "Plane#family_destroy di un antenato" => ["parent = nc.stdplane.create_child(rows: 3, cols: 3)\n" \
+                                                "target = parent.create_child(rows: 1, cols: 1)", "target.close",
+        :family, "parent.family_destroy", "!$log.include?(:ncplane_destroy) && target.closed? && parent.closed?"]
+    }.each do |name, (setup, close, point, call, ok)|
+      it "#{name} interrotto nel distruttore da un gestore che chiude lo stesso oggetto: una distruzione" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{setup}
+          trap('USR1') { #{close} }
+          $armed = #{point.inspect}
+          #{call}
+          nc.stdplane.dims
+          warn "log=\#{$log.inspect}"
+          ok = #{ok}
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+    end
+
+    ["target.close; nc.close", "nc.close; target.close"].each do |handler|
+      it "gestore { #{handler} }: nessuna ncplane_destroy dopo lo stop, uno stop" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          target = nc.stdplane.create_child(rows: 2, cols: 2)
+          trap('USR1') { #{handler} }
+          $armed = :dim
+          dims = target.dims
+          stop = $log.index(:notcurses_stop)
+          warn "log=\#{$log.inspect}"
+          exit(dims == [2, 2] && stop && !$log[stop..].include?(:ncplane_destroy) && $stops == 1 ? 0 : 4)
+        RUBY
+      end
+    end
+
+    it "dentro un callback di resize il close dal gestore solleva PlaneError, come prima" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        parent = nc.stdplane.create_child(rows: 4, cols: 4)
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        err = nil
+        trap('USR1') do
+          target.close
+        rescue Notcurses::PlaneError => e
+          err = e
+        end
+        parent.create_child(rows: 1, cols: 1, resize: ->(_p) { Process.kill('USR1', Process.pid) })
+        parent.resize(5, 5)
+        ok = err && !target.closed? && !$log.include?(:ncplane_destroy)
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "gestore { close; exit 7 }: il piano si distrugge mentre l'eccezione esce, prima dello stop" do
+      output = expect_exit(<<~RUBY, status: 7)
+        #{prelude}
+        #{plane_hooks}
+        at_exit { puts "log=\#{$log.inspect}" } # gira prima dell'at_exit del wrapper
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        trap('USR1') { target.close; exit 7 }
+        $log.clear # la creazione del piano chiama già ncplane_dim_yx
+        $armed = :dim
+        target.dims
+        exit 3
+      RUBY
+      expect(output).to include("log=[:ncplane_destroy]")
+    end
+
+    it "con un altro thread dentro un'operazione la distruzione avviene alla fine dell'operazione interrotta" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        trap('USR1') { target.close }
+        $armed = :dim
+        target.dims
+        now = [$log.include?(:ncplane_destroy), target.closed?]
+        release << 1
+        t.join
+        nc.close
+        exit(now == [true, true] ? 0 : 4)
+      RUBY
+    end
+
+    # Una chiamata rimasta in coda (simulata: per esempio dopo un'eccezione
+    # asincrona fra l'esecuzione e l'uscita dalla coda), rieseguita da un
+    # gestore a riposo con un altro thread in un'operazione: la riesecuzione
+    # usa la chiusura immediata e non si rimette in coda all'infinito (review
+    # della PR #66, finding 6)
+    it "una chiamata rimasta, rieseguita in un gestore a riposo con un altro thread in un'operazione, distrugge subito" do
+      expect_exit(<<~RUBY, timeout: 10)
+        #{prelude}
+        #{plane_hooks}
+        later = Notcurses::Guard.instance_variable_get(:@later)
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        kept = nil
+        trap('USR1') { target.close; kept = later.pop }
+        $armed = :dim
+        nc.stdplane.dims
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        seen = nil
+        trap('USR1') do
+          later << kept
+          nc.stdplane.dims # l'uscita di questa operazione riesegue la chiamata
+          seen = [target.closed?, later.size]
+        end
+        Process.kill('USR1', Process.pid)
+        release << 1
+        t.join
+        warn "seen=\#{seen.inspect} log=\#{$log.inspect}"
+        nc.close
+        exit(kept && seen == [true, 0] && $log.count(:ncplane_destroy) == 1 ? 0 : 4)
+      RUBY
+    end
+
+    # La chiamata rinviata appartiene al Fiber dell'operazione interrotta: le
+    # operazioni degli altri Fiber non la eseguono (review della PR #66,
+    # finding 4)
+    it "Enumerator su Visual#stream interrotto prima del callback: il close aspetta la fine dello stream" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncvisual_stream(nc, v, *rest) = (fire(:stream); super)
+        end)
+        v = Notcurses::Visual.from_file(MKV)
+        target = nc.stdplane.create_child(rows: 1, cols: 1)
+        trap('USR1') { target.close }
+        e = Enumerator.new { |y| v.stream(blitter: :ascii) { |_p, at| y << at; nil } }
+        $armed = :stream
+        e.next
+        err = begin
+          nc.stdplane.dims
+          nil
+        rescue Notcurses::Error => x
+          x
+        end
+        open_mid = !target.closed?
+        loop { e.next }
+        warn "err=\#{err&.message} open_mid=\#{open_mid} log=\#{$log.inspect}"
+        ok = $armed.nil? && err.nil? && open_mid && target.closed? && $log.count(:ncplane_destroy) == 1
+        v.close
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # Ruby 3.1 con un Fiber scheduler: Guard.exclusive esegue la chiamata C in
+    # un Fiber bloccante nuovo, sulla cui pila non c'è la run dell'operazione
+    # (review della PR #66, finding 5). Dalla 3.2 il Fiber è lo stesso, e la
+    # spec passa anche senza il fix.
+    it "un close dal gestore durante render_pile sotto un Fiber scheduler si rinvia alla fine del render" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncpile_rasterize_nogvl(p) = (fire(:raster); use!(p, :ncpile_rasterize_nogvl); $log << :raster; super)
+          def ncpile_rasterize(p) = (fire(:raster); use!(p, :ncpile_rasterize); $log << :raster; super)
+        end)
+        scheduler = Class.new do
+          def kernel_sleep(*) = true
+          def io_wait(_io, events, _timeout) = events
+          def block(*) = true
+          def unblock(*) = nil
+          def fiber_interrupt(*) = nil
+          def close = nil
+          def fiber(&block) = Fiber.new(blocking: false, &block).tap(&:resume)
+        end.new
+        pile = nc.create_pile(rows: 2, cols: 4)
+        trap('USR1') { pile.close }
+        $log.clear
+        $armed = :raster
+        Fiber.set_scheduler(scheduler)
+        Fiber.schedule { pile.render_pile }
+        Fiber.set_scheduler(nil)
+        warn "log=\#{$log.inspect}"
+        at = $log.index(:ncplane_destroy)
+        ok = $armed.nil? && pile.closed? && at && $log.index(:raster) < at
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # Ruby 3.1 con un Fiber scheduler: anche il callback chiamato dal C gira in
+    # un Fiber bloccante nuovo (Util.guard), e la parte del callback di Tree
+    # fuori da callback_scope (prepare_item) non vedeva la run di
+    # Tree#redraw (review della PR #66, round 2, finding 1). Dalla 3.2 la spec
+    # passa anche senza il fix.
+    it "un close dal gestore nel callback di Tree#redraw sotto un Fiber scheduler si rinvia alla fine del redraw" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def nctree_redraw(p) = (use!(p, :nctree_redraw); super.tap { $log << :redraw })
+          def ncplane_erase(p) = (fire(:erase); use!(p, :ncplane_erase); super)
+          def nctree_destroy(p) = (destroyed!(p, :nctree_destroy); super)
+        end)
+        scheduler = Class.new do
+          def kernel_sleep(*) = true
+          def io_wait(_io, events, _timeout) = events
+          def block(*) = true
+          def unblock(*) = nil
+          def fiber_interrupt(*) = nil
+          def close = nil
+          def fiber(&block) = Fiber.new(blocking: false, &block).tap(&:resume)
+        end.new
+        tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 4, cols: 20), items: %w[a b]) do |p, v, _d|
+          p&.putstr(v, y: 0, x: 0)
+          1
+        end
+        trap('USR1') { tree.close }
+        $log.clear
+        $armed = :erase
+        Fiber.set_scheduler(scheduler)
+        Fiber.schedule { tree.redraw }
+        Fiber.set_scheduler(nil)
+        warn "log=\#{$log.inspect}"
+        at = $log.index(:nctree_destroy)
+        ok = $armed.nil? && tree.closed? && at && $log.index(:redraw) && $log.index(:redraw) < at
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # Il controllo dei widget aperti di family_destroy avviene alla
+    # riesecuzione: un close del widget nello stesso gestore, anche lui
+    # rinviato, conta (il consiglio «chiudi prima il widget»; review della PR
+    # #66, finding 3)
+    it "gestore { bar.close; parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        parent = nc.stdplane.create_child(rows: 3, cols: 10)
+        bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+        other = nc.stdplane.create_child(rows: 1, cols: 1)
+        err = nil
+        trap('USR1') do
+          bar.close
+          parent.family_destroy
+        rescue Notcurses::Error => e
+          err = e
+        end
+        $log.clear
+        $armed = :dim
+        other.dims
+        warn "err=\#{err&.message} log=\#{$log.inspect}"
+        order = [$log.index(:ncprogbar_destroy), $log.index(:ncplane_family_destroy)]
+        ok = err.nil? && bar.closed? && parent.closed? && order.all? && order[0] < order[1]
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # Con il contesto in chiusura il close rieseguito non fa niente: il widget
+    # resta fra i figli, e lo stop lo distrugge prima di notcurses_stop
+    # (review della PR #66, finding 2)
+    it "gestore { bar.close; nc.close } con un altro thread in un'operazione: un ncprogbar_destroy, prima dello stop" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        trap('USR1') { bar.close; nc.close }
+        $armed = :dim
+        target.dims
+        release << 1
+        t.join
+        warn "log=\#{$log.inspect} stops=\#{$stops}"
+        bar_at = $log.index(:ncprogbar_destroy)
+        exit($log.count(:ncprogbar_destroy) == 1 && bar_at < $log.index(:notcurses_stop) && $stops == 1 ? 0 : 4)
+      RUBY
+    end
+
+    # Un metodo di Tabbed, Tree o Reel è una sola operazione: il gestore che
+    # chiude il widget nella chiamata C del metodo, o in un suo passo interno
+    # (Plane#dims), rinvia la distruzione alla fine del metodo (review della
+    # PR #66, finding 1)
+    tabbed = "w = Notcurses::Tabbed.new(nc.stdplane.create_child(rows: 4, cols: 20))\nw.add('a') { |_t, _c| }"
+    tabbed_hooks = "def nctabbed_redraw(p) = (fire(:redraw); use!(p, :nctabbed_redraw); $log << :redraw; super)\n" \
+                   "def nctabbed_destroy(p) = (destroyed!(p, :nctabbed_destroy); super)"
+    tree = "w = Notcurses::Tree.new(nc.stdplane.create_child(rows: 4, cols: 20), items: %w[a b]) " \
+           "{ |p, v, _d| p&.putstr(v, y: 0, x: 0); 1 }"
+    tree_hooks = "def nctree_redraw(p) = (fire(:redraw); use!(p, :nctree_redraw); $log << :redraw; super)\n" \
+                 "def nctree_next(p) = (fire(:next); use!(p, :nctree_next); $log << :next; super)\n" \
+                 "def nctree_destroy(p) = (destroyed!(p, :nctree_destroy); super)"
+    reel = "w = Notcurses::Reel.new(nc.stdplane.create_child(rows: 8, cols: 20))\n" \
+           "w.add { |t, _top| t.plane&.putstr('x', y: 0, x: 0); 1 }"
+    {
+      "Tabbed#redraw, nella chiamata C" => [tabbed, tabbed_hooks, :redraw, "w.redraw", "w", :nctabbed_destroy],
+      "Tabbed#redraw, in Plane#dims" => [tabbed, tabbed_hooks, :dim, "w.redraw", "w", :nctabbed_destroy],
+      "Tree#next, nella chiamata C" => [tree, tree_hooks, :next, "w.next", "'b'", :nctree_destroy],
+      "Tree#redraw, nella chiamata C" => [tree, tree_hooks, :redraw, "w.redraw", "w", :nctree_destroy],
+      "Reel#redraw, in ncplane_family_destroy" => [reel, "", :family, "w.redraw", "w", :ncplane_destroy],
+      "Reel#redraw, in Plane#dims" => [reel, "", :dim, "w.redraw", "w", :ncplane_destroy]
+    }.each do |name, (setup, hooks, point, call, value, destroy)|
+      it "#{name}: il widget si distrugge alla fine del metodo interrotto" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          Notcurses::FFI.singleton_class.prepend(Module.new do
+            #{hooks}
+          end)
+          #{setup}
+          trap('USR1') { w.close }
+          $log.clear
+          $armed = #{point.inspect}
+          value = #{call}
+          begin
+            #{call}
+            warn "nessun ClosedError: log=\#{$log.inspect}"
+            exit 3
+          rescue Notcurses::ClosedError
+            warn "log=\#{$log.inspect}"
+            exit($armed.nil? && value == #{value} && w.closed? && $log.index(#{destroy.inspect}) ? 0 : 4)
+          ensure
+            nc.close
+          end
+        RUBY
+      end
+    end
+
+    # Un Fiber sospeso nel blocco di un tablet tiene in corso l'operazione di
+    # Reel#redraw, come un callback C: lo stop resta rinviato, e la ripresa lo
+    # completa (YARD di Context#close)
+    it "Enumerator sul blocco di un tablet di Reel: lo stop resta rinviato, la ripresa lo completa" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        reel = Notcurses::Reel.new(nc.stdplane.create_child(rows: 8, cols: 20))
+        $y = nil
+        reel.add { |_t, _top| $y ? $y << :tablet : nil; 1 }
+        e = Enumerator.new { |y| $y = y; reel.redraw }
+        e.next
+        nc.close
+        deferred = [nc.closed?, $stops]
+        resumed = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        warn "deferred=\#{deferred.inspect} resumed=\#{resumed} stops=\#{$stops}"
+        exit(deferred == [true, 0] && resumed == :closed && $stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
+  end
+
+  # Per ICH-541, dopo il prelude: ogni funzione ncdirect* chiamata con un
+  # puntatore già passato a ncdirect_stop fa uscire il figlio con 6.
+  def direct_hooks = <<~RUBY
+    Notcurses::FFI.singleton_class.prepend(Module.new do
+      Notcurses::FFI.singleton_methods.grep(/\\Ancdirect/).each do |name|
+        next if %i[ncdirect_stop ncdirect_init ncdirect_core_init].include?(name)
+
+        define_method(name) { |*args, &blk| use!(*args, name); super(*args, &blk) }
+      end
+    end)
+  RUBY
+
+  describe "Fiber sospeso nel blocco di un'operazione (ICH-541)" do
+    it "Enumerator su Direct#stream: close ferma subito, la ripresa dà ClosedError, un nuovo init riesce" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        e = d.to_enum(:stream, MKV)
+        first = e.next
+        busy = Notcurses::Guard.busy
+        d.close
+        stops = $stops
+        free = Notcurses.active_context.nil?
+        second = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        Notcurses::Direct.new(**OPTS).close
+        warn "first=\#{first} busy=\#{busy} stops=\#{stops} free=\#{free} second=\#{second} fine=\#{$stops}"
+        exit([first, busy, stops, free, second, $stops] == [0, 0, 1, true, :closed, 2] ? 0 : 4)
+      RUBY
+    end
+
+    it "Enumerator su Direct#stream lasciato a metà: l'hook at_exit ferma notcurses" do
+      output = expect_exit(<<~RUBY)
+        at_exit { puts "stops=\#{$stops}" } # registrato prima del require: gira dopo l'hook del wrapper
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        e = d.to_enum(:stream, MKV)
+        e.next
+        exit 0
+      RUBY
+      expect(output).to include("stops=1")
+    end
+
+    it "un close nel blocco di Direct#stream ferma subito; lo stream solleva ClosedError" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        blocks = 0
+        in_block = nil
+        begin
+          d.stream(MKV) { blocks += 1; d.close; in_block = $stops }
+          exit 3
+        rescue Notcurses::ClosedError
+          exit([blocks, in_block, $stops, Notcurses.active_context] == [1, 1, 1, nil] ? 0 : 4)
+        end
+      RUBY
+    end
+
+    it "un gestore che chiude durante il blocco ferma subito; durante un frame rinvia lo stop alla fine del frame" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        armed = false
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          define_method(:ncdirectf_render) do |*a|
+            Process.kill('USR1', Process.pid) if armed
+            armed = false
+            super(*a)
+          end
+        end)
+        log = []
+        d = Notcurses::Direct.new(**OPTS)
+        trap('USR1') { d.close; log << [:handler, $stops] }
+        begin
+          d.stream(MKV) { Process.kill('USR1', Process.pid); log << [:block, $stops] }
+          exit 3
+        rescue Notcurses::ClosedError
+          nil
+        end
+        d = Notcurses::Direct.new(**OPTS)
+        armed = true
+        begin
+          # il raster dello stesso frame solleva ClosedError: il blocco non gira, lo stop avviene all'uscita del frame
+          d.stream(MKV) { log << [:block, $stops] }
+          exit 3
+        rescue Notcurses::ClosedError
+          nil
+        end
+        warn "log=\#{log.inspect} stops=\#{$stops}"
+        exit(log == [[:handler, 1], [:block, 1], [:handler, 1]] && $stops == 2 ? 0 : 4)
+      RUBY
+    end
+
+    it "il blocco di Direct#stream riprende un Fiber che chiude: ClosedError, uno stop" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        closer = Enumerator.new { |y| y << :ready; d.close; y << :closed }
+        closer.next
+        begin
+          d.stream(MKV) { closer.next }
+          exit 3
+        rescue Notcurses::ClosedError
+          exit($stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+        end
+      RUBY
+    end
+
+    it "Direct#stream restituisce self, il valore di break, e lascia uscire una StopIteration del blocco" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        frames = []
+        same = d.stream(MKV) { |i| frames << [i, Notcurses::Guard.busy] }.equal?(d)
+        broke = d.stream(MKV) { |i| break :out if i == 1 }
+        stop = begin
+          d.stream(MKV) { raise StopIteration }
+          :swallowed
+        rescue StopIteration
+          :raised
+        end
+        d.close
+        warn "frames=\#{frames.inspect} broke=\#{broke.inspect} stop=\#{stop}"
+        ok = same && frames.size > 1 && frames.map(&:last).uniq == [0] && broke == :out && stop == :raised
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "Enumerator sul blocco di Visual.from_plane: close ferma subito" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        nc.stdplane.putstr(' ')
+        e = Enumerator.new do |y|
+          Notcurses::Visual.from_plane(nc.stdplane, blitter: :ascii, rows: 1, cols: 1) { |v| y << v }
+        end
+        e.next
+        nc.close
+        exit($stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
+
+    # Limite residuo: il blocco di Visual#stream gira in un callback C, e dopo
+    # il callback il C usa ancora il contesto (ffmpeg.c:513-548)
+    it "Enumerator sul blocco di Visual#stream: lo stop resta rinviato, la ripresa lo completa" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        v = Notcurses::Visual.from_file(MKV)
+        e = Enumerator.new { |y| v.stream(blitter: :ascii) { |_p, at| y << at; nil } }
+        e.next
+        nc.close
+        deferred = [nc.closed?, $stops]
+        resumed = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        warn "deferred=\#{deferred.inspect} resumed=\#{resumed} stops=\#{$stops}"
+        exit(deferred == [true, 0] && resumed == :closed && $stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
+  end
 end

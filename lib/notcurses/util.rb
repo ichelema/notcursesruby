@@ -583,14 +583,14 @@ module Notcurses
     # Anche break, return e throw, che non sono eccezioni, si fermano qui: in box
     # finisce una LocalJumpError. Thread#kill invece passa (FdPlane e
     # Subprocess fermano così il thread di lettura).
-    # Il blocco gira in un contesto bloccante ({blocking}): sotto un Fiber
+    # Il blocco gira in un contesto bloccante ({Guard.blocking}): sotto un Fiber
     # scheduler il callback non si sospende a metà della chiamata C.
     # @param box [Array<Exception>] contenitore della prima eccezione
     # @param fallback [Object] valore restituito al C se il blocco solleva
     # @return [Object] il valore del blocco, o fallback se solleva
     def guard(box, fallback)
       state = :running
-      result = blocking { yield }
+      result = Guard.blocking { yield }
       state = :done
       result
     rescue Exception => e # rubocop:disable Lint/RescueException

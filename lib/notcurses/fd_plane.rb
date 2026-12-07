@@ -179,6 +179,8 @@ module Notcurses
       @result
     end
     alias destroy close
+    # @api private: close non distrugge il piano, quindi non si rinvia mai (vedi Widget#close_now)
+    alias close_now close
 
     private
 

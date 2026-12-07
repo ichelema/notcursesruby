@@ -18,6 +18,19 @@ module Notcurses
   # at_exit, rimette in coda una chiusura che un'eccezione asincrona ha tolto
   # dalla coda): +release_native!+ esegue la chiusura una volta sola.
   #
+  # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
+  # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
+  # gestore +trap+ che ha interrotto un'operazione ({interrupting?}), mettono in
+  # coda la loro forma immediata ({later}, +close_now+ e
+  # +family_destroy_now+), che il thread principale esegue all'uscita
+  # dell'operazione più esterna del Fiber interrotto (un Enumerator può
+  # sospendere un Fiber dentro un'operazione mentre gli altri Fiber del thread
+  # ne aprono e chiudono altre). La forma immediata non si rimette in coda,
+  # anche se gira dentro un altro gestore. Fino ad allora l'oggetto resta
+  # aperto: non c'è uno stato a metà da annullare se l'operazione interrotta
+  # distrugge lo stesso oggetto, perché la chiamata rieseguita ricontrolla se
+  # l'oggetto è chiuso.
+  #
   # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
   # Array per le operazioni in corso, +<<+ e +shift+ per la coda), che né un
   # gestore trap né un cambio di thread interrompono a metà: con un intero e
@@ -83,7 +96,11 @@ module Notcurses
     # stretto chi aspetta non entra mai.
     HAND_OFF_S = 0.002
     HAND_OFF_STEP_S = 0.0001
-    private_constant :WAIT_STEP_S, :HAND_OFF_S, :HAND_OFF_STEP_S
+    # Chiave locale al Fiber (Thread#[]): nel Fiber bloccante nuovo di
+    # {blocking} (Ruby 3.1 con uno scheduler) il Fiber dell'operazione, la
+    # cui run non è sulla pila del Fiber nuovo.
+    OP_FIBER = :notcurses_guard_op_fiber
+    private_constant :WAIT_STEP_S, :HAND_OFF_S, :HAND_OFF_STEP_S, :OP_FIBER
 
     # rubocop:disable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable -- stato del
     # processo, aggiornato senza punti di interruzione
@@ -93,6 +110,7 @@ module Notcurses
     @exclusive = nil
     @waiting = [] # un elemento per thread fermo all'ingresso
     @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
+    @later = [] # [Fiber, chiamata] rinviate da un gestore trap del thread principale (ICH-540)
 
     class << self
       # @return [Integer] operazioni del wrapper in corso
@@ -101,11 +119,13 @@ module Notcurses
       # Esegue il blocco come operazione in corso: una chiusura richiesta
       # durante il blocco avviene alla sua uscita (o a quella dell'ultima
       # operazione ancora in corso). Se un altro thread è in una chiamata
-      # senza GVL ({exclusive}), prima aspetta che finisca.
+      # senza GVL ({exclusive}), prima aspetta che finisca. All'uscita
+      # dell'operazione più esterna del thread principale esegue le chiamate
+      # rinviate con {later}.
       #
       # @return [Object] il valore del blocco
       # @raise [Exception] l'eccezione del blocco, oppure l'errore della
-      #   chiusura rinviata eseguita all'uscita
+      #   chiusura o della chiamata rinviata eseguita all'uscita
       def run
         @ops << true
         counted = true
@@ -129,6 +149,7 @@ module Notcurses
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
           end
+          resume(failed) unless @later.empty?
         end
       end
 
@@ -139,7 +160,9 @@ module Notcurses
       # dopo il valore di ritorno del C; senza, arriverebbe dentro ruby-ffi al
       # ritorno del C e il valore si perderebbe. Annidata in un'altra
       # operazione dello stesso thread, con la porta occupata o con un altro
-      # thread dentro il wrapper, free è false: la chiamata tiene il GVL.
+      # thread dentro il wrapper, free è false: la chiamata tiene il GVL. Su
+      # Ruby 3.1 con uno scheduler il blocco gira in un Fiber nuovo, che
+      # segna il Fiber dell'operazione per {running_here?} e {later}.
       #
       # La porta si chiude solo attorno a una chiamata C che non può chiamare
       # un callback Ruby dell'utente: un callback che aspetta un altro thread
@@ -160,7 +183,7 @@ module Notcurses
       def exclusive(enabled, veto: nil)
         return yield false unless enabled && !veto&.call
 
-        Util.blocking do
+        blocking do
           Thread.handle_interrupt(Object => :never) do
             nested = @gate.owned? # annidata nello stesso Fiber: la porta è già di questo thread
             free = false
@@ -183,6 +206,24 @@ module Notcurses
         end
       end
 
+      # {Util.blocking} per il codice che gira dentro un'operazione del
+      # thread: la chiamata C di {exclusive} e i callback chiamati dal C
+      # ({Util.guard}). Su Ruby 3.1 con uno scheduler la run dell'operazione
+      # non è sulla pila del Fiber bloccante nuovo: il blocco scrive per primo
+      # il Fiber dell'operazione in OP_FIBER, letto da {running_here?} e
+      # {later}. Il ciclo di EventLoop, fuori dalle operazioni, usa
+      # {Util.blocking}.
+      #
+      # @return [Object] il valore del blocco
+      # @raise [Exception] l'eccezione del blocco
+      def blocking
+        op_fiber = Fiber.current
+        Util.blocking do
+          Thread.current[OP_FIBER] = op_fiber unless Fiber.current.equal?(op_fiber) # per primo: vedi OP_FIBER
+          yield
+        end
+      end
+
       # Mette in coda la chiusura fisica di obj (+release_native!+). Il
       # chiamante ha già segnato obj chiuso per le chiamate nuove.
       #
@@ -195,11 +236,46 @@ module Notcurses
 
       # true se il thread corrente è dentro un'operazione del wrapper: per
       # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
-      # thread, quindi costa solo a chi lo chiama ({Visual#close}).
+      # Fiber, quindi costa solo a chi lo chiama ({Visual#close}); nel Fiber
+      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking.
       #
       # @return [Boolean]
       def running_here?
-        !@ops.empty? && caller_locations.any? { |l| l.path == __FILE__ && l.base_label == "run" }
+        return false if @ops.empty?
+        return true if Thread.current[OP_FIBER]
+
+        caller_locations.any? { |l| l.path == __FILE__ && l.base_label == "run" }
+      end
+
+      # true se il chiamante è un gestore +trap+ (che gira sempre nel thread
+      # principale) che ha interrotto un'operazione del wrapper: la chiusura
+      # di un oggetto va rinviata con {later}. Ruby non dice se si è in un
+      # trap: lì Mutex#synchronize solleva ThreadError, anche su un Mutex nuovo
+      # (comportamento provato da Ruby 3.1 a 4.0, non documentato). Falso
+      # fuori dai gestori, anche dentro un'operazione. Vero anche in un
+      # gestore a riposo dentro un'operazione aperta dal gestore stesso: per
+      # questo il wrapper che chiude un oggetto dentro una sua operazione usa
+      # la chiusura immediata (+close_now+; per esempio +drop_planes+ chiude i
+      # widget prima di distruggerne i piani).
+      #
+      # @return [Boolean]
+      def interrupting?
+        return false unless Thread.current.equal?(Thread.main) && !@ops.empty?
+
+        Mutex.new.synchronize { false }
+      rescue ThreadError
+        running_here?
+      end
+
+      # Mette in coda una chiamata che il thread principale esegue
+      # all'uscita dell'operazione più esterna del Fiber corrente, cioè di
+      # quello interrotto dal gestore (vedi {interrupting?}). La chiamata
+      # ricontrolla da sé se l'oggetto è già chiuso.
+      #
+      # @return [nil]
+      def later(&job)
+        @later << [Thread.current[OP_FIBER] || Fiber.current, job]
+        nil
       end
 
       # Esegue le chiusure in coda se nessuna operazione è in corso.
@@ -291,6 +367,58 @@ module Notcurses
             break
           end
         end
+      end
+
+      # Le chiamate di {later}, solo nel thread principale all'uscita
+      # dell'operazione più esterna del loro Fiber: dentro un'operazione
+      # annidata (anche la chiamata rieseguita, che apre la sua) o in un
+      # gestore che ha interrotto un'operazione, sulla pila c'è un'altra run.
+      # Davanti alla chiamata di un altro Fiber ancora vivo si ferma: la sua
+      # operazione può essere sospesa (un Enumerator), e le chiamate dopo
+      # aspettano con lei, nell'ordine della coda. La chiamata
+      # esce dalla coda dopo l'esecuzione: un'eccezione asincrona fra le due
+      # la fa rieseguire, e la chiamata ricontrolla se l'oggetto è chiuso;
+      # un'eccezione asincrona durante la chiamata la toglie dalla coda come
+      # un suo errore. Un ClosedError vuol dire che l'oggetto è già chiuso.
+      # Un errore non ferma le chiamate dopo: esce alla fine, e gli errori
+      # successivi diventano avvisi, come tutti con failed (un'eccezione già
+      # in volo) e come in settle.
+      def resume(failed)
+        # prima della pila, che costa: la chiamata in testa di un Fiber sospeso può restarci a lungo
+        return unless Thread.current.equal?(Thread.main) && runnable?(@later.first)
+
+        # su Ruby 3.1-3.3, con un'eccezione in volo, l'ensure di run ha un frame suo ("ensure in run")
+        runs = caller_locations.count do |l|
+          l.path == __FILE__ && l.base_label == "run" && !l.label.start_with?("ensure in ", "rescue in ")
+        end
+        return if runs > 1
+
+        error = nil
+        while runnable?(entry = @later.first)
+          job = entry.last
+          begin
+            job.call
+          rescue ClosedError
+            nil
+          rescue Exception => e # rubocop:disable Lint/RescueException
+            if failed || error
+              warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+            else
+              error = e
+            end
+          end
+          @later.shift
+        end
+        raise error if error
+      end
+
+      # true se la chiamata in coda (una voce [Fiber, chiamata] di {later})
+      # può girare nel Fiber corrente: è sua, o il suo Fiber è finito.
+      def runnable?(entry)
+        return false unless entry
+
+        fiber = entry.first
+        fiber.equal?(Fiber.current) || !fiber.alive?
       end
     end
     # rubocop:enable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable

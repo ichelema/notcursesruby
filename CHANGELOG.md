@@ -176,6 +176,24 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Direct#stream` e `Visual.from_plane` chiamano il blocco fuori dalle operazioni del wrapper (ICH-541). Prima un
+  Fiber sospeso nel blocco, per esempio un Enumerator esterno lasciato a metà su `Direct#stream`, teneva
+  un'operazione in corso per sempre: `close` e l'hook `at_exit` non fermavano notcurses, il terminale restava non
+  ripristinato e un nuovo init sollevava `InitError`. Ora `close` ferma subito, e la ripresa dell'Enumerator solleva
+  `ClosedError`. Cambia anche un `close` durante il blocco di `Direct#stream` (dal blocco, da un gestore `trap` o da
+  un altro thread): ferma notcurses subito, non più al ritorno di `stream`. Resta il limite per un Fiber sospeso nel
+  blocco di un callback chiamato dal C (`Visual#stream`, callback di resize): lo stop resta in attesa finché il
+  Fiber non riprende, perché dopo il blocco il C usa ancora il contesto.
+- `Plane#close`, `Plane#family_destroy` e `Widget#close` (con le sottoclassi) chiamati da un gestore `trap` che ha
+  interrotto un'operazione del wrapper non distruggono più l'oggetto mentre l'operazione lo usa (ICH-540). Prima la
+  funzione C interrotta girava su memoria liberata: per esempio un `Plane#close` dal gestore durante un `putstr`
+  sullo stesso piano terminava il processo con SIGSEGV. Ora la distruzione avviene alla fine
+  dell'operazione interrotta: fino ad allora l'oggetto resta aperto (un `render` nel gestore lo disegna ancora), e
+  un errore della distruzione esce dall'operazione interrotta. `Context#drop_planes` chiamato dallo stesso gestore
+  solleva `ContextError` e non distrugge niente: il gestore può segnare la richiesta, e il codice principale
+  chiamare `drop_planes` dopo. Fuori dai gestori `trap` la chiusura resta immediata. Per questo ogni metodo di
+  `Tabbed`, `Tree` e `Reel` che usa il widget è una sola operazione: un Fiber sospeso nel blocco di un tablet di
+  `Reel` rinvia lo stop del contesto finché non riprende, come nel blocco di un callback chiamato dal C.
 - `Plane#base` legge una cella base con un EGC di più di 4 byte anche quando l'egcpool del piano è pieno
   (ICH-592). `ncplane_base` copia l'EGC della base nel pool, e con il pool pieno `base` sollevava `PlaneError`
   («ncplane_base fallita (-1)») anche se la base era corretta. Ora, quando la copia non entra, il wrapper legge la

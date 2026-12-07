@@ -32,7 +32,10 @@ module Notcurses
   # false per i tablet sopra il fuoco: se il reel li taglia, resta visibile la
   # loro parte bassa (mettila in fondo), mentre ai tablet sotto il fuoco resta
   # la parte alta. Dentro il blocco non si possono chiamare i metodi che
-  # cambiano il reel, creare widget né distruggere piani (WidgetError).
+  # cambiano il reel, creare widget né distruggere piani (WidgetError). Il
+  # blocco gira dentro l'operazione del metodo che ridisegna: un Fiber
+  # sospeso nel blocco (per esempio un Enumerator esterno lasciato a metà)
+  # rinvia lo stop del contesto finché non riprende (vedi {Context#close}).
   #
   # Disposizione: il tablet con il fuoco resta dove era, se possibile; uno
   # che arriva da sotto (o da sopra) si appoggia al bordo inferiore (o
@@ -136,24 +139,33 @@ module Notcurses
     end
 
     # Distrugge i piani dei tablet e il piano del reel (i figli creati
-    # dall'utente passano al genitore). Idempotente.
+    # dall'utente passano al genitore). Idempotente. Da un gestore +trap+ vale
+    # quanto detto in {Widget#close}.
     #
     # @return [nil]
     # @raise [WidgetError] dentro il blocco di un tablet o un altro callback, o
     #   se un piano di un tablet ospita un altro widget aperto (chiudi prima
     #   quel widget)
-    def close
-      return nil if closed?
-
-      @context.check_not_in_callback!('Notcurses::Reel#close', WidgetError)
-      check_hosted_widgets!(@tablets)
-      super
-      @tablets.each(&:invalidate!)
-      @tablets = []
-      @focused = nil
-      nil
-    end
+    def close = super
     alias destroy close
+
+    # {#close} eseguito subito (vedi {Widget#close_now}).
+    # @api private
+    # @return [nil]
+    # @raise [WidgetError] come {#close}
+    def close_now
+      Guard.run do
+        return nil if closed?
+
+        @context.check_not_in_callback!('Notcurses::Reel#close', WidgetError)
+        check_hosted_widgets!(@tablets)
+        super
+        @tablets.each(&:invalidate!)
+        @tablets = []
+        @focused = nil
+        nil
+      end
+    end
 
     # Aggiunge un tablet e ridisegna. Il primo tablet di un reel vuoto prende
     # il fuoco.
@@ -175,20 +187,22 @@ module Notcurses
     #   tablet resta aggiunto; nessun tablet resta disegnato)
     # @raise [ClosedError] se il reel è chiuso
     def add(after: nil, before: nil, &block)
-      idle!
-      raise ArgumentError, 'add richiede un blocco che disegna il tablet' unless block
+      Guard.run do
+        idle!
+        raise ArgumentError, 'add richiede un blocco che disegna il tablet' unless block
 
-      ai = after.nil? ? nil : index_of(after, 'after')
-      bi = before.nil? ? nil : index_of(before, 'before')
-      if ai && bi && bi != (ai + 1) % @tablets.size
-        raise ArgumentError, 'add: before deve essere il tablet subito dopo after'
+        ai = after.nil? ? nil : index_of(after, 'after')
+        bi = before.nil? ? nil : index_of(before, 'before')
+        if ai && bi && bi != (ai + 1) % @tablets.size
+          raise ArgumentError, 'add: before deve essere il tablet subito dopo after'
+        end
+
+        tablet = Tablet.new(self, block)
+        @tablets.insert(ai ? ai + 1 : bi || @tablets.size, tablet)
+        @focused ||= tablet
+        layout_redraw
+        tablet
       end
-
-      tablet = Tablet.new(self, block)
-      @tablets.insert(ai ? ai + 1 : bi || @tablets.size, tablet)
-      @focused ||= tablet
-      layout_redraw
-      tablet
     end
 
     # Cancella un tablet, con i suoi piani, e ridisegna. Se aveva il fuoco, il
@@ -205,18 +219,20 @@ module Notcurses
     #   tablet resta cancellato)
     # @raise [ClosedError] se il reel è chiuso
     def delete(tablet)
-      idle!
-      i = index_of(tablet, 'tablet')
-      check_hosted_widgets!([tablet])
-      wipe(tablet)
-      @tablets.delete_at(i)
-      tablet.invalidate!
-      if @focused.equal?(tablet)
-        @focused = @tablets[i] || @tablets[i - 1]
-        @direction = :down
+      Guard.run do
+        idle!
+        i = index_of(tablet, 'tablet')
+        check_hosted_widgets!([tablet])
+        wipe(tablet)
+        @tablets.delete_at(i)
+        tablet.invalidate!
+        if @focused.equal?(tablet)
+          @focused = @tablets[i] || @tablets[i - 1]
+          @direction = :down
+        end
+        layout_redraw
+        self
       end
-      layout_redraw
-      self
     end
 
     # Ridisegna il reel: bordo e tablet visibili, chiamando i loro blocchi.
@@ -230,9 +246,11 @@ module Notcurses
     #   disegnato; il reel resta utilizzabile)
     # @raise [ClosedError] se il reel è chiuso
     def redraw
-      idle!
-      layout_redraw
-      self
+      Guard.run do
+        idle!
+        layout_redraw
+        self
+      end
     end
 
     # Sposta il fuoco sul tablet successivo e ridisegna. All'ultimo tablet il
@@ -357,15 +375,17 @@ module Notcurses
     end
 
     def move_focus(step)
-      idle!
-      return nil if @tablets.empty?
+      Guard.run do
+        idle!
+        return nil if @tablets.empty?
 
-      i = @tablets.index(@focused) + step
-      i = @infinite_scroll ? i % @tablets.size : i.clamp(0, @tablets.size - 1)
-      @focused = @tablets[i]
-      @direction = step.positive? ? :down : :up
-      layout_redraw
-      @focused
+        i = @tablets.index(@focused) + step
+        i = @infinite_scroll ? i % @tablets.size : i.clamp(0, @tablets.size - 1)
+        @focused = @tablets[i]
+        @direction = step.positive? ? :down : :up
+        layout_redraw
+        @focused
+      end
     end
 
     def layout_redraw
