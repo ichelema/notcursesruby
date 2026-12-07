@@ -129,7 +129,7 @@ nello stesso ordine.
   ha la riga del diff che la realizza. Una voce mancante si corregge; una voce realizzata in modo
   diverso torna al piano, oppure l'utente conferma il testo nuovo e il commento su Linear si
   aggiorna. La tabella «voce → riga» va nel corpo della PR, e i commit successivi che toccano quelle
-  righe la aggiornano (lotto 30).
+  righe la aggiornano.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
@@ -153,9 +153,9 @@ nello stesso ordine.
   completo, e la CI prova 5 ordini casuali. Usa il gate completo se il round cambia file in `spec/`:
   hook, `let!` e helper condivisi possono creare una dipendenza dall'ordine.
 - **PR**: nel corpo scrivi `Fixes ICH-<n>` per ogni issue che la PR risolve, ognuno sulla sua riga.
-  Per una issue del lotto che la PR non risolve usa `Refs ICH-<n>` (lotto 4: ICH-463). Non citare
-  issue fuori dal lotto, neanche con `Refs`: l'automazione GitHub → Linear le sposta a In Progress.
-  Dopo ogni evento della PR controlla lo stato delle issue in Linear.
+  Per una issue del lotto che la PR non risolve usa `Refs ICH-<n>`. Non citare issue fuori dal
+  lotto, neanche con `Refs`: l'automazione GitHub → Linear le sposta a In Progress. Dopo ogni evento
+  della PR controlla lo stato delle issue in Linear.
 - **CI**: prima della review e prima di chiedere il merge, segui la CI dell'ultimo commit spinto con
   `gh pr checks <n> --watch` (ICH-465: un job rosso è emerso solo nella review). Alla fine di
   `2_work-issue` non aspettarla: scrivi all'utente che la CI è in corso e non verificata, con il
@@ -199,7 +199,7 @@ committare: segnala all'utente che la chiusura resta da fare.
 1. Esegui su `master` i «Controlli finali» di [memory/fase-backlog.md](memory/fase-backlog.md),
    compresa la CI della PR e di `master`: con lo stesso albero fra il merge e l'ultimo commit della
    PR basta la CI della PR, e la run su `master` non si aspetta. Controlla in Linear che le issue
-   del lotto siano a Done, oppure nello stato scelto con l'utente (lotto 4: ICH-463 in Blocked).
+   del lotto siano a Done, oppure nello stato scelto con l'utente (per esempio Blocked).
 2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
    (regola 11).
 3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
