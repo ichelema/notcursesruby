@@ -176,6 +176,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#close`, `Plane#family_destroy` e `Widget#close` (con le sottoclassi) chiamati da un gestore `trap` che ha
+  interrotto un'operazione del wrapper non distruggono più l'oggetto mentre l'operazione lo usa (ICH-540). Prima la
+  funzione C interrotta girava su memoria liberata: per esempio un `Plane#close` dal gestore durante un `putstr`
+  sullo stesso piano terminava il processo con SIGSEGV. Ora la chiamata si riesegue, tale e quale, alla fine
+  dell'operazione interrotta: fino ad allora l'oggetto resta aperto (un `render` nel gestore lo disegna ancora), e
+  un errore della distruzione esce dall'operazione interrotta. `Context#drop_planes` chiamato dallo stesso gestore
+  solleva `ContextError` e non distrugge niente: il gestore può segnare la richiesta, e il codice principale
+  chiamare `drop_planes` dopo. Fuori dai gestori `trap` la chiusura resta immediata.
 - `Plane#base` legge una cella base con un EGC di più di 4 byte anche quando l'egcpool del piano è pieno
   (ICH-592). `ncplane_base` copia l'EGC della base nel pool, e con il pool pieno `base` sollevava `PlaneError`
   («ncplane_base fallita (-1)») anche se la base era corretta. Ora, quando la copia non entra, il wrapper legge la

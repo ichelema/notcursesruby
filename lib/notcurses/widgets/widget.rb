@@ -42,30 +42,48 @@ module Notcurses
 
     # Distrugge il widget e, se è suo, il piano. Idempotente.
     #
-    # Da un gestore +trap+ che poi torna al codice interrotto, la distruzione
-    # non è rinviata come in {Context#close}: se il segnale ha interrotto
-    # un'operazione sul widget o sul suo piano, il C usa memoria già liberata.
-    # Da un gestore +trap+ non chiudere un widget in uso (ICH-540).
+    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper (per
+    # esempio sul piano del widget), la distruzione avviene alla fine
+    # dell'operazione interrotta: fino ad allora il widget resta aperto. Un
+    # errore della distruzione esce dall'operazione interrotta (ICH-540).
     #
     # @return [nil]
     # @raise [WidgetError] dentro un callback chiamato da notcurses (il C sta
     #   ancora usando il widget)
     def close
+      return close_now unless Guard.interrupting?
       return nil if @closed
 
       @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
-      begin
-        destroy_native
-      ensure
-        @closed = true
-        @plane.invalidate! if @owns_plane
-        @context.planes_destroyed!
-        @context.disown(self)
-        @callbacks = nil
-      end
-      nil
+      Guard.later { close }
     end
     alias destroy close
+
+    # {#close} eseguito subito, anche da un gestore +trap+: lo usa il wrapper
+    # quando chiude un widget dentro una sua operazione (per esempio
+    # {Context#drop_planes}, che poi distrugge i piani). Una sola operazione
+    # per tutta la chiusura: le chiamate rinviate non girano a metà.
+    #
+    # @api private
+    # @return [nil]
+    # @raise [WidgetError] come {#close}
+    def close_now
+      Guard.run do
+        return nil if @closed
+
+        @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
+        begin
+          destroy_native
+        ensure
+          @closed = true
+          @plane.invalidate! if @owns_plane
+          @context.planes_destroyed!
+          @context.disown(self)
+          @callbacks = nil
+        end
+        nil
+      end
+    end
 
     private
 

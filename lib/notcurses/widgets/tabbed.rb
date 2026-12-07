@@ -107,24 +107,33 @@ module Notcurses
     end
 
     # Distrugge il widget, i tab e il piano con tutti i discendenti
-    # (+nctabbed_destroy+). Idempotente.
+    # (+nctabbed_destroy+). Idempotente. Da un gestore +trap+ vale quanto
+    # detto in {Widget#close}.
     #
     # @return [nil]
     # @raise [WidgetError] dentro un callback chiamato da notcurses, o se un
     #   discendente del piano è il piano di un altro widget aperto (chiudi
     #   prima quel widget)
-    def close
-      return nil if closed?
-
-      @context.check_not_in_callback!('Notcurses::Tabbed#close', WidgetError)
-      victims = Tabbed.descendants(@plane, except: @content_plane)
-      super
-      victims.each(&:invalidate!)
-      @tabs.each_value(&:invalidate!)
-      @tabs.clear
-      nil
-    end
+    def close = super
     alias destroy close
+
+    # {#close} eseguito subito (vedi {Widget#close_now}).
+    # @api private
+    # @return [nil]
+    # @raise [WidgetError] come {#close}
+    def close_now
+      Guard.run do
+        return nil if closed?
+
+        @context.check_not_in_callback!('Notcurses::Tabbed#close', WidgetError)
+        victims = Tabbed.descendants(@plane, except: @content_plane)
+        super
+        victims.each(&:invalidate!)
+        @tabs.each_value(&:invalidate!)
+        @tabs.clear
+        nil
+      end
+    end
 
     # Piano del widget (+nctabbed_plane+).
     # @return [Plane]
