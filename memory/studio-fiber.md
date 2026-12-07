@@ -227,8 +227,10 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
 7. **Warning di Ruby 4.0.** Lo scheduler consuma il warning di `IO::Buffer` all'avvio (D6): dopo, Ruby non lo
    scrive più nel processo, neanche per l'applicazione.
 8. **ICH-541.** Con gli handler sul Fiber del ciclo e la guardia dei callback, nessuna operazione del wrapper si
-   sospende dentro `Guard.run` per colpa dello scheduler della UI. ICH-541 resta per i Fiber dell'applicazione fuori
-   dalla UI (gruppo F).
+   sospende dentro `Guard.run` per colpa dello scheduler della UI. Per i Fiber dell'applicazione fuori dalla UI,
+   ICH-541 (lotto 31, PR #66) ha portato fuori da `Guard.run` i blocchi di `Direct#stream` e `Visual.from_plane`;
+   resta il limite dei blocchi dei callback C e dei tablet di `Reel` ([lezioni.md](lezioni.md), «Scelte di design
+   chiuse»).
 9. **ICH-602.** Il worker pool non serve: l'hook non vede le chiamate FFI, e sposterebbe notcurses su un altro
    thread contro la regola 3.
 

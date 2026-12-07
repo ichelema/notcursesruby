@@ -118,6 +118,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (`Plane#wide_cells`, ICH-556) rilegge `leny` e `lenx` prima di ogni riga e torna al controllo cella per cella se
   sono cambiati, anche prima della prima riga: la review della PR #65 ha trovato prima il SIGSEGV fra due righe,
   poi il `NoMethodError` con il piano rimpicciolito fra il ritaglio del rettangolo e la prima copia.
+- Una chiusura rinviata da un gestore `trap` protegge solo il codice che sta dentro la `Guard.run` interrotta: un
+  metodo che prende il puntatore in una run (`idle!`) e lo usa dopo, fuori, lascia scoperto il resto del metodo. Ogni
+  metodo di un widget che usa il puntatore è quindi una sola `Guard.run` (finding HIGH della review della PR #66, su
+  `Tabbed`, `Tree` e `Reel`). La chiamata in coda appartiene al Fiber interrotto: un Enumerator lascia quel Fiber
+  sospeso dentro l'operazione, e la coda aspetta la sua ripresa (lotto 31).
+- Su Ruby 3.1 con un Fiber scheduler `Util.blocking` esegue il blocco in un Fiber bloccante nuovo, e la sua pila non
+  ha la `Guard.run` dell'operazione: un controllo che legge `caller_locations` (`Guard.running_here?`) risponde
+  falso. Il codice che gira dentro un'operazione (chiamata C di `exclusive`, callback chiamati dal C con
+  `Util.guard`) passa da `Guard.blocking`, che scrive il Fiber dell'operazione nella chiave `OP_FIBER`; il ciclo di
+  `EventLoop`, fuori dalle operazioni, usa `Util.blocking`. Le due review della PR #66 hanno trovato il caso prima in
+  `exclusive`, poi nei callback; le spec falliscono senza il fix solo con `.claude/scripts/spec31` (lotto 31).
 
 ## Test e coverage
 
@@ -435,6 +446,23 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   dialoghi di `attached`), non controllato al prossimo uso: il controllo pigro non vede un'interruzione già finita.
   Limiti aperti: ICH-658 (cattura sostituita da un ridisegno durante il cambio di focus della pressione) e ICH-659
   (rilascio che sale se il suo callback fa cadere e ripristina la cattura): servono un'identità per ogni cattura.
+- Chiusure da un gestore `trap` e Fiber sospesi (ICH-540 e ICH-541, lotto 31, PR #66, scelte dell'utente del
+  2026-12-07 dopo il parere di `trinity:deep-reasoner`). ICH-540, «Rinvio + errore»: da un gestore che ha interrotto
+  un'operazione del thread principale (`Guard.interrupting?`: sonda `Mutex.new.synchronize` più `running_here?`),
+  `Plane#close`, `Plane#family_destroy` e `Widget#close` vanno in coda (`Guard.later`) e girano nella forma immediata
+  (`close_now`, `family_destroy_now`) all'uscita della `Guard.run` più esterna del Fiber interrotto; fino ad allora
+  l'oggetto risulta aperto. `Context#drop_planes` dal gestore solleva `ContextError`. Ogni metodo di `Tabbed`, `Tree`
+  e `Reel` che usa il widget è una sola operazione, e i blocchi dei tablet di `Reel` girano dentro l'operazione
+  (scelta «Reel in un'operazione» della review). ICH-541, «Blocco fuori»: il blocco di `Direct#stream` e di
+  `Visual.from_plane` gira fuori da `Guard.run`, così con un Enumerator lasciato a metà `close` ferma subito.
+  Limite documentato nello YARD: un Fiber sospeso nel blocco di un callback C (`Visual#stream`, resize) o di un
+  tablet di `Reel` rinvia lo stop fino alla ripresa, perché dopo il callback il C usa ancora il contesto
+  (`ffmpeg.c:513-548`). Scartati: «subito chiuso + distruzione C in coda» (double free con `family_destroy`, callback
+  di un oggetto zombie); `ContextError` per tutti i metodi (circa il 98% dei segnali in un'app che disegna sempre);
+  rinviare `drop_planes` (distruggerebbe anche i piani creati dopo la richiesta); il conteggio delle operazioni per
+  Fiber in `@ops` (un Fiber antenato riprende su memoria liberata, +48–50 ns per `Guard.run`); `Fiber#kill` (solo
+  da Ruby 3.3); lo stop nell'hook `at_exit`; per `Reel`, una `Guard.run` solo attorno ai passi C (double free a metà
+  di `wipe`). Lo stesso difetto in altri metodi che distruggono è ICH-671.
 
 ## Review
 
