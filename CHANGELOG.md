@@ -176,6 +176,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Direct#stream` e `Visual.from_plane` chiamano il blocco fuori dalle operazioni del wrapper (ICH-541). Prima un
+  Fiber sospeso nel blocco, per esempio un Enumerator esterno lasciato a metà su `Direct#stream`, teneva
+  un'operazione in corso per sempre: `close` e l'hook `at_exit` non fermavano notcurses, il terminale restava non
+  ripristinato e un nuovo init sollevava `InitError`. Ora `close` ferma subito, e la ripresa dell'Enumerator solleva
+  `ClosedError`. Cambia anche un `close` durante il blocco di `Direct#stream` (dal blocco, da un gestore `trap` o da
+  un altro thread): ferma notcurses subito, non più al ritorno di `stream`. Resta il limite per un Fiber sospeso nel
+  blocco di un callback chiamato dal C (`Visual#stream`, callback di resize): lo stop resta in attesa finché il
+  Fiber non riprende, perché dopo il blocco il C usa ancora il contesto.
 - `Plane#close`, `Plane#family_destroy` e `Widget#close` (con le sottoclassi) chiamati da un gestore `trap` che ha
   interrotto un'operazione del wrapper non distruggono più l'oggetto mentre l'operazione lo usa (ICH-540). Prima la
   funzione C interrotta girava su memoria liberata: per esempio un `Plane#close` dal gestore durante un `putstr`

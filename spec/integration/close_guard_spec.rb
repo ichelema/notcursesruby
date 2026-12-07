@@ -874,4 +874,176 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
   end
+
+  # Per ICH-541, dopo il prelude: ogni funzione ncdirect* chiamata con un
+  # puntatore già passato a ncdirect_stop fa uscire il figlio con 6.
+  def direct_hooks = <<~RUBY
+    Notcurses::FFI.singleton_class.prepend(Module.new do
+      Notcurses::FFI.singleton_methods.grep(/\\Ancdirect/).each do |name|
+        next if %i[ncdirect_stop ncdirect_init ncdirect_core_init].include?(name)
+
+        define_method(name) { |*args, &blk| use!(*args, name); super(*args, &blk) }
+      end
+    end)
+  RUBY
+
+  describe "Fiber sospeso nel blocco di un'operazione (ICH-541)" do
+    it "Enumerator su Direct#stream: close ferma subito, la ripresa dà ClosedError, un nuovo init riesce" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        e = d.to_enum(:stream, MKV)
+        first = e.next
+        busy = Notcurses::Guard.busy
+        d.close
+        stops = $stops
+        free = Notcurses.active_context.nil?
+        second = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        Notcurses::Direct.new(**OPTS).close
+        warn "first=\#{first} busy=\#{busy} stops=\#{stops} free=\#{free} second=\#{second} fine=\#{$stops}"
+        exit([first, busy, stops, free, second, $stops] == [0, 0, 1, true, :closed, 2] ? 0 : 4)
+      RUBY
+    end
+
+    it "Enumerator su Direct#stream lasciato a metà: l'hook at_exit ferma notcurses" do
+      output = expect_exit(<<~RUBY)
+        at_exit { puts "stops=\#{$stops}" } # registrato prima del require: gira dopo l'hook del wrapper
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        e = d.to_enum(:stream, MKV)
+        e.next
+        exit 0
+      RUBY
+      expect(output).to include("stops=1")
+    end
+
+    it "un close nel blocco di Direct#stream ferma subito; lo stream solleva ClosedError" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        blocks = 0
+        in_block = nil
+        begin
+          d.stream(MKV) { blocks += 1; d.close; in_block = $stops }
+          exit 3
+        rescue Notcurses::ClosedError
+          exit([blocks, in_block, $stops, Notcurses.active_context] == [1, 1, 1, nil] ? 0 : 4)
+        end
+      RUBY
+    end
+
+    it "un gestore che chiude durante il blocco ferma subito; durante un frame rinvia lo stop alla fine del frame" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        armed = false
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          define_method(:ncdirectf_render) do |*a|
+            Process.kill('USR1', Process.pid) if armed
+            armed = false
+            super(*a)
+          end
+        end)
+        log = []
+        d = Notcurses::Direct.new(**OPTS)
+        trap('USR1') { d.close; log << [:handler, $stops] }
+        begin
+          d.stream(MKV) { Process.kill('USR1', Process.pid); log << [:block, $stops] }
+          exit 3
+        rescue Notcurses::ClosedError
+          nil
+        end
+        d = Notcurses::Direct.new(**OPTS)
+        armed = true
+        begin
+          # il raster dello stesso frame solleva ClosedError: il blocco non gira, lo stop avviene all'uscita del frame
+          d.stream(MKV) { log << [:block, $stops] }
+          exit 3
+        rescue Notcurses::ClosedError
+          nil
+        end
+        warn "log=\#{log.inspect} stops=\#{$stops}"
+        exit(log == [[:handler, 1], [:block, 1], [:handler, 1]] && $stops == 2 ? 0 : 4)
+      RUBY
+    end
+
+    it "il blocco di Direct#stream riprende un Fiber che chiude: ClosedError, uno stop" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        closer = Enumerator.new { |y| y << :ready; d.close; y << :closed }
+        closer.next
+        begin
+          d.stream(MKV) { closer.next }
+          exit 3
+        rescue Notcurses::ClosedError
+          exit($stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+        end
+      RUBY
+    end
+
+    it "Direct#stream restituisce self, il valore di break, e lascia uscire una StopIteration del blocco" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{direct_hooks}
+        d = Notcurses::Direct.new(**OPTS)
+        frames = []
+        same = d.stream(MKV) { |i| frames << [i, Notcurses::Guard.busy] }.equal?(d)
+        broke = d.stream(MKV) { |i| break :out if i == 1 }
+        stop = begin
+          d.stream(MKV) { raise StopIteration }
+          :swallowed
+        rescue StopIteration
+          :raised
+        end
+        d.close
+        warn "frames=\#{frames.inspect} broke=\#{broke.inspect} stop=\#{stop}"
+        ok = same && frames.size > 1 && frames.map(&:last).uniq == [0] && broke == :out && stop == :raised
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    it "Enumerator sul blocco di Visual.from_plane: close ferma subito" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        nc.stdplane.putstr(' ')
+        e = Enumerator.new do |y|
+          Notcurses::Visual.from_plane(nc.stdplane, blitter: :ascii, rows: 1, cols: 1) { |v| y << v }
+        end
+        e.next
+        nc.close
+        exit($stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
+
+    # Limite residuo: il blocco di Visual#stream gira in un callback C, e dopo
+    # il callback il C usa ancora il contesto (ffmpeg.c:513-548)
+    it "Enumerator sul blocco di Visual#stream: lo stop resta rinviato, la ripresa lo completa" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        v = Notcurses::Visual.from_file(MKV)
+        e = Enumerator.new { |y| v.stream(blitter: :ascii) { |_p, at| y << at; nil } }
+        e.next
+        nc.close
+        deferred = [nc.closed?, $stops]
+        resumed = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        warn "deferred=\#{deferred.inspect} resumed=\#{resumed} stops=\#{$stops}"
+        exit(deferred == [true, 0] && resumed == :closed && $stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
+  end
 end

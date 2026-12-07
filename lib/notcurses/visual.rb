@@ -387,14 +387,16 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.from_plane(plane, blitter:, y: 0, x: 0, rows: nil, cols: nil, &block)
-      Guard.run do
+      created = Guard.run do
         raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
         begy, begx, leny, lenx = Util.c_region(y, x, rows, cols)
         ptr = FFI.ncvisual_from_plane(plane.to_ptr, Util.image_blitter_value(blitter), begy, begx, leny, lenx)
         wrap(plane.context, ptr, 'ncvisual_from_plane (blitter :default o :pixel? regione fuori dal piano? celle ' \
-                                 'con glifi diversi da spazi e blocchi?)', &block)
+                                 'con glifi diversi da spazi e blocchi?)')
       end
+      # il blocco gira fuori dall'operazione (ICH-541): un Fiber sospeso nel blocco non tiene in attesa lo stop
+      Util.with_resource(created, &block)
     end
 
     # Visual da una sequenza sixel (+ncvisual_from_sixel+), per esempio
@@ -1149,6 +1151,16 @@ module Notcurses
     # chiusura fisica avviene al ritorno, nel thread dello stream. Se il
     # processo esce prima di quel frame, il terminale può restare non
     # ripristinato.
+    #
+    # Fiber: il blocco gira dentro la chiamata C, che dopo il blocco usa
+    # ancora il contesto e il piano (ffmpeg.c:513-548). Un Fiber sospeso nel
+    # blocco (per esempio un Enumerator esterno lasciato a metà) tiene quindi
+    # lo stream in corso, e il thread risulta ancora dentro un callback: un
+    # close del contesto resta in attesa finché il Fiber non riprende, anche
+    # all'uscita del processo, e i metodi vietati nei callback sollevano un
+    # errore (per esempio close di questo visual o di un piano). Dopo il close
+    # del contesto, riprendere l'Enumerator (+next+) fa finire lo stream: lo
+    # stop avviene, e +next+ solleva ClosedError (ICH-541).
     #
     # @param plane [Plane, nil] piano di destinazione
     # @param timescale [Numeric] moltiplicatore delle durate dei frame, > 0
