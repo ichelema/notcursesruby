@@ -57,8 +57,9 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
   1,4 ms a 1 MB/s), che veniva da uno script non committato.
 - Blit con l'output su `/dev/null`, `xterm-256color`, media di 50 ripetizioni: `blit_rgba` 1x1 con il controllo
   circoscritto costa 0,017–0,019 ms su piani da 24x80 a 100x300, e `:half` a piano intero su 60x200 costa
-  0,11–0,17 ms. Il controllo dei glifi larghi di `:braille` porta un blit a piano intero a 20 ms, da 0,19 ms senza
-  (lotto 6 delle issue in Backlog, ICH-556).
+  0,11–0,17 ms. Il controllo dei glifi larghi di `:braille` portava un blit a piano intero a 20 ms, da 0,19 ms senza
+  (lotto 6 delle issue in Backlog); dal lotto 30 (ICH-556) costa circa 1 ms senza glifi larghi, e con il piano pieno
+  di glifi larghi resta come prima (circa 40 ms).
 - `Plane#rehearse!` (copia del piano con `ncplane_dup`) costa circa 0,6 ms con un egcpool da 16 MiB (lotto 8d).
 - `LogView` su un piano 60x200 (ICH-605, 2026-11-28, Ruby 4.0.7), blocchi da 8192 byte di righe da 80 caratteri: un
   disegno delle 60 righe visibili costa 2,8 ms (2,1 ms in `ncplane_putstr_yx`, 0,4 ms nel wrapper di `Plane#putstr`,

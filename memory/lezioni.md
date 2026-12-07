@@ -111,6 +111,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   stessa maschera dei trap. `Mutex#try_lock` non solleva e non serve come sonda. Costo circa 200 ns e un oggetto
   (provato su Ruby 3.1.7, 3.2.11, 3.3.13, 3.4.12 e 4.0.7; lotto 13, `EventLoop#trap_context?`). È un comportamento
   dell'implementazione, non una promessa: una spec in un processo figlio lo segnala se cambia.
+- Una scrittura in blocco da Ruby in un buffer C (`put_bytes` di `Visual#rotate`, lotto 30, ICH-554) chiede una
+  guardia di rientranza: un gestore `trap` gira fra la lettura dei campi privati e la scrittura, e un metodo che
+  rialloca il buffer farebbe scrivere in memoria liberata. Durante `rotate` i sei metodi che riallocano il buffer
+  sollevano `VisualError` (`@reshaping`). Una copia del framebuffer fatta da Ruby una riga alla volta
+  (`Plane#wide_cells`, ICH-556) rilegge `leny` e `lenx` prima di ogni riga e torna al controllo cella per cella se
+  sono cambiati, anche prima della prima riga: la review della PR #65 ha trovato prima il SIGSEGV fra due righe,
+  poi il `NoMethodError` con il piano rimpicciolito fra il ritaglio del rettangolo e la prima copia.
 
 ## Test e coverage
 
@@ -254,6 +261,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   trap che può attendere gira in `NcHelpers.run_child` (finding 4 della review della PR #61).
 - In una sessione di Claude Code isolata in un worktree (`EnterWorktree`) un comando Bash con la parola `trap` viene
   rifiutato, anche come argomento di `rspec -e`: filtra le spec sul nome del contesto (lotto 13).
+- Per provare una lettura oltre un buffer C senza crash, uno stub
+  `allow_any_instance_of(FFI::Pointer).to receive(:get_bytes).and_wrap_original` confronta offset e lunghezza con la
+  misura del buffer e restituisce zeri invece di leggere; `TracePoint.new(:c_return)` su una funzione C (per esempio
+  `ncplane_dim_yx`) fa da `trap` in un punto preciso (spec di `wide_cells`, PR #65).
 
 ## Scelte di design chiuse
 
@@ -556,3 +567,6 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 - Un ciclo di attesa `while pgrep -f '<testo>'` in un comando in background trova se stesso, perché il testo è nella
   sua riga di comando, e non finisce mai: nel lotto 12 ha tenuto fermo il gate per un'ora e mezza. Aspetta un pid
   con `kill -0 <pid>`, oppure lascia che `.claude/scripts/gate` rifiuti di partire e rilancialo.
+- In `4_review-fix-loop` la sessione resta nel checkout principale finché i reviewer non hanno finito: un
+  `EnterWorktree` nel worktree di implementazione isola anche i subagenti in corso, e la shell del reviewer rifiuta
+  ogni comando (round 2 della PR #65: la review ha verificato una parte dei punti solo leggendo il codice).

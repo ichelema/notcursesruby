@@ -56,14 +56,18 @@ Windows.
   `2_work-verify`; nessuna issue nuova. Lotto 29 (gruppo D, ICH-591 e ICH-592, PR #64, merge `0f4eac8`): una scrittura
   fallita di un EGC lungo lascia il glifo di arrivo anche con il pool quasi pieno, e `Plane#base` legge una base lunga
   con il pool pieno ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»), dopo 1 giro di `3_independent-review`
-  soft con un finding HIGH e tre LOW corretti, senza review mirata e senza `2_work-verify`; nessuna issue nuova. La storia dei lotti
+  soft con un finding HIGH e tre LOW corretti, senza review mirata e senza `2_work-verify`; nessuna issue nuova. Lotto 30 (gruppo E, ICH-554, ICH-556 e ICH-562,
+  PR #65, merge `88f152d`): `Visual#rotate` legge e scrive i pixel in blocco dai campi privati di `struct ncvisual`,
+  con una guardia contro i gestori `trap` ([lezioni.md](lezioni.md), «Gestori trap»), il controllo `:braille` legge
+  solo le celle larghe, e `blit_rgba` crea un solo `ncvisual`, dopo 3 round di `4_review-fix-loop` e un
+  `2_work-verify` PASS; il lotto ha aperto ICH-668 e ICH-669 (gruppi AF e AG di [piano.md](piano.md)). La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-06, dopo il lotto 29, restano 32 issue aperte: 2 nel lotto 15, 28 senza lotto (con
+- Al 2026-12-07, dopo il lotto 30, restano 31 issue aperte: 2 nel lotto 15, 27 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
   ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
-  ICH-659 del lotto 13b), ICH-463 e ICH-542 in Blocked.
+  ICH-659 del lotto 13b, ICH-668 e ICH-669 del lotto 30), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -86,9 +90,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | --- | --- | --- | --- | --- |
 | ICH-540 | Low | Bug | `Plane#close`, `#family_destroy`, `Widget#close` e `Context#drop_planes` da un gestore `trap` che torna al codice interrotto non rinviano la distruzione | Lotto 5. Limite nello YARD |
 | ICH-541 | Low | Bug | Un Fiber sospeso dentro un'operazione del wrapper tiene lo stop in attesa per sempre | Lotto 5. Limite nello YARD |
-| ICH-554 | Low | Performance | `Visual#rotate` chiama il C una volta per pixel: circa 0,9 s su 1024x1024 | Lotto 6. Accelerarlo può servire un cambio del layer FFI (regola 1) |
-| ICH-556 | Low | Performance | Il controllo dei glifi larghi dei blit `:braille` legge tutte le celle del rettangolo: 20 ms su un piano 60x200, contro 0,19 ms prima del lotto 6 | Lotto 6. Nelle celle con soli pixel trasparenti `braille_blit` azzera canali e stile e cambia gli alpha, ma non scrive l'EGC (`blit.c:1193-1215`) |
-| ICH-562 | Low | Bug, Performance | Un blit 1x1 di `Visual.blit_rgba` crea due `ncvisual` | Lotto 6 |
 | ICH-590 | Low | Bug | Kitty 0.51 disegna il coniugato devanagari "क्ष" largo 1, notcurses e Ghostty lo contano largo 2: su Kitty il testo dopo si sposta | Lotto 8d. La misura su Kitty serve all'utente (display); il comportamento lo sceglie l'utente |
 | ICH-596 | Low | Bug | Le righe finite di `LogView` non hanno un limite in byte: con `Subprocess` superano `max_partial_bytes` di al massimo un blocco da 8192 byte, con `append` diretto di un blocco solo restano intere | Lotto 9. Prima del fix l'utente sceglie la keyword e quale parte tenere oltre il limite |
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto solo su `ncvt`: prima del fix serve una prova su Ghostty e Kitty con un display (utente) |
@@ -96,8 +97,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | ICH-606 | Low | Improvement | Fiber scheduler di `EventLoop` (hook, `transfer`, `timeout_after`, `max_fps:`, `Error` con uno scheduler già attivo, warning di `IO::Buffer`) | Studio ICH-600, gruppo H. Bloccata da ICH-604 |
 | ICH-607 | Low | Improvement | `app.async` e `Task` (`wait`, `stop`, `alive?`, `pass`) | Studio ICH-600, gruppo H. Bloccata da ICH-606 |
 | ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606, che l'utente fa prima del fix. Il render rimandato deve partire anche senza eventi nuovi |
-
-- ICH-554 e ICH-556 hanno solo la label `Performance`: `1_create-worktree` può chiedere il prefisso del branch.
 
 ## Studi di design
 
