@@ -79,6 +79,13 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
   | `漢` | 2 | 2 | 2 | 2 | 2 |
   | coniugato `क्ष` | 2 | 2 | 1 | 2 | 2 |
 
+  Misure del 2026-12-07 (ICH-590), Kitty 0.51.1 su un display virtuale (`xvfb-run -a kitty --config NONE ...`;
+  colonna del cursore con CSI 6n, schermo con `kitty @ get-text` e `allow_remote_control`): i coniugati di
+  devanagari, bengali, gujarati, oriya, telugu e malayalam (`क्ष` `ক্ষ` `ક્ષ` `କ୍ଷ` `క్ష` `ക്ഷ`) sono larghi 1 su
+  Kitty e 2 per notcurses e per ncvt con 2027; con U+200C dopo il virama (`Notcurses.break_conjuncts`) sono larghi 2
+  dappertutto. Gurmukhi, tamil e kannada sono larghi 2 anche su Kitty. Con `"क्षab|"`, un render, poi `"X"` in
+  colonna 3 e un altro render, Kitty mostra `"क्षabX"`: il residuo si vede solo con due render.
+
 ### Prova rapida: `screen`
 
 Per controllare in un minuto cosa vede l'utente, anche durante l'implementazione (regola 22 di `memory/regole.md`: un

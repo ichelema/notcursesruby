@@ -238,7 +238,10 @@ module Notcurses
     # le bandiere, i congiunti devanagari come "क्ष"), e +ncreader_write_egc+
     # scrive solo il primo EGC della stringa: il wrapper passa i pezzi uno
     # alla volta, secondo la segmentazione di notcurses (+nccell_load+). Un
-    # grapheme diviso occupa quindi più celle.
+    # grapheme diviso occupa quindi più celle. Kitty 0.51 disegna un coniugato
+    # largo 1 colonna anche in due celle: su Kitty scrivi il testo di
+    # {Notcurses.break_conjuncts}; il testo che l'utente batte
+    # ({#offer_input}) il wrapper non lo cambia.
     #
     # @param text [String] testo UTF-8, senza caratteri di controllo tranne
     #   "\t" (diventa spazi fino alla tabulazione successiva)
