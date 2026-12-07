@@ -452,6 +452,29 @@ RSpec.describe Notcurses::Guard do
       expect(later_queue).to be_empty
     end
 
+    # La chiamata del Fiber sospeso può restare in testa alla coda a lungo
+    # (per sempre con un Enumerator lasciato a metà): le uscite delle altre
+    # operazioni non leggono la pila (review della PR #66, round 2, finding 2)
+    it "con in testa la chiamata di un Fiber sospeso, l'uscita di un'operazione non legge la pila" do
+      calls = []
+      fiber = Fiber.new do
+        described_class.run do
+          described_class.later { calls << :job }
+          Fiber.yield
+        end
+      end
+      begin
+        fiber.resume
+        allow(described_class).to receive(:caller_locations).and_call_original
+        described_class.run { nil }
+        expect(described_class).not_to have_received(:caller_locations)
+      ensure
+        fiber.resume if fiber.alive?
+      end
+      expect(calls).to eq([:job])
+      expect(later_queue).to be_empty
+    end
+
     it "l'uscita di un'operazione in un altro thread non esegue le chiamate" do
       calls = []
       described_class.later { calls << :job }

@@ -384,7 +384,8 @@ module Notcurses
       # successivi diventano avvisi, come tutti con failed (un'eccezione già
       # in volo) e come in settle.
       def resume(failed)
-        return unless Thread.current.equal?(Thread.main)
+        # prima della pila, che costa: la chiamata in testa di un Fiber sospeso può restarci a lungo
+        return unless Thread.current.equal?(Thread.main) && runnable?(@later.first)
 
         # su Ruby 3.1-3.3, con un'eccezione in volo, l'ensure di run ha un frame suo ("ensure in run")
         runs = caller_locations.count do |l|
@@ -393,10 +394,8 @@ module Notcurses
         return if runs > 1
 
         error = nil
-        while (entry = @later.first)
-          fiber, job = entry
-          break unless fiber.equal?(Fiber.current) || !fiber.alive?
-
+        while runnable?(entry = @later.first)
+          job = entry.last
           begin
             job.call
           rescue ClosedError
@@ -411,6 +410,15 @@ module Notcurses
           @later.shift
         end
         raise error if error
+      end
+
+      # true se la chiamata in coda (una voce [Fiber, chiamata] di {later})
+      # può girare nel Fiber corrente: è sua, o il suo Fiber è finito.
+      def runnable?(entry)
+        return false unless entry
+
+        fiber = entry.first
+        fiber.equal?(Fiber.current) || !fiber.alive?
       end
     end
     # rubocop:enable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable
