@@ -874,6 +874,30 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
+    # Con il contesto in chiusura il close rieseguito non fa niente: il widget
+    # resta fra i figli, e lo stop lo distrugge prima di notcurses_stop
+    # (review della PR #66, finding 2)
+    it "gestore { bar.close; nc.close } con un altro thread in un'operazione: un ncprogbar_destroy, prima dello stop" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
+        target = nc.stdplane.create_child(rows: 2, cols: 2)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        trap('USR1') { bar.close; nc.close }
+        $armed = :dim
+        target.dims
+        release << 1
+        t.join
+        warn "log=\#{$log.inspect} stops=\#{$stops}"
+        bar_at = $log.index(:ncprogbar_destroy)
+        exit($log.count(:ncprogbar_destroy) == 1 && bar_at < $log.index(:notcurses_stop) && $stops == 1 ? 0 : 4)
+      RUBY
+    end
+
     # Un metodo di Tabbed, Tree o Reel è una sola operazione: il gestore che
     # chiude il widget nella chiamata C del metodo, o in un suo passo interno
     # (Plane#dims), rinvia la distruzione alla fine del metodo (review della
