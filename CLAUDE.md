@@ -116,6 +116,10 @@ autorizzato il merge.
   modifiche sono già nel contesto. Per controllare file e perimetro bastano `git diff --stat origin/master` (commit e
   modifiche non committate) e `git status --short` (file nuovi); apri il diff di un solo file solo per un dubbio
   preciso. Il diff completo lo rileggono `2_work-simplify` e la review.
+- **Piano e diff**: prima della PR, ogni voce di «Cosa cambia» e ogni decisione pubblicata su Linear ha la riga del
+  diff che la realizza. Una voce mancante si corregge; una voce realizzata in modo diverso torna al piano, oppure
+  l'utente conferma il testo nuovo e il commento su Linear si aggiorna. La tabella «voce → riga» va nel corpo della
+  PR, e i commit successivi che toccano quelle righe la aggiornano (lotto 30).
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite completa con la
   coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage), una suite in ordine casuale con un
   seme nuovo (`--order rand`: il seme lo sceglie rspec) e `bundle exec rubocop`. La CI controlla l'ordine casuale e
