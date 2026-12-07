@@ -230,12 +230,9 @@ module Notcurses
       def interrupting?
         return false unless Thread.current.equal?(Thread.main) && !@ops.empty?
 
-        begin
-          Mutex.new.synchronize { nil }
-          false
-        rescue ThreadError
-          running_here?
-        end
+        Mutex.new.synchronize { false }
+      rescue ThreadError
+        running_here?
       end
 
       # Mette in coda una chiamata che il thread principale esegue
@@ -243,8 +240,8 @@ module Notcurses
       # La chiamata ricontrolla da sé se l'oggetto è già chiuso.
       #
       # @return [nil]
-      def later(&call)
-        @later << call
+      def later(&job)
+        @later << job
         nil
       end
 
@@ -357,9 +354,9 @@ module Notcurses
         end
         return if runs > 1
 
-        while (call = @later.first)
+        while (job = @later.first)
           begin
-            call.call
+            job.call
           rescue ClosedError
             nil
           rescue Exception => e # rubocop:disable Lint/RescueException
