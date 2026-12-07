@@ -976,6 +976,47 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
+    # Ruby 3.1 con un Fiber scheduler: anche il callback chiamato dal C gira in
+    # un Fiber bloccante nuovo (Util.guard), e la parte del callback di Tree
+    # fuori da callback_scope (prepare_item) non vedeva la run di
+    # Tree#redraw (review della PR #66, round 2, finding 1). Dalla 3.2 la spec
+    # passa anche senza il fix.
+    it "un close dal gestore nel callback di Tree#redraw sotto un Fiber scheduler si rinvia alla fine del redraw" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def nctree_redraw(p) = (use!(p, :nctree_redraw); super.tap { $log << :redraw })
+          def ncplane_erase(p) = (fire(:erase); use!(p, :ncplane_erase); super)
+          def nctree_destroy(p) = (destroyed!(p, :nctree_destroy); super)
+        end)
+        scheduler = Class.new do
+          def kernel_sleep(*) = true
+          def io_wait(_io, events, _timeout) = events
+          def block(*) = true
+          def unblock(*) = nil
+          def fiber_interrupt(*) = nil
+          def close = nil
+          def fiber(&block) = Fiber.new(blocking: false, &block).tap(&:resume)
+        end.new
+        tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 4, cols: 20), items: %w[a b]) do |p, v, _d|
+          p&.putstr(v, y: 0, x: 0)
+          1
+        end
+        trap('USR1') { tree.close }
+        $log.clear
+        $armed = :erase
+        Fiber.set_scheduler(scheduler)
+        Fiber.schedule { tree.redraw }
+        Fiber.set_scheduler(nil)
+        warn "log=\#{$log.inspect}"
+        at = $log.index(:nctree_destroy)
+        ok = $armed.nil? && tree.closed? && at && $log.index(:redraw) && $log.index(:redraw) < at
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
     # Il controllo dei widget aperti di family_destroy avviene alla
     # riesecuzione: un close del widget nello stesso gestore, anche lui
     # rinviato, conta (il consiglio «chiudi prima il widget»; review della PR
