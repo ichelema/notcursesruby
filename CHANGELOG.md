@@ -181,6 +181,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::UI::LogView`: anche le righe finite tengono al massimo `max_line_bytes:` byte (default 65 536), gli
+  ultimi del testo dopo l'ultimo "\r", a partire da un inizio di carattere UTF-8 (ICH-596). Prima il limite valeva
+  solo per la riga non finita: con `Subprocess` una riga finita lo superava di un blocco (300 000 byte senza "\n",
+  poi "\n", davano una riga di 70 624 byte), e una riga finita in un solo `append` restava intera
+  (`append("y" * 10_000_000 + "\n")` teneva 10 MB). Ogni riga tenuta ha ora i suoi byte: prima una riga accorciata
+  dal limite o da "\r" poteva trattenere tutto il blocco da cui veniva (due righe da 2000 byte, tagliate da blocchi
+  di 4 MB, trattenevano 12 MB). Memoria delle righe nel caso peggiore: `max_lines` righe da `max_line_bytes` byte,
+  62,5 MiB con i default. La keyword si chiamava `max_partial_bytes:`, mai uscita in una release.
 - Su Kitty un testo con un coniugato indiano ("क्ष", "नमस्ते") resta allineato se l'applicazione lo passa da
   `Notcurses.break_conjuncts` (ICH-590). Kitty 0.51 disegna il coniugato largo 1 colonna, anche quando la consonante
   arriva con una scrittura successiva, mentre notcurses 3.0.17 e Ghostty 1.4 lo contano largo 2: il testo dopo si
@@ -363,7 +371,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   64 KB a 100 KB/s) tenendo il GVL. Cambia il comportamento: con il terminale riaperto il testo di `Direct` non
   passa più dallo stdout della libc, e un `$stdout.reopen` dopo l'init non sposta più l'output di `Direct`; in quel
   caso `close` porta il fd 1 su `/dev/null` durante lo stop, come con un output su file.
-- `Notcurses::UI::LogView`: la riga non finita ha un limite in byte, `max_partial_bytes:` di `LogView.new` (default
+- `Notcurses::UI::LogView`: la riga non finita ha un limite in byte, `max_line_bytes:` di `LogView.new` (default
   65 536, minimo 4); oltre il limite i byte più vecchi escono, a partire da un inizio di carattere UTF-8 (ICH-230).
   Prima un produttore senza "\n" faceva crescere la riga senza limite, e ogni `append` costava di più: 4,7 s per il
   primo MiB in blocchi da 4 KiB, 14 s per il secondo; ora circa 0,6 s per MiB. "\r" sostituisce la riga, anche in
