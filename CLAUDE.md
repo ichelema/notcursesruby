@@ -85,9 +85,6 @@ nello stesso ordine.
 | 7     | Merge della PR                                               | Lo fa l'utente, alle condizioni della regola «Merge»                                                                                                                                                                                                                                                                                                                                                                          |
 | 8     | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge»                                                                                                                                                                                                                                                                                                                                                                  |
 
-I passi 3–5 sono la catena dei lotti 7, 8b e 8c. Il lotto 8 ha saltato la review: l'utente era
-assente e ha autorizzato il merge.
-
 ### Regole
 
 - **Passo 0** (scelta dell'utente del 2026-11-18): prima del worktree, per ogni issue spiega in modo
