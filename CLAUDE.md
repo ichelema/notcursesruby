@@ -7,27 +7,28 @@ le regole vincolanti sono in [memory/regole.md](memory/regole.md). Il prossimo p
 
 ## Struttura delle cartelle
 
-| Percorso                                     | Contenuto                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/notcurses/ffi/`, `lib/notcurses/ffi.rb` | Fase 1, layer FFI raw (`Notcurses::FFI`): cambialo solo con l'approvazione dell'utente (regola 1)                                                                                                                                                                                                                                           |
-| `lib/notcurses/`                             | Fase 2, wrapper idiomatico: `Context`, `Plane`, `Visual`, `Direct`, `Cell`, `Guard`, `Util` e gli altri                                                                                                                                                                                                                                     |
-| `lib/notcurses/widgets/`                     | Widget di notcurses: `Reader`, `Menu`, `Tree`, `Tabbed`, `Plot` e gli altri                                                                                                                                                                                                                                                                 |
-| `lib/notcurses/ui/`                          | Fase 3, framework `Notcurses::UI`: `EventLoop`, `App`, contenitori, `Dialog`, `TextInput` e gli altri componenti                                                                                                                                                                                                                            |
-| `spec/`                                      | Suite RSpec: unità in `spec/notcurses/`, pty in `spec/integration/`, prove grafiche in `spec/graphics/` (`NC_GRAPHICS=1`), helper in `spec/support/`                                                                                                                                                                                        |
-| `examples/`                                  | `demo.rb`, nel pacchetto della gem                                                                                                                                                                                                                                                                                                          |
-| `benchmark/`                                 | `plane_writes.rb`: scritture di `Plane` contro la FFI diretta (ICH-594); `fiber/`: thread di `Notcurses::UI` contro Fiber (studio ICH-600); `ractor/`: calcolo in Ractor contro `Thread` e handler (studio ICH-601); `gvl/`: scritture sul terminale con e senza GVL, su un terminale lento (studio ICH-602). Fuori dal pacchetto della gem |
-| `notcurses/`                                 | Submodule: sorgenti C di notcurses 3.0.17, per leggere i percorsi C (regola 20)                                                                                                                                                                                                                                                             |
-| `libnotcurses-sys/`                          | Submodule: binding Rust di notcurses, riferimento della Fase 1                                                                                                                                                                                                                                                                              |
-| `.github/workflows/ci.yml`                   | CI: matrice Ruby 3.1–4.0 in un container Arch Linux                                                                                                                                                                                                                                                                                         |
-| `handoff.md`                                 | Cosa fare nella prossima sessione                                                                                                                                                                                                                                                                                                           |
-| `memory/`                                    | Memoria del progetto, con l'indice in `memory/indice.md`                                                                                                                                                                                                                                                                                    |
-| `CHANGELOG.md`                               | Una voce per ogni fix in `[Non rilasciato]` (regola 11)                                                                                                                                                                                                                                                                                     |
-| `hindsight.config.json`                      | Missioni e pagine del bank Hindsight del progetto                                                                                                                                                                                                                                                                                           |
-| `.claude/skills/`                            | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `context7-mcp`                                                                                                                                                                                                |
-| `.claude/scripts/spec31`                     | Spec con Ruby 3.1.7 (regola 21)                                                                                                                                                                                                                                                                                                             |
-| `.claude/scripts/gate`                       | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree                                                                                                                                                                                                                  |
-| `.claude/rules/context7.md`                  | Quando usare Context7                                                                                                                                                                                                                                                                                                                       |
-| `.claude/worktrees/`                         | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch), creati da `3_independent-review` e `4_review-fix-loop`                                                                                                                                                             |
+<!-- prettier-ignore -->
+| Percorso | Contenuto |
+|---|---|
+| `lib/notcurses/ffi/`, `lib/notcurses/ffi.rb` | Fase 1, layer FFI raw (`Notcurses::FFI`): cambialo solo con l'approvazione dell'utente (regola 1) |
+| `lib/notcurses/` | Fase 2, wrapper idiomatico: `Context`, `Plane`, `Visual`, `Direct`, `Cell`, `Guard`, `Util` e gli altri |
+| `lib/notcurses/widgets/` | Widget di notcurses: `Reader`, `Menu`, `Tree`, `Tabbed`, `Plot` e gli altri |
+| `lib/notcurses/ui/` | Fase 3, framework `Notcurses::UI`: `EventLoop`, `App`, contenitori, `Dialog`, `TextInput` e gli altri componenti |
+| `spec/` | Suite RSpec: unità in `spec/notcurses/`, pty in `spec/integration/`, prove grafiche in `spec/graphics/` (`NC_GRAPHICS=1`), helper in `spec/support/` |
+| `examples/` | `demo.rb`, nel pacchetto della gem |
+| `benchmark/` | `plane_writes.rb`: scritture di `Plane` contro la FFI diretta (ICH-594); `fiber/`: thread di `Notcurses::UI` contro Fiber (studio ICH-600); `ractor/`: calcolo in Ractor contro `Thread` e handler (studio ICH-601); `gvl/`: scritture sul terminale con e senza GVL, su un terminale lento (studio ICH-602). Fuori dal pacchetto della gem |
+| `notcurses/` | Submodule: sorgenti C di notcurses 3.0.17, per leggere i percorsi C (regola 20) |
+| `libnotcurses-sys/` | Submodule: binding Rust di notcurses, riferimento della Fase 1 |
+| `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
+| `handoff.md` | Cosa fare nella prossima sessione |
+| `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
+| `CHANGELOG.md` | Una voce per ogni fix in `[Non rilasciato]` (regola 11) |
+| `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
+| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `context7-mcp` |
+| `.claude/scripts/spec31` | Spec con Ruby 3.1.7 (regola 21) |
+| `.claude/scripts/gate` | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree |
+| `.claude/rules/context7.md` | Quando usare Context7 |
+| `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch), creati da `3_independent-review` e `4_review-fix-loop` |
 
 ## Come riprendere il lavoro
 
@@ -73,17 +74,18 @@ argomenti in un blocco di codice e fermati. `<ID...>` sono gli ID delle issue de
 di `memory/piano.md`. I comandi successivi trovano il worktree da quegli ID, quindi passali sempre
 nello stesso ordine.
 
-| Passo | Comando                                                      | Cosa fa                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ----- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | —                                                            | Spiega all'utente le issue del lotto (regola «Passo 0»), poi proponi il passo 1                                                                                                                                                                                                                                                                                                                                               |
-| 1     | `/trinity:workflow:1_create-worktree master <ID...>`         | Crea il branch `<prefisso>/<ID-numeri>` (per esempio `bug/ICH-582-586`) e il worktree in `.claude/worktrees/`                                                                                                                                                                                                                                                                                                                 |
-| 2     | `/trinity:workflow:2_work-issue <ID...>`                     | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge                                                                                                                                                                                                                                                                                                                                           |
-| 3     | `/trinity:workflow:2_work-simplify <ID...>`                  | Semplifica il codice della PR                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 4     | `/trinity:workflow:2_work-verify <ID...>`                    | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`)                                                                                                                                                                                                                                                                                                                                              |
-| 5     | `/trinity:workflow:3_independent-review <ID...> soft`        | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
-| 6     | `/trinity:workflow:4_review-fix-loop <ID...>`                | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round                                                                                                                                                                                                                                                                                                                     |
-| 7     | Merge della PR                                               | Lo fa l'utente, alle condizioni della regola «Merge»                                                                                                                                                                                                                                                                                                                                                                          |
-| 8     | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge»                                                                                                                                                                                                                                                                                                                                                                  |
+<!-- prettier-ignore -->
+| Passo | Comando | Cosa fa |
+|---|---|---|
+| 0 | — | Spiega all'utente le issue del lotto (regola «Passo 0»), poi proponi il passo 1 |
+| 1 | `/trinity:workflow:1_create-worktree master <ID...>` | Crea il branch `<prefisso>/<ID-numeri>` (per esempio `bug/ICH-582-586`) e il worktree in `.claude/worktrees/` |
+| 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
+| 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
+| 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
+| 5 | `/trinity:workflow:3_independent-review <ID...> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
+| 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
+| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
 
 ### Regole
 
@@ -281,13 +283,14 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
 - **Pagine**: all'avvio l'hook mostra solo «Apprendimenti ricorrenti e criticità». Le altre pagine
   del bank si leggono con `mcp__hindsight__get_page` e il loro id:
 
-  | Pagina       | `page_id`                             |
-  | ------------ | ------------------------------------- |
-  | Decisions    | `kp-c3dd7611dd4241e59f78a2f4c5bef7b7` |
-  | Conventions  | `kp-6f61308e979c4ac9af6a7bdd04380674` |
+  <!-- prettier-ignore -->
+  | Pagina | `page_id` |
+  |---|---|
+  | Decisions | `kp-c3dd7611dd4241e59f78a2f4c5bef7b7` |
+  | Conventions | `kp-6f61308e979c4ac9af6a7bdd04380674` |
   | Feature Work | `kp-aff9265353e44ad59becc8c348866568` |
-  | Components   | `kp-fd4bf1b142474195ae2cc71a7a9d02c4` |
-  | Concepts     | `kp-28fe77ea68e142ac9bdc3db7505fc546` |
+  | Components | `kp-fd4bf1b142474195ae2cc71a7a9d02c4` |
+  | Concepts | `kp-28fe77ea68e142ac9bdc3db7505fc546` |
 
   Se `get_page` risponde che la pagina non esiste, trova l'id con `mcp__hindsight__search_pages` e
   correggi questa tabella. È testo già sintetizzato, senza chiamate LLM; come il recall, è un
