@@ -24,9 +24,9 @@ Per notcurses salta `resolve-library-id` e usa questi ID:
   funzionamento interno.
 
 Le man page installate restano la fonte autorevole per firme, valori di ritorno, flag, costanti e
-proprietà dei puntatori: per questi dettagli usa prima la skill `notcurses-man`. Le man page
-corrispondono alla versione installata, mentre Context7 può indicizzare una versione diversa. Se
-Context7 e le man page non concordano, vale la man page.
+proprietà dei puntatori: per questi dettagli leggi prima `.claude/skills/notcurses-man/SKILL.md` e
+seguilo. Le man page corrispondono alla versione installata, mentre Context7 può indicizzare una
+versione diversa. Se Context7 e le man page non concordano, vale la man page.
 
 ## Passi
 
