@@ -24,7 +24,7 @@ le regole vincolanti sono in [memory/regole.md](memory/regole.md). Il prossimo p
 | `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
 | `CHANGELOG.md` | Una voce per ogni fix in `[Non rilasciato]` (regola 11) |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
-| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `context7-mcp` |
+| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
 | `.claude/scripts/spec31` | Spec con Ruby 3.1.7 (regola 21) |
 | `.claude/scripts/gate` | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree |
 | `.claude/rules/context7.md` | Quando usare Context7 |
@@ -85,7 +85,7 @@ nello stesso ordine.
 | 5 | `/trinity:workflow:3_independent-review <ID...> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
-| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura della skill `chiusura-lotto` |
+| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
 
 ### Regole
 
@@ -190,10 +190,10 @@ nello stesso ordine.
 
 ### Chiusura del lotto e handoff.md
 
-Dopo il merge della PR, `5_remove-worktree` esegue la procedura di chiusura della skill
-`chiusura-lotto`: caricala ed eseguila per intero e in ordine, senza aspettare che l'utente la
-chieda. Carica la stessa skill per riscrivere [handoff.md](handoff.md) quando l'utente chiude la
-sessione.
+Dopo il merge della PR, `5_remove-worktree` esegue la procedura di chiusura di
+`.claude/skills/chiusura-lotto/SKILL.md`: leggi il file per intero ed eseguila in ordine, senza
+aspettare che l'utente la chieda. Leggi lo stesso file per riscrivere [handoff.md](handoff.md)
+quando l'utente chiude la sessione.
 
 ## Memoria del progetto
 
@@ -259,42 +259,10 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   correggi questa tabella. È testo già sintetizzato, senza chiamate LLM; come il recall, è un
   consiglio da controllare sul codice.
 
-- **Retain** (`mcp__hindsight__retain`) al passo 6 della chiusura e alla fine di ogni task
-  significativo fuori dai lotti: cause radice, correzioni (file e metodo), decisioni dell'utente con
-  la motivazione, approcci scartati e trappole delle spec. Il retain è asincrono: restituisce un
-  `operation_id`, e i fatti diventano cercabili quando l'estrazione finisce.
-  - `context`: una sola riga, che inizia con `Claude Code riferisce il proprio lavoro:` e nomina il
-    dominio, per esempio
-    `Claude Code riferisce il proprio lavoro: notcursesruby, lotto 8c delle issue in Backlog (init con un terminale muto)`.
-  - `content`: testo ricco e concreto, in italiano, in forma attiva, con soggetto `Claude Code`.
-    Comandi, path, nomi di metodi e di funzioni C, hash e numeri di issue restano alla lettera.
-  - `tags`: `["claude-code", "repo:notcursesruby"]`. Aggiungi `branch:<nome>` solo per un fatto
-    valido su un solo branch; per un fatto valido in tutti i progetti usa solo `claude-code`. Nessun
-    altro tag.
-- Non salvare segreti, stato della sessione, output grezzo dei tool, fatti già nel codice o nella
-  storia git, o regole già scritte in questo file o in `memory/regole.md`.
-- **Reflect** (`mcp__hindsight__reflect`) quando serve una sintesi o un giudizio su molte memorie,
-  non un fatto singolo:
-  - negli studi di design (per esempio ICH-601 e ICH-602), prima del passo 0, per mettere insieme
-    misure, decisioni e approcci scartati;
-  - quando l'utente chiede un approfondimento più esaustivo («cosa sai di…», «ricostruisci tutto
-    su…»), dopo le ricerche larghe e mirate di `references/consultare-memoria.md` della skill
-    `trinity:hindsight`.
-
-  ```json
-  {
-    "query": "<domanda>",
-    "context": "<perché serve>",
-    "budget": "mid",
-    "max_tokens": 2000,
-    "tags": ["claude-code", "repo:notcursesruby"],
-    "tags_match": "any"
-  }
-  ```
-
-  Fai sempre prima il recall: reflect costa più chiamate LLM. Confronta la risposta con i fatti dei
-  recall: reflect mette ordine, non aggiunge fatti. Controlla sul codice ogni fatto mutabile. Per un
-  fatto singolo bastano recall e pagine.
-
+- **Retain e reflect**: il retain (`mcp__hindsight__retain`) al passo 6 della chiusura e alla fine
+  di ogni task significativo fuori dai lotti; il reflect (`mcp__hindsight__reflect`) negli studi di
+  design e negli approfondimenti chiesti dall'utente. Prima di chiamarli leggi
+  `.claude/skills/hindsight-notcursesruby/SKILL.md`: formato di `context`, `content` e `tags`, cosa
+  non salvare e quando il reflect serve.
 - I subagenti non leggono Hindsight: copia nel loro prompt i fatti utili, con la data o la fonte.
 - Se il server non risponde, prosegui e dillo in una riga.
