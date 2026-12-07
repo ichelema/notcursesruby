@@ -191,7 +191,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   dell'operazione interrotta: fino ad allora l'oggetto resta aperto (un `render` nel gestore lo disegna ancora), e
   un errore della distruzione esce dall'operazione interrotta. `Context#drop_planes` chiamato dallo stesso gestore
   solleva `ContextError` e non distrugge niente: il gestore può segnare la richiesta, e il codice principale
-  chiamare `drop_planes` dopo. Fuori dai gestori `trap` la chiusura resta immediata.
+  chiamare `drop_planes` dopo. Fuori dai gestori `trap` la chiusura resta immediata. Per questo ogni metodo di
+  `Tabbed`, `Tree` e `Reel` che usa il widget è una sola operazione: un Fiber sospeso nel blocco di un tablet di
+  `Reel` rinvia lo stop del contesto finché non riprende, come nel blocco di un callback chiamato dal C.
 - `Plane#base` legge una cella base con un EGC di più di 4 byte anche quando l'egcpool del piano è pieno
   (ICH-592). `ncplane_base` copia l'EGC della base nel pool, e con il pool pieno `base` sollevava `PlaneError`
   («ncplane_base fallita (-1)») anche se la base era corretta. Ora, quando la copia non entra, il wrapper legge la

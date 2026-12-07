@@ -873,6 +873,78 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         exit(now == [true, true] ? 0 : 4)
       RUBY
     end
+
+    # Un metodo di Tabbed, Tree o Reel è una sola operazione: il gestore che
+    # chiude il widget nella chiamata C del metodo, o in un suo passo interno
+    # (Plane#dims), rinvia la distruzione alla fine del metodo (review della
+    # PR #66, finding 1)
+    tabbed = "w = Notcurses::Tabbed.new(nc.stdplane.create_child(rows: 4, cols: 20))\nw.add('a') { |_t, _c| }"
+    tabbed_hooks = "def nctabbed_redraw(p) = (fire(:redraw); use!(p, :nctabbed_redraw); $log << :redraw; super)\n" \
+                   "def nctabbed_destroy(p) = (destroyed!(p, :nctabbed_destroy); super)"
+    tree = "w = Notcurses::Tree.new(nc.stdplane.create_child(rows: 4, cols: 20), items: %w[a b]) " \
+           "{ |p, v, _d| p&.putstr(v, y: 0, x: 0); 1 }"
+    tree_hooks = "def nctree_redraw(p) = (fire(:redraw); use!(p, :nctree_redraw); $log << :redraw; super)\n" \
+                 "def nctree_next(p) = (fire(:next); use!(p, :nctree_next); $log << :next; super)\n" \
+                 "def nctree_destroy(p) = (destroyed!(p, :nctree_destroy); super)"
+    reel = "w = Notcurses::Reel.new(nc.stdplane.create_child(rows: 8, cols: 20))\n" \
+           "w.add { |t, _top| t.plane&.putstr('x', y: 0, x: 0); 1 }"
+    {
+      "Tabbed#redraw, nella chiamata C" => [tabbed, tabbed_hooks, :redraw, "w.redraw", "w", :nctabbed_destroy],
+      "Tabbed#redraw, in Plane#dims" => [tabbed, tabbed_hooks, :dim, "w.redraw", "w", :nctabbed_destroy],
+      "Tree#next, nella chiamata C" => [tree, tree_hooks, :next, "w.next", "'b'", :nctree_destroy],
+      "Tree#redraw, nella chiamata C" => [tree, tree_hooks, :redraw, "w.redraw", "w", :nctree_destroy],
+      "Reel#redraw, in ncplane_family_destroy" => [reel, "", :family, "w.redraw", "w", :ncplane_destroy],
+      "Reel#redraw, in Plane#dims" => [reel, "", :dim, "w.redraw", "w", :ncplane_destroy]
+    }.each do |name, (setup, hooks, point, call, value, destroy)|
+      it "#{name}: il widget si distrugge alla fine del metodo interrotto" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          Notcurses::FFI.singleton_class.prepend(Module.new do
+            #{hooks}
+          end)
+          #{setup}
+          trap('USR1') { w.close }
+          $log.clear
+          $armed = #{point.inspect}
+          value = #{call}
+          begin
+            #{call}
+            warn "nessun ClosedError: log=\#{$log.inspect}"
+            exit 3
+          rescue Notcurses::ClosedError
+            warn "log=\#{$log.inspect}"
+            exit($armed.nil? && value == #{value} && w.closed? && $log.index(#{destroy.inspect}) ? 0 : 4)
+          ensure
+            nc.close
+          end
+        RUBY
+      end
+    end
+
+    # Un Fiber sospeso nel blocco di un tablet tiene in corso l'operazione di
+    # Reel#redraw, come un callback C: lo stop resta rinviato, e la ripresa lo
+    # completa (YARD di Context#close)
+    it "Enumerator sul blocco di un tablet di Reel: lo stop resta rinviato, la ripresa lo completa" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        reel = Notcurses::Reel.new(nc.stdplane.create_child(rows: 8, cols: 20))
+        $y = nil
+        reel.add { |_t, _top| $y ? $y << :tablet : nil; 1 }
+        e = Enumerator.new { |y| $y = y; reel.redraw }
+        e.next
+        nc.close
+        deferred = [nc.closed?, $stops]
+        resumed = begin
+          e.next
+        rescue Notcurses::ClosedError
+          :closed
+        end
+        warn "deferred=\#{deferred.inspect} resumed=\#{resumed} stops=\#{$stops}"
+        exit(deferred == [true, 0] && resumed == :closed && $stops == 1 && Notcurses.active_context.nil? ? 0 : 4)
+      RUBY
+    end
   end
 
   # Per ICH-541, dopo il prelude: ogni funzione ncdirect* chiamata con un
