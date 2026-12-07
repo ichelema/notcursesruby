@@ -24,7 +24,7 @@ le regole vincolanti sono in [memory/regole.md](memory/regole.md). Il prossimo p
 | `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
 | `CHANGELOG.md` | Una voce per ogni fix in `[Non rilasciato]` (regola 11) |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
-| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `context7-mcp` |
+| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `context7-mcp` |
 | `.claude/scripts/spec31` | Spec con Ruby 3.1.7 (regola 21) |
 | `.claude/scripts/gate` | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree |
 | `.claude/rules/context7.md` | Quando usare Context7 |
@@ -85,7 +85,7 @@ nello stesso ordine.
 | 5 | `/trinity:workflow:3_independent-review <ID...> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
-| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue «Chiusura dopo il merge» |
+| 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura della skill `chiusura-lotto` |
 
 ### Regole
 
@@ -188,49 +188,12 @@ nello stesso ordine.
   submodule nei worktree non serve. Nei worktree di review vale «Dopo il report» di
   `3_independent-review`, che vieta `--force`.
 
-### Chiusura dopo il merge
+### Chiusura del lotto e handoff.md
 
-`5_remove-worktree` esegue questa procedura dopo il merge, per intero e in ordine, senza aspettare
-che l'utente la chieda. La chiusura si può eseguire anche da sola, senza `5_remove-worktree`, da una
-sessione nel checkout principale: in questo caso porta prima `master` in pari con
-`git pull --ff-only origin master`. Prima dei controlli e prima di scrivere, controlla che il
-checkout principale sia su `master`, allineato a `origin/master`, e che `git status` sia vuoto: così
-i controlli provano il codice di `origin/master`. Se una condizione manca, non scrivere e non
-committare: segnala all'utente che la chiusura resta da fare.
-
-1. Esegui su `master` i «Controlli finali» di [memory/fase-backlog.md](memory/fase-backlog.md),
-   compresa la CI della PR e di `master`: con lo stesso albero fra il merge e l'ultimo commit della
-   PR basta la CI della PR, e la run su `master` non si aspetta. Controlla in Linear che le issue
-   del lotto siano a Done, oppure nello stato scelto con l'utente (per esempio Blocked).
-2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
-   (regola 11).
-3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
-   in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`.
-4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi». In
-   [memory/fase-backlog.md](memory/fase-backlog.md) aggiorna «Avanzamento».
-5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
-6. Fai il retain in Hindsight (sezione «Hindsight»).
-7. Riscrivi [handoff.md](handoff.md) (sezione «Come scrivere handoff.md»).
-
-### Come scrivere handoff.md
-
-[handoff.md](handoff.md) dice solo cosa fare nella prossima sessione. Riscrivilo per intero quando
-l'utente chiude la sessione e alla fine di «Chiusura dopo il merge». Scrivilo nel checkout
-principale, su `master`: la sessione nuova legge quel file. Committalo da solo con
-`docs(handoff): <stato in breve> [skip ci]` e fai il push. Se la sessione è in un worktree e non può
-scrivere nel checkout principale, mostra all'utente il testo nuovo e chiedigli di salvarlo da una
-sessione nel checkout principale. Tre sezioni:
-
-- **Stato**: data, ultimo merge su `master` (PR e commit), lotto, branch, worktree e PR in corso,
-  ultima suite: la CI di `master` sull'ultimo merge (run e esito), o quella dell'ultimo commit della
-  PR quando il merge ha lo stesso albero, o l'ultimo gate se un lotto è in corso.
-- **Prossimo passo**: passi numerati, con il comando da proporre all'utente. Il primo passo rimanda
-  ai passi 1–5 di «Come riprendere il lavoro» e comincia con «Se non li hai già fatti»: i passi 1–5
-  sono la preparazione, il passo 6 rimanda a questa lista.
-- **Decisioni che servono all'utente**: le domande aperte, oppure «Nessuna».
-
-Non scrivere in `handoff.md` la storia del lavoro (è in git, in Linear e nelle PR) né i fatti
-durevoli (vanno in `memory/`).
+Dopo il merge della PR, `5_remove-worktree` esegue la procedura di chiusura della skill
+`chiusura-lotto`: caricala ed eseguila per intero e in ordine, senza aspettare che l'utente la
+chieda. Carica la stessa skill per riscrivere [handoff.md](handoff.md) quando l'utente chiude la
+sessione.
 
 ## Memoria del progetto
 

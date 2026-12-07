@@ -1,0 +1,52 @@
+---
+name: chiusura-lotto
+description: Procedura di notcursesruby dopo il merge della PR di un lotto («Chiusura dopo il merge») e regole per riscrivere handoff.md. Usala in /trinity:workflow:5_remove-worktree, quando l'utente chiede di chiudere un lotto o di controllarne la chiusura, e quando l'utente chiude la sessione.
+---
+
+# Chiusura di un lotto e handoff.md
+
+I percorsi sono dalla radice del repository. Le regole citate per numero sono in `memory/regole.md`.
+
+## Chiusura dopo il merge
+
+`5_remove-worktree` esegue questa procedura dopo il merge, per intero e in ordine, senza aspettare
+che l'utente la chieda. La chiusura si può eseguire anche da sola, senza `5_remove-worktree`, da una
+sessione nel checkout principale: in questo caso porta prima `master` in pari con
+`git pull --ff-only origin master`. Prima dei controlli e prima di scrivere, controlla che il
+checkout principale sia su `master`, allineato a `origin/master`, e che `git status` sia vuoto: così
+i controlli provano il codice di `origin/master`. Se una condizione manca, non scrivere e non
+committare: segnala all'utente che la chiusura resta da fare.
+
+1. Esegui su `master` i «Controlli finali» di `memory/fase-backlog.md`, compresa la CI della PR e di
+   `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI della PR, e la
+   run su `master` non si aspetta. Controlla in Linear che le issue del lotto siano a Done, oppure
+   nello stato scelto con l'utente (per esempio Blocked).
+2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
+   (regola 11).
+3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
+   in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`.
+4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi». In
+   `memory/fase-backlog.md` aggiorna «Avanzamento».
+5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
+6. Fai il retain in Hindsight (sezione «Hindsight» di `CLAUDE.md`).
+7. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md» qui sotto).
+
+## Come scrivere handoff.md
+
+`handoff.md` dice solo cosa fare nella prossima sessione. Riscrivilo per intero quando l'utente
+chiude la sessione e alla fine di «Chiusura dopo il merge». Scrivilo nel checkout principale, su
+`master`: la sessione nuova legge quel file. Committalo da solo con
+`docs(handoff): <stato in breve> [skip ci]` e fai il push. Se la sessione è in un worktree e non può
+scrivere nel checkout principale, mostra all'utente il testo nuovo e chiedigli di salvarlo da una
+sessione nel checkout principale. Tre sezioni:
+
+- **Stato**: data, ultimo merge su `master` (PR e commit), lotto, branch, worktree e PR in corso,
+  ultima suite: la CI di `master` sull'ultimo merge (run e esito), o quella dell'ultimo commit della
+  PR quando il merge ha lo stesso albero, o l'ultimo gate se un lotto è in corso.
+- **Prossimo passo**: passi numerati, con il comando da proporre all'utente. Il primo passo rimanda
+  ai passi 1–5 di «Come riprendere il lavoro» in `CLAUDE.md` e comincia con «Se non li hai già
+  fatti»: i passi 1–5 sono la preparazione, il passo 6 rimanda a questa lista.
+- **Decisioni che servono all'utente**: le domande aperte, oppure «Nessuna».
+
+Non scrivere in `handoff.md` la storia del lavoro (è in git, in Linear e nelle PR) né i fatti
+durevoli (vanno in `memory/`).
