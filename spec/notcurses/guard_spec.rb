@@ -371,5 +371,135 @@ RSpec.describe Notcurses::Guard do
       thread&.join(5)
     end
   end
+
+  describe "chiamate rinviate da un gestore trap (ICH-540)" do
+    def later_queue = described_class.instance_variable_get(:@later)
+
+    after { later_queue.clear }
+
+    it "fuori da un gestore interrupting? è falso, anche dentro un'operazione" do
+      expect(described_class.interrupting?).to be(false)
+      described_class.run { expect(described_class.interrupting?).to be(false) }
+    end
+
+    it "esegue la chiamata all'uscita dell'operazione più esterna del thread principale" do
+      calls = []
+      described_class.run do
+        described_class.run { described_class.later { calls << :job } }
+        expect(calls).to eq([])
+      end
+      expect(calls).to eq([:job])
+      expect(later_queue).to be_empty
+    end
+
+    it "ignora un ClosedError della chiamata (oggetto già chiuso nel frattempo)" do
+      expect do
+        described_class.run { described_class.later { raise Notcurses::ClosedError, "già chiuso" } }
+      end.not_to raise_error
+      expect(later_queue).to be_empty
+    end
+
+    it "l'errore della chiamata esce dall'operazione e la chiamata esce dalla coda" do
+      expect do
+        described_class.run { described_class.later { raise Notcurses::PlaneError, "rinviata" } }
+      end.to raise_error(Notcurses::PlaneError, "rinviata")
+      expect(later_queue).to be_empty
+    end
+
+    # review della PR #66, finding 7
+    it "un errore della chiamata non ferma le altre: girano alla stessa uscita, poi esce il primo errore" do
+      calls = []
+      expect do
+        described_class.run do
+          described_class.later { raise Notcurses::PlaneError, "prima" }
+          described_class.later { calls << :second }
+          described_class.later { raise Notcurses::WidgetError, "terza" }
+        end
+      end.to raise_error(Notcurses::PlaneError, "prima").and output(/chiusura rinviata fallita: terza/).to_stderr
+      expect(calls).to eq([:second])
+      expect(later_queue).to be_empty
+    end
+
+    it "con un'eccezione già in volo l'errore diventa un avviso e le chiamate dopo girano" do
+      calls = []
+      expect do
+        described_class.run do
+          described_class.later { raise Notcurses::PlaneError, "rinviata" }
+          described_class.later { calls << :second }
+          raise ArgumentError, "blocco"
+        end
+      end.to raise_error(ArgumentError, "blocco").and output(/chiusura rinviata fallita: rinviata/).to_stderr
+      expect(calls).to eq([:second])
+    end
+
+    # review della PR #66, finding 4
+    it "una chiamata messa in coda in un altro Fiber del thread principale aspetta la fine della sua operazione" do
+      calls = []
+      fiber = Fiber.new do
+        described_class.run do
+          described_class.later { calls << :job }
+          Fiber.yield
+        end
+      end
+      begin
+        fiber.resume
+        described_class.run { nil }
+        expect(calls).to eq([])
+      ensure
+        fiber.resume if fiber.alive?
+      end
+      expect(calls).to eq([:job])
+      expect(later_queue).to be_empty
+    end
+
+    # La chiamata del Fiber sospeso può restare in testa alla coda a lungo
+    # (per sempre con un Enumerator lasciato a metà): le uscite delle altre
+    # operazioni non leggono la pila (review della PR #66, round 2, finding 2)
+    it "con in testa la chiamata di un Fiber sospeso, l'uscita di un'operazione non legge la pila" do
+      calls = []
+      fiber = Fiber.new do
+        described_class.run do
+          described_class.later { calls << :job }
+          Fiber.yield
+        end
+      end
+      begin
+        fiber.resume
+        allow(described_class).to receive(:caller_locations).and_call_original
+        described_class.run { nil }
+        expect(described_class).not_to have_received(:caller_locations)
+      ensure
+        fiber.resume if fiber.alive?
+      end
+      expect(calls).to eq([:job])
+      expect(later_queue).to be_empty
+    end
+
+    it "l'uscita di un'operazione in un altro thread non esegue le chiamate" do
+      calls = []
+      described_class.later { calls << :job }
+      Thread.new { described_class.run { nil } }.join
+      expect(calls).to eq([])
+      described_class.run { nil }
+      expect(calls).to eq([:job])
+    end
+
+    # La sonda (Mutex#synchronize solleva ThreadError in un gestore trap) è un
+    # comportamento di Ruby, non una promessa: questa spec segnala se cambia.
+    it "interrupting? è vero solo in un gestore che ha interrotto un'operazione del thread principale" do
+      output, status, timed_out = NcHelpers.run_child(<<~RUBY, timeout: 20)
+        require 'notcurses'
+        seen = []
+        trap('USR1') { seen << Notcurses::Guard.interrupting? }
+        Process.kill('USR1', Process.pid) # a riposo
+        Notcurses::Guard.run { Process.kill('USR1', Process.pid) } # dentro un'operazione
+        Notcurses::Guard.run { seen << Notcurses::Guard.interrupting? } # dentro un'operazione, fuori da un gestore
+        puts "seen=\#{seen.inspect}"
+      RUBY
+      expect(timed_out).to be(false), output
+      expect(status.success?).to be(true), output
+      expect(output).to include("seen=[false, true, false]")
+    end
+  end
   # rubocop:enable ThreadSafety/NewThread
 end

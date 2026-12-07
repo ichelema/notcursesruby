@@ -304,32 +304,34 @@ module Notcurses
     # suo genitore (o diventano radici di nuove pile, se il piano era una
     # radice). No-op se il piano è già chiuso o non è posseduto.
     #
-    # Da un gestore +trap+ che poi torna al codice interrotto, la distruzione
-    # non è rinviata come in {Context#close}: se il segnale ha interrotto
-    # un'operazione sullo stesso piano, il C usa un piano già liberato. Da un
-    # gestore +trap+ non chiudere un piano in uso (ICH-540).
+    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper (per
+    # esempio un {#putstr} sullo stesso piano), la distruzione avviene alla
+    # fine dell'operazione interrotta: fino ad allora il piano resta aperto, e
+    # un render nel gestore lo disegna ancora. Un errore della distruzione
+    # esce dall'operazione interrotta (ICH-540).
     #
     # @return [nil]
     # @raise [PlaneError] dentro un callback chiamato da notcurses, o se
     #   notcurses segnala un errore nel riaggancio dei figli (in questo caso il
     #   piano risulta comunque distrutto)
     def close
-      Guard.run do
-        return nil if closed? || !@owned
+      return close_now unless Guard.interrupting?
+      return nil if closed? || !@owned
 
-        ctx = @context
-        ctx.check_not_in_callback!('Plane#close', PlaneError)
-        rc = FFI.ncplane_destroy(@ptr)
-        invalidate!
-        ctx.planes_destroyed!
-        Util.check!(rc, PlaneError, 'ncplane_destroy')
-        nil
-      end
+      @context.check_not_in_callback!('Plane#close', PlaneError)
+      Guard.later { close_now }
     end
     alias destroy close
 
     # Distrugge il piano e tutti i suoi discendenti (+ncplane_family_destroy+).
     # I wrapper dei discendenti diventano chiusi.
+    #
+    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper, i
+    # controlli avvengono subito, salvo quello sui widget aperti, e la
+    # distruzione alla fine dell'operazione interrotta, come in {#close}: il
+    # controllo dei widget avviene con la distruzione, così conta un
+    # {Widget#close} chiamato prima nello stesso gestore, rinviato anche lui
+    # (ICH-540).
     #
     # @return [nil]
     # @raise [PlaneError] se un discendente è il piano di un widget aperto
@@ -337,26 +339,10 @@ module Notcurses
     #   callback chiamato da notcurses, o se notcurses segnala un errore
     # @raise [ClosedError] se il piano è chiuso
     def family_destroy
-      Guard.run do
-        ptr = to_ptr
-        raise PlaneError, 'family_destroy: il piano non è posseduto dal wrapper' unless @owned
+      return family_destroy_now unless Guard.interrupting?
 
-        @context.check_not_in_callback!('Plane#family_destroy', PlaneError)
-        victims = @context.tracked_planes.select do |plane|
-          !plane.equal?(self) && FFI.ncplane_descendant_p(plane.address_ptr, ptr) != 0
-        end
-        if victims.any?(&:widget_plane?)
-          raise PlaneError, 'family_destroy: un discendente è il piano di un widget aperto (chiudi prima il widget)'
-        end
-
-        ctx = @context
-        rc = FFI.ncplane_family_destroy(ptr)
-        victims.each(&:invalidate!)
-        invalidate!
-        ctx.planes_destroyed!
-        Util.check!(rc, PlaneError, 'ncplane_family_destroy')
-        nil
-      end
+      family_victims(widgets: false)
+      Guard.later { family_destroy_now }
     end
 
     # --- creazione ---
@@ -3111,6 +3097,56 @@ module Notcurses
     end
 
     private
+
+    # {#close} eseguito subito.
+    def close_now
+      Guard.run do
+        return nil if closed? || !@owned
+
+        ctx = @context
+        ctx.check_not_in_callback!('Plane#close', PlaneError)
+        rc = FFI.ncplane_destroy(@ptr)
+        invalidate!
+        ctx.planes_destroyed!
+        Util.check!(rc, PlaneError, 'ncplane_destroy')
+        nil
+      end
+    end
+
+    # {#family_destroy} eseguito subito.
+    def family_destroy_now
+      Guard.run do
+        ptr, victims = family_victims
+        ctx = @context
+        rc = FFI.ncplane_family_destroy(ptr)
+        victims.each(&:invalidate!)
+        invalidate!
+        ctx.planes_destroyed!
+        Util.check!(rc, PlaneError, 'ncplane_family_destroy')
+        nil
+      end
+    end
+
+    # I controlli di {#family_destroy}; con widgets: false senza quello sui
+    # widget aperti (il gestore +trap+, che rinvia la distruzione).
+    # @return [Array(::FFI::Pointer, Array<Plane>)] il puntatore e i wrapper
+    #   dei discendenti
+    def family_victims(widgets: true)
+      Guard.run do
+        ptr = to_ptr
+        raise PlaneError, 'family_destroy: il piano non è posseduto dal wrapper' unless @owned
+
+        @context.check_not_in_callback!('Plane#family_destroy', PlaneError)
+        victims = @context.tracked_planes.select do |plane|
+          !plane.equal?(self) && FFI.ncplane_descendant_p(plane.address_ptr, ptr) != 0
+        end
+        if widgets && victims.any?(&:widget_plane?)
+          raise PlaneError, 'family_destroy: un discendente è il piano di un widget aperto (chiudi prima il widget)'
+        end
+
+        [ptr, victims]
+      end
+    end
 
     # Puntatore di un altro piano dello stesso contesto.
     def same_context_plane!(plane, name)

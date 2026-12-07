@@ -439,10 +439,9 @@ module Notcurses
     # chiamate nuove sollevano ClosedError, e {#stream} si ferma al frame
     # successivo. Reset, flush e stop avvengono alla fine dell'operazione, nel
     # suo thread, che riceve anche l'errore dello stop. Se il processo esce
-    # prima, il terminale può restare non ripristinato. Un'operazione sospesa
-    # in un Fiber (per esempio un Enumerator esterno lasciato a metà su
-    # {#stream}) resta in corso finché il Fiber non riprende: fino ad allora
-    # lo stop resta in attesa, anche all'uscita del processo (ICH-541).
+    # prima, il terminale può restare non ripristinato. Il blocco di {#stream}
+    # gira fuori dalle operazioni: un Enumerator esterno lasciato a metà su
+    # {#stream} non tiene lo stop in attesa (ICH-541).
     #
     # Un'eccezione asincrona (per esempio un secondo Ctrl-C) prima dello stop
     # esce da close e lascia lo stop in attesa: un close successivo o l'hook
@@ -1378,9 +1377,16 @@ module Notcurses
     #
     # Thread: l'apertura del file e la decodifica di ogni frame avvengono senza
     # il GVL, come in {#load_image}: gli altri thread Ruby girano, ma non devono
-    # usare lo stesso contesto finché il metodo non torna. Un {#close} durante
-    # lo stream (da un altro thread o dall'hook at_exit) lo ferma al frame
-    # successivo con ClosedError; lo stop avviene al ritorno.
+    # usare lo stesso contesto finché il metodo non torna. Il blocco gira
+    # fuori dalle operazioni del wrapper (ICH-541): un {#close} durante il
+    # blocco (dal blocco, da un gestore +trap+ o da un altro thread) ferma
+    # notcurses subito, e lo stream solleva ClosedError prima del frame
+    # successivo. Un close durante il disegno o la decodifica di un frame
+    # (da un gestore +trap+, da un altro thread o dall'hook at_exit) ferma lo
+    # stream con ClosedError; lo stop avviene alla fine di quel passo. Un
+    # Enumerator esterno lasciato a metà (+to_enum(:stream, path)+) non
+    # tiene lo stop in attesa, ma l'immagine aperta da stream resta allocata
+    # finché l'Enumerator non riprende.
     #
     # @param path [String] file video o immagine
     # @param align [Symbol] :left, :center o :right
@@ -1395,46 +1401,20 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il contesto è chiuso
     def stream(path, align: :left, blitter: :default, scale: :scale)
-      Guard.run do
-        ptr = to_ptr
-        Args.align(align)
-        vopts = Args.visual_options(blitter, scale)
-        # il C disegna un bitmap con queste due condizioni (lookup_blitset, blit.c:1320-1328); senza la grafica a
-        # pixel :pixel degrada a un blitter di celle, e lo stream resta quello delle celle
-        bitmap = vopts[:blitter] == FFI::NCBLIT_PIXEL && FFI.ncdirect_check_pixel_support(ptr).positive?
-        load_image(path) do |image|
-          rows = index = rc = 0
-          while rc.zero?
-            # a ogni frame: un close arrivato durante il frame precedente ferma qui lo stream (ClosedError)
-            ptr = to_ptr
-            # il raster lascia il cursore sotto il frame (direct.c:558), non sull'ultima
-            # riga come presume ncdirect_stream (direct.c:1550-1559). Con le celle ritorno ignorato come nel C;
-            # con un bitmap una risalita fallita solleva DirectError, come i movimenti qui sotto
-            if rows.positive?
-              bitmap ? cursor_up(count: rows) : FFI.ncdirect_cursor_up(ptr, rows)
-            end
-            frame = image.render(self, blitter: blitter, scale: scale)
-            rows, = frame.dims
-            # dopo un bitmap che finisce sull'ultima riga il C manda una CUP sotto lo schermo (direct.c:607-613): lo
-            # schermo scorre o no secondo il terminale, e il cursore è nello stesso punto nei due casi. Quindi il
-            # bitmap non deve finire lì: il cursore scende di rows righe (VT: lo schermo scorre se serve, la colonna
-            # resta) e risale, e sotto il frame resta una riga libera. Un frame alto quanto lo schermo non ha una riga
-            # libera: il C lo porta alla riga 0 (direct.c:444) e lascia il cursore sull'ultima riga; la risalita qui
-            # sopra si ferma poi alla riga 0, da dove partono i frame successivi (ICH-567). Un movimento fallito
-            # solleva DirectError: il frame partirebbe da un'altra riga
-            if bitmap && rows < FFI.ncdirect_dim_y(ptr)
-              cursor_down(count: rows)
-              cursor_up(count: rows)
-            end
-            frame.raster(align: align)
-            yield index if block_given?
-            index += 1
-            rc = FFI.ncvisual_decode(image.to_ptr)
-          end
-          Util.check!(rc, DirectError, 'ncvisual_decode')
+      # il blocco gira fuori dalle operazioni (ICH-541): un Fiber sospeso nel blocco (un Enumerator esterno) non
+      # tiene un'operazione in corso, e attraverso lo yield non resta nessun puntatore del contesto
+      bitmap = stream_bitmap?(align, blitter, scale)
+      load_image(path) do |image|
+        rows = index = 0
+        more = true
+        while more # non loop: inghiottirebbe una StopIteration del blocco
+          rows = stream_frame(image, rows, bitmap, align, blitter, scale)
+          yield index if block_given?
+          index += 1
+          more = stream_decode(image)
         end
-        flush
       end
+      flush
     end
 
     # --- capacità ---
@@ -1686,6 +1666,65 @@ module Notcurses
     end
 
     private
+
+    # Controlli di {#stream} e scelta del bitmap.
+    # @return [Boolean] true se i frame sono bitmap
+    def stream_bitmap?(align, blitter, scale)
+      Guard.run do
+        ptr = to_ptr
+        Args.align(align)
+        vopts = Args.visual_options(blitter, scale)
+        # il C disegna un bitmap con queste due condizioni (lookup_blitset, blit.c:1320-1328); senza la grafica a
+        # pixel :pixel degrada a un blitter di celle, e lo stream resta quello delle celle
+        vopts[:blitter] == FFI::NCBLIT_PIXEL && FFI.ncdirect_check_pixel_support(ptr).positive?
+      end
+    end
+
+    # Un frame di {#stream}: risalita sul frame precedente (rows righe),
+    # render e raster.
+    # @return [Integer] righe del frame
+    def stream_frame(image, rows, bitmap, align, blitter, scale)
+      Guard.run do
+        # a ogni frame: un close arrivato durante il blocco o il frame precedente ferma qui lo stream (ClosedError)
+        ptr = to_ptr
+        # il raster lascia il cursore sotto il frame (direct.c:558), non sull'ultima
+        # riga come presume ncdirect_stream (direct.c:1550-1559). Con le celle ritorno ignorato come nel C;
+        # con un bitmap una risalita fallita solleva DirectError, come i movimenti qui sotto
+        if rows.positive?
+          bitmap ? cursor_up(count: rows) : FFI.ncdirect_cursor_up(ptr, rows)
+        end
+        frame = image.render(self, blitter: blitter, scale: scale)
+        rows, = frame.dims
+        # dopo un bitmap che finisce sull'ultima riga il C manda una CUP sotto lo schermo (direct.c:607-613): lo
+        # schermo scorre o no secondo il terminale, e il cursore è nello stesso punto nei due casi. Quindi il
+        # bitmap non deve finire lì: il cursore scende di rows righe (VT: lo schermo scorre se serve, la colonna
+        # resta) e risale, e sotto il frame resta una riga libera. Un frame alto quanto lo schermo non ha una riga
+        # libera: il C lo porta alla riga 0 (direct.c:444) e lascia il cursore sull'ultima riga; la risalita qui
+        # sopra si ferma poi alla riga 0, da dove partono i frame successivi (ICH-567). Un movimento fallito
+        # solleva DirectError: il frame partirebbe da un'altra riga
+        if bitmap && rows < FFI.ncdirect_dim_y(ptr)
+          cursor_down(count: rows)
+          cursor_up(count: rows)
+        end
+        frame.raster(align: align)
+        rows
+      end
+    end
+
+    # Decodifica il frame successivo di {#stream}. L'immagine non usa il
+    # contesto (ncdirectf_from_file è ncvisual_from_file, direct.c:1596-1598;
+    # ffmpeg_decode legge solo i dati del visual, ffmpeg.c:309-330); la
+    # decodifica sta in un'operazione perché un close dal blocco o da un altro
+    # thread fermi lo stream qui, con ClosedError.
+    # @return [Boolean] true se c'è un altro frame
+    def stream_decode(image)
+      Guard.run do
+        to_ptr
+        rc = FFI.ncvisual_decode(image.to_ptr)
+        Util.check!(rc, DirectError, 'ncvisual_decode')
+        rc.zero?
+      end
+    end
 
     # +ncdirect_stop+ scrive il proprio reset sullo stdout della libc anche
     # con un altro output (direct.c:841): fino a unmute_stdout! il fd 1 punta
