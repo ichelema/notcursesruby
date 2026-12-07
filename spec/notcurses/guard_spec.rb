@@ -432,6 +432,26 @@ RSpec.describe Notcurses::Guard do
       expect(calls).to eq([:second])
     end
 
+    # review della PR #66, finding 4
+    it "una chiamata messa in coda in un altro Fiber del thread principale aspetta la fine della sua operazione" do
+      calls = []
+      fiber = Fiber.new do
+        described_class.run do
+          described_class.later { calls << :job }
+          Fiber.yield
+        end
+      end
+      begin
+        fiber.resume
+        described_class.run { nil }
+        expect(calls).to eq([])
+      ensure
+        fiber.resume if fiber.alive?
+      end
+      expect(calls).to eq([:job])
+      expect(later_queue).to be_empty
+    end
+
     it "l'uscita di un'operazione in un altro thread non esegue le chiamate" do
       calls = []
       described_class.later { calls << :job }
