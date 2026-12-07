@@ -55,7 +55,7 @@ module Notcurses
       return nil if @closed
 
       @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
-      Guard.later { close }
+      Guard.later { close_now }
     end
     alias destroy close
 
