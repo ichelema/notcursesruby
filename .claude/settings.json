@@ -15,7 +15,7 @@
   "pluginConfigs": {
     "jev-skill-suggestion": {
       "options": {
-        "alwaysListed": "notcurses-man,chiusura-lotto,hindsight-notcursesruby"
+        "alwaysListed": "notcurses-man"
       }
     }
   }
