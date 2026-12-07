@@ -874,6 +874,74 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
+    # La chiamata rinviata appartiene al Fiber dell'operazione interrotta: le
+    # operazioni degli altri Fiber non la eseguono (review della PR #66,
+    # finding 4)
+    it "Enumerator su Visual#stream interrotto prima del callback: il close aspetta la fine dello stream" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncvisual_stream(nc, v, *rest) = (fire(:stream); super)
+        end)
+        v = Notcurses::Visual.from_file(MKV)
+        target = nc.stdplane.create_child(rows: 1, cols: 1)
+        trap('USR1') { target.close }
+        e = Enumerator.new { |y| v.stream(blitter: :ascii) { |_p, at| y << at; nil } }
+        $armed = :stream
+        e.next
+        err = begin
+          nc.stdplane.dims
+          nil
+        rescue Notcurses::Error => x
+          x
+        end
+        open_mid = !target.closed?
+        loop { e.next }
+        warn "err=\#{err&.message} open_mid=\#{open_mid} log=\#{$log.inspect}"
+        ok = $armed.nil? && err.nil? && open_mid && target.closed? && $log.count(:ncplane_destroy) == 1
+        v.close
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # Ruby 3.1 con un Fiber scheduler: Guard.exclusive esegue la chiamata C in
+    # un Fiber bloccante nuovo, sulla cui pila non c'è la run dell'operazione
+    # (review della PR #66, finding 5). Dalla 3.2 il Fiber è lo stesso, e la
+    # spec passa anche senza il fix.
+    it "un close dal gestore durante render_pile sotto un Fiber scheduler si rinvia alla fine del render" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncpile_rasterize_nogvl(p) = (fire(:raster); use!(p, :ncpile_rasterize_nogvl); $log << :raster; super)
+          def ncpile_rasterize(p) = (fire(:raster); use!(p, :ncpile_rasterize); $log << :raster; super)
+        end)
+        scheduler = Class.new do
+          def kernel_sleep(*) = true
+          def io_wait(_io, events, _timeout) = events
+          def block(*) = true
+          def unblock(*) = nil
+          def fiber_interrupt(*) = nil
+          def close = nil
+          def fiber(&block) = Fiber.new(blocking: false, &block).tap(&:resume)
+        end.new
+        pile = nc.create_pile(rows: 2, cols: 4)
+        trap('USR1') { pile.close }
+        $log.clear
+        $armed = :raster
+        Fiber.set_scheduler(scheduler)
+        Fiber.schedule { pile.render_pile }
+        Fiber.set_scheduler(nil)
+        warn "log=\#{$log.inspect}"
+        at = $log.index(:ncplane_destroy)
+        ok = $armed.nil? && pile.closed? && at && $log.index(:raster) < at
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
     # Il controllo dei widget aperti di family_destroy avviene alla
     # riesecuzione: un close del widget nello stesso gestore, anche lui
     # rinviato, conta (il consiglio «chiudi prima il widget»; review della PR
