@@ -77,15 +77,20 @@ Windows.
   nella forma, con l'approvazione dell'utente. Una correzione «sicura» sbagliata è stata trovata confrontando il
   bytecode ([lezioni.md](lezioni.md), «Test e coverage»). Un giro di `3_independent-review` soft (2 finding LOW
   corretti), senza verify: il comportamento non cambia. Con il lotto 15 l'ordine di [piano.md](piano.md) è finito.
-  La storia dei lotti
+  Lotto 33 (gruppo W, ICH-637, PR #69, merge `d422a89`): la rotazione di un piano rifiuta con `PlaneError` il resize
+  del piano da un callback, anche nativo `:maximize`, e il rientro di `rotate_cw`/`rotate_ccw` sullo stesso piano
+  ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»; [lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo
+  un giro di `3_independent-review` hard con 3 finding (un HIGH e due LOW), tutti corretti; il verify del reviewer è
+  stato fatto inline perché il ponte LiteLLM non ha consegnato il report; senza `2_work-verify`. Il lotto ha aperto
+  ICH-681 (gruppo AJ di [piano.md](piano.md)). La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-08, dopo il lotto 15, restano 29 issue aperte: nessuna in un lotto, 27 senza lotto (con
+- Al 2026-12-08, dopo il lotto 33, restano 29 issue aperte: nessuna in un lotto, 27 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
-  del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
+  del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
   ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
   ICH-659 del lotto 13b, ICH-668 e ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
-  lotto 32), ICH-463 e ICH-542 in Blocked.
+  lotto 32, ICH-681 del lotto 33), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 

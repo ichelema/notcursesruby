@@ -298,6 +298,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   differenza va letta. `Style/TrivialAccessors` cambia anche YARD: un `attr_reader` passa dai metodi agli attributi.
 - `.git-blame-ignore-revs` elenca i due commit di formattazione del lotto 15 per SHA: vale solo con il merge
   `--merge`, che li conserva. Un rebase, uno squash o un amend di quei commit lo svuota senza errori.
+- `spec/notcurses/guard_coverage_spec.rb` vuole `Guard.run` come prima istruzione di ogni metodo che legge `@ptr`,
+  anche un `@api private` chiamato da un trampolino (per esempio `Plane#maximize_callback`): senza, il gate
+  fallisce anche se il metodo gira già dentro `Util.guard` (lotto 33, ICH-637). Le eccezioni motivate stanno
+  nella lista `exceptions` della spec.
 
 ## Scelte di design chiuse
 
@@ -378,6 +382,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   FFI; un retry senza limite dei due resize quando un callback fa scorrere il piano (un solo giro in più, il resto è
   un limite scritto nello YARD); sopprimere i callback durante i due resize (cambierebbe il comportamento approvato).
   Non provata: una coppia di resize che arriva direttamente alle dimensioni chieste, con un giro di callback in meno.
+- Una guardia scritta in Ruby non copre i callback che il C installa direttamente: il resizecb nativo `:maximize`
+  (`ncplane_resize_maximize`) ridimensionava il piano in rotazione e `rotate_merge` scriveva oltre il framebuffer,
+  anche se `resize` e `resize_maximize` erano guardati (lotto 33, ICH-637). Dal lotto 33 `:maximize` passa dal
+  trampolino Ruby `Plane#maximize_callback`, che esegue `Context#check_not_rotating!` e poi chiama la stessa
+  funzione C; `:realign` resta nativo perché sposta soltanto. Una guardia nuova va accompagnata dalla caccia ai
+  percorsi C che la bypassano: resizecb nativi, blit `:pixel` (ICH-681), callback dei widget.
 - Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58, scelte dell'utente del 2026-12-03):
   - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
     wrapper non mette un callback di resize sul piano del chiamante.
