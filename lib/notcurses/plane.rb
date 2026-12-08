@@ -792,9 +792,11 @@ module Notcurses
     # @api private
     # @raise [PlaneError] se il piano è in rotazione o se il C fallisce
     def maximize_callback
-      ptr = to_ptr
-      @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
-      Util.check!(FFI.ncplane_resize_maximize(ptr), PlaneError, "ncplane_resize_maximize")
+      Guard.run do
+        ptr = to_ptr
+        @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
+        Util.check!(FFI.ncplane_resize_maximize(ptr), PlaneError, "ncplane_resize_maximize")
+      end
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
