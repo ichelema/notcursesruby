@@ -183,7 +183,7 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
 
     # Review della PR #67: una costante non frozen non si legge da un Ractor non principale (EventLoop#background).
     it 'funziona in un Ractor non principale, come Notcurses.strwidth' do
-      texts = ['abc', "क्ष"]
+      texts = ['abc', "क\u094Dष"]
       ractor = Ractor.new(texts) { |list| list.map { |text| Notcurses.break_conjuncts(text) } }
       result = ractor.respond_to?(:value) ? ractor.value : ractor.take
       expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
@@ -209,6 +209,21 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
 
     context 'con un piano' do
       include_context 'con un contesto notcurses'
+
+      # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
+      # Unicode 16, U+11F42 da Unicode 15) forma con U+200C un grapheme largo 0, e Plane#putstr lo rifiuta.
+      it 'Plane#putstr rifiuta il testo del metodo per un virama che Ruby non conosce, e lo scrive negli altri casi' do
+        [[0x11390, 0x113D0], [0x11F12, 0x11F42], [0x0915, 0x094D]].each do |consonant, virama|
+          text = Notcurses.break_conjuncts([consonant, virama, consonant].pack('U*'))
+          nc.stdplane.create_child(rows: 1, cols: 8) do |plane|
+            if [virama].pack('U').match?(/\p{Cn}/)
+              expect { plane.putstr(text, y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+            else
+              expect(plane.putstr(text, y: 0, x: 0)).to eq(Notcurses.strwidth(text))
+            end
+          end
+        end
+      end
 
       it 'Plane#putstr scrive il testo in celle separate e contents lo restituisce' do
         text = Notcurses.break_conjuncts("क\u094Dषab")
