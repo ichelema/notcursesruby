@@ -1094,9 +1094,10 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ICH-637: rotate_merge ridimensiona il piano (fill.c:447) e poi copia le celle con le dimensioni del piano
-    # temporaneo (fill.c:448-451). Un callback di resize che restringe il genitore faceva scrivere il C oltre il
-    # framebuffer. Il resize del piano in rotazione ora solleva PlaneError: il C riceve -1 e salta la copia.
+    # ICH-637: rotate_merge ridimensiona il piano (fill.c:446), il resize invoca i callback dei figli
+    # (notcurses.c:804-812, 1006) e poi copia le celle con le dimensioni del piano temporaneo (fill.c:448-451).
+    # Un callback di resize che restringe il genitore faceva scrivere il C oltre il framebuffer. Il resize del
+    # piano in rotazione ora solleva PlaneError: il C riceve -1 e salta la copia.
     context "con un callback di resize che tocca il piano in rotazione (ICH-637)" do
       before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
@@ -1236,6 +1237,40 @@ RSpec.describe Notcurses::Plane do
             abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
             GC.start
             pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      it "il resizecb nativo :maximize non ridimensiona il piano in rotazione (prima: heap corrotto)" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            p = nc.stdplane.create_child(rows: 60, cols: 60)
+            c = p.create_child(rows: 50, cols: 50, resize: :maximize)
+            10.times { |y| c.putstr('█' * 50, y: y, x: 0) }
+            x = c.create_child(rows: 1, cols: 1)
+            done = false
+            x.set_resize_callback do
+              unless done
+                done = true
+                p.resize(3, 3)
+              end
+            end
+            begin
+              c.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
+                                                      e.message.include?("Plane#rotate_cw")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
+            GC.start
+            c.close
           end
           puts 'ok'
         RUBY
