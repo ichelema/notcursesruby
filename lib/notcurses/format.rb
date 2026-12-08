@@ -186,6 +186,9 @@ module Notcurses
     # un emoji (per esempio una congiunta devanagari) il risultato può
     # cambiare con la versione di Ruby, come la scrittura di {Plane#putstr}.
     #
+    # Un coniugato indiano ("क्ष") vale 2 colonne, come per Ghostty 1.4; Kitty
+    # 0.51 lo disegna largo 1 (vedi {break_conjuncts}).
+    #
     # @param text [String]
     # @return [Integer] colonne, >= 0
     # @raise [TypeError] se text non è String
@@ -195,6 +198,68 @@ module Notcurses
       str = Util.string!(text, 'text')
       Util.segments_width(text, Util.zwj_segments(str))
     end
+
+    # Il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante
+    # dopo in un coniugato ("क्ष" → "क्\u200Cष"), solo per scrivere su
+    # Kitty (vedi sotto).
+    #
+    # notcurses 3.0.17 divide un coniugato in due caratteri larghi 1 colonna e
+    # lo conta largo 2, come Ghostty 1.4; Kitty 0.51 lo disegna largo 1, anche
+    # quando la consonante arriva con una scrittura successiva nella cella
+    # dopo. Su Kitty il testo dopo il coniugato si sposta di una colonna a
+    # sinistra e una scrittura successiva lascia residui. Con U+200C dopo il
+    # virama Kitty conta le stesse colonne di notcurses (misurato il
+    # 2026-12-07 su devanagari, bengali, gujarati, oriya, telugu e malayalam,
+    # anche con i segni vocalici dopo la consonante). Nessun metodo di
+    # scrittura lo fa da solo: su Kitty chiamalo sul testo da scrivere con
+    # {Plane#putstr} e gli altri metodi di testo, anche su un pezzo che
+    # finisce con un virama.
+    #
+    # Solo per Kitty, per esempio con
+    # <tt>nc.detected_terminal.start_with?("Kitty")</tt>
+    # ({Context#detected_terminal}): su Ghostty 1.4 il metodo peggiora il
+    # testo. Ghostty disegna larga 2 colonne una consonante con un segno
+    # vocalico con spaziatura ("रा", "रि", "री", "रो"), che notcurses conta
+    # larga 1, anche senza il metodo. In un coniugato ("त्रि") il cluster
+    # intero vale 2 e nasconde la differenza; il metodo lo divide
+    # ("त्\u200Cरि") e su Ghostty il testo dopo si sposta.
+    #
+    # Limiti (misurati il 2026-12-08 su Kitty 0.51.1):
+    # - birmano e tai tham: alcuni segni vocalici (per esempio "ကာ", U+102C)
+    #   sono larghi 0 per Kitty e 1 per notcurses, anche senza virama e senza
+    #   il metodo: dopo quelle sillabe il testo resta spostato;
+    # - un virama già seguito da U+200D (la mezza forma) resta com'è: su Ruby
+    #   3.1-3.4 notcurses conta il coniugato largo 2 e Kitty 1, su Ruby 4.0
+    #   tutti e due 1;
+    # - su Ruby 3.1-3.4 {Plane#putstr} rifiuta con ArgumentError il testo del
+    #   metodo per un virama che la versione di Unicode di Ruby non conosce
+    #   (U+113D0, tulu-tigalari, fino a Ruby 3.4; U+11F42, kawi, su Ruby 3.1):
+    #   per Ruby il virama con U+200C è un carattere largo 0.
+    #
+    # Effetti visibili: il virama si vede (non c'è la legatura del
+    # coniugato); per birmano, khmer e le altre scritture in cui il virama
+    # impila le consonanti, compare un segno che di solito non si scrive.
+    # {Plane#contents} e {Plane#at} restituiscono anche lo U+200C. Un virama
+    # già seguito da U+200C o da U+200D (la mezza forma) resta com'è. Il
+    # metodo è idempotente.
+    #
+    # I virama sono quelli di Unicode 17 che Kitty 0.51 unisce (InCB=Linker):
+    # devanagari, bengali, gujarati, oriya, telugu, malayalam, birmano, khmer
+    # e altre 12 scritture. Gurmukhi, tamil e kannada non servono: anche Kitty
+    # li disegna larghi 2.
+    #
+    # Costo (misure del 2026-12-07 e del 2026-12-08, Ruby 4.0.7 e 3.1.7): un
+    # testo breve senza virama 0,3-0,4 µs, con un coniugato 1,5-1,9 µs. Su
+    # 6 MB: ASCII e CJK 3-5 ms, perché il testo non ha i byte con cui
+    # cominciano i virama; un testo con quei byte ma senza virama
+    # (devanagari, thai, emoji) 94-219 ms; hindi 149-239 ms. Caso peggiore
+    # misurato: 6 MB di sole coppie consonante + virama, 235-471 ms.
+    #
+    # @param text [String]
+    # @return [String] String UTF-8 nuova, anche se non cambia
+    # @raise [TypeError] se text non è String
+    # @raise [ArgumentError] se text non è UTF-8 valido o contiene NUL
+    def break_conjuncts(text) = Util.break_conjuncts(Util.string!(text, 'text'))
 
     private
 

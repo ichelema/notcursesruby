@@ -73,6 +73,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   movimento che nessuno consuma arriva a `App#on_input` come prima. Se il componente si chiude, si nasconde o esce
   dalla radice attiva (si apre un `Dialog`), il resto del drag, rilascio compreso, va solo a `on_input`. Sulla console
   Linux (gpm) il drag non si riconosce.
+- `Notcurses.break_conjuncts(text)`: il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante dopo in un
+  coniugato ("क्ष" → "क्\u200Cष"), per i 20 virama di Unicode 17 che Kitty 0.51 unisce (devanagari, bengali,
+  gujarati, oriya, telugu, malayalam, birmano, khmer e altre 12 scritture). Con quel testo Kitty conta le stesse
+  colonne di notcurses per il coniugato; con i segni vocalici dopo la consonante è misurato per devanagari,
+  bengali, gujarati, oriya, telugu e malayalam. Limiti nello YARD: alcuni segni vocalici di birmano e tai tham
+  (`"ကာ"`), il coniugato con U+200D su Ruby 3.1-3.4, due virama recenti che `Plane#putstr` rifiuta su Ruby 3.1-3.4.
+  Solo per Kitty: Ghostty 1.4 disegna larga 2 una consonante con un segno vocalico con
+  spaziatura (`"रि"`), che notcurses conta larga 1, e un coniugato come `"त्रि"` lo nasconde; il metodo lo divide e su
+  Ghostty il testo dopo si sposta. Il virama si vede (niente legatura) e `Plane#contents` restituisce anche lo
+  U+200C. Nessun metodo di scrittura lo chiama da solo (ICH-590).
 
 ### Modificato
 
@@ -176,6 +186,21 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::UI::LogView`: anche le righe finite tengono al massimo `max_line_bytes:` byte (default 65 536), gli
+  ultimi del testo dopo l'ultimo "\r", a partire da un inizio di carattere UTF-8 (ICH-596). Prima il limite valeva
+  solo per la riga non finita: con `Subprocess` una riga finita lo superava di un blocco (300 000 byte senza "\n",
+  poi "\n", davano una riga di 70 624 byte), e una riga finita in un solo `append` restava intera
+  (`append("y" * 10_000_000 + "\n")` teneva 10 MB). Ogni riga tenuta ha ora i suoi byte: prima una riga accorciata
+  dal limite o da "\r" poteva trattenere tutto il blocco da cui veniva (due righe da 2000 byte, tagliate da blocchi
+  di 4 MB, trattenevano 12 MB). Memoria delle righe nel caso peggiore: `max_lines` righe da `max_line_bytes` byte,
+  62,5 MiB con i default. La keyword si chiamava `max_partial_bytes:`, mai uscita in una release.
+- Su Kitty un testo con un coniugato indiano ("क्ष", "नमस्ते") resta allineato se l'applicazione lo passa da
+  `Notcurses.break_conjuncts` (ICH-590). Kitty 0.51 disegna il coniugato largo 1 colonna, anche quando la consonante
+  arriva con una scrittura successiva, mentre notcurses 3.0.17 e Ghostty 1.4 lo contano largo 2: il testo dopo si
+  spostava a sinistra e una scrittura successiva lasciava caratteri vecchi sullo schermo (`"क्षab|"`, poi `"X"` in
+  colonna 3, mostrava `"क्षabX"`). Il wrapper non cambia il testo da solo: lo YARD di `Plane#putstr`, `Cell`,
+  `Notcurses.strwidth` e `Reader#write` rimanda al metodo, e lo YARD del metodo elenca i casi che restano
+  disallineati.
 - `Direct#stream` e `Visual.from_plane` chiamano il blocco fuori dalle operazioni del wrapper (ICH-541). Prima un
   Fiber sospeso nel blocco, per esempio un Enumerator esterno lasciato a metà su `Direct#stream`, teneva
   un'operazione in corso per sempre: `close` e l'hook `at_exit` non fermavano notcurses, il terminale restava non
@@ -352,7 +377,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   64 KB a 100 KB/s) tenendo il GVL. Cambia il comportamento: con il terminale riaperto il testo di `Direct` non
   passa più dallo stdout della libc, e un `$stdout.reopen` dopo l'init non sposta più l'output di `Direct`; in quel
   caso `close` porta il fd 1 su `/dev/null` durante lo stop, come con un output su file.
-- `Notcurses::UI::LogView`: la riga non finita ha un limite in byte, `max_partial_bytes:` di `LogView.new` (default
+- `Notcurses::UI::LogView`: la riga non finita ha un limite in byte, `max_line_bytes:` di `LogView.new` (default
   65 536, minimo 4); oltre il limite i byte più vecchi escono, a partire da un inizio di carattere UTF-8 (ICH-230).
   Prima un produttore senza "\n" faceva crescere la riga senza limite, e ogni `append` costava di più: 4,7 s per il
   primo MiB in blocchi da 4 KiB, 14 s per il secondo; ora circa 0,6 s per MiB. "\r" sostituisce la riga, anche in

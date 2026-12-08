@@ -27,7 +27,9 @@ module Notcurses
   # come {Plane#putstr}):
   # - coniugati devanagari ("क्ष"): due caratteri larghi 1 colonna;
   #   {Plane#putstr} li scrive in due celle vicine. Solo da Unicode 15.1
-  #   (Ruby 4.0): prima anche Ruby li divide, e Cell.new li rifiuta;
+  #   (Ruby 4.0): prima anche Ruby li divide, e Cell.new li rifiuta. Kitty 0.51
+  #   disegna il coniugato largo 1 colonna, anche in due celle vicine: su
+  #   Kitty scrivi il testo di {Notcurses.break_conjuncts};
   # - bandiere ("🇮🇹", due indicatori regionali): due caratteri larghi 1
   #   colonna; {Plane#putstr} li scrive in due celle vicine. Ghostty 1.4 e
   #   Kitty 0.51 disegnano la bandiera larga 2, come la conta notcurses; un

@@ -16,9 +16,10 @@ emulatore utilizzabile:
 
 - tmux staccato, o con un client dentro `script`, non risponde alle query: `Context.open` resta fermo anche con
   la lib di `master`;
-- non c'è un display: kitty e gli altri emulatori non partono.
+- non c'è un display: gli emulatori partono solo su un display virtuale (Xvfb), e oggi è provato solo Kitty
+  (sezione «Kitty su Xvfb»).
 
-Funzionano due terminali senza display:
+Funzionano due terminali senza display, più Kitty su Xvfb:
 
 - **ncvt** (sezione sotto): un emulatore vero (libghostty-vt, il nucleo di Ghostty) che risponde da solo alle query
   e mostra lo schermo. Usalo quando la modifica si vede sullo schermo: testo, posizione e visibilità del cursore,
@@ -79,6 +80,15 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
   | `漢` | 2 | 2 | 2 | 2 | 2 |
   | coniugato `क्ष` | 2 | 2 | 1 | 2 | 2 |
 
+  Misure del 2026-12-07 (ICH-590), Kitty 0.51.1 su un display virtuale (sezione «Kitty su Xvfb»; colonna del
+  cursore con CSI 6n, schermo con `kitty @ get-text`): i coniugati di
+  devanagari, bengali, gujarati, oriya, telugu e malayalam (`क्ष` `ক্ষ` `ક્ષ` `କ୍ଷ` `క్ష` `ക്ഷ`) sono larghi 1 su
+  Kitty e 2 per notcurses e per ncvt con 2027; con U+200C dopo il virama (`Notcurses.break_conjuncts`) sono larghi 2
+  dappertutto. Gurmukhi, tamil e kannada sono larghi 2 anche su Kitty. Con `"क्षab|"`, un render, poi `"X"` in
+  colonna 3 e un altro render, Kitty mostra `"क्षabX"`: il residuo si vede solo con due render. Una consonante con un
+  segno vocalico con spaziatura (`"रा"` `"रि"` `"री"` `"रो"`) è larga 1 per notcurses e Kitty, 2 per ncvt con 2027;
+  dentro un coniugato (`"त्रि"`) ncvt è giusto, ma con U+200C (`"त्"` + U+200C + `"रि"`) il testo dopo si sposta.
+
 ### Prova rapida: `screen`
 
 Per controllare in un minuto cosa vede l'utente, anche durante l'implementazione (regola 22 di `memory/regole.md`: un
@@ -101,6 +111,45 @@ end
 
 `Screen.snap` fa il render e aspetta lo snapshot; l'etichetta va su una riga, al massimo 255 byte. Lo script di prova
 sta nello scratchpad, non nel repository.
+
+### Kitty su Xvfb
+
+Kitty 0.51 (`/usr/bin/kitty`) parte su un display virtuale e risponde alle query dell'init come sul desktop: la
+colonna del cursore (CSI 6n) e il testo dello schermo sono quelli di Kitty, non della grafica. Serve per un
+consiglio che vale solo su Kitty (regola 22), per esempio `Notcurses.break_conjuncts` (ICH-590). Ricetta del
+2026-12-08:
+
+```sh
+xvfb-run -a -s '-screen 0 1280x800x24' bash orch.sh    # orch.sh fa i tre passi qui sotto
+```
+
+1. In `orch.sh` avvia Kitty in background, con il controllo remoto su un socket astratto (`@`: il path di un
+   worktree supera il limite dei socket Unix):
+
+   ```sh
+   kitty --config NONE -o allow_remote_control=yes --listen-on unix:@kitty-prova \
+     -o initial_window_width=60c -o initial_window_height=12c \
+     env LANG=C.UTF-8 LC_ALL=C.UTF-8 mise -C "$ROOT" x -- ruby -I"$ROOT/lib" prova.rb "$DIR" &
+   ```
+
+2. `prova.rb` apre `Notcurses::Context.open(suppress_banners: true)`, scrive, fa il render, scrive in `$DIR` il
+   contenuto atteso (`Plane#contents` riga per riga) e un file `ready`, poi aspetta un file `done` prima di
+   chiudere il contesto: dopo la chiusura lo schermo non c'è più.
+3. Quando `ready` esiste, `orch.sh` legge lo schermo e crea `done`:
+
+   ```sh
+   kitty @ --to unix:@kitty-prova get-text --extent screen
+   ```
+
+Trappole:
+
+- `get-text` restituisce il testo delle celle, non le colonne: uno spostamento si vede solo con due render (scrivi,
+  render, sovrascrivi una parte della riga, render), perché il secondo lascia un residuo. Confronta ogni riga
+  dello schermo con `Plane#contents` della stessa riga.
+- Usa `bash`, non la shell della sessione (zsh non ha `mapfile`), e una cartella nuova per ogni prova, così un
+  `ready` vecchio non fa leggere lo schermo prima del tempo.
+- Gli avvisi `glfw error 65544` (DBus) e `PARSE ERROR` sulle proprietà terminfo sono innocui.
+- `nc.detected_terminal` vale `"Kitty 0.51.1"` (su ncvt `"xterm-256color"`).
 
 ### Terminale finto
 
