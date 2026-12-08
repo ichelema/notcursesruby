@@ -224,6 +224,18 @@ module Notcurses
     # intero vale 2 e nasconde la differenza; il metodo lo divide
     # ("त्\u200Cरि") e su Ghostty il testo dopo si sposta.
     #
+    # Limiti (misurati il 2026-12-08 su Kitty 0.51.1):
+    # - birmano e tai tham: alcuni segni vocalici (per esempio "ကာ", U+102C)
+    #   sono larghi 0 per Kitty e 1 per notcurses, anche senza virama e senza
+    #   il metodo: dopo quelle sillabe il testo resta spostato;
+    # - un virama già seguito da U+200D (la mezza forma) resta com'è: su Ruby
+    #   3.1-3.4 notcurses conta il coniugato largo 2 e Kitty 1, su Ruby 4.0
+    #   tutti e due 1;
+    # - su Ruby 3.1-3.4 {Plane#putstr} rifiuta con ArgumentError il testo del
+    #   metodo per un virama che la versione di Unicode di Ruby non conosce
+    #   (U+113D0, tulu-tigalari, fino a Ruby 3.4; U+11F42, kawi, su Ruby 3.1):
+    #   per Ruby il virama con U+200C è un carattere largo 0.
+    #
     # Effetti visibili: il virama si vede (non c'è la legatura del
     # coniugato); per birmano, khmer e le altre scritture in cui il virama
     # impila le consonanti, compare un segno che di solito non si scrive.
