@@ -70,7 +70,7 @@ module Notcurses
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
     # Funzioni C dei callback nativi.
-    NATIVE_RESIZE_CALLBACKS = { maximize: "ncplane_resize_maximize", realign: "ncplane_resize_realign" }.freeze
+    NATIVE_RESIZE_CALLBACKS = {maximize: "ncplane_resize_maximize", realign: "ncplane_resize_realign"}.freeze
     private_constant :NATIVE_RESIZE_CALLBACKS
 
     # Allineamenti del testo in {#putstr} e {#puttext}.
@@ -224,14 +224,14 @@ module Notcurses
     # @api private
     class Internals < ::FFI::Struct
       layout :fb, :pointer, :logrow, :int, :x, :uint, :y, :uint, :absx, :int, :absy, :int,
-             :lenx, :uint, :leny, :uint,
-             :pool, :pointer, :poolsize, :int, :poolused, :int, :poolwrite, :int, # egcpool
-             :channels, :uint64, :pile, :pointer, :above, :pointer, :below, :pointer,
-             :bnext, :pointer, :bprev, :pointer, :blist, :pointer, :boundto, :pointer,
-             :sprite, :pointer, :tam, :pointer, :userptr, :pointer, :resizecb, :pointer,
-             :basecell, FFI::NcCell, :name, :pointer, :halign, :int, :valign, :int,
-             :stylemask, :uint16, :margin_b, :int, :margin_r, :int,
-             :scrolling, :bool, :fixedbound, :bool, :autogrow, :bool
+        :lenx, :uint, :leny, :uint,
+        :pool, :pointer, :poolsize, :int, :poolused, :int, :poolwrite, :int, # egcpool
+        :channels, :uint64, :pile, :pointer, :above, :pointer, :below, :pointer,
+        :bnext, :pointer, :bprev, :pointer, :blist, :pointer, :boundto, :pointer,
+        :sprite, :pointer, :tam, :pointer, :userptr, :pointer, :resizecb, :pointer,
+        :basecell, FFI::NcCell, :name, :pointer, :halign, :int, :valign, :int,
+        :stylemask, :uint16, :margin_b, :int, :margin_r, :int,
+        :scrolling, :bool, :fixedbound, :bool, :autogrow, :bool
     end
     private_constant :Internals
 
@@ -321,7 +321,7 @@ module Notcurses
       @context.check_not_in_callback!("Plane#close", PlaneError)
       Guard.later { close_now }
     end
-    alias destroy close
+    alias_method :destroy, :close
 
     # Distrugge il piano e tutti i suoi discendenti (+ncplane_family_destroy+).
     # I wrapper dei discendenti diventano chiusi.
@@ -375,11 +375,11 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il piano è chiuso
     def create_child(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
-                     autogrow: false, vscroll: false, resize: nil, &block)
+      autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
         opts, keep = Plane.build_options(context: @context, parent_dims: dims, rows: rows, cols: cols, y: y, x: x,
-                                         margins: margins, name: name, fixed: fixed, autogrow: autogrow,
-                                         vscroll: vscroll, resize: resize)
+          margins: margins, name: name, fixed: fixed, autogrow: autogrow,
+          vscroll: vscroll, resize: resize)
         ptr = FFI.ncplane_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncplane_create")
         child = Plane.new(ptr, owned: true, context: @context)
@@ -396,11 +396,11 @@ module Notcurses
     #   del terminale, per una pila), per margins:
     # @return [Array(FFI::NcPlaneOptions, Hash)] la struct e gli oggetti da tenere vivi
     def self.build_options(context:, parent_dims:, rows:, cols:, y:, x:, margins: nil, name: nil, fixed: false,
-                           autogrow: false, vscroll: false, resize: nil)
+      autogrow: false, vscroll: false, resize: nil)
       opts = FFI::NcPlaneOptions.new
       opts[:flags] = Util.flag(fixed, FFI::NCPLANE_OPTION_FIXED, "fixed") |
-                     Util.flag(autogrow, FFI::NCPLANE_OPTION_AUTOGROW, "autogrow") |
-                     Util.flag(vscroll, FFI::NCPLANE_OPTION_VSCROLL, "vscroll")
+        Util.flag(autogrow, FFI::NCPLANE_OPTION_AUTOGROW, "autogrow") |
+        Util.flag(vscroll, FFI::NCPLANE_OPTION_VSCROLL, "vscroll")
       if margins.nil?
         raise ArgumentError, "resize: :marginalized richiede margins:" if resize == :marginalized
 
@@ -419,7 +419,7 @@ module Notcurses
         opts[:y] = margins[0]
         opts[:x] = margins[3]
       end
-      keep = { margins: margins }
+      keep = {margins: margins}
       keep[:name] = Util.c_string(name, "name")
       opts[:name] = keep[:name] || ::FFI::Pointer::NULL
       fn, callable = resize_function(context, resize)
@@ -450,7 +450,7 @@ module Notcurses
     # @api private
     def self.position(value, name, aligns, flag)
       if value.is_a?(Symbol)
-        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa un Integer o #{aligns.map(&:inspect).join(', ')}" unless aligns.include?(value)
+        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa un Integer o #{aligns.map(&:inspect).join(", ")}" unless aligns.include?(value)
 
         [Util.align_value(value), flag]
       else
@@ -469,7 +469,7 @@ module Notcurses
       when :placewithin then [ruby_resize_function(context, ->(plane) { plane.resize_placewithin }), resize]
       when Symbol
         raise ArgumentError,
-              "resize = #{resize.inspect} non valido: usa #{RESIZE_CALLBACKS.map(&:inspect).join(', ')} o un oggetto con call"
+          "resize = #{resize.inspect} non valido: usa #{RESIZE_CALLBACKS.map(&:inspect).join(", ")} o un oggetto con call"
       else
         raise TypeError, "resize deve essere un Symbol o rispondere a call, non #{resize.class}" unless resize.respond_to?(:call)
 
@@ -791,7 +791,7 @@ module Notcurses
         raise PlaneError, "resize_marginalized: il piano non è stato creato con margins:" unless @margins
 
         parent_ptr = FFI.ncplane_parent(ptr)
-        area = parent_ptr.address == address ? @context.dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
+        area = (parent_ptr.address == address) ? @context.dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
         rows, cols = Plane.marginalized_dims(area, @margins)
         resize(rows, cols) unless [rows, cols] == dims
         move(@margins[0], @margins[3])
@@ -832,9 +832,9 @@ module Notcurses
         pcols = FFI.ncplane_dim_x(parent_ptr)
         rows, cols = dims
         y, x = yx
-        ny = (y + rows > prows ? prows - rows : y).clamp(0..)
-        nx = (x + cols > pcols ? pcols - cols : x).clamp(0..)
-        [ny, nx] == [y, x] ? self : move(ny, nx)
+        ny = ((y + rows > prows) ? prows - rows : y).clamp(0..)
+        nx = ((x + cols > pcols) ? pcols - cols : x).clamp(0..)
+        ([ny, nx] == [y, x]) ? self : move(ny, nx)
       end
     end
 
@@ -924,7 +924,7 @@ module Notcurses
     def parent
       Guard.run do
         ptr = FFI.ncplane_parent(to_ptr)
-        ptr.address == address ? nil : @context.plane_for(ptr)
+        (ptr.address == address) ? nil : @context.plane_for(ptr)
       end
     end
 
@@ -1055,7 +1055,7 @@ module Notcurses
         ptrs = Array.new(6) { ::FFI::MemoryPointer.new(:uint) }
         FFI.ncplane_pixel_geom(to_ptr, *ptrs)
         y, x, cy, cx, my, mx = ptrs.map(&:read_uint)
-        { pixel_y: y, pixel_x: x, cell_pixel_y: cy, cell_pixel_x: cx, max_bitmap_y: my, max_bitmap_x: mx }.freeze
+        {pixel_y: y, pixel_x: x, cell_pixel_y: cy, cell_pixel_x: cx, max_bitmap_y: my, max_bitmap_x: mx}.freeze
       end
     end
 
@@ -1523,7 +1523,7 @@ module Notcurses
     # @return [Array(Integer, Integer)] posizione del cursore [y, x] (+ncplane_cursor_yx+)
     # @raise [ClosedError] se il piano è chiuso
     def cursor = Guard.run { WriteState.new(to_ptr).cursor }
-    alias cursor_yx cursor
+    alias_method :cursor_yx, :cursor
 
     # @return [Integer] riga del cursore (+ncplane_cursor_y+)
     # @raise [ClosedError] se il piano è chiuso
@@ -2709,7 +2709,7 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def perimeter(set: :light, styles: 0, channels: 0, hide: [], gradient: [], corners: 0)
       box(dim_y, dim_x, y: 0, x: 0, set: set, styles: styles, channels: channels, hide: hide, gradient: gradient,
-                        corners: corners)
+        corners: corners)
     end
 
     # Riempimento a macchia d'olio dalla cella (y, x) (+ncplane_polyfill_yx+):
@@ -2822,7 +2822,7 @@ module Notcurses
 
         keep_glyphs_whole(ptr, top, left, height, width) do
           Util.check!(FFI.ncplane_gradient2x1(ptr, top, left, height, width, *corners), PlaneError,
-                      "ncplane_gradient2x1")
+            "ncplane_gradient2x1")
         end
       end
     end
@@ -3199,7 +3199,7 @@ module Notcurses
 
       st = Internals.new(ptr)
       st if st[:leny] == FFI.ncplane_dim_y(ptr) && st[:lenx] == FFI.ncplane_dim_x(ptr) &&
-            st[:scrolling] == FFI.ncplane_scrolling_p(ptr) && st[:autogrow] == FFI.ncplane_autogrow_p(ptr)
+        st[:scrolling] == FFI.ncplane_scrolling_p(ptr) && st[:autogrow] == FFI.ncplane_autogrow_p(ptr)
     end
 
     # Esegue il blocco, una chiamata C che riscrive il framebuffer di ptr dalla riga fisica 0 nell'ordine che si
@@ -3249,7 +3249,7 @@ module Notcurses
     def straighten_rows!(ptr, again: true)
       st = internals(ptr)
       return 0 if st.nil? || st[:logrow].zero? || !st[:sprite].null? || !st[:tam].null? ||
-                  ptr.address == @context.stdplane.address
+        ptr.address == @context.stdplane.address
 
       rows, cols = dims
       wider = [rows, cols + 1]
@@ -3486,7 +3486,7 @@ module Notcurses
     def restore_cursor!(ptr, y, x, cols)
       return Util.check!(FFI.ncplane_cursor_move_yx(ptr, y, x), PlaneError, "ncplane_cursor_move_yx") if x < cols
 
-      last = cols > 1 && wide_right?(ptr, y, cols - 1) ? cols - 2 : cols - 1
+      last = (cols > 1 && wide_right?(ptr, y, cols - 1)) ? cols - 2 : cols - 1
       cell = FFI::NcCell.new
       return rewrite_unreadable!(ptr, y, last, 0) if FFI.ncplane_at_yx_cell(ptr, y, last, cell).negative?
 
@@ -3575,7 +3575,7 @@ module Notcurses
       egc = FFI.ncplane_at_yx(ptr, y, x, nil, nil)
       return nil if egc.null?
 
-      FFI.ncstrwidth(Util.take_string(egc), nil, nil) > 1 ? :left : :none
+      (FFI.ncstrwidth(Util.take_string(egc), nil, nil) > 1) ? :left : :none
     end
 
     # Cancella le metà orfane che un resize lascia sul bordo tagliando un glifo
@@ -3707,7 +3707,7 @@ module Notcurses
 
         offset = ((((y + st[:logrow]) % rows) * cols) + first) * CELL_BYTES
         widths = st[:fb].get_bytes(offset, count * CELL_BYTES).unpack(CELL_WIDTH * count)
-        [y, widths.max < 2 ? [] : (0...count).select { |i| widths[i] >= 2 }.map { |i| first + i - 1 }]
+        [y, (widths.max < 2) ? [] : (0...count).select { |i| widths[i] >= 2 }.map { |i| first + i - 1 }]
       end
     end
 
@@ -4125,7 +4125,7 @@ module Notcurses
       half = half_at(ptr, y, x)
       return nil if half.nil?
 
-      left = half == :right ? x - 1 : x
+      left = (half == :right) ? x - 1 : x
       cell = FFI::NcCell.new
       unless FFI.ncplane_at_yx_cell(ptr, y, left, cell).negative?
         return [y, left, FFI.nccell_extended_gcluster(ptr, cell) || +"", cell[:stylemask], cell[:channels]]
@@ -4186,14 +4186,14 @@ module Notcurses
       newline = str.include?("\n")
       row = y.nil? ? state.cursor[0] : coord!(y, "y", rows)
       col = if align
-              raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
-              raise ArgumentError, 'align: non ammette "\n"' if newline
-              raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+        raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
+        raise ArgumentError, 'align: non ammette "\n"' if newline
+        raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
 
-              FFI.notcurses_align(cols, Util.placement_align_value(align), total) # come halign, senza rileggere le colonne
-            else
-              x.nil? ? state.cursor[1] : coord!(x, "x", cols)
-            end
+        FFI.notcurses_align(cols, Util.placement_align_value(align), total) # come halign, senza rileggere le colonne
+      else
+        x.nil? ? state.cursor[1] : coord!(x, "x", cols)
+      end
       raise PlaneError, '"\n" richiede un piano che scorre (scrolling = true)' if newline && !state.scrolling?
 
       if total > cols && (width = yield) > cols
@@ -4222,7 +4222,7 @@ module Notcurses
     # Come Util.integer!(value, name, 0...limit), senza creare l'intervallo
     # quando il valore è valido.
     def coord!(value, name, limit)
-      value.is_a?(Integer) && value >= 0 && value < limit ? value : Util.integer!(value, name, 0...limit)
+      (value.is_a?(Integer) && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
     end
 
     # Controlla l'EGC di {#putegc} e restituisce il testo UTF-8 e le sue colonne.
@@ -4342,7 +4342,7 @@ module Notcurses
       end
       return unless rc.negative?
 
-      raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(', ')}"
+      raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
     # Righe del testo a capo sulle parole, per una larghezza di cols colonne.
@@ -4434,7 +4434,7 @@ module Notcurses
     # i vincoli del C sui colori.
     def corner_values(corners, bits)
       values = corners.each_with_index.map do |c, i|
-        bits == 64 ? Util.channels_value(c, CORNERS[i]) : Util.channel_value(c, CORNERS[i])
+        (bits == 64) ? Util.channels_value(c, CORNERS[i]) : Util.channel_value(c, CORNERS[i])
       end
       if bits == 64
         gradient_channels!(values.map { |v| v >> 32 }, "primo piano")
@@ -4510,13 +4510,13 @@ module Notcurses
     def with_named_box(ptr, set, mask, chans)
       ncs = Array.new(6) { FFI::NcCell.new }
       rc = case set
-           when :light then FFI.nccells_light_box(ptr, mask, chans, *ncs)
-           when :heavy then FFI.nccells_heavy_box(ptr, mask, chans, *ncs)
-           when :rounded then FFI.nccells_rounded_box(ptr, mask, chans, *ncs)
-           when :double then FFI.nccells_double_box(ptr, mask, chans, *ncs)
-           when :ascii then FFI.nccells_ascii_box(ptr, mask, chans, *ncs)
-           else raise ArgumentError, "set = #{set.inspect} non valido: usa #{BOX_SETS.map(&:inspect).join(', ')}, una String o 6 Cell"
-           end
+      when :light then FFI.nccells_light_box(ptr, mask, chans, *ncs)
+      when :heavy then FFI.nccells_heavy_box(ptr, mask, chans, *ncs)
+      when :rounded then FFI.nccells_rounded_box(ptr, mask, chans, *ncs)
+      when :double then FFI.nccells_double_box(ptr, mask, chans, *ncs)
+      when :ascii then FFI.nccells_ascii_box(ptr, mask, chans, *ncs)
+      else raise ArgumentError, "set = #{set.inspect} non valido: usa #{BOX_SETS.map(&:inspect).join(", ")}, una String o 6 Cell"
+      end
       raise CellError, "nccells_#{set}_box fallita" if rc.negative?
 
       yield(ptr, *ncs) # i glifi dei set hanno al massimo 3 byte: non passano dall'egcpool, niente prova
@@ -4540,7 +4540,7 @@ module Notcurses
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       step = 0
       loop do
-        kind == :fadeout ? fc.fadeout(step) : fc.fadein(step)
+        (kind == :fadeout) ? fc.fadeout(step) : fc.fadein(step)
         render_pile
         return :stop if block && block.call(self) == :stop
         return nil if step >= max
@@ -4548,7 +4548,7 @@ module Notcurses
         pause = (duration * (step + 1) / max) - (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start)
         sleep(pause) if pause.positive?
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
-        step = [[(elapsed * max / duration).floor, step + 1].max, max].min
+        step = (elapsed * max / duration).floor.clamp(step + 1, max)
       end
     end
 
@@ -4563,7 +4563,7 @@ module Notcurses
 
       (!closed? && !other.closed?) || other.born == @born
     end
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Plane, address].hash
@@ -4651,7 +4651,7 @@ module Notcurses
         nil
       end
     end
-    alias free close
+    alias_method :free, :close
 
     # Colori di un passo verso il nero (+ncplane_fadeout_iteration+): 0 =
     # colori fotografati, {#iterations} = nero. Cambia anche la cella base.

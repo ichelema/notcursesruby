@@ -71,7 +71,7 @@ module Notcurses
     #   piano e i suoi discendenti)
     # @raise [ClosedError] se il piano è chiuso
     def initialize(plane, selected_channels: 0, header_channels: 0, separator_channels: 0, separator: nil,
-                   bottom: false)
+      bottom: false)
       Guard.run do
         claim_plane!(plane)
         plane.context.check_not_in_callback!("Tabbed.new", WidgetError)
@@ -115,7 +115,7 @@ module Notcurses
     #   discendente del piano è il piano di un altro widget aperto (chiudi
     #   prima quel widget)
     def close = super
-    alias destroy close
+    alias_method :destroy, :close
 
     # {#close} eseguito subito (vedi {Widget#close_now}).
     # @api private
@@ -267,7 +267,7 @@ module Notcurses
     # @return [Integer] numero di tab (+nctabbed_tabcount+)
     # @raise [ClosedError] se il widget è chiuso
     def tab_count = Guard.run { FFI.nctabbed_tabcount(to_ptr) }
-    alias size tab_count
+    alias_method :size, :tab_count
 
     # @return [Boolean] true se il widget non ha tab
     # @raise [ClosedError] se il widget è chiuso

@@ -265,7 +265,7 @@ RSpec.describe Notcurses::Reader do
           expect(reader.offer_input(input)).to be true
           expect(reader.contents).to eq("漢漢") if input.id == key::BACKSPACE
           expect(orphan_wide_right?(reader.plane, 0)).to be(false), input.inspect
-          expect(reader.plane.cursor).to eq(input.id == key::BACKSPACE ? [0, 4] : [0, 0])
+          expect(reader.plane.cursor).to eq((input.id == key::BACKSPACE) ? [0, 4] : [0, 0])
         end
       end
     end
@@ -292,7 +292,7 @@ RSpec.describe Notcurses::Reader do
 
     it "il glifo largo scritto in fondo alla riga dopo quei tasti resta nel piano (prima: heap corrotto, abort)" do
       skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
-      script = <<~'RUBY'
+      script = <<~RUBY
         require 'notcurses'
         ev = ->(id, **o) { Notcurses::Input.synthesize(id, **o) }
         keys = [ev.(Notcurses::Key::BACKSPACE), ev.('U'.ord, modifiers: [:ctrl]), ev.('W'.ord, modifiers: [:ctrl])]
@@ -309,10 +309,10 @@ RSpec.describe Notcurses::Reader do
         end
         puts 'ok'
       RUBY
-      env = { "TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3" }
+      env = {"TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
       lib = File.expand_path("../../lib", __dir__)
       out, status = Open3.capture2e(env, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30", RbConfig.ruby, "-I", lib, "-e", script,
-                                    stdin_data: "")
+        stdin_data: "")
       expect([status.exitstatus, out]).to eq([0, "ok\n"])
     end
 
@@ -338,10 +338,10 @@ RSpec.describe Notcurses::Reader do
         end
         puts 'ok'
       RUBY
-      env = { "TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3" }
+      env = {"TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
       lib = File.expand_path("../../lib", __dir__)
       out, status = Open3.capture2e(env, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30", RbConfig.ruby, "-I", lib, "-e", script,
-                                    stdin_data: "")
+        stdin_data: "")
       expect([status.exitstatus, out]).to eq([0, "ok\n"])
     end
 
@@ -386,8 +386,8 @@ RSpec.describe Notcurses::Reader do
       RUBY
       lib = File.expand_path("../../lib", __dir__)
       %w[left ctrl_b ctrl_w move_left].each do |final|
-        out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
-                                      RbConfig.ruby, "-I", lib, "-e", script, final, stdin_data: "")
+        out, status = Open3.capture2e({"TERM" => "xterm-256color"}, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
+          RbConfig.ruby, "-I", lib, "-e", script, final, stdin_data: "")
         expect([status.exitstatus, out]).to eq([0, "ok\n"]), final
       end
     end
@@ -399,7 +399,7 @@ RSpec.describe Notcurses::Reader do
           expect([reader.write(text).contents, reader.plane.cursor]).to eq([text, [0, 3]]), text.inspect
         end
       end
-      { "\u{1F44D}\u{1F3FD}x" => [0, 3], "e\u0301x" => [0, 2], "❤\u{FE0F}x" => [0, 2] }.each do |text, cursor|
+      {"\u{1F44D}\u{1F3FD}x" => [0, 3], "e\u0301x" => [0, 2], "❤\u{FE0F}x" => [0, 2]}.each do |text, cursor|
         new_reader(rows: 1, cols: 10) do |reader|
           expect([reader.write(text).contents, reader.plane.cursor]).to eq([text, cursor]), text.inspect
         end
@@ -427,7 +427,7 @@ RSpec.describe Notcurses::Reader do
     it "se nccell_load fallisce a metà grapheme il primo pezzo resta scritto e il resto non arriva al C" do
       new_reader(rows: 1, cols: 10) do |reader|
         calls = 0
-        allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original { |m, *a| (calls += 1) == 1 ? m.call(*a) : -1 }
+        allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original { |m, *a| ((calls += 1) == 1) ? m.call(*a) : -1 }
         allow(Notcurses::FFI).to receive(:ncreader_write_egc).and_call_original
         expect { reader.write("1\u{FE0F}\u{20E3}") }.to raise_error(Notcurses::WidgetError, /nccell_load/)
         expect(Notcurses::FFI).to have_received(:ncreader_write_egc).once
@@ -444,7 +444,7 @@ RSpec.describe Notcurses::Reader do
     end
 
     it "contents non fa crescere l'egcpool della vista" do
-      text = ("e#{"\u0301" * 50}") * 10 # 10 EGC di 101 byte: stanno nell'egcpool della vista
+      text = "e#{"\u0301" * 50}" * 10 # 10 EGC di 101 byte: stanno nell'egcpool della vista
       new_reader(rows: 1, cols: 10) do |reader|
         reader.write(text)
         expect(20_000.times.count { reader.contents == text }).to eq(20_000) # prima: WidgetError dopo circa 16 450

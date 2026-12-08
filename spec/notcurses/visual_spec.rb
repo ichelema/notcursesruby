@@ -147,13 +147,13 @@ RSpec.describe Notcurses::Visual do
       # (la quarta voce è un default reso trasparente: per il C non è più di default, ma nero trasparente)
       it "i pixel hanno i colori della palette: RGB, trasparente, default = bianco" do
         colors = [Notcurses::Channel.rgb(10, 20, 30), Notcurses::Channel.rgb(40, 50, 60).with_alpha(:transparent),
-                  Notcurses::Channel.default, Notcurses::Channel.default.with_alpha(:transparent),
-                  Notcurses::Channel.rgb(200, 100, 50).with_alpha(:blend)]
+          Notcurses::Channel.default, Notcurses::Channel.default.with_alpha(:transparent),
+          Notcurses::Channel.rgb(200, 100, 50).with_alpha(:blend)]
         described_class.from_palidx([0, 1, 2, 3, 4, 2].pack("C*"), rows: 2, cols: 3, palette: colors) do |v|
           expect(v.dims).to eq([2, 3])
           expect((0..1).map { |y| (0..2).map { |x| v.at(y, x).to_a } }).to eq(
             [[[10, 20, 30, 255], [40, 50, 60, 0], [255, 255, 255, 255]],
-             [[0, 0, 0, 0], [200, 100, 50, 255], [255, 255, 255, 255]]]
+              [[0, 0, 0, 0], [200, 100, 50, 255], [255, 255, 255, 255]]]
           )
         end
       end
@@ -164,7 +164,7 @@ RSpec.describe Notcurses::Visual do
           expect(v.at(0, 1).to_a).to eq([255, 255, 255, 255])
         end
         described_class.from_palidx("\x01\x00\x09\x09\x00\x01\x09\x09".b, rows: 2, cols: 2, palette: palette,
-                                                                              rowstride: 4) do |v|
+          rowstride: 4) do |v|
           expect(v.at(0, 0).to_a).to eq([1, 2, 3, 255])
           expect(v.at(0, 1).to_a).to eq([255, 255, 255, 255])
           expect(v.at(1, 0).to_a).to eq([255, 255, 255, 255])
@@ -353,9 +353,9 @@ RSpec.describe Notcurses::Visual do
         expect(v.inspect).to include("chiuso")
         plane = nc.stdplane
         [-> { v.to_ptr }, -> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop },
-         -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
-         -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
-         -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
+          -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
+          -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
+          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
@@ -371,7 +371,7 @@ RSpec.describe Notcurses::Visual do
         expect(g).to be_a(described_class::Geometry)
         expect(g).to be_frozen
         expect(g.to_h).to include(pixy: 4, pixx: 2, rpixy: 4, rpixx: 2, rcelly: 4, rcellx: 2, scaley: 1, scalex: 1,
-                                  begy: 0, begx: 0, leny: 4, lenx: 2, blitter: :ascii)
+          begy: 0, begx: 0, leny: 4, lenx: 2, blitter: :ascii)
         expect(visual.geometry(blitter: :half).rcelly).to eq(2)
         expect(visual.geometry.blitter).to eq(described_class.media_default_blitter)
         expect(visual.geometry(blitter: :ascii)).to eq(g)
@@ -544,7 +544,7 @@ RSpec.describe Notcurses::Visual do
       # Prima (bug di 3.0.17, visual.c:658-705): il C ruota il riquadro dei pixel opachi attorno al suo centro e i
       # pixel attorno al centro dell'immagine; con bordi trasparenti diversi sui lati i pixel finivano fuori.
       it "con bordi trasparenti diversi sui lati ruota il blocco opaco senza perdere pixel (prima: 0 pixel su 4)" do
-        data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| y >= 2 && x >= 2 ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
+        data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| (y >= 2 && x >= 2) ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
         described_class.from_rgba(data.pack("C*"), rows: 4, cols: 4) do |v|
           block = pixels_of(v)[2..3].map { |row| row[2..3] }
           v.rotate(Math::PI / 2)
@@ -597,7 +597,7 @@ RSpec.describe Notcurses::Visual do
       def big_visual
         pixels = Array.new(256 * 256) do |i|
           y, x = i.divmod(256)
-          y < 3 || x > 250 || (i % 7).zero? ? 0 : 0xff000000 | (y << 8) | x
+          (y < 3 || x > 250 || (i % 7).zero?) ? 0 : 0xff000000 | (y << 8) | x
         end
         [described_class.from_rgba(pixels.pack("L<*"), rows: 256, cols: 256), pixels]
       end
@@ -688,8 +688,8 @@ RSpec.describe Notcurses::Visual do
       it "durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)" do
         described_class.from_file(png) do |v|
           errors = []
-          calls = { resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
-                    rotate: -> { v.rotate(1.0) } }
+          calls = {resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
+                   rotate: -> { v.rotate(1.0) }}
           tp = TracePoint.new(:c_return) do |t|
             next unless t.method_id == :ncvisual_resize_noninterpolative && errors.empty?
 
@@ -871,7 +871,7 @@ RSpec.describe Notcurses::Visual do
       it "il blocco ferma lo stream con :stop" do
         described_class.open(mkv) do |v|
           calls = 0
-          expect(v.stream(blitter: :ascii) { (calls += 1) == 2 ? :stop : nil }).to be(false)
+          expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? :stop : nil }).to be(false)
           expect(calls).to eq(2)
         end
       end
@@ -887,7 +887,12 @@ RSpec.describe Notcurses::Visual do
         nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
           described_class.open(mkv) do |v|
             ticks = 0
-            ticker = Thread.new { loop { ticks += 1; sleep 0.005 } }
+            ticker = Thread.new {
+              loop {
+                ticks += 1
+                sleep 0.005
+              }
+            }
             sleep 0.01 until ticks.positive?
             before = ticks
             expect(v.stream(plane: plane, blitter: :ascii, timescale: 2)).to be(true) # 4 frame da 0,2 s
@@ -1020,7 +1025,7 @@ RSpec.describe Notcurses::Visual do
               p.putstr("ab漢", y: 0, x: 0)
               p.putstr("WXYZ", y: 1, x: 0)
               blit.call(p, x, blitter)
-              other = x == 2 ? 3 : 2
+              other = (x == 2) ? 3 : 2
               expect(p.at(y: 0, x: other).egc).to eq(""), "#{blitter} x=#{x}"
               p.putstr("中", y: 0, x: 2)
               expect(p.contents(y: 1, rows: 1)).to eq("WXYZ"), "#{blitter} x=#{x}"
@@ -1159,7 +1164,7 @@ RSpec.describe Notcurses::Visual do
         on = [255, 0, 0, 255]
         off = [0, 0, 0, 0]
         # celle 0, 1 e 2 del blit (4 righe x 2 colonne di pixel per cella); il glifo sta nelle celle 1 e 2
-        { 2 => [on, on, off], 1 => [on, off, on] }.each do |orphan, cells|
+        {2 => [on, on, off], 1 => [on, off, on]}.each do |orphan, cells|
           nc.stdplane.create_child(rows: 2, cols: 5) do |p|
             p.putstr("a漢bc", y: 0, x: 0)
             p.putstr("VWXYZ", y: 1, x: 0)
@@ -1316,7 +1321,7 @@ RSpec.describe Notcurses::Visual do
           expect { visual.create_plane(rows: 2, cols: 2, blitter: b) }.to raise_error(ArgumentError, /blitter/)
           described_class.open(mkv) { |v| expect { v.stream(blitter: b) {} }.to raise_error(ArgumentError, /blitter/) }
           nc.stdplane.create_child(rows: 4, cols: 2) do |plane|
-            args = { plane: plane, rows: 4, cols: 2, blitter: b }
+            args = {plane: plane, rows: 4, cols: 2, blitter: b}
             expect { described_class.blit_rgba(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
             expect { described_class.blit_bgrx(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
             expect { described_class.blit_rgb_loose(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
@@ -1357,8 +1362,8 @@ RSpec.describe Notcurses::Visual do
         puts 'ok'
       RUBY
       lib = File.expand_path("../../lib", __dir__)
-      out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
-                                    RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
+      out, status = Open3.capture2e({"TERM" => "xterm-256color"}, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
+        RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
       expect([status.exitstatus, out]).to eq([0, "ok\n"])
     end
   end

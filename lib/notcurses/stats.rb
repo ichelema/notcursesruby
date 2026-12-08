@@ -190,7 +190,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
     def ==(other) = other.is_a?(Stats) && other.to_h == to_h
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Stats, to_h].hash
@@ -200,7 +200,7 @@ module Notcurses
 
     private
 
-    def minimum(value) = value == MIN_SENTINEL ? nil : value
+    def minimum(value) = (value == MIN_SENTINEL) ? nil : value
   end
 
   class << self

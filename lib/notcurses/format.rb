@@ -279,8 +279,8 @@ module Notcurses
       return if v <= Util::UINT64.max
 
       raise ArgumentError,
-            "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
-            "(bug di notcurses 3.0.17)"
+        "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
+        "(bug di notcurses 3.0.17)"
     end
 
     def metric_result(str, what)

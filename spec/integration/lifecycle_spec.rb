@@ -26,7 +26,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     Notcurses::Visual.from_rgba(([255, 0, 0, 255] * 4).pack("C*"), rows: 2, cols: 2)
   end
 
-  def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:, env: { "TERM" => "xterm-256color" })
+  def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:, env: {"TERM" => "xterm-256color"})
 
   # Inizio comune degli script figli: name è la funzione FFI che solleva
   # Interrupt al ritorno, come Ruby consegna un SIGINT arrivato durante la
@@ -160,7 +160,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
       $nc = Notcurses::Context.new(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true)
       $nc.stdplane.create_child(rows: 1, cols: 1)
     RUBY
-    out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, RbConfig.ruby, "-I", LIB, "-e", script, stdin_data: "")
+    out, status = Open3.capture2e({"TERM" => "xterm-256color"}, RbConfig.ruby, "-I", LIB, "-e", script, stdin_data: "")
     expect(status).to be_success
     expect(out).to include("chiuso")
   end
@@ -216,7 +216,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("closed=true active=nil", "ClosedError", "calls after close=1", "riaperto",
-                           "calls at exit=2")
+      "calls at exit=2")
     expect(status).to be_success, out
   end
 
@@ -243,7 +243,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("closed=false,false,true generation grown=true", "ancora usabile",
-                           "after drop closed=true,true,true", "chiuso")
+      "after drop closed=true,true,true", "chiuso")
     expect(status).to be_success, out
   end
 
@@ -313,13 +313,13 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("Notcurses::Context: nipote uscito con 1 entro 1 s", "Notcurses::Direct: nipote uscito con 1 entro 1 s",
-                           "fine")
+      "fine")
     expect(out.scan("nipote active=nil calls={}").size).to eq(2), out
     expect(status).to be_success, out
   end
 
   it "con output nil il testo di Direct non svuotato prima di un fork esce una volta sola su stdout" do
-    script = <<~'RUBY'
+    script = <<~RUBY
       require 'notcurses'
       Notcurses::Direct.open(termtype: 'xterm-256color', drain_input: true) do |d|
         d.flush
@@ -366,7 +366,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
   end
 
   # Ruby vieta Mutex#lock in un gestore trap: close deve liberare il registro lo stesso.
-  { "Notcurses::Context" => "**OPTS, suppress_banners: true", "Notcurses::Direct" => "**OPTS" }.each do |klass, args|
+  {"Notcurses::Context" => "**OPTS, suppress_banners: true", "Notcurses::Direct" => "**OPTS"}.each do |klass, args|
     it "#{klass}#close funziona dentro un gestore trap e libera il registro" do
       script = <<~RUBY
         require 'notcurses'

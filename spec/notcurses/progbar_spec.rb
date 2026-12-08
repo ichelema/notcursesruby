@@ -11,7 +11,7 @@ RSpec.describe Notcurses::ProgBar do
   # Celle lungo la barra: la riga 0 se orizzontale, la colonna 0 se verticale.
   def cells(plane)
     rows, cols = plane.dims
-    cols > rows ? (0...cols).map { |x| cell(plane, 0, x) } : (0...rows).map { |y| cell(plane, y, 0) }
+    (cols > rows) ? (0...cols).map { |x| cell(plane, 0, x) } : (0...rows).map { |y| cell(plane, y, 0) }
   end
 
   # Celle piene (il gradiente disegna mezzi blocchi) lungo la barra.
@@ -105,7 +105,7 @@ RSpec.describe Notcurses::ProgBar do
     it "con i colori dei quattro angoli come Channel o Integer" do
       green = Notcurses::Channel.rgb(0, 255, 0)
       described_class.open(new_plane(1, 4), ul_channel: green, ur_channel: green.value,
-                                            bl_channel: Notcurses::Channel.rgb(0, 80, 0), br_channel: green) do |bar|
+        bl_channel: Notcurses::Channel.rgb(0, 80, 0), br_channel: green) do |bar|
         bar.progress = 1
         expect(filled(bar.plane)).to all(be true)
       end
@@ -124,11 +124,11 @@ RSpec.describe Notcurses::ProgBar do
       light = Notcurses::Channel.rgb(0, 255, 0)
       [[5, 1], [1, 1]].each do |rows, cols|
         described_class.open(new_plane(rows, cols), ul_channel: dark, ur_channel: light,
-                                                    bl_channel: dark, br_channel: light) do |bar|
+          bl_channel: dark, br_channel: light) do |bar|
           expect { bar.progress = 0.5 }.to raise_error(Notcurses::WidgetError, /ncprogbar_set_progress/)
         end
         described_class.open(new_plane(rows, cols), ul_channel: dark, ur_channel: dark,
-                                                    bl_channel: light, br_channel: light) do |bar|
+          bl_channel: light, br_channel: light) do |bar|
           bar.progress = 1
           expect(filled(bar.plane)).to all(be true)
         end
@@ -219,10 +219,10 @@ RSpec.describe Notcurses::ProgBar do
         end
       end
     RUBY
-    env = { "TERM" => "xterm-256color", "LANG" => "C", "LC_ALL" => "C" }
+    env = {"TERM" => "xterm-256color", "LANG" => "C", "LC_ALL" => "C"}
     lib = File.expand_path("../../lib", __dir__)
     out, status = Open3.capture2e(env, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30", RbConfig.ruby, "-I", lib, "-e", script,
-                                  stdin_data: "")
+      stdin_data: "")
     expect([status.exitstatus, out]).to eq([0, "can_utf8? false\n1x40: ncprogbar_set_progress fallita (-1)\n2x40: ok\n"])
   end
 end

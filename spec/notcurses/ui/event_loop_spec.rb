@@ -74,7 +74,10 @@ RSpec.describe Notcurses::UI::EventLoop do
 
     it "stop e post funzionano da un altro thread e da un gestore trap" do
       ev = new_loop
-      Thread.new { sleep 0.05; ev.stop }
+      Thread.new {
+        sleep 0.05
+        ev.stop
+      }
       expect(run_loop(ev)).to eq(:stop)
 
       log = []
@@ -515,7 +518,10 @@ RSpec.describe Notcurses::UI::EventLoop do
         ev = described_class.new(nc) # senza new_loop: il suo timer di 5 s sarebbe la prima scadenza
         fired = false
         timer = ev.public_send(kind, seconds) { fired = true }
-        stopper = Thread.new { sleep 0.05; ev.stop }
+        stopper = Thread.new {
+          sleep 0.05
+          ev.stop
+        }
         expect(ev.run).to eq(:stop)
         stopper.join
         expect(timer).to be_active
@@ -557,7 +563,7 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
 
     it "un'eccezione di un blocco esce da run, che ripristina i trap e chiude il pipe" do
-      mine = { "WINCH" => proc {}, "CONT" => proc {} }
+      mine = {"WINCH" => proc {}, "CONT" => proc {}}
       old = mine.to_h { |sig, handler| [sig, Signal.trap(sig, handler)] }
       ev = new_loop
       during = {}
@@ -745,7 +751,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       ev.dispatch(syn("x".ord, modifiers: [:alt]))
       ev.dispatch(syn("x".ord))
       expect(log).to eq([:ctrl_c, [:input, "Q".ord], :q, :q, [:input, "q".ord], [:input, "q".ord], :backtab, :tab,
-                         [:alt_x, "x".ord], [:input, "x".ord]])
+        [:alt_x, "x".ord], [:input, "x".ord]])
     end
 
     it "on_key: un carattere corrisponde al testo digitato (eff_text del protocollo kitty), Ctrl resta sul codice" do
@@ -868,7 +874,7 @@ RSpec.describe Notcurses::UI::EventLoop do
           ev.post { type.call(["C", 1, ctrl, true], ["y", 1, 0, false]) }
           expect(run_loop(ev)).to eq(:stop)
           expect(ints.size).to eq(1)
-          expect(c.held_signal_keys).to eq({ "C".ord => true })
+          expect(c.held_signal_keys).to eq({"C".ord => true})
           waited = :none
           ev.post do
             waited = c.get(timeout: 0.05) # niente nel buffer: attende sul pipe del thread
@@ -950,7 +956,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         puts 'fine'
       RUBY
       lib = File.expand_path("../../../lib", __dir__)
-      out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, "timeout", "-k", "5", "-s", "KILL", "30",
+      out, status = Open3.capture2e({"TERM" => "xterm-256color"}, "timeout", "-k", "5", "-s", "KILL", "30",
         RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
       expect(status.exitstatus).to eq(0), out
       expect(out).to include("reason stop stops 1 closed true\n")
@@ -1192,7 +1198,7 @@ RSpec.describe Notcurses::UI::EventLoop do
           held_ctrl_c = lambda do
             ev.post { type.call(["C", 1, ctrl, true], ["y", 1, 0, false]) }
             expect(run_loop(ev)).to eq(:stop)
-            expect(c.held_signal_keys).to eq({ "C".ord => true })
+            expect(c.held_signal_keys).to eq({"C".ord => true})
             keys.clear
           end
           held_ctrl_c.call

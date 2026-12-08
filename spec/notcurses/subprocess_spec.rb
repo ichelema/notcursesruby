@@ -55,7 +55,7 @@ RSpec.describe Notcurses::Subprocess do
       before = open_fds
       events = Queue.new
       sub = described_class.new(plane, "sh", "-c", "echo ciao; echo errore >&2; exit 3",
-                                on_done: ->(s, status) { events << [:done, s, status] }) do |s, bytes|
+        on_done: ->(s, status) { events << [:done, s, status] }) do |s, bytes|
         events << [:data, s, bytes, Thread.current == Thread.main]
         s.plane.putstr(bytes)
       end
@@ -117,7 +117,7 @@ RSpec.describe Notcurses::Subprocess do
 
     it "env: è l'unico ambiente del figlio (come execvpe)" do
       env = ENV.fetch("PATH").split(":").map { |dir| File.join(dir, "env") }.find { |f| File.executable?(f) }
-      out, status, sub = run_command(plane, env, env: { "V" => "42" })
+      out, status, sub = run_command(plane, env, env: {"V" => "42"})
       expect([out, status.exitstatus]).to eq(["V=42\n", 0])
       sub.close
     end
@@ -136,9 +136,9 @@ RSpec.describe Notcurses::Subprocess do
       expect { described_class.new(plane, "echo", 1) { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, "echo", "a\0b") { nil } }.to raise_error(ArgumentError)
       expect { described_class.new(plane, "true", env: ["V=1"]) { nil } }.to raise_error(TypeError)
-      expect { described_class.new(plane, "true", env: { "A=B" => "1" }) { nil } }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, "true", env: { "" => "1" }) { nil } }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, "true", env: { V: "1" }) { nil } }.to raise_error(TypeError)
+      expect { described_class.new(plane, "true", env: {"A=B" => "1"}) { nil } }.to raise_error(ArgumentError)
+      expect { described_class.new(plane, "true", env: {"" => "1"}) { nil } }.to raise_error(ArgumentError)
+      expect { described_class.new(plane, "true", env: {V: "1"}) { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, "true", path: "no") { nil } }.to raise_error(TypeError)
       expect { described_class.new(:piano, "true") { nil } }.to raise_error(TypeError)
       closed = plane.create_child(rows: 1, cols: 1)

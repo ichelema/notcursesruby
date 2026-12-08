@@ -60,7 +60,7 @@ module Notcurses
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano: il resize fallito fa fallire la creazione
     def initialize(plane, items: [], title: nil, secondary: nil, footer: nil, default: 0, max_display: 0,
-                   op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
+      op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
       Guard.run do
         claim_plane!(plane)
         ctx = plane.context

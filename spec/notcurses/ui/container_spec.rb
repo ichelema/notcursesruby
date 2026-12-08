@@ -28,7 +28,7 @@ RSpec.describe Notcurses::UI::Container do
     c = described_class.new(app.root, weight: 2)
     d = described_class.new(app.root, size: 1)
     expect([a, b, c, d].map { |k| place(k) }).to eq([[[0, 0], [3, 80]], [[3, 0], [6, 80]], [[9, 0], [14, 80]],
-                                                     [[23, 0], [1, 80]]])
+      [[23, 0], [1, 80]]])
     expect(app.root.children).to eq([a, b, c, d])
     expect([a, b, c, d].map(&:parent).uniq).to eq([app.root])
   end

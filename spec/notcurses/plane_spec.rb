@@ -332,7 +332,7 @@ RSpec.describe Notcurses::Plane do
 
       it "un callback che svuota e riscrive il piano non fa rilasciare offset fuori dal pool nuovo (prima: abort)" do
         skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
-        script = <<~'RUBY'
+        script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
             pl = nc.stdplane.create_child(rows: 60, cols: 200)
@@ -446,7 +446,10 @@ RSpec.describe Notcurses::Plane do
     it "throw e return nel callback non attraversano il C: LocalJumpError dal metodo che ha causato il resize" do
       with_parent do |p|
         calls = []
-        p.create_child(rows: 2, cols: 2, resize: ->(_) { calls << :a; throw :fuori })
+        p.create_child(rows: 2, cols: 2, resize: ->(_) {
+          calls << :a
+          throw :fuori
+        })
         p.create_child(rows: 2, cols: 2, resize: ->(_) { calls << :b })
         expect { catch(:fuori) { p.resize(11, 21) } }.to raise_error(LocalJumpError, /callback/)
         expect(calls).to eq(%i[b a])
@@ -673,7 +676,7 @@ RSpec.describe Notcurses::Plane do
 
       it "le scritture sulla metà orfana non corrompono l'heap (prima: abort di glibc)" do
         skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
-        script = <<~'RUBY'
+        script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                                   drain_input: true) do |nc|
@@ -698,10 +701,10 @@ RSpec.describe Notcurses::Plane do
           end
           puts 'ok'
         RUBY
-        env = { "TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3" }
+        env = {"TERM" => "xterm-256color", "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
         lib = File.expand_path("../../lib", __dir__)
         out, status = Open3.capture2e(env, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30", RbConfig.ruby, "-I", lib, "-e",
-                                      script, stdin_data: "")
+          script, stdin_data: "")
         expect([status.exitstatus, out]).to eq([0, "ok\n"])
       end
     end
@@ -1315,7 +1318,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      { "primo" => [4, 7], "secondo" => [4, 6] }.each do |pass, size|
+      {"primo" => [4, 7], "secondo" => [4, 6]}.each do |pass, size|
         it "uno scroll del piano da un callback nel #{pass} dei due resize non fa perdere righe" do
           scrolled do |p|
             done = false
@@ -1539,7 +1542,7 @@ RSpec.describe Notcurses::Plane do
         expect(old).to eq(old)
         expect(old).not_to eq(fresh)
         expect(old.eql?(fresh)).to be(false)
-        expect({ old => :vecchio }[fresh]).to be_nil
+        expect({old => :vecchio}[fresh]).to be_nil
       end
     end
 
@@ -1722,7 +1725,7 @@ RSpec.describe Notcurses::Plane do
     # con il pool quasi pieno non entravano, e il glifo vecchio spariva.
     it "con l'egcpool quasi pieno una scrittura che non entra rimette il glifo di arrivo lungo (prima: lo perdeva)" do
       mid = ->(c) { "#{c}#{"\u0301" * 1_500_000}" } # 3 MB: con due EGC da 6 MB il pool arriva a circa 15 MB
-      {stretto: [mid.("m"), 7], largo: [mid.("漢"), 5]}.each do |kind, (glyph, x)|
+      {stretto: [mid.call("m"), 7], largo: [mid.call("漢"), 5]}.each do |kind, (glyph, x)|
         with_parent(rows: 3, cols: 8) do |p|
           p.channels = Notcurses::Channels.rgb(0, 255, 0, 0, 0, 255)
           p.styles = :italic
@@ -1809,12 +1812,12 @@ RSpec.describe Notcurses::Plane do
       {combinanti: ->(c) { "#{c}#{"\u0301" * 3_000_000}" }, spaziatura: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
         .each do |kind, big|
         with_parent(rows: 2, cols: 8) do |p|
-          p.putstr(big.("a"), y: 0, x: 0)
-          p.putstr(big.("b"), y: 1, x: 0)
-          expect(p.putstr(big.("c"), y: 0, x: 0)).to eq(1), kind.to_s
-          expect(p.putegc(big.("d"), y: 1, x: 0)).to eq(1), kind.to_s
-          expect(p.puttext(big.("e"), y: 0)).to eq(1), kind.to_s
-          expect([p.at(y: 0, x: 0).egc, p.at(y: 1, x: 0).egc]).to eq([big.("e"), big.("d")]), kind.to_s
+          p.putstr(big.call("a"), y: 0, x: 0)
+          p.putstr(big.call("b"), y: 1, x: 0)
+          expect(p.putstr(big.call("c"), y: 0, x: 0)).to eq(1), kind.to_s
+          expect(p.putegc(big.call("d"), y: 1, x: 0)).to eq(1), kind.to_s
+          expect(p.puttext(big.call("e"), y: 0)).to eq(1), kind.to_s
+          expect([p.at(y: 0, x: 0).egc, p.at(y: 1, x: 0).egc]).to eq([big.call("e"), big.call("d")]), kind.to_s
         end
       end
     end
@@ -1827,8 +1830,8 @@ RSpec.describe Notcurses::Plane do
         label = Regexp.escape("#{"c\u0301\u0301".inspect}... (6000001 byte)")
         expect { p.putstr(%w[a b c].map(&big).join(" "), y: 0, x: 0) }
           .to raise_error(Notcurses::PlaneError, /scritto 4 colonne su 5: l'egcpool .*#{label}/)
-        expect([0, 2].map { |x| p.at(y: 0, x: x).egc }).to eq([big.("a"), big.("b")]) # il C scrive quelli che entrano
-        expect { p.puttext(big.("d"), y: 1) }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect([0, 2].map { |x| p.at(y: 0, x: x).egc }).to eq([big.call("a"), big.call("b")]) # il C scrive quelli che entrano
+        expect { p.puttext(big.call("d"), y: 1) }.to raise_error(Notcurses::PlaneError, /egcpool/)
       end
     end
 
@@ -1981,19 +1984,19 @@ RSpec.describe Notcurses::Plane do
       rows = ->(p) { (0...p.dim_y).map { |y| p.contents(y: y, rows: 1) } }
       with_parent(rows: 3, cols: 4) do |p|
         expect(p.puttext("#{astro}abc", y: 0)).to eq(5)
-        expect(rows.(p)).to eq(["#{astro}ab", "c", ""])
+        expect(rows.call(p)).to eq(["#{astro}ab", "c", ""])
       end
       with_parent(rows: 3, cols: 6) do |p|
         p.puttext("#{astro}ab cd", y: 0)
-        expect(rows.(p)).to eq(["#{astro}ab", "cd", ""])
+        expect(rows.call(p)).to eq(["#{astro}ab", "cd", ""])
       end
       with_parent(rows: 3, cols: 4) do |p|
         expect(p.puttext("abcd #{astro}abc", y: 0)).to eq(9)
-        expect(rows.(p)).to eq(["abcd", "#{astro}ab", "c"])
+        expect(rows.call(p)).to eq(["abcd", "#{astro}ab", "c"])
       end
       with_parent(rows: 2, cols: 4) do |p|
         expect { p.puttext("abcd #{astro}abc", y: 0) }.to raise_error(Notcurses::PlaneError)
-        expect(rows.(p)).to eq(["", ""])
+        expect(rows.call(p)).to eq(["", ""])
       end
     end
 
@@ -2012,7 +2015,7 @@ RSpec.describe Notcurses::Plane do
     # si legava a quello spazio apre la riga da solo.
     it "puttext rifiuta un carattere di larghezza zero che il ritorno a capo stacca dallo spazio" do
       scrolls = [false, true]
-      { "a \u0301b" => 2, "abc \u200Dx" => 3, "ab \u0301\u0301c" => 2 }.each do |text, cols|
+      {"a \u0301b" => 2, "abc \u200Dx" => 3, "ab \u0301\u0301c" => 2}.each do |text, cols|
         scrolls.each do |scroll|
           with_parent(rows: 4, cols: cols) do |p|
             p.scrolling = scroll
@@ -2657,7 +2660,7 @@ RSpec.describe Notcurses::Plane do
 
       it "le scritture dopo merge_down sull'ultima riga non corrompono l'heap (prima: abort di glibc)" do
         skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
-        script = <<~'RUBY'
+        script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                                   drain_input: true) do |nc|
@@ -2767,7 +2770,7 @@ RSpec.describe Notcurses::Plane do
 
     it "le stringhe e i buffer del C si liberano con l'allocatore di notcurses (prima: abort sotto LD_PRELOAD)" do
       skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
-      script = <<~'RUBY'
+      script = <<~RUBY
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                                 drain_input: true) do |nc|
@@ -3079,7 +3082,7 @@ RSpec.describe Notcurses::Plane do
 
     it "qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)" do
       skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
-      script = <<~'RUBY'
+      script = <<~RUBY
         require 'notcurses'
         refused = 0
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -3289,7 +3292,11 @@ RSpec.describe Notcurses::Plane do
       with_parent(rows: 1, cols: 5) do |p|
         colored_plane(p)
         steps = 0
-        expect(p.fadeout(0.05) { steps += 1; sleep 0.01; nil }).to equal(p)
+        expect(p.fadeout(0.05) {
+          steps += 1
+          sleep 0.01
+          nil
+        }).to equal(p)
         expect(steps).to be_between(2, 10)
         expect(p.at(y: 0, x: 0).channels.fg_rgb24).to eq(0)
       end
@@ -3304,7 +3311,10 @@ RSpec.describe Notcurses::Plane do
         expect(p.at(y: 0, x: 0).channels.fg_rgb24).to eq(0xc86432)
         expect(p.at(y: 0, x: 0).channels.bg_rgb24).to eq(0x102030)
         calls = 0
-        p.fadein(5) { calls += 1; :stop }
+        p.fadein(5) {
+          calls += 1
+          :stop
+        }
         expect(calls).to eq(1)
       end
     end
@@ -3316,7 +3326,10 @@ RSpec.describe Notcurses::Plane do
         colored_plane(p)
         expect { p.pulse(0.01) }.to raise_error(ArgumentError)
         calls = 0
-        expect(p.pulse(0.005) { calls += 1; :stop if calls > 5 }).to equal(p)
+        expect(p.pulse(0.005) {
+          calls += 1
+          :stop if calls > 5
+        }).to equal(p)
         expect { p.fadeout(0.05) { raise "boom" } }.to raise_error(RuntimeError, "boom")
         expect { p.fadeout(0) }.to raise_error(ArgumentError)
         expect { p.fadeout("1") }.to raise_error(TypeError)

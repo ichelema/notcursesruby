@@ -38,12 +38,12 @@ RSpec.describe Notcurses::Tree do
   include TreeSpecHelpers
 
   let(:std) { nc.stdplane }
-  let(:items) { ["a", { "b" => ["b0", { "b1" => ["b10"] }] }, "c"] }
+  let(:items) { ["a", {"b" => ["b0", {"b1" => ["b10"]}]}, "c"] }
 
   def new_plane(rows: 6, cols: 20) = std.create_child(rows: rows, cols: cols)
 
   def new_tree(items = self.items, rows: 6, cols: 20, indent: 2, log: [], &block)
-    described_class.new(new_plane(rows: rows, cols: cols), items: items, indent: indent, &(block || drawer(log)))
+    described_class.new(new_plane(rows: rows, cols: cols), items: items, indent: indent, &block || drawer(log))
   end
 
   # Valori visitati in pre-ordine dalla prima voce.
@@ -75,12 +75,12 @@ RSpec.describe Notcurses::Tree do
       expect(tree.context).to equal(nc)
       expect(plane).to be_widget_plane
       expect(item_layout(plane)).to eq([[0, 1, "a.0"], [1, 1, "b.0"], [2, 1, "b0.0"], [3, 1, "b1.0"], [4, 1, "b10.0"],
-                                        [5, 1, "c.0"]])
+        [5, 1, "c.0"]])
       tree.close
     end
 
     it "accetta un Hash come voci e un albero vuoto" do
-      tree = described_class.new(new_plane, items: { "x" => ["y"], "z" => [] }) { |_p, _v, _d| 1 }
+      tree = described_class.new(new_plane, items: {"x" => ["y"], "z" => []}) { |_p, _v, _d| 1 }
       expect(walk(tree)).to eq(%w[x y z])
       tree.close
       empty = described_class.new(new_plane) { |_p, _v, _d| 1 }
@@ -96,7 +96,7 @@ RSpec.describe Notcurses::Tree do
       expect { described_class.new(plane, items: items, draw: :disegna) }.to raise_error(TypeError, /call/)
       expect { described_class.new(plane, items: "a") { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: ["a", %w[b c]]) { 1 } }.to raise_error(TypeError, /Hash/)
-      expect { described_class.new(plane, items: [{ "a" => "b" }]) { 1 } }.to raise_error(TypeError)
+      expect { described_class.new(plane, items: [{"a" => "b"}]) { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: items, indent: -1) { 1 } }.to raise_error(ArgumentError)
       expect { described_class.new(plane, items: items, indent: 10) { 1 } }.to raise_error(ArgumentError, /indent/)
       expect { described_class.new(:piano, items: items) { 1 } }.to raise_error(TypeError)
@@ -223,7 +223,7 @@ RSpec.describe Notcurses::Tree do
     end
 
     it "add rifiuta percorsi non validi e un livello troppo indentato" do
-      tree = new_tree([{ "r" => [] }], cols: 5, indent: 2)
+      tree = new_tree([{"r" => []}], cols: 5, indent: 2)
       expect { tree.add([], "x") }.to raise_error(ArgumentError, /vuoto/)
       expect { tree.add([2], "x") }.to raise_error(ArgumentError)
       expect { tree.add([0, 1], "x") }.to raise_error(ArgumentError)
@@ -256,7 +256,7 @@ RSpec.describe Notcurses::Tree do
       tree.redraw
       expect(item_layout(tree.plane).map(&:last)).to eq(%w[a.0 b.0 b0.0 c.0])
       tree.close
-      tree = new_tree(["a", { "b" => %w[b0 b1 b2] }])
+      tree = new_tree(["a", {"b" => %w[b0 b1 b2]}])
       tree.delete([1, 0]) # una voce non ultima a profondità 2: il C sposta i fratelli successivi
       expect(walk(tree)).to eq(%w[a b b1 b2])
       expect(tree.count).to eq(4)
@@ -309,11 +309,11 @@ RSpec.describe Notcurses::Tree do
 
   describe "#redraw" do
     it "impila le voci di più righe sopra e sotto il fuoco senza sovrapporle" do
-      rows = (1..8).to_h { |i| ["v#{i}", i == 3 ? 1 : 3] }
+      rows = (1..8).to_h { |i| ["v#{i}", (i == 3) ? 1 : 3] }
       tree = described_class.new(new_plane(rows: 20), items: rows.keys, &drawer(rows: rows))
       layouts = []
       [:next, :next, :next, :next, :next, :prev, :prev, :prev].each do |step|
-        step == :next ? tree.next : tree.prev
+        (step == :next) ? tree.next : tree.prev
         tree.redraw
         layouts << [tree.focused, item_layout(tree.plane)]
       end
@@ -328,7 +328,7 @@ RSpec.describe Notcurses::Tree do
     end
 
     context "con voci di altezze diverse (ICH-221)" do
-      let(:heights) { { "a" => 1, "b" => 3, "c" => 2, "d" => 1, "e" => 3 } }
+      let(:heights) { {"a" => 1, "b" => 3, "c" => 2, "d" => 1, "e" => 3} }
 
       def tall_tree(names, rows:, log: [])
         described_class.new(new_plane(rows: rows), items: names, &drawer(log, rows: heights))
@@ -360,13 +360,13 @@ RSpec.describe Notcurses::Tree do
         layouts = walk_layouts(tree, %i[next next next next prev prev prev prev])
         expect(layouts).to eq(
           [["b", start],
-           ["c", [[0, 3, "b.0"], [3, 2, "c.0"]]], # c era tagliata: l'albero sale di una riga
-           ["d", [[0, 2, "b.0"], [2, 2, "c.0"], [4, 1, "d.0"]]], # d era fuori: entra dal fondo
-           ["e", bottom],
-           ["d", bottom],
-           ["c", [[0, 2, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]],
-           ["b", [[0, 3, "b.0"], [3, 2, "c.0"]]], # b era fuori: entra dall'alto
-           ["a", start]]
+            ["c", [[0, 3, "b.0"], [3, 2, "c.0"]]], # c era tagliata: l'albero sale di una riga
+            ["d", [[0, 2, "b.0"], [2, 2, "c.0"], [4, 1, "d.0"]]], # d era fuori: entra dal fondo
+            ["e", bottom],
+            ["d", bottom],
+            ["c", [[0, 2, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]],
+            ["b", [[0, 3, "b.0"], [3, 2, "c.0"]]], # b era fuori: entra dall'alto
+            ["a", start]]
         )
         layouts.each do |focus, layout|
           y, rows, = layout.find { |_, _, text| text == "#{focus}.0" }
@@ -423,7 +423,7 @@ RSpec.describe Notcurses::Tree do
       end
 
       it "dopo delete della voce con il fuoco, la voce che prende il suo posto entra dal fondo se non era disegnata" do
-        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e f g], &drawer(rows: { "d" => 2, "e" => 2 }))
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e f g], &drawer(rows: {"d" => 2, "e" => 2}))
         tree.goto([3])
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "b.0"], [1, 1, "c.0"], [2, 2, "d.0"]])
@@ -449,7 +449,7 @@ RSpec.describe Notcurses::Tree do
           next 1 if value == "b"
           next 4 if distance.zero?
 
-          plane.dim_y >= 4 ? 2 : 1
+          (plane.dim_y >= 4) ? 2 : 1
         end
         expect(item_layout(tree.plane)).to eq([[0, 4, "a.0"], [4, 1, "b.0"]])
         tree.next
@@ -481,7 +481,7 @@ RSpec.describe Notcurses::Tree do
         expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 1, "b.0"], [2, 1, "c.0"], [3, 1, "d.0"]])
         tree.close
 
-        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e], &drawer(rows: { "e" => 4 }))
+        tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e], &drawer(rows: {"e" => 4}))
         tree.goto([4])
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 4, "e.0"]])
@@ -493,7 +493,7 @@ RSpec.describe Notcurses::Tree do
       end
 
       it "non lascia righe vuote in fondo se la voce sopra è tagliata, e scende solo quanto serve" do
-        tree = described_class.new(new_plane(rows: 5), items: %w[b c d e], &drawer(rows: { "b" => 2, "e" => 2 }))
+        tree = described_class.new(new_plane(rows: 5), items: %w[b c d e], &drawer(rows: {"b" => 2, "e" => 2}))
         tree.goto([3])
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "b.0"], [1, 1, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]) # b tagliata
@@ -548,7 +548,7 @@ RSpec.describe Notcurses::Tree do
     it "dopo un resize in larghezza i piani delle voci seguono la larghezza dell'albero" do
       f = Notcurses::FFI
       widths = []
-      tree = new_tree(["a", { "b" => ["b0"] }]) do |plane, value, _distance|
+      tree = new_tree(["a", {"b" => ["b0"]}]) do |plane, value, _distance|
         next 0 unless plane
 
         widths << [value, plane.dim_x]
@@ -558,7 +558,7 @@ RSpec.describe Notcurses::Tree do
       tree.next
       tree.next # fuoco su b0: ogni voce ha un piano
       tp = tree.plane.to_ptr
-      { 10 => [10, 10, 8], 30 => [30, 30, 28], 9 => [9, 9, 7] }.each do |cols, expected|
+      {10 => [10, 10, 8], 30 => [30, 30, 28], 9 => [9, 9, 7]}.each do |cols, expected|
         tree.plane.resize(6, cols)
         widths.clear
         tree.redraw
@@ -645,7 +645,7 @@ RSpec.describe Notcurses::Tree do
     it "dentro il blocco Tree.new, Tabbed.new e Reel.new sollevano WidgetError" do
       targets = Array.new(3) { new_plane }
       makers = [->(pl) { described_class.new(pl, items: ["x"]) { 1 } }, ->(pl) { Notcurses::Tabbed.new(pl) },
-                ->(pl) { Notcurses::Reel.new(pl) }]
+        ->(pl) { Notcurses::Reel.new(pl) }]
       errors = []
       tree = nil
       tree = new_tree do |plane, value, _distance|

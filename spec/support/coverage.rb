@@ -20,7 +20,7 @@ SimpleCov.start do
   add_group("Wrapper (Fase 2)") { |src| !src.project_filename.start_with?("/lib/notcurses/ui") }
   add_group "UI (Fase 3)", "/lib/notcurses/ui"
   formatter SimpleCov::Formatter::MultiFormatter.new([SimpleCov::Formatter::HTMLFormatter,
-                                                      SimpleCov::Formatter::CoberturaFormatter])
+    SimpleCov::Formatter::CoberturaFormatter])
   minimum_coverage 98
   minimum_coverage_by_file 90
 end

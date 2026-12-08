@@ -62,7 +62,7 @@ module Notcurses
         nil
       end
     end
-    alias free close
+    alias_method :free, :close
 
     # @return [Integer] numero di voci (256)
     def size = SIZE

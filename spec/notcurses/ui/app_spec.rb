@@ -510,8 +510,8 @@ RSpec.describe Notcurses::UI::App do
 
     it "mouse: sulla console Linux (gpm, senza rilasci) ogni pressione arriva ai componenti (ICH-283)" do
       # nome e release del kernel (termdesc.c:940); VTE e un nome con byte non UTF-8 non sono la console
-      { "FBcon 6.12.0" => true, "VT 7.3.3-1-cachyos" => true, "VTE 7603" => false,
-        "XTerm \xFF".dup.force_encoding(Encoding::UTF_8) => false }.each do |name, console_linux|
+      {"FBcon 6.12.0" => true, "VT 7.3.3-1-cachyos" => true, "VTE 7603" => false,
+       "XTerm \xFF".dup.force_encoding(Encoding::UTF_8) => false}.each do |name, console_linux|
         allow(nc).to receive(:detected_terminal).and_return(name)
         console = described_class.new(nc)
         a = probe(console.root, size: 2)
@@ -660,7 +660,7 @@ RSpec.describe Notcurses::UI::App do
       allow(nc).to receive(:cursor_disable).and_wrap_original { |m| calls << [:disable] && m.call }
       app.post { app.post { app.focus(b) && app.post { app.stop } } }
       expect(app.run).to eq(:stop) # su /dev/null cursor_disable solleva ContextError: l'App lo ignora
-      expect(calls).to eq([[:enable, { y: 2, x: 3 }], [:disable]])
+      expect(calls).to eq([[:enable, {y: 2, x: 3}], [:disable]])
     end
 
     # Due resize durante run: il terminale scende a 2 righe, poi torna a 24.
@@ -895,7 +895,7 @@ RSpec.describe Notcurses::UI::App do
           case op
           when :create
             host = tree.call(ui_app.root).select { |c| c.is_a?(ui::Container) && !c.is_a?(ui::Dialog) }.sample(random: rng)
-            layout = rng.rand(2).zero? ? { size: rng.rand(1..6) } : { weight: rng.rand(1..3) }
+            layout = rng.rand(2).zero? ? {size: rng.rand(1..6)} : {weight: rng.rand(1..3)}
             case rng.rand(4)
             when 0 then probe(host, **layout)
             when 1 then probe(host, focusable: false, **layout)

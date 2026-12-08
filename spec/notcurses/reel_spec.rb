@@ -12,7 +12,7 @@ module ReelSpecHelpers
   def writer(name, lines = 1, log = nil)
     lambda do |tablet, from_top|
       log&.push([name, from_top, tablet.plane.dims])
-      lines.times { |r| tablet.plane.putstr("#{name}.#{r}#{from_top ? '' : '^'}", y: r, x: 0) }
+      lines.times { |r| tablet.plane.putstr("#{name}.#{r}#{"^" unless from_top}", y: r, x: 0) }
       lines
     end
   end
@@ -86,7 +86,7 @@ RSpec.describe Notcurses::Reel do
 
     it "border_mask: e tablet_mask: accettano una maschera o un Array di lati" do
       reel = described_class.new(new_plane(rows: 4, cols: 6), border_mask: %i[top right bottom left],
-                                                              tablet_mask: Notcurses::FFI::NCBOXMASK_TOP | 0xe)
+        tablet_mask: Notcurses::FFI::NCBOXMASK_TOP | 0xe)
       reel.add(&writer("a"))
       expect(screen(4, 6)).to eq(["a.0   ", "      ", "      ", "      "])
       reel.close
@@ -196,7 +196,7 @@ RSpec.describe Notcurses::Reel do
     end
 
     it "le righe restituite sono ridotte allo spazio; 0 = nessun piano dati; un valore non Integer è un errore" do
-      rows = { "zero" => 0, "tante" => 100, "neg" => -5 }
+      rows = {"zero" => 0, "tante" => 100, "neg" => -5}
       reel = new_reel(rows: 16)
       zero, tante, neg = rows.map do |name, n|
         reel.add do |tablet, _from_top|
@@ -228,7 +228,7 @@ RSpec.describe Notcurses::Reel do
         expect(one.plane.contents).to eq("a.0")
         if mask == 0xf
           expect(screen(6)).to eq(["+--------------+", "|a.0           |", "|              |", "|              |",
-                                   "|              |", "+--------------+"])
+            "|              |", "+--------------+"])
         end
         expect(reel.next).to equal(zero) # anche con il fuoco sul tablet alto 0
         expect(reel.redraw).to equal(reel)
@@ -308,17 +308,17 @@ RSpec.describe Notcurses::Reel do
     it "impila i tablet con una riga vuota fra l'uno e l'altro e taglia in basso quello che non entra" do
       reel = new_reel(3)
       expect(screen).to eq(["+--------------+",
-                            "|+------------+|",
-                            "||t1.0        ||",
-                            "|+------------+|",
-                            "|              |",
-                            "|+------------+|",
-                            "||t2.0        ||",
-                            "|+------------+|",
-                            "|              |",
-                            "|+------------+|",
-                            "||t3.0        ||",
-                            "+--------------+"])
+        "|+------------+|",
+        "||t1.0        ||",
+        "|+------------+|",
+        "|              |",
+        "|+------------+|",
+        "||t2.0        ||",
+        "|+------------+|",
+        "|              |",
+        "|+------------+|",
+        "||t3.0        ||",
+        "+--------------+"])
       reel.close
     end
 
@@ -326,17 +326,17 @@ RSpec.describe Notcurses::Reel do
       reel = new_reel(5)
       4.times { reel.next }
       expect(screen).to eq(["+--------------+",
-                            "||t3.0^       ||",
-                            "|+------------+|",
-                            "|              |",
-                            "|+------------+|",
-                            "||t4.0^       ||",
-                            "|+------------+|",
-                            "|              |",
-                            "|+------------+|",
-                            "||t5.0        ||",
-                            "|+------------+|",
-                            "+--------------+"])
+        "||t3.0^       ||",
+        "|+------------+|",
+        "|              |",
+        "|+------------+|",
+        "||t4.0^       ||",
+        "|+------------+|",
+        "|              |",
+        "|+------------+|",
+        "||t5.0        ||",
+        "|+------------+|",
+        "+--------------+"])
       reel.prev
       expect(screen[5]).to eq("||t4.0        ||")
       expect(screen[9]).to eq("||t5.0        ||")
@@ -349,7 +349,7 @@ RSpec.describe Notcurses::Reel do
       reel.add(&writer("b", 3))
       reel.next
       expect(screen[0..5]).to eq(["+--------------+", "||a.1^        ||", "||a.2^        ||", "||a.3^        ||",
-                                  "|+------------+|", "|              |"])
+        "|+------------+|", "|              |"])
       reel.close
     end
 
@@ -374,12 +374,12 @@ RSpec.describe Notcurses::Reel do
     end
 
     it "la sequenza di exp9b (5 tablet in 12 righe, molti next e prev) non va in crash e la disposizione resta valida" do
-      [{}, { infinite_scroll: true }, { infinite_scroll: true, circular: true }].each do |opts|
+      [{}, {infinite_scroll: true}, {infinite_scroll: true, circular: true}].each do |opts|
         reel = described_class.new(new_plane, **opts)
         [1, 2, 3, 1, 2].each_with_index { |lines, i| reel.add(&writer("t#{i + 1}", lines)) }
         steps = (%i[next] * 30) + (%i[prev] * 30) + (%i[next prev next next prev] * 6)
         steps.each do |step|
-          step == :next ? reel.next : reel.prev
+          (step == :next) ? reel.next : reel.prev
           check_layout!(reel)
         end
         reel.delete(reel.focused)
@@ -394,7 +394,7 @@ RSpec.describe Notcurses::Reel do
       reel.redraw
       check_layout!(reel)
       expect(screen(6)).to eq(["+--------------+", "|+------------+|", "||t1.0        ||", "|+------------+|",
-                               "|              |", "+--------------+"])
+        "|              |", "+--------------+"])
       reel.plane.resize(2, 16)
       expect(reel.redraw).to equal(reel)
       expect(reel.tablets.map(&:plane)).to all(be_nil)
@@ -433,7 +433,12 @@ RSpec.describe Notcurses::Reel do
       parent = std.create_child(rows: 5, cols: 5)
       parent.create_child(rows: 1, cols: 1, resize: ->(_) { raise "figlio fallisce" })
       reel = described_class.new(new_plane)
-      expect { reel.add { |_tablet, _from_top| parent.resize(6, 6); 1 } }.to raise_error(RuntimeError, "figlio fallisce")
+      expect {
+        reel.add { |_tablet, _from_top|
+          parent.resize(6, 6)
+          1
+        }
+      }.to raise_error(RuntimeError, "figlio fallisce")
       expect(nc.callback_errors).to be_empty
       reel.close
       parent.family_destroy
@@ -450,7 +455,7 @@ RSpec.describe Notcurses::Reel do
         seen ||= [reel.tablet_count, reel.focused.equal?(t1), reel.tablets.size]
         if errors.empty?
           [-> { reel.add { 1 } }, -> { reel.delete(t2) }, -> { reel.next }, -> { reel.prev }, -> { reel.redraw },
-           -> { reel.offer_input(down) }, -> { reel.close }].each do |call|
+            -> { reel.offer_input(down) }, -> { reel.close }].each do |call|
             call.call
           rescue Notcurses::WidgetError => e
             errors << e.class
@@ -474,7 +479,7 @@ RSpec.describe Notcurses::Reel do
     end
 
     it "il blocco non crea Tree, Tabbed o Reel sul piano del tablet (prima: piani liberati due volte, abort)" do
-      script = <<~'RUBY'
+      script = <<~RUBY
         require 'notcurses'
         $stdout.sync = true
         make = {
@@ -499,8 +504,8 @@ RSpec.describe Notcurses::Reel do
       lib = File.expand_path("../../lib", __dir__)
       widgets = %w[Tree Tabbed Reel]
       results = widgets.map do |widget|
-        out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
-                                      RbConfig.ruby, "-I", lib, "-e", script, widget, stdin_data: "")
+        out, status = Open3.capture2e({"TERM" => "xterm-256color"}, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
+          RbConfig.ruby, "-I", lib, "-e", script, widget, stdin_data: "")
         [widget, status.exitstatus, out.lines.first(2).join]
       end
       expect(results).to eq(widgets.map { |w| [w, 0, "Notcurses::WidgetError\nok\n"] })
@@ -526,9 +531,9 @@ RSpec.describe Notcurses::Reel do
       expect(child).not_to be_closed # i figli dell'utente passano al genitore
       child.close
       [-> { reel.add { 1 } }, -> { reel.delete(tablet) }, -> { reel.redraw }, -> { reel.next }, -> { reel.prev },
-       -> { reel.offer_input(Notcurses::Input.synthesize(Notcurses::Key::DOWN)) }, -> { reel.focused },
-       -> { reel.tablets }, -> { reel.tablet_count }, -> { reel.size }, -> { reel.plane }, -> { reel.to_ptr },
-       -> { tablet.plane }].each do |call|
+        -> { reel.offer_input(Notcurses::Input.synthesize(Notcurses::Key::DOWN)) }, -> { reel.focused },
+        -> { reel.tablets }, -> { reel.tablet_count }, -> { reel.size }, -> { reel.plane }, -> { reel.to_ptr },
+        -> { tablet.plane }].each do |call|
         expect { call.call }.to raise_error(Notcurses::ClosedError)
       end
     end

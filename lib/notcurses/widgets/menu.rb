@@ -432,9 +432,9 @@ module Notcurses
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
-        mirror = { name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
-                   items: entries, enabled: entries.map { |entry| entry && true },
-                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max }
+        mirror = {name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
+                  items: entries, enabled: entries.map { |entry| entry && true },
+                  xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max}
         xoff += cols + 2
         mirror
       end
@@ -449,8 +449,8 @@ module Notcurses
       return cols if key.nil?
 
       mods = key.modifiers
-      label = "#{'Alt+' if mods.anybits?(FFI::NCKEY_MOD_ALT)}#{'Ctrl+' if mods.anybits?(FFI::NCKEY_MOD_CTRL)}" \
-              "#{[key.id].pack('U')}"
+      label = "#{"Alt+" if mods.anybits?(FFI::NCKEY_MOD_ALT)}#{"Ctrl+" if mods.anybits?(FFI::NCKEY_MOD_CTRL)}" \
+              "#{[key.id].pack("U")}"
       cols + 2 + FFI.ncstrwidth(label, nil, nil)
     end
 
@@ -507,7 +507,7 @@ module Notcurses
       raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
       if item && !(id.between?(0x20, 0x7ff) && !id.between?(0x7f, 0x9f))
         raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
-                             "(notcurses 3.0.17 scrive oltre il buffer della descrizione), non #{format('0x%x', id)}"
+                             "(notcurses 3.0.17 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
       end
       upcase = input.modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
       id -= 0x20 if upcase && id.between?(0x61, 0x7a)

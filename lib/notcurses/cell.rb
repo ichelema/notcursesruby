@@ -72,7 +72,7 @@ module Notcurses
     def initialize(egc: " ", styles: [], channels: 0)
       text = Cell.egc!(egc)
       assign(text, Util.styles_symbols(Util.styles_value(styles)), Channels.new(value: Util.channels_value(channels)),
-             Notcurses.strwidth(text))
+        Notcurses.strwidth(text))
     end
 
     # Cell con i dati letti dal C, senza controlli (il C può restituire anche
@@ -197,7 +197,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean] stesso EGC, stili e colori
     def ==(other) = other.is_a?(Cell) && [egc, styles, channels] == [other.egc, other.styles, other.channels]
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Cell, egc, styles, channels].hash

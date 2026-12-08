@@ -178,9 +178,9 @@ module Notcurses
       Util.reraise!(@errors)
       @result
     end
-    alias destroy close
+    alias_method :destroy, :close
     # @api private: close non distrugge il piano, quindi non si rinvia mai (vedi Widget#close_now)
-    alias close_now close
+    alias_method :close_now, :close
 
     private
 

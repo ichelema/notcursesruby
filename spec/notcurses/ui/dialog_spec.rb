@@ -39,7 +39,7 @@ RSpec.describe Notcurses::UI::Dialog do
   end
 
   it "ogni pulsante ha spazio per tutta l'etichetta; etichette uguali dividono la riga in parti uguali (ICH-293)" do
-    { ["Save", "Don't save", "Cancel"] => 39, %w[A B Longest] => 28 }.each do |labels, width|
+    {["Save", "Don't save", "Cancel"] => 39, %w[A B Longest] => 28}.each do |labels, width|
       dialog = described_class.new(app, text: "Save?", buttons: labels)
       buttons = buttons_of(dialog)
       expect(dialog.plane.dim_x).to eq(width)
