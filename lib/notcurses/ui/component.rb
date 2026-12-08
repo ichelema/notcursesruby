@@ -245,7 +245,7 @@ module Notcurses
       #
       # @param input [Input] l'evento
       # @return [Boolean] true se il componente consuma l'evento (default false)
-      def offer_input(input) # rubocop:disable Lint/UnusedMethodArgument
+      def offer_input(input)
         false
       end
 
@@ -298,7 +298,7 @@ module Notcurses
       # @param input [Input] il movimento: una pressione del tasto del drag
       # @return [Boolean] true se il componente consuma il movimento (default
       #   false)
-      def offer_drag(input) # rubocop:disable Lint/UnusedMethodArgument
+      def offer_drag(input)
         false
       end
 

@@ -233,12 +233,6 @@ Lint/InterpolationCheck:
   Exclude:
     - 'examples/demo.rb'
 
-# Offense count: 1
-# This cop supports safe autocorrection (--autocorrect).
-Lint/RedundantCopDisableDirective:
-  Exclude:
-    - 'lib/notcurses/ui/component.rb'
-
 # Offense count: 2
 # This cop supports safe autocorrection (--autocorrect).
 # Configuration parameters: AllowPercentLiteralArrayArgument.
