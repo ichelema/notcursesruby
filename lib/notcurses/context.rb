@@ -393,6 +393,7 @@ module Notcurses
         Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
         Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
+      @rotating = {} # indirizzo => nome del metodo; vedi #rotate_plane! (ICH-637)
       @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
       old_term = fp = error = nil
       @own_fp = false
@@ -1465,6 +1466,40 @@ module Notcurses
       return nil if ptr.nil? || ptr.null?
 
       tracked_plane(ptr.address) || Plane.new(ptr, owned: false, context: self, tracked: false)
+    end
+
+    # Solleva se il piano è in rotazione: un resize o una seconda rotazione
+    # dallo stesso piano corromperebbe il framebuffer. Il resize invoca i
+    # callback dei figli (notcurses.c:804-812, 1006) e rotate_merge copia con le
+    # dimensioni del piano temporaneo (fill.c:446-451).
+    # @api private
+    # @param what [String] metodo che chiede l'operazione
+    # @param address [Integer] indirizzo del piano
+    # @raise [PlaneError] se il piano è in rotazione
+    def check_not_rotating!(what, address)
+      running = @rotating[address]
+      return unless running
+
+      raise PlaneError, "#{what} durante #{running} dello stesso piano (da un callback o da un gestore trap): " \
+                        "il framebuffer è in uso; riprova dopo la rotazione"
+    end
+
+    # Esegue il blocco con il piano in rotazione. Lo stato è per indirizzo, non
+    # per oggetto: un wrapper non tracciato dello stesso puntatore vede la
+    # rotazione.
+    # @api private
+    # @param address [Integer] indirizzo del piano
+    # @param name [String] metodo che ha iniziato la rotazione
+    # @raise [PlaneError] se lo stesso piano è già in rotazione
+    # @return [Object] il valore del blocco
+    def rotate_plane!(address, name)
+      check_not_rotating!(name, address)
+      @rotating[address] = name
+      begin
+        yield
+      ensure
+        @rotating.delete(address)
+      end
     end
 
     # EGC già controllati da {Plane#putegc}, con le loro colonne: un solo EGC di

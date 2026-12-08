@@ -1094,6 +1094,190 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-637: rotate_merge ridimensiona il piano (fill.c:446), il resize invoca i callback dei figli
+    # (notcurses.c:804-812, 1006) e poi copia le celle con le dimensioni del piano temporaneo (fill.c:448-451).
+    # Un callback di resize che restringe il genitore faceva scrivere il C oltre il framebuffer. Il resize del
+    # piano in rotazione ora solleva PlaneError: il C riceve -1 e salta la copia.
+    context "con un callback di resize che tocca il piano in rotazione (ICH-637)" do
+      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+
+      def expect_clean_exit(script, timeout: 15)
+        expect(NcHelpers.heap_check(script, timeout: timeout)).to eq([0, "ok\n"])
+      end
+
+      %w[rotate_cw rotate_ccw].each do |call|
+        it "#{call} rifiuta il resize del piano in rotazione e non corrompe l'heap (prima: SIGSEGV)" do
+          script = <<~RUBY
+            require 'notcurses'
+            Process.setrlimit(:CORE, 0)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              pl = nc.stdplane.create_child(rows: 10, cols: 40)
+              10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+              child = pl.create_child(rows: 1, cols: 1)
+              child.set_resize_callback { child.parent.resize(1, 2) }
+              begin
+                pl.#{call}
+              rescue Notcurses::PlaneError => e
+                abort "messaggio: \#{e.message}" unless e.message.include?("Plane#resize") &&
+                                                        e.message.include?("Plane##{call}") &&
+                                                        e.message.include?("riprova dopo la rotazione")
+              else
+                abort 'nessun errore'
+              end
+              abort "dims: \#{pl.dims.inspect}" unless pl.dims == [20, 20]
+              child.set_resize_callback(callback: nil)
+              pl.resize(2, 2) # a rotazione finita la guardia è spenta: il consiglio del messaggio è vero
+              abort "dopo la rotazione: \#{pl.dims.inspect}" unless pl.dims == [2, 2]
+              GC.start
+              pl.close
+            end
+            puts 'ok'
+          RUBY
+          expect_clean_exit(script)
+        end
+      end
+
+      it "un callback che cattura il PlaneError lascia completare la rotazione" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 10, cols: 40)
+            10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+            child = pl.create_child(rows: 1, cols: 1)
+            rescued = false
+            child.set_resize_callback do
+              child.parent.resize(1, 2)
+            rescue Notcurses::PlaneError
+              rescued = true
+            end
+            pl.rotate_cw
+            abort 'resize non rifiutato' unless rescued
+            abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
+            GC.start
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      it "un callback che ridimensiona un altro piano completa la rotazione e applica il resize" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 10, cols: 40)
+            10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+            other = nc.stdplane.create_child(rows: 2, cols: 2)
+            child = pl.create_child(rows: 1, cols: 1)
+            child.set_resize_callback { other.resize(1, 2) }
+            pl.rotate_cw
+            abort "other: #{other.dims.inspect}" unless other.dims == [1, 2]
+            abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
+            GC.start
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      it "una rotazione annidata da un altro piano non nasconde il piano in rotazione" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 10, cols: 40)
+            10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+            q = nc.stdplane.create_child(rows: 4, cols: 4)
+            qc = q.create_child(rows: 1, cols: 1)
+            qc.set_resize_callback { pl.resize(1, 2) }
+            child = pl.create_child(rows: 1, cols: 1)
+            child.set_resize_callback { q.rotate_cw }
+            begin
+              pl.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize") &&
+                                                      e.message.include?("Plane#rotate_cw")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
+            GC.start
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      it "rifiuta il rientro di rotate_cw sullo stesso piano (prima: ricorsione infinita)" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 10, cols: 40)
+            10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+            child = pl.create_child(rows: 1, cols: 1)
+            child.set_resize_callback { child.parent.rotate_cw }
+            begin
+              pl.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#rotate_cw") &&
+                                                      e.message.include?("framebuffer è in uso")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
+            GC.start
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      it "il resizecb nativo :maximize non ridimensiona il piano in rotazione (prima: heap corrotto)" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            p = nc.stdplane.create_child(rows: 60, cols: 60)
+            c = p.create_child(rows: 50, cols: 50, resize: :maximize)
+            10.times { |y| c.putstr('█' * 50, y: y, x: 0) }
+            x = c.create_child(rows: 1, cols: 1)
+            done = false
+            x.set_resize_callback do
+              unless done
+                done = true
+                p.resize(3, 3)
+              end
+            end
+            begin
+              c.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
+                                                      e.message.include?("Plane#rotate_cw")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
+            GC.start
+            c.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+    end
+
     # ICH-214. Dopo uno scroll logrow non è 0 (notcurses.c:1777), e il C di 3.0.17 sbaglia l'ordine delle righe:
     # ncplane_dup copia il framebuffer in ordine fisico (notcurses.c:788), il resize a colonne invariate lo
     # riusa in ordine fisico (notcurses.c:899-914), quello che cambia le colonne, la rotazione e la fusione lo
