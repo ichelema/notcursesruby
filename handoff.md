@@ -5,18 +5,25 @@ Aggiornato il 2026-12-08. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #67 (lotto 32, gruppo G, ICH-590 e ICH-596), merge `b5c0287`. Le issue sono a Done.
-  Il lotto ha aperto ICH-673, ICH-674 e ICH-675 (gruppo AI di [memory/piano.md](memory/piano.md)), in Backlog, Low.
-- Chiusura del lotto 32 fatta: memoria (`d3649b2`), commenti di chiusura su ICH-590, ICH-596 e sulla PR #67 (esito
-  di verify e review), retain in Hindsight (operazione `db95330e-6e93-41e7-8fa8-2b8609d41369`). Il record delle
-  metriche della PR #67 lo scrive `5_remove-worktree` dopo questo file.
+- Ultimo merge su `master`: PR #68 (lotto 15, ICH-469 e ICH-470), merge `51bbf3d`. Le issue sono a Done. Con il
+  lotto 15 l'ordine dei lavori di [memory/piano.md](memory/piano.md) è finito: nessun lotto in coda.
+- Chiusura del lotto 15 fatta: memoria (`ed5b964`), commento di chiusura sulla PR #68 (esito di simplify e review;
+  verify non eseguito, il comportamento non cambia), decisioni dell'utente nei commenti di ICH-469 e ICH-470, retain in
+  Hindsight (operazione `6e402f58-9a7f-4e44-a598-59ba4e65050e`). Il record delle metriche della PR #68 lo scrive
+  `5_remove-worktree` dopo questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: il merge `b5c0287` ha lo stesso albero dell'ultimo commit della PR, `8e99813`, con la CI verde su
-  tutti i 12 controlli (run `47963217481`). I commit dopo il merge sono solo memoria e metriche, con `[skip ci]`.
+- Ultima suite: il merge `51bbf3d` ha lo stesso albero dell'ultimo commit della PR, `4ffe565`, con la CI verde su
+  tutti i 12 controlli (run `47984857632`). I commit dopo il merge sono solo memoria, handoff e metriche, con
+  `[skip ci]`.
+- `CLAUDE.md` ha nel checkout principale una modifica non committata dell'utente, nella frase iniziale di «Come
+  riprendere il lavoro». Per scelta dell'utente del 2026-12-08 la chiusura del lotto 15 non l'ha committata: non
+  toccarla senza chiedere.
+- Da questo lotto tutto il codice usa le virgolette doppie, e `.rubocop_todo.yml` elenca solo cop che RuboCop non
+  corregge in sicurezza (regola 18). `.git-blame-ignore-revs` vale solo con il merge `--merge`.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`, nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Al 2026-12-07 la PR era aperta, senza commenti né review, con la CI verde.
+  Al 2026-12-08 la PR era aperta, senza commenti né review, con la CI verde.
 - Sulla VPS Kitty 0.51.1 parte su un display virtuale (`xvfb-run`): la ricetta è nella skill `verify`, sezione
   «Kitty su Xvfb». L'app Ghostty non è installata: per Ghostty vale `ncvt` con il modo 2027.
 - `.claude/settings.local.json` ha una regola che permette le mutation di Linear con
@@ -37,27 +44,22 @@ Aggiornato il 2026-12-08. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 15 di [memory/piano.md](memory/piano.md), l'ultimo dell'ordine: ICH-469 (autocorrezioni sicure di RuboCop e
-   virgolette doppie) e ICH-470 (commento `rubocop:disable` ridondante in `ui/component.rb`), prefisso
-   `improvments`. Esegui il passo 0 (problema, causa, dati, scelte aperte, con un esempio), poi proponi:
-
-   ```text
-   /trinity:workflow:1_create-worktree master ICH-469 ICH-470
-   ```
-
-4. Dopo il lotto 15 l'ordine di [memory/piano.md](memory/piano.md) è finito: il prossimo lavoro lo sceglie l'utente
-   fra le issue senza un posto (sotto).
+3. L'ordine dei lavori è finito: chiedi all'utente quale lavoro fare fra le issue senza un posto (prima voce di
+   «Decisioni che servono all'utente»). Le note delle issue e i gruppi sono in [memory/piano.md](memory/piano.md),
+   sezione «Gruppi», e in [memory/fase-backlog.md](memory/fase-backlog.md). Con la scelta dell'utente, scrivi il nuovo
+   ordine in `memory/piano.md`, poi esegui il passo 0 del primo lotto e proponi `1_create-worktree`.
 
 ## Decisioni che servono all'utente
 
+- Il prossimo lavoro e il suo ordine, fra le 27 issue in Backlog senza un posto: ICH-673, ICH-674 e ICH-675 (lotto 32,
+  gruppo AI: larghezze dei grapheme indiani fra notcurses e terminali), ICH-671 (lotto 31, gruppo AH), ICH-668 e
+  ICH-669 (lotto 30, gruppi AF e AG), ICH-658 e ICH-659 (lotto 13b, gruppo AE), ICH-651 (lotto 13), ICH-647 (lotto
+  12), ICH-646 (lotto 11), ICH-640, ICH-642 e ICH-643 (lotto 10), ICH-637, ICH-638 e ICH-639 (lotto 28), ICH-635 e
+  ICH-636 (lotto 27), ICH-630 (lotto 24), ICH-603, ICH-614, ICH-619, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q
+  (ICH-622).
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
-- Il posto nell'ordine dei lavori di ICH-673, ICH-674 e ICH-675 (lotto 32, gruppo AI: larghezze dei grapheme indiani
-  fra notcurses e terminali), di ICH-671 (lotto 31, gruppo AH), di ICH-668 e ICH-669 (lotto 30, gruppi AF e AG), di
-  ICH-658 e ICH-659 (lotto 13b, gruppo AE), di ICH-651 (lotto 13), di ICH-647 (lotto 12), di ICH-646 (lotto 11), di
-  ICH-640, ICH-642 e ICH-643 (lotto 10), di ICH-637, ICH-638 e ICH-639 (lotto 28), di ICH-635 e ICH-636 (lotto 27),
-  di ICH-630 (lotto 24), di ICH-603, ICH-614, ICH-619, ICH-620 e dei gruppi P (ICH-621, ICH-624) e Q (ICH-622).
 - Prima del fix di ICH-673, ICH-674 e ICH-675: la misura sull'app Ghostty (serve un display) e la strada per ognuna
   (regola 14); ICH-590 è un precedente (metodo esplicito per un solo terminale).
 - Prima del fix di ICH-671, la strada per ogni metodo (regola 14): il rinvio di ICH-540 (`Guard.later`), oppure un
@@ -82,3 +84,5 @@ Aggiornato il 2026-12-08. Questo file dice solo cosa fare nella prossima session
 - ICH-610: il ripiego su macOS non è provato; serve una prova a mano sul Mac.
 - La skill `verify` del progetto potrebbe ricevere l'opzione di input e la geometria in pixel di `ncvt` (ricetta in
   [memory/ambiente.md](memory/ambiente.md)): la domanda del verify del lotto 13b è rimasta senza risposta.
+- La modifica non committata di `CLAUDE.md` (frase iniziale di «Come riprendere il lavoro»): committarla, correggerla
+  (manca uno spazio prima della parentesi) o scartarla.
