@@ -4,6 +4,13 @@
 
 require_relative '../support/nc_helpers'
 
+module FormatSpecJobs
+  # Job di EventLoop#background: gira in un Ractor non principale.
+  module BreakConjuncts
+    def self.call(texts) = texts.map { |text| Notcurses.break_conjuncts(text) }
+  end
+end
+
 RSpec.describe 'Notcurses: funzioni di formattazione' do
   describe '.metric' do
     it 'formatta con i prefissi del sistema metrico' do
@@ -181,14 +188,6 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
       end
     end
 
-    # Review della PR #67: una costante non frozen non si legge da un Ractor non principale (EventLoop#background).
-    it 'funziona in un Ractor non principale, come Notcurses.strwidth' do
-      texts = ['abc', "क\u094Dष"]
-      ractor = Ractor.new(texts) { |list| list.map { |text| Notcurses.break_conjuncts(text) } }
-      result = ractor.respond_to?(:value) ? ractor.value : ractor.take
-      expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
-    end
-
     it 'rifiuta i testi che non sono UTF-8 valido' do
       expect { Notcurses.break_conjuncts(nil) }.to raise_error(TypeError)
       expect { Notcurses.break_conjuncts("a\xff".b) }.to raise_error(ArgumentError)
@@ -209,6 +208,26 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
 
     context 'con un piano' do
       include_context 'con un contesto notcurses'
+
+      # Review della PR #67: una costante non frozen non si legge da un Ractor non principale. La prova passa da
+      # EventLoop#background, il caso d'uso: su Ruby 3.x un take diretto dal Ractor principale si blocca dopo il
+      # primo job della suite (il thread di consegna aspetta già un Ractor).
+      it 'funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth' do
+        texts = ['abc', [0x0915, 0x094D, 0x0937].pack('U*')]
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        result = :timeout
+        on_error = lambda do |error|
+          result = error
+          ev.stop
+        end
+        ev.background(FormatSpecJobs::BreakConjuncts, texts, on_error: on_error) do |value|
+          result = value
+          ev.stop
+        end
+        ev.run
+        expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
+      end
 
       # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
       # Unicode 16, U+11F42 da Unicode 15) forma con U+200C un grapheme largo 0, e Plane#putstr lo rifiuta.
