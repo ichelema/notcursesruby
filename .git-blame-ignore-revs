@@ -1,8 +1,17 @@
-# Commit di sola formattazione, da saltare in git blame:
+# Commit di formattazione, da saltare in git blame:
 #   git config blame.ignoreRevsFile .git-blame-ignore-revs
 # GitHub legge questo file da solo.
+#
+# I due commit contengono anche righe scritte a mano: con questo file il blame
+# le attribuisce a commit più vecchi. Per trovarle usa git log -S, per esempio
+#   git log -S"(['\"])([^'\"]+)\\1" --oneline -- notcursesruby.gemspec
 
 # style: switch to double-quoted string literals (ICH-469)
+# Scritte a mano: la regex di VERSION in notcursesruby.gemspec, la regex della
+# riga di ffi e gli esempi «legge VERSION scritta con le virgolette» in
+# spec/gemspec_spec.rb.
 591dff9cb43b0b8b3dcf01de843b1ccec0e3f897
 # style: apply RuboCop safe autocorrections (ICH-469)
+# Scritte a mano: il clamp di Plane#fade_steps in lib/notcurses/plane.rb e le
+# due liste Array.new(4) { r64 } + [...] in spec/inline_reimpl_spec.rb.
 60b6f6f741243fdde013bb289f003b8fd7020d92
