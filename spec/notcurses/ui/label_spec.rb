@@ -2,10 +2,10 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../../support/nc_helpers'
+require_relative "../../support/nc_helpers"
 
 RSpec.describe Notcurses::UI::Label do
-  include_context 'con un contesto notcurses'
+  include_context "con un contesto notcurses"
 
   let(:app) { Notcurses::UI::App.new(nc) }
 
@@ -16,7 +16,7 @@ RSpec.describe Notcurses::UI::Label do
 
   def lines(component) = Array.new(component.plane.dim_y) { |y| component.plane.contents(y: y, rows: 1) }
 
-  it 'una riga del piano per ogni riga del testo, tagliata alla larghezza; le righe in più non si vedono' do
+  it "una riga del piano per ogni riga del testo, tagliata alla larghezza; le righe in più non si vedono" do
     label = described_class.new(row(2), text: "uno\nabcd漢字\ntre", size: 6)
     expect(label.plane.dims).to eq([2, 6])
     expect(lines(label)).to eq(%w[uno abcd漢]) # 字 non entra: servirebbero 8 colonne
@@ -25,45 +25,45 @@ RSpec.describe Notcurses::UI::Label do
     expect(label).not_to be_focusable
   end
 
-  it 'align: :center e :right allineano ogni riga nella larghezza' do
-    center = described_class.new(row(1), text: 'ab', align: :center, size: 6)
-    right = described_class.new(row(1), text: '漢', align: :right, size: 5)
-    expect(center.plane.contents(y: 0, rows: 1, x: 2, cols: 2)).to eq('ab')
-    expect(center.plane.at(y: 0, x: 1).egc).to eq(' ') # cella base
-    expect(right.plane.at(y: 0, x: 3).egc).to eq('漢')
+  it "align: :center e :right allineano ogni riga nella larghezza" do
+    center = described_class.new(row(1), text: "ab", align: :center, size: 6)
+    right = described_class.new(row(1), text: "漢", align: :right, size: 5)
+    expect(center.plane.contents(y: 0, rows: 1, x: 2, cols: 2)).to eq("ab")
+    expect(center.plane.at(y: 0, x: 1).egc).to eq(" ") # cella base
+    expect(right.plane.at(y: 0, x: 3).egc).to eq("漢")
   end
 
-  it 'taglia e allinea il testo con una sequenza ZWJ' do
-    dev = [0x1F469, 0x200D, 0x1F4BB].pack('U*') # un grapheme: 2 colonne
+  it "taglia e allinea il testo con una sequenza ZWJ" do
+    dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # un grapheme: 2 colonne
     left = described_class.new(row(1), text: "#{dev} sviluppatrice molto brava", size: 10)
     right = described_class.new(row(1), text: "#{dev}ab", align: :right, size: 10)
     expect(lines(left)).to eq(["#{dev} svilupp"])
     expect(right.plane.at(y: 0, x: 6).egc).to eq(dev)
-    expect(right.plane.at(y: 0, x: 9).egc).to eq('b')
+    expect(right.plane.at(y: 0, x: 9).egc).to eq("b")
   end
 
-  it 'scrive con gli stili e i colori dati; lo sfondo vuoto usa gli stessi colori' do
+  it "scrive con gli stili e i colori dati; lo sfondo vuoto usa gli stessi colori" do
     channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255)
-    label = described_class.new(row(1), text: 'x', styles: [:bold], channels: channels, size: 3)
+    label = described_class.new(row(1), text: "x", styles: [:bold], channels: channels, size: 3)
     cell = label.plane.at(y: 0, x: 0)
     expect(cell.styles).to eq([:bold])
     expect(cell.channels).to eq(channels)
     expect(label.plane.base.channels).to eq(channels)
   end
 
-  it 'text= ridisegna; il testo è una copia, e un testo non ammesso solleva subito' do
-    label = described_class.new(row(1), text: 'prima', size: 10)
-    source = +'dopo'
+  it "text= ridisegna; il testo è una copia, e un testo non ammesso solleva subito" do
+    label = described_class.new(row(1), text: "prima", size: 10)
+    source = +"dopo"
     label.text = source
-    source << '!'
-    expect(label.text).to eq('dopo')
-    expect(label.plane.contents(y: 0, rows: 1)).to eq('dopo')
+    source << "!"
+    expect(label.text).to eq("dopo")
+    expect(label.plane.contents(y: 0, rows: 1)).to eq("dopo")
     ["a\tb", "a\u0001", "a\u2028", "\u0301a", "a\u200Bb", "a\xffb".b].each do |bad|
       expect { label.text = bad }.to raise_error(ArgumentError), bad.inspect
     end
     expect { label.text = :x }.to raise_error(TypeError)
-    expect(label.text).to eq('dopo')
-    expect { described_class.new(app.root, text: 'x', align: :middle) }.to raise_error(ArgumentError)
+    expect(label.text).to eq("dopo")
+    expect { described_class.new(app.root, text: "x", align: :middle) }.to raise_error(ArgumentError)
     expect { described_class.new(app.root, text: "a\x01") }.to raise_error(ArgumentError)
     expect { described_class.new(app.root, styles: :blink) }.to raise_error(ArgumentError)
   end
@@ -81,7 +81,7 @@ RSpec.describe Notcurses::UI::Label do
 
   # ICH-586: notcurses conta un indicatore regionale da solo largo 1 colonna, Ghostty e Kitty lo disegnano largo 2:
   # il layout (Text.truncate, Text.wrap) e lo schermo non vanno più d'accordo sulle colonne.
-  it 'un indicatore regionale da solo è ArgumentError, una bandiera no' do
+  it "un indicatore regionale da solo è ArgumentError, una bandiera no" do
     lone = "\u{1F1EE}"
     flag = "\u{1F1EE}\u{1F1F9}"
     expect { described_class.new(row(1), text: "#{lone} ok", size: 6) }.to raise_error(ArgumentError, /indicatore regionale da solo/)
@@ -97,25 +97,25 @@ RSpec.describe Notcurses::UI::Label do
   it "un testo con un EGC lungo è accettato anche con l'egcpool del contenitore pieno (prima: PlaneError)" do
     big = ->(c) { "#{c}#{"\u0301" * 3_000_000}" }
     box = row(2)
-    2.times { |y| box.plane.putstr(big.call('a'), y: y, x: 0) }
-    label = described_class.new(box, text: big.call('b'), size: 1)
-    expect(label.text).to eq(big.call('b'))
+    2.times { |y| box.plane.putstr(big.call("a"), y: y, x: 0) }
+    label = described_class.new(box, text: big.call("b"), size: 1)
+    expect(label.text).to eq(big.call("b"))
   end
 
-  it 'channels con lo sfondo :highcontrast solleva alla creazione, anche senza spazio (ICH-291)' do
+  it "channels con lo sfondo :highcontrast solleva alla creazione, anche senza spazio (ICH-291)" do
     box = Notcurses::UI::Container.new(app.root, size: 3)
-    expect { described_class.new(box, text: 'x', channels: 0x3000_0000) }.to raise_error(ArgumentError, /highcontrast/)
+    expect { described_class.new(box, text: "x", channels: 0x3000_0000) }.to raise_error(ArgumentError, /highcontrast/)
     expect(box.children).to eq([])
-    full = described_class.new(box, text: 'pieno', size: 3)
-    expect { described_class.new(box, text: 'x', size: 1, channels: 0x3000_0000) }.to raise_error(ArgumentError, /highcontrast/)
+    full = described_class.new(box, text: "pieno", size: 3)
+    expect { described_class.new(box, text: "x", size: 1, channels: 0x3000_0000) }.to raise_error(ArgumentError, /highcontrast/)
     expect(box.children).to eq([full])
     expect { app.root.layout(30, 100) }.not_to raise_error
   end
 
-  it 'chiuso: text= e plane sollevano ClosedError' do
-    label = described_class.new(row(1), text: 'x', size: 3)
+  it "chiuso: text= e plane sollevano ClosedError" do
+    label = described_class.new(row(1), text: "x", size: 3)
     label.close
-    expect { label.text = 'y' }.to raise_error(Notcurses::ClosedError)
+    expect { label.text = "y" }.to raise_error(Notcurses::ClosedError)
     expect { label.plane }.to raise_error(Notcurses::ClosedError)
   end
 end

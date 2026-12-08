@@ -2,10 +2,10 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../../support/nc_helpers'
+require_relative "../../support/nc_helpers"
 
 RSpec.describe Notcurses::UI::ListView do
-  include_context 'con un contesto notcurses'
+  include_context "con un contesto notcurses"
 
   let(:app) { Notcurses::UI::App.new(nc) }
 
@@ -24,34 +24,34 @@ RSpec.describe Notcurses::UI::ListView do
 
   let(:items) { (1..10).map { |i| "voce #{i}" } }
 
-  it 'frecce, PgUp, PgDn, Home e Fine spostano la scelta entro l\'elenco; l\'elenco scorre fino alla voce' do
+  it "frecce, PgUp, PgDn, Home e Fine spostano la scelta entro l'elenco; l'elenco scorre fino alla voce" do
     view = list(3, items: items)
-    expect([view.selected, view.selected_item]).to eq([0, 'voce 1'])
-    expect(lines(view)).to eq(['voce 1    ', 'voce 2', 'voce 3'])
+    expect([view.selected, view.selected_item]).to eq([0, "voce 1"])
+    expect(lines(view)).to eq(["voce 1    ", "voce 2", "voce 3"])
     key(Notcurses::Key::UP)
     expect(view.selected).to eq(0)
     key(Notcurses::Key::DOWN)
     key(Notcurses::Key::PGDOWN)
     expect(view.selected).to eq(3)
-    expect(lines(view)).to eq(['voce 2', 'voce 3', 'voce 4    '])
+    expect(lines(view)).to eq(["voce 2", "voce 3", "voce 4    "])
     key(Notcurses::Key::END_KEY)
-    expect(lines(view).last).to eq('voce 10   ')
+    expect(lines(view).last).to eq("voce 10   ")
     key(Notcurses::Key::PGUP)
     expect(view.selected).to eq(7)
     key(Notcurses::Key::HOME)
-    expect([view.selected, lines(view).first]).to eq([0, 'voce 1    '])
+    expect([view.selected, lines(view).first]).to eq([0, "voce 1    "])
   end
 
-  it 'con il focus la voce scelta usa focused_channels su tutta la riga, senza il focus è in grassetto' do
+  it "con il focus la voce scelta usa focused_channels su tutta la riga, senza il focus è in grassetto" do
     view = list(2, items: %w[a b])
     expect(view.plane.at(y: 0, x: 5).channels).to eq(Notcurses::UI::FOCUSED_CHANNELS)
     expect(view.plane.at(y: 1, x: 0).channels).to eq(Notcurses::Channels.new)
     app.focus(nil)
     cell = view.plane.at(y: 0, x: 0)
-    expect([cell.egc, cell.styles, cell.channels]).to eq(['a', [:bold], Notcurses::Channels.new])
+    expect([cell.egc, cell.styles, cell.channels]).to eq(["a", [:bold], Notcurses::Channels.new])
   end
 
-  it 'mouse: il clic sceglie la voce sotto il puntatore, la rotella sposta la scelta' do
+  it "mouse: il clic sceglie la voce sotto il puntatore, la rotella sposta la scelta" do
     view = list(3, items: items)
     y, x = view.plane.abs_yx
     expect(app.dispatch(syn(Notcurses::Key::BUTTON1, y: y + 2, x: x))).to be(true)
@@ -70,12 +70,12 @@ RSpec.describe Notcurses::UI::ListView do
     expect(app.focused).to equal(short)
   end
 
-  it 'Invio chiama il blocco con l\'elenco; senza blocco o con l\'elenco vuoto l\'evento non è consumato' do
+  it "Invio chiama il blocco con l'elenco; senza blocco o con l'elenco vuoto l'evento non è consumato" do
     chosen = []
     list(3, items: items) { |l| chosen << l.selected_item }
     key(Notcurses::Key::DOWN)
     expect(key(Notcurses::Key::ENTER)).to be(true)
-    expect(chosen).to eq(['voce 2'])
+    expect(chosen).to eq(["voce 2"])
     plain = list(3, items: items)
     app.focus(plain)
     expect(key(Notcurses::Key::ENTER)).to be(false)
@@ -83,13 +83,13 @@ RSpec.describe Notcurses::UI::ListView do
     app.focus(empty)
     expect([empty.selected, empty.selected_item]).to eq([nil, nil])
     expect(key(Notcurses::Key::DOWN)).to be(false)
-    expect(plain.offer_input(syn('j'.ord))).to be(false)
+    expect(plain.offer_input(syn("j".ord))).to be(false)
   end
 
-  it 'items= tiene la scelta allo stesso indice (o all\'ultima voce); selected= controlla l\'indice' do
+  it "items= tiene la scelta allo stesso indice (o all'ultima voce); selected= controlla l'indice" do
     view = list(3, items: items)
     view.selected = 8
-    expect(lines(view).last).to eq('voce 9    ')
+    expect(lines(view).last).to eq("voce 9    ")
     view.items = %w[x y]
     expect([view.selected, view.items]).to eq([1, %w[x y]])
     expect(view.items).to be_frozen
@@ -98,17 +98,17 @@ RSpec.describe Notcurses::UI::ListView do
     view.items = %w[z]
     expect(view.selected).to eq(0)
     expect { view.selected = 1 }.to raise_error(ArgumentError)
-    expect { view.selected = '0' }.to raise_error(TypeError)
-    expect { view.items = 'x' }.to raise_error(TypeError)
+    expect { view.selected = "0" }.to raise_error(TypeError)
+    expect { view.items = "x" }.to raise_error(TypeError)
     expect { view.items = ["a\tb"] }.to raise_error(ArgumentError, /items\[0\]/)
     expect { described_class.new(app.root, items: [1]) }.to raise_error(TypeError)
   end
 
-  it 'una voce con un keycap, che notcurses 3.0.17 divide con un pezzo largo 0, è ArgumentError (ICH-232)' do
+  it "una voce con un keycap, che notcurses 3.0.17 divide con un pezzo largo 0, è ArgumentError (ICH-232)" do
     keycap = "1\uFE0F\u20E3"
-    expect { list(3, items: ['a', keycap]) }.to raise_error(ArgumentError, /items\[1\].*#{Regexp.escape(keycap.inspect)}/)
+    expect { list(3, items: ["a", keycap]) }.to raise_error(ArgumentError, /items\[1\].*#{Regexp.escape(keycap.inspect)}/)
     view = list(3, items: ["\u{1F44D}"])
-    expect { view.items = ['a', "b #{keycap}"] }.to raise_error(ArgumentError, /items\[1\].*#{Regexp.escape(keycap.inspect)}/)
+    expect { view.items = ["a", "b #{keycap}"] }.to raise_error(ArgumentError, /items\[1\].*#{Regexp.escape(keycap.inspect)}/)
     expect(view.items).to eq(["\u{1F44D}"])
   end
 end

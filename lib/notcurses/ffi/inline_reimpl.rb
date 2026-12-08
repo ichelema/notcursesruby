@@ -628,7 +628,7 @@ module Notcurses
       s &= 0xffff_ffff_ffff_ffff
       # NULL con s == 0: il C non legge la stringa e restituisce 0
       gclusters = gclusters&.b
-      raise ArgumentError, 'string contains null byte' if gclusters&.include?("\0")
+      raise ArgumentError, "string contains null byte" if gclusters&.include?("\0")
       ret = 0
       offset = 0
       wcs = ::FFI::MemoryPointer.new(:size_t)
@@ -1152,7 +1152,7 @@ module Notcurses
     #    }
     # NOTE: gcluster con NUL interno: ArgumentError prima di scrivere la cella, come FFI su un parametro :string
     def self.nccell_prime(n, c, gcluster, stylemask, channels)
-      raise ArgumentError, 'string contains null byte' if gcluster&.include?("\0")
+      raise ArgumentError, "string contains null byte" if gcluster&.include?("\0")
       c[:stylemask] = stylemask & 0xffff
       c[:channels] = channels & 0xffff_ffff_ffff_ffff
       nccell_load(n, c, gcluster)
@@ -1278,7 +1278,7 @@ module Notcurses
     #    }
     def self.nccell_load_char(n, c, ch)
       byte = ch & 0xff
-      nccell_load(n, c, byte.zero? ? '' : byte.chr) # la stringa C finisce al NUL
+      nccell_load(n, c, byte.zero? ? "" : byte.chr) # la stringa C finisce al NUL
     end
 
     # C: static inline int
@@ -1291,7 +1291,7 @@ module Notcurses
     #    }
     # NOTE: htole + memcpy resi con pack('V') (byte little-endian su ogni host), senza chiamare la macro htole
     def self.nccell_load_egc32(n, c, egc)
-      gcluster = [egc & 0xffff_ffff].pack('V')
+      gcluster = [egc & 0xffff_ffff].pack("V")
       i = gcluster.index("\0")
       gcluster = gcluster.byteslice(0, i) if i
       nccell_load(n, c, gcluster)
@@ -2747,7 +2747,7 @@ module Notcurses
     # NOTE: macro di ncport.h: htonl tronca a uint32_t; identità su little-endian, byte invertiti su big-endian
     def self.htole(x)
       x &= 0xffff_ffff
-      ::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN ? x : [x].pack('N').unpack1('V')
+      ::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN ? x : [x].pack("N").unpack1("V")
     end
 
     # C: static inline unsigned
@@ -2990,7 +2990,7 @@ module Notcurses
     #    }
     # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
     def self.ncbprefix(val, decimal, buf, omitdec)
-      ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, 'i'.ord)
+      ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, "i".ord)
     end
 
     # ═══════════════════════════════════════

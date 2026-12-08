@@ -3,8 +3,8 @@
 # frozen_string_literal: true
 
 # IO#wait_readable è nel core da Ruby 3.2: su 4.0 require 'io/wait' stampa un avviso.
-require 'io/wait' unless IO.method_defined?(:wait_readable)
-require 'tempfile'
+require "io/wait" unless IO.method_defined?(:wait_readable)
+require "tempfile"
 
 module Notcurses
   @active_context = nil
@@ -25,7 +25,7 @@ module Notcurses
       @context_lock.synchronize do
         if @active_context
           raise InitError, "un #{@active_context.class.name} è già attivo: notcurses ammette un solo " \
-                           'contesto per processo (chiudi quello attivo prima di aprirne un altro)'
+                           "contesto per processo (chiudi quello attivo prima di aprirne un altro)"
         end
 
         @active_context = ctx
@@ -55,8 +55,8 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un argomento non è valido (anche
     #   :unaligned, per cui il C restituisce -INT_MAX)
     def align(avail, align, u)
-      Util.int!(avail, 'avail')
-      Util.int!(u, 'u')
+      Util.int!(avail, "avail")
+      Util.int!(u, "u")
       FFI.notcurses_align(avail, Util.placement_align_value(align), u)
     end
   end
@@ -92,7 +92,7 @@ module Notcurses
       if ctx&.pid == Process.pid
         raise ctx.is_a?(Direct) ? DirectError : ContextError,
               "Process.daemon con un #{ctx.class.name} aperto: il processo che lo ha creato uscirebbe senza " \
-              'ripristinare il terminale (chiudi il contesto prima di Process.daemon)'
+              "ripristinare il terminale (chiudi il contesto prima di Process.daemon)"
       end
 
       super
@@ -374,24 +374,24 @@ module Notcurses
                    no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
                    no_alternate_screen: false, no_font_changes: false, drain_input: false,
                    scrolling: false, cli_mode: false, release_gvl: true)
-      Util.bool!(core, 'core')
-      @release_gvl = Util.bool!(release_gvl, 'release_gvl')
+      Util.bool!(core, "core")
+      @release_gvl = Util.bool!(release_gvl, "release_gvl")
       opts = FFI::NotcursesOptions.new
-      @termtype = Util.c_string(termtype, 'termtype')
+      @termtype = Util.c_string(termtype, "termtype")
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
-      opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, 'loglevel')
+      opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
-      opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, 'inhibit_setlocale') |
-                     Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, 'no_clear_bitmaps') |
-                     Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, 'no_winch_sighandler') |
-                     Util.flag(no_quit_sighandlers, FFI::NCOPTION_NO_QUIT_SIGHANDLERS, 'no_quit_sighandlers') |
-                     Util.flag(preserve_cursor, FFI::NCOPTION_PRESERVE_CURSOR, 'preserve_cursor') |
-                     Util.flag(suppress_banners, FFI::NCOPTION_SUPPRESS_BANNERS, 'suppress_banners') |
-                     Util.flag(no_alternate_screen, FFI::NCOPTION_NO_ALTERNATE_SCREEN, 'no_alternate_screen') |
-                     Util.flag(no_font_changes, FFI::NCOPTION_NO_FONT_CHANGES, 'no_font_changes') |
-                     Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, 'drain_input') |
-                     Util.flag(scrolling, FFI::NCOPTION_SCROLLING, 'scrolling') |
-                     Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, 'cli_mode')
+      opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
+                     Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
+                     Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
+                     Util.flag(no_quit_sighandlers, FFI::NCOPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
+                     Util.flag(preserve_cursor, FFI::NCOPTION_PRESERVE_CURSOR, "preserve_cursor") |
+                     Util.flag(suppress_banners, FFI::NCOPTION_SUPPRESS_BANNERS, "suppress_banners") |
+                     Util.flag(no_alternate_screen, FFI::NCOPTION_NO_ALTERNATE_SCREEN, "no_alternate_screen") |
+                     Util.flag(no_font_changes, FFI::NCOPTION_NO_FONT_CHANGES, "no_font_changes") |
+                     Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, "drain_input") |
+                     Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
+                     Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
       @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
       old_term = fp = error = nil
@@ -400,7 +400,7 @@ module Notcurses
       ready = Queue.new # dal thread di init: il puntatore, o l'eccezione della chiamata C
       adopted = false
       start = lambda do
-        old_term = ENV.fetch('TERM', nil)
+        old_term = ENV.fetch("TERM", nil)
         core ? FFI.notcurses_core_init(opts, fp) : FFI.notcurses_init(opts, fp)
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
@@ -408,7 +408,7 @@ module Notcurses
       ensure
         # anche se lo stop solleva, come in Direct: il registro va liberato comunque
         # notcurses ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
-        ENV['TERM'] = old_term unless ptr.nil? || termtype.nil?
+        ENV["TERM"] = old_term unless ptr.nil? || termtype.nil?
         Notcurses.release_context(self)
         FFI.fclose(fp) if @own_fp
       end
@@ -427,8 +427,8 @@ module Notcurses
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
         if ptr.null?
-          raise InitError, 'notcurses_init ha restituito NULL (terminfo non trovata per TERM o termtype? ' \
-                           'locale non UTF-8? margini troppo grandi?)'
+          raise InitError, "notcurses_init ha restituito NULL (terminfo non trovata per TERM o termtype? " \
+                           "locale non UTF-8? margini troppo grandi?)"
         end
 
         @ptr = ptr
@@ -723,7 +723,7 @@ module Notcurses
           end
         end
         raise_callback_errors!
-        Util.check!(rc, RenderError, 'notcurses_render')
+        Util.check!(rc, RenderError, "notcurses_render")
         self
       end
     end
@@ -745,7 +745,7 @@ module Notcurses
           raise_callback_errors!
           r
         end
-        Util.check!(rc, RenderError, 'notcurses_refresh')
+        Util.check!(rc, RenderError, "notcurses_refresh")
         [rows.read_uint, cols.read_uint]
       end
     end
@@ -763,8 +763,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def at(y, x)
       Guard.run do
-        Util.uint!(y, 'y')
-        Util.uint!(x, 'x')
+        Util.uint!(y, "y")
+        Util.uint!(x, "x")
         styles = ::FFI::MemoryPointer.new(:uint16)
         channels = ::FFI::MemoryPointer.new(:uint64)
         egc = FFI.notcurses_at_yx(to_ptr, y, x, styles, channels)
@@ -805,7 +805,7 @@ module Notcurses
       # prima della guardia: dentro la sua operazione anche un gestore a riposo risulterebbe interrompere
       if Guard.interrupting?
         raise ContextError, "drop_planes da un gestore trap durante un'operazione del wrapper: i piani sono in uso " \
-                            '(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)'
+                            "(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)"
       end
 
       drop_planes_now
@@ -840,14 +840,14 @@ module Notcurses
                     autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
         if y.is_a?(Symbol) || x.is_a?(Symbol)
-          raise ArgumentError, 'create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)'
+          raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
         end
 
         opts, keep = Plane.build_options(context: self, parent_dims: dims, rows: rows, cols: cols, y: y, x: x,
                                          margins: margins, name: name, fixed: fixed, autogrow: autogrow,
                                          vscroll: vscroll, resize: resize)
         ptr = FFI.ncpile_create(to_ptr, opts)
-        Util.check_ptr!(ptr, PlaneError, 'ncpile_create')
+        Util.check_ptr!(ptr, PlaneError, "ncpile_create")
         plane = Plane.new(ptr, owned: true, context: self)
         plane.adopt_options!(keep)
         plane
@@ -870,9 +870,9 @@ module Notcurses
     def cursor_enable(y: 0, x: 0)
       Guard.run do
         rows, cols = stddim
-        Util.integer!(y, 'y', 0...rows)
-        Util.integer!(x, 'x', 0...cols)
-        Util.check!(FFI.notcurses_cursor_enable(to_ptr, y, x), ContextError, 'notcurses_cursor_enable')
+        Util.integer!(y, "y", 0...rows)
+        Util.integer!(x, "x", 0...cols)
+        Util.check!(FFI.notcurses_cursor_enable(to_ptr, y, x), ContextError, "notcurses_cursor_enable")
         @cursor_enabled = true
         @cursor_at = [y, x]
         self
@@ -897,7 +897,7 @@ module Notcurses
         return self if @cursor_enabled == false
 
         rc = FFI.notcurses_cursor_disable(ptr)
-        Util.check!(rc, ContextError, 'notcurses_cursor_disable') if @cursor_enabled
+        Util.check!(rc, ContextError, "notcurses_cursor_disable") if @cursor_enabled
         @cursor_enabled = false
         @cursor_at = nil
         self
@@ -965,7 +965,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def enter_alternate_screen
       Guard.run do
-        Util.check!(FFI.notcurses_enter_alternate_screen(to_ptr), ContextError, 'notcurses_enter_alternate_screen')
+        Util.check!(FFI.notcurses_enter_alternate_screen(to_ptr), ContextError, "notcurses_enter_alternate_screen")
         self
       end
     end
@@ -977,7 +977,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def leave_alternate_screen
       Guard.run do
-        Util.check!(FFI.notcurses_leave_alternate_screen(to_ptr), ContextError, 'notcurses_leave_alternate_screen')
+        Util.check!(FFI.notcurses_leave_alternate_screen(to_ptr), ContextError, "notcurses_leave_alternate_screen")
         self
       end
     end
@@ -1034,7 +1034,7 @@ module Notcurses
     #   fuori da 1..INT_MAX, timeout fuori da 0..2147483647)
     # @raise [ClosedError] se il contesto è chiuso, anche durante l'attesa
     def getvec(count, timeout: nil)
-      Util.integer!(count, 'count', 1..Util::INT32.max)
+      Util.integer!(count, "count", 1..Util::INT32.max)
       result = wait_input(timeout) { queued_inputs(count) }
       return [] if result.nil?
 
@@ -1078,7 +1078,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def inputready_fd
       Guard.run do
-        Util.check!(FFI.notcurses_inputready_fd(to_ptr), InputError, 'notcurses_inputready_fd')
+        Util.check!(FFI.notcurses_inputready_fd(to_ptr), InputError, "notcurses_inputready_fd")
       end
     end
 
@@ -1093,8 +1093,8 @@ module Notcurses
     def mice_enable(events: :all)
       Guard.run do
         ptr = to_ptr
-        mask = Array(events).reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, 'events') }
-        Util.check!(FFI.notcurses_mice_enable(ptr, mask), ContextError, 'notcurses_mice_enable')
+        mask = Array(events).reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
+        Util.check!(FFI.notcurses_mice_enable(ptr, mask), ContextError, "notcurses_mice_enable")
         @mice_enabled = !mask.zero?
         self
       end
@@ -1112,7 +1112,7 @@ module Notcurses
         ptr = to_ptr
         return self unless @mice_enabled
 
-        Util.check!(FFI.notcurses_mice_disable(ptr), ContextError, 'notcurses_mice_disable')
+        Util.check!(FFI.notcurses_mice_disable(ptr), ContextError, "notcurses_mice_disable")
         @mice_enabled = false
         self
       end
@@ -1126,7 +1126,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def linesigs_disable
       Guard.run do
-        Util.check!(FFI.notcurses_linesigs_disable(to_ptr), ContextError, 'notcurses_linesigs_disable')
+        Util.check!(FFI.notcurses_linesigs_disable(to_ptr), ContextError, "notcurses_linesigs_disable")
         @linesigs_flag = false
         self
       end
@@ -1139,7 +1139,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def linesigs_enable
       Guard.run do
-        Util.check!(FFI.notcurses_linesigs_enable(to_ptr), ContextError, 'notcurses_linesigs_enable')
+        Util.check!(FFI.notcurses_linesigs_enable(to_ptr), ContextError, "notcurses_linesigs_enable")
         @linesigs_flag = true
         self
       end
@@ -1429,8 +1429,8 @@ module Notcurses
     def debug
       Guard.run do
         ptr = to_ptr
-        Tempfile.create('notcurses-debug') do |tmp|
-          fp = FFI.fopen(tmp.path, 'w')
+        Tempfile.create("notcurses-debug") do |tmp|
+          fp = FFI.fopen(tmp.path, "w")
           raise ContextError, "fopen(#{tmp.path}) fallita" if fp.null?
 
           begin
@@ -1438,7 +1438,7 @@ module Notcurses
           ensure
             FFI.fclose(fp)
           end
-          File.read(tmp.path, mode: 'rb').force_encoding(Encoding::UTF_8)
+          File.read(tmp.path, mode: "rb").force_encoding(Encoding::UTF_8)
         end
       end
     end
@@ -1551,7 +1551,7 @@ module Notcurses
     def drop_planes_now
       Guard.run do
         ptr = to_ptr
-        check_not_in_callback!('drop_planes', ContextError)
+        check_not_in_callback!("drop_planes", ContextError)
         first_error = close_children
         std = @stdplane.address
         tops = {}
@@ -1661,7 +1661,7 @@ module Notcurses
       return yield(STDIN.fileno) if !STDIN.closed? && STDIN.tty? # tty? solleva IOError con STDIN chiuso
 
       begin
-        tty = File.open('/dev/tty', 'r+')
+        tty = File.open("/dev/tty", "r+")
       rescue SystemCallError
         return false # nessun terminale di controllo, come notcurses senza ttyfd
       end
@@ -1688,14 +1688,14 @@ module Notcurses
       return was if was == on
 
       tios[field] ^= flag
-      termios_check!(FFI.tcsetattr(fd, FFI::TCSANOW, tios), 'tcsetattr')
+      termios_check!(FFI.tcsetattr(fd, FFI::TCSANOW, tios), "tcsetattr")
       was
     end
 
     # @return [FFI::Termios] lo stato del terminale fd
     def termios(fd)
       tios = FFI::Termios.new
-      termios_check!(FFI.tcgetattr(fd, tios), 'tcgetattr')
+      termios_check!(FFI.tcgetattr(fd, tios), "tcgetattr")
       tios
     end
 
@@ -1707,11 +1707,11 @@ module Notcurses
       case output
       when nil then [::FFI::Pointer::NULL, false]
       when ::FFI::Pointer
-        raise ArgumentError, 'output è un puntatore NULL: usa nil per /dev/tty' if output.null?
+        raise ArgumentError, "output è un puntatore NULL: usa nil per /dev/tty" if output.null?
 
         [output, false]
       when String
-        fp = FFI.fopen(Util.string!(output, 'output'), 'w')
+        fp = FFI.fopen(Util.string!(output, "output"), "w")
         raise InitError, "fopen(#{output.inspect}, \"w\") fallita" if fp.null?
 
         [fp, true]
@@ -1724,16 +1724,16 @@ module Notcurses
       sides.each { |name, v| opts[name] = Util.uint!(v, name.to_s) }
       return if margins.nil?
 
-      raise ArgumentError, 'usa margins: oppure margin_t/r/b/l:, non entrambi' unless sides.values.all?(&:zero?)
+      raise ArgumentError, "usa margins: oppure margin_t/r/b/l:, non entrambi" unless sides.values.all?(&:zero?)
 
       case margins
       when String
-        rc = FFI.notcurses_lex_margins(Util.string!(margins, 'margins'), opts)
+        rc = FFI.notcurses_lex_margins(Util.string!(margins, "margins"), opts)
         raise ArgumentError, "margins = #{margins.inspect} non valido (notcurses_lex_margins)" if rc.negative?
       when Array
-        raise TypeError, 'margins deve essere [alto, destra, basso, sinistra]' unless margins.size == 4
+        raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless margins.size == 4
 
-        sides.each_key.with_index { |name, i| opts[name] = Util.uint!(margins[i], 'margins') }
+        sides.each_key.with_index { |name, i| opts[name] = Util.uint!(margins[i], "margins") }
       else raise TypeError, "margins deve essere [alto, destra, basso, sinistra] o String, non #{margins.class}"
       end
     end
@@ -1760,7 +1760,7 @@ module Notcurses
       Guard.run do
         ni = FFI::NcInput.new
         id = FFI.notcurses_get_nblock(to_ptr, ni)
-        raise InputError, 'notcurses_get: errore di input (o input scartato con drain_input)' if id == 0xffff_ffff
+        raise InputError, "notcurses_get: errore di input (o input scartato con drain_input)" if id == 0xffff_ffff
 
         Input.new(ni) unless id.zero?
       end
@@ -1813,7 +1813,7 @@ module Notcurses
     def getvec_into(buf, slots)
       Guard.run do
         n = FFI.notcurses_getvec(to_ptr, FFI::Timespec.new, buf, slots)
-        raise InputError, 'notcurses_getvec: errore di input' if n.negative?
+        raise InputError, "notcurses_getvec: errore di input" if n.negative?
 
         n
       end
@@ -1823,7 +1823,7 @@ module Notcurses
     # dal C tra un tentativo e l'altro.
     def wait_input(timeout)
       unless timeout.nil?
-        Util.float!(timeout, 'timeout', Util::TIMEOUT)
+        Util.float!(timeout, "timeout", Util::TIMEOUT)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
       end
       loop do

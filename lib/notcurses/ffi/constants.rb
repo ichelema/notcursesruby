@@ -20,10 +20,10 @@ module Notcurses
     NOTCURSES_VERNUM_ORDERED = (NOTCURSES_VERNUM_MAJOR << 16) +
                                (NOTCURSES_VERNUM_MINOR << 8) +
                                NOTCURSES_VERNUM_PATCH
-    NOTCURSES_VERSION_MAJOR = '3'
-    NOTCURSES_VERSION_MINOR = '0'
-    NOTCURSES_VERSION_PATCH = '17'
-    NOTCURSES_VERSION_TWEAK = ''
+    NOTCURSES_VERSION_MAJOR = "3"
+    NOTCURSES_VERSION_MINOR = "0"
+    NOTCURSES_VERSION_PATCH = "17"
+    NOTCURSES_VERSION_TWEAK = ""
 
     # ═══════════════════════════════════════
     # notcurses.h

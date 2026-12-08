@@ -66,8 +66,8 @@ module Notcurses
 
       # @return [String]
       def inspect
-        format('#<%<cls>s %<kind>s%<state>s>', cls: self.class.name, kind: @interval ? "ogni #{@interval}s" : 'una volta',
-                                              state: @active ? '' : ' (fermo)')
+        format("#<%<cls>s %<kind>s%<state>s>", cls: self.class.name, kind: @interval ? "ogni #{@interval}s" : "una volta",
+                                              state: @active ? "" : " (fermo)")
       end
     end
 
@@ -169,11 +169,11 @@ module Notcurses
       MOD_OTHER = FFI::NCKEY_MOD_META | FFI::NCKEY_MOD_SUPER | FFI::NCKEY_MOD_HYPER
       MOD_LOCKS = FFI::NCKEY_MOD_CAPSLOCK | FFI::NCKEY_MOD_NUMLOCK
       # i segnali che notcurses alza per Ctrl+C, Ctrl+Z e Ctrl+\ (in.c:506-516)
-      LINE_SIGNALS = { 'C'.ord => 'INT', 'Z'.ord => 'STOP', '\\'.ord => 'QUIT' }.freeze
+      LINE_SIGNALS = { "C".ord => "INT", "Z".ord => "STOP", "\\".ord => "QUIT" }.freeze
       # id con cui arriva ogni tasto di segnale: senza Ctrl notcurses non lo fa maiuscolo, e la ripetizione e il
       # rilascio di un tasto tenuto arrivano senza Ctrl se l'utente lascia prima Ctrl
-      SIGNAL_KEYS = { 'C'.ord => 'C'.ord, 'c'.ord => 'C'.ord, 'Z'.ord => 'Z'.ord, 'z'.ord => 'Z'.ord,
-                      '\\'.ord => '\\'.ord }.freeze
+      SIGNAL_KEYS = { "C".ord => "C".ord, "c".ord => "C".ord, "Z".ord => "Z".ord, "z".ord => "Z".ord,
+                      "\\".ord => "\\".ord }.freeze
       # Gli id che il thread di input passa a line_signal: C, Z e \ sempre, c e z solo mentre il tasto è tenuto
       # (held, {Context#held_signal_keys}). Ogni evento filtrato costa un Input e rallenta lo svuotamento della coda:
       # una raffica di c o z non deve perdere il Ctrl+C prima di una raffica di altre lettere.
@@ -199,7 +199,7 @@ module Notcurses
       def initialize(context, queue_limit: nil)
         raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
 
-        Util.integer!(queue_limit, 'queue_limit', 1..Util::NONNEG_INT.max) unless queue_limit.nil?
+        Util.integer!(queue_limit, "queue_limit", 1..Util::NONNEG_INT.max) unless queue_limit.nil?
         context.to_ptr
         @context = context
         @queue_limit = queue_limit
@@ -344,15 +344,15 @@ module Notcurses
       # @raise [Exception] l'eccezione di un handler, di un timer, di un blocco
       #   di {#post}, di un task o di un job di {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
-        no_flow_control = Util.bool!(no_flow_control, 'no_flow_control')
-        no_linesigs = Util.bool!(no_linesigs, 'no_linesigs')
+        no_flow_control = Util.bool!(no_flow_control, "no_flow_control")
+        no_linesigs = Util.bool!(no_linesigs, "no_linesigs")
         frame = frame_interval(max_fps)
-        raise Error, 'EventLoop#run: il ciclo è già in esecuzione' if @running
+        raise Error, "EventLoop#run: il ciclo è già in esecuzione" if @running
 
         outer = Fiber.scheduler
         if outer && !outer.is_a?(Scheduler)
           raise Error, "EventLoop#run: nel thread è già attivo il Fiber scheduler #{outer.class} (per esempio " \
-                       'dentro Async { }): chiama run fuori da quello scheduler'
+                       "dentro Async { }): chiama run fuori da quello scheduler"
         end
 
         @context.to_ptr
@@ -396,9 +396,9 @@ module Notcurses
           wake_r, @wake_w = IO.pipe
           # prima del thread di input: il SIGINT di un Ctrl+C già in coda non deve arrivare fra i due trap
           if @context.no_winch_sighandler?
-            @old_winch = Signal.trap('WINCH') { resize_signal }
+            @old_winch = Signal.trap("WINCH") { resize_signal }
             # lo stesso flag toglie anche il gestore di SIGCONT di notcurses: dopo fg serve un refresh
-            @old_cont = Signal.trap('CONT') { resize_signal }
+            @old_cont = Signal.trap("CONT") { resize_signal }
             winch = true
           end
           # il thread di input del contesto legge i tasti e alza i segnali appena arrivano, anche con il
@@ -442,8 +442,8 @@ module Notcurses
               interrupted ||= stopped
               # nil vorrebbe dire IGNORE, che i processi figli erediterebbero
               if winch
-                Signal.trap('WINCH', @old_winch || 'SYSTEM_DEFAULT')
-                Signal.trap('CONT', @old_cont || 'SYSTEM_DEFAULT')
+                Signal.trap("WINCH", @old_winch || "SYSTEM_DEFAULT")
+                Signal.trap("CONT", @old_cont || "SYSTEM_DEFAULT")
               end
               @wake_w&.close
               @wake_w = nil
@@ -504,7 +504,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] senza blocco
       def post(&block)
-        raise ArgumentError, 'post: serve un blocco' unless block
+        raise ArgumentError, "post: serve un blocco" unless block
 
         enqueue(block, (Thread.current.equal?(@loop_thread) || trap_context?) ? :over : :wait)
         wake
@@ -520,7 +520,7 @@ module Notcurses
       #   piena; senza queue_limit sempre true
       # @raise [ArgumentError] senza blocco
       def try_post(&block)
-        raise ArgumentError, 'try_post: serve un blocco' unless block
+        raise ArgumentError, "try_post: serve un blocco" unless block
         return false unless enqueue(block, :try)
 
         wake
@@ -554,10 +554,10 @@ module Notcurses
       # @raise [Exception] l'eccezione che il blocco solleva prima della prima
       #   attesa
       def async(&block)
-        raise ArgumentError, 'async: serve un blocco' unless block
+        raise ArgumentError, "async: serve un blocco" unless block
 
         if @running && !Fiber.scheduler.is_a?(Scheduler)
-          raise Error, 'EventLoop#async: chiamalo dal thread del ciclo; da un altro thread usa post { async { ... } }'
+          raise Error, "EventLoop#async: chiamalo dal thread del ciclo; da un altro thread usa post { async { ... } }"
         end
 
         task = Task.new(block)
@@ -666,14 +666,14 @@ module Notcurses
       # @raise [Exception] l'errore di +Ractor.new+, per esempio un argomento
       #   che non si può copiare
       def background(job, *args, on_error: nil, &block)
-        raise ArgumentError, 'background: serve un blocco' unless block
+        raise ArgumentError, "background: serve un blocco" unless block
         unless job.respond_to?(:call) && Ractor.shareable?(job)
           raise ArgumentError, "background: job deve rispondere a call ed essere condivisibile fra Ractor (di solito " \
                                "un modulo con self.call), non #{job.class}"
         end
         raise TypeError, "on_error: deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
         if @running && !Fiber.scheduler.is_a?(Scheduler)
-          raise Error, 'EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }'
+          raise Error, "EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }"
         end
 
         handle = Job.start(self, job, args, block, on_error)
@@ -689,9 +689,9 @@ module Notcurses
       # @raise [ArgumentError] senza blocco, o se seconds è negativo o non finito
       # @raise [TypeError] se seconds non è un numero
       def after(seconds, &block)
-        raise ArgumentError, 'after: serve un blocco' unless block
+        raise ArgumentError, "after: serve un blocco" unless block
 
-        add_timer(Util.float!(seconds, 'seconds', 0.0..), nil, block)
+        add_timer(Util.float!(seconds, "seconds", 0.0..), nil, block)
       end
 
       # Esegue il blocco ogni seconds secondi (dal thread del ciclo). Se il
@@ -707,10 +707,10 @@ module Notcurses
       #   finito maggiore di 0
       # @raise [TypeError] se seconds non è un numero
       def every(seconds, &block)
-        raise ArgumentError, 'every: serve un blocco' unless block
+        raise ArgumentError, "every: serve un blocco" unless block
 
-        interval = Util.float!(seconds, 'seconds', 0.0..)
-        raise ArgumentError, 'every: seconds deve essere maggiore di 0' unless interval.positive?
+        interval = Util.float!(seconds, "seconds", 0.0..)
+        raise ArgumentError, "every: seconds deve essere maggiore di 0" unless interval.positive?
 
         add_timer(interval, interval, block)
       end
@@ -755,12 +755,12 @@ module Notcurses
       # @raise [TypeError] se key non è String né Integer, o un'opzione non è
       #   un Boolean
       def on_key(key, ctrl: false, alt: false, shift: false, &block)
-        raise ArgumentError, 'on_key: serve un blocco' unless block
+        raise ArgumentError, "on_key: serve un blocco" unless block
 
         id = key_id(key)
-        ctrl = Util.bool!(ctrl, 'ctrl')
+        ctrl = Util.bool!(ctrl, "ctrl")
         id -= 0x20 if ctrl && id.between?(0x61, 0x7a) # 'a'..'z': notcurses li consegna in maiuscolo con Ctrl
-        @key_bindings << [id, ctrl, Util.bool!(alt, 'alt'), Util.bool!(shift, 'shift'), block]
+        @key_bindings << [id, ctrl, Util.bool!(alt, "alt"), Util.bool!(shift, "shift"), block]
         self
       end
 
@@ -773,7 +773,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] senza blocco
       def on_input(&block)
-        raise ArgumentError, 'on_input: serve un blocco' unless block
+        raise ArgumentError, "on_input: serve un blocco" unless block
 
         @input_handlers << block
         self
@@ -787,7 +787,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] senza blocco
       def on_resize(&block)
-        raise ArgumentError, 'on_resize: serve un blocco' unless block
+        raise ArgumentError, "on_resize: serve un blocco" unless block
 
         @resize_handlers << block
         self
@@ -880,7 +880,7 @@ module Notcurses
 
       # @return [Float] secondi fra due render con un task ancora pronto
       def frame_interval(max_fps)
-        fps = Util.float!(max_fps, 'max_fps')
+        fps = Util.float!(max_fps, "max_fps")
         raise ArgumentError, "max_fps = #{max_fps}: serve un numero maggiore di 0" unless fps.positive?
 
         1.0 / fps
@@ -918,9 +918,9 @@ module Notcurses
       # @return [Integer] il codice di key
       def key_id(key)
         case key
-        when Integer then Util.uint32!(key, 'key')
+        when Integer then Util.uint32!(key, "key")
         when String
-          raise ArgumentError, "key = #{key.inspect}: serve un solo carattere (un codepoint)" unless Util.string!(key, 'key').length == 1
+          raise ArgumentError, "key = #{key.inspect}: serve un solo carattere (un codepoint)" unless Util.string!(key, "key").length == 1
 
           key.ord
         else raise TypeError, "key deve essere String o Integer, non #{key.class}"

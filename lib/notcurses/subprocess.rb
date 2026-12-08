@@ -79,11 +79,11 @@ module Notcurses
       raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
       plane.to_ptr
-      argv = [Util.string!(program, 'program')] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
-      raise ArgumentError, 'program è vuoto' if argv.first.empty?
+      argv = [Util.string!(program, "program")] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
+      raise ArgumentError, "program è vuoto" if argv.first.empty?
 
       # execv: un nome senza "/" è relativo alla directory corrente (fd.c:205)
-      command = Util.bool!(path, 'path') || argv.first.include?('/') ? argv.first : "./#{argv.first}"
+      command = Util.bool!(path, "path") || argv.first.include?("/") ? argv.first : "./#{argv.first}"
       environment = env.nil? ? nil : env!(env)
       reader = spawn!(environment, [command, argv.first], argv.drop(1))
       begin
@@ -129,8 +129,8 @@ module Notcurses
       raise TypeError, "env deve essere un Hash, non #{env.class}" unless env.is_a?(Hash)
 
       env.to_h do |key, value|
-        name = Util.string!(key, 'nome di env')
-        if name.empty? || name.include?('=')
+        name = Util.string!(key, "nome di env")
+        if name.empty? || name.include?("=")
           raise ArgumentError, "nome di env #{key.inspect} non valido (vuoto o con \"=\")"
         end
 

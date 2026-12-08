@@ -2,16 +2,16 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../support/nc_helpers'
+require_relative "../support/nc_helpers"
 
 # Flussi completi di Notcurses::Visual. Le fixture (spec/fixtures/visual/) sono
 # descritte in spec/notcurses/visual_spec.rb: rgbw.png (2x4, righe rossa,
 # verde, blu, bianca) e frames.mkv (8x8, 4 frame rosso, verde, blu, bianco).
-RSpec.describe 'Notcurses::Visual (integrazione)' do
-  fixtures = File.expand_path('../fixtures/visual', __dir__)
+RSpec.describe "Notcurses::Visual (integrazione)" do
+  fixtures = File.expand_path("../fixtures/visual", __dir__)
 
-  let(:png) { File.join(fixtures, 'rgbw.png') }
-  let(:mkv) { File.join(fixtures, 'frames.mkv') }
+  let(:png) { File.join(fixtures, "rgbw.png") }
+  let(:mkv) { File.join(fixtures, "frames.mkv") }
   let(:frame_colors) { [0xff0000, 0x00ff00, 0x0000ff, 0xffffff] }
 
   # Colore di sfondo della cella (y, x), letto con il C.
@@ -28,12 +28,12 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
     [text.scan(/ pile \*/).size, text.lines.grep(/\A\d{4} off/).size]
   end
 
-  context 'con un contesto' do
-    include_context 'con un contesto notcurses'
+  context "con un contesto" do
+    include_context "con un contesto notcurses"
 
-    it 'da pixel costruiti in Ruby a un piano esistente, poi sullo schermo' do
+    it "da pixel costruiti in Ruby a un piano esistente, poi sullo schermo" do
       pixels = Array.new(3) { |y| Array.new(4) { |x| Notcurses::Pixel.rgb(y * 100, x * 60, 7) } }
-      data = pixels.flatten.map(&:value).pack('L*')
+      data = pixels.flatten.map(&:value).pack("L*")
       plane = nc.stdplane.create_child(rows: 3, cols: 4, y: 1, x: 1)
       Notcurses::Visual.from_rgba(data, rows: 3, cols: 4) do |visual|
         visual.set(2, 3, Notcurses::Pixel.rgb(1, 2, 3))
@@ -45,7 +45,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       plane.close
     end
 
-    it 'da file: geometria, piano preparato con quella geometria, piano figlio creato dal blit' do
+    it "da file: geometria, piano preparato con quella geometria, piano figlio creato dal blit" do
       before = census(nc)
       Notcurses::Visual.open(png) do |visual|
         geom = visual.geometry(blitter: :half)
@@ -65,7 +65,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       expect(census(nc)).to eq(before)
     end
 
-    it 'una regione disegnata con scaling resta la regione chiesta' do
+    it "una regione disegnata con scaling resta la regione chiesta" do
       Notcurses::Visual.open(png) do |visual|
         nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
           visual.blit(plane: plane, blitter: :ascii, begy: 2, leny: 2, scale: :stretch)
@@ -74,7 +74,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       end
     end
 
-    it 'decodifica tutti i frame di un video e li disegna uno per uno' do
+    it "decodifica tutti i frame di un video e li disegna uno per uno" do
       seen = []
       nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
         Notcurses::Visual.open(mkv) do |video|
@@ -92,7 +92,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       expect(seen.map(&:first)).to eq(frame_colors.map { |c| [c >> 16, (c >> 8) & 0xff, c & 0xff] })
     end
 
-    it 'stream con callback: un frame per chiamata, piano di notcurses distrutto alla fine' do
+    it "stream con callback: un frame per chiamata, piano di notcurses distrutto alla fine" do
       before = census(nc)
       colors = []
       planes = []
@@ -110,7 +110,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       expect(census(nc)).to eq(before)
     end
 
-    it 'stream in un piano dell\'utente: il piano resta vivo e con l\'ultimo frame' do
+    it "stream in un piano dell'utente: il piano resta vivo e con l'ultimo frame" do
       nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
         Notcurses::Visual.open(mkv) do |video|
           yielded = []
@@ -122,16 +122,16 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       end
     end
 
-    it 'un\'eccezione nel callback ferma lo stream, esce da stream e lascia il contesto usabile' do
+    it "un'eccezione nel callback ferma lo stream, esce da stream e lascia il contesto usabile" do
       before = census(nc)
       calls = 0
       Notcurses::Visual.open(mkv) do |video|
         expect do
           video.stream(blitter: :ascii) do
             calls += 1
-            raise IOError, 'interrotto dal callback'
+            raise IOError, "interrotto dal callback"
           end
-        end.to raise_error(IOError, 'interrotto dal callback')
+        end.to raise_error(IOError, "interrotto dal callback")
       end
       expect(calls).to eq(1)
       expect(census(nc)).to eq(before) # il piano creato dallo stream è stato distrutto
@@ -141,7 +141,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       expect(nc.render).to equal(nc)
     end
 
-    it 'dentro il callback dello stream non si chiudono il visual né i piani' do
+    it "dentro il callback dello stream non si chiudono il visual né i piani" do
       nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
         Notcurses::Visual.open(mkv) do |video|
           expect { video.stream(plane: plane, blitter: :ascii) { video.close } }.to raise_error(Notcurses::VisualError)
@@ -152,14 +152,14 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       end
     end
 
-    it 'create_plane e i blit di buffer: i piani creati sono del chiamante' do
+    it "create_plane e i blit di buffer: i piani creati sono del chiamante" do
       before = census(nc)
       Notcurses::Visual.open(png) do |visual|
         plane = visual.create_plane(rows: 2, cols: 2, parent: nc.stdplane, y: :center, x: :center, blitter: :half)
         expect(census(nc)).to eq([before[0], before[1] + 1])
         expect(bg(plane, 1, 0)).to eq(0xffffff)
         rgb = [0x11, 0x22, 0x33] * 4
-        Notcurses::Visual.blit_rgb_packed(rgb.pack('C*'), plane: plane, rows: 2, cols: 2, blitter: :ascii)
+        Notcurses::Visual.blit_rgb_packed(rgb.pack("C*"), plane: plane, rows: 2, cols: 2, blitter: :ascii)
         expect(bg(plane, 1, 1)).to eq(0x112233)
         expect(census(nc)).to eq([before[0], before[1] + 1]) # i blit di buffer non creano piani
         plane.close
@@ -168,8 +168,8 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
     end
   end
 
-  context 'ciclo di vita con il contesto' do
-    it 'Context#close distrugge i visual e i piani creati dai blit ancora aperti' do
+  context "ciclo di vita con il contesto" do
+    it "Context#close distrugge i visual e i piani creati dai blit ancora aperti" do
       visual = nil
       planes = nil
       NcHelpers.open_context do |nc|
@@ -182,7 +182,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       expect(visual.close).to be_nil
     end
 
-    it 'Context#drop_planes chiude anche i visual (sono figli adottati dal contesto)' do
+    it "Context#drop_planes chiude anche i visual (sono figli adottati dal contesto)" do
       NcHelpers.open_context do |nc|
         visual = Notcurses::Visual.from_rgba("\xff".b * 4, rows: 1, cols: 1)
         child = visual.blit(plane: nc.stdplane, child: true, blitter: :ascii)
@@ -192,7 +192,7 @@ RSpec.describe 'Notcurses::Visual (integrazione)' do
       end
     end
 
-    it 'un visual sopravvive ai piani su cui è stato disegnato' do
+    it "un visual sopravvive ai piani su cui è stato disegnato" do
       NcHelpers.open_context do |nc|
         Notcurses::Visual.open(png) do |visual|
           visual.blit(plane: nc.stdplane, child: true, blitter: :ascii).close

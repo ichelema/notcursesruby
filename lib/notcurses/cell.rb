@@ -69,7 +69,7 @@ module Notcurses
     #   grapheme cluster, un carattere di controllo o un indicatore regionale
     #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2)
     # @raise [RangeError] se il codepoint non è valido
-    def initialize(egc: ' ', styles: [], channels: 0)
+    def initialize(egc: " ", styles: [], channels: 0)
       text = Cell.egc!(egc)
       assign(text, Util.styles_symbols(Util.styles_value(styles)), Channels.new(value: Util.channels_value(channels)),
              Notcurses.strwidth(text))
@@ -86,7 +86,7 @@ module Notcurses
     # @param width [Integer, nil] colonne; nil = calcolate con +ncstrwidth+
     # @return [Cell]
     def self.from_c(egc, stylemask, channels, width = nil)
-      egc, width = '', 0 if egc == "\n"
+      egc, width = "", 0 if egc == "\n"
       text = egc.dup.force_encoding(Encoding::UTF_8).freeze
       if width.nil?
         width = FFI.ncstrwidth(text, nil, nil)
@@ -100,7 +100,7 @@ module Notcurses
     # Controlla un EGC per Cell.new.
     # @api private
     # @return [String] EGC UTF-8 frozen
-    def self.egc!(value, name = 'egc') = egc_with_graphemes!(value, name).first
+    def self.egc!(value, name = "egc") = egc_with_graphemes!(value, name).first
 
     # Come {egc!}, e restituisce anche i grapheme cluster del testo, così
     # {Plane#putegc} non li segmenta una seconda volta (ICH-594).

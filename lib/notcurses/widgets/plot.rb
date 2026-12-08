@@ -132,26 +132,26 @@ module Notcurses
         raise ArgumentError, "type = #{type.inspect} non valido: usa :uint64 o :double" unless TYPES.include?(type)
 
         @double = type == :double
-        @min = value!(min, 'min')
-        @max = value!(max, 'max')
+        @min = value!(min, "min")
+        @max = value!(max, "max")
         check_domain!(detect_max_only)
-        @label_ticks = Util.bool!(label_ticks, 'label_ticks')
+        @label_ticks = Util.bool!(label_ticks, "label_ticks")
         opts = FFI::NcPlotOptions.new
-        opts[:maxchannels] = Util.channels_value(max_channels, 'max_channels')
-        opts[:minchannels] = Util.channels_value(min_channels, 'min_channels')
+        opts[:maxchannels] = Util.channels_value(max_channels, "max_channels")
+        opts[:minchannels] = Util.channels_value(min_channels, "min_channels")
         opts[:legendstyle] = Util.styles_value(legend_style)
-        opts[:rangex] = Util.nonneg_int!(range_x, 'range_x')
-        title_ptr = Util.c_string(title.nil? ? nil : title!(title), 'title') # il C lo copia (strdup)
+        opts[:rangex] = Util.nonneg_int!(range_x, "range_x")
+        title_ptr = Util.c_string(title.nil? ? nil : title!(title), "title") # il C lo copia (strdup)
         opts[:title] = title_ptr || ::FFI::Pointer::NULL
-        flags = Util.flag(@label_ticks, FFI::NCPLOT_OPTION_LABELTICKSD, 'label_ticks') |
-                Util.flag(exponential, FFI::NCPLOT_OPTION_EXPONENTIALD, 'exponential') |
-                Util.flag(detect_max_only, FFI::NCPLOT_OPTION_DETECTMAXONLY, 'detect_max_only') |
-                Util.flag(print_sample, FFI::NCPLOT_OPTION_PRINTSAMPLE, 'print_sample')
+        flags = Util.flag(@label_ticks, FFI::NCPLOT_OPTION_LABELTICKSD, "label_ticks") |
+                Util.flag(exponential, FFI::NCPLOT_OPTION_EXPONENTIALD, "exponential") |
+                Util.flag(detect_max_only, FFI::NCPLOT_OPTION_DETECTMAXONLY, "detect_max_only") |
+                Util.flag(print_sample, FFI::NCPLOT_OPTION_PRINTSAMPLE, "print_sample")
         requested = Util.blitter_value(blitter)
-        Util.bool!(no_degrade, 'no_degrade')
+        Util.bool!(no_degrade, "no_degrade")
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('Plot.new', WidgetError)
+        ctx.check_not_in_callback!("Plot.new", WidgetError)
         cols = plane.dim_x
         if @label_ticks && cols <= FFI::NCPREFIXCOLUMNS
           raise WidgetError,
@@ -172,7 +172,7 @@ module Notcurses
         if ptr.null?
           plane_destroyed_on_failure!(plane) # "takes ownership of n on all paths" (plot.c:677)
           ctx.raise_callback_errors!
-          what = @double ? 'ncdplot_create' : 'ncuplot_create'
+          what = @double ? "ncdplot_create" : "ncuplot_create"
           raise WidgetError, "#{what} ha restituito NULL (il piano è stato distrutto)"
         end
 
@@ -260,8 +260,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         check_width!
-        value = value!(y, 'y')
-        xc, base = c_coordinate(Util.uint64!(x, 'x'))
+        value = value!(y, "y")
+        xc, base = c_coordinate(Util.uint64!(x, "x"))
         return false if xc.nil?
 
         if x <= @newest
@@ -271,7 +271,7 @@ module Notcurses
         rc = @double ? FFI.ncdplot_add_sample(ptr, xc, value) : FFI.ncuplot_add_sample(ptr, xc, value)
         advance!(x, xc, base)
         @context.raise_callback_errors!
-        sample_result(ptr, xc, rc, 'add_sample')
+        sample_result(ptr, xc, rc, "add_sample")
       end
     end
 
@@ -294,8 +294,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         check_width!
-        value = value!(y, 'y')
-        xc, base = c_coordinate(Util.uint64!(x, 'x'))
+        value = value!(y, "y")
+        xc, base = c_coordinate(Util.uint64!(x, "x"))
         return false if xc.nil?
 
         # rete di sicurezza per la scrittura fuori buffer: read_sample solleva se il C vede xc fuori finestra
@@ -303,7 +303,7 @@ module Notcurses
         rc = @double ? FFI.ncdplot_set_sample(ptr, xc, value) : FFI.ncuplot_set_sample(ptr, xc, value)
         advance!(x, xc, base)
         @context.raise_callback_errors!
-        sample_result(ptr, xc, rc, 'set_sample')
+        sample_result(ptr, xc, rc, "set_sample")
       end
     end
 
@@ -317,7 +317,7 @@ module Notcurses
     def sample(x)
       Guard.run do
         ptr = to_ptr
-        Util.uint64!(x, 'x')
+        Util.uint64!(x, "x")
         return nil unless window.cover?(x)
 
         read_sample(ptr, x - @base)
@@ -340,8 +340,8 @@ module Notcurses
         raise ArgumentError, "min == max (#{@min}) vale solo per 0, il dominio automatico"
       end
       raise ArgumentError, "max (#{@max}) < min (#{@min})" if @max < @min
-      if Util.bool!(detect_max_only, 'detect_max_only') && @min != @max
-        raise ArgumentError, 'detect_max_only: richiede il dominio automatico (min: 0, max: 0)'
+      if Util.bool!(detect_max_only, "detect_max_only") && @min != @max
+        raise ArgumentError, "detect_max_only: richiede il dominio automatico (min: 0, max: 0)"
       end
 
       @fixed = @min != @max
@@ -349,7 +349,7 @@ module Notcurses
 
     # Titolo senza caratteri di controllo (il C lo scrive con printf).
     def title!(title)
-      text = Util.string!(title, 'title')
+      text = Util.string!(title, "title")
       raise ArgumentError, "title = #{title.inspect} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
 
       text
@@ -370,7 +370,7 @@ module Notcurses
 
         if no_degrade
           raise WidgetError, "blitter #{Util.enum_symbol(Util::BLITTERS, id).inspect} non disponibile " \
-                             'su questo terminale (no_degrade: true)'
+                             "su questo terminale (no_degrade: true)"
         end
 
         id = fallback

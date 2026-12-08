@@ -15,16 +15,16 @@ module Notcurses
   end
 end
 
-require_relative 'ui/task'
-require_relative 'ui/job'
-require_relative 'ui/scheduler'
-require_relative 'ui/event_loop'
-require_relative 'ui/component'
-require_relative 'ui/container'
-require_relative 'ui/app'
-require_relative 'ui/label'
-require_relative 'ui/button'
-require_relative 'ui/text_input'
-require_relative 'ui/list_view'
-require_relative 'ui/log_view'
-require_relative 'ui/dialog'
+require_relative "ui/task"
+require_relative "ui/job"
+require_relative "ui/scheduler"
+require_relative "ui/event_loop"
+require_relative "ui/component"
+require_relative "ui/container"
+require_relative "ui/app"
+require_relative "ui/label"
+require_relative "ui/button"
+require_relative "ui/text_input"
+require_relative "ui/list_view"
+require_relative "ui/log_view"
+require_relative "ui/dialog"

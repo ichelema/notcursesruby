@@ -41,7 +41,7 @@ module Notcurses
         raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
 
         raw = FFI.ncpalette_new(context.to_ptr)
-        raise ContextError, 'ncpalette_new ha restituito NULL' if raw.null?
+        raise ContextError, "ncpalette_new ha restituito NULL" if raw.null?
 
         @context = context
         @ptr = ::FFI::AutoPointer.new(raw.to_ptr, RELEASER)
@@ -76,7 +76,7 @@ module Notcurses
     def [](index)
       check_index!(index)
       out = ::FFI::MemoryPointer.new(:uint32)
-      Util.check!(FFI.ncpalette_get(struct!, index, out), ArgumentError, 'ncpalette_get')
+      Util.check!(FFI.ncpalette_get(struct!, index, out), ArgumentError, "ncpalette_get")
       out.read_uint32
     end
 
@@ -104,8 +104,8 @@ module Notcurses
     # @raise [ClosedError] se la palette è chiusa
     def []=(index, rgb)
       check_index!(index)
-      Util.integer!(rgb, 'rgb', 0..0xffffff)
-      Util.check!(FFI.ncpalette_set(struct!, index, rgb), ArgumentError, 'ncpalette_set')
+      Util.integer!(rgb, "rgb", 0..0xffffff)
+      Util.check!(FFI.ncpalette_set(struct!, index, rgb), ArgumentError, "ncpalette_set")
     end
 
     # Imposta una voce dai componenti (+ncpalette_set_rgb8+).
@@ -119,10 +119,10 @@ module Notcurses
     # @raise [ClosedError] se la palette è chiusa
     def set_rgb(index, r, g, b)
       check_index!(index)
-      Util.uint8!(r, 'r')
-      Util.uint8!(g, 'g')
-      Util.uint8!(b, 'b')
-      Util.check!(FFI.ncpalette_set_rgb8(struct!, index, r, g, b), ArgumentError, 'ncpalette_set_rgb8')
+      Util.uint8!(r, "r")
+      Util.uint8!(g, "g")
+      Util.uint8!(b, "b")
+      Util.check!(FFI.ncpalette_set_rgb8(struct!, index, r, g, b), ArgumentError, "ncpalette_set_rgb8")
       self
     end
 
@@ -133,7 +133,7 @@ module Notcurses
     # @raise [ClosedError] se la palette o il contesto sono chiusi
     def use
       Guard.run do
-        Util.check!(FFI.ncpalette_use(@context.to_ptr, struct!), ContextError, 'ncpalette_use')
+        Util.check!(FFI.ncpalette_use(@context.to_ptr, struct!), ContextError, "ncpalette_use")
         self
       end
     end
@@ -151,6 +151,6 @@ module Notcurses
       end
     end
 
-    def check_index!(index) = Util.integer!(index, 'index', 0...SIZE)
+    def check_index!(index) = Util.integer!(index, "index", 0...SIZE)
   end
 end

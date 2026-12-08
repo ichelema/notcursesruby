@@ -23,25 +23,25 @@ module Notcurses
     #   l'overflow e restituirebbe cifre e prefisso sbagliati
     # @raise [Error] se la formattazione fallisce
     def metric(value, decimal: 1, base: 1000, omit_decimal: false, suffix: nil)
-      Util.uint64!(value, 'value')
-      Util.integer!(decimal, 'decimal', 1..(Util::UINT64.max / 10))
+      Util.uint64!(value, "value")
+      Util.integer!(decimal, "decimal", 1..(Util::UINT64.max / 10))
       # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL
       raise ArgumentError, "base = #{base.inspect} non valida: usa 1000 o 1024" unless [1000, 1024].include?(base)
 
       # 1000.0 e 1024.0 passano il controllo sopra: il C riceve la base intera
       check_metric_overflow!(value, decimal, base.to_i)
 
-      omit = Util.c_bool(omit_decimal, 'omit_decimal')
+      omit = Util.c_bool(omit_decimal, "omit_decimal")
       uprefix = 0
       unless suffix.nil?
-        text = Util.string!(suffix, 'suffix')
-        raise ArgumentError, 'suffix deve essere un carattere ASCII stampabile' unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
+        text = Util.string!(suffix, "suffix")
+        raise ArgumentError, "suffix deve essere un carattere ASCII stampabile" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
 
         uprefix = text.ord
       end
       # 64 byte con s = 63: ncnmetric può scrivere un byte oltre s
       buf = ::FFI::MemoryPointer.new(:char, 64)
-      metric_result(FFI.ncnmetric(value, 63, decimal, buf, omit, base, uprefix), 'ncnmetric')
+      metric_result(FFI.ncnmetric(value, 63, decimal, buf, omit, base, uprefix), "ncnmetric")
     end
 
     # Prefisso metrico in base 1000, al massimo +FFI::NCPREFIXCOLUMNS+ colonne
@@ -57,7 +57,7 @@ module Notcurses
     # @raise [Error] se la formattazione fallisce
     def si_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1000)
-      metric_result(FFI.ncqprefix(value, decimal, buf, Util.c_bool(omit_decimal, 'omit_decimal')), 'ncqprefix')
+      metric_result(FFI.ncqprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "ncqprefix")
     end
 
     # Prefisso in base 1024 senza "i", al massimo +FFI::NCIPREFIXCOLUMNS+
@@ -73,7 +73,7 @@ module Notcurses
     # @raise [Error] se la formattazione fallisce
     def binary_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
-      metric_result(FFI.nciprefix(value, decimal, buf, Util.c_bool(omit_decimal, 'omit_decimal')), 'nciprefix')
+      metric_result(FFI.nciprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "nciprefix")
     end
 
     # Prefisso in base 1024 con "i", al massimo +FFI::NCBPREFIXCOLUMNS+
@@ -89,7 +89,7 @@ module Notcurses
     # @raise [Error] se la formattazione fallisce
     def byte_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
-      metric_result(FFI.ncbprefix(value, decimal, buf, Util.c_bool(omit_decimal, 'omit_decimal')), 'ncbprefix')
+      metric_result(FFI.ncbprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "ncbprefix")
     end
 
     # Blitter dal suo nome C (+notcurses_lex_blitter+), senza distinguere
@@ -102,7 +102,7 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se name non è un nome di blitter
     def parse_blitter(name)
       out = ::FFI::MemoryPointer.new(:int)
-      rc = FFI.notcurses_lex_blitter(Util.string!(name, 'name'), out)
+      rc = FFI.notcurses_lex_blitter(Util.string!(name, "name"), out)
       raise ArgumentError, "blitter #{name.inspect} sconosciuto (notcurses_lex_blitter)" if rc.negative?
 
       Util.enum_symbol(Util::BLITTERS, out.read_int)
@@ -129,7 +129,7 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se name non è un nome di scala
     def parse_scale(name)
       out = ::FFI::MemoryPointer.new(:int)
-      rc = FFI.notcurses_lex_scalemode(Util.string!(name, 'name'), out)
+      rc = FFI.notcurses_lex_scalemode(Util.string!(name, "name"), out)
       raise ArgumentError, "scala #{name.inspect} sconosciuta (notcurses_lex_scalemode)" if rc.negative?
 
       Util.enum_symbol(Util::SCALES, out.read_int)
@@ -156,17 +156,17 @@ module Notcurses
     # @raise [ArgumentError] se un codepoint non è valido
     def ucs32_to_utf8(codepoints)
       raise TypeError, "codepoints deve essere un Array, non #{codepoints.class}" unless codepoints.is_a?(Array)
-      return +'' if codepoints.empty?
+      return +"" if codepoints.empty?
 
       codepoints.each_with_index { |cp, i| Util.integer!(cp, "codepoints[#{i}]", 0..0x10ffff) }
-      count = Util.uint!(codepoints.size, 'codepoints.size')
+      count = Util.uint!(codepoints.size, "codepoints.size")
       src = ::FFI::MemoryPointer.new(:uint32, count)
       src.write_array_of_uint32(codepoints)
       # 4 byte per codepoint bastano sempre: con un buffer piccolo il C perderebbe memoria
       buflen = 4 * count
       buf = ::FFI::MemoryPointer.new(:uchar, buflen)
       len = FFI.notcurses_ucs32_to_utf8(src, count, buf, buflen)
-      raise ArgumentError, 'codepoints contiene un codepoint non valido (notcurses_ucs32_to_utf8)' if len.negative?
+      raise ArgumentError, "codepoints contiene un codepoint non valido (notcurses_ucs32_to_utf8)" if len.negative?
 
       buf.read_bytes(len).force_encoding(Encoding::UTF_8)
     end
@@ -195,7 +195,7 @@ module Notcurses
     # @raise [ArgumentError] se text non è UTF-8 valido, contiene NUL o un
     #   carattere che notcurses rifiuta (per esempio un carattere di controllo)
     def strwidth(text)
-      str = Util.string!(text, 'text')
+      str = Util.string!(text, "text")
       Util.segments_width(text, Util.zwj_segments(str))
     end
 
@@ -259,13 +259,13 @@ module Notcurses
     # @return [String] String UTF-8 nuova, anche se non cambia
     # @raise [TypeError] se text non è String
     # @raise [ArgumentError] se text non è UTF-8 valido o contiene NUL
-    def break_conjuncts(text) = Util.break_conjuncts(Util.string!(text, 'text'))
+    def break_conjuncts(text) = Util.break_conjuncts(Util.string!(text, "text"))
 
     private
 
     def prefix_buffer(value, decimal, base)
-      Util.uint64!(value, 'value')
-      Util.integer!(decimal, 'decimal', 1..(Util::UINT64.max / 10))
+      Util.uint64!(value, "value")
+      Util.integer!(decimal, "decimal", 1..(Util::UINT64.max / 10))
       check_metric_overflow!(value, decimal, base)
       ::FFI::MemoryPointer.new(:char, 64)
     end
@@ -280,7 +280,7 @@ module Notcurses
 
       raise ArgumentError,
             "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
-            '(bug di notcurses 3.0.17)'
+            "(bug di notcurses 3.0.17)"
     end
 
     def metric_result(str, what)

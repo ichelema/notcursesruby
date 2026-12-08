@@ -1,25 +1,25 @@
 # Generated from notcurses 3.0.17
 # Source: notcurses/include/notcurses/notcurses.h
-require 'rspec'
-require 'notcurses/ffi'
-require 'fileutils'
-require 'open3'
-require 'rbconfig'
-require 'tmpdir'
-require_relative 'support/nc_helpers'
+require "rspec"
+require "notcurses/ffi"
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require_relative "support/nc_helpers"
 
 RSpec.describe Notcurses::FFI do
-  it 'loads the library without error' do
+  it "loads the library without error" do
     expect { Notcurses::FFI }.not_to raise_error
   end
 
-  it 'returns a version string' do
+  it "returns a version string" do
     version = Notcurses::FFI.notcurses_version
     expect(version).to be_a(String)
     expect(version).to match(/\d+\.\d+\.\d+/)
   end
 
-  it 'can init and stop without crash' do
+  it "can init and stop without crash" do
     # usa /dev/null come output per evitare di prendere il terminale
     opts = Notcurses::FFI::NotcursesOptions.new
     fp = Notcurses::FFI.fopen("/dev/null", "w")
@@ -33,10 +33,10 @@ RSpec.describe Notcurses::FFI do
   # Su FreeBSD, NetBSD, OpenBSD e Linux i386/ppc64/riscv64/s390x il types.conf
   # di ffi non ha wchar_t e uintmax_t. Una copia della gem ffi senza le due
   # typedef simula quelle piattaforme in un processo figlio.
-  it 'works when the ffi types.conf has no wchar_t and uintmax_t' do
+  it "works when the ffi types.conf has no wchar_t and uintmax_t" do
     Dir.mktmpdir do |dir|
-      FileUtils.cp_r(File.join(Gem.loaded_specs['ffi'].full_gem_path, 'lib'), dir)
-      conf = File.join(dir, 'lib', 'ffi', 'platform', FFI::Platform::NAME, 'types.conf')
+      FileUtils.cp_r(File.join(Gem.loaded_specs["ffi"].full_gem_path, "lib"), dir)
+      conf = File.join(dir, "lib", "ffi", "platform", FFI::Platform::NAME, "types.conf")
       File.write(conf, File.readlines(conf).grep_v(/^rbx\.platform\.typedef\.(wchar_t|uintmax_t) /).join)
       ffi_c_dir = File.dirname($LOADED_FEATURES.grep(/ffi_c\./).first) # anche con una gem ffi compilata da sorgente
       script = <<~RUBY
@@ -55,11 +55,11 @@ RSpec.describe Notcurses::FFI do
         end
         puts 'ok'
       RUBY
-      lib = File.expand_path('../lib', __dir__)
-      cmd = [RbConfig.ruby, '--disable-gems', '-I', File.join(dir, 'lib'), '-I', ffi_c_dir, '-I', lib, '-e', script]
-      out, status = Open3.capture2e({'RUBYOPT' => nil}, *cmd, stdin_data: '')
+      lib = File.expand_path("../lib", __dir__)
+      cmd = [RbConfig.ruby, "--disable-gems", "-I", File.join(dir, "lib"), "-I", ffi_c_dir, "-I", lib, "-e", script]
+      out, status = Open3.capture2e({"RUBYOPT" => nil}, *cmd, stdin_data: "")
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include('ok')
+      expect(out).to include("ok")
     end
   end
 
@@ -68,8 +68,8 @@ RSpec.describe Notcurses::FFI do
   # quella allocata da notcurses (ncplane_contents). La stringa di 2000 byte fa
   # terminare la free di glibc già alla prima chiamata: sotto i 1032 byte glibc
   # mette il blocco nella tcache senza controlli, e l'abort dipende dall'heap.
-  it 'FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD' do
-    skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+  it "FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD" do
+    skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
     script = <<~'RUBY'
       require 'notcurses'
       F = Notcurses::FFI

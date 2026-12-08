@@ -2,13 +2,13 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../support/nc_helpers'
+require_relative "../support/nc_helpers"
 
 # Il ciclo completo di Notcurses::UI::App con un terminale vero: un processo
 # figlio apre un pty, ne fa il proprio terminale di controllo (così Ctrl-C e il
 # cambio di dimensioni mandano SIGINT e SIGWINCH dal kernel) e un thread
 # "utente" scrive i tasti sul lato master, come una persona alla tastiera.
-RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
+RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
   def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:)
 
   def app_script = <<~'RUBY'
@@ -678,29 +678,29 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     puts 'fine'
   RUBY
 
-  it 'tasti veri, clic e drag SGR, resize dal kernel, dati di FdPlane e Subprocess con post, Ctrl-C → :interrupt' do
-    skip 'TIOCSCTTY e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "tasti veri, clic e drag SGR, resize dal kernel, dati di FdPlane e Subprocess con post, Ctrl-C → :interrupt" do
+    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(app_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('failure'), out
-    expect(out).to include('reason interrupt')
+    expect(out).not_to include("failure"), out
+    expect(out).to include("reason interrupt")
     expect(out).to include('pressed ["ab", "ab"] text "abc" ctrl_x 1')
-    expect(out).to include('sizes [[30, 100, [30, 100], [24, 100]]]')
-    expect(out).to include('track [[:press, 5], [:drag, 3], [:drag, 8], [:release, 8]]')
+    expect(out).to include("sizes [[30, 100, [30, 100], [24, 100]]]")
+    expect(out).to include("track [[:press, 5], [:drag, 3], [:drag, 8], [:release, 8]]")
     expect(out).to include('"riga 1"', '"riga 2"', '"dal figlio"') # FdPlane e Subprocess arrivano in ordine qualsiasi
     expect(out).to end_with("fine\n")
   end
 
-  it 'a fine input (stdin su /dev/null) run restituisce :eof' do
+  it "a fine input (stdin su /dev/null) run restituisce :eof" do
     out, status, timed_out = run_child(eof_script, timeout: 20)
     expect(timed_out).to be(false), out
     expect(status.exitstatus).to eq(0), out
-    expect(out).to include('reason eof')
+    expect(out).to include("reason eof")
   end
 
-  it 'un tasto rimasto in coda dopo stop o dopo un\'eccezione arriva subito nel run successivo' do
+  it "un tasto rimasto in coda dopo stop o dopo un'eccezione arriva subito nel run successivo" do
     out, status, timed_out = run_child(queued_keys_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
@@ -709,44 +709,44 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).to end_with("fine\n")
   end
 
-  it 'no_flow_control e no_linesigs: Ctrl+Q, Ctrl+S e Ctrl+C arrivano a on_key, e stty -g torna quello di prima' do
-    skip 'TIOCSCTTY e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "no_flow_control e no_linesigs: Ctrl+Q, Ctrl+S e Ctrl+C arrivano a on_key, e stty -g torna quello di prima" do
+    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(ctrl_keys_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('failure'), out
+    expect(out).not_to include("failure"), out
     expect(out).to include('accese: stop ["^q", "^s", "^c", "z"] stty uguale')
     expect(out).to include('spente: interrupt ["z"] stty uguale')
-    expect(out).to include('eccezione: boom [] stty uguale')
+    expect(out).to include("eccezione: boom [] stty uguale")
     expect(out).to include('solo no_linesigs: stop ["^c", "z"] stty uguale')
     expect(out).to include('solo no_flow_control: interrupt ["^q", "z"] stty uguale')
     expect(out).to include('isig spento prima con linesigs_disable: stop ["^c", "z"] stty uguale')
     expect(out).to include('isig spento prima con stty: stop ["^c", "z"] stty uguale')
     expect(out).to include('intr rimappato: stop ["^c", "z"] stty uguale')
     expect(out).to include('ixon spento prima: stop ["^q", "z"] stty uguale')
-    expect(out).to include('ixon dopo -ixon')
+    expect(out).to include("ixon dopo -ixon")
     expect(out).to end_with("fine\n")
   end
 
-  it 'protocollo kitty: il TextInput riceve il testo digitato con Shift, non il tasto senza Shift' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "protocollo kitty: il TextInput riceve il testo digitato con Shift, non il tasto senza Shift" do
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_text_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('failure'), out
+    expect(out).not_to include("failure"), out
     expect(out).to include('kitty true reason stop text "!@"')
     expect(out).to end_with("fine\n")
   end
 
   it 'protocollo kitty: Ctrl+C e Ctrl+\ sono segnali una volta per pressione, anche dopo stty, e non arrivano a on_key' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_signals_script, timeout: 60)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('stty diverso') # stty -g dopo ogni run è quello di prima
+    expect(out).not_to include("stty diverso") # stty -g dopo ogni run è quello di prima
     expect(out).to include("numlock: interrupt []\n", "capslock: interrupt []\n", "solo ctrl: interrupt []\n")
     expect(out).to include("dopo solo ctrl: stop []\n") # ICH-455
     expect(out).to include("ctrl+c e x: interrupt []\n", "dopo ctrl+c e x: stop [:x]\n")
@@ -760,26 +760,26 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).to include("fuori da run: nessun Interrupt\n")
     expect(out).to include("premuto, ripetuto e rilasciato: stop []\n", "ctrl+\\ premuto, ripetuto e rilasciato: stop []\n")
     expect(out).to include("byte 0x03: stop [[:ctrl]]\n")
-    expect(out).to include('kitty true quits 2 ints 1 evtypes [:press]') # :press: notcurses ha acceso il protocollo
+    expect(out).to include("kitty true quits 2 ints 1 evtypes [:press]") # :press: notcurses ha acceso il protocollo
     expect(out).to end_with("fine\n")
   end
 
-  it 'ICH-538: con loglevel :warning più run di fila non trovano mai il flag dei segnali già spento' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "ICH-538: con loglevel :warning più run di fila non trovano mai il flag dei segnali già spento" do
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_loglevel_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('already disabled'), out
-    expect(out).not_to include('stty diverso'), out
+    expect(out).not_to include("already disabled"), out
+    expect(out).not_to include("stty diverso"), out
     expect(out).to include("primo: stop\n", "secondo: stop\n", "no_linesigs: stop\n", "terzo: stop\n")
     expect(out).to include("dopo linesigs_enable: stop\n", "ultimo: stop\n")
-    expect(out).to include('kitty true ints 1') # dopo linesigs_enable run toglie di nuovo il segnale a notcurses
+    expect(out).to include("kitty true ints 1") # dopo linesigs_enable run toglie di nuovo il segnale a notcurses
     expect(out).to end_with("fine\n")
   end
 
-  it 'ICH-537: la ripetizione e il rilascio di un tasto di segnale tenuto non arrivano a un altro run, per tasto e per contesto' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "ICH-537: la ripetizione e il rilascio di un tasto di segnale tenuto non arrivano a un altro run, per tasto e per contesto" do
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_held_keys_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
@@ -790,12 +790,12 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).to include("secondo ciclo: stop [] []\n") # un altro EventLoop sullo stesso contesto
     expect(out).to include(%(nuova pressione: stop [["c", :press]] []\n))
     expect(out).to include("tenuto di nuovo: interrupt [] []\n", "lasciato Ctrl prima di C: stop [] []\n")
-    expect(out).to include('kitty true')
+    expect(out).to include("kitty true")
     expect(out).to end_with("fine\n")
   end
 
   it 'ICH-536: con il ciclo occupato Ctrl+C, Ctrl+\ e Ctrl+Z di kitty alzano subito un solo segnale' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_busy_script, timeout: 60)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
@@ -803,13 +803,13 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).to include("post: interrupt subito\n", "timer: interrupt subito\n", "handler: interrupt subito\n")
     expect(out).to include("ctrl+c contato: stop [:int] subito\n", "ctrl+\\ contato: stop [:quit] subito\n")
     expect(out).to include("ctrl+z: stop 1 subito\n") # SIGSTOP: un solo stop, durante il blocco di post
-    expect(out).to include('coda piena: interrupt')
-    expect(out).to include('kitty true')
+    expect(out).to include("coda piena: interrupt")
+    expect(out).to include("kitty true")
     expect(out).to end_with("fine\n")
   end
 
-  it 'drain_input: il Ctrl+C di kitty resta un segnale di notcurses, perché run non legge i tasti' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "drain_input: il Ctrl+C di kitty resta un segnale di notcurses, perché run non legge i tasti" do
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_drain_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
@@ -818,26 +818,26 @@ RSpec.describe 'Notcurses::UI con un terminale (integrazione, pty)' do
     expect(out).to end_with("fine\n")
   end
 
-  it 'protocollo kitty: CSI u con rilasci e NumLock, Tab, Invio e Ctrl+C → :interrupt, i rilasci solo a on_input' do
-    skip 'pty e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "protocollo kitty: CSI u con rilasci e NumLock, Tab, Invio e Ctrl+C → :interrupt, i rilasci solo a on_input" do
+    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_app_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('failure'), out
+    expect(out).not_to include("failure"), out
     expect(out).to include('kitty true reason interrupt text "abb" ctrl_x 1 pressed 1')
     expect(out).to include("releases 5 offered 0\n") # i 5 rilasci arrivano a on_input, a nessun componente
     expect(out).to end_with("fine\n")
   end
 
-  it 'resize con il gestore SIGWINCH di notcurses: on_resize gira prima del tasto che lo porta' do
-    skip 'TIOCSCTTY e /proc: solo Linux' unless RUBY_PLATFORM.include?('linux')
+  it "resize con il gestore SIGWINCH di notcurses: on_resize gira prima del tasto che lo porta" do
+    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(winch_script, timeout: 30)
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include('failure'), out
-    expect(out).to include('reason stop log [[:resize, 30, 100], [:z, [30, 100]]]')
+    expect(out).not_to include("failure"), out
+    expect(out).to include("reason stop log [[:resize, 30, 100], [:z, [30, 100]]]")
     expect(out).to end_with("fine\n")
   end
 end

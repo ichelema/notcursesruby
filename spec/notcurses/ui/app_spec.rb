@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../../support/nc_helpers'
+require_relative "../../support/nc_helpers"
 
 RSpec.describe Notcurses::UI::App do
   def syn(id, **opts) = Notcurses::Input.synthesize(id, **opts)
@@ -50,23 +50,23 @@ RSpec.describe Notcurses::UI::App do
 
   def probe(parent = app.root, **opts) = probe_class.new(parent, **opts)
 
-  context 'con un contesto notcurses' do
-    include_context 'con un contesto notcurses'
+  context "con un contesto notcurses" do
+    include_context "con un contesto notcurses"
 
     let(:app) { described_class.new(nc) }
 
     after { app.close }
 
-    it 'new accetta queue_limit di EventLoop e lo controlla prima di creare la radice' do
+    it "new accetta queue_limit di EventLoop e lo controlla prima di creare la radice" do
       limited = described_class.new(nc, queue_limit: 1)
       limited.post { nil }
       expect(limited.try_post { nil }).to be(false)
       limited.close
       expect { described_class.new(nc, queue_limit: 0) }.to raise_error(ArgumentError, /queue_limit/)
-      expect { described_class.new(nc, queue_limit: '1') }.to raise_error(TypeError, /queue_limit/)
+      expect { described_class.new(nc, queue_limit: "1") }.to raise_error(TypeError, /queue_limit/)
     end
 
-    it 'il primo componente focusabile e visibile prende il focus; focus(nil) lo toglie' do
+    it "il primo componente focusabile e visibile prende il focus; focus(nil) lo toglie" do
       label = probe(focusable: false, size: 1)
       expect(app.focused).to be_nil
       a = probe(size: 1)
@@ -81,7 +81,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(b)
     end
 
-    it 'il cambio di focus ridisegna il componente che lo perde e quello che lo prende' do
+    it "il cambio di focus ridisegna il componente che lo perde e quello che lo prende" do
       a = probe(size: 1)
       b = probe(size: 1)
       c = probe(size: 1)
@@ -92,7 +92,7 @@ RSpec.describe Notcurses::UI::App do
       expect(b.draws).to eq(counts[1] + 1)
     end
 
-    it 'focus rifiuta i componenti non focusabili, nascosti, chiusi o di un\'altra App' do
+    it "focus rifiuta i componenti non focusabili, nascosti, chiusi o di un'altra App" do
       label = probe(focusable: false, size: 1)
       closed = probe(size: 1)
       closed.close
@@ -109,7 +109,7 @@ RSpec.describe Notcurses::UI::App do
       other&.close
     end
 
-    it 'Tab e Shift+Tab seguono l\'albero in profondità, in modo circolare, saltando i nascosti' do
+    it "Tab e Shift+Tab seguono l'albero in profondità, in modo circolare, saltando i nascosti" do
       a = probe(size: 1)
       box = Notcurses::UI::Container.new(app.root, size: 3)
       b = probe(box, size: 1)
@@ -126,7 +126,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focus_prev).to equal(c)
     end
 
-    it 'Tab con Ctrl o Alt non sposta il focus; senza componenti focusabili Tab va a on_input' do
+    it "Tab con Ctrl o Alt non sposta il focus; senza componenti focusabili Tab va a on_input" do
       a = probe(size: 1)
       probe(size: 1)
       seen = []
@@ -140,7 +140,7 @@ RSpec.describe Notcurses::UI::App do
       expect(seen).to eq([Notcurses::Key::TAB, Notcurses::Key::TAB])
     end
 
-    it 'un tasto va al componente con il focus, poi sale ai contenitori, poi on_key, Tab e on_input' do
+    it "un tasto va al componente con il focus, poi sale ai contenitori, poi on_key, Tab e on_input" do
       log = []
       grabby = Class.new(Notcurses::UI::Container) do
         attr_accessor :grab, :log
@@ -153,41 +153,41 @@ RSpec.describe Notcurses::UI::App do
       box = grabby.new(app.root, size: 3)
       box.log = log
       a = probe(box, size: 1)
-      app.on_key('x') { log << :on_key_x }
+      app.on_key("x") { log << :on_key_x }
       app.on_input { |input| log << [:on_input, input.id] }
-      expect(app.dispatch(syn('x'.ord))).to be(true)
-      expect(a.log).to eq(['x'.ord])
-      expect(log).to eq([[:box, 'x'.ord], :on_key_x])
+      expect(app.dispatch(syn("x".ord))).to be(true)
+      expect(a.log).to eq(["x".ord])
+      expect(log).to eq([[:box, "x".ord], :on_key_x])
       log.clear
       box.grab = true
-      expect(app.dispatch(syn('y'.ord))).to be(true)
-      expect(log).to eq([[:box, 'y'.ord]])
+      expect(app.dispatch(syn("y".ord))).to be(true)
+      expect(log).to eq([[:box, "y".ord]])
       log.clear
       a.consume = true
-      app.dispatch(syn('x'.ord))
+      app.dispatch(syn("x".ord))
       expect(log).to eq([])
       log.clear
       a.consume = false
       box.grab = false
-      expect(app.dispatch(syn('z'.ord))).to be(false)
-      expect(log).to eq([[:box, 'z'.ord], [:on_input, 'z'.ord]])
+      expect(app.dispatch(syn("z".ord))).to be(false)
+      expect(log).to eq([[:box, "z".ord], [:on_input, "z".ord]])
     end
 
-    it 'i rilasci dei tasti non arrivano ai componenti; on_key ha la precedenza su Tab' do
+    it "i rilasci dei tasti non arrivano ai componenti; on_key ha la precedenza su Tab" do
       a = probe(size: 1)
       b = probe(size: 1)
       released = []
       app.on_input { |input| released << input.id if input.release? }
-      app.dispatch(syn('q'.ord, evtype: :release))
+      app.dispatch(syn("q".ord, evtype: :release))
       expect(a.log).to eq([])
-      expect(released).to eq(['q'.ord])
+      expect(released).to eq(["q".ord])
       app.on_key(Notcurses::Key::TAB) { :mio }
       expect(app.dispatch(syn(Notcurses::Key::TAB))).to be(true)
       expect(app.focused).to equal(a)
       expect(b.log).to eq([])
     end
 
-    it 'mouse: component_at trova il componente sotto il punto, anche dai piani figli; il clic dà il focus' do
+    it "mouse: component_at trova il componente sotto il punto, anche dai piani figli; il clic dà il focus" do
       a = probe(size: 2)
       label = probe(focusable: false, size: 2)
       b = probe(size: 2)
@@ -221,8 +221,8 @@ RSpec.describe Notcurses::UI::App do
       loose&.close
     end
 
-    it 'mouse: una pressione con lo stesso tasto già premuto è un drag: va al componente catturato, il focus resta ' \
-       '(ICH-283, ICH-457)' do
+    it "mouse: una pressione con lo stesso tasto già premuto è un drag: va al componente catturato, il focus resta " \
+       "(ICH-283, ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       b3 = Notcurses::Key::BUTTON3
       a = probe(size: 2)
@@ -259,7 +259,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(b)
     end
 
-    it 'mouse: il movimento consumato non sale ai contenitori né a on_input; quello non consumato sale (ICH-457)' do
+    it "mouse: il movimento consumato non sale ai contenitori né a on_input; quello non consumato sale (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       box = Notcurses::UI::Container.new(app.root, size: 2)
       a = probe(box, size: 2)
@@ -279,7 +279,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(a)
     end
 
-    describe 'mouse: la cattura cade per il resto del drag: movimenti e rilascio vanno solo a on_input (ICH-457)' do
+    describe "mouse: la cattura cade per il resto del drag: movimenti e rilascio vanno solo a on_input (ICH-457)" do
       let(:b1) { Notcurses::Key::BUTTON1 }
       let!(:a) { probe(size: 2) }
       let!(:b) { probe(size: 2) }
@@ -290,7 +290,7 @@ RSpec.describe Notcurses::UI::App do
         app.on_input { |input| seen << [input.y, input.evtype] }
       end
 
-      it 'se il componente catturato si chiude' do
+      it "se il componente catturato si chiude" do
         a.close # b sale sulle righe 0 e 1
         expect(app.dispatch(syn(b1, y: 0, x: 1))).to be(false)
         app.dispatch(syn(b1, y: 0, x: 1, evtype: :release))
@@ -299,7 +299,7 @@ RSpec.describe Notcurses::UI::App do
         expect(seen).to eq([[0, :press], [0, :release]])
       end
 
-      it 'se il componente catturato si nasconde, anche quando torna visibile' do
+      it "se il componente catturato si nasconde, anche quando torna visibile" do
         a.layout(0, 0)
         expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
         app.root.layout(*nc.dims) # a torna visibile sulle righe 0 e 1
@@ -311,8 +311,8 @@ RSpec.describe Notcurses::UI::App do
         expect(seen).to eq([[2, :press], [0, :press], [0, :release]])
       end
 
-      it 'se si apre un Dialog, anche dopo la sua chiusura' do
-        dialog = Notcurses::UI::Dialog.new(app, text: 'x')
+      it "se si apre un Dialog, anche dopo la sua chiusura" do
+        dialog = Notcurses::UI::Dialog.new(app, text: "x")
         expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
         dialog.close
         app.dispatch(syn(b1, y: 0, x: 1))
@@ -333,33 +333,33 @@ RSpec.describe Notcurses::UI::App do
         expect(a.log).to eq([b1, b1])
       end
 
-      it 'se il componente catturato si nasconde e torna visibile prima del movimento' do
+      it "se il componente catturato si nasconde e torna visibile prima del movimento" do
         a.layout(0, 0)
         app.root.layout(*nc.dims)
         expect_capture_dropped
       end
 
-      it 'se un Dialog si apre e si chiude prima del movimento' do
-        Notcurses::UI::Dialog.new(app, text: 'x').close
+      it "se un Dialog si apre e si chiude prima del movimento" do
+        Notcurses::UI::Dialog.new(app, text: "x").close
         expect_capture_dropped
       end
 
-      it 'se layout(0, 0) solleva dopo aver nascosto il componente catturato' do
+      it "se layout(0, 0) solleva dopo aver nascosto il componente catturato" do
         fail_once = true
         child = a.plane.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
           next 0 unless fail_once
 
           fail_once = false
-          raise 'boom' # un callback di resize di un piano figlio, durante il resize del piano che si nasconde
+          raise "boom" # un callback di resize di un piano figlio, durante il resize del piano che si nasconde
         })
-        expect { a.layout(0, 0) }.to raise_error(RuntimeError, 'boom')
+        expect { a.layout(0, 0) }.to raise_error(RuntimeError, "boom")
         app.root.layout(*nc.dims)
         expect_capture_dropped
       ensure
         child&.close
       end
 
-      it 'se App non vede più il componente catturato al movimento (controllo a ogni evento)' do
+      it "se App non vede più il componente catturato al movimento (controllo a ogni evento)" do
         allow(a).to receive(:visible?).and_return(false)
         expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
         allow(a).to receive(:visible?).and_call_original
@@ -368,7 +368,7 @@ RSpec.describe Notcurses::UI::App do
       end
     end
 
-    it 'mouse: la cattura cade se un contenitore antenato si nasconde e torna visibile prima del movimento (ICH-457)' do
+    it "mouse: la cattura cade se un contenitore antenato si nasconde e torna visibile prima del movimento (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       outer = Notcurses::UI::Container.new(app.root, size: 2)
       a = probe(outer, size: 2)
@@ -384,7 +384,7 @@ RSpec.describe Notcurses::UI::App do
       expect(seen).to eq(%i[press release])
     end
 
-    it 'mouse: se il cambio di focus della pressione solleva, il drag va solo a on_input (ICH-457)' do
+    it "mouse: se il cambio di focus della pressione solleva, il drag va solo a on_input (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       probe(size: 2) # ha il focus
       b = probe(size: 2)
@@ -393,11 +393,11 @@ RSpec.describe Notcurses::UI::App do
         next original.call unless fail_once
 
         fail_once = false
-        raise 'boom'
+        raise "boom"
       end
       seen = []
       app.on_input { |input| seen << input.evtype }
-      expect { app.dispatch(syn(b1, y: 2, x: 1)) }.to raise_error(RuntimeError, 'boom')
+      expect { app.dispatch(syn(b1, y: 2, x: 1)) }.to raise_error(RuntimeError, "boom")
       app.dispatch(syn(b1, y: 3, x: 1))
       app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
       expect([b.log, b.drags]).to eq([[], []]) # b non ha visto la pressione: niente movimento né rilascio
@@ -406,7 +406,7 @@ RSpec.describe Notcurses::UI::App do
       expect(b.log).to eq([b1])
     end
 
-    it 'mouse: una pressione mandata da un callback del rilascio è un clic nuovo (ICH-457)' do
+    it "mouse: una pressione mandata da un callback del rilascio è un clic nuovo (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       a = probe(size: 2)
       b = probe(size: 2)
@@ -424,8 +424,8 @@ RSpec.describe Notcurses::UI::App do
       expect(b.log).to eq([b1, b1])
     end
 
-    it 'mouse: la risalita del drag si ferma se il componente catturato fa cadere la cattura durante la consegna ' \
-       '(ICH-457)' do
+    it "mouse: la risalita del drag si ferma se il componente catturato fa cadere la cattura durante la consegna " \
+       "(ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       box = Notcurses::UI::Container.new(app.root, size: 2)
       a = probe(box, size: 2)
@@ -436,7 +436,7 @@ RSpec.describe Notcurses::UI::App do
       allow(box).to receive(:offer_input).and_return(true) # e il rilascio
       app.on_input { |input| seen << input.evtype }
       allow(a).to receive(:offer_drag) do
-        dialog = Notcurses::UI::Dialog.new(app, text: 'x') # box resta sotto la finestra modale
+        dialog = Notcurses::UI::Dialog.new(app, text: "x") # box resta sotto la finestra modale
         false
       end
       expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
@@ -457,7 +457,7 @@ RSpec.describe Notcurses::UI::App do
       expect(seen).to eq(%i[press release release])
     end
 
-    describe 'mouse: il rilascio non sale al contenitore se il suo callback (ICH-457)' do
+    describe "mouse: il rilascio non sale al contenitore se il suo callback (ICH-457)" do
       let(:b1) { Notcurses::Key::BUTTON1 }
       let(:box) { Notcurses::UI::Container.new(app.root, size: 2) }
       let!(:a) { probe(box, size: 2) }
@@ -475,17 +475,17 @@ RSpec.describe Notcurses::UI::App do
         expect(seen).to eq(%i[release])
       end
 
-      it 'apre un Dialog che resta aperto' do
+      it "apre un Dialog che resta aperto" do
         dialog = nil
         allow(a).to receive(:offer_input) do
-          dialog = Notcurses::UI::Dialog.new(app, text: 'x')
+          dialog = Notcurses::UI::Dialog.new(app, text: "x")
           false
         end
         expect_release_to_on_input
         expect(dialog).not_to be_closed
       end
 
-      it 'nasconde il componente catturato' do
+      it "nasconde il componente catturato" do
         allow(a).to receive(:offer_input) do
           a.layout(0, 0)
           false
@@ -494,7 +494,7 @@ RSpec.describe Notcurses::UI::App do
       end
     end
 
-    it 'mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)' do
+    it "mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       a = probe(size: 2)
       seen = []
@@ -508,9 +508,9 @@ RSpec.describe Notcurses::UI::App do
       expect(a.log).to eq([b1])
     end
 
-    it 'mouse: sulla console Linux (gpm, senza rilasci) ogni pressione arriva ai componenti (ICH-283)' do
+    it "mouse: sulla console Linux (gpm, senza rilasci) ogni pressione arriva ai componenti (ICH-283)" do
       # nome e release del kernel (termdesc.c:940); VTE e un nome con byte non UTF-8 non sono la console
-      { 'FBcon 6.12.0' => true, 'VT 7.3.3-1-cachyos' => true, 'VTE 7603' => false,
+      { "FBcon 6.12.0" => true, "VT 7.3.3-1-cachyos" => true, "VTE 7603" => false,
         "XTerm \xFF".dup.force_encoding(Encoding::UTF_8) => false }.each do |name, console_linux|
         allow(nc).to receive(:detected_terminal).and_return(name)
         console = described_class.new(nc)
@@ -524,7 +524,7 @@ RSpec.describe Notcurses::UI::App do
       end
     end
 
-    it 'quando il componente con il focus si nasconde o si chiude, il focus passa al successivo' do
+    it "quando il componente con il focus si nasconde o si chiude, il focus passa al successivo" do
       a = probe(size: 1)
       b = probe(size: 1)
       c = probe(size: 1)
@@ -542,7 +542,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to be_nil
     end
 
-    it 'chiudere un contenitore con il focus dentro passa il focus fuori dal contenitore' do
+    it "chiudere un contenitore con il focus dentro passa il focus fuori dal contenitore" do
       box = Notcurses::UI::Container.new(app.root, size: 2)
       a = probe(box, size: 1)
       probe(box, size: 1)
@@ -552,7 +552,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(c)
     end
 
-    it 'un componente il cui disegno solleva alla creazione si chiude senza lasciare tracce (ICH-291)' do
+    it "un componente il cui disegno solleva alla creazione si chiude senza lasciare tracce (ICH-291)" do
       broken = Class.new(probe_class) do
         class << self
           attr_accessor :last, :dirty
@@ -565,30 +565,30 @@ RSpec.describe Notcurses::UI::App do
 
         private
 
-        def draw = raise(ArgumentError, 'disegno rotto')
+        def draw = raise(ArgumentError, "disegno rotto")
 
-        def close_parts = (raise 'pulizia rotta' if self.class.dirty)
+        def close_parts = (raise "pulizia rotta" if self.class.dirty)
       end
       a = probe(size: 1)
-      expect { broken.new(app.root, size: 1) }.to raise_error(ArgumentError, 'disegno rotto')
+      expect { broken.new(app.root, size: 1) }.to raise_error(ArgumentError, "disegno rotto")
       expect(broken.last).to be_closed
       expect(app.root.children).to eq([a])
       expect(app.focused).to equal(a)
       expect { app.root.layout(30, 100) }.not_to raise_error
       app.focus(nil)
-      expect { broken.new(app.root, size: 1) }.to raise_error(ArgumentError, 'disegno rotto')
+      expect { broken.new(app.root, size: 1) }.to raise_error(ArgumentError, "disegno rotto")
       expect(app.root.children).to eq([a])
       expect(app.focused).to be_nil
       expect { probe(size: 1) }.not_to raise_error
       box = Notcurses::UI::Container.new(app.root, size: 1)
       broken.dirty = true # un errore della pulizia non sostituisce quello del disegno
-      expect { broken.new(box, size: 1) }.to raise_error(ArgumentError, 'disegno rotto')
+      expect { broken.new(box, size: 1) }.to raise_error(ArgumentError, "disegno rotto")
       expect(broken.last).to be_closed
       expect(box.children).to eq([])
       expect { app.root.layout(30, 100) }.not_to raise_error
     end
 
-    it 'il rollback lascia il focus com\'era anche se il ridisegno del focus solleva (ICH-291)' do
+    it "il rollback lascia il focus com'era anche se il ridisegno del focus solleva (ICH-291)" do
       shy = Class.new(probe_class) do
         class << self
           attr_accessor :last
@@ -601,11 +601,11 @@ RSpec.describe Notcurses::UI::App do
 
         private
 
-        def draw = (raise ArgumentError, 'disegno con il focus' if focused?)
+        def draw = (raise ArgumentError, "disegno con il focus" if focused?)
       end
       a = probe(size: 1)
       app.focus(nil)
-      expect { shy.new(app.root, size: 1) }.to raise_error(ArgumentError, 'disegno con il focus')
+      expect { shy.new(app.root, size: 1) }.to raise_error(ArgumentError, "disegno con il focus")
       expect(shy.last).to be_closed
       expect(app.root.children).to eq([a])
       expect(app.focused).to be_nil
@@ -614,43 +614,43 @@ RSpec.describe Notcurses::UI::App do
       expect { app.root.layout(30, 100) }.not_to raise_error
     end
 
-    it 'il rollback ridà il focus al componente che la creazione aveva nascosto (ICH-291)' do
+    it "il rollback ridà il focus al componente che la creazione aveva nascosto (ICH-291)" do
       broken = Class.new(probe_class) do
         private
 
-        def draw = raise(ArgumentError, 'disegno rotto')
+        def draw = raise(ArgumentError, "disegno rotto")
       end
       box = Notcurses::UI::Container.new(app.root, size: 1)
       old = Notcurses::UI::TextInput.new(box)
       app.focus(old)
-      expect { broken.new(box, size: 1) }.to raise_error(ArgumentError, 'disegno rotto')
+      expect { broken.new(box, size: 1) }.to raise_error(ArgumentError, "disegno rotto")
       expect(old).to be_visible
       expect(app.focused).to equal(old)
-      app.dispatch(syn('x'.ord))
-      expect(old.text).to eq('x')
+      app.dispatch(syn("x".ord))
+      expect(old.text).to eq("x")
     end
 
-    it 'i widget rifiutano channels con lo sfondo :highcontrast prima di creare il piano (ICH-291)' do
+    it "i widget rifiutano channels con lo sfondo :highcontrast prima di creare il piano (ICH-291)" do
       ui = Notcurses::UI
       bad = 0x3000_0000
       [
         -> { ui::Container.new(app.root, channels: bad) },
-        -> { ui::Label.new(app.root, text: 'x', channels: bad) },
-        -> { ui::Button.new(app.root, 'x', channels: bad) {} },
-        -> { ui::Button.new(app.root, 'x', focused_channels: bad) {} },
+        -> { ui::Label.new(app.root, text: "x", channels: bad) },
+        -> { ui::Button.new(app.root, "x", channels: bad) {} },
+        -> { ui::Button.new(app.root, "x", focused_channels: bad) {} },
         -> { ui::TextInput.new(app.root, channels: bad) },
         -> { ui::TextInput.new(app.root, focused_channels: bad) },
         -> { ui::ListView.new(app.root, channels: bad) },
         -> { ui::ListView.new(app.root, focused_channels: bad) },
         -> { ui::LogView.new(app.root, channels: bad) },
-        -> { ui::Dialog.new(app, text: 'x', channels: bad) }
+        -> { ui::Dialog.new(app, text: "x", channels: bad) }
       ].each_with_index do |make, i|
         expect { make.call }.to raise_error(ArgumentError, /highcontrast/), "caso #{i}"
       end
       expect(app.root.children).to eq([])
     end
 
-    it 'prima del render mette il cursore dove dice il componente con il focus, solo quando cambia' do
+    it "prima del render mette il cursore dove dice il componente con il focus, solo quando cambia" do
       probe(size: 2)
       a = probe(size: 1, cursor: [0, 3])
       b = probe(size: 1)
@@ -675,8 +675,8 @@ RSpec.describe Notcurses::UI::App do
         yield if rows == 2 && block_given?
         app.stop if rows == 24
       end
-      app.post { Process.kill('WINCH', Process.pid) }
-      app.after(0.2) { Process.kill('WINCH', Process.pid) }
+      app.post { Process.kill("WINCH", Process.pid) }
+      app.after(0.2) { Process.kill("WINCH", Process.pid) }
       app.after(5) { app.stop }
       app.run
       seen
@@ -684,7 +684,7 @@ RSpec.describe Notcurses::UI::App do
 
     [0, 1].each do |index|
       it "un resize che mostra di nuovo i componenti ridà il focus a quello che lo aveva, input #{index} (ICH-292)" do
-        Notcurses::UI::Label.new(app.root, text: 'x', size: 2)
+        Notcurses::UI::Label.new(app.root, text: "x", size: 2)
         inputs = Array.new(2) { Notcurses::UI::TextInput.new(app.root, size: 1) }
         target = inputs[index]
         app.focus(target)
@@ -692,23 +692,23 @@ RSpec.describe Notcurses::UI::App do
         expect(seen[2]).to be_nil # nascosti tutti: nessun focus
         expect(seen[24]).to equal(target) # già prima degli handler di on_resize
         expect(app.focused).to equal(target)
-        app.dispatch(syn('x'.ord))
-        expect(target.text).to eq('x')
+        app.dispatch(syn("x".ord))
+        expect(target.text).to eq("x")
       end
     end
 
-    it 'focus(nil) resta dopo un resize (ICH-292)' do
+    it "focus(nil) resta dopo un resize (ICH-292)" do
       probe(size: 1)
       app.focus(nil)
       expect(shrink_and_restore[24]).to be_nil
       expect(app.focused).to be_nil
     end
 
-    it 'una creazione fallita a terminale piccolo non perde il focus da ridare al resize (ICH-291, ICH-292)' do
+    it "una creazione fallita a terminale piccolo non perde il focus da ridare al resize (ICH-291, ICH-292)" do
       shy = Class.new(probe_class) do
         private
 
-        def draw = (raise ArgumentError, 'disegno con il focus' if focused?)
+        def draw = (raise ArgumentError, "disegno con il focus" if focused?)
       end
       box = Notcurses::UI::Container.new(app.root, size: 2)
       Notcurses::UI::TextInput.new(app.root, size: 1)
@@ -725,30 +725,30 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(second)
     end
 
-    it 'focus(nil) mentre i componenti sono nascosti resta dopo il resize che li mostra (ICH-292)' do
-      Notcurses::UI::Label.new(app.root, text: 'x', size: 2)
+    it "focus(nil) mentre i componenti sono nascosti resta dopo il resize che li mostra (ICH-292)" do
+      Notcurses::UI::Label.new(app.root, text: "x", size: 2)
       Notcurses::UI::TextInput.new(app.root, size: 1)
       expect(shrink_and_restore { app.focus(nil) }[24]).to be_nil
       expect(app.focused).to be_nil
     end
 
-    it 'se il componente che ha perso il focus si chiude, il resize lo dà al primo candidato visibile (ICH-292)' do
-      Notcurses::UI::Label.new(app.root, text: 'x', size: 2)
+    it "se il componente che ha perso il focus si chiude, il resize lo dà al primo candidato visibile (ICH-292)" do
+      Notcurses::UI::Label.new(app.root, text: "x", size: 2)
       a = Notcurses::UI::TextInput.new(app.root, size: 1)
       b = Notcurses::UI::TextInput.new(app.root, size: 1)
       app.focus(a)
       expect(shrink_and_restore { a.close }[24]).to equal(b)
     end
 
-    it 'un componente creato nascosto prende il focus quando il resize lo mostra (ICH-461)' do
-      Notcurses::UI::Label.new(app.root, text: 'x', size: 2)
+    it "un componente creato nascosto prende il focus quando il resize lo mostra (ICH-461)" do
+      Notcurses::UI::Label.new(app.root, text: "x", size: 2)
       hidden = nil
       seen = shrink_and_restore { hidden = Notcurses::UI::TextInput.new(app.root, size: 1) }
       expect(seen[2]).to be_nil # nato senza spazio: nessun focus
       expect(seen[24]).to equal(hidden)
     end
 
-    it 'se il componente con il focus si chiude e il layout mostra un fratello nascosto, il fratello prende il focus (ICH-461)' do
+    it "se il componente con il focus si chiude e il layout mostra un fratello nascosto, il fratello prende il focus (ICH-461)" do
       big = probe(size: 24)
       sibling = probe(size: 3)
       expect([app.focused, sibling.visible?]).to eq([big, false])
@@ -757,7 +757,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(sibling)
     end
 
-    it 'il focus perso per un layout senza resize torna al componente che lo aveva quando torna visibile (ICH-461)' do
+    it "il focus perso per un layout senza resize torna al componente che lo aveva quando torna visibile (ICH-461)" do
       first = probe
       other = probe
       app.focus(other)
@@ -768,7 +768,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(other) # non il primo candidato
     end
 
-    it 'dopo un layout senza resize torna il focus di prima, non quello passato di mano durante il layout (ICH-461)' do
+    it "dopo un layout senza resize torna il focus di prima, non quello passato di mano durante il layout (ICH-461)" do
       a = probe
       b = probe
       c = probe
@@ -780,7 +780,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to equal(b)
     end
 
-    it 'focus(nil) resta dopo la chiusura di un componente che mostra un fratello nascosto (ICH-461)' do
+    it "focus(nil) resta dopo la chiusura di un componente che mostra un fratello nascosto (ICH-461)" do
       big = probe(size: 24)
       sibling = probe(size: 3)
       app.focus(nil)
@@ -789,7 +789,7 @@ RSpec.describe Notcurses::UI::App do
       expect(app.focused).to be_nil
     end
 
-    it 'la scelta del focus non chiede focusable? al componente che si chiude: il fratello mostrato lo prende (ICH-461)' do
+    it "la scelta del focus non chiede focusable? al componente che si chiude: il fratello mostrato lo prende (ICH-461)" do
       fickle = Class.new do
         include Notcurses::UI::Component
 
@@ -798,7 +798,7 @@ RSpec.describe Notcurses::UI::App do
           attach_component!(parent, size: rows, weight: nil)
         end
 
-        def focusable? = @alive || raise('focusable? dopo la chiusura')
+        def focusable? = @alive || raise("focusable? dopo la chiusura")
 
         private
 
@@ -813,7 +813,7 @@ RSpec.describe Notcurses::UI::App do
       expect(sibling.log).to eq([Notcurses::Key::ENTER])
     end
 
-    it 'se la scelta del focus solleva in un resize, il resize dopo ridà il focus al componente che lo aveva (ICH-292)' do
+    it "se la scelta del focus solleva in un resize, il resize dopo ridà il focus al componente che lo aveva (ICH-292)" do
       flaky = Class.new do
         include Notcurses::UI::Component
 
@@ -825,20 +825,20 @@ RSpec.describe Notcurses::UI::App do
           return true unless armed
 
           self.armed = false # solleva una volta sola
-          raise 'focusable? rotto'
+          raise "focusable? rotto"
         end
       end
       first = flaky.new(app.root)
       second = probe(size: 1)
       app.focus(second)
       first.armed = true
-      expect { app.send(:resized, 1, 80) }.to raise_error(RuntimeError, 'focusable? rotto') # second si nasconde
+      expect { app.send(:resized, 1, 80) }.to raise_error(RuntimeError, "focusable? rotto") # second si nasconde
       expect([second.visible?, app.focused]).to eq([false, nil])
       app.send(:resized, 24, 80)
       expect(app.focused).to equal(second) # non il primo candidato
     end
 
-    it 'se la scelta del focus solleva a metà di un resize, il resize dopo ridà il focus al componente di prima (ICH-461)' do
+    it "se la scelta del focus solleva a metà di un resize, il resize dopo ridà il focus al componente di prima (ICH-461)" do
       second_ask = Class.new do
         include Notcurses::UI::Component
 
@@ -850,7 +850,7 @@ RSpec.describe Notcurses::UI::App do
           return true unless asks
 
           self.asks += 1
-          raise 'focusable? rotto' if asks == 2
+          raise "focusable? rotto" if asks == 2
 
           true
         end
@@ -862,7 +862,7 @@ RSpec.describe Notcurses::UI::App do
       app.focus(a)
       c.asks = 0
       # due righe con il bordo: a si nasconde e il focus passa a b; b si nasconde e la scelta solleva
-      expect { app.send(:resized, 2, 80) }.to raise_error(RuntimeError, 'focusable? rotto')
+      expect { app.send(:resized, 2, 80) }.to raise_error(RuntimeError, "focusable? rotto")
       expect(app.focused).to be_nil
       c.asks = nil
       app.send(:resized, 24, 80)
@@ -873,12 +873,12 @@ RSpec.describe Notcurses::UI::App do
     # con un errore), resize, focus, focus(nil), Tab, apertura e chiusura di
     # Dialog. Il test tiene da sé lo stato del focus(nil) esplicito: una pila,
     # perché un Dialog lo ricorda e lo rimette alla chiusura.
-    it 'test casuale: il focus segue le regole dopo ogni operazione (ICH-459, ICH-460, ICH-461)' do
+    it "test casuale: il focus segue le regole dopo ogni operazione (ICH-459, ICH-460, ICH-461)" do
       ui = Notcurses::UI
       fragile = Class.new(probe_class) do
         private
 
-        def close_parts = raise('chiusura rotta')
+        def close_parts = raise("chiusura rotta")
       end
       tree = ->(c) { [c, *(c.is_a?(ui::Container) ? c.children.flat_map { |k| tree.call(k) } : [])] }
       size = [24, 80]
@@ -928,7 +928,7 @@ RSpec.describe Notcurses::UI::App do
             next if dialogs.size >= 2
 
             buttons = Array.new(rng.rand(1..3)) { |i| %w[No Sì Annulla][i] }
-            dialogs << ui::Dialog.new(ui_app, text: 'Sicuro?', buttons: buttons)
+            dialogs << ui::Dialog.new(ui_app, text: "Sicuro?", buttons: buttons)
             off << false
           when :esc
             next if dialogs.empty?
@@ -973,7 +973,7 @@ RSpec.describe Notcurses::UI::App do
       end
     end
 
-    it 'resize: root prende le nuove dimensioni prima degli handler di on_resize' do
+    it "resize: root prende le nuove dimensioni prima degli handler di on_resize" do
       seen = nil
       app.on_resize do |rows, cols|
         seen = [rows, cols, app.root.plane.dims]
@@ -981,14 +981,14 @@ RSpec.describe Notcurses::UI::App do
       end
       app.after(0.05) do
         allow(nc).to receive(:refresh).and_return([30, 100])
-        Process.kill('WINCH', Process.pid)
+        Process.kill("WINCH", Process.pid)
       end
       app.after(5) { app.stop }
       expect(app.run).to eq(:stop)
       expect(seen).to eq([30, 100, [30, 100]])
     end
 
-    it 'close chiude tutti i componenti ed è idempotente; dopo, run e i componenti nuovi falliscono' do
+    it "close chiude tutti i componenti ed è idempotente; dopo, run e i componenti nuovi falliscono" do
       a = probe(size: 1)
       box = Notcurses::UI::Container.new(app.root, size: 2)
       b = probe(box, size: 1)
@@ -1003,7 +1003,7 @@ RSpec.describe Notcurses::UI::App do
       expect { described_class.new(:nc) }.to raise_error(TypeError)
     end
 
-    it 'close dentro run ferma il ciclo alla fine del giro' do
+    it "close dentro run ferma il ciclo alla fine del giro" do
       ran = []
       app.post { app.close }
       app.post { ran << :stesso_giro }
@@ -1014,8 +1014,8 @@ RSpec.describe Notcurses::UI::App do
     end
   end
 
-  context 'con un contesto proprio' do
-    it 'Context#close chiude l\'App e i suoi componenti' do
+  context "con un contesto proprio" do
+    it "Context#close chiude l'App e i suoi componenti" do
       app = nil
       component = nil
       NcHelpers.open_context do |c|

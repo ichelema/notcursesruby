@@ -22,7 +22,7 @@ module Notcurses
     # @raise [TypeError] se value non è Integer
     # @raise [ArgumentError] se value è fuori da 0..0xffffffff
     def initialize(value: 0)
-      @value = Util.uint32!(value, 'value')
+      @value = Util.uint32!(value, "value")
       freeze
     end
 
@@ -34,9 +34,9 @@ module Notcurses
     # @return [Pixel]
     # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
     def self.rgb(r, g, b)
-      Util.uint8!(r, 'r')
-      Util.uint8!(g, 'g')
-      Util.uint8!(b, 'b')
+      Util.uint8!(r, "r")
+      Util.uint8!(g, "g")
+      Util.uint8!(b, "b")
       new(value: FFI.ncpixel(r, g, b))
     end
 
@@ -68,22 +68,22 @@ module Notcurses
     # @param r [Integer] 0..255
     # @return [Pixel] (+ncpixel_set_r+)
     # @raise [TypeError, ArgumentError] se r non è un Integer in 0..255
-    def with_r(r) = set_component(r, 'r') { |ptr, v| FFI.ncpixel_set_r(ptr, v) }
+    def with_r(r) = set_component(r, "r") { |ptr, v| FFI.ncpixel_set_r(ptr, v) }
 
     # @param g [Integer] 0..255
     # @return [Pixel] (+ncpixel_set_g+)
     # @raise [TypeError, ArgumentError] se g non è un Integer in 0..255
-    def with_g(g) = set_component(g, 'g') { |ptr, v| FFI.ncpixel_set_g(ptr, v) }
+    def with_g(g) = set_component(g, "g") { |ptr, v| FFI.ncpixel_set_g(ptr, v) }
 
     # @param b [Integer] 0..255
     # @return [Pixel] (+ncpixel_set_b+)
     # @raise [TypeError, ArgumentError] se b non è un Integer in 0..255
-    def with_b(b) = set_component(b, 'b') { |ptr, v| FFI.ncpixel_set_b(ptr, v) }
+    def with_b(b) = set_component(b, "b") { |ptr, v| FFI.ncpixel_set_b(ptr, v) }
 
     # @param a [Integer] 0..255
     # @return [Pixel] (+ncpixel_set_a+)
     # @raise [TypeError, ArgumentError] se a non è un Integer in 0..255
-    def with_a(a) = set_component(a, 'a') { |ptr, v| FFI.ncpixel_set_a(ptr, v) }
+    def with_a(a) = set_component(a, "a") { |ptr, v| FFI.ncpixel_set_a(ptr, v) }
 
     # Nuovo pixel con altri componenti RGB; alpha invariata (+ncpixel_set_rgb8+).
     #
@@ -93,10 +93,10 @@ module Notcurses
     # @return [Pixel]
     # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
     def with_rgb(r, g, b)
-      Util.uint8!(r, 'r')
-      Util.uint8!(g, 'g')
-      Util.uint8!(b, 'b')
-      update { |ptr| Util.check!(FFI.ncpixel_set_rgb8(ptr, r, g, b), ArgumentError, 'ncpixel_set_rgb8') }
+      Util.uint8!(r, "r")
+      Util.uint8!(g, "g")
+      Util.uint8!(b, "b")
+      update { |ptr| Util.check!(FFI.ncpixel_set_rgb8(ptr, r, g, b), ArgumentError, "ncpixel_set_rgb8") }
     end
 
     # @param other [Object] oggetto da confrontare
@@ -108,7 +108,7 @@ module Notcurses
     def hash = [Pixel, @value].hash
 
     # @return [String]
-    def inspect = format('#<Notcurses::Pixel r=%<r>d g=%<g>d b=%<b>d a=%<a>d>', r: r, g: g, b: b, a: a)
+    def inspect = format("#<Notcurses::Pixel r=%<r>d g=%<g>d b=%<b>d a=%<a>d>", r: r, g: g, b: b, a: a)
 
     private
 

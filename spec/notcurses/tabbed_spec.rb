@@ -2,10 +2,10 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../support/nc_helpers'
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Tabbed do
-  include_context 'con un contesto notcurses'
+  include_context "con un contesto notcurses"
 
   let(:std) { nc.stdplane }
 
@@ -42,10 +42,10 @@ RSpec.describe Notcurses::Tabbed do
     tabbed
   end
 
-  describe '.new' do
-    it 'crea intestazione e contenuto; il piano diventa del widget' do
+  describe ".new" do
+    it "crea intestazione e contenuto; il piano diventa del widget" do
       plane = new_plane
-      tabbed = described_class.new(plane, separator: ' | ')
+      tabbed = described_class.new(plane, separator: " | ")
       content = tabbed.content_plane
       expect(tabbed.plane).to equal(plane)
       expect(tabbed.context).to equal(nc)
@@ -58,24 +58,24 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed.tabs).to eq([])
       expect(tabbed.selected).to be_nil
       expect(tabbed.leftmost).to be_nil
-      expect(tabbed.separator).to eq(' | ')
+      expect(tabbed.separator).to eq(" | ")
       expect(tabbed.separator_width).to eq(3)
       expect(tabbed.redraw).to equal(tabbed)
       tabbed.close
     end
 
-    it 'con bottom: true il contenuto sta in alto e l\'intestazione sull\'ultima riga (ICH-220)' do
+    it "con bottom: true il contenuto sta in alto e l'intestazione sull'ultima riga (ICH-220)" do
       tabbed = described_class.new(new_plane, bottom: true)
       expect(tabbed.content_plane.y).to eq(0)
       expect(tabbed.content_plane.dim_y).to eq(3)
       expect(header_of(tabbed).y).to eq(3) # il C la crea sulla penultima (tabbed.c:191)
-      tabbed.add('Basso') { |_tab, content| 3.times { |i| content.putstr("r#{i}", y: i, x: 0) } }
+      tabbed.add("Basso") { |_tab, content| 3.times { |i| content.putstr("r#{i}", y: i, x: 0) } }
       tabbed.redraw
       expect([0, 1, 2, 3].map { |y| screen_row(y) }).to eq(%w[r0 r1 r2 Basso])
       tabbed.close
     end
 
-    it 'valida gli argomenti e lascia il piano al chiamante' do
+    it "valida gli argomenti e lascia il piano al chiamante" do
       plane = new_plane
       small = new_plane(rows: 1)
       expect { described_class.new(small) }.to raise_error(Notcurses::WidgetError, /2 righe/)
@@ -83,7 +83,7 @@ RSpec.describe Notcurses::Tabbed do
       expect { described_class.new(plane, separator: "a\tb") }.to raise_error(ArgumentError, /controllo/)
       expect { described_class.new(plane, separator: "\xff".b) }.to raise_error(ArgumentError, /UTF-8/)
       expect { described_class.new(plane, separator: 5) }.to raise_error(TypeError)
-      expect { described_class.new(plane, selected_channels: 'rosso') }.to raise_error(TypeError)
+      expect { described_class.new(plane, selected_channels: "rosso") }.to raise_error(TypeError)
       expect { described_class.new(plane, bottom: 1) }.to raise_error(TypeError)
       expect { described_class.new(:piano) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
@@ -94,7 +94,7 @@ RSpec.describe Notcurses::Tabbed do
       plane.close
     end
 
-    it 'rifiuta il piano di un widget e un piano con un widget fra i discendenti' do
+    it "rifiuta il piano di un widget e un piano con un widget fra i discendenti" do
       parent = new_plane(rows: 8)
       inner = described_class.new(parent.create_child(rows: 3, cols: 10))
       expect { described_class.new(inner.plane) }.to raise_error(Notcurses::WidgetError, /widget/)
@@ -107,17 +107,17 @@ RSpec.describe Notcurses::Tabbed do
       expect(parent).to be_closed
     end
 
-    it 'open con un blocco chiude il widget e il piano' do
+    it "open con un blocco chiude il widget e il piano" do
       plane = new_plane
-      result = described_class.open(plane, separator: '|') do |tabbed|
-        tabbed.add('x')
+      result = described_class.open(plane, separator: "|") do |tabbed|
+        tabbed.add("x")
         :fatto
       end
       expect(result).to eq(:fatto)
       expect(plane).to be_closed
     end
 
-    it 'non si crea dentro un callback chiamato da notcurses' do
+    it "non si crea dentro un callback chiamato da notcurses" do
       parent = std.create_child(rows: 3, cols: 3)
       target = new_plane
       parent.create_child(rows: 1, cols: 1, resize: ->(_p) { described_class.new(target) })
@@ -129,102 +129,102 @@ RSpec.describe Notcurses::Tabbed do
     end
   end
 
-  describe 'tab' do
-    it 'add mette il nuovo tab dopo il selezionato, o dopo after: / prima di before:' do
+  describe "tab" do
+    it "add mette il nuovo tab dopo il selezionato, o dopo after: / prima di before:" do
       tabbed = described_class.new(new_plane)
-      s = tabbed.add('s')
+      s = tabbed.add("s")
       expect(tabbed.selected).to equal(s)
       expect(tabbed.leftmost).to equal(s)
-      a = tabbed.add('a', after: s)
-      b = tabbed.add('b', after: a)
+      a = tabbed.add("a", after: s)
+      b = tabbed.add("b", after: a)
       expect(names(tabbed)).to eq(%w[s a b])
-      expect(tabbed.add('z').name).to eq('z')
+      expect(tabbed.add("z").name).to eq("z")
       expect(names(tabbed)).to eq(%w[s z a b])
-      x = tabbed.add('x', after: a, before: b)
+      x = tabbed.add("x", after: a, before: b)
       expect(names(tabbed)).to eq(%w[s z a x b])
-      tabbed.add('y', before: s)
+      tabbed.add("y", before: s)
       expect(names(tabbed)).to eq(%w[s z a x b y])
       expect(tabbed.tab_count).to eq(6)
       expect(tabbed.selected).to equal(s)
       expect(a.next).to equal(x)
-      expect(a.prev.name).to eq('z')
-      expect(s.prev.name).to eq('y')
+      expect(a.prev.name).to eq("z")
+      expect(s.prev.name).to eq("y")
       expect(tabbed.tabs.last.next).to equal(s)
       expect(x).to be_a(Notcurses::Tab)
       expect(x.tabbed).to equal(tabbed)
       tabbed.close
     end
 
-    it 'add rifiuta nomi, after: e before: non validi (un nome NULL va in crash)' do
+    it "add rifiuta nomi, after: e before: non validi (un nome NULL va in crash)" do
       tabbed = abc
       a, b, c = tabbed.tabs
       other = described_class.new(new_plane)
-      foreign = other.add('o')
+      foreign = other.add("o")
       expect { tabbed.add(nil) }.to raise_error(TypeError)
       expect { tabbed.add(5) }.to raise_error(TypeError)
       expect { tabbed.add("a\nb") }.to raise_error(ArgumentError, /controllo/)
       expect { tabbed.add("\u0085") }.to raise_error(ArgumentError, /controllo/)
       expect { tabbed.add("\xff".b) }.to raise_error(ArgumentError, /UTF-8/)
-      expect { tabbed.add('x', after: :a) }.to raise_error(TypeError)
-      expect { tabbed.add('x', before: foreign) }.to raise_error(ArgumentError, /non è un tab aperto/)
-      expect { tabbed.add('x', after: a, before: a) }.to raise_error(ArgumentError, /subito dopo/)
-      expect { tabbed.add('x', after: a, before: c) }.to raise_error(ArgumentError, /subito dopo/)
-      expect(tabbed.add('x', after: c, before: a).name).to eq('x')
+      expect { tabbed.add("x", after: :a) }.to raise_error(TypeError)
+      expect { tabbed.add("x", before: foreign) }.to raise_error(ArgumentError, /non è un tab aperto/)
+      expect { tabbed.add("x", after: a, before: a) }.to raise_error(ArgumentError, /subito dopo/)
+      expect { tabbed.add("x", after: a, before: c) }.to raise_error(ArgumentError, /subito dopo/)
+      expect(tabbed.add("x", after: c, before: a).name).to eq("x")
       tabbed.delete(b)
-      expect { tabbed.add('y', after: b) }.to raise_error(ArgumentError, /non è un tab aperto/)
+      expect { tabbed.add("y", after: b) }.to raise_error(ArgumentError, /non è un tab aperto/)
       expect(names(tabbed)).to eq(%w[a c x])
       other.close
       tabbed.close
     end
 
-    it 'un nome BINARY con UTF-8 valido diventa UTF-8' do
+    it "un nome BINARY con UTF-8 valido diventa UTF-8" do
       tabbed = described_class.new(new_plane)
-      tab = tabbed.add('Bé'.b)
-      expect(tab.name).to eq('Bé')
+      tab = tabbed.add("Bé".b)
+      expect(tab.name).to eq("Bé")
       expect(tab.name.encoding).to eq(Encoding::UTF_8)
       expect(tab.name_width).to eq(2)
       tabbed.close
     end
 
-    it 'name=, name_width, callback e callback=' do
-      tabbed = described_class.new(new_plane, separator: '|')
-      tab = tabbed.add('uno', &draw)
+    it "name=, name_width, callback e callback=" do
+      tabbed = described_class.new(new_plane, separator: "|")
+      tab = tabbed.add("uno", &draw)
       expect(tab.callback).to equal(draw)
-      tab.name = 'Ж'
-      expect(tab.name).to eq('Ж')
+      tab.name = "Ж"
+      expect(tab.name).to eq("Ж")
       expect(tab.name_width).to eq(1)
       expect { tab.name = nil }.to raise_error(TypeError)
       expect { tab.name = "x\ty" }.to raise_error(ArgumentError, /controllo/)
-      expect(tab.name).to eq('Ж')
+      expect(tab.name).to eq("Ж")
       tabbed.redraw
-      expect(screen_row(1)).to eq('contenuto Ж')
+      expect(screen_row(1)).to eq("contenuto Ж")
       tab.callback = nil
       expect(tab.callback).to be_nil
       tabbed.content_plane.erase
       tabbed.redraw
-      expect(screen_row(0)).to eq('Ж')
-      expect(screen_row(1)).to eq('')
-      tab.callback = ->(_tab, content) { content.putstr('nuovo', y: 0, x: 0) }
+      expect(screen_row(0)).to eq("Ж")
+      expect(screen_row(1)).to eq("")
+      tab.callback = ->(_tab, content) { content.putstr("nuovo", y: 0, x: 0) }
       tabbed.redraw
-      expect(screen_row(1)).to eq('nuovo')
+      expect(screen_row(1)).to eq("nuovo")
       expect { tab.callback = 5 }.to raise_error(TypeError, /call/)
       tabbed.close
     end
 
-    it 'un tab senza blocco non disegna il contenuto' do
+    it "un tab senza blocco non disegna il contenuto" do
       tabbed = described_class.new(new_plane)
-      tab = tabbed.add('vuoto')
+      tab = tabbed.add("vuoto")
       expect(tab.callback).to be_nil
       expect(tabbed.redraw).to equal(tabbed)
-      expect(screen_row(0)).to eq('vuoto')
+      expect(screen_row(0)).to eq("vuoto")
       tabbed.close
     end
 
-    it 'delete toglie il tab; selezione e primo mostrato passano al successivo' do
+    it "delete toglie il tab; selezione e primo mostrato passano al successivo" do
       tabbed = abc
       a, b, c = tabbed.tabs
       other = described_class.new(new_plane)
-      foreign = other.add('o')
+      foreign = other.add("o")
       expect(tabbed.delete(a)).to equal(tabbed)
       expect(a).to be_closed
       expect(tabbed.selected).to equal(b)
@@ -241,10 +241,10 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
-    it 'empty? vale true senza tab, come Tree#empty?' do
+    it "empty? vale true senza tab, come Tree#empty?" do
       tabbed = described_class.new(new_plane)
       expect(tabbed).to be_empty
-      tab = tabbed.add('a')
+      tab = tabbed.add("a")
       expect(tabbed).not_to be_empty
       tabbed.delete(tab)
       expect(tabbed).to be_empty
@@ -252,7 +252,7 @@ RSpec.describe Notcurses::Tabbed do
       expect { tabbed.empty? }.to raise_error(Notcurses::ClosedError)
     end
 
-    it 'select, next e prev seguono la lista circolare; size è tab_count' do
+    it "select, next e prev seguono la lista circolare; size è tab_count" do
       tabbed = abc
       a, b, c = tabbed.tabs
       expect(tabbed.select(c)).to equal(a)
@@ -263,14 +263,14 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed.leftmost).to equal(a)
       expect([tabbed.size, tabbed.tab_count]).to eq([3, 3])
       other = described_class.new(new_plane)
-      expect { tabbed.select(other.add('o')) }.to raise_error(ArgumentError)
+      expect { tabbed.select(other.add("o")) }.to raise_error(ArgumentError)
       expect { tabbed.select(nil) }.to raise_error(TypeError)
       expect(tabbed.selected).to equal(b)
       other.close
       tabbed.close
     end
 
-    it 'rotate fa scorrere l\'intestazione senza cambiare la selezione' do
+    it "rotate fa scorrere l'intestazione senza cambiare la selezione" do
       tabbed = abc
       expect(tabbed.rotate(1)).to equal(tabbed)
       expect(names(tabbed)).to eq(%w[c a b])
@@ -282,12 +282,12 @@ RSpec.describe Notcurses::Tabbed do
       expect(names(tabbed)).to eq(%w[b c a])
       tabbed.rotate(-4)
       expect(names(tabbed)).to eq(%w[c a b])
-      expect(tabbed.selected.name).to eq('a')
-      expect { tabbed.rotate('1') }.to raise_error(TypeError)
+      expect(tabbed.selected.name).to eq("a")
+      expect { tabbed.rotate("1") }.to raise_error(TypeError)
       tabbed.close
     end
 
-    it 'senza tab rotate, next e prev non chiamano il C (nctabbed_rotate va in crash)' do
+    it "senza tab rotate, next e prev non chiamano il C (nctabbed_rotate va in crash)" do
       tabbed = described_class.new(new_plane)
       expect(tabbed.rotate(5)).to equal(tabbed)
       expect(tabbed.rotate(-1)).to equal(tabbed)
@@ -298,7 +298,7 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
-    it 'move sposta il tab e tiene coerente il primo mostrato' do
+    it "move sposta il tab e tiene coerente il primo mostrato" do
       tabbed = abc
       a, b, c = tabbed.tabs
       expect(c.move(after: a)).to equal(c)
@@ -314,7 +314,7 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
-    it 'move del primo tab prima del suo successore non ruota l\'intestazione' do
+    it "move del primo tab prima del suo successore non ruota l'intestazione" do
       tabbed = abc
       a, b, = tabbed.tabs
       expect(a.move(before: b)).to equal(a)
@@ -338,24 +338,24 @@ RSpec.describe Notcurses::Tabbed do
       end
     end
 
-    it 'move rifiuta after: e before: insieme (adiacenza invertita in 3.0.17), nessuno dei due e tab estranei' do
+    it "move rifiuta after: e before: insieme (adiacenza invertita in 3.0.17), nessuno dei due e tab estranei" do
       tabbed = abc
       a, b, c = tabbed.tabs
       other = described_class.new(new_plane)
-      foreign = other.add('o')
+      foreign = other.add("o")
       expect { c.move(after: a, before: b) }.to raise_error(ArgumentError, /esattamente uno/)
       expect { c.move }.to raise_error(ArgumentError, /esattamente uno/)
       expect { c.move(after: c) }.to raise_error(ArgumentError, /se stesso/)
       expect { c.move(before: foreign) }.to raise_error(ArgumentError, /non è un tab aperto/)
       expect { foreign.move(after: a) }.to raise_error(ArgumentError, /non è un tab aperto/)
-      expect { c.move(after: 'a') }.to raise_error(TypeError)
+      expect { c.move(after: "a") }.to raise_error(TypeError)
       expect(names(tabbed)).to eq(%w[a b c])
       expect(names(other)).to eq(%w[o])
       other.close
       tabbed.close
     end
 
-    it 'move_left e move_right scambiano il tab con il vicino, anche ai bordi' do
+    it "move_left e move_right scambiano il tab con il vicino, anche ai bordi" do
       tabbed = abc
       a, b, = tabbed.tabs
       expect(b.move_left).to equal(b)
@@ -368,17 +368,17 @@ RSpec.describe Notcurses::Tabbed do
       expect(names(tabbed)).to eq(%w[a b c])
       tabbed.close
       solo = described_class.new(new_plane)
-      tab = solo.add('solo')
+      tab = solo.add("solo")
       tab.move_left.move_right
       expect(names(solo)).to eq(%w[solo])
       solo.close
     end
   end
 
-  describe '#redraw' do
-    it 'chiama il blocco del tab selezionato con il piano del contenuto e scrive i nomi' do
+  describe "#redraw" do
+    it "chiama il blocco del tab selezionato con il piano del contenuto e scrive i nomi" do
       calls = []
-      tabbed = described_class.new(new_plane, separator: '|')
+      tabbed = described_class.new(new_plane, separator: "|")
       %w[Uno Due].each do |n|
         tabbed.add(n, after: tabbed.tabs.last) do |tab, content|
           calls << [tab.name, content.equal?(tabbed.content_plane)]
@@ -386,33 +386,33 @@ RSpec.describe Notcurses::Tabbed do
         end
       end
       tabbed.redraw
-      expect(calls).to eq([['Uno', true]])
-      expect(screen_row(0)).to eq('Uno|Due')
-      expect(screen_row(1)).to eq('contenuto Uno')
+      expect(calls).to eq([["Uno", true]])
+      expect(screen_row(0)).to eq("Uno|Due")
+      expect(screen_row(1)).to eq("contenuto Uno")
       tabbed.next
       tabbed.redraw
-      expect(screen_row(1)).to eq('contenuto Due')
-      expect(calls.last).to eq(['Due', true])
+      expect(screen_row(1)).to eq("contenuto Due")
+      expect(calls.last).to eq(["Due", true])
       tabbed.close
     end
 
-    it 'ensure_selected_header_visible fa scorrere l\'intestazione fino al tab selezionato' do
-      tabbed = described_class.new(new_plane(rows: 3, cols: 10), separator: '|')
+    it "ensure_selected_header_visible fa scorrere l'intestazione fino al tab selezionato" do
+      tabbed = described_class.new(new_plane(rows: 3, cols: 10), separator: "|")
       tabs = %w[T1 T2 T3 T4 T5 T6].map { |n| tabbed.add(n, after: tabbed.tabs.last) }
       tabbed.redraw
-      expect(screen_row(0, 12)).to eq('T1|T2|T3|T')
+      expect(screen_row(0, 12)).to eq("T1|T2|T3|T")
       tabbed.select(tabs.last)
       expect(tabbed.ensure_selected_header_visible).to equal(tabbed)
-      expect(tabbed.leftmost.name).to eq('T3')
+      expect(tabbed.leftmost.name).to eq("T3")
       tabbed.redraw
-      expect(screen_row(0, 12)).to eq('T3|T4|T5|T')
+      expect(screen_row(0, 12)).to eq("T3|T4|T5|T")
       tabbed.close
     end
 
-    context 'dopo un resize del piano (ICH-220)' do
+    context "dopo un resize del piano (ICH-220)" do
       # Sei tab, 34 colonne di intestazione: riempie ogni larghezza provata. Il blocco numera le righe del contenuto.
       def wide(plane, **opts)
-        tabbed = described_class.new(plane, separator: '|', **opts)
+        tabbed = described_class.new(plane, separator: "|", **opts)
         %w[Alfa Beta Gamma Delta Epsilon Zeta].each do |n|
           tabbed.add(n, after: tabbed.tabs.last) do |_tab, content|
             content.erase
@@ -422,42 +422,42 @@ RSpec.describe Notcurses::Tabbed do
         tabbed.redraw
       end
 
-      it 'l\'intestazione copre la nuova larghezza e il contenuto le righe restanti' do
+      it "l'intestazione copre la nuova larghezza e il contenuto le righe restanti" do
         plane = new_plane
         tabbed = wide(plane)
-        expect(screen_row(0, 40)).to eq('Alfa|Beta|Gamma|Delt')
+        expect(screen_row(0, 40)).to eq("Alfa|Beta|Gamma|Delt")
         plane.resize(4, 30)
         tabbed.redraw
         expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([0, 0, 1, 30])
         expect(tabbed.content_plane.yx + tabbed.content_plane.dims).to eq([1, 0, 3, 30])
-        expect(screen_row(0, 40)).to eq('Alfa|Beta|Gamma|Delta|Epsilon|')
+        expect(screen_row(0, 40)).to eq("Alfa|Beta|Gamma|Delta|Epsilon|")
         expect(screen_row(3, 40)).to eq("r2#{"." * 28}")
         plane.resize(6, 12)
         tabbed.redraw
         expect(header_of(tabbed).dims).to eq([1, 12])
         expect(tabbed.content_plane.dims).to eq([5, 12])
-        expect(screen_row(0, 40)).to eq('Alfa|Beta|Ga') # prima una colonna usciva dal piano
+        expect(screen_row(0, 40)).to eq("Alfa|Beta|Ga") # prima una colonna usciva dal piano
         expect(screen_row(5, 40)).to eq("r4#{"." * 10}")
         tabbed.close
       end
 
-      it 'con bottom: true l\'intestazione resta sull\'ultima riga' do
+      it "con bottom: true l'intestazione resta sull'ultima riga" do
         plane = new_plane
         tabbed = wide(plane, bottom: true)
-        expect([2, 3].map { |y| screen_row(y, 40) }).to eq(["r2#{"." * 18}", 'Alfa|Beta|Gamma|Delt'])
+        expect([2, 3].map { |y| screen_row(y, 40) }).to eq(["r2#{"." * 18}", "Alfa|Beta|Gamma|Delt"])
         std.create_child(rows: 1, cols: 1).close # un piano distrutto altrove non ferma il redraw
         plane.resize(6, 30)
         tabbed.redraw
         expect(header_of(tabbed).yx + header_of(tabbed).dims).to eq([5, 0, 1, 30])
         expect(tabbed.content_plane.yx + tabbed.content_plane.dims).to eq([0, 0, 5, 30])
-        expect([4, 5].map { |y| screen_row(y, 40) }).to eq(["r4#{"." * 28}", 'Alfa|Beta|Gamma|Delta|Epsilon|'])
+        expect([4, 5].map { |y| screen_row(y, 40) }).to eq(["r4#{"." * 28}", "Alfa|Beta|Gamma|Delta|Epsilon|"])
         plane.resize(3, 12)
         tabbed.redraw
-        expect([1, 2].map { |y| screen_row(y, 40) }).to eq(["r1#{"." * 10}", 'Alfa|Beta|Ga'])
+        expect([1, 2].map { |y| screen_row(y, 40) }).to eq(["r1#{"." * 10}", "Alfa|Beta|Ga"])
         tabbed.close
       end
 
-      it 'senza tab redraw aggiorna lo stesso intestazione e contenuto' do
+      it "senza tab redraw aggiorna lo stesso intestazione e contenuto" do
         [false, true].each do |bottom|
           plane = new_plane
           tabbed = described_class.new(plane, bottom: bottom)
@@ -469,30 +469,30 @@ RSpec.describe Notcurses::Tabbed do
         end
       end
 
-      it 'ensure_selected_header_visible usa la nuova larghezza anche prima di redraw' do
+      it "ensure_selected_header_visible usa la nuova larghezza anche prima di redraw" do
         plane = new_plane(rows: 3, cols: 30)
-        tabbed = described_class.new(plane, separator: '|')
+        tabbed = described_class.new(plane, separator: "|")
         tabs = %w[T1 T2 T3 T4 T5 T6].map { |n| tabbed.add(n, after: tabbed.tabs.last) }
         plane.resize(3, 10)
         tabbed.select(tabs.last)
         tabbed.ensure_selected_header_visible
-        expect(tabbed.leftmost.name).to eq('T3')
+        expect(tabbed.leftmost.name).to eq("T3")
         tabbed.close
       end
 
-      it 'un glifo largo tagliato dal nuovo bordo non lascia una metà nell\'intestazione' do
+      it "un glifo largo tagliato dal nuovo bordo non lascia una metà nell'intestazione" do
         plane = new_plane(rows: 3, cols: 10)
         tabbed = described_class.new(plane)
-        tab = tabbed.add('abc漢')
+        tab = tabbed.add("abc漢")
         tabbed.redraw
         plane.resize(3, 4)
         tabbed.select(tab)
         tabbed.ensure_selected_header_visible # ridimensiona l'intestazione senza ridisegnarla
-        expect(screen_row(0, 12)).to eq('abc')
+        expect(screen_row(0, 12)).to eq("abc")
         tabbed.close
       end
 
-      it 'con il piano ridotto a 1 riga redraw solleva WidgetError e lascia i piani come sono' do
+      it "con il piano ridotto a 1 riga redraw solleva WidgetError e lascia i piani come sono" do
         plane = new_plane
         tabbed = wide(plane)
         plane.resize(1, 12)
@@ -505,7 +505,7 @@ RSpec.describe Notcurses::Tabbed do
       end
     end
 
-    it 'colori: valori iniziali, getter e setter' do
+    it "colori: valori iniziali, getter e setter" do
       tabbed = described_class.new(new_plane, selected_channels: Notcurses::Channels.new(value: 0x1234),
                                               header_channels: 0x5678, separator_channels: 0)
       expect(tabbed.selected_channels).to eq(Notcurses::Channels.new(value: 0x1234))
@@ -517,56 +517,56 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed.selected_channels.value).to eq(0)
       tabbed.separator_channels = Notcurses::Channels.new(value: 0x9abc)
       expect(tabbed.separator_channels.value).to eq(0x9abc)
-      expect { tabbed.header_channels = 'rosso' }.to raise_error(TypeError)
+      expect { tabbed.header_channels = "rosso" }.to raise_error(TypeError)
       expect { tabbed.separator_channels = -1 }.to raise_error(ArgumentError)
       tabbed.close
     end
 
-    it 'separator e separator=' do
+    it "separator e separator=" do
       tabbed = described_class.new(new_plane)
       expect(tabbed.separator).to be_nil
       expect(tabbed.separator_width).to eq(0)
-      tabbed.separator = ' / '
-      expect(tabbed.separator).to eq(' / ')
+      tabbed.separator = " / "
+      expect(tabbed.separator).to eq(" / ")
       expect(tabbed.separator.encoding).to eq(Encoding::UTF_8)
       expect(tabbed.separator_width).to eq(3)
-      tabbed.add('a', &draw)
-      tabbed.add('b', after: tabbed.tabs.last, &draw)
+      tabbed.add("a", &draw)
+      tabbed.add("b", after: tabbed.tabs.last, &draw)
       tabbed.redraw
-      expect(screen_row(0)).to eq('a / b')
-      tabbed.separator = ''
+      expect(screen_row(0)).to eq("a / b")
+      tabbed.separator = ""
       expect(tabbed.separator_width).to eq(0)
       expect { tabbed.separator = nil }.to raise_error(ArgumentError, /nil/)
       expect { tabbed.separator = "\t" }.to raise_error(ArgumentError, /controllo/)
       expect { tabbed.separator = 5 }.to raise_error(TypeError)
-      expect(tabbed.separator).to eq('')
+      expect(tabbed.separator).to eq("")
       tabbed.close
     end
   end
 
-  describe 'blocchi dei tab' do
-    it 'un\'eccezione del blocco esce da redraw e il widget resta coerente' do
+  describe "blocchi dei tab" do
+    it "un'eccezione del blocco esce da redraw e il widget resta coerente" do
       tabbed = described_class.new(new_plane)
-      tab = tabbed.add('X') { |_tab, _content| raise ArgumentError, 'boom' }
-      expect { tabbed.redraw }.to raise_error(ArgumentError, 'boom')
+      tab = tabbed.add("X") { |_tab, _content| raise ArgumentError, "boom" }
+      expect { tabbed.redraw }.to raise_error(ArgumentError, "boom")
       expect(nc.callback_errors).to be_empty
-      expect(screen_row(0)).to eq('X') # i nomi vengono scritti lo stesso
+      expect(screen_row(0)).to eq("X") # i nomi vengono scritti lo stesso
       expect(tabbed.tab_count).to eq(1)
       tab.callback = draw
       expect(tabbed.redraw).to equal(tabbed)
-      expect(screen_row(1)).to eq('contenuto X')
+      expect(screen_row(1)).to eq("contenuto X")
       tabbed.close
     end
 
-    it 'throw nel blocco non attraversa il C: LocalJumpError da redraw' do
+    it "throw nel blocco non attraversa il C: LocalJumpError da redraw" do
       tabbed = described_class.new(new_plane)
-      tabbed.add('X') { |_tab, _content| throw :fuori }
+      tabbed.add("X") { |_tab, _content| throw :fuori }
       expect { catch(:fuori) { tabbed.redraw } }.to raise_error(LocalJumpError)
       expect(nc.callback_errors).to be_empty
       tabbed.close
     end
 
-    it 'dentro il blocco i metodi che cambiano il widget sollevano WidgetError, distruggere piani PlaneError' do
+    it "dentro il blocco i metodi che cambiano il widget sollevano WidgetError, distruggere piani PlaneError" do
       tabbed = abc
       a, b, = tabbed.tabs
       other = new_plane
@@ -574,9 +574,9 @@ RSpec.describe Notcurses::Tabbed do
       seen = nil
       a.callback = lambda do |tab, content|
         seen = [tab.name, tabbed.tab_count, names(tabbed)]
-        [-> { tabbed.add('x') }, -> { tabbed.next }, -> { tabbed.rotate(1) }, -> { tabbed.delete(b) },
-         -> { tab.name = 'y' }, -> { tab.move_left }, -> { b.move(after: tab) }, -> { tab.callback = nil },
-         -> { tabbed.separator = '-' }, -> { tabbed.header_channels = 0 }, -> { tabbed.close }].each do |call|
+        [-> { tabbed.add("x") }, -> { tabbed.next }, -> { tabbed.rotate(1) }, -> { tabbed.delete(b) },
+         -> { tab.name = "y" }, -> { tab.move_left }, -> { b.move(after: tab) }, -> { tab.callback = nil },
+         -> { tabbed.separator = "-" }, -> { tabbed.header_channels = 0 }, -> { tabbed.close }].each do |call|
           call.call
         rescue Notcurses::WidgetError => e
           errors << e.class
@@ -588,7 +588,7 @@ RSpec.describe Notcurses::Tabbed do
         end
       end
       tabbed.redraw
-      expect(seen).to eq(['a', 3, %w[a b c]])
+      expect(seen).to eq(["a", 3, %w[a b c]])
       expect(errors).to eq(([Notcurses::WidgetError] * 11) + [Notcurses::PlaneError])
       expect(names(tabbed)).to eq(%w[a b c])
       expect(tabbed.selected).to equal(a)
@@ -597,10 +597,10 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
-    it 'dentro il blocco Tree.new, Tabbed.new e Reel.new sollevano WidgetError' do
+    it "dentro il blocco Tree.new, Tabbed.new e Reel.new sollevano WidgetError" do
       tabbed = abc
       targets = Array.new(3) { new_plane }
-      makers = [->(pl) { Notcurses::Tree.new(pl, items: ['x']) { 1 } }, ->(pl) { described_class.new(pl) },
+      makers = [->(pl) { Notcurses::Tree.new(pl, items: ["x"]) { 1 } }, ->(pl) { described_class.new(pl) },
                 ->(pl) { Notcurses::Reel.new(pl) }]
       errors = []
       tabbed.tabs.first.callback = lambda do |_tab, _content|
@@ -621,8 +621,8 @@ RSpec.describe Notcurses::Tabbed do
     end
   end
 
-  describe 'ciclo di vita' do
-    it 'close distrugge widget, tab, piano e discendenti; è idempotente; poi ClosedError' do
+  describe "ciclo di vita" do
+    it "close distrugge widget, tab, piano e discendenti; è idempotente; poi ClosedError" do
       tabbed = abc
       a, = tabbed.tabs
       plane = tabbed.plane
@@ -635,21 +635,21 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed).to be_closed
       expect([plane, content, child, grandchild]).to all(be_closed)
       expect(a).to be_closed
-      expect(tabbed.inspect).to include('chiuso')
-      [-> { tabbed.redraw }, -> { tabbed.add('x') }, -> { tabbed.delete(a) }, -> { tabbed.selected },
+      expect(tabbed.inspect).to include("chiuso")
+      [-> { tabbed.redraw }, -> { tabbed.add("x") }, -> { tabbed.delete(a) }, -> { tabbed.selected },
        -> { tabbed.leftmost }, -> { tabbed.tab_count }, -> { tabbed.tabs }, -> { tabbed.select(a) },
        -> { tabbed.next }, -> { tabbed.prev }, -> { tabbed.rotate(1) },
        -> { tabbed.ensure_selected_header_visible }, -> { tabbed.plane }, -> { tabbed.content_plane },
        -> { tabbed.header_channels }, -> { tabbed.selected_channels }, -> { tabbed.separator_channels },
        -> { tabbed.header_channels = 0 }, -> { tabbed.selected_channels = 0 }, -> { tabbed.separator_channels = 0 },
-       -> { tabbed.separator }, -> { tabbed.separator = '-' }, -> { tabbed.separator_width },
-       -> { a.name }, -> { a.name = 'x' }, -> { a.name_width }, -> { a.next }, -> { a.prev },
+       -> { tabbed.separator }, -> { tabbed.separator = "-" }, -> { tabbed.separator_width },
+       -> { a.name }, -> { a.name = "x" }, -> { a.name_width }, -> { a.next }, -> { a.prev },
        -> { a.callback = nil }, -> { a.move_left }, -> { a.move_right }].each do |call|
         expect { call.call }.to raise_error(Notcurses::ClosedError)
       end
     end
 
-    it 'piano e contenuto appartengono al widget: Plane#close non fa nulla e un antenato non si distrugge' do
+    it "piano e contenuto appartengono al widget: Plane#close non fa nulla e un antenato non si distrugge" do
       parent = new_plane(rows: 8)
       plane = parent.create_child(rows: 4, cols: 10)
       tabbed = described_class.new(plane)
@@ -663,7 +663,7 @@ RSpec.describe Notcurses::Tabbed do
       expect(parent).to be_closed
     end
 
-    it 'close rifiuta un discendente che è il piano di un altro widget aperto' do
+    it "close rifiuta un discendente che è il piano di un altro widget aperto" do
       tabbed = described_class.new(new_plane(rows: 8))
       inner = described_class.new(tabbed.content_plane.create_child(rows: 3, cols: 10))
       expect { tabbed.close }.to raise_error(Notcurses::WidgetError, /discendente/)
@@ -675,23 +675,23 @@ RSpec.describe Notcurses::Tabbed do
   end
 end
 
-RSpec.describe Notcurses::Tabbed, 'con il contesto' do
+RSpec.describe Notcurses::Tabbed, "con il contesto" do
   def open_tabbed(ctx)
     plane = ctx.stdplane.create_child(rows: 4, cols: 20)
-    tabbed = described_class.new(plane, separator: '|')
-    tab = tabbed.add('a') { |_tab, content| content.putstr('x', y: 0, x: 0) }
+    tabbed = described_class.new(plane, separator: "|")
+    tab = tabbed.add("a") { |_tab, content| content.putstr("x", y: 0, x: 0) }
     tabbed.redraw
     [tabbed, tab, plane.create_child(rows: 1, cols: 1)]
   end
 
-  it 'Context#close chiude un Tabbed aperto prima di notcurses_stop' do
+  it "Context#close chiude un Tabbed aperto prima di notcurses_stop" do
     objs = nil
     NcHelpers.open_context { |ctx| objs = open_tabbed(ctx) }
     expect(objs).to all(be_closed)
     expect { objs.first.redraw }.to raise_error(Notcurses::ClosedError)
   end
 
-  it 'Context#drop_planes chiude un Tabbed aperto e i suoi piani' do
+  it "Context#drop_planes chiude un Tabbed aperto e i suoi piani" do
     NcHelpers.open_context do |ctx|
       tabbed, tab, child = open_tabbed(ctx)
       plane = tabbed.plane

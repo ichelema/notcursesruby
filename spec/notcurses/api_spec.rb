@@ -2,18 +2,18 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'notcurses'
+require "notcurses"
 
 # Convenzioni dell'API pubblica, controllate per riflessione su tutte le classi
 # e i moduli del wrapper (FFI e Util esclusi: sono interni).
-RSpec.describe 'API pubblica' do
+RSpec.describe "API pubblica" do
   def api_modules(mod = Notcurses, seen = [])
     return seen if seen.include?(mod) || [Notcurses::FFI, Notcurses::Util].include?(mod)
 
     seen << mod
     mod.constants(false).each do |name|
       value = mod.const_get(name, false)
-      api_modules(value, seen) if value.is_a?(Module) && value.name&.start_with?('Notcurses::')
+      api_modules(value, seen) if value.is_a?(Module) && value.name&.start_with?("Notcurses::")
     end
     seen
   end
@@ -30,21 +30,21 @@ RSpec.describe 'API pubblica' do
     end
   end
 
-  it 'regola 7: nessun metodo pubblico ha posizionali opzionali (le opzioni con un default sono keyword)' do
+  it "regola 7: nessun metodo pubblico ha posizionali opzionali (le opzioni con un default sono keyword)" do
     internal = %w[Notcurses::Cell.egc! Notcurses::Cell.from_c] # @api private
     offenders = public_signatures.reject { |name, _| internal.include?(name) }
                                  .select { |_, params| params.any? { |type, _| type == :opt } }
     expect(offenders.map(&:first).sort).to eq([])
   end
 
-  it 'regola 5: le keyword dei colori sono in snake_case (op_channels:, non opchannels:)' do
+  it "regola 5: le keyword dei colori sono in snake_case (op_channels:, non opchannels:)" do
     glued = public_signatures.flat_map do |name, params|
       params.filter_map { |type, key| "#{name}(#{key}:)" if %i[key keyreq].include?(type) && key.match?(/[a-z]channels?\z/) }
     end
     expect(glued.sort).to eq([])
   end
 
-  it 'i widget con una lista navigabile hanno size, next e prev con lo stesso nome' do
+  it "i widget con una lista navigabile hanno size, next e prev con lo stesso nome" do
     [Notcurses::Reel, Notcurses::Tabbed, Notcurses::Tree].each do |klass|
       expect(%i[size next prev].reject { |m| klass.method_defined?(m) }).to eq([]), klass.name
     end
