@@ -508,8 +508,8 @@ module Notcurses
 
         index = order.index(@focused)
         target = if index then order[(index + step) % order.size]
-                 else step.positive? ? order.first : order.last
-                 end
+        else step.positive? ? order.first : order.last
+        end
         change_focus(target)
         target
       end

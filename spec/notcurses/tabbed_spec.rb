@@ -330,7 +330,7 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed.leftmost).to equal(a)
       tabbed.close
 
-      { 2 => %w[b c a], 1 => %w[b a c] }.each do |idx, expected| # gli altri spostamenti del primo non cambiano
+      {2 => %w[b c a], 1 => %w[b a c]}.each do |idx, expected| # gli altri spostamenti del primo non cambiano
         tabbed = abc
         tabbed.tabs[0].move(after: tabbed.tabs[idx])
         expect(names(tabbed)).to eq(expected)
@@ -507,7 +507,7 @@ RSpec.describe Notcurses::Tabbed do
 
     it "colori: valori iniziali, getter e setter" do
       tabbed = described_class.new(new_plane, selected_channels: Notcurses::Channels.new(value: 0x1234),
-                                              header_channels: 0x5678, separator_channels: 0)
+        header_channels: 0x5678, separator_channels: 0)
       expect(tabbed.selected_channels).to eq(Notcurses::Channels.new(value: 0x1234))
       expect(tabbed.header_channels.value).to eq(0x5678)
       expect(tabbed.separator_channels.value).to eq(0)
@@ -575,8 +575,8 @@ RSpec.describe Notcurses::Tabbed do
       a.callback = lambda do |tab, content|
         seen = [tab.name, tabbed.tab_count, names(tabbed)]
         [-> { tabbed.add("x") }, -> { tabbed.next }, -> { tabbed.rotate(1) }, -> { tabbed.delete(b) },
-         -> { tab.name = "y" }, -> { tab.move_left }, -> { b.move(after: tab) }, -> { tab.callback = nil },
-         -> { tabbed.separator = "-" }, -> { tabbed.header_channels = 0 }, -> { tabbed.close }].each do |call|
+          -> { tab.name = "y" }, -> { tab.move_left }, -> { b.move(after: tab) }, -> { tab.callback = nil },
+          -> { tabbed.separator = "-" }, -> { tabbed.header_channels = 0 }, -> { tabbed.close }].each do |call|
           call.call
         rescue Notcurses::WidgetError => e
           errors << e.class
@@ -601,7 +601,7 @@ RSpec.describe Notcurses::Tabbed do
       tabbed = abc
       targets = Array.new(3) { new_plane }
       makers = [->(pl) { Notcurses::Tree.new(pl, items: ["x"]) { 1 } }, ->(pl) { described_class.new(pl) },
-                ->(pl) { Notcurses::Reel.new(pl) }]
+        ->(pl) { Notcurses::Reel.new(pl) }]
       errors = []
       tabbed.tabs.first.callback = lambda do |_tab, _content|
         makers.zip(targets).each do |make, target|
@@ -637,14 +637,14 @@ RSpec.describe Notcurses::Tabbed do
       expect(a).to be_closed
       expect(tabbed.inspect).to include("chiuso")
       [-> { tabbed.redraw }, -> { tabbed.add("x") }, -> { tabbed.delete(a) }, -> { tabbed.selected },
-       -> { tabbed.leftmost }, -> { tabbed.tab_count }, -> { tabbed.tabs }, -> { tabbed.select(a) },
-       -> { tabbed.next }, -> { tabbed.prev }, -> { tabbed.rotate(1) },
-       -> { tabbed.ensure_selected_header_visible }, -> { tabbed.plane }, -> { tabbed.content_plane },
-       -> { tabbed.header_channels }, -> { tabbed.selected_channels }, -> { tabbed.separator_channels },
-       -> { tabbed.header_channels = 0 }, -> { tabbed.selected_channels = 0 }, -> { tabbed.separator_channels = 0 },
-       -> { tabbed.separator }, -> { tabbed.separator = "-" }, -> { tabbed.separator_width },
-       -> { a.name }, -> { a.name = "x" }, -> { a.name_width }, -> { a.next }, -> { a.prev },
-       -> { a.callback = nil }, -> { a.move_left }, -> { a.move_right }].each do |call|
+        -> { tabbed.leftmost }, -> { tabbed.tab_count }, -> { tabbed.tabs }, -> { tabbed.select(a) },
+        -> { tabbed.next }, -> { tabbed.prev }, -> { tabbed.rotate(1) },
+        -> { tabbed.ensure_selected_header_visible }, -> { tabbed.plane }, -> { tabbed.content_plane },
+        -> { tabbed.header_channels }, -> { tabbed.selected_channels }, -> { tabbed.separator_channels },
+        -> { tabbed.header_channels = 0 }, -> { tabbed.selected_channels = 0 }, -> { tabbed.separator_channels = 0 },
+        -> { tabbed.separator }, -> { tabbed.separator = "-" }, -> { tabbed.separator_width },
+        -> { a.name }, -> { a.name = "x" }, -> { a.name_width }, -> { a.next }, -> { a.prev },
+        -> { a.callback = nil }, -> { a.move_left }, -> { a.move_right }].each do |call|
         expect { call.call }.to raise_error(Notcurses::ClosedError)
       end
     end

@@ -102,7 +102,7 @@ RSpec.describe Notcurses::Channel do
     expect(a).to eq(b)
     expect(a).to eql(b)
     expect(a.hash).to eq(b.hash)
-    expect({ a => 1 }[b]).to eq(1)
+    expect({a => 1}[b]).to eq(1)
     expect(a).not_to eq(described_class.rgb(1, 2, 4))
     expect(a).not_to eq(a.value)
   end

@@ -64,10 +64,10 @@ module Notcurses
         return false if input.release?
 
         hit = if input.mouse?
-                input.id == Key::BUTTON1 && input.press?
-              else
-                [Key::ENTER, Key::SPACE].include?(input.id) && !input.ctrl? && !input.alt?
-              end
+          input.id == Key::BUTTON1 && input.press?
+        else
+          [Key::ENTER, Key::SPACE].include?(input.id) && !input.ctrl? && !input.alt?
+        end
         return false unless hit
 
         @block.call(self)

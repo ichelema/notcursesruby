@@ -323,7 +323,7 @@ RSpec.describe Notcurses::Context do
       counts = []
       allow(Notcurses::FFI).to receive(:notcurses_getvec) do |_nc, _deadline, _buf, count|
         counts << count
-        counts.size == 1 ? count : 5 # il primo blocco torna pieno, il secondo no: coda vuota
+        (counts.size == 1) ? count : 5 # il primo blocco torna pieno, il secondo no: coda vuota
       end
       expect(nc.getvec(10_000, timeout: 0).size).to eq(8197)
       expect(counts).to eq([8192, 1808])
@@ -350,7 +350,7 @@ RSpec.describe Notcurses::Context do
 
     it "espone le capacità del terminale" do
       %i[can_truecolor? can_change_color? can_fade? can_utf8? can_halfblock? can_quadrant? can_sextant?
-         can_octant? can_braille? can_pixel? can_open_images? can_open_videos?].each do |m|
+        can_octant? can_braille? can_pixel? can_open_images? can_open_videos?].each do |m|
         expect(nc.public_send(m)).to be(true).or be(false)
       end
       expect(nc.can_truecolor?).to be(true)

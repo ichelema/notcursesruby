@@ -10,10 +10,10 @@ RSpec.describe Notcurses::Menu do
   let(:alt_f) { ev("f".ord, modifiers: [:alt]) }
   # File (0) | Edit (1, voce dopo un separatore) | divisore (2) | Help (3, a destra)
   let(:sections) do
-    [{ name: "File", shortcut: alt_f, items: ["New", nil, { desc: "Quit", shortcut: quit }] },
-     { name: "Edit", items: %w[Cut Copy] },
-     :right,
-     { name: "Help", shortcut: ev(key::F01), items: ["About"] }]
+    [{name: "File", shortcut: alt_f, items: ["New", nil, {desc: "Quit", shortcut: quit}]},
+      {name: "Edit", items: %w[Cut Copy]},
+      :right,
+      {name: "Help", shortcut: ev(key::F01), items: ["About"]}]
   end
 
   def ev(id, **opts) = Notcurses::Input.synthesize(id, **opts)
@@ -185,7 +185,7 @@ RSpec.describe Notcurses::Menu do
     end
 
     it "senza sezioni apribili next_section, prev_section e next_item non chiamano il C (ciclo infinito)" do
-      described_class.open(std, sections: [{ name: "Solo", items: %w[a] }]) do |menu|
+      described_class.open(std, sections: [{name: "Solo", items: %w[a]}]) do |menu|
         menu.set_item_enabled("Solo", "a", false)
         expect([menu.next_section, menu.prev_section]).to eq([false, false])
         expect([menu.next_item, menu.prev_item]).to eq([nil, nil])
@@ -194,7 +194,7 @@ RSpec.describe Notcurses::Menu do
     end
 
     it "con il divisore in testa next_item e prev_item non leggono sections[-1]" do
-      described_class.open(std, sections: [:right, { name: "Solo", items: %w[a b] }]) do |menu|
+      described_class.open(std, sections: [:right, {name: "Solo", items: %w[a b]}]) do |menu|
         expect(menu.next_item.desc).to eq("b")
         menu.rollup
         expect(menu.prev_item.desc).to eq("a") # la sezione ricorda la voce selezionata
@@ -223,7 +223,7 @@ RSpec.describe Notcurses::Menu do
     end
 
     it "offer_input non consuma rilasci, eventi vuoti, scorciatoie di voci e scorciatoie con y o x diversi da 0" do
-      described_class.open(std, sections: [{ name: "Senza", items: %w[a] }, { name: "Con", shortcut: alt_f, items: %w[b] }]) do |menu|
+      described_class.open(std, sections: [{name: "Senza", items: %w[a]}, {name: "Con", shortcut: alt_f, items: %w[b]}]) do |menu|
         expect(menu.offer_input(ev(0))).to be false # il C aprirebbe la sezione senza scorciatoia
         expect(menu.selected).to be_nil
         expect(menu.offer_input(ev(0xffff_ffff))).to be false
@@ -262,7 +262,7 @@ RSpec.describe Notcurses::Menu do
 
     context "clic sulle voci della sezione aperta (ICH-219)" do
       let(:right_long) do
-        [{ name: "File", items: ["New", nil, "Quit"] }, :right, { name: "Aiuto in linea", items: ["Info", nil, "Sito"] }]
+        [{name: "File", items: ["New", nil, "Quit"]}, :right, {name: "Aiuto in linea", items: ["Info", nil, "Sito"]}]
       end
 
       # Clic in coordinate del piano del menu.
@@ -328,7 +328,7 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "una sezione aperta senza voce selezionata non riceve clic" do
-        described_class.open(std, sections: [{ name: "S", items: ["a", nil] }]) do |menu|
+        described_class.open(std, sections: [{name: "S", items: ["a", nil]}]) do |menu|
           menu.set_item_enabled("S", "a", false)
           expect(menu.unroll(0)).to be true # il C conta il separatore fra le voci abilitate (menu.c:178)
           expect(menu.selected).to be_nil
@@ -364,7 +364,7 @@ RSpec.describe Notcurses::Menu do
 
       it "trova le voci di una sezione a sinistra che notcurses sposta perché non entra" do
         parent = std.create_child(rows: 8, cols: 58)
-        sections = [{ name: "File", items: ["New"] }, { name: "Larga", items: ["x" * 49, "B"] }]
+        sections = [{name: "File", items: ["New"]}, {name: "Larga", items: ["x" * 49, "B"]}]
         described_class.open(parent, sections: sections) do |menu|
           expect(menu.plane.dim_x).to eq(59)
           menu.unroll(1)
@@ -380,7 +380,7 @@ RSpec.describe Notcurses::Menu do
       [false, true].each do |bottom|
         it "seleziona una voce che il C cerca fuori dal piano, dopo un resize#{" (barra in basso)" if bottom}" do
           parent = std.create_child(rows: 8, cols: 20)
-          sections = [{ name: "File", items: ["N"] }, { name: "B", items: %w[X Y] }]
+          sections = [{name: "File", items: ["N"]}, {name: "B", items: %w[X Y]}]
           described_class.open(parent, sections: sections, bottom: bottom) do |menu|
             menu.unroll(1)
             parent.resize(8, 9)
@@ -396,8 +396,8 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "non trova voci se il riquadro non entra nel piano e notcurses non lo disegna" do
-        wide = { items: %w[AAAAAAA BBBBBBB] }
-        [[wide.merge(name: "F")], [{ name: "F", items: ["a"] }, :right, wide.merge(name: "Z")]].each do |sections|
+        wide = {items: %w[AAAAAAA BBBBBBB]}
+        [[wide.merge(name: "F")], [{name: "F", items: ["a"]}, :right, wide.merge(name: "Z")]].each do |sections|
           parent = std.create_child(rows: 8, cols: 20)
           described_class.open(parent, sections: sections) do |menu|
             menu.unroll(sections.size - 1)
@@ -416,10 +416,10 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "misura come il C le voci con una scorciatoia" do
-        items = [{ desc: "Quit", shortcut: quit }, nil, { desc: "Apri", shortcut: ev("a".ord, modifiers: %i[alt ctrl]) },
-                 { desc: "é", shortcut: ev("é".ord) }]
+        items = [{desc: "Quit", shortcut: quit}, nil, {desc: "Apri", shortcut: ev("a".ord, modifiers: %i[alt ctrl])},
+          {desc: "é", shortcut: ev("é".ord)}]
         rows = [2, 4, 5]
-        [[{ name: "File", items: items }], [{ name: "F", items: ["a"] }, :right, { name: "Z", items: items }]].each do |sections|
+        [[{name: "File", items: items}], [{name: "F", items: ["a"]}, :right, {name: "Z", items: items}]].each do |sections|
           described_class.open(std, sections: sections) do |menu|
             menu.unroll(sections.size - 1)
             cols = drawn(menu, 2)
@@ -433,33 +433,33 @@ RSpec.describe Notcurses::Menu do
     end
 
     it "valida le sezioni prima della chiamata C" do
-      item_sc = ->(id) { [{ name: "S", items: [{ desc: "a", shortcut: ev(id) }] }] }
+      item_sc = ->(id) { [{name: "S", items: [{desc: "a", shortcut: ev(id)}]}] }
       expect { described_class.new(:std, sections: sections) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(ArgumentError)
       expect { described_class.new(std, sections: []) }.to raise_error(ArgumentError)
       expect { described_class.new(std, sections: "File") }.to raise_error(TypeError)
       expect { described_class.new(std, sections: [:right]) }.to raise_error(ArgumentError, /unica/)
-      expect { described_class.new(std, sections: [:right, :right, { name: "a", items: ["x"] }]) }
+      expect { described_class.new(std, sections: [:right, :right, {name: "a", items: ["x"]}]) }
         .to raise_error(ArgumentError, /divisore/)
       expect { described_class.new(std, sections: [:left]) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: [{ items: ["x"] }]) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: [{ name: "a", items: ["x"], colore: 1 }]) }
+      expect { described_class.new(std, sections: [{items: ["x"]}]) }.to raise_error(TypeError)
+      expect { described_class.new(std, sections: [{name: "a", items: ["x"], colore: 1}]) }
         .to raise_error(ArgumentError, /chiavi/)
-      expect { described_class.new(std, sections: [{ name: "a", items: [] }]) }.to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{ name: "a", items: [nil, nil] }]) }.to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{ name: "a", items: "x" }]) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: [{ name: "a", items: [1] }]) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: [{ name: "a\n", items: ["x"] }]) }.to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{ name: "a", items: [{ desc: "\t" }] }]) }.to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{ name: "a", items: [{ desc: "x", tasto: 1 }] }]) }
+      expect { described_class.new(std, sections: [{name: "a", items: []}]) }.to raise_error(ArgumentError)
+      expect { described_class.new(std, sections: [{name: "a", items: [nil, nil]}]) }.to raise_error(ArgumentError)
+      expect { described_class.new(std, sections: [{name: "a", items: "x"}]) }.to raise_error(TypeError)
+      expect { described_class.new(std, sections: [{name: "a", items: [1]}]) }.to raise_error(TypeError)
+      expect { described_class.new(std, sections: [{name: "a\n", items: ["x"]}]) }.to raise_error(ArgumentError)
+      expect { described_class.new(std, sections: [{name: "a", items: [{desc: "\t"}]}]) }.to raise_error(ArgumentError)
+      expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", tasto: 1}]}]) }
         .to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{ name: "a", items: [{ desc: "x", shortcut: "q" }] }]) }
+      expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", shortcut: "q"}]}]) }
         .to raise_error(TypeError)
       # scorciatoie delle voci da U+0800: buffer overflow (U+10000 e i Key: abort del processo)
       [0x800, 0xffff, 0x10000, 0x1f600, Notcurses::Key::UP, Notcurses::Key::F01, 0x1b, 0x85, 0].each do |id|
         expect { described_class.new(std, sections: item_sc.call(id)) }.to raise_error(ArgumentError)
       end
-      expect { described_class.new(std, sections: [{ name: "a", shortcut: ev(0), items: ["x"] }]) }
+      expect { described_class.new(std, sections: [{name: "a", shortcut: ev(0), items: ["x"]}]) }
         .to raise_error(ArgumentError)
       expect { described_class.new(std, sections: sections, bottom: 1) }.to raise_error(TypeError)
       expect { described_class.new(std, sections: sections, header_channels: "grigio") }.to raise_error(TypeError)
@@ -468,8 +468,8 @@ RSpec.describe Notcurses::Menu do
 
     it "accetta scorciatoie di voci fino a U+07FF e colori come Channels" do
       grey = Notcurses::Channels.new.with_fg_rgb24(0x808080)
-      secs = [{ name: "S", items: [{ desc: "é", shortcut: ev("é".ord, modifiers: [:alt]) },
-                                   { desc: "ߛ", shortcut: ev(0x7ff) }] }]
+      secs = [{name: "S", items: [{desc: "é", shortcut: ev("é".ord, modifiers: [:alt])},
+        {desc: "ߛ", shortcut: ev(0x7ff)}]}]
       described_class.open(std, sections: secs, header_channels: grey, section_channels: grey.value) do |menu|
         menu.unroll(0)
         expect(menu.selected.shortcut.alt?).to be true

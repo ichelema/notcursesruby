@@ -35,7 +35,7 @@ module Notcurses
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
       def initialize(parent, text: "", channels: FIELD_CHANNELS, focused_channels: FOCUSED_CHANNELS, size: nil, weight: nil,
-                     &block)
+        &block)
         @text = Text.check!(text, "text", Text.host(parent))
         @position = @text.grapheme_clusters.size
         @first = 0

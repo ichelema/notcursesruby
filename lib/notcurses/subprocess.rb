@@ -83,7 +83,7 @@ module Notcurses
       raise ArgumentError, "program è vuoto" if argv.first.empty?
 
       # execv: un nome senza "/" è relativo alla directory corrente (fd.c:205)
-      command = Util.bool!(path, "path") || argv.first.include?("/") ? argv.first : "./#{argv.first}"
+      command = (Util.bool!(path, "path") || argv.first.include?("/")) ? argv.first : "./#{argv.first}"
       environment = env.nil? ? nil : env!(env)
       reader = spawn!(environment, [command, argv.first], argv.drop(1))
       begin
@@ -120,7 +120,7 @@ module Notcurses
     # @raise [Exception] la prima eccezione sollevata dal blocco o da on_done:
     #   (una volta sola)
     def close = super
-    alias destroy close
+    alias_method :destroy, :close
 
     private
 
@@ -145,7 +145,7 @@ module Notcurses
       begin
         spawn_args = environment ? [environment, command, *args] : [command, *args]
         @pid = Process.spawn(*spawn_args, in: File::NULL, out: writer, err: writer, close_others: true,
-                                          unsetenv_others: !environment.nil?)
+          unsetenv_others: !environment.nil?)
       rescue Exception # rubocop:disable Lint/RescueException
         reader.close
         raise

@@ -23,7 +23,7 @@ RSpec.describe "API pubblica" do
     api_modules.flat_map do |mod|
       own = mod.public_instance_methods(false).map { |m| ["#{mod}##{m}", mod.instance_method(m).parameters] }
       own += mod.singleton_class.public_instance_methods(false).map { |m| ["#{mod}.#{m}", mod.method(m).parameters] }
-      if mod.is_a?(Class) && mod.private_instance_methods(false).include?(:initialize)
+      if mod.is_a?(Class) && mod.private_method_defined?(:initialize, false)
         own << ["#{mod}.new", mod.instance_method(:initialize).parameters]
       end
       own
@@ -33,7 +33,7 @@ RSpec.describe "API pubblica" do
   it "regola 7: nessun metodo pubblico ha posizionali opzionali (le opzioni con un default sono keyword)" do
     internal = %w[Notcurses::Cell.egc! Notcurses::Cell.from_c] # @api private
     offenders = public_signatures.reject { |name, _| internal.include?(name) }
-                                 .select { |_, params| params.any? { |type, _| type == :opt } }
+      .select { |_, params| params.any? { |type, _| type == :opt } }
     expect(offenders.map(&:first).sort).to eq([])
   end
 

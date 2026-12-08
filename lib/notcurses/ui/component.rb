@@ -463,12 +463,12 @@ module Notcurses
       rescue Exception => e # rubocop:disable Lint/RescueException
         begin
           close
-        rescue StandardError
+        rescue
           nil # conta l'errore della creazione, non quello della pulizia
         end
         begin
           @app.restore_focus_state(before)
-        rescue StandardError
+        rescue
           nil # before non può più avere il focus (chiuso, nascosto o fuori dal dialogo)
         end
         raise e
@@ -476,11 +476,13 @@ module Notcurses
 
       # Disegno del componente sul piano già cancellato.
       # @return [void]
-      def draw; end
+      def draw
+      end
 
       # Chiude le parti del componente prima del piano (i figli di un Container).
       # @return [void]
-      def close_parts; end
+      def close_parts
+      end
 
       # Scrive str nella riga y, dalla colonna x, tagliato a cols colonne e
       # allineato in quello spazio, con stile e colori attuali del piano.
@@ -490,7 +492,7 @@ module Notcurses
 
         unless align == :left
           gap = cols - Notcurses.strwidth(line)
-          x += align == :center ? gap / 2 : gap
+          x += (align == :center) ? gap / 2 : gap
         end
         @plane.putstr(line, y: y, x: x)
       rescue ArgumentError, PlaneError

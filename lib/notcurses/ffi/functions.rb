@@ -330,7 +330,7 @@ module Notcurses
     attach_function :ncvisual_simple_streamer, [:pointer, NcVisualOptions.by_ref, Timespec.by_ref, :pointer], :int
     # callback: int (*ncstreamcb)(struct ncvisual*, struct ncvisual_options*, const struct timespec*, void*)
     attach_function :ncvisual_stream, [:pointer, :pointer, :float, :pointer, NcVisualOptions.by_ref, :pointer], :int,
-                    blocking: true
+      blocking: true
 
     # --- ncblit ---
     attach_function :ncblit_rgba, [:pointer, :int, NcVisualOptions.by_ref], :int

@@ -116,15 +116,15 @@ module Notcurses
 
       # @return [Hash{Symbol => Integer, Symbol}] i campi, nell'ordine di +ncvgeom+
       def to_h
-        { pixy: @pixy, pixx: @pixx, cdimy: @cdimy, cdimx: @cdimx, rpixy: @rpixy, rpixx: @rpixx,
-          rcelly: @rcelly, rcellx: @rcellx, scaley: @scaley, scalex: @scalex, begy: @begy, begx: @begx,
-          leny: @leny, lenx: @lenx, maxpixely: @maxpixely, maxpixelx: @maxpixelx, blitter: @blitter }
+        {pixy: @pixy, pixx: @pixx, cdimy: @cdimy, cdimx: @cdimx, rpixy: @rpixy, rpixx: @rpixx,
+         rcelly: @rcelly, rcellx: @rcellx, scaley: @scaley, scalex: @scalex, begy: @begy, begx: @begx,
+         leny: @leny, lenx: @lenx, maxpixely: @maxpixely, maxpixelx: @maxpixelx, blitter: @blitter}
       end
 
       # @param other [Object] oggetto da confrontare
       # @return [Boolean]
       def ==(other) = other.is_a?(Geometry) && other.to_h == to_h
-      alias eql? ==
+      alias_method :eql?, :==
 
       # @return [Integer]
       def hash = [Geometry, to_h].hash
@@ -356,7 +356,7 @@ module Notcurses
         raise ArgumentError, "palette[#{i}] ha un indice di palette, non un colore RGB" if channel.palindex?
 
         r, g, b = channel.default? ? [255, 255, 255] : channel.rgb
-        [r, g, b, channel.alpha == :transparent ? 0 : 255].pack("C4")
+        [r, g, b, (channel.alpha == :transparent) ? 0 : 255].pack("C4")
       end
       buf = Internal.pixel_buffer(data, rows, cols, pstride, rowstride)
       indices = buf.get_bytes(0, rows * cols * pstride)
@@ -657,7 +657,7 @@ module Notcurses
       Guard.running_here? ? Guard.defer(self) : release_native!
       nil
     end
-    alias destroy close
+    alias_method :destroy, :close
 
     # +ncvisual_destroy+, una sola volta: da {#close}, all'uscita di
     # visual_guard o dalla coda di {Guard}. Non fa niente durante {#decode},
@@ -850,7 +850,7 @@ module Notcurses
           # resize e scrittura senza eccezioni asincrone in mezzo: il visual è tutto ruotato o tutto com'era
           Thread.handle_interrupt(Object => :never) do
             Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, new_rows, new_cols), VisualError,
-                        "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
+              "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
             bulk &&= Internal.buffer(ptr, new_rows, new_cols)
             bulk ? Internal.write_buffer(bulk, data, new_rows, new_cols) : Internal.write_pixels(ptr, data, new_cols)
           end
@@ -1073,8 +1073,8 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, parent o il contesto sono chiusi
     def create_plane(rows: nil, cols: nil, parent: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
-                     autogrow: false, vscroll: false, resize: nil, begy: 0, begx: 0, leny: 0, lenx: 0,
-                     **options, &block)
+      autogrow: false, vscroll: false, resize: nil, begy: 0, begx: 0, leny: 0, lenx: 0,
+      **options, &block)
       created = Guard.run do
         ctx = @context
         vopts = Internal.options(ctx, parent, **options)
@@ -1084,8 +1084,8 @@ module Notcurses
 
         area = parent ? parent.dims : ctx.dims
         opts, keep = Plane.build_options(context: ctx, parent_dims: area, rows: rows, cols: cols, y: y, x: x,
-                                         margins: margins, name: name, fixed: fixed, autogrow: autogrow,
-                                         vscroll: vscroll, resize: resize)
+          margins: margins, name: name, fixed: fixed, autogrow: autogrow,
+          vscroll: vscroll, resize: resize)
         ptr = with_region(begy, begx, leny, lenx) { |src, _| FFI.ncvisualplane_create(ctx.to_ptr, opts, src, vopts) }
         if ptr.null?
           ctx.planes_destroyed!
@@ -1264,7 +1264,7 @@ module Notcurses
             at = deadline[:tv_sec] + (deadline[:tv_nsec] / 1e9)
             next default_stream_frame(ctx, at) unless block
 
-            block.call(ctx.plane_for(FFI::NcVisualOptions.new(vopts)[:n]), at) == :stop ? 1 : 0
+            (block.call(ctx.plane_for(FFI::NcVisualOptions.new(vopts)[:n]), at) == :stop) ? 1 : 0
           end
         end
       end
@@ -1337,7 +1337,7 @@ module Notcurses
 
       # ncvisual_options da opzioni Ruby; plane resta referenziato dal chiamante.
       def options(ctx, plane, y: 0, x: 0, scale: :none, blitter: :default, pxoffy: 0, pxoffx: 0,
-                  no_degrade: false, blend: false, no_interpolate: false, transcolor: nil)
+        no_degrade: false, blend: false, no_interpolate: false, transcolor: nil)
         Guard.run do
           vopts = FFI::NcVisualOptions.new
           unless plane.nil?
@@ -1355,9 +1355,9 @@ module Notcurses
           vopts[:pxoffy] = Util.uint!(pxoffy, "pxoffy")
           vopts[:pxoffx] = Util.uint!(pxoffx, "pxoffx")
           flags = vflag | hflag |
-                  Util.flag(no_degrade, FFI::NCVISUAL_OPTION_NODEGRADE, "no_degrade") |
-                  Util.flag(blend, FFI::NCVISUAL_OPTION_BLEND, "blend") |
-                  Util.flag(no_interpolate, FFI::NCVISUAL_OPTION_NOINTERPOLATE, "no_interpolate")
+            Util.flag(no_degrade, FFI::NCVISUAL_OPTION_NODEGRADE, "no_degrade") |
+            Util.flag(blend, FFI::NCVISUAL_OPTION_BLEND, "blend") |
+            Util.flag(no_interpolate, FFI::NCVISUAL_OPTION_NOINTERPOLATE, "no_interpolate")
           unless transcolor.nil?
             vopts[:transcolor] = Util.integer!(transcolor, "transcolor", 0..0xffffff)
             flags |= FFI::NCVISUAL_OPTION_ADDALPHA
@@ -1440,10 +1440,10 @@ module Notcurses
         end
 
         bytes = if stride == line
-                  data.byteslice(0, rows * line)
-                else
-                  Array.new(rows) { |row| data.byteslice(row * stride, line) }.join
-                end
+          data.byteslice(0, rows * line)
+        else
+          Array.new(rows) { |row| data.byteslice(row * stride, line) }.join
+        end
         ::FFI::MemoryPointer.new(:uint8, bytes.bytesize).put_bytes(0, bytes)
       end
 
@@ -1481,7 +1481,7 @@ module Notcurses
         line = cols * 4
         stride = st[:rowstride]
         bytes = st[:data].read_bytes(((rows - 1) * stride) + line)
-        stride == line ? bytes : Array.new(rows) { |row| bytes.byteslice(row * stride, line) }.join
+        (stride == line) ? bytes : Array.new(rows) { |row| bytes.byteslice(row * stride, line) }.join
       end
 
       # Scrive data (rows x cols valori, a righe) nel buffer st in una sola

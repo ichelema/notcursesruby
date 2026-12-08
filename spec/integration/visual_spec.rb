@@ -25,7 +25,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
   # [pile, piani] secondo notcurses_debug
   def census(nc)
     text = nc.debug
-    [text.scan(/ pile \*/).size, text.lines.grep(/\A\d{4} off/).size]
+    [text.scan(" pile *").size, text.lines.grep(/\A\d{4} off/).size]
   end
 
   context "con un contesto" do

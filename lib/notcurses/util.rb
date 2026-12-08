@@ -14,16 +14,16 @@ module Notcurses
   module Util
     module_function
 
-    INT32 = (-0x8000_0000..0x7fff_ffff).freeze
-    UINT8 = (0..0xff).freeze
-    UINT16 = (0..0xffff).freeze
-    UINT32 = (0..0xffff_ffff).freeze
-    UINT64 = (0..0xffff_ffff_ffff_ffff).freeze
-    NONNEG_INT = (0..0x7fff_ffff).freeze
-    INT64 = (-0x8000_0000_0000_0000..0x7fff_ffff_ffff_ffff).freeze
+    INT32 = (-0x8000_0000..0x7fff_ffff)
+    UINT8 = (0..0xff)
+    UINT16 = (0..0xffff)
+    UINT32 = (0..0xffff_ffff)
+    UINT64 = (0..0xffff_ffff_ffff_ffff)
+    NONNEG_INT = (0..0x7fff_ffff)
+    INT64 = (-0x8000_0000_0000_0000..0x7fff_ffff_ffff_ffff)
     # Secondi di attesa dell'input: oltre time_t IO#wait_readable solleva
     # RangeError; 2^31 - 1 (circa 68 anni) sta anche in un time_t a 32 bit.
-    TIMEOUT = (0.0..0x7fff_ffff.to_f).freeze
+    TIMEOUT = (0.0..0x7fff_ffff.to_f)
 
     ALPHAS = {
       opaque: FFI::NCALPHA_OPAQUE,
@@ -196,9 +196,9 @@ module Notcurses
     # @raise [ArgumentError] se y o x sono negativi, o rows o cols valgono meno di 1
     def c_region(y, x, rows, cols)
       [y.nil? ? -1 : nonneg_int!(y, "y"),
-       x.nil? ? -1 : nonneg_int!(x, "x"),
-       rows.nil? ? 0 : integer!(rows, "rows", 1..UINT32.max),
-       cols.nil? ? 0 : integer!(cols, "cols", 1..UINT32.max)]
+        x.nil? ? -1 : nonneg_int!(x, "x"),
+        rows.nil? ? 0 : integer!(rows, "rows", 1..UINT32.max),
+        cols.nil? ? 0 : integer!(cols, "cols", 1..UINT32.max)]
     end
 
     # @param value [Object] valore da controllare
@@ -250,12 +250,12 @@ module Notcurses
       raise TypeError, "#{name} deve essere String, non #{value.class}" unless value.is_a?(String)
 
       s = if value.encoding == Encoding::UTF_8
-            value
-          elsif value.encoding == Encoding::BINARY
-            value.dup.force_encoding(Encoding::UTF_8)
-          else
-            value.encode(Encoding::UTF_8)
-          end
+        value
+      elsif value.encoding == Encoding::BINARY
+        value.dup.force_encoding(Encoding::UTF_8)
+      else
+        value.encode(Encoding::UTF_8)
+      end
       raise ArgumentError, "#{name} non è UTF-8 valido" unless s.valid_encoding?
       raise ArgumentError, "#{name} contiene un byte NUL" if s.include?("\0")
 
@@ -375,7 +375,7 @@ module Notcurses
     # giavanese, meetei mayek, kharoshthi, chakma, tulu-tigalari, dives akuru, zanabazar, soyombo, kawi. Kitty 0.51
     # disegna il coniugato largo 1 colonna, notcurses 3.0.17 e Ghostty 1.4 largo 2 (ICH-590).
     CONJUNCT_LINKERS = [0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0,
-                        0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack("U*").freeze
+      0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack("U*").freeze
     # Cerca sui byte: un testo senza i byte con cui cominciano i virama (0xE0, 0xE1, 0xEA, 0xF0: ASCII, CJK) esce in
     # 3-5 ms per 6 MB; un testo indiano, thai o emoji senza virama la paga a ogni carattere (6 MB in 94-219 ms,
     # 2026-12-08).
@@ -467,7 +467,7 @@ module Notcurses
       return value if value.is_a?(Integer) && table.value?(value)
 
       table.fetch(value) do
-        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(', ')}"
+        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
       end
     end
 

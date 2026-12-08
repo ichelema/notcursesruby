@@ -57,7 +57,7 @@ RSpec.describe Notcurses::Cell do
       expect(a).to eq(b)
       expect(a).to eql(b)
       expect(a.hash).to eq(b.hash)
-      expect({ a => 1 }[b]).to eq(1)
+      expect({a => 1}[b]).to eq(1)
       expect(a).not_to eq(described_class.new(egc: "x"))
       expect(a.with(egc: "y")).to eq(described_class.new(egc: "y", styles: :bold, channels: red))
       expect(a.with(styles: []).styles).to eq([])

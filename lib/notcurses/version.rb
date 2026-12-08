@@ -8,7 +8,7 @@ module Notcurses
 
   # Versione degli header C da cui è stato generato il layer FFI.
   HEADER_VERSION = [FFI::NOTCURSES_VERSION_MAJOR, FFI::NOTCURSES_VERSION_MINOR,
-                    FFI::NOTCURSES_VERSION_PATCH].join(".").freeze
+    FFI::NOTCURSES_VERSION_PATCH].join(".").freeze
 
   # Versione della libreria notcurses caricata a runtime (+notcurses_version+).
   #

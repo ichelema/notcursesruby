@@ -29,7 +29,7 @@ RSpec.describe Notcurses::Selector do
       plane = new_plane
       before = planes
       sel = described_class.new(plane, items: [%w[a uno], %w[bb due], "c"], title: "Titolo", secondary: "s",
-                                       footer: "f", default: 1)
+        footer: "f", default: 1)
       expect(sel.selected).to eq("bb")
       expect(sel.plane).to equal(plane)
       expect(sel.context).to equal(nc)
@@ -47,7 +47,7 @@ RSpec.describe Notcurses::Selector do
       described_class.open(new_plane, items: ["a", ["b"], ["c", nil], %w[d quattro]]) do |sel|
         expect([sel.selected, sel.next_item, sel.next_item, sel.next_item]).to eq(%w[a b c d])
       end
-      described_class.open(new_plane, items: { "x" => "ics", "y" => "ipsilon" }) do |sel|
+      described_class.open(new_plane, items: {"x" => "ics", "y" => "ipsilon"}) do |sel|
         expect([sel.selected, sel.next_item]).to eq(%w[x y])
       end
     end
@@ -157,7 +157,7 @@ RSpec.describe Notcurses::Selector do
     it "accetta i colori come Channels o Integer" do
       white_on_blue = Notcurses::Channels.combine(Notcurses::Channel.rgb(255, 255, 255), Notcurses::Channel.rgb(0, 0, 255))
       described_class.open(new_plane, items: %w[a], op_channels: white_on_blue, desc_channels: white_on_blue.value,
-                                      title_channels: white_on_blue, foot_channels: 0, box_channels: white_on_blue) do |sel|
+        title_channels: white_on_blue, foot_channels: 0, box_channels: white_on_blue) do |sel|
         expect(sel.selected).to eq("a")
       end
     end

@@ -42,12 +42,12 @@ RSpec.describe Notcurses::Plot do
       it "sceglie il blitter con la catena di ripieghi del C e il C usa lo stesso numero di slot" do
         caps = nc.capabilities
         expect(caps.quadrants? || caps.sextants? || caps.octants?).to be(false) # contesto headless
-        expected = { default: :half, ascii: :ascii, half: :half, quad: :half, sextant: :half, octant: :half,
-                     braille: :braille, pixel: :half, four_by_one: :half, eight_by_one: :half }
+        expected = {default: :half, ascii: :ascii, half: :half, quad: :half, sextant: :half, octant: :half,
+                    braille: :braille, pixel: :half, four_by_one: :half, eight_by_one: :half}
         expected.each do |requested, blitter|
           plot = described_class.new(new_plane(rows: 2, cols: 10), blitter: requested)
           expect(plot.blitter).to eq(blitter), "blitter #{requested}"
-          expect(plot.slot_count).to eq(blitter == :braille ? 20 : 10)
+          expect(plot.slot_count).to eq((blitter == :braille) ? 20 : 10)
           # dopo un salto il C ha slotx = slot_count: x C 1 è in finestra, 0 è dietro
           expect(plot.add_sample(10**12, 4)).to be(true)
           expect(raw_sample(plot, 1).first).to eq(0), "blitter #{requested}"
@@ -57,9 +57,9 @@ RSpec.describe Notcurses::Plot do
       end
 
       it "calcola gli slot con range_x e label_ticks come il C" do
-        { [{ range_x: 5 }, :ascii, 20] => 5, [{ range_x: 50 }, :ascii, 20] => 20,
-          [{ label_ticks: true }, :ascii, 20] => 13, [{ label_ticks: true }, :braille, 20] => 26,
-          [{ label_ticks: true, range_x: 4 }, :ascii, 10] => 3 }.each do |(opts, requested, cols), slots|
+        {[{range_x: 5}, :ascii, 20] => 5, [{range_x: 50}, :ascii, 20] => 20,
+         [{label_ticks: true}, :ascii, 20] => 13, [{label_ticks: true}, :braille, 20] => 26,
+         [{label_ticks: true, range_x: 4}, :ascii, 10] => 3}.each do |(opts, requested, cols), slots|
           plot = described_class.new(new_plane(cols: cols), blitter: requested, **opts)
           expect(plot.slot_count).to eq(slots), opts.inspect
           plot.add_sample(10**9, 1)
@@ -84,8 +84,8 @@ RSpec.describe Notcurses::Plot do
         title = +"TITOLO"
         plane = new_plane(cols: 30)
         plot = described_class.new(plane, title: title, label_ticks: true, max_channels: Notcurses::Channels.new(value: 0),
-                                          min_channels: 0, legend_style: %i[bold], exponential: true,
-                                          print_sample: true)
+          min_channels: 0, legend_style: %i[bold], exponential: true,
+          print_sample: true)
         title.replace("XXXXXX")
         plot.add_sample(0, 10)
         expect(plane.contents).to include("TITOLO")
@@ -136,7 +136,7 @@ RSpec.describe Notcurses::Plot do
       it "passa al C il blocco scelto con NODEGRADE: se il C non lo ha, fallisce invece di cambiare gli slot" do
         # capacità finte con i quadranti: il Ruby sceglie :quad (2 slot per colonna), il C non li ha
         fake = instance_double(Notcurses::Capabilities, utf8?: true, braille?: true, octants?: false,
-                                                        sextants?: false, quadrants?: true, halfblocks?: true)
+          sextants?: false, quadrants?: true, halfblocks?: true)
         allow(nc).to receive(:capabilities).and_return(fake)
         plane = new_plane
         expect { described_class.new(plane, blitter: :quad) }.to raise_error(Notcurses::WidgetError, /NULL/)
@@ -244,7 +244,7 @@ RSpec.describe Notcurses::Plot do
       # Limite di 3.0.17 documentato, non aggirato (plot.c:298-306): fallisce se un notcurses nuovo lo cambia.
       # Sopra il limite la conversione C è indefinita: "184.47P" su x86-64-v4, "0.00" su x86-64 generico (CI).
       it "con label_ticks le etichette sono sbagliate sopra circa 1.8e17 (limite di 3.0.17)" do
-        { 10**17 => [%w[100.00P]], 2 * 10**17 => [%w[184.47P], %w[0.00]] }.each do |value, labels|
+        {10**17 => [%w[100.00P]], 2 * 10**17 => [%w[184.47P], %w[0.00]]}.each do |value, labels|
           plot = described_class.new(new_plane, label_ticks: true, blitter: :ascii) # add_sample somma: un grafico nuovo
           plot.add_sample(0, value)
           expect(labels).to include((0...3).map { |y| plot.plane.contents(y: y, rows: 1, cols: 7) }.uniq)

@@ -132,7 +132,7 @@ RSpec.describe Notcurses::Key do
 
   it "copre tutte le costanti NCKEY_* tranne i modificatori" do
     ffi_keys = Notcurses::FFI.constants.grep(/\ANCKEY_/).reject { |c| c.to_s.start_with?("NCKEY_MOD_") }
-    renamed = { NCKEY_END: :END_KEY, NCKEY_BEGIN: :BEGIN_KEY }
+    renamed = {NCKEY_END: :END_KEY, NCKEY_BEGIN: :BEGIN_KEY}
     ffi_keys.each do |c|
       name = renamed.fetch(c) { c.to_s.delete_prefix("NCKEY_").to_sym }
       expect(described_class.const_get(name)).to eq(Notcurses::FFI.const_get(c)), "manca Key::#{name}"

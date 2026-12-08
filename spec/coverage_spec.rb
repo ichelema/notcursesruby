@@ -109,23 +109,23 @@ RSpec.describe "Copertura delle funzioni FFI" do
     "ncmenu_mouse_selected" => :menu_mouse
   }
   %w[ncreel_create ncreel_plane ncreel_add ncreel_tabletcount ncreel_del ncreel_redraw ncreel_offer_input
-     ncreel_focused ncreel_next ncreel_prev ncreel_destroy nctablet_plane nctablet_userptr].each do |name|
+    ncreel_focused ncreel_next ncreel_prev ncreel_destroy nctablet_plane nctablet_userptr].each do |name|
     excluded[name] = :reel
   end
   %w[nccell_set_styles nccell_styles nccell_on_styles nccell_off_styles nccell_double_wide_p
-     nccell_cols nccellcmp nccell_set_fg_default nccell_set_bg_default nccell_set_fg_alpha
-     nccell_set_bg_alpha nccell_set_bchannel nccell_set_fchannel nccell_set_channels nccell_channels nccell_bchannel
-     nccell_fchannel nccell_fg_rgb nccell_bg_rgb nccell_fg_alpha nccell_bg_alpha nccell_fg_rgb8 nccell_bg_rgb8
-     nccell_set_fg_rgb8 nccell_set_fg_rgb8_clipped nccell_set_fg_rgb nccell_set_fg_palindex nccell_fg_palindex
-     nccell_set_bg_rgb8 nccell_set_bg_rgb8_clipped nccell_set_bg_rgb nccell_set_bg_palindex nccell_bg_palindex
-     nccell_fg_default_p nccell_fg_palindex_p nccell_bg_default_p nccell_bg_palindex_p].each do |name|
+    nccell_cols nccellcmp nccell_set_fg_default nccell_set_bg_default nccell_set_fg_alpha
+    nccell_set_bg_alpha nccell_set_bchannel nccell_set_fchannel nccell_set_channels nccell_channels nccell_bchannel
+    nccell_fchannel nccell_fg_rgb nccell_bg_rgb nccell_fg_alpha nccell_bg_alpha nccell_fg_rgb8 nccell_bg_rgb8
+    nccell_set_fg_rgb8 nccell_set_fg_rgb8_clipped nccell_set_fg_rgb nccell_set_fg_palindex nccell_fg_palindex
+    nccell_set_bg_rgb8 nccell_set_bg_rgb8_clipped nccell_set_bg_rgb nccell_set_bg_palindex nccell_bg_palindex
+    nccell_fg_default_p nccell_fg_palindex_p nccell_bg_default_p nccell_bg_palindex_p].each do |name|
     excluded[name] = :cell_value
   end
   excluded.freeze
 
   it "ogni funzione FFI è chiamata dal wrapper o esclusa con un motivo" do
     missing = (attached + inline) - used - excluded.keys
-    expect(missing).to be_empty, "funzioni né usate né escluse: #{missing.join(', ')}"
+    expect(missing).to be_empty, "funzioni né usate né escluse: #{missing.join(", ")}"
   end
 
   it "le esclusioni riguardano solo funzioni esistenti e non usate, ognuna con un motivo" do

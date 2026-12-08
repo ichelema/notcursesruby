@@ -14,10 +14,10 @@ module Notcurses
     # reimplementazioni delle funzioni static inline; free viene da
     # libnotcurses-core (ncpalette_free, functions.rb).
     ffi_lib ["notcurses", "libnotcurses.so", "libnotcurses.dylib",
-             "libnotcurses.so.3", "libnotcurses.3.dylib"],
-            ["notcurses-core", "libnotcurses-core.so", "libnotcurses-core.dylib",
-             "libnotcurses-core.so.3", "libnotcurses-core.3.dylib"],
-            ::FFI::Library::LIBC
+      "libnotcurses.so.3", "libnotcurses.3.dylib"],
+      ["notcurses-core", "libnotcurses-core.so", "libnotcurses-core.dylib",
+        "libnotcurses-core.so.3", "libnotcurses-core.3.dylib"],
+      ::FFI::Library::LIBC
   end
 end
 

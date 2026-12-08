@@ -96,7 +96,7 @@ module Notcurses
         ctx.check_not_in_callback!("Reader.new", WidgetError)
         opts = FFI::NcReaderOptions.new
         opts[:flags] = Util.flag(no_cmd_keys, FFI::NCREADER_OPTION_NOCMDKEYS, "no_cmd_keys") |
-                       Util.flag(cursor, FFI::NCREADER_OPTION_CURSOR, "cursor")
+          Util.flag(cursor, FFI::NCREADER_OPTION_CURSOR, "cursor")
         @no_cmd_keys = no_cmd_keys
         @manage_cursor = cursor
         # ncplane_put farebbe scorrere o crescere solo la vista (reader.c:90-104)
@@ -372,7 +372,7 @@ module Notcurses
         ptr = to_ptr
         view = @plane.to_ptr
         if FFI.ncplane_dim_y(view) != @dims[0] || FFI.ncplane_dim_x(view) != @dims[1] ||
-           FFI.ncplane_scrolling_p(view) || FFI.ncplane_autogrow_p(view)
+            FFI.ncplane_scrolling_p(view) || FFI.ncplane_autogrow_p(view)
           raise WidgetError, "il piano del reader è stato ridimensionato o ha attivato scrolling o autogrow"
         end
 
@@ -520,7 +520,7 @@ module Notcurses
         st = Internals.new(ptr)
         text = st[:textarea]
         text if st[:ncp] == FFI.ncreader_plane(ptr) && !text.null? &&
-                FFI.ncplane_dim_y(text) == @dims[0] && FFI.ncplane_dim_x(text) == @dims[1]
+          FFI.ncplane_dim_y(text) == @dims[0] && FFI.ncplane_dim_x(text) == @dims[1]
       end
     end
 

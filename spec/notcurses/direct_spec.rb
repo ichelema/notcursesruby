@@ -12,7 +12,7 @@ require_relative "../support/nc_helpers"
 # Helper delle spec di Notcurses::Direct: contesti su /dev/null o su un file
 # temporaneo (mai un TTY), terminfo fisso, input scartato.
 module DirectSpecHelpers
-  OPTIONS = { output: "/dev/null", termtype: "xterm-256color", drain_input: true }.freeze
+  OPTIONS = {output: "/dev/null", termtype: "xterm-256color", drain_input: true}.freeze
   DATA_DIR = NcHelpers::DATA_DIR
   LIB_DIR = File.expand_path("../../lib", __dir__)
 
@@ -30,7 +30,7 @@ module DirectSpecHelpers
         "\x02\x02".b + lzw + "\x00".b
     end
     gif = "GIF89a\x01\x00\x01\x00\x80\x00\x00".b + "\xFF\xFF\xFF\x00\x00\x00".b +
-          frame.call("\x44\x01".b) + frame.call("\x4C\x01".b) + "\x3B".b
+      frame.call("\x44\x01".b) + frame.call("\x4C\x01".b) + "\x3B".b
     File.binwrite(path, gif)
     path
   end
@@ -42,7 +42,7 @@ module DirectSpecHelpers
         "\x02\x02".b + lzw + "\x00".b
     end
     gif = "GIF89a\x01\x00\x03\x00\x80\x00\x00".b + "\xFF\xFF\xFF\x00\x00\x00".b +
-          frame.call("\x84\x0B".b) + frame.call("\x8C\x0B".b) + "\x3B".b
+      frame.call("\x84\x0B".b) + frame.call("\x8C\x0B".b) + "\x3B".b
     File.binwrite(path, gif)
     path
   end
@@ -230,10 +230,10 @@ RSpec.describe Notcurses::Direct do
       allow(ffi).to receive(:ncdirect_init).and_return(::FFI::Pointer::NULL)
       expect do
         Notcurses::Direct.new(output: "/dev/null", inhibit_setlocale: true, inhibit_cbreak: true,
-                              no_quit_sighandlers: false, verbose: true, very_verbose: true)
+          no_quit_sighandlers: false, verbose: true, very_verbose: true)
       end.to raise_error(Notcurses::InitError, /NULL/)
       expected = ffi::NCDIRECT_OPTION_INHIBIT_SETLOCALE | ffi::NCDIRECT_OPTION_INHIBIT_CBREAK |
-                 ffi::NCDIRECT_OPTION_VERBOSE | ffi::NCDIRECT_OPTION_VERY_VERBOSE
+        ffi::NCDIRECT_OPTION_VERBOSE | ffi::NCDIRECT_OPTION_VERY_VERBOSE
       expect(ffi).to have_received(:ncdirect_init).with(nil, an_instance_of(::FFI::Pointer), expected)
       expect(Notcurses.active_context).to be_nil
 
@@ -282,7 +282,7 @@ RSpec.describe Notcurses::Direct do
                    "Notcurses::Direct.open(#{output}, termtype: 'xterm-256color', drain_input: true) { |d| d.putstr('x') }; " \
                    "print \"after\\n\""
           pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                      in: File::NULL, out: stdout, err: File::NULL)
+            in: File::NULL, out: stdout, err: File::NULL)
           _, status = Process.wait2(pid)
           expect(status.exitstatus).to eq(0), output
           expect(File.binread(stdout)).to eq(expected), output
@@ -298,10 +298,10 @@ RSpec.describe Notcurses::Direct do
         stdout = File.join(dir, "stdout")
         script = "require 'notcurses'; module C; extend FFI::Library; ffi_lib FFI::Library::LIBC; " \
                  "attach_function :puts, [:string], :int; end; " \
-                 "d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', " \
+                 "d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', " \
                  "drain_input: true); C.puts('native-before'); d.close; C.puts('native-after')"
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                    in: File::NULL, out: stdout, err: File::NULL)
+          in: File::NULL, out: stdout, err: File::NULL)
         _, status = Process.wait2(pid)
         expect(status.exitstatus).to eq(0)
         expect(File.binread(stdout)).to eq("native-before\nnative-after\n")
@@ -313,29 +313,29 @@ RSpec.describe Notcurses::Direct do
     {
       # $stdout di Ruby è un altro IO, chiuso: prima il flush sollevava IOError e il fd 1 non veniva silenziato
       "$stdout chiuso" => ['$stdout = File.open(File::NULL, "w"); $stdout.close', 'STDOUT.write("after\\n")',
-                           "after\n", ""],
+        "after\n", ""],
       # $stdout senza flush: prima close sollevava NoMethodError
       "$stdout senza flush" => ["w = Object.new; def w.write(*) = 0; $stdout = w", 'STDOUT.write("after\\n")',
-                                "after\n", ""],
+        "after\n", ""],
       # FD_CLOEXEC del fd 1: prima reopen lo toglieva
       "close_on_exec" => ["STDOUT.close_on_exec = true", 'STDOUT.write("after " + STDOUT.close_on_exec?.to_s + "\\n")',
-                          "after true\n", ""],
+        "after true\n", ""],
       # fd 1 chiuso (con close della libc: STDOUT.close non chiude i fd da 0 a 2): fopen dà all'output il fd 1, e
       # prima il ripristino dopo fclose sollevava Errno::EBADF; dopo close il fd 1 è di nuovo chiuso
       "fd 1 chiuso" => ["module C; extend FFI::Library; ffi_lib FFI::Library::LIBC; " \
                         "attach_function :close, [:int], :int; end; C.close(1)",
-                        'STDERR.write(begin; IO.for_fd(1, autoclose: false).stat; "aperto"; rescue Errno::EBADF; "chiuso"; end)',
-                        nil, "chiuso"]
+        'STDERR.write(begin; IO.for_fd(1, autoclose: false).stat; "aperto"; rescue Errno::EBADF; "chiuso"; end)',
+        nil, "chiuso"]
     }.each do |name, (setup, check, out, err)|
       it "close con output: su un file e #{name} non scrive il reset sullo stdout e non solleva" do
         Dir.mktmpdir do |dir|
           stdout = File.join(dir, "stdout")
           stderr = File.join(dir, "stderr")
           script = "require 'notcurses'; #{setup}; " \
-                   "d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', " \
+                   "d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', " \
                    "drain_input: true); d.close; #{check}"
           pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                      in: File::NULL, out: stdout, err: stderr)
+            in: File::NULL, out: stdout, err: stderr)
           _, status = Process.wait2(pid)
           expect([status.exitstatus, File.read(stderr)]).to eq([0, err]), name
           expect(File.binread(stdout)).to eq(out), name if out
@@ -351,7 +351,7 @@ RSpec.describe Notcurses::Direct do
         script = <<~RUBY
           require 'notcurses'
           require 'fcntl'
-          d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', drain_input: true)
+          d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', drain_input: true)
           begin
             d.close
             STDERR.write('nessun errore ')
@@ -378,7 +378,7 @@ RSpec.describe Notcurses::Direct do
       Dir.mktmpdir do |dir|
         script = <<~RUBY
           require 'notcurses'
-          d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', drain_input: true)
+          d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', drain_input: true)
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
@@ -400,12 +400,12 @@ RSpec.describe Notcurses::Direct do
           resume << true
           a.join
           tp.disable
-          Notcurses::Direct.open(output: #{File.join(dir, 'out2').dump}, termtype: 'xterm-256color', drain_input: true) { nil }
+          Notcurses::Direct.open(output: #{File.join(dir, "out2").dump}, termtype: 'xterm-256color', drain_input: true) { nil }
           STDERR.write('ok')
         RUBY
         err = File.join(dir, "stderr")
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                    in: File::NULL, out: File::NULL, err: err)
+          in: File::NULL, out: File::NULL, err: err)
         _, status = Process.wait2(pid)
         expect([status.exitstatus, File.read(err)]).to eq([0, "ok"])
       end
@@ -460,12 +460,12 @@ RSpec.describe Notcurses::Direct do
           tp.disable
           same_fds = Dir.children(#{NcHelpers::FD_DIR.dump}).size == fds # FILE* dell'output e copia del fd 1 chiusi
           STDERR.write([result, busy, Notcurses.active_context.inspect, ENV['TERM'], stdout_ino.call == fd1, same_fds].inspect)
-          Notcurses::Direct.open(output: #{File.join(dir, 'out2').dump}, termtype: 'xterm-256color', drain_input: true) { nil }
+          Notcurses::Direct.open(output: #{File.join(dir, "out2").dump}, termtype: 'xterm-256color', drain_input: true) { nil }
           STDERR.write(' riaperto')
         RUBY
         err = File.join(dir, "stderr")
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                    in: File::NULL, out: File.join(dir, "stdout"), err: err)
+          in: File::NULL, out: File.join(dir, "stdout"), err: err)
         status = begin
           Timeout.timeout(30) { Process.wait2(pid)[1] }
         rescue Timeout::Error
@@ -482,7 +482,7 @@ RSpec.describe Notcurses::Direct do
         stdout = File.join(dir, "stdout")
         script = <<~RUBY
           require 'notcurses'
-          d = Notcurses::Direct.new(output: #{File.join(dir, 'out').dump}, termtype: 'xterm-256color', drain_input: true)
+          d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', drain_input: true)
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:return) do |t|
@@ -500,7 +500,7 @@ RSpec.describe Notcurses::Direct do
           STDOUT.write("after\\n")
         RUBY
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                    in: File::NULL, out: stdout, err: File::NULL)
+          in: File::NULL, out: stdout, err: File::NULL)
         _, status = Process.wait2(pid)
         expect(status.exitstatus).to eq(0)
         expect(File.binread(stdout)).to eq("after\n")
@@ -513,7 +513,7 @@ RSpec.describe Notcurses::Direct do
         script = "require 'notcurses'; d = Notcurses::Direct.new(output: #{path.inspect}, " \
                  "termtype: 'xterm-256color', drain_input: true); d.set_fg_rgb(1, 2, 3)"
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
-                    in: File::NULL, out: File::NULL, err: File::NULL)
+          in: File::NULL, out: File::NULL, err: File::NULL)
         _, status = Process.wait2(pid)
         expect(status.exitstatus).to eq(0)
         expect(File.binread(path)).to eq("\e[38;2;1;2;3m\e[39m")
@@ -649,7 +649,7 @@ RSpec.describe Notcurses::Direct do
         expect(written { expect(d.print_aligned("ciao", y: 2, align: :right)).to eq(4) }).to eq("\e[3;77Hciao")
         expect(written { d.print_aligned("ciao", y: 2, align: :center) }).to eq("\e[3;39Hciao")
         expect(written { d.print_aligned("ciao") }).to eq("\e[1Gciao")
-        expect(written { d.print_aligned("x" * 100, y: 1, align: :right) }).to eq("\e[2;1H#{'x' * 100}")
+        expect(written { d.print_aligned("x" * 100, y: 1, align: :right) }).to eq("\e[2;1H#{"x" * 100}")
         expect(written { d.print_aligned("中", y: 0, align: :right, channels: red) })
           .to eq("\e[1;79H\e[38;2;255;0;0m中")
       end
@@ -750,7 +750,7 @@ RSpec.describe Notcurses::Direct do
           scheduler = Class.new do
             attr_reader :calls
 
-            def initialize = @calls = { io_wait: 0, io_write: 0 }
+            def initialize = @calls = {io_wait: 0, io_write: 0}
 
             def io_write(io, buffer, _length, offset = 0)
               @calls[:io_write] += 1
@@ -789,7 +789,7 @@ RSpec.describe Notcurses::Direct do
               counts << scheduler.calls.dup
             end
           end.join
-          expect(counts).to eq([{ io_wait: 1, io_write: 1 }] * 2)
+          expect(counts).to eq([{io_wait: 1, io_write: 1}] * 2)
           expect(out).to have_received(:wait_writable).once
           expect(ffi).to have_received(:ncdirect_putstr).with(anything, 0, "")
           expect(text).to eq(long)
@@ -880,7 +880,7 @@ RSpec.describe Notcurses::Direct do
       end
 
       it "box disegna gli stili predefiniti" do
-        { light: "┌──┐", heavy: "┏━━┓", rounded: "╭──╮", double: "╔══╗", ascii: "/--\\" }.each do |set, top|
+        {light: "┌──┐", heavy: "┏━━┓", rounded: "╭──╮", double: "╔══╗", ascii: "/--\\"}.each do |set, top|
           out = written { expect(d.box(3, 4, set: set)).to equal(d) }
           expect(out).to start_with(top), set.to_s
         end
@@ -922,7 +922,7 @@ RSpec.describe Notcurses::Direct do
 
       it "le predicate can_*? restituiscono booleani" do
         %i[can_utf8? can_truecolor? can_change_color? can_fade? can_open_images? can_open_videos? can_halfblock?
-           can_quadrant? can_sextant? can_octant? can_braille? can_pixel? can_get_cursor?].each do |m|
+          can_quadrant? can_sextant? can_octant? can_braille? can_pixel? can_get_cursor?].each do |m|
           expect(d.public_send(m)).to be(true).or(be(false)), m.to_s
         end
         expect(d.can_utf8?).to be(true)

@@ -16,7 +16,7 @@ module Notcurses
   class Pixel
     # @return [Integer] valore a 32 bit, come +uint32_t+ in memoria
     attr_reader :value
-    alias to_i value
+    alias_method :to_i, :value
 
     # @param value [Integer] valore a 32 bit
     # @raise [TypeError] se value non è Integer
@@ -102,7 +102,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
     def ==(other) = other.is_a?(Pixel) && other.value == @value
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Pixel, @value].hash

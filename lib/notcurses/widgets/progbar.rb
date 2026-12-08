@@ -142,7 +142,7 @@ module Notcurses
         view = @plane.to_ptr
         rows = FFI.ncplane_dim_y(view)
         cols = FFI.ncplane_dim_x(view)
-        range = cols > rows ? cols : rows
+        range = (cols > rows) ? cols : rows
         loop do
           chunks = (range * p).to_i
           return p if chunks >= range || ((p - ((1.0 / range) * chunks)) * (range * 8.0)).to_i < 8

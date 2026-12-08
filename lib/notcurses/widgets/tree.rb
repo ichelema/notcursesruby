@@ -381,7 +381,7 @@ module Notcurses
         @nodes.size
       end
     end
-    alias size count
+    alias_method :size, :count
 
     # @return [Boolean] true se l'albero non ha voci
     # @raise [ClosedError] se l'albero è chiuso
@@ -579,7 +579,7 @@ module Notcurses
       nodes = @roots
       path.each_with_index do |idx, depth|
         last = depth == path.size - 1
-        limit = last && insert ? nodes.size : nodes.size - 1
+        limit = (last && insert) ? nodes.size : nodes.size - 1
         Util.integer!(idx, "path[#{depth}]", 0..[limit, 0].max)
         raise ArgumentError, "path #{path.inspect}: al livello #{depth} non c'è la voce #{idx}" if idx > limit
 

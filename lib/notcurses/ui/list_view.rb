@@ -133,7 +133,7 @@ module Notcurses
           chosen = @top + row == @selected
           highlight = chosen && focused?
           @plane.channels = highlight ? @focused_channels : @channels
-          @plane.styles = chosen && !highlight ? :bold : 0
+          @plane.styles = (chosen && !highlight) ? :bold : 0
           line = Text.truncate(item, cols)
           line += " " * (cols - Notcurses.strwidth(line)) if highlight
           put_text(row, line)

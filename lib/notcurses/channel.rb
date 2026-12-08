@@ -16,7 +16,7 @@ module Notcurses
   class Channel
     # @return [Integer] valore a 32 bit
     attr_reader :value
-    alias to_i value
+    alias_method :to_i, :value
 
     # @param value [Integer] valore a 32 bit (0 = colore di default, opaco)
     # @raise [TypeError] se value non è Integer
@@ -163,7 +163,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
     def ==(other) = other.is_a?(Channel) && other.value == @value
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Channel, @value].hash
@@ -171,9 +171,9 @@ module Notcurses
     # @return [String]
     def inspect
       mode = if default? then "default"
-             elsif palindex? then "palindex=#{palindex}"
-             else format("rgb=%06x", rgb24)
-             end
+      elsif palindex? then "palindex=#{palindex}"
+      else format("rgb=%06x", rgb24)
+      end
       format("#<Notcurses::Channel 0x%<v>08x %<mode>s alpha=%<a>s>", v: @value, mode: mode, a: alpha)
     end
 
@@ -200,7 +200,7 @@ module Notcurses
   class Channels
     # @return [Integer] valore a 64 bit
     attr_reader :value
-    alias to_i value
+    alias_method :to_i, :value
 
     # @param value [Integer] valore a 64 bit (0 = entrambi i canali di default)
     # @raise [TypeError] se value non è Integer
@@ -234,7 +234,7 @@ module Notcurses
     # @return [Channels]
     # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
     def self.rgb(fr, fg, fb, br, bg, bb)
-      { fr: fr, fg: fg, fb: fb, br: br, bg: bg, bb: bb }.each { |name, v| Util.uint8!(v, name.to_s) }
+      {fr: fr, fg: fg, fb: fb, br: br, bg: bg, bb: bb}.each { |name, v| Util.uint8!(v, name.to_s) }
       new(value: FFI.NCCHANNELS_INITIALIZER(fr, fg, fb, br, bg, bb))
     end
 
@@ -444,7 +444,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
     def ==(other) = other.is_a?(Channels) && other.value == @value
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Channels, @value].hash

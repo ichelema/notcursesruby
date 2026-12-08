@@ -111,7 +111,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     out, status, timed_out = run_child(interrupt_script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("Notcurses::Context: Interrupt, active_context=nil", "Notcurses::Context: riaperto",
-                           "Notcurses::Direct: Interrupt, active_context=nil", "Notcurses::Direct: riaperto", "fine")
+      "Notcurses::Direct: Interrupt, active_context=nil", "Notcurses::Direct: riaperto", "fine")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -219,8 +219,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       nil
     end
     out_r, out_w = IO.pipe
-    pid = spawn({ "NC_CLASS" => klass, "NC_TTY" => slave.path }.merge(env), RbConfig.ruby, "-I", lib_dir, "-e",
-                mute_init_script, in: slave, out: out_w, err: out_w)
+    pid = spawn({"NC_CLASS" => klass, "NC_TTY" => slave.path}.merge(env), RbConfig.ruby, "-I", lib_dir, "-e",
+      mute_init_script, in: slave, out: out_w, err: out_w)
     out_w.close
     output = Thread.new { out_r.read }
     limit = now.call + 10
@@ -244,7 +244,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   end
 
   %w[Context Direct].product([%i[TERM], %i[INT], %i[INT INT]]).each do |klass, signals|
-    it "#{klass}.new con un terminale che non risponde mai: #{signals.join(' + ')} ferma il processo entro 5 s e " \
+    it "#{klass}.new con un terminale che non risponde mai: #{signals.join(" + ")} ferma il processo entro 5 s e " \
        "ripristina il terminale" do
       status, elapsed, before, after, log, out = run_mute_init(klass, signals)
       expect([status.termsig, elapsed < 5]).to eq([Signal.list.fetch(signals.last.to_s), true]), out
@@ -259,7 +259,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     # review della PR #33: con un trap('TERM') { exit } il segnale diventa una SystemExit, e new aspettava senza limite
     it "#{klass}.new con un terminale che non risponde mai: exit da un trap('TERM') chiude il processo entro 5 s " \
        "con il suo stato e ripristina il terminale" do
-      status, elapsed, before, after, _log, out = run_mute_init(klass, signals, env: { "NC_TRAP" => "1" })
+      status, elapsed, before, after, _log, out = run_mute_init(klass, signals, env: {"NC_TRAP" => "1"})
       expect([status.exitstatus, elapsed < 5]).to eq([3, true]), out
       expect(after).to eq(before)
     end
@@ -313,9 +313,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     out, status, timed_out = run_child(daemon_script, timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("Notcurses::Context: Notcurses::ContextError echo=false closed=false dims=2",
-                           "Notcurses::Context: chiuso echo=true",
-                           "Notcurses::Direct: Notcurses::DirectError echo=false closed=false dims=2",
-                           "Notcurses::Direct: chiuso echo=true", "token 1", "daemon true")
+      "Notcurses::Context: chiuso echo=true",
+      "Notcurses::Direct: Notcurses::DirectError echo=false closed=false dims=2",
+      "Notcurses::Direct: chiuso echo=true", "token 1", "daemon true")
     expect(out).not_to include("nessun errore")
     expect(status.exitstatus).to eq(0), out
   end
@@ -421,7 +421,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(out).to match(/^timeout nil 0\.3$/)
     expect(out[/^get a ticks (\d+)$/, 1].to_i).to be > 20 # 0,5 s di attesa: gli altri thread girano
     expect(out).to include("get2 b\n", "getvec x,y,z,UP\n", "getvec_vuoto []\n", "alt x true [:alt]\n",
-                           "interrupt ok\n", "dopo_interrupt nil\n")
+      "interrupt ok\n", "dopo_interrupt nil\n")
     expect(out).to end_with("fine\n")
   end
 
@@ -635,7 +635,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # Il C porta il frame alla riga 0 e fa scorrere lo schermo di y - 1 = 4 righe (direct.c:442-455). Se un sixel
   # sull'ultima riga fa scorrere lo schermo, lo schermo scorre a ogni frame: non c'è una riga libera da lasciare.
   it "stream con :pixel di un frame alto quanto lo schermo parte dalla riga 0 a ogni frame, come prima" do
-    full = { row: 5, scale: :stretch, max_geometry: false }
+    full = {row: 5, scale: :stretch, max_geometry: false}
     expect(sixel_frames(**full, scroll: false)).to eq([[0, 4, 24]] * 4)
     expect(sixel_frames(**full, scroll: true)).to eq([[0, 4, 24], [0, 5, 24], [0, 6, 24], [0, 7, 24]])
   end
@@ -646,7 +646,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # scorso lo schermo, che il wrapper non può sapere: il cursore è nello stesso punto. Esito scelto dall'utente e
   # scritto nello YARD di Direct#stream; il codice di stream non cambia, quindi l'esempio è verde anche prima.
   it "stream con :pixel: dopo un frame alto quanto lo schermo i frame più bassi partono dalla riga 0 dello schermo" do
-    mixed = { video: "heights.mjpeg", row: 5, scale: :none, max_geometry: false }
+    mixed = {video: "heights.mjpeg", row: 5, scale: :none, max_geometry: false}
     expect(sixel_frames(**mixed, scroll: false)).to eq([[5, 0, 1], [0, 4, 24], [0, 4, 1], [0, 4, 1]])
     expect(sixel_frames(**mixed, scroll: true)).to eq([[5, 0, 1], [0, 4, 24], [0, 5, 1], [0, 5, 1]])
   end
@@ -655,7 +655,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # (internal.h:1853-1862), dopo aver già portato il cursore alla riga 0 (direct.c:452-455). Il "\n" sposta il
   # cursore e lo schermo non scorre: il frame alto parte dalla riga 1. I frame dopo partono comunque dalla riga 0.
   it "stream con :pixel: dalla riga 2 il frame alto quanto lo schermo parte dalla riga 1, i frame dopo dalla riga 0" do
-    mixed = { video: "heights.mjpeg", row: 2, scale: :none, max_geometry: false }
+    mixed = {video: "heights.mjpeg", row: 2, scale: :none, max_geometry: false}
     expect(sixel_frames(**mixed, scroll: false)).to eq([[2, 0, 1], [1, 0, 24], [0, 0, 1], [0, 0, 1]])
     expect(sixel_frames(**mixed, scroll: true)).to eq([[2, 0, 1], [1, 0, 24], [0, 2, 1], [0, 2, 1]])
   end
@@ -864,7 +864,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     out, status, timed_out = run_child("PNG = #{png.dump}\n#{fifo_raise_script}", timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("prima: interrotto", "from_file: interrotto", "fdplane: close", "Context: descrittori in più 0",
-                           "load_image: interrotto", "Direct: descrittori in più 0")
+      "load_image: interrotto", "Direct: descrittori in più 0")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1042,7 +1042,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   it "su uno stdplane che scorre il render dopo un a capo automatico non lascia la metà orfana" do
     # 11 colonne da (1, 1): la riga 1 tiene 10 "b", la riga 2 "b0123456789", "X" va a capo in (3, 0).
     # Prima del fix la riga 1 teneva 11 "b" e "X" cadeva sulla metà orfana in (2, 10): riga 3 "XYZ".
-    out, status, timed_out = run_child(scroll_shrink_script("#{'b' * 11}0123456789X", row: 1, col: 1), timeout: 30)
+    out, status, timed_out = run_child(scroll_shrink_script("#{"b" * 11}0123456789X", row: 1, col: 1), timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include('stdplane 4x11 riga 3 "XXYZ"', "fine")
     expect(status.exitstatus).to eq(0), out
@@ -1060,7 +1060,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   it "su uno stdplane che scorre il render dopo \"\\n\" non corrompe l'heap sull'ultima riga (prima: abort di glibc)" do
     skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
-    env = { "LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3" }
+    env = {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
     out, status, timed_out = run_child(scroll_shrink_script("a\n0123456789X", row: 2, col: 0), timeout: 30, env: env)
     expect(timed_out).to be(false), out
     expect(out).to include("stdplane 4x11", "fine")
@@ -1200,7 +1200,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     out, status, timed_out = run_child(bitmap_plane_script(kitty: true), timeout: 30)
     expect(timed_out).to be(false), out
     expect(out).to include("pixel kitty_animated", "at Notcurses::PlaneError", "contents Notcurses::PlaneError",
-                           "erase_region ok", "gradient ok", "polyfill ok", "putstr Notcurses::PlaneError", "fine")
+      "erase_region ok", "gradient ok", "polyfill ok", "putstr Notcurses::PlaneError", "fine")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1438,10 +1438,10 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # restano nei casi scroll, callback e «riallarga e solleva».
   def expect_no_cut_glyphs(out, scroll:, callback:, widened:)
     expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: .LR.. ..... .....\n",
-                           "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
-                           "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
-                           "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
-                           "riallarga e solleva: boom #{widened}\n", "fine\n")
+      "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
+      "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
+      "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
+      "riallarga e solleva: boom #{widened}\n", "fine\n")
     expect(out).not_to include("invoked on a sprixel plane")
   end
 
@@ -1450,7 +1450,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel sixel")
     expect_no_cut_glyphs(out, scroll: ".LR.. ..... LR...", callback: "[3, 3] LR. .LR ...",
-                              widened: "[3, 5] LR... .LR.. .....")
+      widened: "[3, 5] LR... .LR.. .....")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1674,7 +1674,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   it "Direct con output: nil resta sul terminale dopo un reopen dello stdout, e lo stop non scrive il reset nel file" do
     Dir.mktmpdir do |dir|
       file = File.join(dir, "out")
-      _, log = run_direct_shared_tty("redirect", env: { "NC_FILE" => file })
+      _, log = run_direct_shared_tty("redirect", env: {"NC_FILE" => file})
       expect(log).to include("DOPO_REDIRECT")
       expect(File.binread(file)).to eq("RUBY_AFTER_CLOSE\n")
     end
@@ -1715,7 +1715,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   it "dopo new con output: nil sul terminale il programma scrive su $stdout senza IOError (Direct e Context)" do
     terminal = SlowTerminal.new(100_000)
-    out, status, timed_out = run_child(init_fd1_tty_script, timeout: 60, env: { "NC_TTY" => terminal.path })
+    out, status, timed_out = run_child(init_fd1_tty_script, timeout: 60, env: {"NC_TTY" => terminal.path})
     terminal.drain
     expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
     expect(out).not_to include("IOError")

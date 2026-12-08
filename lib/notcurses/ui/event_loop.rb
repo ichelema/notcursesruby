@@ -67,7 +67,7 @@ module Notcurses
       # @return [String]
       def inspect
         format("#<%<cls>s %<kind>s%<state>s>", cls: self.class.name, kind: @interval ? "ogni #{@interval}s" : "una volta",
-                                              state: @active ? "" : " (fermo)")
+          state: @active ? "" : " (fermo)")
       end
     end
 
@@ -169,11 +169,11 @@ module Notcurses
       MOD_OTHER = FFI::NCKEY_MOD_META | FFI::NCKEY_MOD_SUPER | FFI::NCKEY_MOD_HYPER
       MOD_LOCKS = FFI::NCKEY_MOD_CAPSLOCK | FFI::NCKEY_MOD_NUMLOCK
       # i segnali che notcurses alza per Ctrl+C, Ctrl+Z e Ctrl+\ (in.c:506-516)
-      LINE_SIGNALS = { "C".ord => "INT", "Z".ord => "STOP", "\\".ord => "QUIT" }.freeze
+      LINE_SIGNALS = {"C".ord => "INT", "Z".ord => "STOP", "\\".ord => "QUIT"}.freeze
       # id con cui arriva ogni tasto di segnale: senza Ctrl notcurses non lo fa maiuscolo, e la ripetizione e il
       # rilascio di un tasto tenuto arrivano senza Ctrl se l'utente lascia prima Ctrl
-      SIGNAL_KEYS = { "C".ord => "C".ord, "c".ord => "C".ord, "Z".ord => "Z".ord, "z".ord => "Z".ord,
-                      "\\".ord => "\\".ord }.freeze
+      SIGNAL_KEYS = {"C".ord => "C".ord, "c".ord => "C".ord, "Z".ord => "Z".ord, "z".ord => "Z".ord,
+                     "\\".ord => "\\".ord}.freeze
       # Gli id che il thread di input passa a line_signal: C, Z e \ sempre, c e z solo mentre il tasto è tenuto
       # (held, {Context#held_signal_keys}). Ogni evento filtrato costa un Input e rallenta lo svuotamento della coda:
       # una raffica di c o z non deve perdere il Ctrl+C prima di una raffica di altre lettere.

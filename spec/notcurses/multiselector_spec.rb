@@ -36,7 +36,7 @@ RSpec.describe Notcurses::MultiSelector do
       described_class.open(new_plane, items: ["a", ["b"], ["c", nil], ["d", "quattro", true]]) do |ms|
         expect(ms.selected).to eq([false, false, false, true])
       end
-      described_class.open(new_plane, items: { "x" => "ics", "y" => nil }) do |ms|
+      described_class.open(new_plane, items: {"x" => "ics", "y" => nil}) do |ms|
         expect(ms.selected).to eq([false, false])
       end
     end
@@ -207,8 +207,8 @@ RSpec.describe Notcurses::MultiSelector do
         end
       RUBY
       lib = File.expand_path("../../lib", __dir__)
-      out, status = Open3.capture2e({ "TERM" => "xterm-256color" }, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
-                                    RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
+      out, status = Open3.capture2e({"TERM" => "xterm-256color"}, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
+        RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
       expect([status.exitstatus, out]).to eq([0, "WidgetError\nok\n"])
     end
   end

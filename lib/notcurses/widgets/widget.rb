@@ -57,7 +57,7 @@ module Notcurses
       @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
       Guard.later { close_now }
     end
-    alias destroy close
+    alias_method :destroy, :close
 
     # {#close} eseguito subito, anche da un gestore +trap+: lo usa il wrapper
     # quando chiude un widget dentro una sua operazione (per esempio

@@ -15,7 +15,7 @@ module Notcurses
     # tipo: un secondo +notcurses_init+/+ncdirect_init+ fallisce).
     #
     # @return [Context, Direct, nil]
-    def active_context = @active_context
+    attr_reader :active_context
 
     # Registra ctx come contesto attivo.
     #
@@ -74,7 +74,7 @@ module Notcurses
     # anche un contesto già chiuso per le chiamate nuove: close esegue lo stop rimasto in attesa, se nessuna
     # operazione è in corso
     ctx.close
-  rescue StandardError => e
+  rescue => e
     warn "notcurses: chiusura del contesto all'uscita fallita: #{e.message}"
   end
 
@@ -91,8 +91,8 @@ module Notcurses
       ctx = Notcurses.active_context
       if ctx&.pid == Process.pid
         raise ctx.is_a?(Direct) ? DirectError : ContextError,
-              "Process.daemon con un #{ctx.class.name} aperto: il processo che lo ha creato uscirebbe senza " \
-              "ripristinare il terminale (chiudi il contesto prima di Process.daemon)"
+          "Process.daemon con un #{ctx.class.name} aperto: il processo che lo ha creato uscirebbe senza " \
+          "ripristinare il terminale (chiudi il contesto prima di Process.daemon)"
       end
 
       super
@@ -369,11 +369,11 @@ module Notcurses
     #   lasciano spazio)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     def initialize(termtype: nil, output: nil, core: false, loglevel: :panic, margins: nil,
-                   margin_t: 0, margin_r: 0, margin_b: 0, margin_l: 0,
-                   inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
-                   no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
-                   no_alternate_screen: false, no_font_changes: false, drain_input: false,
-                   scrolling: false, cli_mode: false, release_gvl: true)
+      margin_t: 0, margin_r: 0, margin_b: 0, margin_l: 0,
+      inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
+      no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
+      no_alternate_screen: false, no_font_changes: false, drain_input: false,
+      scrolling: false, cli_mode: false, release_gvl: true)
       Util.bool!(core, "core")
       @release_gvl = Util.bool!(release_gvl, "release_gvl")
       opts = FFI::NotcursesOptions.new
@@ -382,16 +382,16 @@ module Notcurses
       opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
-                     Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
-                     Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
-                     Util.flag(no_quit_sighandlers, FFI::NCOPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
-                     Util.flag(preserve_cursor, FFI::NCOPTION_PRESERVE_CURSOR, "preserve_cursor") |
-                     Util.flag(suppress_banners, FFI::NCOPTION_SUPPRESS_BANNERS, "suppress_banners") |
-                     Util.flag(no_alternate_screen, FFI::NCOPTION_NO_ALTERNATE_SCREEN, "no_alternate_screen") |
-                     Util.flag(no_font_changes, FFI::NCOPTION_NO_FONT_CHANGES, "no_font_changes") |
-                     Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, "drain_input") |
-                     Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
-                     Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
+        Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
+        Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
+        Util.flag(no_quit_sighandlers, FFI::NCOPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
+        Util.flag(preserve_cursor, FFI::NCOPTION_PRESERVE_CURSOR, "preserve_cursor") |
+        Util.flag(suppress_banners, FFI::NCOPTION_SUPPRESS_BANNERS, "suppress_banners") |
+        Util.flag(no_alternate_screen, FFI::NCOPTION_NO_ALTERNATE_SCREEN, "no_alternate_screen") |
+        Util.flag(no_font_changes, FFI::NCOPTION_NO_FONT_CHANGES, "no_font_changes") |
+        Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, "drain_input") |
+        Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
+        Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
       @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
       old_term = fp = error = nil
@@ -582,7 +582,7 @@ module Notcurses
 
       nil
     end
-    alias stop close
+    alias_method :stop, :close
 
     # Chiusura fisica, senza operazioni del wrapper in corso: chiude i figli in
     # ordine inverso di creazione, poi +notcurses_stop+. La esegue {#close}, o
@@ -837,15 +837,15 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il contesto è chiuso
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
-                    autogrow: false, vscroll: false, resize: nil, &block)
+      autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
         if y.is_a?(Symbol) || x.is_a?(Symbol)
           raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
         end
 
         opts, keep = Plane.build_options(context: self, parent_dims: dims, rows: rows, cols: cols, y: y, x: x,
-                                         margins: margins, name: name, fixed: fixed, autogrow: autogrow,
-                                         vscroll: vscroll, resize: resize)
+          margins: margins, name: name, fixed: fixed, autogrow: autogrow,
+          vscroll: vscroll, resize: resize)
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
         plane = Plane.new(ptr, owned: true, context: self)
@@ -1720,7 +1720,7 @@ module Notcurses
     end
 
     def set_margins(opts, margins, top, right, bottom, left)
-      sides = { margin_t: top, margin_r: right, margin_b: bottom, margin_l: left }
+      sides = {margin_t: top, margin_r: right, margin_b: bottom, margin_l: left}
       sides.each { |name, v| opts[name] = Util.uint!(v, name.to_s) }
       return if margins.nil?
 

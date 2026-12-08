@@ -284,17 +284,17 @@ module Notcurses
     #   o termtype, stdin chiuso)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     def initialize(termtype: nil, output: nil, core: false, inhibit_setlocale: false, inhibit_cbreak: false,
-                   drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
-                   release_gvl: true)
+      drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
+      release_gvl: true)
       Util.bool!(core, "core")
       Util.bool!(release_gvl, "release_gvl")
       term = Util.string_or_nil!(termtype, "termtype")
       flags = Util.flag(inhibit_setlocale, FFI::NCDIRECT_OPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
-              Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, "inhibit_cbreak") |
-              Util.flag(drain_input, FFI::NCDIRECT_OPTION_DRAIN_INPUT, "drain_input") |
-              Util.flag(no_quit_sighandlers, FFI::NCDIRECT_OPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
-              Util.flag(verbose, FFI::NCDIRECT_OPTION_VERBOSE, "verbose") |
-              Util.flag(very_verbose, FFI::NCDIRECT_OPTION_VERY_VERBOSE, "very_verbose")
+        Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, "inhibit_cbreak") |
+        Util.flag(drain_input, FFI::NCDIRECT_OPTION_DRAIN_INPUT, "drain_input") |
+        Util.flag(no_quit_sighandlers, FFI::NCDIRECT_OPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
+        Util.flag(verbose, FFI::NCDIRECT_OPTION_VERBOSE, "verbose") |
+        Util.flag(very_verbose, FFI::NCDIRECT_OPTION_VERY_VERBOSE, "very_verbose")
       check_output!(output)
 
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
@@ -464,7 +464,7 @@ module Notcurses
       Guard.defer(self)
       Guard.settle_if_idle
     end
-    alias stop close
+    alias_method :stop, :close
 
     # Chiusura fisica, senza operazioni del wrapper in corso: reset di colori
     # e stili, flush, +ncdirect_stop+. La esegue {#close}, o l'ultima
@@ -821,7 +821,7 @@ module Notcurses
           raise ArgumentError, "text = #{s.inspect} contiene caratteri di controllo"
         end
 
-        x = a == FFI::NCALIGN_LEFT ? 0 : aligned_x(a, width, dims[1])
+        x = (a == FFI::NCALIGN_LEFT) ? 0 : aligned_x(a, width, dims[1])
         Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x), DirectError, "ncdirect_cursor_move_yx")
         write_text(ptr, chans, s)
         width
@@ -1131,18 +1131,18 @@ module Notcurses
         Util.integer!(cols, "cols", 2..MAX_LINE)
         corner = [ul, ur, ll, lr].zip(%w[ul ur ll lr]).map { |v, name| Args.line_channels(v, name) }
         ctlword = Array(hide).reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
-                  (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
+          (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
         rc = case set
-             when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
-             when :heavy then FFI.ncdirect_heavy_box(ptr, *corner, rows, cols, ctlword)
-             when :rounded then FFI.ncdirect_rounded_box(ptr, *corner, rows, cols, ctlword)
-             when :double then FFI.ncdirect_double_box(ptr, *corner, rows, cols, ctlword)
-             when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
-             when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
-             else
-               raise ArgumentError, "set = #{set.inspect} non valido: usa uno di " \
-                                    "#{BOX_STYLES.map(&:inspect).join(', ')} o 6 caratteri"
-             end
+        when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
+        when :heavy then FFI.ncdirect_heavy_box(ptr, *corner, rows, cols, ctlword)
+        when :rounded then FFI.ncdirect_rounded_box(ptr, *corner, rows, cols, ctlword)
+        when :double then FFI.ncdirect_double_box(ptr, *corner, rows, cols, ctlword)
+        when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
+        when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
+        else
+          raise ArgumentError, "set = #{set.inspect} non valido: usa uno di " \
+                               "#{BOX_STYLES.map(&:inspect).join(", ")} o 6 caratteri"
+        end
         Util.check!(rc, DirectError, "ncdirect_box")
         self
       end
@@ -1545,7 +1545,7 @@ module Notcurses
           nil
         end
       end
-      alias free close
+      alias_method :free, :close
 
       # Scala l'immagine per il terminale senza disegnarla (+ncdirectf_render+):
       # la disegna {Frame#raster}. L'immagine resta riusabile.
@@ -1902,7 +1902,7 @@ module Notcurses
     def aligned_x(align, width, cols)
       return 0 if width > cols
 
-      align == FFI::NCALIGN_CENTER ? (cols - width) / 2 : cols - width
+      (align == FFI::NCALIGN_CENTER) ? (cols - width) / 2 : cols - width
     end
 
     # Sei caratteri di un box come vettore wchar_t (UL, UR, LL, LR, HL, VL).

@@ -31,7 +31,7 @@ module Mandelbrot
         z = 0
         n = 0
         n += 1 while n < depth && (z = (z * z) + c).abs2 < 4
-        shade = n == depth ? 0 : 55 + (200 * n / depth)
+        shade = (n == depth) ? 0 : 55 + (200 * n / depth)
         pixels.push(shade / 3, shade / 2, shade, 255)
       end
     end
@@ -84,11 +84,11 @@ reason = Notcurses::Context.open do |nc|
     next if dialog && !dialog.closed?
 
     dialog = ui::Dialog.new(app, text: "Uscire dalla demo?", title: "Conferma", buttons: %w[Sì No]) do |choice|
-      choice == "Sì" ? app.stop : log.append("Uscita annullata (#{choice.inspect})\n")
+      (choice == "Sì") ? app.stop : log.append("Uscita annullata (#{choice.inspect})\n")
     end
   end
   buttons = ui::Container.new(form, direction: :horizontal, size: 3)
-  ui::Button.new(buttons, "Saluta") { log.append("Ciao, #{name.text.empty? ? 'sconosciuto' : name.text}!\n") }
+  ui::Button.new(buttons, "Saluta") { log.append("Ciao, #{name.text.empty? ? "sconosciuto" : name.text}!\n") }
   ui::Button.new(buttons, "Esci") { confirm.call }
   ui::ListView.new(ui::Container.new(top, border: true, title: "Elenco"), items: (1..30).map { |i| "Voce #{i}" }) do |list|
     log.append("Scelta: #{list.selected_item}\n")
