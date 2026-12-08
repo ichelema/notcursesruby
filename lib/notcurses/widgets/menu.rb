@@ -101,7 +101,7 @@ module Notcurses
 
         parent_ptr = parent.to_ptr
         ctx = parent.context
-        ctx.check_not_in_callback!('Menu.new', WidgetError)
+        ctx.check_not_in_callback!("Menu.new", WidgetError)
         @sections = mirror_sections(sections)
         keep = [] # MemoryPointer di stringhe e vettori: il C li copia durante la chiamata
         secs = ::FFI::MemoryPointer.new(FFI::NcMenuSection, @sections.size)
@@ -117,10 +117,10 @@ module Notcurses
         opts = FFI::NcMenuOptions.new
         opts[:sections] = secs
         opts[:sectioncount] = @sections.size
-        opts[:headerchannels] = Util.channels_value(header_channels, 'header_channels')
-        opts[:sectionchannels] = Util.channels_value(section_channels, 'section_channels')
-        opts[:flags] = Util.flag(bottom, FFI::NCMENU_OPTION_BOTTOM, 'bottom')
-        ptr = Util.check_ptr!(FFI.ncmenu_create(parent_ptr, opts), WidgetError, 'ncmenu_create')
+        opts[:headerchannels] = Util.channels_value(header_channels, "header_channels")
+        opts[:sectionchannels] = Util.channels_value(section_channels, "section_channels")
+        opts[:flags] = Util.flag(bottom, FFI::NCMENU_OPTION_BOTTOM, "bottom")
+        ptr = Util.check_ptr!(FFI.ncmenu_create(parent_ptr, opts), WidgetError, "ncmenu_create")
         # il piano del menu lo crea il C e lo distrugge ncmenu_destroy
         attach!(ptr, Plane.new(FFI.ncmenu_plane(ptr), owned: false, context: ctx))
         @bottom = bottom
@@ -147,10 +147,10 @@ module Notcurses
     def unroll(index)
       Guard.run do
         ptr = to_ptr
-        Util.integer!(index, 'index', 0...@sections.size)
+        Util.integer!(index, "index", 0...@sections.size)
         return false unless unrollable?(index)
 
-        Util.check!(FFI.ncmenu_unroll(ptr, index), WidgetError, 'ncmenu_unroll')
+        Util.check!(FFI.ncmenu_unroll(ptr, index), WidgetError, "ncmenu_unroll")
         true
       end
     end
@@ -163,7 +163,7 @@ module Notcurses
     # @raise [ClosedError] se il menu è chiuso
     def rollup
       Guard.run do
-        Util.check!(FFI.ncmenu_rollup(to_ptr), WidgetError, 'ncmenu_rollup')
+        Util.check!(FFI.ncmenu_rollup(to_ptr), WidgetError, "ncmenu_rollup")
         self
       end
     end
@@ -181,7 +181,7 @@ module Notcurses
         ptr = to_ptr
         return false unless any_unrollable?
 
-        Util.check!(FFI.ncmenu_nextsection(ptr), WidgetError, 'ncmenu_nextsection')
+        Util.check!(FFI.ncmenu_nextsection(ptr), WidgetError, "ncmenu_nextsection")
         true
       end
     end
@@ -199,7 +199,7 @@ module Notcurses
         ptr = to_ptr
         return false unless any_unrollable?
 
-        Util.check!(FFI.ncmenu_prevsection(ptr), WidgetError, 'ncmenu_prevsection')
+        Util.check!(FFI.ncmenu_prevsection(ptr), WidgetError, "ncmenu_prevsection")
         true
       end
     end
@@ -217,7 +217,7 @@ module Notcurses
         ptr = to_ptr
         return nil unless item_move_ready?(ptr)
 
-        Util.check!(FFI.ncmenu_nextitem(ptr), WidgetError, 'ncmenu_nextitem')
+        Util.check!(FFI.ncmenu_nextitem(ptr), WidgetError, "ncmenu_nextitem")
         selected
       end
     end
@@ -235,7 +235,7 @@ module Notcurses
         ptr = to_ptr
         return nil unless item_move_ready?(ptr)
 
-        Util.check!(FFI.ncmenu_previtem(ptr), WidgetError, 'ncmenu_previtem')
+        Util.check!(FFI.ncmenu_previtem(ptr), WidgetError, "ncmenu_previtem")
         selected
       end
     end
@@ -359,23 +359,23 @@ module Notcurses
     def set_item_enabled(section, item, enabled)
       Guard.run do
         ptr = to_ptr
-        Util.bool!(enabled, 'enabled')
+        Util.bool!(enabled, "enabled")
         si, ii = locate!(section, item)
         divider = @sections.index(nil)
         if divider && si > divider
           raise WidgetError, "set_item_enabled: la sezione #{section.inspect} viene dopo il divisore " \
-                             '(notcurses 3.0.17 andrebbe in segfault)'
+                             "(notcurses 3.0.17 andrebbe in segfault)"
         end
         sec = @sections[si]
         if sec[:items].first(ii).include?(nil)
           raise WidgetError, "set_item_enabled: la voce #{item.inspect} viene dopo un separatore " \
-                             '(notcurses 3.0.17 andrebbe in segfault)'
+                             "(notcurses 3.0.17 andrebbe in segfault)"
         end
         return self if sec[:enabled][ii] == enabled
 
         2.times do
           rc = FFI.ncmenu_item_set_status(ptr, sec[:name], sec[:items][ii].desc, enabled)
-          Util.check!(rc, WidgetError, 'ncmenu_item_set_status')
+          Util.check!(rc, WidgetError, "ncmenu_item_set_status")
         end
         sec[:enabled][ii] = enabled
         self
@@ -407,8 +407,8 @@ module Notcurses
     # (dal bordo destro) dopo il divisore, e le colonne della voce più larga.
     def mirror_sections(sections)
       raise TypeError, "sections deve essere un Array, non #{sections.class}" unless sections.is_a?(Array)
-      raise ArgumentError, 'sections deve avere almeno una sezione' if sections.empty?
-      raise ArgumentError, 'sections ammette al massimo un divisore :right' if sections.count(:right) > 1
+      raise ArgumentError, "sections deve avere almeno una sezione" if sections.empty?
+      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count(:right) > 1
       raise ArgumentError, "il divisore :right non può essere l'unica sezione" if sections == [:right]
 
       xoff = 2
@@ -432,9 +432,9 @@ module Notcurses
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
-        mirror = { name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
-                   items: entries, enabled: entries.map { |entry| entry && true },
-                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max }
+        mirror = {name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
+                  items: entries, enabled: entries.map { |entry| entry && true },
+                  xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max}
         xoff += cols + 2
         mirror
       end
@@ -449,8 +449,8 @@ module Notcurses
       return cols if key.nil?
 
       mods = key.modifiers
-      label = "#{'Alt+' if mods.anybits?(FFI::NCKEY_MOD_ALT)}#{'Ctrl+' if mods.anybits?(FFI::NCKEY_MOD_CTRL)}" \
-              "#{[key.id].pack('U')}"
+      label = "#{"Alt+" if mods.anybits?(FFI::NCKEY_MOD_ALT)}#{"Ctrl+" if mods.anybits?(FFI::NCKEY_MOD_CTRL)}" \
+              "#{[key.id].pack("U")}"
       cols + 2 + FFI.ncstrwidth(label, nil, nil)
     end
 
@@ -507,7 +507,7 @@ module Notcurses
       raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
       if item && !(id.between?(0x20, 0x7ff) && !id.between?(0x7f, 0x9f))
         raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
-                             "(notcurses 3.0.17 scrive oltre il buffer della descrizione), non #{format('0x%x', id)}"
+                             "(notcurses 3.0.17 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
       end
       upcase = input.modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
       id -= 0x20 if upcase && id.between?(0x61, 0x7a)
@@ -570,15 +570,15 @@ module Notcurses
       first = @sections.each_index.find { |i| unrollable?(i) }
       return false if first.nil?
 
-      Util.check!(FFI.ncmenu_unroll(ptr, first), WidgetError, 'ncmenu_unroll')
+      Util.check!(FFI.ncmenu_unroll(ptr, first), WidgetError, "ncmenu_unroll")
       true
     end
 
     # Posizione della prima sezione con quel nome e della sua prima voce con
     # quella descrizione, come le cerca il C.
     def locate!(section, item)
-      name = Util.string!(section, 'section')
-      desc = Util.string!(item, 'item')
+      name = Util.string!(section, "section")
+      desc = Util.string!(item, "item")
       si = @sections.index { |sec| sec && sec[:name] == name }
       raise ArgumentError, "sezione #{section.inspect} inesistente" if si.nil?
 

@@ -36,13 +36,13 @@ module Notcurses
       #   :highcontrast
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
-      def initialize(parent, text: '', align: :left, styles: [], channels: 0, size: nil, weight: nil)
-        @text = Text.check!(text, 'text', Text.host(parent), newlines: true)
+      def initialize(parent, text: "", align: :left, styles: [], channels: 0, size: nil, weight: nil)
+        @text = Text.check!(text, "text", Text.host(parent), newlines: true)
         raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless ALIGNS.include?(align)
 
         @align = align
         @styles = Util.styles_value(styles)
-        @channels = Util.plane_channels_value(channels, 'channels')
+        @channels = Util.plane_channels_value(channels, "channels")
         attach_component!(parent, size: size, weight: weight)
       end
 
@@ -53,14 +53,14 @@ module Notcurses
       # @raise [ClosedError] se il componente è chiuso
       def text=(text)
         to_ptr
-        @text = Text.check!(text, 'text', @plane, newlines: true)
+        @text = Text.check!(text, "text", @plane, newlines: true)
         redraw
       end
 
       private
 
       def draw
-        @plane.set_base(egc: ' ', channels: @channels)
+        @plane.set_base(egc: " ", channels: @channels)
         @plane.styles = @styles
         @plane.channels = @channels
         @text.split("\n").first(@plane.dim_y).each_with_index { |line, y| put_text(y, line, align: @align) }

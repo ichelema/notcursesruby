@@ -245,8 +245,8 @@ module Notcurses
       oldy = ::FFI::MemoryPointer.new(:uint)
       oldx = ::FFI::MemoryPointer.new(:uint)
       ncplane_dim_yx(n, oldy, oldx) # dimensioni attuali di n
-      keepleny = oldy.read_uint > ylen ? ylen : oldy.read_uint
-      keeplenx = oldx.read_uint > xlen ? xlen : oldx.read_uint
+      keepleny = (oldy.read_uint > ylen) ? ylen : oldy.read_uint
+      keeplenx = (oldx.read_uint > xlen) ? xlen : oldx.read_uint
       ncplane_resize(n, 0, 0, keepleny, keeplenx, 0, 0, ylen, xlen)
     end
 
@@ -327,7 +327,7 @@ module Notcurses
       ox = ::FFI::MemoryPointer.new(:int)
       ncplane_yx(n, oy, ox)
       ncplane_move_yx(n, ((oy.read_int + y + 0x8000_0000) & 0xffff_ffff) - 0x8000_0000,
-                      ((ox.read_int + x + 0x8000_0000) & 0xffff_ffff) - 0x8000_0000)
+        ((ox.read_int + x + 0x8000_0000) & 0xffff_ffff) - 0x8000_0000)
     end
 
     # C: __attribute__ ((nonnull (1)))
@@ -628,7 +628,7 @@ module Notcurses
       s &= 0xffff_ffff_ffff_ffff
       # NULL con s == 0: il C non legge la stringa e restituisce 0
       gclusters = gclusters&.b
-      raise ArgumentError, 'string contains null byte' if gclusters&.include?("\0")
+      raise ArgumentError, "string contains null byte" if gclusters&.include?("\0")
       ret = 0
       offset = 0
       wcs = ::FFI::MemoryPointer.new(:size_t)
@@ -905,7 +905,7 @@ module Notcurses
       x = ::FFI::MemoryPointer.new(:uint)
       ncplane_cursor_yx(n, y, x)
       ncplane_box(n, ul, ur, ll, lr, hline, vline, (y.read_uint + ystop - 1) & 0xffff_ffff,
-                  (x.read_uint + xstop - 1) & 0xffff_ffff, ctlword)
+        (x.read_uint + xstop - 1) & 0xffff_ffff, ctlword)
     end
 
     # C: static inline int
@@ -999,7 +999,7 @@ module Notcurses
       x = ::FFI::MemoryPointer.new(:uint)
       ncplane_cursor_yx(n, y, x)
       ncplane_rounded_box(n, styles, channels, (y.read_uint + ylen - 1) & 0xffff_ffff,
-                          (x.read_uint + xlen - 1) & 0xffff_ffff, ctlword)
+        (x.read_uint + xlen - 1) & 0xffff_ffff, ctlword)
     end
 
     # C: static inline int
@@ -1098,7 +1098,7 @@ module Notcurses
       x = ::FFI::MemoryPointer.new(:uint)
       ncplane_cursor_yx(n, y, x)
       ncplane_double_box(n, styles, channels, (y.read_uint + ylen - 1) & 0xffff_ffff,
-                         (x.read_uint + xlen - 1) & 0xffff_ffff, ctlword)
+        (x.read_uint + xlen - 1) & 0xffff_ffff, ctlword)
     end
 
     # --- nccell (contenuto e stile) ---
@@ -1111,7 +1111,7 @@ module Notcurses
       cell = NcCell.new
       cell[:gcluster] = htole(c)
       cell[:gcluster_backstop] = 0
-      cell[:width] = (wcwidth(wc) < 0 || c.zero? ? 1 : wcwidth(wc)) & 0xff
+      cell[:width] = ((wcwidth(wc) < 0 || c.zero?) ? 1 : wcwidth(wc)) & 0xff
       cell[:stylemask] = s & 0xffff
       cell[:channels] = chan & 0xffff_ffff_ffff_ffff
       cell
@@ -1152,7 +1152,7 @@ module Notcurses
     #    }
     # NOTE: gcluster con NUL interno: ArgumentError prima di scrivere la cella, come FFI su un parametro :string
     def self.nccell_prime(n, c, gcluster, stylemask, channels)
-      raise ArgumentError, 'string contains null byte' if gcluster&.include?("\0")
+      raise ArgumentError, "string contains null byte" if gcluster&.include?("\0")
       c[:stylemask] = stylemask & 0xffff
       c[:channels] = channels & 0xffff_ffff_ffff_ffff
       nccell_load(n, c, gcluster)
@@ -1222,7 +1222,7 @@ module Notcurses
     #      return c->width ? c->width : 1;
     #    }
     def self.nccell_cols(c)
-      c[:width] != 0 ? c[:width] : 1
+      (c[:width] != 0) ? c[:width] : 1
     end
 
     # C: ALLOC static inline char*
@@ -1278,7 +1278,7 @@ module Notcurses
     #    }
     def self.nccell_load_char(n, c, ch)
       byte = ch & 0xff
-      nccell_load(n, c, byte.zero? ? '' : byte.chr) # la stringa C finisce al NUL
+      nccell_load(n, c, byte.zero? ? "" : byte.chr) # la stringa C finisce al NUL
     end
 
     # C: static inline int
@@ -1291,7 +1291,7 @@ module Notcurses
     #    }
     # NOTE: htole + memcpy resi con pack('V') (byte little-endian su ogni host), senza chiamare la macro htole
     def self.nccell_load_egc32(n, c, egc)
-      gcluster = [egc & 0xffff_ffff].pack('V')
+      gcluster = [egc & 0xffff_ffff].pack("V")
       i = gcluster.index("\0")
       gcluster = gcluster.byteslice(0, i) if i
       nccell_load(n, c, gcluster)
@@ -1577,7 +1577,7 @@ module Notcurses
       return false if (n1[:modifiers] & lockmask) != (n2[:modifiers] & lockmask)
       if n1[:evtype] != n2[:evtype]
         if (n1[:evtype] != NCTYPE_UNKNOWN && n1[:evtype] != NCTYPE_PRESS) ||
-           (n2[:evtype] != NCTYPE_UNKNOWN && n2[:evtype] != NCTYPE_PRESS)
+            (n2[:evtype] != NCTYPE_UNKNOWN && n2[:evtype] != NCTYPE_PRESS)
           return false
         end
       end
@@ -2007,7 +2007,7 @@ module Notcurses
     def self.ncchannels_reverse(channels)
       raw = (ncchannels_bchannel(channels) << 32) + ncchannels_fchannel(channels)
       statemask = (((NC_NOBACKGROUND_MASK | NC_BG_ALPHA_MASK) << 32) & 0xffff_ffff_ffff_ffff) |
-                  NC_NOBACKGROUND_MASK | NC_BG_ALPHA_MASK
+        NC_NOBACKGROUND_MASK | NC_BG_ALPHA_MASK
       ret = ::FFI::MemoryPointer.new(:uint64).write_uint64((raw & ~statemask) | (channels & statemask))
       if ncchannels_bg_alpha(ret.read_uint64) != NCALPHA_OPAQUE && !ncchannels_bg_rgb_p(ret.read_uint64)
         ncchannels_set_bg_alpha(ret, NCALPHA_OPAQUE)
@@ -2685,7 +2685,7 @@ module Notcurses
     def self.ncpalette_get_rgb8(p, idx, r, g, b)
       return -1 if idx < 0 || idx > NCPALETTESIZE
       chan = ncchannel_rgb8(p.pointer.get_uint32(NcPalette.offset_of(:chans) + idx * 4), r, g, b)
-      chan >= 0x8000_0000 ? chan - 0x1_0000_0000 : chan
+      (chan >= 0x8000_0000) ? chan - 0x1_0000_0000 : chan
     end
 
     # ═══════════════════════════════════════
@@ -2747,7 +2747,7 @@ module Notcurses
     # NOTE: macro di ncport.h: htonl tronca a uint32_t; identità su little-endian, byte invertiti su big-endian
     def self.htole(x)
       x &= 0xffff_ffff
-      ::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN ? x : [x].pack('N').unpack1('V')
+      (::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN) ? x : [x].pack("N").unpack1("V")
     end
 
     # C: static inline unsigned
@@ -2990,7 +2990,7 @@ module Notcurses
     #    }
     # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
     def self.ncbprefix(val, decimal, buf, omitdec)
-      ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, 'i'.ord)
+      ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, "i".ord)
     end
 
     # ═══════════════════════════════════════
@@ -3040,7 +3040,7 @@ module Notcurses
     def self.ncdirect_light_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
       wchars = NCBOXLIGHTW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
-                   ylen, xlen, ctlword)
+        ylen, xlen, ctlword)
     end
 
     # C: __attribute__ ((nonnull (1))) static inline int
@@ -3052,7 +3052,7 @@ module Notcurses
     def self.ncdirect_heavy_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
       wchars = NCBOXHEAVYW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
-                   ylen, xlen, ctlword)
+        ylen, xlen, ctlword)
     end
 
     # C: __attribute__ ((nonnull (1))) static inline int
@@ -3064,7 +3064,7 @@ module Notcurses
     def self.ncdirect_ascii_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
       wchars = NCBOXASCIIW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
-                   ylen, xlen, ctlword)
+        ylen, xlen, ctlword)
     end
 
     # --- input ---

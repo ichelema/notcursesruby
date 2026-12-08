@@ -47,9 +47,9 @@ module Notcurses
         raise ArgumentError, "direction = #{direction.inspect} non valida: usa :vertical o :horizontal" unless DIRECTIONS.include?(direction)
 
         @direction = direction
-        @border = Util.bool!(border, 'border')
-        @title = title.nil? ? nil : Text.check!(title, 'title', Text.host(parent))
-        @channels = Util.plane_channels_value(channels, 'channels')
+        @border = Util.bool!(border, "border")
+        @title = title.nil? ? nil : Text.check!(title, "title", Text.host(parent))
+        @channels = Util.plane_channels_value(channels, "channels")
         @children = []
         @closing = false
         attach_component!(parent, size: size, weight: weight)
@@ -109,7 +109,7 @@ module Notcurses
 
       def draw
         rows, cols = @plane.dims
-        @plane.set_base(egc: ' ', channels: @channels)
+        @plane.set_base(egc: " ", channels: @channels)
         return unless @border && rows >= 2 && cols >= 2
 
         @plane.perimeter(set: :rounded, channels: @channels)

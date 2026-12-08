@@ -2,9 +2,9 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'open3'
-require 'pathname'
-require_relative '../support/nc_helpers'
+require "open3"
+require "pathname"
+require_relative "../support/nc_helpers"
 
 # Fixture in spec/fixtures/visual/, create con ffmpeg n9.0.2 (non servono per
 # eseguire le spec):
@@ -16,13 +16,13 @@ require_relative '../support/nc_helpers'
 #     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba -c:v ffv1 frames.mkv
 RSpec.describe Notcurses::Visual do
   # 4 righe x 2 colonne RGBA: rossa, verde, blu, bianca
-  rgbw = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]].flat_map { |c| c * 2 }.pack('C*')
-  fixtures = File.expand_path('../fixtures/visual', __dir__)
+  rgbw = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]].flat_map { |c| c * 2 }.pack("C*")
+  fixtures = File.expand_path("../fixtures/visual", __dir__)
 
   let(:ffi) { Notcurses::FFI }
   let(:rgbw) { rgbw }
-  let(:png) { File.join(fixtures, 'rgbw.png') }
-  let(:mkv) { File.join(fixtures, 'frames.mkv') }
+  let(:png) { File.join(fixtures, "rgbw.png") }
+  let(:mkv) { File.join(fixtures, "frames.mkv") }
 
   # [primo piano, sfondo, alpha dello sfondo] della cella (y, x), letti con il C.
   def cell(plane, y, x)
@@ -33,10 +33,10 @@ RSpec.describe Notcurses::Visual do
     [(ch >> 32) & 0xffffff, ch & 0xffffff, Notcurses::FFI.ncchannels_bg_alpha(ch)]
   end
 
-  def rgba(*pixels) = pixels.flatten.pack('C*')
+  def rgba(*pixels) = pixels.flatten.pack("C*")
 
-  context 'senza un contesto attivo' do
-    it 'i costruttori sollevano ClosedError (in 3.0.17 il visual andrebbe in crash alla distruzione)' do
+  context "senza un contesto attivo" do
+    it "i costruttori sollevano ClosedError (in 3.0.17 il visual andrebbe in crash alla distruzione)" do
       expect(Notcurses.active_context).to be_nil
       expect { described_class.from_rgba(rgbw, rows: 4, cols: 2) }.to raise_error(Notcurses::ClosedError, /Context/)
       expect { described_class.from_file(png) }.to raise_error(Notcurses::ClosedError)
@@ -45,15 +45,15 @@ RSpec.describe Notcurses::Visual do
     end
   end
 
-  context 'con un contesto' do
-    include_context 'con un contesto notcurses'
+  context "con un contesto" do
+    include_context "con un contesto notcurses"
 
     let(:visual) { described_class.from_rgba(rgbw, rows: 4, cols: 2) }
 
     after { visual.close }
 
-    describe '.from_rgba' do
-      it 'copia i pixel R, G, B, A' do
+    describe ".from_rgba" do
+      it "copia i pixel R, G, B, A" do
         data = rgbw.dup
         v = described_class.from_rgba(data, rows: 4, cols: 2)
         data.replace("\0" * data.bytesize)
@@ -64,7 +64,7 @@ RSpec.describe Notcurses::Visual do
         v.close
       end
 
-      it 'accetta righe con padding (rowstride)' do
+      it "accetta righe con padding (rowstride)" do
         data = rgba([1, 2, 3, 4], [9, 9, 9, 9], [5, 6, 7, 8], [9, 9, 9, 9])
         described_class.from_rgba(data, rows: 2, cols: 1, rowstride: 8) do |v|
           expect(v.dims).to eq([2, 1])
@@ -72,19 +72,19 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'con un blocco restituisce il valore del blocco e chiude il visual' do
+      it "con un blocco restituisce il valore del blocco e chiude il visual" do
         kept = nil
         result = described_class.from_rgba(rgbw, rows: 4, cols: 2) { |v| (kept = v).dims }
         expect(result).to eq([4, 2])
         expect(kept).to be_closed
       end
 
-      it 'rifiuta rowstride che il C accetterebbe lasciando memoria non inizializzata' do
+      it "rifiuta rowstride che il C accetterebbe lasciando memoria non inizializzata" do
         expect { described_class.from_rgba(rgbw, rows: 2, cols: 2, rowstride: 4) }.to raise_error(ArgumentError)
         expect { described_class.from_rgba(rgbw, rows: 2, cols: 1, rowstride: 6) }.to raise_error(ArgumentError, /multiplo/)
       end
 
-      it 'valida dati e dimensioni' do
+      it "valida dati e dimensioni" do
         expect { described_class.from_rgba(rgbw, rows: 5, cols: 2) }.to raise_error(ArgumentError, /byte/)
         expect { described_class.from_rgba(rgbw, rows: 0, cols: 2) }.to raise_error(ArgumentError)
         expect { described_class.from_rgba(rgbw, rows: 4, cols: 2.0) }.to raise_error(TypeError)
@@ -93,40 +93,40 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '.from_bgra' do
-      it 'converte B, G, R, A in RGBA' do
+    describe ".from_bgra" do
+      it "converte B, G, R, A in RGBA" do
         described_class.from_bgra(rgba([1, 2, 3, 4]), rows: 1, cols: 1) do |v|
           expect(v.at(0, 0).to_a).to eq([3, 2, 1, 4])
         end
       end
 
-      it 'valida rowstride' do
+      it "valida rowstride" do
         expect { described_class.from_bgra(rgbw, rows: 1, cols: 2, rowstride: 7) }.to raise_error(ArgumentError)
       end
     end
 
-    describe '.from_rgb_packed' do
-      it 'legge 3 byte per pixel con l\'alpha data' do
+    describe ".from_rgb_packed" do
+      it "legge 3 byte per pixel con l'alpha data" do
         described_class.from_rgb_packed(rgba([1, 2, 3], [4, 5, 6]), rows: 1, cols: 2, alpha: 128) do |v|
           expect(v.at(0, 0).to_a).to eq([1, 2, 3, 128])
           expect(v.at(0, 1).to_a).to eq([4, 5, 6, 128])
         end
       end
 
-      it 'valida alpha e rowstride' do
+      it "valida alpha e rowstride" do
         expect { described_class.from_rgb_packed("\0" * 6, rows: 1, cols: 2, alpha: 300) }.to raise_error(ArgumentError)
         expect { described_class.from_rgb_packed("\0" * 8, rows: 1, cols: 2, rowstride: 8) }.to raise_error(ArgumentError, /multiplo di 3/)
       end
     end
 
-    describe '.from_rgb_loose' do
-      it 'sostituisce il quarto byte con alpha' do
+    describe ".from_rgb_loose" do
+      it "sostituisce il quarto byte con alpha" do
         described_class.from_rgb_loose(rgba([1, 2, 3, 0xee]), rows: 1, cols: 1, alpha: 7) do |v|
           expect(v.at(0, 0).to_a).to eq([1, 2, 3, 7])
         end
       end
 
-      it 'accetta un rowstride grande (in C copierebbe oltre il buffer)' do
+      it "accetta un rowstride grande (in C copierebbe oltre il buffer)" do
         data = "\x41".b * 8192
         described_class.from_rgb_loose(data, rows: 2, cols: 1, rowstride: 4096) do |v|
           expect(v.dims).to eq([2, 1])
@@ -134,37 +134,37 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'valida alpha' do
+      it "valida alpha" do
         expect { described_class.from_rgb_loose(rgbw, rows: 4, cols: 2, alpha: -1) }.to raise_error(ArgumentError)
       end
     end
 
-    describe '.from_palidx' do
+    describe ".from_palidx" do
       let(:palette) { [Notcurses::Channel.default, Notcurses::Channel.rgb(1, 2, 3)] }
 
       # Prima (bug di 3.0.17, il C ignorava la palette): una voce di default diventava il colore sintetico
       # [i, 220 - i / 2, i, 255 - i] e qualsiasi altra voce un pixel trasparente (0).
       # (la quarta voce è un default reso trasparente: per il C non è più di default, ma nero trasparente)
-      it 'i pixel hanno i colori della palette: RGB, trasparente, default = bianco' do
+      it "i pixel hanno i colori della palette: RGB, trasparente, default = bianco" do
         colors = [Notcurses::Channel.rgb(10, 20, 30), Notcurses::Channel.rgb(40, 50, 60).with_alpha(:transparent),
-                  Notcurses::Channel.default, Notcurses::Channel.default.with_alpha(:transparent),
-                  Notcurses::Channel.rgb(200, 100, 50).with_alpha(:blend)]
-        described_class.from_palidx([0, 1, 2, 3, 4, 2].pack('C*'), rows: 2, cols: 3, palette: colors) do |v|
+          Notcurses::Channel.default, Notcurses::Channel.default.with_alpha(:transparent),
+          Notcurses::Channel.rgb(200, 100, 50).with_alpha(:blend)]
+        described_class.from_palidx([0, 1, 2, 3, 4, 2].pack("C*"), rows: 2, cols: 3, palette: colors) do |v|
           expect(v.dims).to eq([2, 3])
           expect((0..1).map { |y| (0..2).map { |x| v.at(y, x).to_a } }).to eq(
             [[[10, 20, 30, 255], [40, 50, 60, 0], [255, 255, 255, 255]],
-             [[0, 0, 0, 0], [200, 100, 50, 255], [255, 255, 255, 255]]]
+              [[0, 0, 0, 0], [200, 100, 50, 255], [255, 255, 255, 255]]]
           )
         end
       end
 
-      it 'legge solo il primo byte di ogni pixel con pstride > 1 e salta il resto della riga con rowstride' do
+      it "legge solo il primo byte di ogni pixel con pstride > 1 e salta il resto della riga con rowstride" do
         described_class.from_palidx("\x01\x00\x00\x07".b, rows: 1, cols: 2, palette: palette, pstride: 2) do |v|
           expect(v.at(0, 0).to_a).to eq([1, 2, 3, 255])
           expect(v.at(0, 1).to_a).to eq([255, 255, 255, 255])
         end
         described_class.from_palidx("\x01\x00\x09\x09\x00\x01\x09\x09".b, rows: 2, cols: 2, palette: palette,
-                                                                              rowstride: 4) do |v|
+          rowstride: 4) do |v|
           expect(v.at(0, 0).to_a).to eq([1, 2, 3, 255])
           expect(v.at(0, 1).to_a).to eq([255, 255, 255, 255])
           expect(v.at(1, 0).to_a).to eq([255, 255, 255, 255])
@@ -172,14 +172,14 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'un indice fuori dalla palette solleva VisualError' do
+      it "un indice fuori dalla palette solleva VisualError" do
         expect { described_class.from_palidx("\x05".b, rows: 1, cols: 1, palette: palette) }
           .to raise_error(Notcurses::VisualError, /indice 5/)
         expect { described_class.from_palidx("\x00\x02".b, rows: 1, cols: 2, palette: palette) }
           .to raise_error(Notcurses::VisualError, /indice 2/)
       end
 
-      it 'valida la palette' do
+      it "valida la palette" do
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: []) }.to raise_error(ArgumentError)
         expect do
           described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [Notcurses::Channel.default] * 257)
@@ -195,7 +195,7 @@ RSpec.describe Notcurses::Visual do
 
       # ICH-551: una voce con un indice di palette non ha un colore RGB (prima: l'indice 5 diventava il blu
       # del pixel, [0, 0, 5, 255]).
-      it 'una voce con un indice di palette solleva ArgumentError' do
+      it "una voce con un indice di palette solleva ArgumentError" do
         index = Notcurses::Channel.palindex(5)
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [index]) }
           .to raise_error(ArgumentError, /palette\[0\]/)
@@ -205,11 +205,11 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '.from_plane' do
-      it 'converte le celle del piano in pixel' do
+    describe ".from_plane" do
+      it "converte le celle del piano in pixel" do
         nc.stdplane.create_child(rows: 2, cols: 3) do |plane|
           ffi.ncplane_set_bg_rgb(plane.to_ptr, 0x102030)
-          2.times { |y| ffi.ncplane_putstr_yx(plane.to_ptr, y, 0, '   ') }
+          2.times { |y| ffi.ncplane_putstr_yx(plane.to_ptr, y, 0, "   ") }
           described_class.from_plane(plane, blitter: :ascii) do |v|
             expect(v.dims).to eq([2, 3])
             expect(v.at(1, 2).to_a).to eq([0x10, 0x20, 0x30, 255])
@@ -220,10 +220,10 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'legge la regione con y:, x:, rows: e cols:, come Plane#as_rgba' do
+      it "legge la regione con y:, x:, rows: e cols:, come Plane#as_rgba" do
         nc.stdplane.create_child(rows: 2, cols: 3) do |plane|
           ffi.ncplane_set_bg_rgb(plane.to_ptr, 0x102030)
-          2.times { |y| ffi.ncplane_putstr_yx(plane.to_ptr, y, 0, '   ') }
+          2.times { |y| ffi.ncplane_putstr_yx(plane.to_ptr, y, 0, "   ") }
           plane.move_cursor(1, 2)
           # senza argomenti tutto il piano, anche con il cursore altrove
           described_class.from_plane(plane, blitter: :ascii) { |v| expect(v.dims).to eq([2, 3]) }
@@ -241,16 +241,16 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'solleva VisualError se il C rifiuta il piano o il blitter' do
+      it "solleva VisualError se il C rifiuta il piano o il blitter" do
         nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
           expect { described_class.from_plane(plane, blitter: :ascii) }.to raise_error(Notcurses::VisualError)
-          ffi.ncplane_putstr_yx(plane.to_ptr, 0, 0, 'ab')
+          ffi.ncplane_putstr_yx(plane.to_ptr, 0, 0, "ab")
           expect { described_class.from_plane(plane, blitter: :ascii) }.to raise_error(Notcurses::VisualError)
           expect { described_class.from_plane(plane, blitter: :default) }.to raise_error(Notcurses::VisualError)
         end
       end
 
-      it 'valida gli argomenti' do
+      it "valida gli argomenti" do
         expect { described_class.from_plane(:plane, blitter: :ascii) }.to raise_error(TypeError)
         expect { described_class.from_plane(nc.stdplane, blitter: :nessuno) }.to raise_error(ArgumentError)
         expect { described_class.from_plane(nc.stdplane, blitter: :ascii, rows: -1) }.to raise_error(ArgumentError)
@@ -258,146 +258,146 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '.from_sixel' do
+    describe ".from_sixel" do
       let(:red_band) { "\ePq#0;2;100;0;0#0~~-\e\\" }
 
-      it 'decodifica una sequenza valida' do
+      it "decodifica una sequenza valida" do
         described_class.from_sixel(red_band, rows: 6, cols: 2) do |v|
           expect(v.dims).to eq([6, 2])
           expect(v.at(5, 1)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
         end
       end
 
-      it 'con rows non multiplo di 6 decodifica la banda intera e ritaglia' do
+      it "con rows non multiplo di 6 decodifica la banda intera e ritaglia" do
         described_class.from_sixel(red_band, rows: 4, cols: 2) do |v|
           expect(v.dims).to eq([4, 2])
           expect(v.at(3, 0)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
         end
       end
 
-      it 'rifiuta prima del C le sequenze che il decoder di 3.0.17 leggerebbe o scriverebbe fuori dai buffer' do
-        ["\ePq#70000;2;100;0;0#0~\e\\", "\ePq#0;2;100;0;0#65535~\e\\", "\ePq#0~!\e\\", "\ePq#0;2;100;", 'abc'].each do |seq|
+      it "rifiuta prima del C le sequenze che il decoder di 3.0.17 leggerebbe o scriverebbe fuori dai buffer" do
+        ["\ePq#70000;2;100;0;0#0~\e\\", "\ePq#0;2;100;0;0#65535~\e\\", "\ePq#0~!\e\\", "\ePq#0;2;100;", "abc"].each do |seq|
           expect { described_class.from_sixel(seq, rows: 6, cols: 2) }.to raise_error(ArgumentError), seq.inspect
         end
       end
 
-      it 'rifiuta anche la sintassi che il wrapper non accetta (colori HLS, caratteri estranei)' do
+      it "rifiuta anche la sintassi che il wrapper non accetta (colori HLS, caratteri estranei)" do
         ["\ePq#0;1;100;0;0#0~\e\\", "\ePq#0~\n~\e\\"].each do |seq|
           expect { described_class.from_sixel(seq, rows: 6, cols: 2) }.to raise_error(ArgumentError), seq.inspect
         end
       end
 
-      it 'solleva VisualError se il decoder rifiuta i dati' do
+      it "solleva VisualError se il decoder rifiuta i dati" do
         expect { described_class.from_sixel("\ePq#0!5~\e\\", rows: 6, cols: 2) }.to raise_error(Notcurses::VisualError)
         expect { described_class.from_sixel("\ePq#0~-~\e\\", rows: 6, cols: 2) }.to raise_error(Notcurses::VisualError)
       end
 
-      it 'valida le dimensioni' do
+      it "valida le dimensioni" do
         expect { described_class.from_sixel(red_band, rows: 0, cols: 2) }.to raise_error(ArgumentError)
         expect { described_class.from_sixel(:sixel, rows: 6, cols: 2) }.to raise_error(TypeError)
       end
     end
 
-    describe '.from_file e .open' do
+    describe ".from_file e .open" do
       # ICH-474: un'eccezione asincrona al ritorno di ncvisual_from_file arrivava prima che il wrapper incapsulasse
       # il puntatore: il visual restava allocato, con il file aperto.
-      it 'un Thread#raise al ritorno di ncvisual_from_file distrugge il visual creato dal C' do
+      it "un Thread#raise al ritorno di ncvisual_from_file distrugge il visual creato dal C" do
         destroyed = []
         allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
           destroyed << ptr.address
           m.call(ptr)
         end
         result, created = NcHelpers.raise_at_c_return(:ncvisual_from_file) { described_class.from_file(png) { :blocco } }
-        expect([result, destroyed]).to eq(['interrotto', created])
+        expect([result, destroyed]).to eq(["interrotto", created])
         expect(created.first).not_to eq(0)
       end
 
-      it 'carica un\'immagine e ne decodifica il primo frame' do
+      it "carica un'immagine e ne decodifica il primo frame" do
         v = described_class.from_file(png)
         expect(v.dims).to eq([4, 2])
         expect(v.at(2, 1)).to eq(Notcurses::Pixel.rgb(0, 0, 255))
         v.close
       end
 
-      it '.open con un blocco chiude il visual e accetta un Pathname' do
+      it ".open con un blocco chiude il visual e accetta un Pathname" do
         kept = nil
         expect(described_class.open(Pathname.new(png)) { |v| (kept = v).at(1, 0).to_a }).to eq([0, 255, 0, 255])
         expect(kept).to be_closed
       end
 
-      it 'solleva VisualError per file inesistenti o non multimediali' do
-        expect { described_class.from_file('/nonexistent.png') }.to raise_error(Notcurses::VisualError, /nonexistent/)
+      it "solleva VisualError per file inesistenti o non multimediali" do
+        expect { described_class.from_file("/nonexistent.png") }.to raise_error(Notcurses::VisualError, /nonexistent/)
         expect { described_class.from_file(__FILE__) }.to raise_error(Notcurses::VisualError)
       end
 
-      it 'valida il percorso' do
+      it "valida il percorso" do
         expect { described_class.from_file(42) }.to raise_error(TypeError)
-        expect { described_class.open('') }.to raise_error(ArgumentError)
+        expect { described_class.open("") }.to raise_error(ArgumentError)
       end
     end
 
-    describe '.media_default_blitter' do
-      it 'restituisce il blitter di default come simbolo' do
+    describe ".media_default_blitter" do
+      it "restituisce il blitter di default come simbolo" do
         expect(Notcurses::Util::BLITTERS.keys).to include(described_class.media_default_blitter)
         expect(described_class.media_default_blitter(scale: :stretch)).to be_a(Symbol)
         expect { described_class.media_default_blitter(scale: :enorme) }.to raise_error(ArgumentError)
       end
     end
 
-    describe '#close' do
-      it 'è idempotente, ha l\'alias destroy e rende il visual inutilizzabile' do
+    describe "#close" do
+      it "è idempotente, ha l'alias destroy e rende il visual inutilizzabile" do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         expect(v.close).to be_nil
         expect(v.destroy).to be_nil
         expect(v).to be_closed
-        expect(v.inspect).to include('chiuso')
+        expect(v.inspect).to include("chiuso")
         plane = nc.stdplane
         [-> { v.to_ptr }, -> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop },
-         -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
-         -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
-         -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
+          -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
+          -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
+          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
     end
 
-    describe '#dims e #geometry' do
-      it 'dims restituisce [righe, colonne] in pixel' do
+    describe "#dims e #geometry" do
+      it "dims restituisce [righe, colonne] in pixel" do
         expect(visual.dims).to eq([4, 2])
       end
 
-      it 'geometry descrive il blit senza disegnare' do
+      it "geometry descrive il blit senza disegnare" do
         g = visual.geometry(blitter: :ascii)
         expect(g).to be_a(described_class::Geometry)
         expect(g).to be_frozen
         expect(g.to_h).to include(pixy: 4, pixx: 2, rpixy: 4, rpixx: 2, rcelly: 4, rcellx: 2, scaley: 1, scalex: 1,
-                                  begy: 0, begx: 0, leny: 4, lenx: 2, blitter: :ascii)
+          begy: 0, begx: 0, leny: 4, lenx: 2, blitter: :ascii)
         expect(visual.geometry(blitter: :half).rcelly).to eq(2)
         expect(visual.geometry.blitter).to eq(described_class.media_default_blitter)
         expect(visual.geometry(blitter: :ascii)).to eq(g)
         expect(visual.geometry(blitter: :ascii).hash).to eq(g.hash)
-        expect(g.inspect).to include('4x2')
+        expect(g.inspect).to include("4x2")
       end
 
-      it 'con una regione usa la regione e conserva le dimensioni del visual' do
+      it "con una regione usa la regione e conserva le dimensioni del visual" do
         g = visual.geometry(blitter: :ascii, begy: 1, begx: 1, leny: 2)
         expect(g.to_h).to include(pixy: 4, pixx: 2, begy: 1, begx: 1, leny: 2, lenx: 1, rcelly: 2, rcellx: 1)
       end
 
-      it 'solleva gli errori del C e valida le opzioni' do
+      it "solleva gli errori del C e valida le opzioni" do
         expect { visual.geometry(blitter: :pixel, no_degrade: true) }.to raise_error(Notcurses::VisualError)
         expect { visual.geometry(child: true) }.to raise_error(ArgumentError, /child/)
         expect { visual.geometry(begy: 4) }.to raise_error(ArgumentError, /fuori/)
         expect { visual.geometry(colore: 1) }.to raise_error(ArgumentError)
       end
 
-      it 'Geometry richiede una struct ncvgeom' do
+      it "Geometry richiede una struct ncvgeom" do
         expect { described_class::Geometry.new({}) }.to raise_error(TypeError)
       end
     end
 
-    describe '#decode e #decode_loop' do
-      it 'un\'immagine ha un solo frame: decode restituisce false (1 dal C, non un errore)' do
+    describe "#decode e #decode_loop" do
+      it "un'immagine ha un solo frame: decode restituisce false (1 dal C, non un errore)" do
         described_class.open(png) do |v|
           expect(v.decode).to be(false)
           expect(v.decode_loop).to be(false)
@@ -405,7 +405,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'un video avanza di un frame, decode_loop riparte dall\'inizio' do
+      it "un video avanza di un frame, decode_loop riparte dall'inizio" do
         described_class.open(mkv) do |v|
           expect(v.decode).to be(true)
           expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(0, 255, 0))
@@ -414,17 +414,17 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'un visual che non viene da un file solleva VisualError' do
+      it "un visual che non viene da un file solleva VisualError" do
         expect { visual.decode }.to raise_error(Notcurses::VisualError)
         expect { visual.decode_loop }.to raise_error(Notcurses::VisualError)
       end
     end
 
-    describe '#rotate' do
+    describe "#rotate" do
       # Review della PR #29 (round 2): un'eccezione asincrona durante la scrittura dei pixel lasciava il visual con
       # le dimensioni nuove e i pixel in parte vecchi: ora è tutto ruotato o tutto com'era. Dal lotto 30 (ICH-554)
       # i pixel si scrivono in blocco dopo il resize: l'eccezione arriva al ritorno del resize.
-      it 'un Thread#raise durante la scrittura dei pixel non lascia un visual a metà' do
+      it "un Thread#raise durante la scrittura dei pixel non lascia un visual a metà" do
         pixels = [[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255], [4, 0, 0, 255], [5, 0, 0, 255], [6, 0, 0, 255]]
         reds = ->(v) { (0...v.dims[0]).map { |y| (0...v.dims[1]).map { |x| v.at(y, x).to_a[0] } } }
         whole = described_class.from_rgba(rgba(pixels), rows: 2, cols: 3) { |v| reds.call(v.rotate(Math::PI / 2)) }
@@ -446,7 +446,7 @@ RSpec.describe Notcurses::Visual do
             nil
           end
           paused.pop
-          a.raise(RuntimeError, 'interrotto')
+          a.raise(RuntimeError, "interrotto")
           resume << true
           a.join
           tp.disable
@@ -454,12 +454,12 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'ruota di π/2 in senso antiorario e restituisce self' do
+      it "ruota di π/2 in senso antiorario e restituisce self" do
         expect(visual.rotate(Math::PI / 2)).to equal(visual)
         expect(visual.dims).to eq([2, 4])
       end
 
-      it 'un\'immagine trasparente non si ruota' do
+      it "un'immagine trasparente non si ruota" do
         described_class.from_rgba("\0" * 16, rows: 2, cols: 2) do |v|
           expect { v.rotate(Math::PI / 2) }.to raise_error(Notcurses::VisualError)
         end
@@ -467,7 +467,7 @@ RSpec.describe Notcurses::Visual do
 
       # 16 pixel opachi tutti diversi
       def distinct_visual(rows, cols)
-        data = (0...rows).flat_map { |y| (0...cols).flat_map { |x| [10 + y, 20 + x, 30, 255] } }.pack('C*')
+        data = (0...rows).flat_map { |y| (0...cols).flat_map { |x| [10 + y, 20 + x, 30, 255] } }.pack("C*")
         described_class.from_rgba(data, rows: rows, cols: cols)
       end
 
@@ -477,7 +477,7 @@ RSpec.describe Notcurses::Visual do
       end
 
       # Prima (bug di 3.0.17, visual.c:746): la rotazione perdeva la prima riga e la prima colonna di pixel.
-      it 'quattro rotazioni di π/2 riportano un 4x4 all\'originale, pixel per pixel' do
+      it "quattro rotazioni di π/2 riportano un 4x4 all'originale, pixel per pixel" do
         v = distinct_visual(4, 4)
         original = pixels_of(v)
         4.times do
@@ -489,7 +489,7 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      it 'una rotazione di π/2 in senso antiorario sposta la prima riga nella prima colonna senza perdere pixel' do
+      it "una rotazione di π/2 in senso antiorario sposta la prima riga nella prima colonna senza perdere pixel" do
         v = distinct_visual(4, 4)
         before = pixels_of(v)
         v.rotate(Math::PI / 2)
@@ -501,7 +501,7 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      it 'conserva la prima riga e la prima colonna anche a 0 radianti e con immagini di una riga o colonna' do
+      it "conserva la prima riga e la prima colonna anche a 0 radianti e con immagini di una riga o colonna" do
         v = distinct_visual(3, 5)
         before = pixels_of(v)
         v.rotate(0)
@@ -520,7 +520,7 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      it '-π/2 seguito da +π/2 riporta un\'immagine non quadrata all\'originale' do
+      it "-π/2 seguito da +π/2 riporta un'immagine non quadrata all'originale" do
         v = distinct_visual(3, 5)
         before = pixels_of(v)
         v.rotate(-Math::PI / 2)
@@ -532,9 +532,9 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      it 'taglia i bordi trasparenti: le dimensioni seguono i soli pixel opachi' do
+      it "taglia i bordi trasparenti: le dimensioni seguono i soli pixel opachi" do
         data = ([0] * 16) + ([0] * 4) + [1, 2, 3, 255] + [4, 5, 6, 255] + ([0] * 4) + ([0] * 16)
-        described_class.from_rgba(data.pack('C*'), rows: 3, cols: 4) do |v|
+        described_class.from_rgba(data.pack("C*"), rows: 3, cols: 4) do |v|
           v.rotate(Math::PI / 2)
           expect(v.dims).to eq([2, 1])
           expect([v.at(0, 0).to_a, v.at(1, 0).to_a]).to eq([[4, 5, 6, 255], [1, 2, 3, 255]])
@@ -543,9 +543,9 @@ RSpec.describe Notcurses::Visual do
 
       # Prima (bug di 3.0.17, visual.c:658-705): il C ruota il riquadro dei pixel opachi attorno al suo centro e i
       # pixel attorno al centro dell'immagine; con bordi trasparenti diversi sui lati i pixel finivano fuori.
-      it 'con bordi trasparenti diversi sui lati ruota il blocco opaco senza perdere pixel (prima: 0 pixel su 4)' do
-        data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| y >= 2 && x >= 2 ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
-        described_class.from_rgba(data.pack('C*'), rows: 4, cols: 4) do |v|
+      it "con bordi trasparenti diversi sui lati ruota il blocco opaco senza perdere pixel (prima: 0 pixel su 4)" do
+        data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| (y >= 2 && x >= 2) ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
+        described_class.from_rgba(data.pack("C*"), rows: 4, cols: 4) do |v|
           block = pixels_of(v)[2..3].map { |row| row[2..3] }
           v.rotate(Math::PI / 2)
           expect(v.dims).to eq([2, 2])
@@ -554,9 +554,9 @@ RSpec.describe Notcurses::Visual do
       end
 
       it "quattro rotazioni di π/2 con la prima riga trasparente danno le righe opache dell'originale " \
-         '(prima: nessun pixel dopo la terza, VisualError alla quarta)' do
+         "(prima: nessun pixel dopo la terza, VisualError alla quarta)" do
         data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| y.zero? ? Array.new(4, 0) : [10 + y, 20 + x, 30, 255] } }
-        described_class.from_rgba(data.pack('C*'), rows: 4, cols: 4) do |v|
+        described_class.from_rgba(data.pack("C*"), rows: 4, cols: 4) do |v|
           opaque = pixels_of(v)[1..]
           4.times { v.rotate(Math::PI / 2) }
           expect(v.dims).to eq([3, 4])
@@ -564,8 +564,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'valida l\'angolo' do
-        expect { visual.rotate('1') }.to raise_error(TypeError)
+      it "valida l'angolo" do
+        expect { visual.rotate("1") }.to raise_error(TypeError)
         expect { visual.rotate(Float::NAN) }.to raise_error(ArgumentError)
       end
 
@@ -597,12 +597,12 @@ RSpec.describe Notcurses::Visual do
       def big_visual
         pixels = Array.new(256 * 256) do |i|
           y, x = i.divmod(256)
-          y < 3 || x > 250 || (i % 7).zero? ? 0 : 0xff000000 | (y << 8) | x
+          (y < 3 || x > 250 || (i % 7).zero?) ? 0 : 0xff000000 | (y << 8) | x
         end
-        [described_class.from_rgba(pixels.pack('L<*'), rows: 256, cols: 256), pixels]
+        [described_class.from_rgba(pixels.pack("L<*"), rows: 256, cols: 256), pixels]
       end
 
-      it 'un 256x256 con pixel distinti ruotato è uguale, pixel per pixel, all\'algoritmo di prima (ICH-554)' do
+      it "un 256x256 con pixel distinti ruotato è uguale, pixel per pixel, all'algoritmo di prima (ICH-554)" do
         [Math::PI / 2, -Math::PI / 2, Math::PI, 0.3, -2.0].each do |angle|
           v, pixels = big_visual
           v.rotate(angle)
@@ -614,7 +614,7 @@ RSpec.describe Notcurses::Visual do
 
       # ICH-554: con i campi privati di struct ncvisual (libreria 3.0.17) i pixel si leggono e si scrivono in
       # blocco, non con una chiamata C per pixel.
-      it 'legge e scrive i pixel in blocco, senza ncvisual_at_yx e ncvisual_set_yx (ICH-554)' do
+      it "legge e scrive i pixel in blocco, senza ncvisual_at_yx e ncvisual_set_yx (ICH-554)" do
         v, pixels = big_visual
         expect(ffi).not_to receive(:ncvisual_at_yx)
         expect(ffi).not_to receive(:ncvisual_set_yx)
@@ -626,7 +626,7 @@ RSpec.describe Notcurses::Visual do
 
       # Review di ICH-554, round 3: la scrittura copre tutto il buffer di ncvisual_resize_noninterpolative, padding
       # dell'ultima riga compreso (decisione del piano: una put_bytes di righe * rowstride byte).
-      it 'scrive righe * rowstride byte, con le righe con padding (review di ICH-554)' do
+      it "scrive righe * rowstride byte, con le righe con padding (review di ICH-554)" do
         writes = []
         allow_any_instance_of(FFI::Pointer).to receive(:put_bytes).and_wrap_original do |original, *args|
           writes << [original.receiver.address, args[3] || args[1].bytesize - args[2].to_i]
@@ -641,7 +641,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'senza i campi privati (libreria diversa dalla 3.0.17) ruota pixel per pixel con lo stesso risultato' do
+      it "senza i campi privati (libreria diversa dalla 3.0.17) ruota pixel per pixel con lo stesso risultato" do
         allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
         allow(ffi).to receive(:ncvisual_set_yx).and_call_original
         v, pixels = big_visual
@@ -655,7 +655,7 @@ RSpec.describe Notcurses::Visual do
       # ICH-554: fra la lettura dei campi privati e la scrittura in blocco un gestore trap (o un callback) che
       # rialloca il buffer del visual farebbe scrivere rotate in memoria liberata: durante la rotazione le
       # operazioni che riallocano il buffer dello stesso visual sollevano VisualError.
-      it 'durante la rotazione rifiuta le operazioni che riallocano il buffer dello stesso visual (ICH-554)' do
+      it "durante la rotazione rifiuta le operazioni che riallocano il buffer dello stesso visual (ICH-554)" do
         described_class.from_file(png) do |v|
           before = pixels_of(v)
           refused = []
@@ -685,11 +685,11 @@ RSpec.describe Notcurses::Visual do
 
       # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
       # sollevano ClosedError, come su master e come stream, e non VisualError.
-      it 'durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)' do
+      it "durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)" do
         described_class.from_file(png) do |v|
           errors = []
-          calls = { resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
-                    rotate: -> { v.rotate(1.0) } }
+          calls = {resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
+                   rotate: -> { v.rotate(1.0) }}
           tp = TracePoint.new(:c_return) do |t|
             next unless t.method_id == :ncvisual_resize_noninterpolative && errors.empty?
 
@@ -708,20 +708,20 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '#resize e #resize_noninterpolative' do
-      it 'cambiano le dimensioni e restituiscono self' do
+    describe "#resize e #resize_noninterpolative" do
+      it "cambiano le dimensioni e restituiscono self" do
         expect(visual.resize(8, 4)).to equal(visual)
         expect(visual.dims).to eq([8, 4])
         expect(visual.resize_noninterpolative(2, 1)).to equal(visual)
         expect(visual.dims).to eq([2, 1])
       end
 
-      it 'resize_noninterpolative non crea colori nuovi' do
+      it "resize_noninterpolative non crea colori nuovi" do
         visual.resize_noninterpolative(8, 2)
-        expect((0...8).map { |y| visual.at(y, 1).to_a }).to eq(rgbw.unpack('C*').each_slice(8).flat_map { |r| [r[0, 4]] * 2 })
+        expect((0...8).map { |y| visual.at(y, 1).to_a }).to eq(rgbw.unpack("C*").each_slice(8).flat_map { |r| [r[0, 4]] * 2 })
       end
 
-      it 'rifiutano dimensioni nulle (il C ne accetta alcune producendo un visual vuoto)' do
+      it "rifiutano dimensioni nulle (il C ne accetta alcune producendo un visual vuoto)" do
         expect { visual.resize(0, 2) }.to raise_error(ArgumentError)
         expect { visual.resize_noninterpolative(3, 0) }.to raise_error(ArgumentError)
         expect { visual.resize_noninterpolative(3, nil) }.to raise_error(TypeError)
@@ -729,39 +729,39 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '#at, #set e #polyfill' do
-      it 'at e set leggono e scrivono pixel; set accetta Pixel o Integer' do
+    describe "#at, #set e #polyfill" do
+      it "at e set leggono e scrivono pixel; set accetta Pixel o Integer" do
         expect(visual.set(0, 1, Notcurses::Pixel.rgba(1, 2, 3, 4))).to equal(visual)
         expect(visual.at(0, 1).to_a).to eq([1, 2, 3, 4])
         visual.set(0, 1, 0xff00ff00)
         expect(visual.at(0, 1)).to eq(Notcurses::Pixel.rgb(0, 255, 0))
       end
 
-      it 'polyfill riempie i pixel collegati con lo stesso valore' do
+      it "polyfill riempie i pixel collegati con lo stesso valore" do
         expect(visual.polyfill(1, 0, Notcurses::Pixel.rgb(9, 9, 9))).to eq(2)
         expect(visual.at(1, 1)).to eq(Notcurses::Pixel.rgb(9, 9, 9))
         expect(visual.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
         expect(visual.polyfill(1, 0, Notcurses::Pixel.rgb(9, 9, 9))).to eq(0)
       end
 
-      it 'rifiutano coordinate fuori dal visual e pixel non validi' do
+      it "rifiutano coordinate fuori dal visual e pixel non validi" do
         expect { visual.at(4, 0) }.to raise_error(ArgumentError, /fuori/)
         expect { visual.set(0, 2, 0) }.to raise_error(ArgumentError)
         expect { visual.polyfill(-1, 0, 0) }.to raise_error(ArgumentError)
-        expect { visual.set(0, 0, 'rosso') }.to raise_error(TypeError)
+        expect { visual.set(0, 0, "rosso") }.to raise_error(TypeError)
         expect { visual.set(0, 0, 0x1_0000_0000) }.to raise_error(ArgumentError)
       end
     end
 
-    describe '#blit' do
-      it 'disegna in un piano esistente e lo restituisce' do
+    describe "#blit" do
+      it "disegna in un piano esistente e lo restituisce" do
         nc.stdplane.create_child(rows: 4, cols: 2) do |plane|
           expect(visual.blit(plane: plane, blitter: :ascii)).to equal(plane)
           expect((0..3).map { |y| cell(plane, y, 1)[1] }).to eq([0xff0000, 0x00ff00, 0x0000ff, 0xffffff])
         end
       end
 
-      it 'con child: true crea un figlio del piano, del chiamante' do
+      it "con child: true crea un figlio del piano, del chiamante" do
         child = visual.blit(plane: nc.stdplane, child: true, blitter: :half, y: 1, x: 3)
         expect(child).to be_owned
         expect(child.parent).to eq(nc.stdplane)
@@ -771,14 +771,14 @@ RSpec.describe Notcurses::Visual do
         expect(child).to be_closed
       end
 
-      it 'senza plane: crea la radice di una nuova pila' do
+      it "senza plane: crea la radice di una nuova pila" do
         root = visual.blit(blitter: :ascii)
         expect(root).to be_root
         expect(root.dims).to eq([4, 2])
         root.close
       end
 
-      it 'y e x simbolici allineano l\'immagine nel piano' do
+      it "y e x simbolici allineano l'immagine nel piano" do
         nc.stdplane.create_child(rows: 4, cols: 6) do |plane|
           visual.blit(plane: plane, blitter: :ascii, x: :center)
           expect(cell(plane, 0, 2)[1]).to eq(0xff0000)
@@ -786,7 +786,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'una regione con begy > 0 disegna i pixel giusti (bug di 3.0.17 aggirato)' do
+      it "una regione con begy > 0 disegna i pixel giusti (bug di 3.0.17 aggirato)" do
         nc.stdplane.create_child(rows: 2, cols: 1) do |plane|
           visual.blit(plane: plane, blitter: :ascii, begy: 2, leny: 2, begx: 1)
           expect([cell(plane, 0, 0)[1], cell(plane, 1, 0)[1]]).to eq([0x0000ff, 0xffffff])
@@ -795,7 +795,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'transcolor rende trasparente un colore' do
+      it "transcolor rende trasparente un colore" do
         nc.stdplane.create_child(rows: 4, cols: 2) do |plane|
           visual.blit(plane: plane, blitter: :ascii, transcolor: 0x00ff00)
           expect(cell(plane, 1, 0)[2]).to eq(ffi::NCALPHA_TRANSPARENT)
@@ -803,13 +803,13 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'solleva VisualError quando il C restituisce NULL' do
+      it "solleva VisualError quando il C restituisce NULL" do
         expect { visual.blit(plane: nc.stdplane, blitter: :pixel, no_degrade: true) }.to raise_error(Notcurses::VisualError)
         expect { visual.blit(plane: nc.stdplane, blitter: :ascii, pxoffy: 1) }.to raise_error(Notcurses::VisualError)
         expect { visual.blit(blitter: :pixel, no_degrade: true) }.to raise_error(Notcurses::VisualError)
       end
 
-      it 'valida le opzioni prima del C' do
+      it "valida le opzioni prima del C" do
         expect { visual.blit(child: true) }.to raise_error(ArgumentError, /child/)
         expect { visual.blit(x: :center) }.to raise_error(ArgumentError, /simbolici/)
         expect { visual.blit(plane: nc.stdplane, y: :left) }.to raise_error(ArgumentError)
@@ -822,42 +822,42 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe '#create_plane' do
-      it 'crea un figlio di parent con la geometria data e ci disegna il visual' do
-        plane = visual.create_plane(rows: 4, cols: 3, parent: nc.stdplane, y: 2, x: 1, name: 'img', blitter: :ascii)
+    describe "#create_plane" do
+      it "crea un figlio di parent con la geometria data e ci disegna il visual" do
+        plane = visual.create_plane(rows: 4, cols: 3, parent: nc.stdplane, y: 2, x: 1, name: "img", blitter: :ascii)
         expect(plane.parent).to eq(nc.stdplane)
-        expect([plane.dims, plane.yx, plane.name]).to eq([[4, 3], [2, 1], 'img'])
+        expect([plane.dims, plane.yx, plane.name]).to eq([[4, 3], [2, 1], "img"])
         expect(cell(plane, 3, 1)[1]).to eq(0xffffff)
         plane.close
       end
 
-      it 'senza parent crea una pila; con un blocco distrugge il piano alla fine' do
+      it "senza parent crea una pila; con un blocco distrugge il piano alla fine" do
         kept = nil
         expect(visual.create_plane(rows: 2, cols: 2, blitter: :half) { |p| (kept = p).root? }).to be(true)
         expect(kept).to be_closed
       end
 
-      it 'solleva VisualError se il blit fallisce e valida le opzioni' do
+      it "solleva VisualError se il blit fallisce e valida le opzioni" do
         expect { visual.create_plane(rows: 2, cols: 2, blitter: :ascii, pxoffx: 1) }.to raise_error(Notcurses::VisualError)
         expect { visual.create_plane(rows: 2, cols: 2, x: :center) }.to raise_error(ArgumentError, /parent/)
         expect { visual.create_plane(rows: 0, cols: 2) }.to raise_error(ArgumentError)
-        expect { visual.create_plane(rows: 2, cols: 2, parent: 'std') }.to raise_error(TypeError)
+        expect { visual.create_plane(rows: 2, cols: 2, parent: "std") }.to raise_error(TypeError)
       end
     end
 
-    describe '#subtitle_plane' do
-      it 'restituisce nil senza sottotitoli' do
+    describe "#subtitle_plane" do
+      it "restituisce nil senza sottotitoli" do
         expect(visual.subtitle_plane(nc.stdplane)).to be_nil
         described_class.open(mkv) { |v| expect(v.subtitle_plane(nc.stdplane)).to be_nil }
       end
 
-      it 'richiede un Plane' do
+      it "richiede un Plane" do
         expect { visual.subtitle_plane(nil) }.to raise_error(TypeError)
       end
     end
 
-    describe '#stream' do
-      it 'chiama il blocco per ogni frame e restituisce true alla fine' do
+    describe "#stream" do
+      it "chiama il blocco per ogni frame e restituisce true alla fine" do
         described_class.open(mkv) do |v|
           seen = []
           expect(v.stream(blitter: :ascii) { |plane, deadline| seen << [plane, deadline] }).to be(true)
@@ -868,26 +868,31 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'il blocco ferma lo stream con :stop' do
+      it "il blocco ferma lo stream con :stop" do
         described_class.open(mkv) do |v|
           calls = 0
-          expect(v.stream(blitter: :ascii) { (calls += 1) == 2 ? :stop : nil }).to be(false)
+          expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? :stop : nil }).to be(false)
           expect(calls).to eq(2)
         end
       end
 
-      it 'senza blocco usa lo streamer di notcurses' do
+      it "senza blocco usa lo streamer di notcurses" do
         nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
           described_class.open(mkv) { |v| expect(v.stream(plane: plane, blitter: :ascii, timescale: 0.01)).to be(true) }
           expect(cell(plane, 0, 0)[1]).to eq(0xffffff)
         end
       end
 
-      it 'durante lo stream gli altri thread Ruby girano (il C rilascia il GVL)' do
+      it "durante lo stream gli altri thread Ruby girano (il C rilascia il GVL)" do
         nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
           described_class.open(mkv) do |v|
             ticks = 0
-            ticker = Thread.new { loop { ticks += 1; sleep 0.005 } }
+            ticker = Thread.new {
+              loop {
+                ticks += 1
+                sleep 0.005
+              }
+            }
             sleep 0.01 until ticks.positive?
             before = ticks
             expect(v.stream(plane: plane, blitter: :ascii, timescale: 2)).to be(true) # 4 frame da 0,2 s
@@ -898,22 +903,22 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'rifiuta i visual non da file, che in 3.0.17 manderebbero in crash il C' do
+      it "rifiuta i visual non da file, che in 3.0.17 manderebbero in crash il C" do
         expect { visual.stream }.to raise_error(Notcurses::VisualError, /file/)
       end
 
-      it 'valida le opzioni' do
+      it "valida le opzioni" do
         described_class.open(mkv) do |v|
           expect { v.stream(timescale: 0) }.to raise_error(ArgumentError)
-          expect { v.stream(timescale: 'x') }.to raise_error(TypeError)
+          expect { v.stream(timescale: "x") }.to raise_error(TypeError)
           expect { v.stream(plane: nc.stdplane, child: true) }.to raise_error(ArgumentError)
           expect { v.stream(begy: 1) }.to raise_error(ArgumentError)
         end
       end
     end
 
-    describe '.blit_rgba, .blit_bgrx, .blit_rgb_loose, .blit_rgb_packed' do
-      it 'disegnano pixel in memoria sul piano e lo restituiscono' do
+    describe ".blit_rgba, .blit_bgrx, .blit_rgb_loose, .blit_rgb_packed" do
+      it "disegnano pixel in memoria sul piano e lo restituiscono" do
         nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
           colors = -> { [cell(plane, 0, 0)[1], cell(plane, 0, 1)[1]] }
           px = rgba([0x11, 0x22, 0x33, 0xff], [0x44, 0x55, 0x66, 0xff])
@@ -929,7 +934,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'accettano rowstride con padding, come i metodi from_*' do
+      it "accettano rowstride con padding, come i metodi from_*" do
         nc.stdplane.create_child(rows: 2, cols: 1) do |plane|
           px = rgba([1, 2, 3, 255], [0, 0, 0, 0], [4, 5, 6, 255], [0, 0, 0, 0])
           described_class.blit_rgba(px, plane: plane, rows: 2, cols: 1, rowstride: 8, blitter: :ascii)
@@ -949,7 +954,7 @@ RSpec.describe Notcurses::Visual do
 
       # ICH-562: il wrapper creava un ncvisual per il rettangolo del controllo dei glifi larghi, e ncblit_rgba ne
       # creava un altro con gli stessi pixel (blit.c:1463). Ora il wrapper disegna il suo con ncvisual_blit.
-      it 'blit_rgba crea un solo ncvisual (ICH-562)' do
+      it "blit_rgba crea un solo ncvisual (ICH-562)" do
         nc.stdplane.create_child(rows: 60, cols: 200) do |plane|
           allow(ffi).to receive(:ncvisual_from_rgba).and_call_original
           allow(ffi).to receive(:ncblit_rgba).and_call_original
@@ -962,7 +967,7 @@ RSpec.describe Notcurses::Visual do
 
       # ICH-569: un'eccezione asincrona al ritorno di ncvisual_from_rgba, prima dell'ensure, lasciava allocato il
       # visual temporaneo della geometria.
-      it 'un Thread#raise al ritorno di ncvisual_from_rgba distrugge una volta il visual temporaneo' do
+      it "un Thread#raise al ritorno di ncvisual_from_rgba distrugge una volta il visual temporaneo" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
           px = rgba([1, 2, 3, 255])
           %i[blit_rgba blit_bgrx blit_rgb_loose].each do |blit|
@@ -975,13 +980,13 @@ RSpec.describe Notcurses::Visual do
               described_class.public_send(blit, px, plane: plane, rows: 1, cols: 1, blitter: :ascii)
               :finito
             end
-            expect([blit, result, destroyed]).to eq([blit, 'interrotto', created])
+            expect([blit, result, destroyed]).to eq([blit, "interrotto", created])
             expect(created.first).not_to eq(0)
           end
         end
       end
 
-      it 'validano gli argomenti' do
+      it "validano gli argomenti" do
         expect { described_class.blit_rgba(rgbw, plane: nil, rows: 4, cols: 2) }.to raise_error(TypeError)
         expect { described_class.blit_rgb_packed(rgbw, plane: nil, rows: 1, cols: 2) }.to raise_error(TypeError)
         expect { described_class.blit_bgrx(rgbw, plane: nc.stdplane, rows: 4, cols: 2, child: true) }.to raise_error(ArgumentError)
@@ -989,7 +994,7 @@ RSpec.describe Notcurses::Visual do
         expect { described_class.blit_rgba(rgbw, plane: nc.stdplane, rows: 4, cols: 2, rowstride: 6) }.to raise_error(ArgumentError, /rowstride/)
       end
 
-      it 'sollevano VisualError se il C fallisce' do
+      it "sollevano VisualError se il C fallisce" do
         expect do
           described_class.blit_rgba(rgbw, plane: nc.stdplane, rows: 4, cols: 2, blitter: :pixel, no_degrade: true)
         end.to raise_error(Notcurses::VisualError)
@@ -997,18 +1002,18 @@ RSpec.describe Notcurses::Visual do
     end
 
     # ICH-486: il blitter scrive ogni cella da sola, come ncplane_gradient prima di ICH-450.
-    context 'su metà di un glifo largo' do
-      red = [255, 0, 0, 255].pack('C*')
+    context "su metà di un glifo largo" do
+      red = [255, 0, 0, 255].pack("C*")
       blits = {
-        'blit_rgba' => ->(p, x, b) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x) },
-        'blit_bgrx' => ->(p, x, b) { described_class.blit_bgrx(red, plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x) },
-        'blit_rgb_loose' => lambda do |p, x, b|
+        "blit_rgba" => ->(p, x, b) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x) },
+        "blit_bgrx" => ->(p, x, b) { described_class.blit_bgrx(red, plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x) },
+        "blit_rgb_loose" => lambda do |p, x, b|
           described_class.blit_rgb_loose(red, plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x)
         end,
-        'blit_rgb_packed' => lambda do |p, x, b|
+        "blit_rgb_packed" => lambda do |p, x, b|
           described_class.blit_rgb_packed(red[0, 3], plane: p, rows: 1, cols: 1, blitter: b, y: 0, x: x)
         end,
-        '#blit' => lambda do |p, x, b|
+        "#blit" => lambda do |p, x, b|
           described_class.from_rgba(red, rows: 1, cols: 1) { |v| v.blit(plane: p, blitter: b, y: 0, x: x) }
         end
       }
@@ -1017,13 +1022,13 @@ RSpec.describe Notcurses::Visual do
         it "#{name} lascia vuota l'altra metà con ogni blitter di celle (prima: \"XYZ\" nella riga sotto)" do
           cases.each do |blitter, x|
             nc.stdplane.create_child(rows: 2, cols: 4) do |p|
-              p.putstr('ab漢', y: 0, x: 0)
-              p.putstr('WXYZ', y: 1, x: 0)
+              p.putstr("ab漢", y: 0, x: 0)
+              p.putstr("WXYZ", y: 1, x: 0)
               blit.call(p, x, blitter)
-              other = x == 2 ? 3 : 2
-              expect(p.at(y: 0, x: other).egc).to eq(''), "#{blitter} x=#{x}"
-              p.putstr('中', y: 0, x: 2)
-              expect(p.contents(y: 1, rows: 1)).to eq('WXYZ'), "#{blitter} x=#{x}"
+              other = (x == 2) ? 3 : 2
+              expect(p.at(y: 0, x: other).egc).to eq(""), "#{blitter} x=#{x}"
+              p.putstr("中", y: 0, x: 2)
+              expect(p.contents(y: 1, rows: 1)).to eq("WXYZ"), "#{blitter} x=#{x}"
             end
           end
         end
@@ -1031,19 +1036,19 @@ RSpec.describe Notcurses::Visual do
 
       it 'lo script della issue stampa "WXYZ"' do
         nc.stdplane.create_child(rows: 2, cols: 4) do |pl|
-          pl.putstr('ab漢', y: 0, x: 0)
-          pl.putstr('WXYZ', y: 1, x: 0)
+          pl.putstr("ab漢", y: 0, x: 0)
+          pl.putstr("WXYZ", y: 1, x: 0)
           described_class.blit_rgba("\xff\x00\x00\xff".b, plane: pl, rows: 1, cols: 1, blitter: :ascii, y: 0, x: 2)
-          pl.putstr('中', y: 0, x: 2)
-          expect(pl.contents(y: 1, rows: 1)).to eq('WXYZ')
+          pl.putstr("中", y: 0, x: 2)
+          expect(pl.contents(y: 1, rows: 1)).to eq("WXYZ")
         end
       end
 
-      it 'senza glifi larghi sotto il blit disegna come prima' do
+      it "senza glifi larghi sotto il blit disegna come prima" do
         nc.stdplane.create_child(rows: 1, cols: 4) do |p|
-          p.putstr('ab漢', y: 0, x: 0)
+          p.putstr("ab漢", y: 0, x: 0)
           described_class.blit_rgba(rgba([0x11, 0x22, 0x33, 0xff]), plane: p, rows: 1, cols: 1, blitter: :ascii, y: 0, x: 1)
-          expect(p.contents).to eq('a 漢')
+          expect(p.contents).to eq("a 漢")
           expect(cell(p, 0, 1)[1]).to eq(0x112233)
         end
       end
@@ -1052,16 +1057,16 @@ RSpec.describe Notcurses::Visual do
       # ncvisual_render_pixels, visual.c:1127) e taglia il glifo largo a cavallo del bordo nuovo. Nel processo di
       # rspec non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel e ncvisual_blit
       # simulato fa lo stesso resize del C. Sul terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
-      context 'con un blit :pixel che restringe il piano' do
+      context "con un blit :pixel che restringe il piano" do
         # Piano 2x6 con un glifo largo nelle colonne 2-3 della riga 0 e second nella riga 1. Il blit simulato lo riduce
         # a 3 colonne, poi restituisce il piano o il valore di during. Il blocco riceve il piano e la lambda del blit.
-        def with_cut_plane(wide: '字', second: 'A漢字B', during: nil)
+        def with_cut_plane(wide: "字", second: "A漢字B", during: nil)
           allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
             rc = original.call(*args)
             args.last[:blitter] = ffi::NCBLIT_PIXEL
             rc
           end
-          pixel = [255, 0, 0, 255].pack('C*')
+          pixel = [255, 0, 0, 255].pack("C*")
           nc.stdplane.create_child(rows: 2, cols: 6) do |p|
             p.putstr("漢#{wide}ab", y: 0, x: 0)
             p.putstr(second, y: 1, x: 0)
@@ -1077,7 +1082,7 @@ RSpec.describe Notcurses::Visual do
           with_cut_plane do |plane, blit|
             expect(blit.call).to equal(plane)
             expect(plane.dims).to eq([2, 3])
-            expect(plane.at(y: 0, x: 2).egc).to eq('')
+            expect(plane.at(y: 0, x: 2).egc).to eq("")
             expect([plane.contents(y: 0, rows: 1), plane.contents(y: 1, rows: 1)]).to eq(%w[漢 A漢])
           end
         end
@@ -1086,24 +1091,24 @@ RSpec.describe Notcurses::Visual do
         # entra solo se il wrapper rilascia dal pool l'EGC tagliato; con la sola cella azzerata (nccell_init senza
         # nccell_release) lo spazio resterebbe occupato (review della PR #56).
         it "rilascia dall'egcpool l'EGC tagliato: un altro EGC da 6 MB entra solo dopo il blit" do
-          kept = NcHelpers.big_egc('a')
-          with_cut_plane(wide: NcHelpers.big_egc('字'), second: kept) do |plane, blit|
-            expect { plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1) }.to raise_error(Notcurses::PlaneError)
+          kept = NcHelpers.big_egc("a")
+          with_cut_plane(wide: NcHelpers.big_egc("字"), second: kept) do |plane, blit|
+            expect { plane.putstr(NcHelpers.big_egc("c"), y: 1, x: 1) }.to raise_error(Notcurses::PlaneError)
             blit.call
-            expect(plane.at(y: 0, x: 2).egc).to eq('')
-            plane.putstr(NcHelpers.big_egc('c'), y: 1, x: 1)
+            expect(plane.at(y: 0, x: 2).egc).to eq("")
+            plane.putstr(NcHelpers.big_egc("c"), y: 1, x: 1)
             expect(plane.at(y: 1, x: 0).egc).to eq(kept)
           end
         end
 
-        it 'svuota la metà sinistra anche se il blit solleva dopo il resize' do
-          with_cut_plane(during: ->(_p) { raise 'boom' }) do |plane, blit|
-            expect { blit.call }.to raise_error(RuntimeError, 'boom')
-            expect(plane.at(y: 0, x: 2).egc).to eq('')
+        it "svuota la metà sinistra anche se il blit solleva dopo il resize" do
+          with_cut_plane(during: ->(_p) { raise "boom" }) do |plane, blit|
+            expect { blit.call }.to raise_error(RuntimeError, "boom")
+            expect(plane.at(y: 0, x: 2).egc).to eq("")
           end
         end
 
-        it 'non tocca un piano chiuso durante il blit' do
+        it "non tocca un piano chiuso durante il blit" do
           closing = lambda do |p|
             p.close
             FFI::Pointer::NULL
@@ -1113,11 +1118,11 @@ RSpec.describe Notcurses::Visual do
           end
         end
 
-        it 'con una libreria diversa dalla 3.0.17 non legge i campi privati: la metà resta' do
+        it "con una libreria diversa dalla 3.0.17 non legge i campi privati: la metà resta" do
           with_cut_plane do |plane, blit|
             allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
             blit.call
-            expect(plane.at(y: 0, x: 2).egc).to eq('字')
+            expect(plane.at(y: 0, x: 2).egc).to eq("字")
           end
         end
       end
@@ -1155,19 +1160,19 @@ RSpec.describe Notcurses::Visual do
 
       # braille_blit non tocca una cella con soli pixel trasparenti (blit.c:1203-1206): sotto un'immagine con
       # trasparenze un glifo largo resta coperto a metà anche dentro il rettangolo, non solo sui lati.
-      it 'il blitter :braille con pixel trasparenti non lascia metà orfane dentro il rettangolo' do
+      it "il blitter :braille con pixel trasparenti non lascia metà orfane dentro il rettangolo" do
         on = [255, 0, 0, 255]
         off = [0, 0, 0, 0]
         # celle 0, 1 e 2 del blit (4 righe x 2 colonne di pixel per cella); il glifo sta nelle celle 1 e 2
-        { 2 => [on, on, off], 1 => [on, off, on] }.each do |orphan, cells|
+        {2 => [on, on, off], 1 => [on, off, on]}.each do |orphan, cells|
           nc.stdplane.create_child(rows: 2, cols: 5) do |p|
-            p.putstr('a漢bc', y: 0, x: 0)
-            p.putstr('VWXYZ', y: 1, x: 0)
+            p.putstr("a漢bc", y: 0, x: 0)
+            p.putstr("VWXYZ", y: 1, x: 0)
             pixels = rgba(cells.flat_map { |c| [c, c] } * 4)
             described_class.blit_rgba(pixels, plane: p, rows: 4, cols: 6, blitter: :braille, y: 0, x: 0)
-            expect(p.at(y: 0, x: orphan).egc).to eq(''), "cella #{orphan}"
-            p.putstr('中', y: 0, x: 1)
-            expect(p.contents(y: 1, rows: 1)).to eq('VWXYZ'), "cella #{orphan}"
+            expect(p.at(y: 0, x: orphan).egc).to eq(""), "cella #{orphan}"
+            p.putstr("中", y: 0, x: 1)
+            expect(p.contents(y: 1, rows: 1)).to eq("VWXYZ"), "cella #{orphan}"
           end
         end
       end
@@ -1177,7 +1182,7 @@ RSpec.describe Notcurses::Visual do
       it "un blit :braille di un'immagine opaca senza glifi larghi legge celle che non crescono con l'area (ICH-556)" do
         reads = [[4, 8], [60, 200]].map do |rows, cols|
           nc.stdplane.create_child(rows: rows, cols: cols) do |p|
-            p.putstr('x' * cols, y: rows - 1, x: 0)
+            p.putstr("x" * cols, y: rows - 1, x: 0)
             cell_reads do
               described_class.from_rgba(red, rows: 1, cols: 1) { |v| v.blit(plane: p, blitter: :braille, scale: :stretch) }
             end
@@ -1187,27 +1192,27 @@ RSpec.describe Notcurses::Visual do
         expect(reads[1]).to be <= 4
       end
 
-      it 'il blitter :braille trova i glifi dentro il rettangolo anche su un piano che ha fatto scroll (ICH-556)' do
+      it "il blitter :braille trova i glifi dentro il rettangolo anche su un piano che ha fatto scroll (ICH-556)" do
         on = [255, 0, 0, 255]
         off = [0, 0, 0, 0]
         nc.stdplane.create_child(rows: 2, cols: 5) do |p|
           p.scrolling = true
           p.scrollup(lines: 1)
           expect(Notcurses::Plane.const_get(:Internals).new(p.to_ptr)[:logrow]).not_to eq(0)
-          p.putstr('a漢bc', y: 0, x: 0)
-          p.putstr('VWXYZ', y: 1, x: 0)
+          p.putstr("a漢bc", y: 0, x: 0)
+          p.putstr("VWXYZ", y: 1, x: 0)
           pixels = rgba([on, on, off].flat_map { |c| [c, c] } * 4)
           described_class.blit_rgba(pixels, plane: p, rows: 4, cols: 6, blitter: :braille, y: 0, x: 0)
-          expect(p.at(y: 0, x: 2).egc).to eq('')
-          p.putstr('中', y: 0, x: 1)
-          expect(p.contents(y: 1, rows: 1)).to eq('VWXYZ')
+          expect(p.at(y: 0, x: 2).egc).to eq("")
+          p.putstr("中", y: 0, x: 1)
+          expect(p.contents(y: 1, rows: 1)).to eq("VWXYZ")
         end
       end
 
       # Review di ICH-556: il controllo copia il framebuffer una riga alla volta, in Ruby. Un gestore trap che fra
       # due righe rimpicciolisce il piano faceva leggere oltre il nuovo framebuffer (SIGSEGV). Qui il resize dopo la
       # prima riga copiata fa da trap, e lo stub ferma ogni lettura fuori dal framebuffer prima della copia.
-      it 'il controllo :braille non legge oltre il framebuffer se il piano si rimpicciolisce fra due righe' do
+      it "il controllo :braille non legge oltre il framebuffer se il piano si rimpicciolisce fra due righe" do
         internals = Notcurses::Plane.const_get(:Internals)
         cell = Notcurses::Plane.const_get(:CELL_BYTES)
         nc.stdplane.create_child(rows: 20, cols: 20) do |p|
@@ -1241,7 +1246,7 @@ RSpec.describe Notcurses::Visual do
       # Round 2 della review di ICH-556: un trap che rimpicciolisce il piano fra il ritaglio del rettangolo e la
       # prima copia lasciava wide_cells senza colonne da leggere (NoMethodError). Ora torna al controllo cella per
       # cella, e l'errore del blit è quello di master. Il TracePoint fa da trap al ritorno di ncplane_dim_yx.
-      it 'il controllo :braille regge un piano rimpicciolito prima della prima copia (review di ICH-556)' do
+      it "il controllo :braille regge un piano rimpicciolito prima della prima copia (review di ICH-556)" do
         # x: 1 lascia 0 colonne da leggere, x: 2 un numero negativo (round 3 della review)
         [1, 2].each do |x|
           nc.stdplane.create_child(rows: 2, cols: 4) do |p|
@@ -1264,7 +1269,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it 'il rettangolo segue y: e x: simbolici, lo scaling e la regione del visual' do
+      it "il rettangolo segue y: e x: simbolici, lo scaling e la regione del visual" do
         one = ->(p, **o) { described_class.blit_rgba(red, plane: p, rows: 1, cols: 1, blitter: :ascii, **o) }
         region = lambda do |p|
           described_class.from_rgba(red * 2, rows: 1, cols: 2) { |v| v.blit(plane: p, blitter: :ascii, begx: 1, lenx: 1, x: 2) }
@@ -1273,24 +1278,24 @@ RSpec.describe Notcurses::Visual do
         [
           # x: :right e x: :center su piani dove la colonna non coincide con il valore di NCALIGN_RIGHT (3) e
           # NCALIGN_CENTER (2): senza ncplane_halign il controllo guarderebbe la colonna sbagliata
-          ['abcde漢', 0, ->(p) { one.call(p, y: 0, x: :right) }, 5],
-          ['abcde漢fghij', 0, ->(p) { one.call(p, y: 0, x: :center) }, 6],
-          ['ab漢', 2, ->(p) { one.call(p, y: :bottom, x: 3) }, 2],
-          ['ab漢', 0, ->(p) { one.call(p, y: 0, x: 3, scale: :stretch) }, 2],
-          ['ab漢', 0, ->(p) { one.call(p, y: 0, x: 3, scale: :scale) }, 2],
-          ['ab漢', 0, region, 3]
+          ["abcde漢", 0, ->(p) { one.call(p, y: 0, x: :right) }, 5],
+          ["abcde漢fghij", 0, ->(p) { one.call(p, y: 0, x: :center) }, 6],
+          ["ab漢", 2, ->(p) { one.call(p, y: :bottom, x: 3) }, 2],
+          ["ab漢", 0, ->(p) { one.call(p, y: 0, x: 3, scale: :stretch) }, 2],
+          ["ab漢", 0, ->(p) { one.call(p, y: 0, x: 3, scale: :scale) }, 2],
+          ["ab漢", 0, region, 3]
         ].each_with_index do |(text, row, blit, empty), i|
           nc.stdplane.create_child(rows: 3, cols: text.length + 1) do |p|
             p.putstr(text, y: row, x: 0)
             blit.call(p)
-            expect(p.at(y: row, x: empty).egc).to eq(''), "caso #{i}"
-            expect(p.at(y: row, x: 0).egc).to eq('a'), "caso #{i}"
+            expect(p.at(y: row, x: empty).egc).to eq(""), "caso #{i}"
+            expect(p.at(y: row, x: 0).egc).to eq("a"), "caso #{i}"
           end
         end
       end
 
       it "la scrittura larga sull'ultima riga non corrompe l'heap (prima: abort di glibc)" do
-        skip 'serve libc_malloc_debug di glibc' unless File.exist?(NcHelpers::MALLOC_DEBUG)
+        skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~'RUBY'
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -1307,16 +1312,16 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    describe 'i blitter dei plot (:four_by_one, :eight_by_one)' do
+    describe "i blitter dei plot (:four_by_one, :eight_by_one)" do
       # Senza quadranti il C li degrada a :half; con i quadranti taglia l'immagine.
-      it 'blit, geometry, create_plane, stream e i blit_* li rifiutano prima del C' do
+      it "blit, geometry, create_plane, stream e i blit_* li rifiutano prima del C" do
         %i[four_by_one eight_by_one].each do |b|
           expect { visual.blit(blitter: b) }.to raise_error(ArgumentError, /blitter/)
           expect { visual.geometry(blitter: b) }.to raise_error(ArgumentError, /blitter/)
           expect { visual.create_plane(rows: 2, cols: 2, blitter: b) }.to raise_error(ArgumentError, /blitter/)
           described_class.open(mkv) { |v| expect { v.stream(blitter: b) {} }.to raise_error(ArgumentError, /blitter/) }
           nc.stdplane.create_child(rows: 4, cols: 2) do |plane|
-            args = { plane: plane, rows: 4, cols: 2, blitter: b }
+            args = {plane: plane, rows: 4, cols: 2, blitter: b}
             expect { described_class.blit_rgba(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
             expect { described_class.blit_bgrx(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
             expect { described_class.blit_rgb_loose(rgbw, **args) }.to raise_error(ArgumentError, /blitter/)
@@ -1327,11 +1332,11 @@ RSpec.describe Notcurses::Visual do
     end
   end
 
-  context 'con i quadranti (rxvt-256color, come Kitty e Ghostty)' do
-    it 'from_plane e as_rgba rifiutano i blitter dei plot invece di andare in SIGSEGV' do
+  context "con i quadranti (rxvt-256color, come Kitty e Ghostty)" do
+    it "from_plane e as_rgba rifiutano i blitter dei plot invece di andare in SIGSEGV" do
       # Su macOS notcurses non riconosce rxvt da TERM (unix_early_matches è dentro
       # #ifndef __APPLE__, termdesc.c:1137-1155): senza un terminale vero niente quadranti.
-      skip 'rxvt-256color attiva i quadranti solo fuori da macOS' if ::FFI::Platform.mac?
+      skip "rxvt-256color attiva i quadranti solo fuori da macOS" if ::FFI::Platform.mac?
       # Il blitset 4x1/8x1 ha egcs NULL (blit.c:1279, 1282): prima del fix il figlio moriva con 139.
       script = <<~'RUBY'
         require 'notcurses'
@@ -1356,15 +1361,15 @@ RSpec.describe Notcurses::Visual do
         end
         puts 'ok'
       RUBY
-      lib = File.expand_path('../../lib', __dir__)
-      out, status = Open3.capture2e({ 'TERM' => 'xterm-256color' }, NcHelpers::TIMEOUT, '-k', '5', '-s', 'KILL', '30',
-                                    RbConfig.ruby, '-I', lib, '-e', script, stdin_data: '')
+      lib = File.expand_path("../../lib", __dir__)
+      out, status = Open3.capture2e({"TERM" => "xterm-256color"}, NcHelpers::TIMEOUT, "-k", "5", "-s", "KILL", "30",
+        RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
       expect([status.exitstatus, out]).to eq([0, "ok\n"])
     end
   end
 
-  context 'quando il contesto si chiude' do
-    it 'i visual aperti vengono chiusi prima di notcurses_stop' do
+  context "quando il contesto si chiude" do
+    it "i visual aperti vengono chiusi prima di notcurses_stop" do
       v = nil
       NcHelpers.open_context { v = described_class.from_rgba(rgbw, rows: 4, cols: 2) }
       expect(v).to be_closed

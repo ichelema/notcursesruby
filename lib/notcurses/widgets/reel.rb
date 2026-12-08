@@ -116,18 +116,18 @@ module Notcurses
     #   chiamato da notcurses (piano intatto)
     # @raise [ClosedError] se il piano è chiuso
     def initialize(plane, border_mask: 0, border_channels: 0, tablet_mask: 0, tablet_channels: 0,
-                   focused_channels: 0, infinite_scroll: false, circular: false)
+      focused_channels: 0, infinite_scroll: false, circular: false)
       Guard.run do
         claim_plane!(plane)
-        plane.context.check_not_in_callback!('Reel.new', WidgetError)
-        @border_mask = mask!(border_mask, 'border_mask')
-        @tablet_mask = mask!(tablet_mask, 'tablet_mask')
-        @border_channels = Util.channels_value(border_channels, 'border_channels')
-        @tablet_channels = Util.channels_value(tablet_channels, 'tablet_channels')
-        @focused_channels = Util.channels_value(focused_channels, 'focused_channels')
-        @infinite_scroll = Util.bool!(infinite_scroll, 'infinite_scroll')
-        @circular = Util.bool!(circular, 'circular')
-        raise ArgumentError, 'circular: true richiede infinite_scroll: true' if @circular && !@infinite_scroll
+        plane.context.check_not_in_callback!("Reel.new", WidgetError)
+        @border_mask = mask!(border_mask, "border_mask")
+        @tablet_mask = mask!(tablet_mask, "tablet_mask")
+        @border_channels = Util.channels_value(border_channels, "border_channels")
+        @tablet_channels = Util.channels_value(tablet_channels, "tablet_channels")
+        @focused_channels = Util.channels_value(focused_channels, "focused_channels")
+        @infinite_scroll = Util.bool!(infinite_scroll, "infinite_scroll")
+        @circular = Util.bool!(circular, "circular")
+        raise ArgumentError, "circular: true richiede infinite_scroll: true" if @circular && !@infinite_scroll
 
         @tablets = []
         @focused = nil
@@ -147,7 +147,7 @@ module Notcurses
     #   se un piano di un tablet ospita un altro widget aperto (chiudi prima
     #   quel widget)
     def close = super
-    alias destroy close
+    alias_method :destroy, :close
 
     # {#close} eseguito subito (vedi {Widget#close_now}).
     # @api private
@@ -157,7 +157,7 @@ module Notcurses
       Guard.run do
         return nil if closed?
 
-        @context.check_not_in_callback!('Notcurses::Reel#close', WidgetError)
+        @context.check_not_in_callback!("Notcurses::Reel#close", WidgetError)
         check_hosted_widgets!(@tablets)
         super
         @tablets.each(&:invalidate!)
@@ -189,12 +189,12 @@ module Notcurses
     def add(after: nil, before: nil, &block)
       Guard.run do
         idle!
-        raise ArgumentError, 'add richiede un blocco che disegna il tablet' unless block
+        raise ArgumentError, "add richiede un blocco che disegna il tablet" unless block
 
-        ai = after.nil? ? nil : index_of(after, 'after')
-        bi = before.nil? ? nil : index_of(before, 'before')
+        ai = after.nil? ? nil : index_of(after, "after")
+        bi = before.nil? ? nil : index_of(before, "before")
         if ai && bi && bi != (ai + 1) % @tablets.size
-          raise ArgumentError, 'add: before deve essere il tablet subito dopo after'
+          raise ArgumentError, "add: before deve essere il tablet subito dopo after"
         end
 
         tablet = Tablet.new(self, block)
@@ -221,7 +221,7 @@ module Notcurses
     def delete(tablet)
       Guard.run do
         idle!
-        i = index_of(tablet, 'tablet')
+        i = index_of(tablet, "tablet")
         check_hosted_widgets!([tablet])
         wipe(tablet)
         @tablets.delete_at(i)
@@ -328,7 +328,7 @@ module Notcurses
         @tablets.size
       end
     end
-    alias size tablet_count
+    alias_method :size, :tablet_count
 
     # @return [Boolean] true se il reel non ha tablet
     # @raise [ClosedError] se il reel è chiuso
@@ -346,7 +346,7 @@ module Notcurses
     # Puntatore del piano del reel, fuori dai blocchi dei tablet.
     def idle!
       Guard.run do
-        raise WidgetError, 'Notcurses::Reel: metodo non permesso dentro il blocco di un tablet' if @drawing
+        raise WidgetError, "Notcurses::Reel: metodo non permesso dentro il blocco di un tablet" if @drawing
 
         to_ptr
       end
@@ -428,8 +428,8 @@ module Notcurses
       top = side?(@border_mask, :top)
       left = side?(@border_mask, :left)
       Geometry.new(top, rows - 1 - side?(@border_mask, :bottom), left, cols - left - side?(@border_mask, :right),
-                   side?(@tablet_mask, :top), side?(@tablet_mask, :bottom), side?(@tablet_mask, :left),
-                   side?(@tablet_mask, :right))
+        side?(@tablet_mask, :top), side?(@tablet_mask, :bottom), side?(@tablet_mask, :left),
+        side?(@tablet_mask, :right))
     end
 
     # @return [Integer] 1 se il lato è disegnato, 0 se è nella maschera
@@ -440,7 +440,7 @@ module Notcurses
     def arrange_all(geo)
       ups, downs = sequences
       focus_rows = rows_of(@focused, true, geo)
-      want = @focused.y || (@direction == :up ? geo.top : geo.bottom - focus_rows + 1)
+      want = @focused.y || ((@direction == :up) ? geo.top : geo.bottom - focus_rows + 1)
       top = want.clamp(geo.top, geo.bottom - focus_rows + 1)
       plan = arrange(top, focus_rows, geo, ups, downs)
       top -= top_gap(plan, geo)
@@ -506,7 +506,7 @@ module Notcurses
         frontier += rows + 1
         down_done = true
       end
-      { slots: slots, up_done: up_done, down_done: down_done }
+      {slots: slots, up_done: up_done, down_done: down_done}
     end
 
     # Crea i piani del tablet alti quanto tutto lo spazio dati e chiama il
@@ -514,9 +514,9 @@ module Notcurses
     # @return [Integer] righe dati usate
     def measure(tablet, from_top, geo)
       @heights.fetch(tablet) do
-        border = @plane.create_child(rows: geo.data_rows + geo.tbv, cols: geo.width, y: geo.top, x: geo.left, name: 'tab')
+        border = @plane.create_child(rows: geo.data_rows + geo.tbv, cols: geo.width, y: geo.top, x: geo.left, name: "tab")
         border.transfer_to(self)
-        data = border.create_child(rows: geo.data_rows, cols: geo.data_cols, y: geo.tb_top, x: geo.tb_left, name: 'tdat')
+        data = border.create_child(rows: geo.data_rows, cols: geo.data_cols, y: geo.tb_top, x: geo.tb_left, name: "tdat")
         data.transfer_to(self)
         tablet.planes = [border, data]
         rows = @context.callback_scope { tablet.callback.call(tablet, from_top) }
@@ -557,7 +557,7 @@ module Notcurses
         if slot.cut == :top && visible < used
           # tagliato in alto: restano le ultime righe del contenuto
           data.resize_region(rows: visible, cols: geo.data_cols, keep_y: used - visible, keep_rows: visible,
-                             keep_cols: [data.dim_x, geo.data_cols].min)
+            keep_cols: [data.dim_x, geo.data_cols].min)
         else
           data.resize([visible, used].min, geo.data_cols)
         end
@@ -575,7 +575,7 @@ module Notcurses
       top, right, bottom, left = %i[top right bottom left].map { |side| side?(mask, side) == 1 }
       ul, ur, ll, lr, hl, vl = @context.can_utf8? ? %w[╭ ╮ ╰ ╯ ─ │] : %w[+ + + + - |]
       glyphs = [corner(top, left, ul, hl, vl), corner(top, right, ur, hl, vl), corner(bottom, left, ll, hl, vl),
-                corner(bottom, right, lr, hl, vl), hl, vl].join
+        corner(bottom, right, lr, hl, vl), hl, vl].join
       hide = SIDES.select { |_side, bit| (mask & bit).nonzero? }.keys
       plane.perimeter(set: glyphs, channels: channels, hide: hide, corners: 1)
     end
@@ -617,7 +617,7 @@ module Notcurses
         next if own.nil?
         next unless descendants(own.first).any? { |plane| plane.widget_plane? && own.none? { |o| o.equal?(plane) } }
 
-        raise WidgetError, 'un piano di un tablet ospita un widget aperto: chiudi prima quel widget'
+        raise WidgetError, "un piano di un tablet ospita un widget aperto: chiudi prima quel widget"
       end
     end
   end
@@ -654,9 +654,9 @@ module Notcurses
     #   restituito 0
     # @raise [ClosedError] se il tablet è chiuso
     def plane
-      raise ClosedError, 'Notcurses::Tablet: oggetto già chiuso' if closed?
+      raise ClosedError, "Notcurses::Tablet: oggetto già chiuso" if closed?
 
-      @planes && @planes.size == 2 ? @planes.last : nil
+      (@planes && @planes.size == 2) ? @planes.last : nil
     end
 
     # @return [Boolean] true dopo {Reel#delete} o la chiusura del reel
@@ -670,6 +670,6 @@ module Notcurses
     end
 
     # @return [String]
-    def inspect = closed? ? '#<Notcurses::Tablet (chiuso)>' : "#<Notcurses::Tablet y=#{@y.inspect}>"
+    def inspect = closed? ? "#<Notcurses::Tablet (chiuso)>" : "#<Notcurses::Tablet y=#{@y.inspect}>"
   end
 end

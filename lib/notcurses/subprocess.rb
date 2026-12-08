@@ -79,11 +79,11 @@ module Notcurses
       raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
       plane.to_ptr
-      argv = [Util.string!(program, 'program')] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
-      raise ArgumentError, 'program è vuoto' if argv.first.empty?
+      argv = [Util.string!(program, "program")] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
+      raise ArgumentError, "program è vuoto" if argv.first.empty?
 
       # execv: un nome senza "/" è relativo alla directory corrente (fd.c:205)
-      command = Util.bool!(path, 'path') || argv.first.include?('/') ? argv.first : "./#{argv.first}"
+      command = (Util.bool!(path, "path") || argv.first.include?("/")) ? argv.first : "./#{argv.first}"
       environment = env.nil? ? nil : env!(env)
       reader = spawn!(environment, [command, argv.first], argv.drop(1))
       begin
@@ -120,7 +120,7 @@ module Notcurses
     # @raise [Exception] la prima eccezione sollevata dal blocco o da on_done:
     #   (una volta sola)
     def close = super
-    alias destroy close
+    alias_method :destroy, :close
 
     private
 
@@ -129,8 +129,8 @@ module Notcurses
       raise TypeError, "env deve essere un Hash, non #{env.class}" unless env.is_a?(Hash)
 
       env.to_h do |key, value|
-        name = Util.string!(key, 'nome di env')
-        if name.empty? || name.include?('=')
+        name = Util.string!(key, "nome di env")
+        if name.empty? || name.include?("=")
           raise ArgumentError, "nome di env #{key.inspect} non valido (vuoto o con \"=\")"
         end
 
@@ -145,7 +145,7 @@ module Notcurses
       begin
         spawn_args = environment ? [environment, command, *args] : [command, *args]
         @pid = Process.spawn(*spawn_args, in: File::NULL, out: writer, err: writer, close_others: true,
-                                          unsetenv_others: !environment.nil?)
+          unsetenv_others: !environment.nil?)
       rescue Exception # rubocop:disable Lint/RescueException
         reader.close
         raise

@@ -57,7 +57,7 @@ module Notcurses
       @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
       Guard.later { close_now }
     end
-    alias destroy close
+    alias_method :destroy, :close
 
     # {#close} eseguito subito, anche da un gestore +trap+: lo usa il wrapper
     # quando chiude un widget dentro una sua operazione (per esempio
@@ -102,9 +102,9 @@ module Notcurses
         raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
         plane.to_ptr
-        raise WidgetError, 'lo stdplane non si può dare a un widget' if plane.stdplane?
-        raise WidgetError, 'il piano appartiene già a un widget' if plane.widget_plane?
-        raise WidgetError, 'il piano non è posseduto dal wrapper (preso in prestito?)' unless plane.owned?
+        raise WidgetError, "lo stdplane non si può dare a un widget" if plane.stdplane?
+        raise WidgetError, "il piano appartiene già a un widget" if plane.widget_plane?
+        raise WidgetError, "il piano non è posseduto dal wrapper (preso in prestito?)" unless plane.owned?
 
         plane
       end

@@ -17,8 +17,8 @@
 #
 # Se libnotcurses-ffi non si carica (o manca un simbolo) AVAILABLE vale false e
 # la spec va in skip: nessuna eccezione al require.
-require 'ffi'
-require 'notcurses/ffi'
+require "ffi"
+require "notcurses/ffi"
 
 module NcOracle
   extend ::FFI::Library
@@ -26,7 +26,7 @@ module NcOracle
   S = Notcurses::FFI
 
   begin
-    ffi_lib ['libnotcurses-ffi.so.3', 'notcurses-ffi']
+    ffi_lib ["libnotcurses-ffi.so.3", "notcurses-ffi"]
     # typedef enum { ... } X_e: l'ABI C li passa come int
     %i[ncblitter_e ncalign_e ncscale_e ncloglevel_e ncintype_e ncpixelimpl_e].each { |t| typedef :int, t }
 

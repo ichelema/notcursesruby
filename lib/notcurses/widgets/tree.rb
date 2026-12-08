@@ -124,15 +124,15 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def initialize(plane, items: [], indent: 0, draw: nil, &block)
       Guard.run do
-        raise ArgumentError, 'passa il blocco di disegno oppure draw:, non entrambi' if draw && block
+        raise ArgumentError, "passa il blocco di disegno oppure draw:, non entrambi" if draw && block
 
         draw ||= block
-        raise ArgumentError, 'Tree.new richiede un blocco che disegna le voci (oppure draw:)' if draw.nil?
+        raise ArgumentError, "Tree.new richiede un blocco che disegna le voci (oppure draw:)" if draw.nil?
         raise TypeError, "draw: deve rispondere a call, non #{draw.class}" unless draw.respond_to?(:call)
 
         claim_plane!(plane)
-        plane.context.check_not_in_callback!('Tree.new', WidgetError)
-        Util.integer!(indent, 'indent', Util::NONNEG_INT)
+        plane.context.check_not_in_callback!("Tree.new", WidgetError)
+        Util.integer!(indent, "indent", Util::NONNEG_INT)
         @context = plane.context
         @tree_plane = plane
         @draw = draw
@@ -142,7 +142,7 @@ module Notcurses
         @rows = {} # id della voce => riga, dall'ultimo disegno riuscito
         @pass = {} # lo stesso, per il disegno in corso
         @nodes = {}
-        @roots = build_nodes(items, 'items')
+        @roots = build_nodes(items, "items")
         check_indent!(max_depth(@roots), plane.dim_x, ArgumentError)
         fn = ::FFI::Function.new(:int, %i[pointer pointer int]) { |pl, curry, dist| draw_item(pl, curry, dist) }
         @callbacks = [fn]
@@ -155,7 +155,7 @@ module Notcurses
         ptr = FFI.nctree_create(plane.to_ptr, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, 'nctree_create ha restituito NULL'
+          raise WidgetError, "nctree_create ha restituito NULL"
         end
 
         attach!(ptr, plane, owns_plane: true)
@@ -192,7 +192,7 @@ module Notcurses
           refocus(ptr, focused_node(ptr).id)
           rc = draw_pass(ptr)
         end
-        Util.check!(rc, WidgetError, 'nctree_redraw')
+        Util.check!(rc, WidgetError, "nctree_redraw")
         return self if @nodes.empty?
 
         focus = focused_node(ptr).id
@@ -200,7 +200,7 @@ module Notcurses
         # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
         free = @plane.dim_y - @frontier_bottom
         if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
-          Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, 'nctree_redraw')
+          Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, "nctree_redraw")
           close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
         end
         @rows = @pass
@@ -359,7 +359,7 @@ module Notcurses
         buf.write_array_of_uint([path.last] + path + [UINT_MAX])
         rc = FFI.nctree_del(ptr, buf + ::FFI.type_size(:uint))
         @context.planes_destroyed!
-        Util.check!(rc, WidgetError, 'nctree_del')
+        Util.check!(rc, WidgetError, "nctree_del")
         level(path[0...-1]).delete_at(path.last)
         gone.each { |id| @nodes.delete(id) }
         return self if @roots.empty?
@@ -381,7 +381,7 @@ module Notcurses
         @nodes.size
       end
     end
-    alias size count
+    alias_method :size, :count
 
     # @return [Boolean] true se l'albero non ha voci
     # @raise [ClosedError] se l'albero è chiuso
@@ -404,7 +404,7 @@ module Notcurses
     # Puntatore dell'albero, fuori dal blocco di disegno.
     def idle!
       Guard.run do
-        raise WidgetError, 'Notcurses::Tree: metodo non permesso dentro il blocco di disegno' if @drawing
+        raise WidgetError, "Notcurses::Tree: metodo non permesso dentro il blocco di disegno" if @drawing
 
         to_ptr
       end
@@ -429,7 +429,7 @@ module Notcurses
     # righe del piano.
     def close_top_gap(ptr, focus)
       while (gap = @pass[@roots.first.id])&.positive?
-        Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, 'nctree_redraw')
+        Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, "nctree_redraw")
       end
     end
 
@@ -489,7 +489,7 @@ module Notcurses
       else
         @frontier_bottom
       end
-      Util.check!(FFI.ncplane_move_yx(ptr, y, FFI.ncplane_x(ptr)), WidgetError, 'ncplane_move_yx')
+      Util.check!(FFI.ncplane_move_yx(ptr, y, FFI.ncplane_x(ptr)), WidgetError, "ncplane_move_yx")
       @frontier_top = y - 1 if distance <= 0
       @frontier_bottom = y + rows if distance >= 0
       @pass[id] = y
@@ -522,7 +522,7 @@ module Notcurses
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
 
       rc = FFI.ncplane_resize_simple(ptr, rows, cols)
-      Util.check!(rc, WidgetError, 'ncplane_resize_simple')
+      Util.check!(rc, WidgetError, "ncplane_resize_simple")
     end
 
     # Voci Ruby dalle voci dell'utente.
@@ -574,12 +574,12 @@ module Notcurses
     # @return [Array<Integer>] path, validato
     def path!(path, insert: false)
       raise TypeError, "path deve essere un Array di Integer, non #{path.class}" unless path.is_a?(Array)
-      raise ArgumentError, 'path vuoto: indica almeno un indice' if path.empty?
+      raise ArgumentError, "path vuoto: indica almeno un indice" if path.empty?
 
       nodes = @roots
       path.each_with_index do |idx, depth|
         last = depth == path.size - 1
-        limit = last && insert ? nodes.size : nodes.size - 1
+        limit = (last && insert) ? nodes.size : nodes.size - 1
         Util.integer!(idx, "path[#{depth}]", 0..[limit, 0].max)
         raise ArgumentError, "path #{path.inspect}: al livello #{depth} non c'è la voce #{idx}" if idx > limit
 
