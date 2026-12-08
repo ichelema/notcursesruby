@@ -186,6 +186,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#rotate_cw` e `#rotate_ccw` non corrompono più la memoria quando un callback di resize di un figlio
+  ridimensiona il piano durante la rotazione (ICH-637). Il C di 3.0.17 copia le celle con le dimensioni del piano
+  temporaneo (`fill.c:448-451`): un `Plane#resize` dal callback restringeva il framebuffer e la copia scriveva
+  oltre l'heap (SIGSEGV, «malloc: top chunk is corrupt»). Ora un `resize`, `resize_region` o `resize_maximize`
+  sul piano in rotazione solleva `PlaneError`; il C riceve -1 e salta la copia, e l'errore esce dal metodo che ha
+  iniziato la rotazione. Anche un secondo `rotate_cw`/`rotate_ccw` sullo stesso piano solleva `PlaneError`. Un
+  callback che cattura l'errore lascia completare la rotazione. Un blit `:pixel` sul piano in rotazione resta fuori
+  dal controllo (ICH-681).
 - `Notcurses::UI::LogView`: anche le righe finite tengono al massimo `max_line_bytes:` byte (default 65 536), gli
   ultimi del testo dopo l'ultimo "\r", a partire da un inizio di carattere UTF-8 (ICH-596). Prima il limite valeva
   solo per la riga non finita: con `Subprocess` una riga finita lo superava di un blocco (300 000 byte senza "\n",

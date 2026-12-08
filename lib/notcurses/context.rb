@@ -393,6 +393,7 @@ module Notcurses
         Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
         Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
+      @rotating = {} # indirizzo => nome del metodo; vedi #rotate_plane! (ICH-637)
       @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
       old_term = fp = error = nil
       @own_fp = false
@@ -1465,6 +1466,43 @@ module Notcurses
       return nil if ptr.nil? || ptr.null?
 
       tracked_plane(ptr.address) || Plane.new(ptr, owned: false, context: self, tracked: false)
+    end
+
+    # Esegue il blocco con il piano in rotazione. Lo stato è per indirizzo, non
+    # per oggetto: un wrapper non tracciato dello stesso puntatore vede la
+    # rotazione. Il rientro di rotate_cw/rotate_ccw sullo stesso piano solleva
+    # (il C di 3.0.17 copia con le dimensioni del piano temporaneo, fill.c:448-451).
+    # @api private
+    # @param address [Integer] indirizzo del piano
+    # @param name [String] metodo che ha iniziato la rotazione
+    # @raise [PlaneError] se lo stesso piano è già in rotazione
+    # @return [Object] il valore del blocco
+    def rotate_plane!(address, name)
+      if (running = @rotating[address])
+        raise PlaneError, "#{name} durante #{running} dello stesso piano (da un callback o da un gestore trap): " \
+                          "il framebuffer è in uso"
+      end
+
+      @rotating[address] = name
+      begin
+        yield
+      ensure
+        @rotating.delete(address)
+      end
+    end
+
+    # Solleva se il piano è in rotazione: un resize dallo stesso piano
+    # corromperebbe il framebuffer (vedi {#rotate_plane!}).
+    # @api private
+    # @param address [Integer] indirizzo del piano
+    # @param name [String] metodo che chiede il resize
+    # @raise [PlaneError] se il piano è in rotazione
+    def rotation_in_progress!(address, name)
+      running = @rotating[address]
+      return unless running
+
+      raise PlaneError, "#{name} durante #{running} dello stesso piano (da un callback o da un gestore trap): " \
+                        "il framebuffer è in uso; riprova dopo la rotazione"
     end
 
     # EGC già controllati da {Plane#putegc}, con le loro colonne: un solo EGC di
