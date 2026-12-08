@@ -64,13 +64,13 @@ module Notcurses
       Guard.run do
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('Selector.new', WidgetError)
+        ctx.check_not_in_callback!("Selector.new", WidgetError)
         pairs = item_pairs(items)
         keep = [] # MemoryPointer delle stringhe: il C le copia durante la chiamata
         opts = FFI::NcSelectorOptions.new
-        opts[:title] = c_text(title.nil? ? nil : text!(title, 'title'), keep)
-        opts[:secondary] = c_text(secondary.nil? ? nil : text!(secondary, 'secondary'), keep)
-        opts[:footer] = c_text(footer.nil? ? nil : text!(footer, 'footer'), keep)
+        opts[:title] = c_text(title.nil? ? nil : text!(title, "title"), keep)
+        opts[:secondary] = c_text(secondary.nil? ? nil : text!(secondary, "secondary"), keep)
+        opts[:footer] = c_text(footer.nil? ? nil : text!(footer, "footer"), keep)
         # una voce azzerata in più (option NULL) termina il vettore
         vec = ::FFI::MemoryPointer.new(FFI::NcSelectorItem, pairs.size + 1)
         pairs.each_with_index do |(option, desc), i|
@@ -79,18 +79,18 @@ module Notcurses
           item[:desc] = c_text(desc, keep)
         end
         opts[:items] = vec
-        opts[:defidx] = Util.integer!(default, 'default', 0..[pairs.size - 1, 0].max)
-        opts[:maxdisplay] = Util.uint!(max_display, 'max_display')
-        opts[:opchannels] = Util.channels_value(op_channels, 'op_channels')
-        opts[:descchannels] = Util.channels_value(desc_channels, 'desc_channels')
-        opts[:titlechannels] = Util.channels_value(title_channels, 'title_channels')
-        opts[:footchannels] = Util.channels_value(foot_channels, 'foot_channels')
-        opts[:boxchannels] = Util.channels_value(box_channels, 'box_channels')
+        opts[:defidx] = Util.integer!(default, "default", 0..[pairs.size - 1, 0].max)
+        opts[:maxdisplay] = Util.uint!(max_display, "max_display")
+        opts[:opchannels] = Util.channels_value(op_channels, "op_channels")
+        opts[:descchannels] = Util.channels_value(desc_channels, "desc_channels")
+        opts[:titlechannels] = Util.channels_value(title_channels, "title_channels")
+        opts[:footchannels] = Util.channels_value(foot_channels, "foot_channels")
+        opts[:boxchannels] = Util.channels_value(box_channels, "box_channels")
         ptr = FFI.ncselector_create(plane.to_ptr, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
-          raise WidgetError, 'ncselector_create ha restituito NULL (il piano è stato distrutto)'
+          raise WidgetError, "ncselector_create ha restituito NULL (il piano è stato distrutto)"
         end
         attach!(ptr, plane)
       end
@@ -120,11 +120,11 @@ module Notcurses
         ptr = to_ptr
         keep = []
         item = FFI::NcSelectorItem.new
-        item[:option] = c_text(text!(option, 'option'), keep)
-        item[:desc] = c_text(desc.nil? ? nil : text!(desc, 'desc'), keep)
+        item[:option] = c_text(text!(option, "option"), keep)
+        item[:desc] = c_text(desc.nil? ? nil : text!(desc, "desc"), keep)
         rc = FFI.ncselector_additem(ptr, item)
         @context.raise_callback_errors!
-        Util.check!(rc, WidgetError, 'ncselector_additem')
+        Util.check!(rc, WidgetError, "ncselector_additem")
         self
       end
     end

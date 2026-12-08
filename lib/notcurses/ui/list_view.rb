@@ -38,8 +38,8 @@ module Notcurses
         @items = items!(items, Text.host(parent))
         @selected = @items.empty? ? nil : 0
         @top = 0
-        @channels = Util.plane_channels_value(channels, 'channels')
-        @focused_channels = Util.plane_channels_value(focused_channels, 'focused_channels')
+        @channels = Util.plane_channels_value(channels, "channels")
+        @focused_channels = Util.plane_channels_value(focused_channels, "focused_channels")
         @block = block
         attach_component!(parent, size: size, weight: weight)
       end
@@ -64,7 +64,7 @@ module Notcurses
       # @raise [ClosedError] se il componente è chiuso
       def selected=(index)
         to_ptr
-        @selected = Util.integer!(index, 'index', 0...@items.size)
+        @selected = Util.integer!(index, "index", 0...@items.size)
         redraw
       end
 
@@ -123,7 +123,7 @@ module Notcurses
 
       def draw
         rows, cols = @plane.dims
-        @plane.set_base(egc: ' ', channels: @channels)
+        @plane.set_base(egc: " ", channels: @channels)
         return if @items.empty?
 
         @top = @selected if @selected < @top
@@ -135,7 +135,7 @@ module Notcurses
           @plane.channels = highlight ? @focused_channels : @channels
           @plane.styles = chosen && !highlight ? :bold : 0
           line = Text.truncate(item, cols)
-          line += ' ' * (cols - Notcurses.strwidth(line)) if highlight
+          line += " " * (cols - Notcurses.strwidth(line)) if highlight
           put_text(row, line)
         end
       end

@@ -2,22 +2,22 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../support/nc_helpers'
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::FadeContext do
-  include_context 'con un contesto notcurses'
+  include_context "con un contesto notcurses"
 
-  before { skip 'il terminale non permette le dissolvenze' unless nc.can_fade? }
+  before { skip "il terminale non permette le dissolvenze" unless nc.can_fade? }
 
   def with_colored_plane
     nc.stdplane.create_child(rows: 1, cols: 5) do |p|
       p.set_fg_rgb24(0xc86432).set_bg_rgb24(0x102030)
-      p.putstr('fade', y: 0, x: 0)
+      p.putstr("fade", y: 0, x: 0)
       yield p
     end
   end
 
-  it 'Plane#fade_context fotografa i colori; con un blocco restituisce il valore del blocco e libera la fotografia' do
+  it "Plane#fade_context fotografa i colori; con un blocco restituisce il valore del blocco e libera la fotografia" do
     with_colored_plane do |p|
       kept = nil
       result = p.fade_context do |fc|
@@ -35,7 +35,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it 'fadeout e fadein applicano i passi tra i colori fotografati e il nero' do
+  it "fadeout e fadein applicano i passi tra i colori fotografati e il nero" do
     with_colored_plane do |p|
       p.fade_context do |fc|
         expect(fc.fadeout(fc.iterations)).to equal(fc)
@@ -50,7 +50,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it 'rifiuta i passi fuori intervallo e l\'uso dopo close' do
+  it "rifiuta i passi fuori intervallo e l'uso dopo close" do
     with_colored_plane do |p|
       fc = p.fade_context
       expect { fc.fadeout(-1) }.to raise_error(ArgumentError)
@@ -61,7 +61,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it 'non sopravvive al piano, e rifiuta ciò che non è un Plane' do
+  it "non sopravvive al piano, e rifiuta ciò che non è un Plane" do
     fc = nil
     with_colored_plane { |p| fc = p.fade_context }
     expect { fc.fadeout(0) }.to raise_error(Notcurses::ClosedError)
@@ -71,24 +71,24 @@ RSpec.describe Notcurses::FadeContext do
 
   # ICH-214: ncfadectx_setup legge i colori in ordine logico (fade.c:38), i passi li scrivono in ordine fisico
   # (fade.c:122, 185)
-  it 'su un piano che ha fatto scroll sfuma ogni riga con i suoi colori (prima: colori spostati di una riga)' do
+  it "su un piano che ha fatto scroll sfuma ogni riga con i suoi colori (prima: colori spostati di una riga)" do
     nc.stdplane.create_child(rows: 3, cols: 2, vscroll: true) do |p|
       fg = -> { Array.new(3) { |y| p.at(y: y, x: 0).channels.fg_rgb24 } }
-      [0x400000, 0x800000, 0xc00000].each_with_index { |rgb, y| p.set_fg_rgb24(rgb).putstr('ab', y: y, x: 0) }
+      [0x400000, 0x800000, 0xc00000].each_with_index { |rgb, y| p.set_fg_rgb24(rgb).putstr("ab", y: y, x: 0) }
       p.set_fg_rgb24(0x00c800).putstr("\ncd")
       expect(fg.call).to eq([0x800000, 0xc00000, 0x00c800])
       p.fade_context do |fc|
         expect(fc.iterations).to eq(200)
         fc.fadeout(fc.iterations / 2)
         expect(fg.call).to eq([0x400000, 0x600000, 0x006400])
-        expect(p.contents).to eq('ababcd')
+        expect(p.contents).to eq("ababcd")
         # uno scroll dopo la fotografia non sposta i colori delle righe rimaste; la riga nuova prende i colori
         # della riga uscita
         p.set_fg_rgb24(0x0000c8).putstr("\nef")
         fc.fadein(fc.iterations)
         expect(fg.call).to eq([0xc00000, 0x00c800, 0x800000])
       end
-      expect(p.contents).to eq('abcdef')
+      expect(p.contents).to eq("abcdef")
     end
   end
 end

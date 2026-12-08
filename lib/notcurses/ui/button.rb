@@ -30,11 +30,11 @@ module Notcurses
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
       def initialize(parent, label, channels: 0, focused_channels: FOCUSED_CHANNELS, size: nil, weight: nil, &block)
-        raise ArgumentError, 'Button: serve un blocco' unless block
+        raise ArgumentError, "Button: serve un blocco" unless block
 
-        @label = Text.check!(label, 'label', Text.host(parent))
-        @channels = Util.plane_channels_value(channels, 'channels')
-        @focused_channels = Util.plane_channels_value(focused_channels, 'focused_channels')
+        @label = Text.check!(label, "label", Text.host(parent))
+        @channels = Util.plane_channels_value(channels, "channels")
+        @focused_channels = Util.plane_channels_value(focused_channels, "focused_channels")
         @block = block
         attach_component!(parent, size: size, weight: weight)
       end
@@ -46,7 +46,7 @@ module Notcurses
       # @raise [ClosedError] se il componente è chiuso
       def label=(label)
         to_ptr
-        @label = Text.check!(label, 'label', @plane)
+        @label = Text.check!(label, "label", @plane)
         redraw
       end
 
@@ -79,7 +79,7 @@ module Notcurses
       def draw
         rows, cols = @plane.dims
         channels = focused? ? @focused_channels : @channels
-        @plane.set_base(egc: ' ', channels: channels)
+        @plane.set_base(egc: " ", channels: channels)
         @plane.channels = channels
         if rows >= 3 && cols >= 4
           @plane.perimeter(set: :rounded, channels: channels)

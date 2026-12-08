@@ -308,34 +308,34 @@ module Notcurses
     # @return [Integer]
     # @raise [TypeError, ArgumentError] se w non è un Integer nell'intervallo
     def self.preterunicode(w)
-      Util.integer!(w, 'w', 0..(0xffff_ffff - FFI::PRETERUNICODEBASE))
+      Util.integer!(w, "w", 0..(0xffff_ffff - FFI::PRETERUNICODEBASE))
       FFI.preterunicode(w)
     end
 
     # @param id [Integer] codice di un evento
     # @return [Boolean] true se id è un evento sintetizzato da notcurses (+nckey_synthesized_p+)
     # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
-    def self.synthesized?(id) = FFI.nckey_synthesized_p(Util.uint32!(id, 'id'))
+    def self.synthesized?(id) = FFI.nckey_synthesized_p(Util.uint32!(id, "id"))
 
     # @param id [Integer] codice di un evento
     # @return [Boolean] true se id è nell'area privata BMP U+E000..U+F8FF (+nckey_pua_p+)
     # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
-    def self.pua?(id) = FFI.nckey_pua_p(Util.uint32!(id, 'id'))
+    def self.pua?(id) = FFI.nckey_pua_p(Util.uint32!(id, "id"))
 
     # @param id [Integer] codice di un evento
     # @return [Boolean] true se id è nell'area privata supplementare A (+nckey_supppuaa_p+)
     # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
-    def self.supppuaa?(id) = FFI.nckey_supppuaa_p(Util.uint32!(id, 'id'))
+    def self.supppuaa?(id) = FFI.nckey_supppuaa_p(Util.uint32!(id, "id"))
 
     # @param id [Integer] codice di un evento
     # @return [Boolean] true se id è nell'area privata supplementare B (+nckey_supppuab_p+)
     # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
-    def self.supppuab?(id) = FFI.nckey_supppuab_p(Util.uint32!(id, 'id'))
+    def self.supppuab?(id) = FFI.nckey_supppuab_p(Util.uint32!(id, "id"))
 
     # @param id [Integer] codice di un evento
     # @return [Boolean] true se id è un evento del mouse (+nckey_mouse_p+)
     # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
-    def self.mouse?(id) = FFI.nckey_mouse_p(Util.uint32!(id, 'id'))
+    def self.mouse?(id) = FFI.nckey_mouse_p(Util.uint32!(id, "id"))
   end
 
   # Evento di input (+ncinput+): tasto, carattere o evento del mouse.
@@ -401,7 +401,7 @@ module Notcurses
       @ypx = ncinput[:ypx]
       @xpx = ncinput[:xpx]
       cps = ncinput[:eff_text].to_a.take_while(&:positive?)
-      @eff_text = cps.select { |cp| cp <= 0x10ffff && !(0xd800..0xdfff).cover?(cp) }.pack('U*').freeze
+      @eff_text = cps.select { |cp| cp <= 0x10ffff && !(0xd800..0xdfff).cover?(cp) }.pack("U*").freeze
       @ctrl_field = ncinput[:ctrl]
       freeze
     end
@@ -423,21 +423,21 @@ module Notcurses
     # @return [Input]
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     def self.synthesize(id, utf8: nil, modifiers: 0, evtype: :press, y: 0, x: 0, eff_text: nil)
-      Util.uint32!(id, 'id')
+      Util.uint32!(id, "id")
       ni = FFI::NcInput.new
       ni[:id] = id
-      ni[:y] = Util.int!(y, 'y')
-      ni[:x] = Util.int!(x, 'x')
-      text = utf8.nil? ? default_utf8(id) : Util.string!(utf8, 'utf8')
+      ni[:y] = Util.int!(y, "y")
+      ni[:x] = Util.int!(x, "x")
+      text = utf8.nil? ? default_utf8(id) : Util.string!(utf8, "utf8")
       raise ArgumentError, "utf8 = #{text.inspect} supera 4 byte" if text.bytesize > 4
 
       ni[:utf8].to_ptr.put_bytes(0, text.b)
-      ni[:evtype] = Util.enum_value(Util::EVTYPES, evtype, 'evtype')
+      ni[:evtype] = Util.enum_value(Util::EVTYPES, evtype, "evtype")
       ni[:modifiers] = modifiers_mask(modifiers)
       # il mouse senza coordinate in pixel ha -1, la tastiera 0
       ni[:ypx] = Key.mouse?(id) ? -1 : 0
       ni[:xpx] = Key.mouse?(id) ? -1 : 0
-      effective = eff_text.nil? ? default_eff_text(id) : Util.string!(eff_text, 'eff_text').codepoints
+      effective = eff_text.nil? ? default_eff_text(id) : Util.string!(eff_text, "eff_text").codepoints
       max = FFI::NCINPUT_MAX_EFF_TEXT_CODEPOINTS
       raise ArgumentError, "eff_text supera #{max} codepoint" if effective.size > max
 
@@ -452,7 +452,7 @@ module Notcurses
       ni[:y] = @y
       ni[:x] = @x
       ni[:utf8].to_ptr.put_bytes(0, @utf8.b) unless @utf8.empty?
-      ni[:evtype] = Util.enum_value(Util::EVTYPES, @evtype, 'evtype')
+      ni[:evtype] = Util.enum_value(Util::EVTYPES, @evtype, "evtype")
       ni[:modifiers] = @modifiers
       ni[:ypx] = @ypx
       ni[:xpx] = @xpx
@@ -527,25 +527,25 @@ module Notcurses
 
     # @return [String]
     def inspect
-      format('#<Notcurses::Input id=0x%<id>x utf8=%<u>p %<ev>s mods=%<m>p y=%<y>d x=%<x>d>',
+      format("#<Notcurses::Input id=0x%<id>x utf8=%<u>p %<ev>s mods=%<m>p y=%<y>d x=%<x>d>",
              id: @id, u: @utf8, ev: @evtype, m: modifier_list, y: @y, x: @x)
     end
 
     # @api private
     def self.modifiers_mask(modifiers)
       case modifiers
-      when Integer then Util.uint32!(modifiers, 'modifiers')
-      when Array then modifiers.reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, 'modifiers') }
+      when Integer then Util.uint32!(modifiers, "modifiers")
+      when Array then modifiers.reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
       else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{modifiers.class}"
       end
     end
 
     # @api private
     def self.default_utf8(id)
-      return '' if id < 0x20 || id == 0x7f || id > 0x10ffff || (0xd800..0xdfff).cover?(id)
-      return '' if Key.synthesized?(id)
+      return "" if id < 0x20 || id == 0x7f || id > 0x10ffff || (0xd800..0xdfff).cover?(id)
+      return "" if Key.synthesized?(id)
 
-      [id].pack('U')
+      [id].pack("U")
     end
 
     # Testo effettivo di un evento reale senza testo kitty: il codepoint id.

@@ -112,7 +112,7 @@ module Notcurses
       Guard.run do
         ptr = context.to_ptr
         st = FFI.notcurses_stats_alloc(ptr)
-        raise ContextError, 'notcurses_stats_alloc ha restituito NULL' if st.null?
+        raise ContextError, "notcurses_stats_alloc ha restituito NULL" if st.null?
 
         begin
           reset ? FFI.notcurses_stats_reset(ptr, st) : FFI.notcurses_stats(ptr, st)

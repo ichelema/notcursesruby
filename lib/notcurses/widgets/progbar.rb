@@ -60,17 +60,17 @@ module Notcurses
       Guard.run do
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('ProgBar.new', WidgetError)
+        ctx.check_not_in_callback!("ProgBar.new", WidgetError)
         opts = FFI::NcProgbarOptions.new
-        opts[:ulchannel] = Util.channel_value(ul_channel, 'ul_channel')
-        opts[:urchannel] = Util.channel_value(ur_channel, 'ur_channel')
-        opts[:blchannel] = Util.channel_value(bl_channel, 'bl_channel')
-        opts[:brchannel] = Util.channel_value(br_channel, 'br_channel')
-        opts[:flags] = Util.flag(retrograde, FFI::NCPROGBAR_OPTION_RETROGRADE, 'retrograde')
+        opts[:ulchannel] = Util.channel_value(ul_channel, "ul_channel")
+        opts[:urchannel] = Util.channel_value(ur_channel, "ur_channel")
+        opts[:blchannel] = Util.channel_value(bl_channel, "bl_channel")
+        opts[:brchannel] = Util.channel_value(br_channel, "br_channel")
+        opts[:flags] = Util.flag(retrograde, FFI::NCPROGBAR_OPTION_RETROGRADE, "retrograde")
         ptr = FFI.ncprogbar_create(plane.to_ptr, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, 'ncprogbar_create ha restituito NULL (il piano è stato distrutto)'
+          raise WidgetError, "ncprogbar_create ha restituito NULL (il piano è stato distrutto)"
         end
         attach!(ptr, plane)
         @progress_set = false
@@ -121,10 +121,10 @@ module Notcurses
     def progress=(value)
       Guard.run do
         ptr = to_ptr
-        p = edge_safe(Util.float!(value, 'progress', 0.0..1.0))
+        p = edge_safe(Util.float!(value, "progress", 0.0..1.0))
         rc = FFI.ncprogbar_set_progress(ptr, p)
         @progress_set = true # il C memorizza p anche se poi il disegno fallisce
-        Util.check!(rc, WidgetError, 'ncprogbar_set_progress')
+        Util.check!(rc, WidgetError, "ncprogbar_set_progress")
       end
     end
 

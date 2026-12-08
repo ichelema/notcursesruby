@@ -102,9 +102,9 @@ module Notcurses
         raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
         plane.to_ptr
-        raise WidgetError, 'lo stdplane non si può dare a un widget' if plane.stdplane?
-        raise WidgetError, 'il piano appartiene già a un widget' if plane.widget_plane?
-        raise WidgetError, 'il piano non è posseduto dal wrapper (preso in prestito?)' unless plane.owned?
+        raise WidgetError, "lo stdplane non si può dare a un widget" if plane.stdplane?
+        raise WidgetError, "il piano appartiene già a un widget" if plane.widget_plane?
+        raise WidgetError, "il piano non è posseduto dal wrapper (preso in prestito?)" unless plane.owned?
 
         plane
       end

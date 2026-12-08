@@ -2,9 +2,9 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'notcurses'
-require 'open3'
-require_relative 'guard_audit'
+require "notcurses"
+require "open3"
+require_relative "guard_audit"
 
 # Helper delle spec del wrapper: contesti su /dev/null, mai su un TTY. Le spec
 # vanno eseguite con stdin su /dev/null (il thread di input di notcurses legge
@@ -16,40 +16,40 @@ module NcHelpers
   # Opzioni di un Context di test: output su /dev/null, terminfo fisso (con TERM
   # assente o "dumb" l'init fallirebbe), niente banner, input scartato.
   CONTEXT_OPTIONS = {
-    output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true
+    output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true
   }.freeze
 
   # Cartella dei descrittori aperti del processo: /proc/self/fd su Linux,
   # /dev/fd su macOS, che non ha /proc.
-  FD_DIR = File.directory?('/proc/self/fd') ? '/proc/self/fd' : '/dev/fd'
+  FD_DIR = File.directory?("/proc/self/fd") ? "/proc/self/fd" : "/dev/fd"
 
   # Comando timeout di coreutils per i processi figli: "timeout", altrimenti
   # "gtimeout", il nome con il prefisso g di coreutils di Homebrew (brew
   # install coreutils; la 9.12 installa anche "timeout", che macOS non ha).
   # Senza nessuno dei due resta "timeout", e la spec fallisce con Errno::ENOENT.
   TIMEOUT = %w[timeout gtimeout].find do |cmd|
-    ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, cmd)) }
-  end || 'timeout'
+    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, cmd)) }
+  end || "timeout"
 
   # Allocatore di debug di glibc: con MALLOC_CHECK_=3 termina il processo alla
   # prima free sbagliata o su un heap corrotto.
-  MALLOC_DEBUG = '/usr/lib/libc_malloc_debug.so.0'
+  MALLOC_DEBUG = "/usr/lib/libc_malloc_debug.so.0"
 
   # Immagini di notcurses (submodule notcurses): le leggono le spec con il tag
   # :notcurses_data. In un worktree il submodule non c'è: serve un link.
-  DATA_DIR = File.expand_path('../../notcurses/data', __dir__)
+  DATA_DIR = File.expand_path("../../notcurses/data", __dir__)
 
   module_function
 
   # @return [String] perché la suite non parte senza {DATA_DIR}, con il comando
   #   che la crea: il link al checkout principale, o il submodule lì
   def missing_data_message
-    root = File.expand_path('../..', __dir__)
-    common = IO.popen(['git', '-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+    root = File.expand_path("../..", __dir__)
+    common = IO.popen(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
       err: File::NULL, &:read).strip
-    main = common.delete_suffix('/.git')
+    main = common.delete_suffix("/.git")
     fix = if common.empty? || main == root
-      'git submodule update --init --depth 1 notcurses'
+      "git submodule update --init --depth 1 notcurses"
     else
       ".claude/scripts/gate (crea il link), oppure ln -s #{main}/notcurses/data #{DATA_DIR}"
     end
@@ -62,10 +62,10 @@ module NcHelpers
   #
   # @return [Array(Integer, String)] stato di uscita e output (stdout e stderr)
   def heap_check(script, timeout: 30)
-    env = {'TERM' => 'xterm-256color', 'LD_PRELOAD' => MALLOC_DEBUG, 'MALLOC_CHECK_' => '3'}
-    lib = File.expand_path('../../lib', __dir__)
-    out, status = Open3.capture2e(env, TIMEOUT, '-k', '5', '-s', 'KILL', timeout.to_s, RbConfig.ruby, '-I', lib, '-e',
-      script, stdin_data: '')
+    env = {"TERM" => "xterm-256color", "LD_PRELOAD" => MALLOC_DEBUG, "MALLOC_CHECK_" => "3"}
+    lib = File.expand_path("../../lib", __dir__)
+    out, status = Open3.capture2e(env, TIMEOUT, "-k", "5", "-s", "KILL", timeout.to_s, RbConfig.ruby, "-I", lib, "-e",
+      script, stdin_data: "")
     [status.exitstatus, out]
   end
 
@@ -84,11 +84,11 @@ module NcHelpers
   # @return [Array(String, Process::Status, Boolean)] output, stato, true se il
   #   figlio è scaduto o se un discendente tiene ancora aperto l'output
   def run_child(script, timeout:, env: {}, grace: 5)
-    lib = File.expand_path('../../lib', __dir__)
+    lib = File.expand_path("../../lib", __dir__)
     reader, writer = IO.pipe
-    pid = spawn(env, RbConfig.ruby, '-I', lib, '-e', script, in: File::NULL, out: writer, err: writer)
+    pid = spawn(env, RbConfig.ruby, "-I", lib, "-e", script, in: File::NULL, out: writer, err: writer)
     writer.close
-    output = ''.b
+    output = "".b
     collector = Thread.new do # rubocop:disable ThreadSafety/NewThread -- legge l'output del figlio
       loop { output << reader.readpartial(65_536) }
     rescue IOError # anche EOFError
@@ -121,8 +121,8 @@ module NcHelpers
   # Linux (/proc); su macOS restituisce [] e l'orfano resta vivo.
   def pipe_holders(io)
     pipe = File.readlink("/proc/self/fd/#{io.fileno}")
-    holders = Dir.glob('/proc/[0-9]*/fd/*').filter_map do |fd|
-      fd.split('/')[2].to_i if File.readlink(fd) == pipe
+    holders = Dir.glob("/proc/[0-9]*/fd/*").filter_map do |fd|
+      fd.split("/")[2].to_i if File.readlink(fd) == pipe
     rescue SystemCallError # processo uscito o di un altro utente
       nil
     end
@@ -171,7 +171,7 @@ module NcHelpers
   #
   # @param base [String] carattere di base, diverso per ogni EGC da confrontare
   # @return [String]
-  def big_egc(base = 'a') = "#{base}#{"\u0301" * 3_000_000}"
+  def big_egc(base = "a") = "#{base}#{"\u0301" * 3_000_000}"
 
   # Riempie l'egcpool di plane con due EGC da 6 MB, in colonna 0 delle righe
   # ys: dopo, un altro EGC da 6 MB non entra, se non sovrascrive uno di questi.
@@ -194,8 +194,8 @@ module NcHelpers
   # @param cursor [Array(Integer, Integer)] posizione finale del cursore
   # @return [void]
   def occupy_row(plane, y, cursor: [0, 1])
-    plane.putstr('X', y: y, x: 0)
-    plane.putstr('漢', y: y, x: 2)
+    plane.putstr("X", y: y, x: 0)
+    plane.putstr("漢", y: y, x: 2)
     plane.channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
     plane.styles = :bold
     plane.move_cursor(*cursor)
@@ -208,7 +208,7 @@ module NcHelpers
   # @param plane [Notcurses::Plane]
   # @return [void]
   def occupy_cell(plane)
-    plane.putstr('X', y: 0, x: 0)
+    plane.putstr("X", y: 0, x: 0)
     plane.channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
     plane.styles = :bold
     plane.move_cursor(0, 0)
@@ -268,7 +268,7 @@ module NcHelpers
     end
     # rubocop:enable ThreadSafety/NewThread
     if paused.pop
-      thread.raise(error, 'interrotto')
+      thread.raise(error, "interrotto")
       resume << true
     end
     [thread.value, returned]
@@ -314,7 +314,7 @@ end
 # Gruppo con un Context condiviso: @nc in before(:all), chiuso in after(:all).
 # Gli esempi non devono chiudere il contesto né lasciare piani aperti che
 # servano ad altri esempi.
-RSpec.shared_context 'con un contesto notcurses' do
+RSpec.shared_context "con un contesto notcurses" do
   before(:all) { @nc = NcHelpers.open_context }
   after(:all) { @nc&.close }
 

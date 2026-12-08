@@ -93,20 +93,20 @@ module Notcurses
       Guard.run do
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('Reader.new', WidgetError)
+        ctx.check_not_in_callback!("Reader.new", WidgetError)
         opts = FFI::NcReaderOptions.new
-        opts[:flags] = Util.flag(no_cmd_keys, FFI::NCREADER_OPTION_NOCMDKEYS, 'no_cmd_keys') |
-                       Util.flag(cursor, FFI::NCREADER_OPTION_CURSOR, 'cursor')
+        opts[:flags] = Util.flag(no_cmd_keys, FFI::NCREADER_OPTION_NOCMDKEYS, "no_cmd_keys") |
+                       Util.flag(cursor, FFI::NCREADER_OPTION_CURSOR, "cursor")
         @no_cmd_keys = no_cmd_keys
         @manage_cursor = cursor
         # ncplane_put farebbe scorrere o crescere solo la vista (reader.c:90-104)
-        raise WidgetError, 'il piano di un reader non può avere lo scrolling attivo' if plane.scrolling?
+        raise WidgetError, "il piano di un reader non può avere lo scrolling attivo" if plane.scrolling?
         raise WidgetError, "il piano di un reader non può avere l'autogrow attivo" if plane.autogrow?
 
         ptr = FFI.ncreader_create(plane.to_ptr, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, 'ncreader_create ha restituito NULL (il piano è stato distrutto)'
+          raise WidgetError, "ncreader_create ha restituito NULL (il piano è stato distrutto)"
         end
         attach!(ptr, plane)
         # la copia nascosta parte vuota con il cursore in (0, 0): così anche la vista
@@ -258,7 +258,7 @@ module Notcurses
     def write(text)
       Guard.run do
         redraw do |ptr|
-          str = Util.string!(text, 'text')
+          str = Util.string!(text, "text")
           raise ArgumentError, "text = #{text.inspect} contiene caratteri di controllo" if str.match?(/[\p{Cc}&&[^\t]]/)
 
           view = @plane.to_ptr
@@ -373,7 +373,7 @@ module Notcurses
         view = @plane.to_ptr
         if FFI.ncplane_dim_y(view) != @dims[0] || FFI.ncplane_dim_x(view) != @dims[1] ||
            FFI.ncplane_scrolling_p(view) || FFI.ncplane_autogrow_p(view)
-          raise WidgetError, 'il piano del reader è stato ridimensionato o ha attivato scrolling o autogrow'
+          raise WidgetError, "il piano del reader è stato ridimensionato o ha attivato scrolling o autogrow"
         end
 
         move_view_cursor!(*@cursor)
@@ -408,7 +408,7 @@ module Notcurses
       last = @cursor[1] == @dims[1] - 1
       return 0 if last && FFI.ncstrwidth(egc, nil, nil).zero?
 
-      egc = ' ' if egc == "\t" && last
+      egc = " " if egc == "\t" && last
       rc = FFI.ncreader_write_egc(ptr, egc)
       @cursor = @plane.cursor
       rc

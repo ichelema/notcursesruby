@@ -130,9 +130,9 @@ module Notcurses
     def initialize(plane, io, follow: false, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
       raise TypeError, "io deve essere un IO, non #{io.class}" unless io.is_a?(IO)
-      raise ArgumentError, 'io è chiuso' if io.closed?
+      raise ArgumentError, "io è chiuso" if io.closed?
 
-      start!(plane, io, Util.bool!(follow, 'follow'), callbacks)
+      start!(plane, io, Util.bool!(follow, "follow"), callbacks)
     end
 
     # Puntatore C del piano (+ncplane*+): l'FdPlane è Ruby puro e non ha un
@@ -187,10 +187,10 @@ module Notcurses
     # Il blocco dei dati (o on_data:) e on_done:, controllati.
     # @return [Array(#call, #call)]
     def callbacks!(on_data, on_done, block)
-      raise ArgumentError, 'passa il blocco dei dati oppure on_data:, non entrambi' if on_data && block
+      raise ArgumentError, "passa il blocco dei dati oppure on_data:, non entrambi" if on_data && block
 
       data = on_data || block
-      raise ArgumentError, 'serve un blocco per i dati (oppure on_data:)' if data.nil?
+      raise ArgumentError, "serve un blocco per i dati (oppure on_data:)" if data.nil?
       raise TypeError, "on_data: deve rispondere a call, non #{data.class}" unless data.respond_to?(:call)
       unless on_done.nil? || on_done.respond_to?(:call)
         raise TypeError, "on_done: deve rispondere a call, non #{on_done.class}"
