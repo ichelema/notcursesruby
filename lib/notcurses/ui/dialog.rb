@@ -58,13 +58,13 @@ module Notcurses
       # @raise [ClosedError] se l'App è chiusa
       # @raise [Exception] l'eccezione del disegno: il dialogo è già chiuso e
       #   il focus è tornato dove era
-      def initialize(app, text:, title: nil, buttons: ['OK'], channels: 0, &block)
+      def initialize(app, text:, title: nil, buttons: ["OK"], channels: 0, &block)
         raise TypeError, "app deve essere Notcurses::UI::App, non #{app.class}" unless app.is_a?(App)
 
         host = Text.host(app)
-        @text = Text.check!(text, 'text', host, newlines: true)
+        @text = Text.check!(text, "text", host, newlines: true)
         raise TypeError, "buttons deve essere Array, non #{buttons.class}" unless buttons.is_a?(Array)
-        raise ArgumentError, 'buttons è vuoto: serve almeno un pulsante' if buttons.empty?
+        raise ArgumentError, "buttons è vuoto: serve almeno un pulsante" if buttons.empty?
 
         @buttons = buttons.each_with_index.map { |label, i| Text.check!(label, "buttons[#{i}]", host) }.freeze
         @block = block
@@ -72,7 +72,7 @@ module Notcurses
         before = app.focus_state # prima che il dialogo prenda il focus
         super(app, border: true, title: title, channels: channels)
         close_on_error(before) do
-          @body = Label.new(self, text: '', align: :center, channels: channels)
+          @body = Label.new(self, text: "", align: :center, channels: channels)
           row = ButtonRow.new(self, direction: :horizontal, size: 1, channels: channels)
           # i pesi sono le larghezze che place somma: ogni etichetta entra intera
           @buttons.each do |label|

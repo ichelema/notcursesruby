@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require_relative '../support/nc_helpers'
+require_relative "../support/nc_helpers"
 
 module FormatSpecJobs
   # Job di EventLoop#background: gira in un Ractor non principale.
@@ -11,129 +11,129 @@ module FormatSpecJobs
   end
 end
 
-RSpec.describe 'Notcurses: funzioni di formattazione' do
-  describe '.metric' do
-    it 'formatta con i prefissi del sistema metrico' do
-      expect(Notcurses.metric(0)).to eq('0.00')
-      expect(Notcurses.metric(1500)).to eq('1.50K')
-      expect(Notcurses.metric(2000, omit_decimal: true)).to eq('2K')
-      expect(Notcurses.metric(2_500_000)).to eq('2.50M')
-      expect(Notcurses.metric(1024, base: 1024, suffix: 'i', omit_decimal: true)).to eq('1Ki')
-      expect(Notcurses.metric(1500, decimal: 1000)).to eq('1.50')
-      expect(Notcurses.metric(2**64 - 1)).to end_with('E')
+RSpec.describe "Notcurses: funzioni di formattazione" do
+  describe ".metric" do
+    it "formatta con i prefissi del sistema metrico" do
+      expect(Notcurses.metric(0)).to eq("0.00")
+      expect(Notcurses.metric(1500)).to eq("1.50K")
+      expect(Notcurses.metric(2000, omit_decimal: true)).to eq("2K")
+      expect(Notcurses.metric(2_500_000)).to eq("2.50M")
+      expect(Notcurses.metric(1024, base: 1024, suffix: "i", omit_decimal: true)).to eq("1Ki")
+      expect(Notcurses.metric(1500, decimal: 1000)).to eq("1.50")
+      expect(Notcurses.metric(2**64 - 1)).to end_with("E")
       expect(Notcurses.metric(1500).encoding).to eq(Encoding::UTF_8)
     end
 
-    it 'valida gli argomenti' do
+    it "valida gli argomenti" do
       expect { Notcurses.metric(-1) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(2**64) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(1, decimal: 0) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(1, base: 10) }.to raise_error(ArgumentError)
-      expect { Notcurses.metric(1, suffix: 'ii') }.to raise_error(ArgumentError)
-      expect { Notcurses.metric(1, suffix: 'é') }.to raise_error(ArgumentError)
+      expect { Notcurses.metric(1, suffix: "ii") }.to raise_error(ArgumentError)
+      expect { Notcurses.metric(1, suffix: "é") }.to raise_error(ArgumentError)
       expect { Notcurses.metric(1, omit_decimal: 1) }.to raise_error(TypeError)
-      expect { Notcurses.metric('1') }.to raise_error(TypeError)
+      expect { Notcurses.metric("1") }.to raise_error(TypeError)
     end
 
-    it 'rifiuta le coppie value/decimal che mandano ncnmetric in overflow (bug di 3.0.17)' do
+    it "rifiuta le coppie value/decimal che mandano ncnmetric in overflow (bug di 3.0.17)" do
       expect { Notcurses.metric(10**17, decimal: 10**18) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(1, decimal: (2**64 - 1) / 10) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(2**58, decimal: 2**60, base: 1024) }.to raise_error(ArgumentError)
     end
 
-    it 'accetta le coppie con decimal grande che non vanno in overflow' do
-      expect(Notcurses.metric(10**16, decimal: 10**18)).to eq('10.00m')
-      expect(Notcurses.metric(5 * 10**18, decimal: 10**18)).to eq('5.00')
-      expect(Notcurses.metric(0, decimal: 10**18)).to eq('0.00')
-      expect(Notcurses.si_prefix(10**14, decimal: 10**15)).to eq('100.00m')
+    it "accetta le coppie con decimal grande che non vanno in overflow" do
+      expect(Notcurses.metric(10**16, decimal: 10**18)).to eq("10.00m")
+      expect(Notcurses.metric(5 * 10**18, decimal: 10**18)).to eq("5.00")
+      expect(Notcurses.metric(0, decimal: 10**18)).to eq("0.00")
+      expect(Notcurses.si_prefix(10**14, decimal: 10**15)).to eq("100.00m")
     end
 
-    it 'con base Float controlla l\'overflow come con la base intera' do
-      expect(Notcurses.metric(2**54 - 1, decimal: 2**60, base: 1024.0)).to eq('16.00m')
+    it "con base Float controlla l'overflow come con la base intera" do
+      expect(Notcurses.metric(2**54 - 1, decimal: 2**60, base: 1024.0)).to eq("16.00m")
       expect { Notcurses.metric(313_413_999_946_230, decimal: 313_413_999_946_230_001, base: 1000.0) }
         .to raise_error(ArgumentError)
     end
   end
 
-  describe 'prefissi standard' do
-    it 'si_prefix, binary_prefix e byte_prefix' do
-      expect(Notcurses.si_prefix(1500)).to eq('1.50K')
-      expect(Notcurses.binary_prefix(1536)).to eq('1.50K')
-      expect(Notcurses.byte_prefix(1024)).to eq('1.00Ki')
-      expect(Notcurses.byte_prefix(1024, omit_decimal: true)).to eq('1Ki')
-      expect(Notcurses.byte_prefix(1023)).to eq('1023.00')
+  describe "prefissi standard" do
+    it "si_prefix, binary_prefix e byte_prefix" do
+      expect(Notcurses.si_prefix(1500)).to eq("1.50K")
+      expect(Notcurses.binary_prefix(1536)).to eq("1.50K")
+      expect(Notcurses.byte_prefix(1024)).to eq("1.00Ki")
+      expect(Notcurses.byte_prefix(1024, omit_decimal: true)).to eq("1Ki")
+      expect(Notcurses.byte_prefix(1023)).to eq("1023.00")
       expect { Notcurses.si_prefix(-5) }.to raise_error(ArgumentError)
       expect { Notcurses.binary_prefix(1, decimal: 0) }.to raise_error(ArgumentError)
     end
 
-    it 'rifiutano le coppie value/decimal che vanno in overflow (bug di 3.0.17)' do
+    it "rifiutano le coppie value/decimal che vanno in overflow (bug di 3.0.17)" do
       expect { Notcurses.si_prefix(10**17, decimal: 10**18) }.to raise_error(ArgumentError)
       expect { Notcurses.binary_prefix(2**58, decimal: 2**60) }.to raise_error(ArgumentError)
       expect { Notcurses.byte_prefix(2**58, decimal: 2**60) }.to raise_error(ArgumentError)
     end
 
-    it 'dopo un contesto UTF-8 il prefisso micro è µ' do
-      NcHelpers.open_context { |_nc| expect(Notcurses.metric(1, decimal: 1_000_000)).to eq('1.00µ') }
+    it "dopo un contesto UTF-8 il prefisso micro è µ" do
+      NcHelpers.open_context { |_nc| expect(Notcurses.metric(1, decimal: 1_000_000)).to eq("1.00µ") }
     end
   end
 
-  describe 'nomi di blitter e scale' do
-    it 'parse_blitter e blitter_name' do
-      expect(Notcurses.parse_blitter('half')).to eq(:half)
-      expect(Notcurses.parse_blitter('SEX')).to eq(:sextant)
-      expect(Notcurses.parse_blitter('default')).to eq(:default)
-      expect(Notcurses.blitter_name(:octant)).to eq('oct')
-      expect(Notcurses.blitter_name(:default)).to eq('default')
-      expect(Notcurses.blitter_name(Notcurses::FFI::NCBLIT_BRAILLE)).to eq('braille')
-      expect { Notcurses.parse_blitter('2x1') }.to raise_error(ArgumentError)
+  describe "nomi di blitter e scale" do
+    it "parse_blitter e blitter_name" do
+      expect(Notcurses.parse_blitter("half")).to eq(:half)
+      expect(Notcurses.parse_blitter("SEX")).to eq(:sextant)
+      expect(Notcurses.parse_blitter("default")).to eq(:default)
+      expect(Notcurses.blitter_name(:octant)).to eq("oct")
+      expect(Notcurses.blitter_name(:default)).to eq("default")
+      expect(Notcurses.blitter_name(Notcurses::FFI::NCBLIT_BRAILLE)).to eq("braille")
+      expect { Notcurses.parse_blitter("2x1") }.to raise_error(ArgumentError)
       expect { Notcurses.parse_blitter(:half) }.to raise_error(TypeError)
       expect { Notcurses.blitter_name(:enorme) }.to raise_error(ArgumentError)
     end
 
-    it 'parse_scale e scale_name' do
-      expect(Notcurses.parse_scale('stretch')).to eq(:stretch)
-      expect(Notcurses.parse_scale('hires')).to eq(:none_hires)
-      expect(Notcurses.parse_scale('scalehi')).to eq(:scale_hires)
-      expect(Notcurses.scale_name(:scale)).to eq('scale')
-      expect { Notcurses.parse_scale('inflate') }.to raise_error(ArgumentError)
+    it "parse_scale e scale_name" do
+      expect(Notcurses.parse_scale("stretch")).to eq(:stretch)
+      expect(Notcurses.parse_scale("hires")).to eq(:none_hires)
+      expect(Notcurses.parse_scale("scalehi")).to eq(:scale_hires)
+      expect(Notcurses.scale_name(:scale)).to eq("scale")
+      expect { Notcurses.parse_scale("inflate") }.to raise_error(ArgumentError)
       expect { Notcurses.scale_name(:gigante) }.to raise_error(ArgumentError)
     end
   end
 
-  describe '.ucs32_to_utf8' do
-    it 'converte codepoint in UTF-8' do
-      expect(Notcurses.ucs32_to_utf8([0x41, 0x754c, 0x1f600])).to eq('A界😀')
-      expect(Notcurses.ucs32_to_utf8([])).to eq('')
+  describe ".ucs32_to_utf8" do
+    it "converte codepoint in UTF-8" do
+      expect(Notcurses.ucs32_to_utf8([0x41, 0x754c, 0x1f600])).to eq("A界😀")
+      expect(Notcurses.ucs32_to_utf8([])).to eq("")
       expect(Notcurses.ucs32_to_utf8([0x41]).encoding).to eq(Encoding::UTF_8)
     end
 
-    it 'rifiuta codepoint non validi' do
+    it "rifiuta codepoint non validi" do
       expect { Notcurses.ucs32_to_utf8([0xd800]) }.to raise_error(ArgumentError)
       expect { Notcurses.ucs32_to_utf8([0x110000]) }.to raise_error(ArgumentError)
-      expect { Notcurses.ucs32_to_utf8(['a']) }.to raise_error(TypeError)
-      expect { Notcurses.ucs32_to_utf8('abc') }.to raise_error(TypeError)
+      expect { Notcurses.ucs32_to_utf8(["a"]) }.to raise_error(TypeError)
+      expect { Notcurses.ucs32_to_utf8("abc") }.to raise_error(TypeError)
     end
   end
 
-  describe '.strwidth' do
-    it 'misura le colonne con le regole di notcurses' do
-      expect(Notcurses.strwidth('')).to eq(0)
-      expect(Notcurses.strwidth('abc')).to eq(3)
-      expect(Notcurses.strwidth('漢字')).to eq(4)
+  describe ".strwidth" do
+    it "misura le colonne con le regole di notcurses" do
+      expect(Notcurses.strwidth("")).to eq(0)
+      expect(Notcurses.strwidth("abc")).to eq(3)
+      expect(Notcurses.strwidth("漢字")).to eq(4)
       expect(Notcurses.strwidth("e\u0301")).to eq(1)
       expect(Notcurses.strwidth("a\nb")).to eq(3)
-      expect(Notcurses.strwidth('abc'.b)).to eq(3)
+      expect(Notcurses.strwidth("abc".b)).to eq(3)
     end
 
-    it 'misura anche il testo dopo una sequenza ZWJ' do
-      astro = [0x1F469, 0x200D, 0x1F680].pack('U*')
+    it "misura anche il testo dopo una sequenza ZWJ" do
+      astro = [0x1F469, 0x200D, 0x1F680].pack("U*")
       expect(Notcurses.strwidth(astro)).to eq(2)
       expect(Notcurses.strwidth("#{astro}abc")).to eq(5)
       expect(Notcurses.strwidth("a#{astro}#{astro}b")).to eq(6)
       expect { Notcurses.strwidth("ab#{astro}cd\x01") }.to raise_error(ArgumentError, /dal byte 15/) # 2 + 11 + 2
     end
 
-    it 'rifiuta i testi che notcurses non sa misurare' do
+    it "rifiuta i testi che notcurses non sa misurare" do
       expect { Notcurses.strwidth("a\x01") }.to raise_error(ArgumentError)
       expect { Notcurses.strwidth("a\xff".b) }.to raise_error(ArgumentError)
       expect { Notcurses.strwidth("a\0") }.to raise_error(ArgumentError)
@@ -142,16 +142,16 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
   end
 
   # ICH-590: Kitty 0.51 disegna largo 1 colonna un coniugato che notcurses e Ghostty contano largo 2.
-  describe '.break_conjuncts' do
+  describe ".break_conjuncts" do
     zwnj = "\u200C"
     zwj = "\u200D"
     # i virama che Kitty 0.51 unisce alla consonante dopo (InCB=Linker di Unicode 17)
     linkers = [
       0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0, 0xAAF6,
       0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42
-    ].map { |cp| [cp].pack('U') }
+    ].map { |cp| [cp].pack("U") }
 
-    it 'aggiunge U+200C dopo ognuno dei 20 virama che Kitty unisce alla consonante dopo' do
+    it "aggiunge U+200C dopo ognuno dei 20 virama che Kitty unisce alla consonante dopo" do
       linkers.each do |virama|
         expect(Notcurses.break_conjuncts("क#{virama}ष")).to eq("क#{virama}#{zwnj}ष"), virama.ord.to_s(16)
       end
@@ -160,44 +160,44 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
       expect(Notcurses.break_conjuncts("नमस\u094Dत\u0947")).to eq("नमस\u094D#{zwnj}त\u0947")
     end
 
-    it 'aggiunge U+200C anche dopo un virama in coda, che Kitty unisce alla scrittura dopo' do
+    it "aggiunge U+200C anche dopo un virama in coda, che Kitty unisce alla scrittura dopo" do
       expect(Notcurses.break_conjuncts("क\u094D")).to eq("क\u094D#{zwnj}")
     end
 
-    it 'lascia un virama seguito da U+200C o da U+200D (la mezza forma) ed è idempotente' do
+    it "lascia un virama seguito da U+200C o da U+200D (la mezza forma) ed è idempotente" do
       expect(Notcurses.break_conjuncts("क\u094D#{zwnj}ष")).to eq("क\u094D#{zwnj}ष")
       expect(Notcurses.break_conjuncts("क\u094D#{zwj}ष")).to eq("क\u094D#{zwj}ष")
       once = Notcurses.break_conjuncts("क\u094Dषत\u094Dर\u093Fय क\u094D")
       expect(Notcurses.break_conjuncts(once)).to eq(once)
     end
 
-    it 'lascia i testi senza virama che lega e restituisce sempre una String UTF-8 nuova' do
-      ['', 'abc', '漢字', "ਕ\u0A4Dਸ", "க\u0BCDஷ", "ಕ\u0CCDಷ"].each do |text|
+    it "lascia i testi senza virama che lega e restituisce sempre una String UTF-8 nuova" do
+      ["", "abc", "漢字", "ਕ\u0A4Dਸ", "க\u0BCDஷ", "ಕ\u0CCDಷ"].each do |text|
         result = Notcurses.break_conjuncts(text)
         expect(result).to eq(text)
         expect(result).not_to be(text)
         expect(result.encoding).to eq(Encoding::UTF_8)
       end
       expect(Notcurses.break_conjuncts("क\u094Dष".b)).to eq("क\u094D#{zwnj}ष")
-      expect(Notcurses.break_conjuncts('abc')).not_to be_frozen # 'abc' è frozen (frozen_string_literal)
+      expect(Notcurses.break_conjuncts("abc")).not_to be_frozen # 'abc' è frozen (frozen_string_literal)
     end
 
-    it 'non cambia le colonne di notcurses' do
+    it "non cambia le colonne di notcurses" do
       ["क\u094Dष", "नमस\u094Dत\u0947", "क\u094Dषत\u094Dर\u093Fय", "ক\u09CDষ", "ក\u17D2ស", "क\u094D#{zwj}ष"].each do |text|
         expect(Notcurses.strwidth(Notcurses.break_conjuncts(text))).to eq(Notcurses.strwidth(text)), text
       end
     end
 
-    it 'rifiuta i testi che non sono UTF-8 valido' do
+    it "rifiuta i testi che non sono UTF-8 valido" do
       expect { Notcurses.break_conjuncts(nil) }.to raise_error(TypeError)
       expect { Notcurses.break_conjuncts("a\xff".b) }.to raise_error(ArgumentError)
       expect { Notcurses.break_conjuncts("a\0") }.to raise_error(ArgumentError)
     end
 
     # Regola 21: Ruby 4.0 (Unicode 17) unisce i coniugati come Kitty, Ruby 3.1-3.4 no.
-    it 'usa i virama che la versione di Unicode di Ruby unisce, quando Ruby unisce i coniugati' do
+    it "usa i virama che la versione di Unicode di Ruby unisce, quando Ruby unisce i coniugati" do
       if "क\u094Dष".grapheme_clusters.size == 1
-        marks = [*0x300...0xD800, *0xE000..0x1FFFF].map { |cp| [cp].pack('U') }.grep(/\p{M}/)
+        marks = [*0x300...0xD800, *0xE000..0x1FFFF].map { |cp| [cp].pack("U") }.grep(/\p{M}/)
         joining = marks.select { |mark| "क#{mark}ष".grapheme_clusters.size == 1 }
         expect(joining).to match_array(linkers)
       else
@@ -206,14 +206,14 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
       end
     end
 
-    context 'con un piano' do
-      include_context 'con un contesto notcurses'
+    context "con un piano" do
+      include_context "con un contesto notcurses"
 
       # Review della PR #67: una costante non frozen non si legge da un Ractor non principale. La prova passa da
       # EventLoop#background, il caso d'uso: su Ruby 3.x un take diretto dal Ractor principale si blocca dopo il
       # primo job della suite (il thread di consegna aspetta già un Ractor).
-      it 'funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth' do
-        texts = ['abc', [0x0915, 0x094D, 0x0937].pack('U*')]
+      it "funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth" do
+        texts = ["abc", [0x0915, 0x094D, 0x0937].pack("U*")]
         ev = Notcurses::UI::EventLoop.new(nc)
         ev.after(5) { ev.stop }
         result = :timeout
@@ -231,11 +231,11 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
 
       # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
       # Unicode 16, U+11F42 da Unicode 15) forma con U+200C un grapheme largo 0, e Plane#putstr lo rifiuta.
-      it 'Plane#putstr rifiuta il testo del metodo per un virama che Ruby non conosce, e lo scrive negli altri casi' do
+      it "Plane#putstr rifiuta il testo del metodo per un virama che Ruby non conosce, e lo scrive negli altri casi" do
         [[0x11390, 0x113D0], [0x11F12, 0x11F42], [0x0915, 0x094D]].each do |consonant, virama|
-          text = Notcurses.break_conjuncts([consonant, virama, consonant].pack('U*'))
+          text = Notcurses.break_conjuncts([consonant, virama, consonant].pack("U*"))
           nc.stdplane.create_child(rows: 1, cols: 8) do |plane|
-            if [virama].pack('U').match?(/\p{Cn}/)
+            if [virama].pack("U").match?(/\p{Cn}/)
               expect { plane.putstr(text, y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
             else
               expect(plane.putstr(text, y: 0, x: 0)).to eq(Notcurses.strwidth(text))
@@ -244,12 +244,12 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
         end
       end
 
-      it 'Plane#putstr scrive il testo in celle separate e contents lo restituisce' do
+      it "Plane#putstr scrive il testo in celle separate e contents lo restituisce" do
         text = Notcurses.break_conjuncts("क\u094Dषab")
         nc.stdplane.create_child(rows: 1, cols: 8) do |plane|
           plane.putstr(text, y: 0, x: 0)
           expect([plane.at(y: 0, x: 0).egc, plane.at(y: 0, x: 1).egc, plane.at(y: 0, x: 2).egc])
-            .to eq(["क\u094D#{zwnj}", 'ष', 'a'])
+            .to eq(["क\u094D#{zwnj}", "ष", "a"])
           expect(plane.contents.rstrip).to eq(text)
         end
       end

@@ -2,14 +2,14 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'open3'
-require 'rbconfig'
-require_relative '../support/nc_helpers'
+require "open3"
+require "rbconfig"
+require_relative "../support/nc_helpers"
 
 # Ciclo di vita degli oggetti del wrapper insieme: contesto, piani, pile,
 # visual, fotografie dei fade, GC, contesti esclusivi, uscita del processo.
-RSpec.describe 'Ciclo di vita (integrazione)' do
-  LIB = File.expand_path('../../lib', __dir__)
+RSpec.describe "Ciclo di vita (integrazione)" do
+  LIB = File.expand_path("../../lib", __dir__)
 
   # Piani della pila di plane, contati con la navigazione dello z-order.
   def pile_count(plane)
@@ -23,10 +23,10 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
   end
 
   def rgba_visual
-    Notcurses::Visual.from_rgba(([255, 0, 0, 255] * 4).pack('C*'), rows: 2, cols: 2)
+    Notcurses::Visual.from_rgba(([255, 0, 0, 255] * 4).pack("C*"), rows: 2, cols: 2)
   end
 
-  def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:, env: { 'TERM' => 'xterm-256color' })
+  def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:, env: {"TERM" => "xterm-256color"})
 
   # Inizio comune degli script figli: name è la funzione FFI che solleva
   # Interrupt al ritorno, come Ruby consegna un SIGINT arrivato durante la
@@ -43,7 +43,7 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     OPTS = { output: '/dev/null', termtype: 'xterm-256color', drain_input: true }.freeze
   RUBY
 
-  it 'Context.open con un blocco chiude il contesto e invalida piani, pile e visual, anche dopo un\'eccezione' do
+  it "Context.open con un blocco chiude il contesto e invalida piani, pile e visual, anche dopo un'eccezione" do
     kept = {}
     expect do
       NcHelpers.open_context do |nc|
@@ -53,9 +53,9 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
         kept[:borrowed] = kept[:grandchild].pile_top
         kept[:visual] = rgba_visual
         kept[:std] = nc.stdplane
-        raise 'boom'
+        raise "boom"
       end
-    end.to raise_error(RuntimeError, 'boom')
+    end.to raise_error(RuntimeError, "boom")
     kept.each do |name, obj|
       expect(obj).to be_closed, "#{name} dovrebbe essere chiuso"
     end
@@ -63,7 +63,7 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     expect(Notcurses.active_context).to be_nil
   end
 
-  it 'drop_planes distrugge i piani di tutte le pile tranne lo stdplane' do
+  it "drop_planes distrugge i piani di tutte le pile tranne lo stdplane" do
     NcHelpers.open_context do |nc|
       std = nc.stdplane
       before = pile_count(std)
@@ -80,11 +80,11 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     end
   end
 
-  it 'drop_planes e close chiudono tutti i figli anche se un close solleva, poi rilanciano l\'eccezione' do
+  it "drop_planes e close chiudono tutti i figli anche se un close solleva, poi rilanciano l'eccezione" do
     failing = Struct.new(:ctx) do
       def close
         ctx.disown(self)
-        raise SystemExit, 'uscita salvata dal blocco di un figlio'
+        raise SystemExit, "uscita salvata dal blocco di un figlio"
       end
     end
     NcHelpers.open_context do |nc|
@@ -101,7 +101,7 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     end
   end
 
-  it 'il GC non distrugge i piani: restano nel C finché li distrugge il contesto' do
+  it "il GC non distrugge i piani: restano nel C finché li distrugge il contesto" do
     NcHelpers.open_context do |nc|
       std = nc.stdplane
       before = pile_count(std)
@@ -113,21 +113,21 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     end
   end
 
-  it 'Context e Direct si escludono a vicenda' do
+  it "Context e Direct si escludono a vicenda" do
     NcHelpers.open_context do
-      expect { Notcurses::Direct.new(output: '/dev/null', termtype: 'xterm-256color') }
+      expect { Notcurses::Direct.new(output: "/dev/null", termtype: "xterm-256color") }
         .to raise_error(Notcurses::InitError, /già attivo/)
     end
-    Notcurses::Direct.open(output: '/dev/null', termtype: 'xterm-256color', drain_input: true) do
+    Notcurses::Direct.open(output: "/dev/null", termtype: "xterm-256color", drain_input: true) do
       expect { NcHelpers.open_context }.to raise_error(Notcurses::InitError, /già attivo/)
     end
     NcHelpers.open_context { |nc| expect(nc).not_to be_closed }
   end
 
-  it 'le risorse chiuse sollevano ClosedError e close è idempotente' do
+  it "le risorse chiuse sollevano ClosedError e close è idempotente" do
     NcHelpers.open_context do |nc|
       plane = nc.stdplane.create_child(rows: 1, cols: 3)
-      plane.putstr('abc', y: 0, x: 0)
+      plane.putstr("abc", y: 0, x: 0)
       resources = [plane.fade_context, rgba_visual, nc.palette, plane]
       resources.each do |res|
         expect(res.close).to be_nil
@@ -138,7 +138,7 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     end
   end
 
-  it 'dentro un callback di resize non si distruggono piani: l\'errore esce dal resize' do
+  it "dentro un callback di resize non si distruggono piani: l'errore esce dal resize" do
     NcHelpers.open_context do |nc|
       parent = nc.stdplane.create_child(rows: 4, cols: 4)
       victim = parent.create_child(rows: 1, cols: 1)
@@ -151,7 +151,7 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     end
   end
 
-  it 'un contesto lasciato aperto viene chiuso all\'uscita del processo' do
+  it "un contesto lasciato aperto viene chiuso all'uscita del processo" do
     # gli hook at_exit girano in ordine inverso: questo, registrato prima del
     # require, gira dopo quello del wrapper
     script = <<~RUBY
@@ -160,13 +160,13 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
       $nc = Notcurses::Context.new(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true)
       $nc.stdplane.create_child(rows: 1, cols: 1)
     RUBY
-    out, status = Open3.capture2e({ 'TERM' => 'xterm-256color' }, RbConfig.ruby, '-I', LIB, '-e', script, stdin_data: '')
+    out, status = Open3.capture2e({"TERM" => "xterm-256color"}, RbConfig.ruby, "-I", LIB, "-e", script, stdin_data: "")
     expect(status).to be_success
-    expect(out).to include('chiuso')
+    expect(out).to include("chiuso")
   end
 
-  it 'Context#close interrotto al ritorno di notcurses_stop lascia il contesto chiuso e il registro libero' do
-    script = interrupt_prelude('notcurses_stop') + <<~'RUBY'
+  it "Context#close interrotto al ritorno di notcurses_stop lascia il contesto chiuso e il registro libero" do
+    script = interrupt_prelude("notcurses_stop") + <<~'RUBY'
       nc = Notcurses::Context.new(**OPTS, suppress_banners: true)
       plane = nc.stdplane.create_child(rows: 1, cols: 1)
       $interrupt << :raise
@@ -188,13 +188,13 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('closed=true active=nil', 'calls after close=1', 'riaperto', 'calls at exit=2')
-    expect(out.scan('ClosedError').size).to eq(2), out
+    expect(out).to include("closed=true active=nil", "calls after close=1", "riaperto", "calls at exit=2")
+    expect(out.scan("ClosedError").size).to eq(2), out
     expect(status).to be_success, out
   end
 
-  it 'Direct#close interrotto al ritorno di ncdirect_stop lascia il contesto chiuso e il registro libero' do
-    script = interrupt_prelude('ncdirect_stop') + <<~'RUBY'
+  it "Direct#close interrotto al ritorno di ncdirect_stop lascia il contesto chiuso e il registro libero" do
+    script = interrupt_prelude("ncdirect_stop") + <<~'RUBY'
       d = Notcurses::Direct.new(**OPTS)
       $interrupt << :raise
       begin
@@ -215,13 +215,13 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('closed=true active=nil', 'ClosedError', 'calls after close=1', 'riaperto',
-                           'calls at exit=2')
+    expect(out).to include("closed=true active=nil", "ClosedError", "calls after close=1", "riaperto",
+      "calls at exit=2")
     expect(status).to be_success, out
   end
 
-  it 'drop_planes interrotto dopo un ncplane_destroy invalida solo i piani distrutti' do
-    script = interrupt_prelude('ncplane_destroy') + <<~'RUBY'
+  it "drop_planes interrotto dopo un ncplane_destroy invalida solo i piani distrutti" do
+    script = interrupt_prelude("ncplane_destroy") + <<~'RUBY'
       nc = Notcurses::Context.new(**OPTS, suppress_banners: true)
       planes = Array.new(3) { nc.stdplane.create_child(rows: 1, cols: 1) }
       generation = nc.generation
@@ -242,13 +242,13 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('closed=false,false,true generation grown=true', 'ancora usabile',
-                           'after drop closed=true,true,true', 'chiuso')
+    expect(out).to include("closed=false,false,true generation grown=true", "ancora usabile",
+      "after drop closed=true,true,true", "chiuso")
     expect(status).to be_success, out
   end
 
-  it 'drop_planes interrotto al ritorno di notcurses_drop_planes considera distrutti tutti i piani' do
-    script = interrupt_prelude('notcurses_drop_planes') + <<~'RUBY'
+  it "drop_planes interrotto al ritorno di notcurses_drop_planes considera distrutti tutti i piani" do
+    script = interrupt_prelude("notcurses_drop_planes") + <<~'RUBY'
       nc = Notcurses::Context.new(**OPTS, suppress_banners: true)
       planes = Array.new(3) { nc.stdplane.create_child(rows: 1, cols: 1) }
       generation = nc.generation
@@ -266,11 +266,11 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('closed=true,true,true generation grown=true', 'chiuso')
+    expect(out).to include("closed=true,true,true generation grown=true", "chiuso")
     expect(status).to be_success, out
   end
 
-  it 'in un figlio di fork Context#close e Direct#close non chiamano notcurses e non si bloccano' do
+  it "in un figlio di fork Context#close e Direct#close non chiamano notcurses e non si bloccano" do
     script = <<~'RUBY'
       $parent = Process.pid
       at_exit { puts "nipote active=#{Notcurses.active_context.inspect} calls=#{$calls}" unless Process.pid == $parent }
@@ -312,14 +312,14 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('Notcurses::Context: nipote uscito con 1 entro 1 s', 'Notcurses::Direct: nipote uscito con 1 entro 1 s',
-                           'fine')
-    expect(out.scan('nipote active=nil calls={}').size).to eq(2), out
+    expect(out).to include("Notcurses::Context: nipote uscito con 1 entro 1 s", "Notcurses::Direct: nipote uscito con 1 entro 1 s",
+      "fine")
+    expect(out.scan("nipote active=nil calls={}").size).to eq(2), out
     expect(status).to be_success, out
   end
 
-  it 'con output nil il testo di Direct non svuotato prima di un fork esce una volta sola su stdout' do
-    script = <<~'RUBY'
+  it "con output nil il testo di Direct non svuotato prima di un fork esce una volta sola su stdout" do
+    script = <<~RUBY
       require 'notcurses'
       Notcurses::Direct.open(termtype: 'xterm-256color', drain_input: true) do |d|
         d.flush
@@ -332,12 +332,12 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out.scan('PENDING_TOKEN').size).to eq(1), out
-    expect(out).to include('fine')
+    expect(out.scan("PENDING_TOKEN").size).to eq(1), out
+    expect(out).to include("fine")
     expect(status).to be_success, out
   end
 
-  it 'con fork annidati il testo di Direct scritto dal figlio intermedio esce una volta sola' do
+  it "con fork annidati il testo di Direct scritto dal figlio intermedio esce una volta sola" do
     script = <<~'RUBY'
       require 'notcurses'
       require 'tempfile'
@@ -361,12 +361,12 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
     RUBY
     out, status, timed_out = run_child(script, timeout: 30)
     expect(timed_out).to be(false), out
-    expect(out).to include('FROM_ORIGINAL=1 FROM_INTERMEDIATE=1')
+    expect(out).to include("FROM_ORIGINAL=1 FROM_INTERMEDIATE=1")
     expect(status).to be_success, out
   end
 
   # Ruby vieta Mutex#lock in un gestore trap: close deve liberare il registro lo stesso.
-  { 'Notcurses::Context' => '**OPTS, suppress_banners: true', 'Notcurses::Direct' => '**OPTS' }.each do |klass, args|
+  {"Notcurses::Context" => "**OPTS, suppress_banners: true", "Notcurses::Direct" => "**OPTS"}.each do |klass, args|
     it "#{klass}#close funziona dentro un gestore trap e libera il registro" do
       script = <<~RUBY
         require 'notcurses'
@@ -389,8 +389,8 @@ RSpec.describe 'Ciclo di vita (integrazione)' do
       RUBY
       out, status, timed_out = run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
-      expect(out).to include('dopo USR1 closed=true active=nil', 'active=nil')
-      expect(out).not_to include('il gestore non è uscito')
+      expect(out).to include("dopo USR1 closed=true active=nil", "active=nil")
+      expect(out).not_to include("il gestore non è uscito")
       expect(status).to be_success, out
     end
   end

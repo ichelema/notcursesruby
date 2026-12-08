@@ -15,20 +15,20 @@
 #
 # Uso: bundle exec rspec < /dev/null      (seme dei casi casuali: NC_SPEC_SEED)
 
-require 'zlib'
-require 'notcurses/ffi'
-require_relative 'support/nc_oracle'
+require "zlib"
+require "notcurses/ffi"
+require_relative "support/nc_oracle"
 
 module InlineReimplSpec
   F = Notcurses::FFI
   O = NcOracle
-  SEED = Integer(ENV.fetch('NC_SPEC_SEED', '20261025'))
+  SEED = Integer(ENV.fetch("NC_SPEC_SEED", "20261025"))
   NRAND = 1000 # casi casuali per ogni funzione pura, oltre ai bordi
   NPLANE = 1000 # casi per le funzioni con contesto notcurses
   NDIRECT = 400 # casi per le funzioni ncdirect
   M32 = 0xffff_ffff
   M64 = 0xffff_ffff_ffff_ffff
-  SKIP = O::AVAILABLE ? {} : { skip: "oracolo libnotcurses-ffi non disponibile (#{O::LOAD_ERROR})" }
+  SKIP = O::AVAILABLE ? {} : {skip: "oracolo libnotcurses-ffi non disponibile (#{O::LOAD_ERROR})"}
 
   # Le 236 static inline (gli stessi simboli esportati da libnotcurses-ffi.so).
   INLINE_NAMES = %i[
@@ -86,16 +86,16 @@ module InlineReimplSpec
   ].freeze
 
   # Il va_list di System V x86_64 si costruisce a mano (Helpers#va_list).
-  VA_LIST_SYSV = ::FFI::Platform::ARCH == 'x86_64' && !::FFI::Platform.windows?
+  VA_LIST_SYSV = ::FFI::Platform::ARCH == "x86_64" && !::FFI::Platform.windows?
 
   # Inline non confrontabili con l'oracolo su questa piattaforma, con il motivo.
-  NOT_COMPARABLE = (VA_LIST_SYSV ? {} : { ncplane_vprintf: "va_list costruibile da Ruby solo con l'ABI System V x86_64" }).freeze
+  NOT_COMPARABLE = (VA_LIST_SYSV ? {} : {ncplane_vprintf: "va_list costruibile da Ruby solo con l'ABI System V x86_64"}).freeze
 
   # Confronti con l'oracolo ristretti, con il motivo (il resto della funzione è confrontato).
   PARTIAL = {
-    nccell_load_ucs32: 'con UTF-8 < 4 byte il C copia utf8[4] non inizializzato (UB): lì il riferimento è ' \
-                       'NcOracle.nccell_load_egc32 sullo stesso UTF-8 completato con zeri; oracolo diretto per ' \
-                       'le sequenze di 4 byte e gli errori'
+    nccell_load_ucs32: "con UTF-8 < 4 byte il C copia utf8[4] non inizializzato (UB): lì il riferimento è " \
+                       "NcOracle.nccell_load_egc32 sullo stesso UTF-8 completato con zeri; oracolo diretto per " \
+                       "le sequenze di 4 byte e gli errori"
   }.freeze
 
   COVERED = {} # nome => gruppi che lo confrontano; lo riempie DSL#diff al caricamento del file
@@ -125,18 +125,18 @@ module InlineReimplSpec
 
   # --- valori di bordo (requisito: 0, 1, 255, 256, 0xffffff, 0x1000000, 0x7fffffff, 0xffffffff, maschere, negativi)
   B32 = [0, 1, 255, 256, 0xffffff, 0x100_0000, 0x7fff_ffff, 0x8000_0000, M32,
-         F::NC_BGDEFAULT_MASK, F::NC_BG_RGB_MASK, F::NC_BG_PALETTE, F::NC_BG_ALPHA_MASK,
-         F::NCALPHA_BLEND, F::NCALPHA_TRANSPARENT, F::NCALPHA_HIGHCONTRAST,
-         F::NC_BGDEFAULT_MASK | F::NC_BG_PALETTE | 0x2a, F::NC_BGDEFAULT_MASK | 0x12_3456,
-         -1, -2, -255, -256, -0x8000_0000].freeze
+    F::NC_BGDEFAULT_MASK, F::NC_BG_RGB_MASK, F::NC_BG_PALETTE, F::NC_BG_ALPHA_MASK,
+    F::NCALPHA_BLEND, F::NCALPHA_TRANSPARENT, F::NCALPHA_HIGHCONTRAST,
+    F::NC_BGDEFAULT_MASK | F::NC_BG_PALETTE | 0x2a, F::NC_BGDEFAULT_MASK | 0x12_3456,
+    -1, -2, -255, -256, -0x8000_0000].freeze
   B64 = (B32 + [0x1_0000_0000, 0xffff_ffff_0000_0000, 0x7fff_ffff_ffff_ffff, 0x8000_0000_0000_0000, M64,
-                F::NC_NOBACKGROUND_MASK, F::NC_BGDEFAULT_MASK * 0x1_0000_0001,
-                (F::NC_BGDEFAULT_MASK | F::NC_BG_PALETTE | 7) * 0x1_0000_0001,
-                (F::NCALPHA_HIGHCONTRAST << 32) | F::NCALPHA_TRANSPARENT, -0x8000_0000_0000_0000]).freeze
+    F::NC_NOBACKGROUND_MASK, F::NC_BGDEFAULT_MASK * 0x1_0000_0001,
+    (F::NC_BGDEFAULT_MASK | F::NC_BG_PALETTE | 7) * 0x1_0000_0001,
+    (F::NCALPHA_HIGHCONTRAST << 32) | F::NCALPHA_TRANSPARENT, -0x8000_0000_0000_0000]).freeze
   BINT = [0, 1, -1, 2, -2, 255, 256, -255, -256, 300, -300, 0xffffff, 0x7fff_ffff, -0x8000_0000].freeze
   ALPHAS = [F::NCALPHA_OPAQUE, F::NCALPHA_BLEND, F::NCALPHA_TRANSPARENT, F::NCALPHA_HIGHCONTRAST].freeze
   KEY_RANGES = [[F::PRETERUNICODEBASE, F::NCKEY_EOF], [0xe000, 0xf8ff], [0xf0000, 0xffffd],
-                [0x10_0000, 0x10_fffd], [F::NCKEY_MOTION, F::NCKEY_BUTTON11]].freeze
+    [0x10_0000, 0x10_fffd], [F::NCKEY_MOTION, F::NCKEY_BUTTON11]].freeze
   BOUNDS = {
     u32: B32, chan32: B32, chan64: B64, int: BINT, clip: BINT,
     alpha: B32 + ALPHAS + [0x3000_0001, 0x4000_0000], idx: B32 + [254, 257], c8: B32 + [254],
@@ -154,7 +154,7 @@ module InlineReimplSpec
     [0, 0, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 2, 0, 0], [0x41, 0, 2, 0, 0], [0x41, 0, 1, 0xffff, M64],
     [0x41, 0, 255, 0, F::NC_NOBACKGROUND_MASK], [M32, 0, 3, 0x1f, F::NC_BGDEFAULT_MASK * 0x1_0000_0001],
     [0x100_0000, 0, 1, 0, (F::NC_BG_PALETTE | F::NC_BGDEFAULT_MASK | 5) * 0x1_0000_0001]
-  ].map { |a| a.pack('VCCvQ<') }.freeze
+  ].map { |a| a.pack("VCCvQ<") }.freeze
 
   U32P = %i[uint32 chan32].freeze # uint32_t* inizializzato con un canale
   U64P = %i[uint64 chan64].freeze # uint64_t* inizializzato con una coppia di canali
@@ -213,48 +213,48 @@ module InlineReimplSpec
   # --- testo per put*/printf*/box*: ASCII, multibyte, emoji, combinanti, NUL interno,
   # più lungo del piano, UTF-8 non valido, controlli, newline
   FAMILY = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}" # EGC di 18 byte: va nell'egcpool
-  TEXTS = ['', 'a', 'Hello', 'àèìòù ñ', 'Ελλάδα', "e\u{301}a\u{308}\u{323}", '日本語', "\u{1f600}",
-           "\u{1f44d}\u{1f3fd}", FAMILY, "\u{1f1ee}\u{1f1f9}", "\u{2764}\u{fe0f}", "1\u{fe0f}\u{20e3}",
-           "a日b\u{1f600}c", 'x' * 40, '日' * 20, "riga1\nriga2", "\u{200b}z", "\u{ad}w", "ctl\u0001x",
-           "del\u007f", "bad\xffbyte".b, "tronco\xc3".b, "a\0b", 'a b c d e f g h i j k l m n o p'].freeze
+  TEXTS = ["", "a", "Hello", "àèìòù ñ", "Ελλάδα", "e\u{301}a\u{308}\u{323}", "日本語", "\u{1f600}",
+    "\u{1f44d}\u{1f3fd}", FAMILY, "\u{1f1ee}\u{1f1f9}", "\u{2764}\u{fe0f}", "1\u{fe0f}\u{20e3}",
+    "a日b\u{1f600}c", "x" * 40, "日" * 20, "riga1\nriga2", "\u{200b}z", "\u{ad}w", "ctl\u0001x",
+    "del\u007f", "bad\xffbyte".b, "tronco\xc3".b, "a\0b", "a b c d e f g h i j k l m n o p"].freeze
   TAB_TEXTS = ["a\tb", "\tz"].freeze
-  WIDE = ['日', "\u{1f600}", FAMILY].freeze
-  FILL_GLYPHS = ['a', 'Z', 'é', '日', "\u{1f600}", "e\u{301}", FAMILY, ' ', '─', 'ß'].freeze
-  CELL_EGCS = ['a', 'é', '日', "\u{1f600}", "e\u{301}", FAMILY, "\u{1f44d}\u{1f3fd}", ' ', '─', 'ß',
-               "\u{200b}", "\n"].freeze
-  PRIME_STRS = (CELL_EGCS + ['', 'abc', 'ab日', "\xff".b, "a\0b", "\u0001", "\t", '日本語', "#{FAMILY}x",
-                             "\u{1f1ee}\u{1f1f9}"]).freeze
+  WIDE = ["日", "\u{1f600}", FAMILY].freeze
+  FILL_GLYPHS = ["a", "Z", "é", "日", "\u{1f600}", "e\u{301}", FAMILY, " ", "─", "ß"].freeze
+  CELL_EGCS = ["a", "é", "日", "\u{1f600}", "e\u{301}", FAMILY, "\u{1f44d}\u{1f3fd}", " ", "─", "ß",
+    "\u{200b}", "\n"].freeze
+  PRIME_STRS = (CELL_EGCS + ["", "abc", "ab日", "\xff".b, "a\0b", "\u0001", "\t", "日本語", "#{FAMILY}x",
+    "\u{1f1ee}\u{1f1f9}"]).freeze
   BOX_STRS = [F::NCBOXLIGHT, F::NCBOXHEAVY, F::NCBOXROUND, F::NCBOXDOUBLE, F::NCBOXASCII, F::NCBOXOUTER,
-              'abcdef', 'ab', '', '日本語テキスト', "#{FAMILY}abcde", "a\0bcdef", "\xffabcde".b, "abcde\u0001",
-              'abcde', "\u{1f600}" * 6, "e\u{301}" * 6].freeze
+    "abcdef", "ab", "", "日本語テキスト", "#{FAMILY}abcde", "a\0bcdef", "\xffabcde".b, "abcde\u0001",
+    "abcde", "\u{1f600}" * 6, "e\u{301}" * 6].freeze
   # code point per putwc*/pututf32: validi, larghi, combinanti, controlli, surrogati, oltre Unicode
   WCHARS = [0x41, 0x7a, 0xe9, 0x3b1, 0x4e00, 0x1f600, 0x301, 0x200b, 0xad, 0, 0x0a, 0x01, 0x7f, 0xd800,
-            0xdfff, 0xfffd, 0x10_ffff, 0x11_0000, 0x1f_ffff, 0x20_0000, 0x7fff_ffff, -1, -0x8000_0000].freeze
+    0xdfff, 0xfffd, 0x10_ffff, 0x11_0000, 0x1f_ffff, 0x20_0000, 0x7fff_ffff, -1, -0x8000_0000].freeze
   # vettori wchar_t speciali (oltre a quelli ricavati da TEXTS); niente code point >= 0x200000
   # per putwstr: glibc li codifica in 5-6 byte e il buffer C da 4 byte per carattere resta senza NUL
   WSPECIAL = [[0xd800, 0x41], [0x11_0000], [0x10_ffff, 0x41], [], [0x4e00, 0x301], [-1], [0x41, 0xdfff]].freeze
   CHARS = [65, 97, 0x20, 0, 1, 10, 0x7f, 0x80, 0xc3, 0xe9, 0xff, -1, -61, -128, 127, 256 + 65,
-           0x7fff_ffff, -0x8000_0000].freeze
+    0x7fff_ffff, -0x8000_0000].freeze
   ALIGNS = [F::NCALIGN_UNALIGNED, F::NCALIGN_LEFT, F::NCALIGN_CENTER, F::NCALIGN_RIGHT, -1, 7].freeze
   # formato + varargs ruby-ffi (coppie tipo/valore)
   PRINTF = [
-    ['%d-%s', :int, 42, :string, 'x'],
-    ['%s', :string, "Hello 日本 \u{1f600}"],
-    ['%5.2f|%c|%%', :double, 3.14159, :int, 65],
-    ['%c', :int, 0],
-    ['%x %X %o', :uint, 0xdead_beef, :uint, 255, :uint, 8],
-    ['%lu %ld', :ulong, M64, :long, -5],
-    ['%9000d', :int, 7], # oltre BUFSIZ: il C rialloca e ripete vsprintf
-    ['%-12s|', :string, 'àè'],
-    ['senza argomenti'],
-    ['%s %s %s %s %s %s %s %s', *%w[a b c d e f g h].flat_map { |s| [:string, s] }], # oltre i registri
-    [(['%.1f'] * 9).join(' '), *(1..9).flat_map { |i| [:double, i / 3.0] }],
+    ["%d-%s", :int, 42, :string, "x"],
+    ["%s", :string, "Hello 日本 \u{1f600}"],
+    ["%5.2f|%c|%%", :double, 3.14159, :int, 65],
+    ["%c", :int, 0],
+    ["%x %X %o", :uint, 0xdead_beef, :uint, 255, :uint, 8],
+    ["%lu %ld", :ulong, M64, :long, -5],
+    ["%9000d", :int, 7], # oltre BUFSIZ: il C rialloca e ripete vsprintf
+    ["%-12s|", :string, "àè"],
+    ["senza argomenti"],
+    ["%s %s %s %s %s %s %s %s", *%w[a b c d e f g h].flat_map { |s| [:string, s] }], # oltre i registri
+    [(["%.1f"] * 9).join(" "), *(1..9).flat_map { |i| [:double, i / 3.0] }],
     ["riga\n%d", :int, 1],
-    ['%s', :string, "a\0b"], # NUL interno in un argomento :string: ArgumentError da ruby-ffi
+    ["%s", :string, "a\0b"], # NUL interno in un argomento :string: ArgumentError da ruby-ffi
     ["fmt\0nul"],            # NUL interno nel formato
-    ['%s', :string, "bad\xffbyte".b],
-    ['%s', :string, 'x' * 50],
-    ['%s', :string, '日' * 12]
+    ["%s", :string, "bad\xffbyte".b],
+    ["%s", :string, "x" * 50],
+    ["%s", :string, "日" * 12]
   ].freeze
 
   # Valori attesi delle macro: output di macros.c (gcc -O0 macros.c -lnotcurses-core, LANG=it_IT.UTF-8).
@@ -298,16 +298,16 @@ module InlineReimplSpec
     CELL_TRIVIAL = [0, 0, 1, 0, 0].freeze
     # [x, cols, NCMETRICFWIDTH(x, cols)]
     METRICFWIDTH = [
-      ['', 0, 0], ['', 7, 7], ['', 8, 8], ['', 9, 9], ['', -1, -1], ['', 2147483647, 2147483647],
-      ['', -2147483648, -2147483648],
-      ['abc', 0, 0], ['abc', 7, 7], ['abc', 8, 8], ['abc', 9, 9], ['abc', -1, -1], ['abc', 2147483647, 2147483647],
-      ['abc', -2147483648, -2147483648],
-      ['1.00K', 0, 0], ['1.00K', 7, 7], ['1.00K', 8, 8], ['1.00K', 9, 9], ['1.00K', -1, -1],
-      ['1.00K', 2147483647, 2147483647], ['1.00K', -2147483648, -2147483648],
-      ['999', 0, 0], ['999', 7, 7], ['999', 8, 8], ['999', 9, 9], ['999', -1, -1], ['999', 2147483647, 2147483647],
-      ['999', -2147483648, -2147483648],
-      ['1.50Mi', 0, 0], ['1.50Mi', 7, 7], ['1.50Mi', 8, 8], ['1.50Mi', 9, 9], ['1.50Mi', -1, -1],
-      ['1.50Mi', 2147483647, 2147483647], ['1.50Mi', -2147483648, -2147483648],
+      ["", 0, 0], ["", 7, 7], ["", 8, 8], ["", 9, 9], ["", -1, -1], ["", 2147483647, 2147483647],
+      ["", -2147483648, -2147483648],
+      ["abc", 0, 0], ["abc", 7, 7], ["abc", 8, 8], ["abc", 9, 9], ["abc", -1, -1], ["abc", 2147483647, 2147483647],
+      ["abc", -2147483648, -2147483648],
+      ["1.00K", 0, 0], ["1.00K", 7, 7], ["1.00K", 8, 8], ["1.00K", 9, 9], ["1.00K", -1, -1],
+      ["1.00K", 2147483647, 2147483647], ["1.00K", -2147483648, -2147483648],
+      ["999", 0, 0], ["999", 7, 7], ["999", 8, 8], ["999", 9, 9], ["999", -1, -1], ["999", 2147483647, 2147483647],
+      ["999", -2147483648, -2147483648],
+      ["1.50Mi", 0, 0], ["1.50Mi", 7, 7], ["1.50Mi", 8, 8], ["1.50Mi", 9, 9], ["1.50Mi", -1, -1],
+      ["1.50Mi", 2147483647, 2147483647], ["1.50Mi", -2147483648, -2147483648],
       ["12.3\xc2\xb5", 0, 1], ["12.3\xc2\xb5", 7, 8], ["12.3\xc2\xb5", 8, 9], ["12.3\xc2\xb5", 9, 10],
       ["12.3\xc2\xb5", -1, 0], ["12.3\xc2\xb5", 2147483647, -2147483648], ["12.3\xc2\xb5", -2147483648, -2147483647],
       ["\xe6\x97\xa5\xe6\x9c\xac", 0, 2], ["\xe6\x97\xa5\xe6\x9c\xac", 7, 9], ["\xe6\x97\xa5\xe6\x9c\xac", 8, 10],
@@ -323,22 +323,22 @@ module InlineReimplSpec
     ].freeze
     # [x, primo argomento printf, il secondo è x stesso?, snprintf("%*s|", NC*PREFIXFMT(x))]
     PREFIXFMT = [
-      ['1.00K', 7, true, '  1.00K|'], ["12.3\xc2\xb5", 8, true, "  12.3\xc2\xb5|"], ['', 7, true, '       |'],
-      ["\xe6\x97\xa5\xe6\x9c\xac", 9, true, "   \xe6\x97\xa5\xe6\x9c\xac|"], ['1023.99Ki', 7, true, '1023.99Ki|'],
+      ["1.00K", 7, true, "  1.00K|"], ["12.3\xc2\xb5", 8, true, "  12.3\xc2\xb5|"], ["", 7, true, "       |"],
+      ["\xe6\x97\xa5\xe6\x9c\xac", 9, true, "   \xe6\x97\xa5\xe6\x9c\xac|"], ["1023.99Ki", 7, true, "1023.99Ki|"],
       ["\xff", 9, true, "        \xff|"]
     ].freeze
     IPREFIXFMT = [
-      ['1.00K', 8, true, '   1.00K|'], ["12.3\xc2\xb5", 9, true, "   12.3\xc2\xb5|"], ['', 8, true, '        |'],
-      ["\xe6\x97\xa5\xe6\x9c\xac", 10, true, "    \xe6\x97\xa5\xe6\x9c\xac|"], ['1023.99Ki', 8, true, '1023.99Ki|'],
+      ["1.00K", 8, true, "   1.00K|"], ["12.3\xc2\xb5", 9, true, "   12.3\xc2\xb5|"], ["", 8, true, "        |"],
+      ["\xe6\x97\xa5\xe6\x9c\xac", 10, true, "    \xe6\x97\xa5\xe6\x9c\xac|"], ["1023.99Ki", 8, true, "1023.99Ki|"],
       ["\xff", 10, true, "         \xff|"]
     ].freeze
     BPREFIXFMT = [
-      ['1.00K', 9, true, '    1.00K|'], ["12.3\xc2\xb5", 10, true, "    12.3\xc2\xb5|"], ['', 9, true, '         |'],
-      ["\xe6\x97\xa5\xe6\x9c\xac", 11, true, "     \xe6\x97\xa5\xe6\x9c\xac|"], ['1023.99Ki', 9, true, '1023.99Ki|'],
+      ["1.00K", 9, true, "    1.00K|"], ["12.3\xc2\xb5", 10, true, "    12.3\xc2\xb5|"], ["", 9, true, "         |"],
+      ["\xe6\x97\xa5\xe6\x9c\xac", 11, true, "     \xe6\x97\xa5\xe6\x9c\xac|"], ["1023.99Ki", 9, true, "1023.99Ki|"],
       ["\xff", 11, true, "          \xff|"]
     ].freeze
     HTOLE = [[0, 0], [1, 1], [305419896, 305419896], [4294967295, 4294967295], [2147483648, 2147483648],
-             [255, 255], [4294967297, 1], [-1, 4294967295]].freeze
+      [255, 255], [4294967297, 1], [-1, 4294967295]].freeze
     VERSION_COMPARABLE = [
       [[3, 0, 17], 196625], [[0, 0, 0], 0], [[1, 2, 3], 66051], [[255, 255, 255], 16777215],
       [[32767, 255, 255], 2147483647], [[0, 0, -1], -1], [[0, 256, 0], 65536], [[1, 0, -1], 65535]
@@ -351,8 +351,8 @@ module InlineReimplSpec
       ::FFI::MemoryPointer.new(type, values.size).tap { |p| p.public_send(:"put_array_of_#{type}", 0, values) }
     end
 
-    def dump(ptr) = ptr.get_bytes(0, ptr.size).unpack1('H*')
-    def inspect = "#{type}[#{values.join(',')}]"
+    def dump(ptr) = ptr.get_bytes(0, ptr.size).unpack1("H*")
+    def inspect = "#{type}[#{values.join(",")}]"
   end
 
   # Struct C dai byte `bytes`; `size` > klass.size alloca un buffer più grande (palette, vedi tmpl).
@@ -363,18 +363,19 @@ module InlineReimplSpec
       klass.new(mp)
     end
 
-    def dump(obj) = obj.pointer.get_bytes(0, size || klass.size).unpack1('H*')
-    def inspect = "#{klass.name.split('::').last}(#{bytes.unpack1('H*')})"
+    def dump(obj) = obj.pointer.get_bytes(0, size || klass.size).unpack1("H*")
+    def inspect = "#{klass.name.split("::").last}(#{bytes.unpack1("H*")})"
   end
 
   # Ricetta di un piano: dimensioni, scrolling, canali/stili, contenuto iniziale, cursore (cx :end = x == lenx).
   PlaneSpec = Struct.new(:rows, :cols, :scroll, :chans, :styles, :fill, :cy, :cx) do
-    def inspect = "#{rows}x#{cols}#{' scroll' if scroll} fill=#{fill.size} cur=#{cy},#{cx} ch=#{chans} st=#{styles}"
+    def inspect = "#{rows}x#{cols}#{" scroll" if scroll} fill=#{fill.size} cur=#{cy},#{cx} ch=#{chans} st=#{styles}"
   end
   CELL_PLANE = PlaneSpec.new(2, 4, false, 0, 0, [], 0, 0).freeze # piano (egcpool) per le nccell_*
 
   module LibcIO
     extend ::FFI::Library
+
     ffi_lib ::FFI::Library::LIBC
     attach_function :fdopen, %i[int string], :pointer
   end
@@ -382,7 +383,7 @@ module InlineReimplSpec
   def self.quiet_stdout
     $stdout.flush
     saved = $stdout.dup
-    $stdout.reopen(File::NULL, 'w')
+    $stdout.reopen(File::NULL, "w")
     yield
   ensure
     if saved
@@ -394,22 +395,22 @@ module InlineReimplSpec
   # Unico contesto notcurses della suite, su /dev/null.
   module Ctx
     FLAGS = F::NCOPTION_SUPPRESS_BANNERS | F::NCOPTION_NO_QUIT_SIGHANDLERS |
-            F::NCOPTION_NO_WINCH_SIGHANDLER | F::NCOPTION_DRAIN_INPUT
+      F::NCOPTION_NO_WINCH_SIGHANDLER | F::NCOPTION_DRAIN_INPUT
     # terminfo fisso: con TERM assente o dumb (CI) notcurses_init restituirebbe NULL
-    TERMTYPE = 'xterm-256color'
+    TERMTYPE = "xterm-256color"
 
     class << self
       attr_reader :nc
 
       def start
         return @nc if @nc
-        @fp = F.fopen('/dev/null', 'w')
+        @fp = F.fopen("/dev/null", "w")
         opts = F::NotcursesOptions.new
         opts[:flags] = FLAGS
         @tt = ::FFI::MemoryPointer.from_string(TERMTYPE) # resta vivo quanto il contesto
         opts[:termtype] = @tt
         nc = F.notcurses_init(opts, @fp)
-        raise 'notcurses_init su /dev/null fallita' if nc.null?
+        raise "notcurses_init su /dev/null fallita" if nc.null?
         @nc = nc
         at_exit { stop } unless @hooked
         @hooked = true
@@ -433,16 +434,16 @@ module InlineReimplSpec
       attr_reader :d
 
       def start(out)
-        raise 'contesto notcurses attivo: ncdirect_core_init fallirebbe' if Ctx.nc
+        raise "contesto notcurses attivo: ncdirect_core_init fallirebbe" if Ctx.nc
         if out == :pipe
           @rd, wr = IO.pipe
           wr.autoclose = false # il descrittore passa al FILE*, lo chiude fclose
-          @fp = LibcIO.fdopen(wr.fileno, 'w')
+          @fp = LibcIO.fdopen(wr.fileno, "w")
         else
-          @fp = F.fopen('/dev/null', 'w')
+          @fp = F.fopen("/dev/null", "w")
         end
         d = F.ncdirect_core_init(Ctx::TERMTYPE, @fp, FLAGS)
-        raise 'ncdirect_core_init fallita' if d.null?
+        raise "ncdirect_core_init fallita" if d.null?
         @d = d
         at_exit { stop } unless @hooked
         @hooked = true
@@ -452,7 +453,7 @@ module InlineReimplSpec
       # byte scritti sul FILE* dall'ultima chiamata (solo :pipe)
       def output
         F.ncdirect_flush(@d)
-        out = +''
+        out = +""
         loop do
           s = @rd.read_nonblock(65_536, exception: false)
           break unless s.is_a?(String)
@@ -518,13 +519,13 @@ module InlineReimplSpec
         k = a.keys.find { |key| a[key] != b[key] }
         return first_diff(a[k], b[k], path + [k]) if k
       end
-      "prima differenza in /#{path.join('/')}: #{a.inspect[0, 300]} != #{b.inspect[0, 300]}"
+      "prima differenza in /#{path.join("/")}: #{a.inspect[0, 300]} != #{b.inspect[0, 300]}"
     end
 
     # Valore restituito (o classe dell'eccezione) in forma confrontabile, tipo Ruby compreso.
     def call
       norm(yield)
-    rescue StandardError => e
+    rescue => e
       [:raise, e.class.name]
     end
 
@@ -618,12 +619,12 @@ module InlineReimplSpec
 
     def rcell
       gc = case @rng.rand(4)
-           when 0 then 0
-           when 1 then @rng.rand(0x20..0x7e)
-           else @rng.rand(2**32)
-           end
+      when 0 then 0
+      when 1 then @rng.rand(0x20..0x7e)
+      else @rng.rand(2**32)
+      end
       w = @rng.rand(3).zero? ? @rng.rand(256) : @rng.rand(0..2)
-      [gc, 0, w, @rng.rand(2**16), r64 & M64].pack('VCCvQ<')
+      [gc, 0, w, @rng.rand(2**16), r64 & M64].pack("VCCvQ<")
     end
 
     def struct_bytes(klass, **fields)
@@ -635,11 +636,11 @@ module InlineReimplSpec
 
     def rinput
       struct_bytes(F::NcInput,
-                   id: pick([r32 & M32, @rng.rand(0x11_0000), F::NCKEY_UP, F::NCKEY_BUTTON1, F::NCKEY_EOF]),
-                   y: rint, x: rint, alt: @rng.rand(2) == 1, shift: @rng.rand(2) == 1, ctrl: @rng.rand(2) == 1,
-                   evtype: @rng.rand(3).zero? ? rint : @rng.rand(0..3),
-                   modifiers: @rng.rand(3).zero? ? r32 & M32 : @rng.rand(0..255),
-                   ypx: @rng.rand(2).zero? ? -1 : rint, xpx: @rng.rand(2).zero? ? -1 : rint) do |s|
+        id: pick([r32 & M32, @rng.rand(0x11_0000), F::NCKEY_UP, F::NCKEY_BUTTON1, F::NCKEY_EOF]),
+        y: rint, x: rint, alt: @rng.rand(2) == 1, shift: @rng.rand(2) == 1, ctrl: @rng.rand(2) == 1,
+        evtype: @rng.rand(3).zero? ? rint : @rng.rand(0..3),
+        modifiers: @rng.rand(3).zero? ? r32 & M32 : @rng.rand(0..255),
+        ypx: @rng.rand(2).zero? ? -1 : rint, xpx: @rng.rand(2).zero? ? -1 : rint) do |s|
         s.pointer.put_bytes(F::NcInput.offset_of(:utf8), @rng.bytes(5))
         s.pointer.put_array_of_uint32(F::NcInput.offset_of(:eff_text), Array.new(4) { @rng.rand(2**32) })
       end
@@ -647,8 +648,8 @@ module InlineReimplSpec
 
     def input_bounds
       [struct_bytes(F::NcInput), struct_bytes(F::NcInput, modifiers: M32),
-       struct_bytes(F::NcInput, modifiers: F::NCKEY_MOD_CAPSLOCK | F::NCKEY_MOD_NUMLOCK),
-       struct_bytes(F::NcInput, id: F::NCKEY_BUTTON1, evtype: F::NCTYPE_RELEASE, modifiers: 0x3f)]
+        struct_bytes(F::NcInput, modifiers: F::NCKEY_MOD_CAPSLOCK | F::NCKEY_MOD_NUMLOCK),
+        struct_bytes(F::NcInput, id: F::NCKEY_BUTTON1, evtype: F::NCTYPE_RELEASE, modifiers: 0x3f)]
     end
 
     # secondo ncinput di ncinput_equal_p: copia del primo con una sola modifica (spesso ininfluente)
@@ -658,7 +659,7 @@ module InlineReimplSpec
         case @rng.rand(12)
         when 0 then nil
         when 1 then s[:id] = (s[:id] + 1) & M32
-        when 2 then s[:y] = s[:y] == 0x7fff_ffff ? 0 : s[:y] + 1
+        when 2 then s[:y] = (s[:y] == 0x7fff_ffff) ? 0 : s[:y] + 1
         when 3 then s[:x] ^= 1
         when 4 then s[:modifiers] ^= pick([F::NCKEY_MOD_CAPSLOCK, F::NCKEY_MOD_NUMLOCK, 0xc0])
         when 5 then s[:modifiers] ^= 1 << @rng.rand(32)
@@ -676,7 +677,7 @@ module InlineReimplSpec
 
     def rcaps
       struct_bytes(F::NcCapabilities, colors: pick([0, 1, 8, 16, 88, 255, 256, 257, 0x7fff_ffff, M32,
-                                                    @rng.rand(2**32), @rng.rand(512)])) do |s|
+        @rng.rand(2**32), @rng.rand(512)])) do |s|
         CAPS_BOOLS.each { |f| s[f] = @rng.rand(2) == 1 }
       end
     end
@@ -693,7 +694,7 @@ module InlineReimplSpec
       prev = nil
       types.each_with_index.map do |t, j|
         b = yield(t, j) if block_given?
-        prev = t == :input_like ? Raw.new(F::NcInput, perturb_input(prev.bytes)) : tmpl(t, b)
+        prev = (t == :input_like) ? Raw.new(F::NcInput, perturb_input(prev.bytes)) : tmpl(t, b)
       end
     end
 
@@ -706,7 +707,7 @@ module InlineReimplSpec
       40.times { cases << mkcase(types) { |t, _| (bs = bounds(t)).empty? ? nil : pick(bs) } }
       NRAND.times { cases << mkcase(types) }
       cases.each do |tm|
-        twin(name, -> { tm.map(&:inspect).join(', ') }) do |m|
+        twin(name, -> { tm.map(&:inspect).join(", ") }) do |m|
           args = tm.map { |a| a.respond_to?(:build) ? a.build : a }
           [call { m.public_send(name, *args) }, tm.zip(args).filter_map { |a, o| a.dump(o) if a.respond_to?(:dump) }]
         end
@@ -734,7 +735,7 @@ module InlineReimplSpec
     def rfill(rows, cols)
       x = @rng.rand(cols)
       g = pick(FILL_GLYPHS)
-      g = 'w' if WIDE.include?(g) && x > cols - 3
+      g = "w" if WIDE.include?(g) && x > cols - 3
       [@rng.rand(rows), x, g, r64 & M64, @rng.rand(0x20)]
     end
 
@@ -743,7 +744,7 @@ module InlineReimplSpec
       o[:rows] = ps.rows
       o[:cols] = ps.cols
       pl = F.ncplane_create(parent || std, o)
-      raise 'ncplane_create fallita' if pl.null?
+      raise "ncplane_create fallita" if pl.null?
       ps.fill.each do |y, x, g, ch, st|
         F.ncplane_set_channels(pl, ch)
         F.ncplane_set_styles(pl, st)
@@ -752,7 +753,7 @@ module InlineReimplSpec
       F.ncplane_set_channels(pl, ps.chans)
       F.ncplane_set_styles(pl, ps.styles)
       if ps.cx == :end
-        F.ncplane_putegc_yx(pl, ps.cy, ps.cols - 1, '.', nil) # lascia il cursore a x == lenx
+        F.ncplane_putegc_yx(pl, ps.cy, ps.cols - 1, ".", nil) # lascia il cursore a x == lenx
       else
         F.ncplane_cursor_move_yx(pl, ps.cy, ps.cx)
       end
@@ -804,8 +805,8 @@ module InlineReimplSpec
       cy = ::FFI::MemoryPointer.new(:uint)
       cx = ::FFI::MemoryPointer.new(:uint)
       F.ncplane_cursor_yx(pl, cy, cx)
-      { dims: [rows, cols], cursor: [cy.read_uint, cx.read_uint], pos: pos(pl), channels: F.ncplane_channels(pl),
-        styles: F.ncplane_styles(pl), scrolling: F.ncplane_scrolling_p(pl), cells: cells }
+      {dims: [rows, cols], cursor: [cy.read_uint, cx.read_uint], pos: pos(pl), channels: F.ncplane_channels(pl),
+       styles: F.ncplane_styles(pl), scrolling: F.ncplane_scrolling_p(pl), cells: cells}
     end
 
     # coordinate per le *_yx: dentro, sui bordi e fuori dal piano; mai x == lenx-1 se il piano scorre
@@ -817,7 +818,7 @@ module InlineReimplSpec
 
     # un TAB non può cadere a lenx-1: piano non scorrevole, largo, scrittura che parte a x <= 1
     def tab_ok?(ps, x)
-      sx = x == -1 ? ps.cx : x
+      sx = (x == -1) ? ps.cx : x
       !ps.scroll && ps.cols >= 12 && sx.is_a?(Integer) && sx.between?(0, 1)
     end
 
@@ -855,7 +856,7 @@ module InlineReimplSpec
         g ^= 0x100_0000 if (g >> 24) == 1 # mai "estesa": l'indice nell'egcpool sarebbe inventato
         g = (g & ~0xff) | 0x41 if [0x09, 0x0a].include?(g & 0xff) # niente TAB né '\n' iniziale (bug noti)
         w = (g & 0xff).zero? ? @rng.rand(0..1) : @rng.rand(0..3) # EGC vuoto: mai width >= 2 (bug noti)
-        [:raw, [g, 0, w, @rng.rand(2**16), r64 & M64].pack('VCCvQ<')]
+        [:raw, [g, 0, w, @rng.rand(2**16), r64 & M64].pack("VCCvQ<")]
       else [:load, pick(CELL_EGCS), @rng.rand(2**16), r64 & M64]
       end
     end
@@ -875,12 +876,12 @@ module InlineReimplSpec
 
     # byte della cella e, se estesa, l'EGC nell'egcpool del piano
     def celldump(pl, c)
-      ext = (c[:gcluster] >> 24) == 1 ? F.nccell_extended_gcluster(pl, c)&.b : nil
-      [c.pointer.get_bytes(0, F::NcCell.size).unpack1('H*'), ext]
+      ext = ((c[:gcluster] >> 24) == 1) ? F.nccell_extended_gcluster(pl, c)&.b : nil
+      [c.pointer.get_bytes(0, F::NcCell.size).unpack1("H*"), ext]
     end
 
     def rctl = pick([0, F::NCBOXMASK_TOP, F::NCBOXMASK_LEFT, 0x0f, 0xf0, 0x100, 0x200, 0x300, 0x3f0,
-                     @rng.rand(0x400), @rng.rand(0x400), M32, -1])
+      @rng.rand(0x400), @rng.rand(0x400), M32, -1])
 
     def rstyles = @rng.rand(3).zero? ? r32 : @rng.rand(0..0x1f)
 
@@ -919,7 +920,7 @@ module InlineReimplSpec
       a = F.ncplane_create(root, o)
       b = F.ncplane_create(root, o)
       [root, [root, a, b, F.ncplane_create(a, o), F.ncplane_create(a, o), F.ncplane_create(b, o),
-              F.ncplane_create(root, o)]]
+        F.ncplane_create(root, o)]]
     end
 
     def zorder(root, planes)
@@ -975,8 +976,8 @@ module InlineReimplSpec
   # ═══════════════════════════════════════
   # Copertura
   # ═══════════════════════════════════════
-  RSpec.describe 'Notcurses::FFI inline: copertura', **SKIP do
-    it 'confronta tutte le 236 inline e le 12 macro: nessuna esclusa in silenzio' do
+  RSpec.describe "Notcurses::FFI inline: copertura", **SKIP do
+    it "confronta tutte le 236 inline e le 12 macro: nessuna esclusa in silenzio" do
       all = (INLINE_NAMES + MACRO_NAMES).sort
       expect(INLINE_NAMES.size).to eq(236)
       expect(INLINE_NAMES.uniq.size).to eq(236)
@@ -986,14 +987,14 @@ module InlineReimplSpec
       expect((F.singleton_methods(false) - F.attached_functions.keys).sort).to eq(all)
       expect((COVERED.keys + NOT_COMPARABLE.keys).sort).to eq(all)
       expect(COVERED.keys & NOT_COMPARABLE.keys).to be_empty
-      (NOT_COMPARABLE.merge(PARTIAL)).each_value { |why| expect(why).to be_a(String).and(match(/\S{3}/)) }
+      NOT_COMPARABLE.merge(PARTIAL).each_value { |why| expect(why).to be_a(String).and(match(/\S{3}/)) }
     end
   end
 
   # ═══════════════════════════════════════
   # Funzioni pure: nessun contesto
   # ═══════════════════════════════════════
-  RSpec.describe 'Notcurses::FFI inline: funzioni pure', **SKIP do
+  RSpec.describe "Notcurses::FFI inline: funzioni pure", **SKIP do
     extend DSL
     include Helpers
 
@@ -1005,14 +1006,14 @@ module InlineReimplSpec
   # ═══════════════════════════════════════
   # Funzioni con piano/contesto: un solo notcurses_init su /dev/null
   # ═══════════════════════════════════════
-  RSpec.describe 'Notcurses::FFI inline: con contesto notcurses', **SKIP do
+  RSpec.describe "Notcurses::FFI inline: con contesto notcurses", **SKIP do
     extend DSL
     include Helpers
 
     before(:all) { Ctx.start }
     after(:all) { Ctx.stop }
 
-    describe 'Notcurses lifecycle' do
+    describe "Notcurses lifecycle" do
       # Funzioni sulla pila standard condivisa: stesso nc per i due lati.
       def std_pile_rounds(rounds)
         planes = Array.new(4) { mkplane(PlaneSpec.new(2, 3, false, 0, 0, [], 0, 0)) }
@@ -1030,7 +1031,7 @@ module InlineReimplSpec
 
       %i[notcurses_top notcurses_bottom].each do |fn|
         diff(fn, min: 20) do |name|
-          std_pile_rounds(25) { twin(name, 'pila standard') { |m| [call { m.public_send(name, nc) }] } }
+          std_pile_rounds(25) { twin(name, "pila standard") { |m| [call { m.public_send(name, nc) }] } }
         end
       end
 
@@ -1065,49 +1066,52 @@ module InlineReimplSpec
       end
 
       %i[notcurses_cantruecolor notcurses_canchangecolor notcurses_canfade notcurses_canutf8
-         notcurses_canhalfblock notcurses_canquadrant notcurses_cansextant notcurses_canoctant
-         notcurses_canbraille notcurses_canpixel].each do |fn|
+        notcurses_canhalfblock notcurses_canquadrant notcurses_cansextant notcurses_canoctant
+        notcurses_canbraille notcurses_canpixel].each do |fn|
         diff(fn, min: 75) do |name|
           caps = F.notcurses_capabilities(nc)
           caps_cases(caps).each do |b|
-            with_caps(caps, b) { twin(name, -> { "caps=#{b.unpack('VC8')}" }) { |m| [call { m.public_send(name, nc) }] } }
+            with_caps(caps, b) { twin(name, -> { "caps=#{b.unpack("VC8")}" }) { |m| [call { m.public_send(name, nc) }] } }
           end
         end
       end
     end
 
-    describe 'Input' do
+    describe "Input" do
       # con NCOPTION_DRAIN_INPUT (e stdin /dev/null) tornano subito: -1 e ncinput azzerato con id -1
       %i[notcurses_get_nblock notcurses_get_blocking].each do |fn|
         diff(fn, min: 20) do |name|
           25.times do |i|
             t = i.zero? ? nil : Raw.new(F::NcInput, rinput)
-            twin(name, t.inspect) { |m| ni = t&.build; [call { m.public_send(name, nc, ni) }, t&.dump(ni)] }
+            twin(name, t.inspect) { |m|
+              ni = t&.build
+              [call { m.public_send(name, nc, ni) }, t&.dump(ni)]
+            }
           end
         end
       end
 
       diff(:notcurses_mice_disable, min: 3) do |name|
-        3.times { twin(name, 'nc') { |m| [call { m.notcurses_mice_disable(nc) }] } }
+        3.times { twin(name, "nc") { |m| [call { m.notcurses_mice_disable(nc) }] } }
       end
     end
 
-    describe 'NcPlane' do
+    describe "NcPlane" do
       diff(:ncplane_resize_simple, min: NPLANE) do |name|
         NPLANE.times do
           ps = rplane
           small = ->(v) { v.clamp(0, 60) }
           ylen, xlen = case @rng.rand(8)
-                       when 0 then [-1, @rng.rand(1..9)] # (unsigned)-1 x k: area int negativa, malloc fallisce
-                       when 1 then [@rng.rand(1..9), -1]
-                       else [small.(pick([0, 1, 2, ps.rows - 1, ps.rows, ps.rows + 1, 7, 40])),
-                             small.(pick([0, 1, 2, ps.cols - 1, ps.cols, ps.cols + 1, 9, 50]))]
-                       end
+          when 0 then [-1, @rng.rand(1..9)] # (unsigned)-1 x k: area int negativa, malloc fallisce
+          when 1 then [@rng.rand(1..9), -1]
+          else [small.call(pick([0, 1, 2, ps.rows - 1, ps.rows, ps.rows + 1, 7, 40])),
+            small.call(pick([0, 1, 2, ps.cols - 1, ps.cols, ps.cols + 1, 9, 50]))]
+          end
           twin(name, -> { "#{ps.inspect} #{ylen}x#{xlen}" }) do |m|
             with_plane(ps) { |pl| [call { m.ncplane_resize_simple(pl, ylen, xlen) }, snap(pl)] }
           end
         end
-        twin(name, 'stdplane') { |m| [call { m.ncplane_resize_simple(std, 5, 5) }, dims(std)] }
+        twin(name, "stdplane") { |m| [call { m.ncplane_resize_simple(std, 5, 5) }, dims(std)] }
       end
 
       diff(:ncplane_move_rel, min: NPLANE) do |name|
@@ -1125,7 +1129,7 @@ module InlineReimplSpec
             F.ncplane_destroy(parent) if parent
           end
         end
-        twin(name, 'stdplane') { |m| [call { m.ncplane_move_rel(std, 1, 1) }, pos(std)] }
+        twin(name, "stdplane") { |m| [call { m.ncplane_move_rel(std, 1, 1) }, pos(std)] }
       end
 
       diff(:ncplane_descendant_p, min: 56) do |name|
@@ -1136,7 +1140,7 @@ module InlineReimplSpec
         d = mkplane(sp)
         root, = zpile
         q = F.ncplane_create(root, F::NcPlaneOptions.new.tap { |o| o[:rows] = o[:cols] = 1 })
-        nodes = { std: std, a: a, b: b, c: c, d: d, root: root, q: q }
+        nodes = {std: std, a: a, b: b, c: c, d: d, root: root, q: q}
         nodes.each do |nn, n|
           nodes.merge(nil: nil).each do |an, anc|
             twin(name, "#{nn} discende da #{an}?") { |m| [call { m.ncplane_descendant_p(n, anc) }] }
@@ -1174,7 +1178,7 @@ module InlineReimplSpec
             ps = rplane(scroll: false, rows: pick([1, 2, 7, 33]), cols: pick([1, 3, 80, 133]), fill: false)
             twin(name, ps.inspect) { |m| with_plane(ps) { |pl| [call { m.public_send(name, pl) }, dims(pl)] } }
           end
-          twin(name, 'stdplane') { |m| [call { m.public_send(name, std) }] }
+          twin(name, "stdplane") { |m| [call { m.public_send(name, std) }] }
         end
       end
 
@@ -1201,7 +1205,7 @@ module InlineReimplSpec
       end
     end
 
-    describe 'NcPlane output' do
+    describe "NcPlane output" do
       diff(:ncplane_putc, min: NPLANE) do |name|
         NPLANE.times do
           ps = rplane
@@ -1253,11 +1257,17 @@ module InlineReimplSpec
       diff(:ncwcsrtombs, min: NPLANE) do |name|
         vecs = TEXTS.select(&:valid_encoding?).map(&:codepoints) + WSPECIAL + [[0x7fff_ffff], [0x20_0000, 0x41]]
         vecs.each do |cps|
-          twin(name, cps.inspect) { |m| w = wvec(cps).build; [call { heap(m.ncwcsrtombs(w)) }] }
+          twin(name, cps.inspect) { |m|
+            w = wvec(cps).build
+            [call { heap(m.ncwcsrtombs(w)) }]
+          }
         end
         NPLANE.times do
           cps = Array.new(@rng.rand(0..6)) { @rng.rand(3).zero? ? @rng.rand(0x11_0000) : pick(WCHARS) }
-          twin(name, cps.inspect) { |m| w = wvec(cps).build; [call { heap(m.ncwcsrtombs(w)) }] }
+          twin(name, cps.inspect) { |m|
+            w = wvec(cps).build
+            [call { heap(m.ncwcsrtombs(w)) }]
+          }
         end
       end
 
@@ -1337,18 +1347,18 @@ module InlineReimplSpec
         diff(fn, min: NPLANE) do |name|
           NPLANE.times do
             ps = rplane
-            y, x = fn == :ncplane_putnstr ? [-1, -1] : rcoord(ps)
+            y, x = (fn == :ncplane_putnstr) ? [-1, -1] : rcoord(ps)
             s = rtext(ps, x)
             n = pick([0, 1, 2, 3, s.bytesize - 1, s.bytesize, s.bytesize + 1, M64, -1, @rng.rand(0..s.bytesize + 2)])
             n = 0 if n.negative? && n != -1
-            args = fn == :ncplane_putnstr ? [n, s] : [y, x, n, s]
+            args = (fn == :ncplane_putnstr) ? [n, s] : [y, x, n, s]
             twin(name, -> { "#{ps.inspect} #{args.inspect}" }) do |m|
               with_plane(ps) { |pl| [call { m.public_send(name, pl, *args) }, snap(pl)] }
             end
           end
           # gclusters NULL con s == 0: il C restituisce 0 senza leggere la stringa
           ps = rplane
-          args = fn == :ncplane_putnstr ? [0, nil] : [-1, -1, 0, nil]
+          args = (fn == :ncplane_putnstr) ? [0, nil] : [-1, -1, 0, nil]
           twin(name, -> { "#{ps.inspect} #{args.inspect}" }) do |m|
             with_plane(ps) { |pl| [call { m.public_send(name, pl, *args) }, snap(pl)] }
           end
@@ -1360,11 +1370,11 @@ module InlineReimplSpec
           NPLANE.times do
             ps = rplane
             args = case fn
-                   when :ncplane_putwstr_yx then rcoord(ps)
-                   when :ncplane_putwstr_aligned then [pick([-1, 0, ps.rows - 1, ps.rows, -2]), pick(ALIGNS)]
-                   else []
-                   end
-            tw = rwide(ps, fn == :ncplane_putwstr_yx ? args[1] : -1, tabs: fn != :ncplane_putwstr_aligned)
+            when :ncplane_putwstr_yx then rcoord(ps)
+            when :ncplane_putwstr_aligned then [pick([-1, 0, ps.rows - 1, ps.rows, -2]), pick(ALIGNS)]
+            else []
+            end
+            tw = rwide(ps, (fn == :ncplane_putwstr_yx) ? args[1] : -1, tabs: fn != :ncplane_putwstr_aligned)
             twin(name, -> { "#{ps.inspect} #{args.inspect} #{tw.inspect}" }) do |m|
               with_plane(ps) { |pl| [call { m.public_send(name, pl, *args, tw.build) }, snap(pl)] }
             end
@@ -1406,10 +1416,10 @@ module InlineReimplSpec
 
       diff(:ncplane_putwc_utf32, min: NPLANE) do |name|
         pairs = [[0xd83d, 0xde00], [0xd800, 0xdc00], [0xdbff, 0xdfff], [0xd000, 0xdc00], [0xd7ff, 0x41],
-                 [0xd800, 0x41], [0xdbff, 0xe000], [0x41, 0], [0x4e00, 0], [0xdc00, 0], [-1, 0], [0, 0x41]]
+          [0xd800, 0x41], [0xdbff, 0xe000], [0x41, 0], [0x4e00, 0], [0xdc00, 0], [-1, 0], [0, 0x41]]
         NPLANE.times do |i|
           ps = rplane
-          w0, w1 = i < pairs.size ? pairs[i] : [pick([rwchar(ps), @rng.rand(0xd000..0xdbff)]), @rng.rand(0xdb00..0xe100)]
+          w0, w1 = (i < pairs.size) ? pairs[i] : [pick([rwchar(ps), @rng.rand(0xd000..0xdbff)]), @rng.rand(0xdb00..0xe100)]
           tw = Mem.new(:int32, [w0, w1, 0])
           tn = Mem.new(:uint, [@rng.rand(2**32)])
           twin(name, -> { "#{ps.inspect} w=#{[w0, w1].inspect}" }) do |m|
@@ -1494,14 +1504,14 @@ module InlineReimplSpec
       end
     end
 
-    describe 'NcPlane linee e box' do
+    describe "NcPlane linee e box" do
       diff(:ncplane_hline, min: NPLANE) do |name|
         NPLANE.times do
           ps = rplane
           cs = rcellspec
           len = if ps.scroll then pick([0, 1, 2, ps.cols - 1, ps.cols, ps.cols + 1, 3 * ps.cols])
-                else pick([0, 1, 2, ps.cols, ps.cols + 1, 100, 0x7fff_ffff, 0x8000_0000, 0xffff_fffe, M32, -1])
-                end
+          else pick([0, 1, 2, ps.cols, ps.cols + 1, 100, 0x7fff_ffff, 0x8000_0000, 0xffff_fffe, M32, -1])
+          end
           twin(name, -> { "#{ps.inspect} cella=#{cs.inspect} len=#{len}" }) do |m|
             with_plane(ps) do |pl|
               c = mkcell(pl, cs)
@@ -1533,12 +1543,13 @@ module InlineReimplSpec
             ps = rplane(scroll: sc, rows: pick([1, 2, 3, 5, 6]), cols: pick(sc ? [6, 10] : [1, 2, 6, 10]))
             specs = Array.new(6) { rcellspec }
             tail = if fn == :ncplane_box_sized
-                     cy = ps.cy
-                     cx = ps.cx == :end ? ps.cols : ps.cx
-                     [pick([0, 1, 2, 3, ps.rows - cy, ps.rows, M32, 0x8000_0000]),
-                      pick([0, 1, 2, 3, ps.cols - cx, ps.cols, M32, -1]), rctl]
-                   else [rctl]
-                   end
+              cy = ps.cy
+              cx = (ps.cx == :end) ? ps.cols : ps.cx
+              [pick([0, 1, 2, 3, ps.rows - cy, ps.rows, M32, 0x8000_0000]),
+                pick([0, 1, 2, 3, ps.cols - cx, ps.cols, M32, -1]), rctl]
+            else
+              [rctl]
+            end
             twin(name, -> { "#{ps.inspect} celle=#{specs.inspect} #{tail.inspect}" }) do |m|
               with_plane(ps) do |pl|
                 cells = specs.map { |s| mkcell(pl, s) }
@@ -1551,11 +1562,11 @@ module InlineReimplSpec
 
       # (n, styles, channels, ystop/ylen, xstop/xlen, ctlword) e perimetri (n, styles, channels, ctlword)
       %i[ncplane_rounded_box ncplane_rounded_box_sized ncplane_double_box ncplane_ascii_box
-         ncplane_double_box_sized ncplane_perimeter_rounded ncplane_perimeter_double].each do |fn|
+        ncplane_double_box_sized ncplane_perimeter_rounded ncplane_perimeter_double].each do |fn|
         diff(fn, min: NPLANE) do |name|
           NPLANE.times do
             ps = rplane(rows: pick([1, 2, 3, 5, 6]), cols: pick([1, 2, 6, 10]))
-            sizes = fn.to_s.include?('perimeter') ? [] : Array.new(2) { pick([0, 1, 2, 3, 4, 5, 9, M32, -1]) }
+            sizes = fn.to_s.include?("perimeter") ? [] : Array.new(2) { pick([0, 1, 2, 3, 4, 5, 9, M32, -1]) }
             args = [rstyles, r64, *sizes, rctl]
             u8 = @rng.rand(2).zero? # senza UTF-8 rounded/double ricadono sul box ASCII
             with_utf8(u8) do
@@ -1568,12 +1579,12 @@ module InlineReimplSpec
       end
     end
 
-    describe 'Channels / Colors del piano' do
+    describe "Channels / Colors del piano" do
       %i[ncplane_bchannel ncplane_fchannel ncplane_fg_rgb ncplane_bg_rgb ncplane_fg_alpha ncplane_fg_default_p
-         ncplane_bg_alpha ncplane_bg_default_p ncplane_fg_rgb8 ncplane_bg_rgb8].each do |fn|
+        ncplane_bg_alpha ncplane_bg_default_p ncplane_fg_rgb8 ncplane_bg_rgb8].each do |fn|
         diff(fn, min: NPLANE) do |name|
           (B64 + Array.new(NPLANE) { r64 }).each do |ch|
-            outs = fn.to_s.end_with?('rgb8') ? Array.new(3) { Mem.new(:uint, [@rng.rand(2**32)]) } : []
+            outs = fn.to_s.end_with?("rgb8") ? Array.new(3) { Mem.new(:uint, [@rng.rand(2**32)]) } : []
             twin(name, -> { "channels=#{ch}" }) do |m|
               with_plane(PlaneSpec.new(1, 2, false, ch & M64, 0, [], 0, 0)) do |pl|
                 bufs = outs.map(&:build)
@@ -1585,7 +1596,7 @@ module InlineReimplSpec
       end
     end
 
-    describe 'nccell con egcpool del piano' do
+    describe "nccell con egcpool del piano" do
       diff(:nccell_prime, min: NPLANE) do |name|
         NPLANE.times do
           cs = rcellspec
@@ -1614,8 +1625,8 @@ module InlineReimplSpec
       end
 
       diff(:nccell_load_egc32, min: NPLANE) do |name|
-        packed = (CELL_EGCS + ['ab', 'abcd', "\xc3".b, "\xff\xfe".b]).filter_map do |g|
-          g.b.ljust(4, "\0").unpack1('V') if g.bytesize <= 4
+        packed = (CELL_EGCS + ["ab", "abcd", "\xc3".b, "\xff\xfe".b]).filter_map do |g|
+          g.b.ljust(4, "\0").unpack1("V") if g.bytesize <= 4
         end
         (packed + [0, M32, -1, 0x8000_0000] + Array.new(NPLANE) { @rng.rand(2).zero? ? r32 : @rng.rand(0x20..0x7e) }).each do |e|
           cs = rcellspec
@@ -1631,18 +1642,18 @@ module InlineReimplSpec
       # vedi PARTIAL: per UTF-8 < 4 byte il riferimento è nccell_load_egc32 sul buffer azzerato
       diff(:nccell_load_ucs32, min: NPLANE) do |name|
         cps = [0x41, 0, 0x7f, 0x01, 0xe9, 0x7ff, 0x800, 0x4e00, 0xffff, 0x1_0000, 0x1f600, 0x10_ffff, 0x11_0000,
-               0xd800, 0xdfff, 0x7fff_ffff, M32, -1]
+          0xd800, 0xdfff, 0x7fff_ffff, M32, -1]
         (cps + Array.new(NPLANE) { @rng.rand(3).zero? ? r32 : @rng.rand(0x11_0000) }).each do |u|
           uu = u & M32
-          short = uu <= 0x10_ffff && !(0xd800..0xdfff).cover?(uu) && [uu].pack('U').bytesize < 4
-          padded = short ? [uu].pack('U').b.ljust(4, "\0").unpack1('V') : nil
+          short = uu <= 0x10_ffff && !(0xd800..0xdfff).cover?(uu) && [uu].pack("U").bytesize < 4
+          padded = short ? [uu].pack("U").b.ljust(4, "\0").unpack1("V") : nil
           cs = rcellspec
           twin(name, -> { "cella=#{cs.inspect} u=#{u}" }) do |m|
             with_plane(CELL_PLANE) do |pl|
               c = mkcell(pl, cs)
               ret = if m == O && short then call { O.nccell_load_egc32(pl, c, padded) }
-                    else call { m.nccell_load_ucs32(pl, c, u) }
-                    end
+              else call { m.nccell_load_ucs32(pl, c, u) }
+              end
               [ret, celldump(pl, c)]
             end
           end
@@ -1681,11 +1692,11 @@ module InlineReimplSpec
         NPLANE.times do
           c1 = rcellspec
           c2 = case @rng.rand(4)
-               when 0 then c1
-               when 1 then c1[0] == :load ? [:load, c1[1], c1[2], c1[3] ^ 1] : rcellspec
-               when 2 then c1[0] == :load ? [:load, c1[1], c1[2] ^ 1, c1[3]] : rcellspec
-               else rcellspec
-               end
+          when 0 then c1
+          when 1 then (c1[0] == :load) ? [:load, c1[1], c1[2], c1[3] ^ 1] : rcellspec
+          when 2 then (c1[0] == :load) ? [:load, c1[1], c1[2] ^ 1, c1[3]] : rcellspec
+          else rcellspec
+          end
           same = @rng.rand(2).zero?
           twin(name, -> { "#{c1.inspect} vs #{c2.inspect} stesso piano=#{same}" }) do |m|
             with_plane(CELL_PLANE) do |p1|
@@ -1735,7 +1746,7 @@ module InlineReimplSpec
       end
     end
 
-    describe 'NcVisual' do
+    describe "NcVisual" do
       diff(:ncvisualplane_create, min: NPLANE) do |name|
         NPLANE.times do
           vr = @rng.rand(1..6)
@@ -1746,7 +1757,7 @@ module InlineReimplSpec
           kind = pick(%i[nil zero child childplane pixel])
           scaling = pick([F::NCSCALE_NONE, F::NCSCALE_SCALE, F::NCSCALE_STRETCH])
           blitter = pick([F::NCBLIT_DEFAULT, F::NCBLIT_1x1, F::NCBLIT_2x1, F::NCBLIT_2x2, F::NCBLIT_3x2,
-                          F::NCBLIT_4x2, F::NCBLIT_BRAILLE])
+            F::NCBLIT_4x2, F::NCBLIT_BRAILLE])
           twin(name, -> { "visual #{vr}x#{vc} piano #{prows}x#{pcols} vopts=#{kind} scale=#{scaling} blit=#{blitter}" }) do |m|
             mp = ::FFI::MemoryPointer.new(:uint8, data.bytesize).put_bytes(0, data)
             ncv = F.ncvisual_from_rgba(mp, vr, vc * 4, vc)
@@ -1758,28 +1769,28 @@ module InlineReimplSpec
             unless kind == :nil
               vopts = F::NcVisualOptions.new
               vopts[:scaling] = scaling
-              vopts[:blitter] = kind == :pixel ? F::NCBLIT_PIXEL : blitter
-              vopts[:flags] = kind == :pixel ? F::NCVISUAL_OPTION_NODEGRADE : 0
+              vopts[:blitter] = (kind == :pixel) ? F::NCBLIT_PIXEL : blitter
+              vopts[:flags] = (kind == :pixel) ? F::NCVISUAL_OPTION_NODEGRADE : 0
               vopts[:n] = parent if %i[child childplane].include?(kind)
               vopts[:flags] |= F::NCVISUAL_OPTION_CHILDPLANE if kind == :childplane
             end
             ret = begin
               m.ncvisualplane_create(nc, opts, ncv, vopts)
-            rescue StandardError => e
+            rescue => e
               e
             end
-            newp = ret.is_a?(::FFI::Pointer) && !ret.null? ? ret : nil
+            newp = (ret.is_a?(::FFI::Pointer) && !ret.null?) ? ret : nil
             # piano nuovo: indirizzi diversi fra i lati, si confrontano contenuto e genitore
             res = if ret.is_a?(StandardError) then [:raise, ret.class.name]
-                  elsif newp.nil? then norm(ret)
-                  else
-                    up = F.ncplane_parent(newp).address
-                    [:plane, snap(newp), { parent.address => :parent, newp.address => :root }.fetch(up, :other)]
-                  end
+            elsif newp.nil? then norm(ret)
+            else
+              up = F.ncplane_parent(newp).address
+              [:plane, snap(newp), {parent.address => :parent, newp.address => :root}.fetch(up, :other)]
+            end
             # vopts->n viene riscritto: NULL, il piano restituito, il genitore o altro
-            vstate = vopts && [vopts.pointer.get_bytes(8, F::NcVisualOptions.size - 8).unpack1('H*'),
-                               { 0 => :null, newp&.address => :ret, parent.address => :parent }
-                                 .fetch(vopts[:n].address, :other)]
+            vstate = vopts && [vopts.pointer.get_bytes(8, F::NcVisualOptions.size - 8).unpack1("H*"),
+              {0 => :null, newp&.address => :ret, parent.address => :parent}
+                .fetch(vopts[:n].address, :other)]
             F.ncplane_destroy(newp) if newp
             [res, vstate]
           ensure
@@ -1790,7 +1801,7 @@ module InlineReimplSpec
       end
     end
 
-    describe 'Widgets (nctabbed)' do
+    describe "Widgets (nctabbed)" do
       %i[nctabbed_hdrchan nctabbed_selchan nctabbed_sepchan].each do |fn|
         diff(fn, min: NPLANE) do |name|
           o = F::NcPlaneOptions.new
@@ -1801,14 +1812,14 @@ module InlineReimplSpec
           topts[:hdrchan] = r64 & M64
           topts[:sepchan] = r64 & M64
           nt = F.nctabbed_create(F.ncplane_create(std, o), topts)
-          raise 'nctabbed_create fallita' if nt.null?
+          raise "nctabbed_create fallita" if nt.null?
           chans = lambda do
             p = Array.new(3) { ::FFI::MemoryPointer.new(:uint64) }
             F.nctabbed_channels(nt, *p)
             p.map(&:read_uint64)
           end
           (B64 + Array.new(NPLANE) { r64 }).each do |v|
-            F.public_send(:"#{name.to_s.sub('nctabbed_', 'nctabbed_set_')}", nt, v & M64)
+            F.public_send(:"#{name.to_s.sub("nctabbed_", "nctabbed_set_")}", nt, v & M64)
             twin(name, -> { "canale #{v & M64}" }) { |m| [call { m.public_send(name, nt) }, chans.call] }
           end
         ensure
@@ -1819,7 +1830,7 @@ module InlineReimplSpec
 
     # Macro: nessun oracolo, valori attesi da macros.c. Qui perché wcwidth/ncstrwidth dipendono
     # dalla locale, che notcurses_init imposta dall'ambiente.
-    describe 'Macro' do
+    describe "Macro" do
       diff(:preterunicode, min: 13) do |name|
         Expected::PRETERUNICODE.each { |args, exp| const_case(name, args, F.preterunicode(*args), exp) }
       end
@@ -1835,51 +1846,51 @@ module InlineReimplSpec
       cellv = ->(c) { [c.class, c[:gcluster], c[:gcluster_backstop], c[:width], c[:stylemask], c[:channels]] }
 
       diff(:NCCELL_INITIALIZER, min: 15) do |name|
-        skip 'locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8' unless utf8_locale?
+        skip "locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8" unless utf8_locale?
         Expected::CELL_INIT.each do |args, exp|
-          const_case(name, args, cellv.(F.NCCELL_INITIALIZER(*args)), [F::NcCell, *exp])
+          const_case(name, args, cellv.call(F.NCCELL_INITIALIZER(*args)), [F::NcCell, *exp])
         end
       end
 
       diff(:NCCELL_CHAR_INITIALIZER, min: 9) do |name|
-        skip 'locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8' unless utf8_locale?
+        skip "locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8" unless utf8_locale?
         Expected::CELL_CHAR_INIT.each do |args, exp|
-          const_case(name, args, cellv.(F.NCCELL_CHAR_INITIALIZER(*args)), [F::NcCell, *exp])
+          const_case(name, args, cellv.call(F.NCCELL_CHAR_INITIALIZER(*args)), [F::NcCell, *exp])
         end
       end
 
       diff(:NCCELL_TRIVIAL_INITIALIZER, min: 2) do |name|
         a = F.NCCELL_TRIVIAL_INITIALIZER
         b = F.NCCELL_TRIVIAL_INITIALIZER
-        const_case(name, 'valore', cellv.(a), [F::NcCell, *Expected::CELL_TRIVIAL])
-        const_case(name, 'nuova cella a ogni chiamata', a.pointer.address == b.pointer.address, false)
+        const_case(name, "valore", cellv.call(a), [F::NcCell, *Expected::CELL_TRIVIAL])
+        const_case(name, "nuova cella a ogni chiamata", a.pointer.address == b.pointer.address, false)
       end
 
       diff(:NCMETRICFWIDTH, min: 70) do |name|
-        skip 'locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8' unless utf8_locale?
+        skip "locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8" unless utf8_locale?
         Expected::METRICFWIDTH.each do |x, cols, exp|
           const_case(name, [x.b, cols].inspect, F.NCMETRICFWIDTH(x.b, cols), exp)
         end
       end
 
-      { NCPREFIXFMT: Expected::PREFIXFMT, NCIPREFIXFMT: Expected::IPREFIXFMT,
-        NCBPREFIXFMT: Expected::BPREFIXFMT }.each do |fn, rows|
+      {NCPREFIXFMT: Expected::PREFIXFMT, NCIPREFIXFMT: Expected::IPREFIXFMT,
+       NCBPREFIXFMT: Expected::BPREFIXFMT}.each do |fn, rows|
         diff(fn, min: 18) do |name|
-          skip 'locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8' unless utf8_locale?
+          skip "locale non UTF-8: i valori attesi sono calcolati con LANG=it_IT.UTF-8" unless utf8_locale?
           rows.each do |x, w, same, out|
             x = x.b
             got = F.public_send(name, x)
             const_case(name, x.inspect, [got.class, got.size, got[0]], [Array, 2, w])
             const_case(name, "#{x.inspect} secondo argomento", got[1].equal?(x), same)
             buf = ::FFI::MemoryPointer.new(:char, 64)
-            F.snprintf(buf, 64, '%*s|', :int, got[0], :string, got[1])
+            F.snprintf(buf, 64, "%*s|", :int, got[0], :string, got[1])
             const_case(name, "#{x.inspect} snprintf", buf.read_string.b, out.b)
           end
         end
       end
 
       diff(:htole, min: 8) do |name|
-        skip 'valori attesi calcolati su host little-endian' unless ::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN
+        skip "valori attesi calcolati su host little-endian" unless ::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN
         Expected::HTOLE.each { |x, exp| const_case(name, x, F.htole(x), exp) }
       end
 
@@ -1896,7 +1907,7 @@ module InlineReimplSpec
   # ═══════════════════════════════════════
   # NcDirect (direct.h): contesto proprio, mai insieme a quello notcurses
   # ═══════════════════════════════════════
-  RSpec.describe 'Notcurses::FFI inline: NcDirect (ncdirect_core_init su /dev/null)', **SKIP do
+  RSpec.describe "Notcurses::FFI inline: NcDirect (ncdirect_core_init su /dev/null)", **SKIP do
     extend DSL
     include Helpers
 
@@ -1906,7 +1917,7 @@ module InlineReimplSpec
     %i[ncdirect_set_bg_rgb8 ncdirect_set_fg_rgb8].each do |fn|
       diff(fn, min: NRAND) do |name|
         cases = BOUNDS[:c8].map { |b| [b, gen(:c8), gen(:c8)] } + BOUNDS[:c8].map { |b| [gen(:c8), gen(:c8), b] } +
-                Array.new(NRAND) { Array.new(3) { gen(:c8) } }
+          Array.new(NRAND) { Array.new(3) { gen(:c8) } }
         cases.each { |rgb| twin(name, rgb.inspect) { |m| [call { m.public_send(name, dd, *rgb) }] } }
       end
     end
@@ -1914,7 +1925,7 @@ module InlineReimplSpec
     %i[ncdirect_light_box ncdirect_heavy_box ncdirect_ascii_box].each do |fn|
       diff(fn, min: NDIRECT) do |name|
         NDIRECT.times do
-          args = [*Array.new(4) { r64 }, pick([0, 1, 2, 3, 6, 12]), pick([0, 1, 2, 3, 8, 40]), rctl]
+          args = Array.new(4) { r64 } + [pick([0, 1, 2, 3, 6, 12]), pick([0, 1, 2, 3, 8, 40]), rctl]
           twin(name, args.inspect) { |m| [call { m.public_send(name, dd, *args) }] }
         end
       end
@@ -1924,25 +1935,28 @@ module InlineReimplSpec
       diff(fn, min: 20) do |name|
         25.times do |i|
           t = i.zero? ? nil : Raw.new(F::NcInput, rinput)
-          twin(name, t.inspect) { |m| ni = t&.build; [call { m.public_send(name, dd, ni) }, t&.dump(ni)] }
+          twin(name, t.inspect) { |m|
+            ni = t&.build
+            [call { m.public_send(name, dd, ni) }, t&.dump(ni)]
+          }
         end
       end
     end
 
     %i[ncdirect_cantruecolor ncdirect_canchangecolor ncdirect_canfade ncdirect_canopen_images
-       ncdirect_canopen_videos ncdirect_canhalfblock ncdirect_canquadrant ncdirect_cansextant ncdirect_canoctant
-       ncdirect_canbraille].each do |fn|
+      ncdirect_canopen_videos ncdirect_canhalfblock ncdirect_canquadrant ncdirect_cansextant ncdirect_canoctant
+      ncdirect_canbraille].each do |fn|
       diff(fn, min: 75) do |name|
         caps = F.ncdirect_capabilities(dd)
         caps_cases(caps).each do |b|
-          with_caps(caps, b) { twin(name, -> { "caps=#{b.unpack('VC8')}" }) { |m| [call { m.public_send(name, dd) }] } }
+          with_caps(caps, b) { twin(name, -> { "caps=#{b.unpack("VC8")}" }) { |m| [call { m.public_send(name, dd) }] } }
         end
       end
     end
   end
 
   # Stesse funzioni che scrivono sul terminale, con il FILE* su una pipe: confronto dei byte emessi.
-  RSpec.describe 'Notcurses::FFI inline: NcDirect, output su pipe', **SKIP do
+  RSpec.describe "Notcurses::FFI inline: NcDirect, output su pipe", **SKIP do
     extend DSL
     include Helpers
 
@@ -1953,7 +1967,10 @@ module InlineReimplSpec
       diff(fn, min: NDIRECT) do |name|
         NDIRECT.times do
           rgb = Array.new(3) { gen(:c8) }
-          twin(name, rgb.inspect) { |m| dreset; [call { m.public_send(name, dd, *rgb) }, Direct.output] }
+          twin(name, rgb.inspect) { |m|
+            dreset
+            [call { m.public_send(name, dd, *rgb) }, Direct.output]
+          }
         end
       end
     end
@@ -1961,8 +1978,11 @@ module InlineReimplSpec
     %i[ncdirect_light_box ncdirect_heavy_box ncdirect_ascii_box].each do |fn|
       diff(fn, min: NDIRECT) do |name|
         NDIRECT.times do
-          args = [*Array.new(4) { r64 }, pick([0, 1, 2, 3, 4, 6]), pick([0, 1, 2, 3, 5, 12]), rctl]
-          twin(name, args.inspect) { |m| dreset; [call { m.public_send(name, dd, *args) }, Direct.output] }
+          args = Array.new(4) { r64 } + [pick([0, 1, 2, 3, 4, 6]), pick([0, 1, 2, 3, 5, 12]), rctl]
+          twin(name, args.inspect) { |m|
+            dreset
+            [call { m.public_send(name, dd, *args) }, Direct.output]
+          }
         end
       end
     end

@@ -2,10 +2,10 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'json'
-require 'tempfile'
-require 'timeout'
-require_relative '../support/nc_helpers'
+require "json"
+require "tempfile"
+require "timeout"
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::FdPlane do
   # ogni esempio usa thread: un blocco del wrapper non deve fermare la suite
@@ -22,20 +22,20 @@ RSpec.describe Notcurses::FdPlane do
   def wait_until(seconds = 5)
     deadline = now + seconds
     until yield
-      raise 'condizione non raggiunta in tempo' if now > deadline
+      raise "condizione non raggiunta in tempo" if now > deadline
 
       sleep 0.01
     end
   end
 
-  describe 'con un contesto condiviso' do
-    include_context 'con un contesto notcurses'
+  describe "con un contesto condiviso" do
+    include_context "con un contesto notcurses"
 
     let(:plane) { nc.stdplane.create_child(rows: 5, cols: 40) }
 
     after { plane.close }
 
-    it 'passa i byte al blocco nel thread di lettura e chiama on_done: a fine file' do
+    it "passa i byte al blocco nel thread di lettura e chiama on_done: a fine file" do
       reader, writer = IO.pipe
       events = Queue.new
       done = ->(f, error) { events << [:done, f, error] }
@@ -47,44 +47,44 @@ RSpec.describe Notcurses::FdPlane do
       expect(fdp.plane).to equal(plane)
       expect(fdp.context).to equal(nc)
       expect(fdp.to_ptr.address).to eq(plane.address)
-      writer.write('abc')
+      writer.write("abc")
       kind, obj, bytes, main = pop(events)
-      expect([kind, obj, bytes, bytes.encoding, main]).to eq([:data, fdp, 'abc', Encoding::BINARY, false])
+      expect([kind, obj, bytes, bytes.encoding, main]).to eq([:data, fdp, "abc", Encoding::BINARY, false])
       writer.write("def\n")
       expect(pop(events)[2]).to eq("def\n")
       expect(fdp).not_to be_done
       writer.close
       expect(pop(events)).to eq([:done, fdp, nil])
       wait_until { fdp.done? }
-      expect(plane.contents(rows: 1)).to start_with('abcdef')
+      expect(plane.contents(rows: 1)).to start_with("abcdef")
       expect(fdp.close).to be_nil
       expect(reader).to be_closed # l'IO passa all'FdPlane, come il fd in ncfdplane_destroy
     end
 
-    it 'accetta on_data: al posto del blocco e lo usa con open' do
+    it "accetta on_data: al posto del blocco e lo usa con open" do
       reader, writer = IO.pipe
       seen = Queue.new
       kept = nil
       result = described_class.open(plane, reader, on_data: ->(_f, bytes) { seen << bytes }) do |fdp|
         kept = fdp
-        writer.write('x')
+        writer.write("x")
         pop(seen)
       end
-      expect(result).to eq('x')
+      expect(result).to eq("x")
       expect(kept).to be_closed
       expect(reader).to be_closed
       writer.close
     end
 
-    it 'valida gli argomenti prima di avviare il thread' do
+    it "valida gli argomenti prima di avviare il thread" do
       reader, writer = IO.pipe
       noop = ->(*) {}
       expect { described_class.new(plane, reader) }.to raise_error(ArgumentError, /blocco/)
       expect { described_class.new(plane, reader, on_data: noop) { nil } }.to raise_error(ArgumentError, /non entrambi/)
       expect { described_class.new(plane, reader, on_data: 42) }.to raise_error(TypeError)
-      expect { described_class.new(plane, reader, on_done: 'fine') { nil } }.to raise_error(TypeError)
+      expect { described_class.new(plane, reader, on_done: "fine") { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, 0) { nil } }.to raise_error(TypeError)
-      expect { described_class.new(plane, reader, follow: 'sì') { nil } }.to raise_error(TypeError)
+      expect { described_class.new(plane, reader, follow: "sì") { nil } }.to raise_error(TypeError)
       expect { described_class.new(:piano, reader) { nil } }.to raise_error(TypeError)
       closed = plane.create_child(rows: 1, cols: 1)
       closed.close
@@ -94,22 +94,22 @@ RSpec.describe Notcurses::FdPlane do
       expect { described_class.new(plane, reader) { nil } }.to raise_error(ArgumentError, /chiuso/)
     end
 
-    it 'con follow: rilegge dopo la fine del file senza consumare CPU' do
-      file = Tempfile.new('fdplane')
-      file.write('a')
+    it "con follow: rilegge dopo la fine del file senza consumare CPU" do
+      file = Tempfile.new("fdplane")
+      file.write("a")
       file.flush
       seen = Queue.new
       dones = Queue.new
       on_done = ->(*) { dones << :done }
       source = File.open(file.path)
       fdp = described_class.new(plane, source, follow: true, on_done: on_done) { |_f, bytes| seen << bytes }
-      expect(pop(seen)).to eq('a')
+      expect(pop(seen)).to eq("a")
       cpu = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
       sleep 0.5
       expect(Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - cpu).to be < 0.2 # il C: 100% di CPU
-      file.write('b')
+      file.write("b")
       file.flush
-      expect(pop(seen)).to eq('b')
+      expect(pop(seen)).to eq("b")
       expect(dones).to be_empty
       expect(fdp).not_to be_done
       started = now
@@ -119,7 +119,7 @@ RSpec.describe Notcurses::FdPlane do
       file&.close!
     end
 
-    it 'un errore di lettura arriva a on_done: e termina la lettura' do
+    it "un errore di lettura arriva a on_done: e termina la lettura" do
       reader, writer = IO.pipe
       done = Queue.new
       fdp = described_class.new(plane, writer, on_done: ->(_f, error) { done << error }) { nil } # IO solo in scrittura
@@ -130,7 +130,7 @@ RSpec.describe Notcurses::FdPlane do
       reader.close
     end
 
-    it 'close ferma subito un thread che aspetta dati e chiude tutti i fd' do
+    it "close ferma subito un thread che aspetta dati e chiude tutti i fd" do
       before = open_fds
       reader, writer = IO.pipe
       fdp = described_class.new(plane, reader) { nil }
@@ -142,14 +142,14 @@ RSpec.describe Notcurses::FdPlane do
       expect(open_fds).to eq(before)
     end
 
-    it 'close interrompe un blocco che aspetta' do
+    it "close interrompe un blocco che aspetta" do
       reader, writer = IO.pipe
       inside = Queue.new
       fdp = described_class.new(plane, reader) do |_f, _bytes|
         inside << true
         sleep 30
       end
-      writer.write('x')
+      writer.write("x")
       pop(inside)
       started = now
       fdp.close
@@ -157,7 +157,7 @@ RSpec.describe Notcurses::FdPlane do
       writer.close
     end
 
-    it 'close non interrompe il blocco a metà di un calcolo (solo alle sue attese)' do
+    it "close non interrompe il blocco a metà di un calcolo (solo alle sue attese)" do
       reader, writer = IO.pipe
       inside = Queue.new
       finished = Queue.new
@@ -167,14 +167,14 @@ RSpec.describe Notcurses::FdPlane do
         nil while now - t < 0.3 # come una sequenza di chiamate del wrapper: niente attese
         finished << true
       end
-      writer.write('x')
+      writer.write("x")
       pop(inside)
       fdp.close
       expect(finished.size).to eq(1)
       writer.close
     end
 
-    it 'close aspetta il blocco in corso, che può ancora usare l\'FdPlane' do
+    it "close aspetta il blocco in corso, che può ancora usare l'FdPlane" do
       reader, writer = IO.pipe
       inside = Queue.new
       seen = []
@@ -186,7 +186,7 @@ RSpec.describe Notcurses::FdPlane do
         Thread.pass until Thread.pending_interrupt? || now > deadline
         seen << f.plane
       end
-      writer.write('x')
+      writer.write("x")
       pop(inside)
       expect { fdp.close }.not_to raise_error
       expect(seen).to eq([plane])
@@ -195,14 +195,14 @@ RSpec.describe Notcurses::FdPlane do
       writer&.close
     end
 
-    it 'close dal blocco non aspetta se stesso e lascia chiuso l\'oggetto' do
+    it "close dal blocco non aspetta se stesso e lascia chiuso l'oggetto" do
       reader, writer = IO.pipe
       events = Queue.new
       fdp = described_class.new(plane, reader) do |f, _bytes|
         events << f.close
         events << (begin; f.plane; rescue Notcurses::ClosedError => e; e; end)
       end
-      writer.write('x')
+      writer.write("x")
       expect(pop(events)).to be_nil
       expect(pop(events)).to be_a(Notcurses::ClosedError)
       expect(fdp).to be_closed
@@ -210,29 +210,29 @@ RSpec.describe Notcurses::FdPlane do
       writer.close
     end
 
-    it 'un\'eccezione nel blocco ferma la lettura e viene rilanciata da close, una volta' do
+    it "un'eccezione nel blocco ferma la lettura e viene rilanciata da close, una volta" do
       reader, writer = IO.pipe
       dones = Queue.new
       fdp = described_class.new(plane, reader, on_done: ->(*) { dones << :done }) do |_f, bytes|
         raise ArgumentError, "boom #{bytes}"
       end
-      writer.write('z')
+      writer.write("z")
       wait_until { fdp.done? }
       writer.close
-      expect { fdp.close }.to raise_error(ArgumentError, 'boom z')
+      expect { fdp.close }.to raise_error(ArgumentError, "boom z")
       expect(fdp).to be_closed
       expect(fdp.close).to be_nil
       expect(dones).to be_empty
       expect(reader).to be_closed
     end
 
-    it 'il blocco gira sempre nel Fiber bloccante del thread di lettura: Util.guard non crea Fiber (ICH-604)' do
+    it "il blocco gira sempre nel Fiber bloccante del thread di lettura: Util.guard non crea Fiber (ICH-604)" do
       reader, writer = IO.pipe
       fibers = Queue.new
       fdp = described_class.new(plane, reader) { |_f, _bytes| fibers << [Fiber.current, Fiber.current.blocking?] }
-      writer.write('a')
+      writer.write("a")
       first = pop(fibers)
-      writer.write('b')
+      writer.write("b")
       second = pop(fibers)
       expect(second.first).to equal(first.first)
       expect(first.last).to be_truthy
@@ -240,32 +240,32 @@ RSpec.describe Notcurses::FdPlane do
       fdp.close
     end
 
-    it 'un\'eccezione in on_done: viene rilanciata da close' do
+    it "un'eccezione in on_done: viene rilanciata da close" do
       reader, writer = IO.pipe
-      fdp = described_class.new(plane, reader, on_done: ->(*) { raise 'fine rotta' }) { nil }
+      fdp = described_class.new(plane, reader, on_done: ->(*) { raise "fine rotta" }) { nil }
       writer.close
       wait_until { fdp.done? }
-      expect { fdp.close }.to raise_error(RuntimeError, 'fine rotta')
+      expect { fdp.close }.to raise_error(RuntimeError, "fine rotta")
     end
 
-    it 'un piano chiuso mentre il thread gira dà ClosedError al blocco, senza use-after-free' do
+    it "un piano chiuso mentre il thread gira dà ClosedError al blocco, senza use-after-free" do
       own = nc.stdplane.create_child(rows: 3, cols: 10)
       reader, writer = IO.pipe
       fdp = described_class.new(own, reader) { |f, bytes| f.plane.putstr(bytes) }
       own.close
-      writer.write('x')
+      writer.write("x")
       wait_until { fdp.done? }
       writer.close
       expect { fdp.close }.to raise_error(Notcurses::ClosedError)
     end
 
-    it 'close è idempotente, destroy è un alias, e dopo la chiusura i metodi sollevano ClosedError' do
+    it "close è idempotente, destroy è un alias, e dopo la chiusura i metodi sollevano ClosedError" do
       reader, writer = IO.pipe
       fdp = described_class.new(plane, reader) { nil }
       expect(fdp.destroy).to be_nil
       expect(fdp.close).to be_nil
       expect(fdp).to be_closed
-      expect(fdp.inspect).to include('chiuso')
+      expect(fdp.inspect).to include("chiuso")
       expect { fdp.plane }.to raise_error(Notcurses::ClosedError)
       expect { fdp.done? }.to raise_error(Notcurses::ClosedError)
       expect { fdp.to_ptr }.to raise_error(Notcurses::ClosedError)
@@ -273,7 +273,7 @@ RSpec.describe Notcurses::FdPlane do
       writer.close
     end
 
-    it 'drop_planes lo chiude prima di distruggere i piani, senza blocchi' do
+    it "drop_planes lo chiude prima di distruggere i piani, senza blocchi" do
       reader, writer = IO.pipe
       fdp = described_class.new(plane, reader) { nil }
       sleep 0.05
@@ -289,18 +289,18 @@ RSpec.describe Notcurses::FdPlane do
     # caratteri) e la divisione in grapheme cluster (su Ruby 3.1 sempre): lì il kill di close arriva anche sotto
     # Thread.handle_interrupt(Object => :on_blocking). putstr e puttext le fanno tutte prima della prima scrittura
     # C: close li ferma prima che scrivano, mai a metà testo.
-    describe 'close durante un metodo di testo (ICH-227)' do
+    describe "close durante un metodo di testo (ICH-227)" do
       texts = {
-        'ASCII' => 'parola ' * 60,
-        'lettere accentate' => 'pàrola ' * 60,
-        'segni combinanti' => "cafe\u{301} " * 60,
-        'bandiere ed emoji ZWJ' => "\u{1F1EE}\u{1F1F9} \u{1F468}\u{200D}\u{1F469} " * 20
+        "ASCII" => "parola " * 60,
+        "lettere accentate" => "pàrola " * 60,
+        "segni combinanti" => "cafe\u{301} " * 60,
+        "bandiere ed emoji ZWJ" => "\u{1F1EE}\u{1F1F9} \u{1F468}\u{200D}\u{1F469} " * 20
       }.freeze
       # testi che putstr scrive in più pezzi, cioè con più chiamate C: righe, EGC lunghi, sequenze ZWJ
       pieces = {
-        'righe con lettere accentate' => "riga é\n" * 20,
-        'righe con segni combinanti' => "cafe\u{301}\n" * 20,
-        'bandiere ed emoji ZWJ' => texts['bandiere ed emoji ZWJ']
+        "righe con lettere accentate" => "riga é\n" * 20,
+        "righe con segni combinanti" => "cafe\u{301}\n" * 20,
+        "bandiere ed emoji ZWJ" => texts["bandiere ed emoji ZWJ"]
       }.freeze
 
       # Un piano come quello di un FdPlane (lo scrolling è acceso), chiuso alla fine del blocco. Con page: il blocco
@@ -337,7 +337,7 @@ RSpec.describe Notcurses::FdPlane do
           reader, writer = IO.pipe
           fdp = described_class.new(target, reader) { |f, _bytes| yield f.plane }
           begin
-            writer.write('x')
+            writer.write("x")
             pop(ready)
           ensure
             # anche se l'attesa di ready scade: il lettore si ferma prima che with_page chiuda il piano
@@ -390,7 +390,7 @@ RSpec.describe Notcurses::FdPlane do
             write = ->(p) { p.public_send(method, text) }
             contents, pending = close_before(&write)
             expect(pending).to be(true), name
-            expect(['', whole(&write)]).to include(contents), name
+            expect(["", whole(&write)]).to include(contents), name
           end
         end
 
@@ -426,7 +426,7 @@ RSpec.describe Notcurses::FdPlane do
       # Review mirata della PR #60, finding N1. Un callback di resize può portare a 1 colonna anche un piano con
       # l'autogrow, non solo lo stdplane che scorre. write_text! controlla allora di nuovo i caratteri larghi, a
       # metà testo: non deve dividere di nuovo il testo in grapheme, che per Ruby 3.1 è un'attesa.
-      it 'puttext scrive tutto il testo se un callback di resize porta il piano a 1 colonna dopo la prima scrittura C' do
+      it "puttext scrive tutto il testo se un callback di resize porta il piano a 1 colonna dopo la prima scrittura C" do
         page = nc.stdplane.create_child(rows: 1, cols: 6, autogrow: true)
         shrunk = false
         child = page.create_child(rows: 1, cols: 1, resize: lambda { |_plane|
@@ -437,7 +437,7 @@ RSpec.describe Notcurses::FdPlane do
         })
         contents, pending = close_after_first_write(page: page) { |p| p.puttext("a\nb") }
         expect([pending, shrunk]).to eq([true, true])
-        expect([contents, page.dims]).to eq(['ab', [2, 1]])
+        expect([contents, page.dims]).to eq(["ab", [2, 1]])
       ensure
         child&.close
         page&.close
@@ -448,7 +448,7 @@ RSpec.describe Notcurses::FdPlane do
       # notcurses.c:1766-1767; ncplane_resize_internal, notcurses.c:1006; resize_callbacks_children,
       # notcurses.c:804-812). Un callback Ruby che aspetta è un'attesa del blocco: lì arriva il kill di close, che
       # salta il resto di scroll_down (il cursore resta sulla riga vecchia, notcurses.c:1763 e 1768).
-      describe 'su un piano con l\'autogrow, mentre il callback di resize di un figlio aspetta' do
+      describe "su un piano con l'autogrow, mentre il callback di resize di un figlio aspetta" do
         # Il caso gira in un processo figlio con una scadenza (regola 11): close aspetta un thread fermo in un
         # callback, e una regressione che la blocca non deve fermare la suite né toccare gli esempi dopo. Nel
         # figlio il blocco di un FdPlane scrive su un piano con l'autogrow, e il callback di resize di un figlio
@@ -507,46 +507,46 @@ RSpec.describe Notcurses::FdPlane do
 
         # @return [Hash] lo stato stampato dal figlio
         def callback_case(method, mode)
-          env = {'TERM' => 'xterm-256color', 'NC_METHOD' => method.to_s, 'NC_MODE' => mode}
+          env = {"TERM" => "xterm-256color", "NC_METHOD" => method.to_s, "NC_MODE" => mode}
           out, status, timed_out = NcHelpers.run_child(callback_script, timeout: 10, env: env)
           expect([timed_out, status.exitstatus]).to eq([false, 0]), out
-          JSON.parse(out.force_encoding('UTF-8').lines.last)
+          JSON.parse(out.force_encoding("UTF-8").lines.last)
         end
 
         %i[putstr puttext].each do |method|
           it "close ferma #{method} all'attesa del callback: il testo resta scritto fino a lì" do
-            state = callback_case(method, 'limite')
-            expect(state['close_ms']).to be < 1000
+            state = callback_case(method, "limite")
+            expect(state["close_ms"]).to be < 1000
             # il piano è già cresciuto e il cursore è all'inizio della riga scritta: la scrittura dopo la copre
-            expect(state.values_at('contents', 'dims', 'cursor', 'after')).to eq(['abc', [2, 8], [0, 0], 'Zbc'])
+            expect(state.values_at("contents", "dims", "cursor", "after")).to eq(["abc", [2, 8], [0, 0], "Zbc"])
           end
 
           # il consiglio dello YARD (regola 22), con la sua avvertenza: close aspetta anche il callback
           it "#{method} dentro Thread.handle_interrupt(Object => :never) scrive tutto, e close aspetta il callback" do
-            state = callback_case(method, 'maschera')
-            expect(state.values_at('waiting', 'returned', 'contents', 'dims')).to eq([true, true, 'abcdef', [2, 8]])
+            state = callback_case(method, "maschera")
+            expect(state.values_at("waiting", "returned", "contents", "dims")).to eq([true, true, "abcdef", [2, 8]])
           end
         end
 
         # Review mirata, finding N3: senza scrolling l'autogrow allarga il piano (ncplane_put, notcurses.c:1892-1893)
         # e non riporta il cursore a inizio riga.
-        it 'con lo scrolling spento dal blocco il piano cresce in larghezza e il cursore resta dopo il testo' do
-          state = callback_case(:putstr, 'orizzontale')
-          expect(state.values_at('contents', 'dims', 'cursor', 'after')).to eq(['abc', [2, 4], [0, 3], 'abcZ'])
+        it "con lo scrolling spento dal blocco il piano cresce in larghezza e il cursore resta dopo il testo" do
+          state = callback_case(:putstr, "orizzontale")
+          expect(state.values_at("contents", "dims", "cursor", "after")).to eq(["abc", [2, 4], [0, 3], "abcZ"])
         end
       end
     end
   end
 
-  describe 'chiusura del contesto' do
-    it 'Context#close chiude un FdPlane in lettura prima di notcurses_stop' do
+  describe "chiusura del contesto" do
+    it "Context#close chiude un FdPlane in lettura prima di notcurses_stop" do
       reader, writer = IO.pipe
       fdp = nil
       started = nil
       NcHelpers.open_context do |ctx|
         pl = ctx.stdplane.create_child(rows: 3, cols: 10)
         fdp = described_class.new(pl, reader) { |f, bytes| f.plane.putstr(bytes) }
-        writer.write('x')
+        writer.write("x")
         started = now
       end
       expect(now - started).to be < 1
@@ -555,13 +555,13 @@ RSpec.describe Notcurses::FdPlane do
       writer.close
     end
 
-    it 'Context#close rilancia l\'eccezione del blocco dopo notcurses_stop' do
+    it "Context#close rilancia l'eccezione del blocco dopo notcurses_stop" do
       reader, writer = IO.pipe
       ctx = NcHelpers.open_context
-      fdp = described_class.new(ctx.stdplane, reader) { raise IndexError, 'nel blocco' }
-      writer.write('x')
+      fdp = described_class.new(ctx.stdplane, reader) { raise IndexError, "nel blocco" }
+      writer.write("x")
       wait_until { fdp.done? }
-      expect { ctx.close }.to raise_error(IndexError, 'nel blocco')
+      expect { ctx.close }.to raise_error(IndexError, "nel blocco")
       expect(ctx).to be_closed
       expect(Notcurses.active_context).to be_nil
       writer.close

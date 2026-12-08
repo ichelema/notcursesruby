@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'notcurses'
+require "notcurses"
 
 RSpec.describe Notcurses::Channel do
   let(:rng) { Random.new(20_261_025) }
@@ -15,28 +15,28 @@ RSpec.describe Notcurses::Channel do
     ptr.read_uint32
   end
 
-  describe '.new' do
-    it 'accetta 0..0xffffffff e congela il valore' do
+  describe ".new" do
+    it "accetta 0..0xffffffff e congela il valore" do
       c = described_class.new(value: 0xffff_ffff)
       expect(c.value).to eq(0xffff_ffff)
       expect(c).to be_frozen
       expect(described_class.new.value).to eq(0)
     end
 
-    it 'rifiuta valori fuori range invece di troncarli' do
+    it "rifiuta valori fuori range invece di troncarli" do
       expect { described_class.new(value: 0x1_0000_0000) }.to raise_error(ArgumentError)
       expect { described_class.new(value: -1) }.to raise_error(ArgumentError)
     end
 
-    it 'rifiuta tipi non interi' do
+    it "rifiuta tipi non interi" do
       expect { described_class.new(value: 1.0) }.to raise_error(TypeError)
       expect { described_class.new(value: nil) }.to raise_error(TypeError)
-      expect { described_class.new(value: '1') }.to raise_error(TypeError)
+      expect { described_class.new(value: "1") }.to raise_error(TypeError)
     end
   end
 
-  describe '.rgb' do
-    it 'costruisce un canale RGB opaco come NCCHANNEL_INITIALIZER' do
+  describe ".rgb" do
+    it "costruisce un canale RGB opaco come NCCHANNEL_INITIALIZER" do
       c = described_class.rgb(255, 136, 0)
       expect(c.value).to eq(Notcurses::FFI.NCCHANNEL_INITIALIZER(255, 136, 0))
       expect(c.rgb).to eq([255, 136, 0])
@@ -48,14 +48,14 @@ RSpec.describe Notcurses::Channel do
       expect(c).not_to be_palindex
     end
 
-    it 'rifiuta componenti fuori da 0..255' do
+    it "rifiuta componenti fuori da 0..255" do
       expect { described_class.rgb(256, 0, 0) }.to raise_error(ArgumentError, /r = 256/)
       expect { described_class.rgb(0, -1, 0) }.to raise_error(ArgumentError, /g = -1/)
       expect { described_class.rgb(0, 0, 1.5) }.to raise_error(TypeError, /b deve essere Integer/)
     end
   end
 
-  it '.rgb24, .palindex e .default' do
+  it ".rgb24, .palindex e .default" do
     expect(described_class.rgb24(0x123456).rgb).to eq([0x12, 0x34, 0x56])
     expect { described_class.rgb24(0x1000000) }.to raise_error(ArgumentError)
     pal = described_class.palindex(42)
@@ -66,7 +66,7 @@ RSpec.describe Notcurses::Channel do
     expect(described_class.default.value).to eq(0)
   end
 
-  it 'i metodi with_* restituiscono un nuovo canale e lasciano invariato il ricevente' do
+  it "i metodi with_* restituiscono un nuovo canale e lasciano invariato il ricevente" do
     c = described_class.rgb(1, 2, 3)
     blended = c.with_alpha(:blend)
     expect(blended.alpha).to eq(:blend)
@@ -81,7 +81,7 @@ RSpec.describe Notcurses::Channel do
     expect { c.with_alpha(0x1234) }.to raise_error(ArgumentError)
   end
 
-  it 'coincide con le inline FFI su valori casuali' do
+  it "coincide con le inline FFI su valori casuali" do
     200.times do
       v = rng.rand(0x1_0000_0000)
       r = rng.rand(256)
@@ -96,21 +96,21 @@ RSpec.describe Notcurses::Channel do
     end
   end
 
-  it 'uguaglianza e hash per valore' do
+  it "uguaglianza e hash per valore" do
     a = described_class.rgb(1, 2, 3)
     b = described_class.rgb(1, 2, 3)
     expect(a).to eq(b)
     expect(a).to eql(b)
     expect(a.hash).to eq(b.hash)
-    expect({ a => 1 }[b]).to eq(1)
+    expect({a => 1}[b]).to eq(1)
     expect(a).not_to eq(described_class.rgb(1, 2, 4))
     expect(a).not_to eq(a.value)
   end
 
-  it '#inspect descrive modalità e alpha' do
-    expect(described_class.rgb(255, 0, 0).inspect).to include('rgb=ff0000', 'alpha=opaque')
-    expect(described_class.palindex(3).inspect).to include('palindex=3')
-    expect(described_class.default.inspect).to include('default')
+  it "#inspect descrive modalità e alpha" do
+    expect(described_class.rgb(255, 0, 0).inspect).to include("rgb=ff0000", "alpha=opaque")
+    expect(described_class.palindex(3).inspect).to include("palindex=3")
+    expect(described_class.default.inspect).to include("default")
   end
 end
 
@@ -125,7 +125,7 @@ RSpec.describe Notcurses::Channels do
     ptr.read_uint64
   end
 
-  it '.combine e i canali fg/bg' do
+  it ".combine e i canali fg/bg" do
     ch = described_class.combine(white, navy)
     expect(ch.value).to eq(Notcurses::FFI.ncchannels_combine(white.value, navy.value))
     expect(ch.fg).to eq(white)
@@ -137,7 +137,7 @@ RSpec.describe Notcurses::Channels do
     expect { described_class.combine(1, navy) }.to raise_error(TypeError)
   end
 
-  it '.rgb come NCCHANNELS_INITIALIZER' do
+  it ".rgb come NCCHANNELS_INITIALIZER" do
     ch = described_class.rgb(1, 2, 3, 4, 5, 6)
     expect(ch.value).to eq(Notcurses::FFI.NCCHANNELS_INITIALIZER(1, 2, 3, 4, 5, 6))
     expect(ch.fg_rgb).to eq([1, 2, 3])
@@ -145,14 +145,14 @@ RSpec.describe Notcurses::Channels do
     expect { described_class.rgb(1, 2, 3, 4, 5, 256) }.to raise_error(ArgumentError, /bb/)
   end
 
-  it '.new valida il range a 64 bit' do
+  it ".new valida il range a 64 bit" do
     expect(described_class.new(value: 0xffff_ffff_ffff_ffff).value).to eq(0xffff_ffff_ffff_ffff)
     expect { described_class.new(value: 0x1_0000_0000_0000_0000) }.to raise_error(ArgumentError)
     expect { described_class.new(value: -1) }.to raise_error(ArgumentError)
     expect(described_class.new).to be_frozen
   end
 
-  it 'setter di primo piano e sfondo' do
+  it "setter di primo piano e sfondo" do
     ch = described_class.new
     expect(ch.with_fg_rgb(1, 2, 3).fg_rgb).to eq([1, 2, 3])
     expect(ch.with_bg_rgb(4, 5, 6).bg_rgb).to eq([4, 5, 6])
@@ -176,7 +176,7 @@ RSpec.describe Notcurses::Channels do
     expect { ch.with_fg_palindex(256) }.to raise_error(ArgumentError)
   end
 
-  it 'reverse, masked e with_channels coincidono con le inline FFI' do
+  it "reverse, masked e with_channels coincidono con le inline FFI" do
     rng = Random.new(7)
     100.times do
       v = rng.rand(0x1_0000_0000_0000_0000)
@@ -189,7 +189,7 @@ RSpec.describe Notcurses::Channels do
     end
   end
 
-  it 'uguaglianza e hash per valore' do
+  it "uguaglianza e hash per valore" do
     expect(described_class.combine(white, navy)).to eq(described_class.combine(white, navy))
     expect(described_class.combine(white, navy).hash).to eq(described_class.combine(white, navy).hash)
     expect(described_class.combine(white, navy)).not_to eq(described_class.combine(navy, white))

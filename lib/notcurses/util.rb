@@ -2,8 +2,8 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require 'fcntl'
-require 'io/nonblock'
+require "fcntl"
+require "io/nonblock"
 
 module Notcurses
   # Funzioni di supporto comuni ai wrapper: validazione ai confini, stringhe,
@@ -14,16 +14,16 @@ module Notcurses
   module Util
     module_function
 
-    INT32 = (-0x8000_0000..0x7fff_ffff).freeze
-    UINT8 = (0..0xff).freeze
-    UINT16 = (0..0xffff).freeze
-    UINT32 = (0..0xffff_ffff).freeze
-    UINT64 = (0..0xffff_ffff_ffff_ffff).freeze
-    NONNEG_INT = (0..0x7fff_ffff).freeze
-    INT64 = (-0x8000_0000_0000_0000..0x7fff_ffff_ffff_ffff).freeze
+    INT32 = (-0x8000_0000..0x7fff_ffff)
+    UINT8 = (0..0xff)
+    UINT16 = (0..0xffff)
+    UINT32 = (0..0xffff_ffff)
+    UINT64 = (0..0xffff_ffff_ffff_ffff)
+    NONNEG_INT = (0..0x7fff_ffff)
+    INT64 = (-0x8000_0000_0000_0000..0x7fff_ffff_ffff_ffff)
     # Secondi di attesa dell'input: oltre time_t IO#wait_readable solleva
     # RangeError; 2^31 - 1 (circa 68 anni) sta anche in un time_t a 32 bit.
-    TIMEOUT = (0.0..0x7fff_ffff.to_f).freeze
+    TIMEOUT = (0.0..0x7fff_ffff.to_f)
 
     ALPHAS = {
       opaque: FFI::NCALPHA_OPAQUE,
@@ -195,10 +195,10 @@ module Notcurses
     # @raise [TypeError] se un valore non è Integer né nil
     # @raise [ArgumentError] se y o x sono negativi, o rows o cols valgono meno di 1
     def c_region(y, x, rows, cols)
-      [y.nil? ? -1 : nonneg_int!(y, 'y'),
-       x.nil? ? -1 : nonneg_int!(x, 'x'),
-       rows.nil? ? 0 : integer!(rows, 'rows', 1..UINT32.max),
-       cols.nil? ? 0 : integer!(cols, 'cols', 1..UINT32.max)]
+      [y.nil? ? -1 : nonneg_int!(y, "y"),
+        x.nil? ? -1 : nonneg_int!(x, "x"),
+        rows.nil? ? 0 : integer!(rows, "rows", 1..UINT32.max),
+        cols.nil? ? 0 : integer!(cols, "cols", 1..UINT32.max)]
     end
 
     # @param value [Object] valore da controllare
@@ -250,12 +250,12 @@ module Notcurses
       raise TypeError, "#{name} deve essere String, non #{value.class}" unless value.is_a?(String)
 
       s = if value.encoding == Encoding::UTF_8
-            value
-          elsif value.encoding == Encoding::BINARY
-            value.dup.force_encoding(Encoding::UTF_8)
-          else
-            value.encode(Encoding::UTF_8)
-          end
+        value
+      elsif value.encoding == Encoding::BINARY
+        value.dup.force_encoding(Encoding::UTF_8)
+      else
+        value.encode(Encoding::UTF_8)
+      end
       raise ArgumentError, "#{name} non è UTF-8 valido" unless s.valid_encoding?
       raise ArgumentError, "#{name} contiene un byte NUL" if s.include?("\0")
 
@@ -305,10 +305,10 @@ module Notcurses
     def zwj_segments(str)
       return [str] unless str.include?("\u200D")
 
-      segments = [+'']
+      segments = [+""]
       str.each_grapheme_cluster do |g|
         segments.last << g
-        segments << +'' if g.include?("\u200D")
+        segments << +"" if g.include?("\u200D")
       end
       segments.pop if segments.last.empty?
       segments
@@ -366,8 +366,8 @@ module Notcurses
       return unless lone
 
       raise ArgumentError, "#{name} contiene #{egc_label(lone)}, un indicatore regionale da solo: notcurses lo conta " \
-                           'largo 1 colonna, i terminali lo disegnano largo 2 e il testo dopo si sposta (due indicatori ' \
-                           'formano una bandiera)'
+                           "largo 1 colonna, i terminali lo disegnano largo 2 e il testo dopo si sposta (due indicatori " \
+                           "formano una bandiera)"
     end
 
     # Virama che uniscono la consonante dopo in un coniugato (Indic_Conjunct_Break=Linker di Unicode 17):
@@ -375,7 +375,7 @@ module Notcurses
     # giavanese, meetei mayek, kharoshthi, chakma, tulu-tigalari, dives akuru, zanabazar, soyombo, kawi. Kitty 0.51
     # disegna il coniugato largo 1 colonna, notcurses 3.0.17 e Ghostty 1.4 largo 2 (ICH-590).
     CONJUNCT_LINKERS = [0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0,
-                        0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack('U*').freeze
+      0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack("U*").freeze
     # Cerca sui byte: un testo senza i byte con cui cominciano i virama (0xE0, 0xE1, 0xEA, 0xF0: ASCII, CJK) esce in
     # 3-5 ms per 6 MB; un testo indiano, thai o emoji senza virama la paga a ogni carattere (6 MB in 94-219 ms,
     # 2026-12-08).
@@ -467,7 +467,7 @@ module Notcurses
       return value if value.is_a?(Integer) && table.value?(value)
 
       table.fetch(value) do
-        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(', ')}"
+        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
       end
     end
 
@@ -483,7 +483,7 @@ module Notcurses
     # @param alpha [Symbol, Integer] simbolo o costante NCALPHA_*
     # @return [Integer]
     # @raise [ArgumentError] se alpha non è valido
-    def alpha_value(alpha) = enum_value(ALPHAS, alpha, 'alpha')
+    def alpha_value(alpha) = enum_value(ALPHAS, alpha, "alpha")
 
     # @param value [Integer] costante NCALPHA_*
     # @return [Symbol]
@@ -492,7 +492,7 @@ module Notcurses
     # @param align [Symbol, Integer] simbolo o costante NCALIGN_*
     # @return [Integer]
     # @raise [ArgumentError] se align non è valido
-    def align_value(align) = enum_value(ALIGNS, align, 'align')
+    def align_value(align) = enum_value(ALIGNS, align, "align")
 
     # Bit validi di un canale: i bit 0x87000000 sono di servizio (con tutti e
     # quattro attivi il rasterizzatore non emette lo sfondo) e alcuni setter C
@@ -507,7 +507,7 @@ module Notcurses
     # @return [Integer]
     # @raise [TypeError] se value non è Channels né Integer
     # @raise [ArgumentError] se value Integer è fuori da uint64_t
-    def channels_value(value, name = 'channels')
+    def channels_value(value, name = "channels")
       case value
       when Channels then value.value & CHANNELS_MASK
       when Integer then uint64!(value, name) & CHANNELS_MASK
@@ -523,7 +523,7 @@ module Notcurses
     # @raise [TypeError] se value non è Channels né Integer
     # @raise [ArgumentError] se value Integer è fuori da uint64_t o lo sfondo
     #   ha alpha :highcontrast
-    def plane_channels_value(value, name = 'channels')
+    def plane_channels_value(value, name = "channels")
       channels = channels_value(value, name)
       raise ArgumentError, "#{name}: l'alpha :highcontrast non è ammessa per lo sfondo" if Channels.new(value: channels).bg_alpha == :highcontrast
 
@@ -537,7 +537,7 @@ module Notcurses
     # @return [Integer]
     # @raise [TypeError] se value non è Channel né Integer
     # @raise [ArgumentError] se value Integer è fuori da uint32_t
-    def channel_value(value, name = 'channel')
+    def channel_value(value, name = "channel")
       case value
       when Channel then value.value & CHANNEL_MASK
       when Integer then uint32!(value, name) & CHANNEL_MASK
@@ -552,7 +552,7 @@ module Notcurses
     # @raise [ArgumentError] se align non è valido
     def placement_align_value(align)
       value = align_value(align)
-      raise ArgumentError, 'align = :unaligned non ammesso: usa :left, :center, :right, :top o :bottom' if value == FFI::NCALIGN_UNALIGNED
+      raise ArgumentError, "align = :unaligned non ammesso: usa :left, :center, :right, :top o :bottom" if value == FFI::NCALIGN_UNALIGNED
 
       value
     end
@@ -560,17 +560,17 @@ module Notcurses
     # @param blitter [Symbol, Integer] simbolo o costante NCBLIT_*
     # @return [Integer]
     # @raise [ArgumentError] se blitter non è valido
-    def blitter_value(blitter) = enum_value(BLITTERS, blitter, 'blitter')
+    def blitter_value(blitter) = enum_value(BLITTERS, blitter, "blitter")
 
     # @param blitter [Symbol, Integer] simbolo o costante NCBLIT_* di {IMAGE_BLITTERS}
     # @return [Integer]
     # @raise [ArgumentError] se blitter non è valido o è :four_by_one o :eight_by_one
-    def image_blitter_value(blitter) = enum_value(IMAGE_BLITTERS, blitter, 'blitter')
+    def image_blitter_value(blitter) = enum_value(IMAGE_BLITTERS, blitter, "blitter")
 
     # @param scale [Symbol, Integer] simbolo o costante NCSCALE_*
     # @return [Integer]
     # @raise [ArgumentError] se scale non è valido
-    def scale_value(scale) = enum_value(SCALES, scale, 'scale')
+    def scale_value(scale) = enum_value(SCALES, scale, "scale")
 
     # Stili come maschera Integer (0..0xffff), simbolo o Array di simboli.
     # @param styles [Integer, Symbol, Array<Symbol>] stili
@@ -578,9 +578,9 @@ module Notcurses
     # @raise [ArgumentError] se uno stile non è valido
     def styles_value(styles)
       case styles
-      when Integer then uint16!(styles, 'styles')
-      when Symbol then enum_value(STYLES, styles, 'styles')
-      when Array then styles.reduce(0) { |mask, s| mask | enum_value(STYLES, s, 'styles') }
+      when Integer then uint16!(styles, "styles")
+      when Symbol then enum_value(STYLES, styles, "styles")
+      when Array then styles.reduce(0) { |mask, s| mask | enum_value(STYLES, s, "styles") }
       else raise TypeError, "styles deve essere Integer, Symbol o Array di Symbol, non #{styles.class}"
       end
     end
@@ -621,8 +621,8 @@ module Notcurses
       box << e if box.empty?
       fallback
     ensure
-      if state == :running && Thread.current.status != 'aborting'
-        box << LocalJumpError.new('break, return o throw non possono uscire da un callback chiamato da notcurses') if box.empty?
+      if state == :running && Thread.current.status != "aborting"
+        box << LocalJumpError.new("break, return o throw non possono uscire da un callback chiamato da notcurses") if box.empty?
         return fallback # rubocop:disable Lint/EnsureReturn
       end
     end
@@ -687,7 +687,7 @@ module Notcurses
       ensure
         unless finished # un passo è uscito con throw (o un Thread#kill): i passi rimasti girano lo stesso
           steps.drop(started).each { |step| run_step_after_exit(step) }
-          raise error if error && Thread.current.status != 'aborting' # la prima eccezione vale più del throw; non ferma un kill
+          raise error if error && Thread.current.status != "aborting" # la prima eccezione vale più del throw; non ferma un kill
         end
       end
       raise error if error
@@ -704,7 +704,7 @@ module Notcurses
     rescue Exception # rubocop:disable Lint/RescueException
       nil # vince la prima uscita
     ensure
-      return nil unless Thread.current.status == 'aborting' # rubocop:disable Lint/EnsureReturn -- ferma il throw del passo
+      return nil unless Thread.current.status == "aborting" # rubocop:disable Lint/EnsureReturn -- ferma il throw del passo
     end
 
     # Thread interno dell'init di {Context} e {Direct}: chiama il C e, se il
@@ -782,7 +782,7 @@ module Notcurses
       io = File.open(output, File::RDWR | File::NOCTTY | File::NONBLOCK) if output.is_a?(String) && File.chardev?(output)
       unless io&.tty?
         close_init_tty([io])
-        io = File.open('/dev/tty', File::RDWR | File::NOCTTY | File::NONBLOCK)
+        io = File.open("/dev/tty", File::RDWR | File::NOCTTY | File::NONBLOCK)
       end
       termios = FFI::Termios.new
       if FFI.tcgetattr(io.fileno, termios).negative?
@@ -823,7 +823,7 @@ module Notcurses
 
       path = "/proc/self/fd/#{fd}"
       target = File.readlink(path)
-      path unless target == '/dev/tty' || target.end_with?('/ptmx')
+      path unless target == "/dev/tty" || target.end_with?("/ptmx")
     rescue SystemCallError, IOError
       nil
     end
@@ -951,7 +951,7 @@ module Notcurses
       when SystemExit then Process.exit!(error.status)
       when SignalException
         warn error.full_message(highlight: false) if error.is_a?(Interrupt)
-        Signal.trap(error.signo, 'SYSTEM_DEFAULT')
+        Signal.trap(error.signo, "SYSTEM_DEFAULT")
         Process.kill(error.signo, Process.pid)
         sleep 1 # un segnale il cui default non chiude il processo
         Process.exit!(128 + error.signo)

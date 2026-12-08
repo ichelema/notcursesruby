@@ -81,12 +81,12 @@ module Notcurses
       # @param cols [Integer] colonne disponibili
       # @return [String]
       def truncate(str, cols)
-        return '' unless cols.positive?
+        return "" unless cols.positive?
         return str[0, cols] if str.ascii_only?
         return str if Notcurses.strwidth(str) <= cols
 
         width = 0
-        out = +''
+        out = +""
         str.each_grapheme_cluster do |g|
           width += Notcurses.strwidth(g)
           break if width > cols
@@ -105,21 +105,21 @@ module Notcurses
       # @return [Array<String>]
       def wrap(str, cols)
         str.split("\n", -1).flat_map do |paragraph|
-          lines = [+'']
+          lines = [+""]
           width = 0
-          paragraph.split(' ').each do |word|
+          paragraph.split(" ").each do |word|
             wlen = Notcurses.strwidth(word)
             if width.positive? && width + 1 + wlen <= cols
-              lines.last << ' ' << word
+              lines.last << " " << word
               width += 1 + wlen
               next
             end
-            lines << +'' if width.positive?
+            lines << +"" if width.positive?
             width = 0
             word.each_grapheme_cluster do |g|
               gw = Notcurses.strwidth(g)
               if width.positive? && width + gw > cols
-                lines << +''
+                lines << +""
                 width = 0
               end
               lines.last << g
@@ -138,12 +138,12 @@ module Notcurses
       # @param bytes [String] riga senza "\n", in qualsiasi codifica
       # @return [String] UTF-8
       def clean(bytes)
-        str = bytes.dup.force_encoding(Encoding::UTF_8).scrub('?')
-        str.gsub!(/(?!\t)[\p{Cc}\u2028\u2029]/, '?')
+        str = bytes.dup.force_encoding(Encoding::UTF_8).scrub("?")
+        str.gsub!(/(?!\t)[\p{Cc}\u2028\u2029]/, "?")
         str = expand_tabs(str) if str.include?("\t")
         return str unless str.match?(ZERO_WIDTH)
 
-        str.each_grapheme_cluster.map { |g| zero_width?(g) ? '?' : g }.join
+        str.each_grapheme_cluster.map { |g| zero_width?(g) ? "?" : g }.join
       end
 
       # @param str [String] testo senza caratteri di controllo tranne TAB
@@ -154,7 +154,7 @@ module Notcurses
           if part == "\t"
             n = 8 - (col % 8)
             col += n
-            ' ' * n
+            " " * n
           else
             col += Notcurses.strwidth(part)
             part
@@ -245,7 +245,7 @@ module Notcurses
       #
       # @param input [Input] l'evento
       # @return [Boolean] true se il componente consuma l'evento (default false)
-      def offer_input(input) # rubocop:disable Lint/UnusedMethodArgument
+      def offer_input(input)
         false
       end
 
@@ -298,7 +298,7 @@ module Notcurses
       # @param input [Input] il movimento: una pressione del tasto del drag
       # @return [Boolean] true se il componente consuma il movimento (default
       #   false)
-      def offer_drag(input) # rubocop:disable Lint/UnusedMethodArgument
+      def offer_drag(input)
         false
       end
 
@@ -338,8 +338,8 @@ module Notcurses
       # @raise [Exception] l'eccezione del disegno
       def layout(rows, cols)
         to_ptr
-        Util.nonneg_int!(rows, 'rows')
-        Util.nonneg_int!(cols, 'cols')
+        Util.nonneg_int!(rows, "rows")
+        Util.nonneg_int!(cols, "cols")
         if rows.zero? || cols.zero?
           @visible = false
           @app.release_capture(self) # prima del resize: un callback di resize di un piano figlio può sollevare
@@ -422,17 +422,17 @@ module Notcurses
       # @raise [ClosedError] se il contenitore o l'App sono chiusi
       # @raise [Exception] l'eccezione del disegno: il componente è già chiuso
       def attach_component!(parent, size:, weight:)
-        raise ArgumentError, 'usa size: oppure weight:, non entrambi' if size && weight
+        raise ArgumentError, "usa size: oppure weight:, non entrambi" if size && weight
 
-        @layout_size = size && Util.integer!(size, 'size', 1..Util::NONNEG_INT.max)
-        @layout_weight = weight.nil? ? 1 : Util.integer!(weight, 'weight', 1..Util::NONNEG_INT.max)
+        @layout_size = size && Util.integer!(size, "size", 1..Util::NONNEG_INT.max)
+        @layout_weight = weight.nil? ? 1 : Util.integer!(weight, "weight", 1..Util::NONNEG_INT.max)
         case parent
         when Container
           host = parent.plane
           @app = parent.app
           @parent = parent
         when App
-          raise ClosedError, 'Notcurses::UI::App: applicazione già chiusa' if parent.closed?
+          raise ClosedError, "Notcurses::UI::App: applicazione già chiusa" if parent.closed?
           unless parent.root.nil? || is_a?(Dialog)
             raise ArgumentError, "#{self.class.name}: sopra l'App stanno solo root e i Dialog (usa app.root)"
           end
@@ -443,7 +443,7 @@ module Notcurses
         else raise TypeError, "parent deve essere Notcurses::UI::Container o App, non #{parent.class}"
         end
         @plane = host.create_child(rows: 1, cols: 1, y: OFFSCREEN, x: OFFSCREEN)
-        @plane.set_base(egc: ' ') # opaco: un Dialog copre quello che sta sotto
+        @plane.set_base(egc: " ") # opaco: un Dialog copre quello che sta sotto
         @ptr = @plane.to_ptr
         @closed = false
         @visible = false
@@ -463,12 +463,12 @@ module Notcurses
       rescue Exception => e # rubocop:disable Lint/RescueException
         begin
           close
-        rescue StandardError
+        rescue
           nil # conta l'errore della creazione, non quello della pulizia
         end
         begin
           @app.restore_focus_state(before)
-        rescue StandardError
+        rescue
           nil # before non può più avere il focus (chiuso, nascosto o fuori dal dialogo)
         end
         raise e
@@ -476,11 +476,13 @@ module Notcurses
 
       # Disegno del componente sul piano già cancellato.
       # @return [void]
-      def draw; end
+      def draw
+      end
 
       # Chiude le parti del componente prima del piano (i figli di un Container).
       # @return [void]
-      def close_parts; end
+      def close_parts
+      end
 
       # Scrive str nella riga y, dalla colonna x, tagliato a cols colonne e
       # allineato in quello spazio, con stile e colori attuali del piano.
@@ -490,7 +492,7 @@ module Notcurses
 
         unless align == :left
           gap = cols - Notcurses.strwidth(line)
-          x += align == :center ? gap / 2 : gap
+          x += (align == :center) ? gap / 2 : gap
         end
         @plane.putstr(line, y: y, x: x)
       rescue ArgumentError, PlaneError
@@ -503,7 +505,7 @@ module Notcurses
         line.each_grapheme_cluster do |g|
           @plane.putstr(g)
         rescue ArgumentError, PlaneError
-          @plane.putstr('?' * Notcurses.strwidth(g))
+          @plane.putstr("?" * Notcurses.strwidth(g))
         end
       end
     end

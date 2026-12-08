@@ -154,7 +154,7 @@ module Notcurses
       #   timer, di un blocco di {#post}, di un task o di un job di
       #   {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
-        raise ClosedError, 'Notcurses::UI::App: applicazione già chiusa' if closed?
+        raise ClosedError, "Notcurses::UI::App: applicazione già chiusa" if closed?
 
         super
       end
@@ -204,8 +204,8 @@ module Notcurses
           component.to_ptr
           raise ArgumentError, "il componente è di un'altra App" unless component.app.equal?(self)
           raise ArgumentError, "#{component.class.name} non può avere il focus" unless component.focusable?
-          raise ArgumentError, 'il componente non è visibile' unless component.visible?
-          raise ArgumentError, 'il componente è fuori dalla finestra modale aperta' unless inside?(component, active_root)
+          raise ArgumentError, "il componente non è visibile" unless component.visible?
+          raise ArgumentError, "il componente è fuori dalla finestra modale aperta" unless inside?(component, active_root)
         end
         @lost_focus = nil # una scelta esplicita, anche nil, vale più di quella da ripristinare
         @focus_off = component.nil?
@@ -508,8 +508,8 @@ module Notcurses
 
         index = order.index(@focused)
         target = if index then order[(index + step) % order.size]
-                 else step.positive? ? order.first : order.last
-                 end
+        else step.positive? ? order.first : order.last
+        end
         change_focus(target)
         target
       end

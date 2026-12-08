@@ -77,11 +77,11 @@ module Notcurses
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
       def initialize(parent, max_lines: 1000, max_line_bytes: 65_536, channels: 0, size: nil, weight: nil)
-        @max_lines = Util.integer!(max_lines, 'max_lines', 1..Util::NONNEG_INT.max)
-        @max_line_bytes = Util.integer!(max_line_bytes, 'max_line_bytes', 4..Util::NONNEG_INT.max)
-        @channels = Util.plane_channels_value(channels, 'channels')
+        @max_lines = Util.integer!(max_lines, "max_lines", 1..Util::NONNEG_INT.max)
+        @max_line_bytes = Util.integer!(max_line_bytes, "max_line_bytes", 4..Util::NONNEG_INT.max)
+        @channels = Util.plane_channels_value(channels, "channels")
         @lines = []
-        @partial = ''.b
+        @partial = "".b
         attach_component!(parent, size: size, weight: weight)
       end
 
@@ -100,9 +100,9 @@ module Notcurses
         raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
 
         parts = (@partial + data.b).split("\n", -1)
-        partial = parts.pop || ''.b # "".split("\n", -1) è []
+        partial = parts.pop || "".b # "".split("\n", -1) è []
         text = bound(partial)
-        text = ''.b + text if text.equal?(partial) # l'ultima parte di split condivide il buffer di tutto il blocco
+        text = "".b + text if text.equal?(partial) # l'ultima parte di split condivide il buffer di tutto il blocco
         # un solo "\r" in coda basta per "\r\n" in due blocchi; fuori dal limite, così non toglie testo nel taglio
         text << "\r" if partial.end_with?("\r")
         @partial = text
@@ -118,7 +118,7 @@ module Notcurses
       def clear
         to_ptr
         @lines.clear
-        @partial = ''.b
+        @partial = "".b
         changed
       end
 
@@ -160,12 +160,12 @@ module Notcurses
         end
         return line if cut.zero? && range.end == line.bytesize
 
-        ''.b + line.byteslice(cut...range.end)
+        "".b + line.byteslice(cut...range.end)
       end
 
       def draw
         rows = @plane.dim_y
-        @plane.set_base(egc: ' ', channels: @channels)
+        @plane.set_base(egc: " ", channels: @channels)
         @plane.channels = @channels
         shown = @partial.empty? ? @lines.last(rows) : @lines.last(rows - 1) << @partial[latest(@partial)]
         shown.each_with_index { |line, y| put_text(y, Text.clean(line)) }

@@ -4,11 +4,11 @@
 
 module Notcurses
   # Versione della gem (del binding Ruby, non della libreria C).
-  VERSION = '0.1.0'
+  VERSION = "0.1.0"
 
   # Versione degli header C da cui è stato generato il layer FFI.
   HEADER_VERSION = [FFI::NOTCURSES_VERSION_MAJOR, FFI::NOTCURSES_VERSION_MINOR,
-                    FFI::NOTCURSES_VERSION_PATCH].join('.').freeze
+    FFI::NOTCURSES_VERSION_PATCH].join(".").freeze
 
   # Versione della libreria notcurses caricata a runtime (+notcurses_version+).
   #
@@ -36,9 +36,9 @@ module Notcurses
   # @raise [TypeError] se un argomento non è Integer
   # @raise [ArgumentError] se un argomento è fuori da 0..255
   def self.version_comparable(major, minor, patch)
-    Util.uint8!(major, 'major')
-    Util.uint8!(minor, 'minor')
-    Util.uint8!(patch, 'patch')
+    Util.uint8!(major, "major")
+    Util.uint8!(minor, "minor")
+    Util.uint8!(patch, "patch")
     FFI.NOTCURSES_VERSION_COMPARABLE(major, minor, patch)
   end
 end

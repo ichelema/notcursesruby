@@ -2,9 +2,9 @@
 # Source: notcurses/include/notcurses/direct.h
 # frozen_string_literal: true
 
-require 'fcntl'
+require "fcntl"
 # IO#wait_readable è nel core da Ruby 3.2: su 4.0 require 'io/wait' stampa un avviso.
-require 'io/wait' unless IO.method_defined?(:wait_readable)
+require "io/wait" unless IO.method_defined?(:wait_readable)
 
 module Notcurses
   # Modalità "direct" di notcurses (+struct ncdirect*+): colori, stili,
@@ -99,7 +99,7 @@ module Notcurses
       # @param value [Symbol, Integer] :left, :center, :right o la costante C
       # @return [Integer] costante NCALIGN_*
       # @raise [ArgumentError] se value non è ammesso
-      def align(value) = Util.enum_value(ALIGNS, value, 'align')
+      def align(value) = Util.enum_value(ALIGNS, value, "align")
 
       # Blitter ammesso dal render direct.
       # @param value [Symbol, Integer] simbolo o costante NCBLIT_*
@@ -112,7 +112,7 @@ module Notcurses
       # @return [String] percorso UTF-8
       # @raise [TypeError] se value non è String
       # @raise [ArgumentError] se value contiene NUL o non è UTF-8 valido
-      def path(value) = Util.string!(value, 'path')
+      def path(value) = Util.string!(value, "path")
 
       # Opzioni lette dal render direct: solo blitter e scaling (direct.c:635-737).
       # @param blitter_arg [Symbol, Integer] blitter
@@ -163,7 +163,7 @@ module Notcurses
       # @raise [TypeError] se value non è String
       # @raise [ArgumentError] se value non è un solo EGC largo una colonna
       def line_egc(value)
-        egc = Util.string!(value, 'egc')
+        egc = Util.string!(value, "egc")
         unless egc.grapheme_clusters.size == 1 && !egc.match?(/\p{Cc}/) && FFI.ncstrwidth(egc, nil, nil) == 1
           raise ArgumentError, "egc = #{egc.inspect}: serve un solo carattere (EGC) largo una colonna"
         end
@@ -284,17 +284,17 @@ module Notcurses
     #   o termtype, stdin chiuso)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     def initialize(termtype: nil, output: nil, core: false, inhibit_setlocale: false, inhibit_cbreak: false,
-                   drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
-                   release_gvl: true)
-      Util.bool!(core, 'core')
-      Util.bool!(release_gvl, 'release_gvl')
-      term = Util.string_or_nil!(termtype, 'termtype')
-      flags = Util.flag(inhibit_setlocale, FFI::NCDIRECT_OPTION_INHIBIT_SETLOCALE, 'inhibit_setlocale') |
-              Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, 'inhibit_cbreak') |
-              Util.flag(drain_input, FFI::NCDIRECT_OPTION_DRAIN_INPUT, 'drain_input') |
-              Util.flag(no_quit_sighandlers, FFI::NCDIRECT_OPTION_NO_QUIT_SIGHANDLERS, 'no_quit_sighandlers') |
-              Util.flag(verbose, FFI::NCDIRECT_OPTION_VERBOSE, 'verbose') |
-              Util.flag(very_verbose, FFI::NCDIRECT_OPTION_VERY_VERBOSE, 'very_verbose')
+      drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
+      release_gvl: true)
+      Util.bool!(core, "core")
+      Util.bool!(release_gvl, "release_gvl")
+      term = Util.string_or_nil!(termtype, "termtype")
+      flags = Util.flag(inhibit_setlocale, FFI::NCDIRECT_OPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
+        Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, "inhibit_cbreak") |
+        Util.flag(drain_input, FFI::NCDIRECT_OPTION_DRAIN_INPUT, "drain_input") |
+        Util.flag(no_quit_sighandlers, FFI::NCDIRECT_OPTION_NO_QUIT_SIGHANDLERS, "no_quit_sighandlers") |
+        Util.flag(verbose, FFI::NCDIRECT_OPTION_VERBOSE, "verbose") |
+        Util.flag(very_verbose, FFI::NCDIRECT_OPTION_VERY_VERBOSE, "very_verbose")
       check_output!(output)
 
       @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
@@ -305,7 +305,7 @@ module Notcurses
       ready = Queue.new # dal thread di init: il puntatore, o l'eccezione della chiamata C
       adopted = false
       start = lambda do
-        old_term = ENV.fetch('TERM', nil)
+        old_term = ENV.fetch("TERM", nil)
         core ? FFI.ncdirect_core_init(term, fp, flags) : FFI.ncdirect_init(term, fp, flags)
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
@@ -316,7 +316,7 @@ module Notcurses
       ensure
         unmute_stdout!
         # il C ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
-        ENV['TERM'] = old_term unless ptr.nil? || term.nil?
+        ENV["TERM"] = old_term unless ptr.nil? || term.nil?
         Notcurses.release_context(self)
         FFI.fclose(fp) if own_fp
       end
@@ -330,14 +330,14 @@ module Notcurses
         # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. La sequenza annulla
         # la tastiera kitty dell'init (non con drain_input, termdesc.c:538-543); Direct non apre lo schermo
         # alternativo (direct.c:922)
-        seq = drain_input ? '' : "\e[<u"
+        seq = drain_input ? "" : "\e[<u"
         Thread.handle_interrupt(Object => :never) { @pending_init.tty = Util.save_init_tty(output, seq) }
         $stdout.flush if output.nil?
         go << true
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
         if ptr.null?
-          raise InitError, 'ncdirect_init ha restituito NULL (terminfo non trovata per TERM o termtype? stdin chiuso?)'
+          raise InitError, "ncdirect_init ha restituito NULL (terminfo non trovata per TERM o termtype? stdin chiuso?)"
         end
 
         Util.undo_nonblock(1, stdout_nonblock) # ICH-610: il ripiego senza il terminale riaperto
@@ -464,7 +464,7 @@ module Notcurses
       Guard.defer(self)
       Guard.settle_if_idle
     end
-    alias stop close
+    alias_method :stop, :close
 
     # Chiusura fisica, senza operazioni del wrapper in corso: reset di colori
     # e stili, flush, +ncdirect_stop+. La esegue {#close}, o l'ultima
@@ -545,7 +545,7 @@ module Notcurses
     def set_fg_rgb(r, g, b)
       Guard.run do
         rgb8!(r, g, b)
-        Util.check!(FFI.ncdirect_set_fg_rgb8(to_ptr, r, g, b), DirectError, 'ncdirect_set_fg_rgb8')
+        Util.check!(FFI.ncdirect_set_fg_rgb8(to_ptr, r, g, b), DirectError, "ncdirect_set_fg_rgb8")
         self
       end
     end
@@ -562,7 +562,7 @@ module Notcurses
     def set_bg_rgb(r, g, b)
       Guard.run do
         rgb8!(r, g, b)
-        Util.check!(FFI.ncdirect_set_bg_rgb8(to_ptr, r, g, b), DirectError, 'ncdirect_set_bg_rgb8')
+        Util.check!(FFI.ncdirect_set_bg_rgb8(to_ptr, r, g, b), DirectError, "ncdirect_set_bg_rgb8")
         self
       end
     end
@@ -576,8 +576,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_fg_rgb24(rgb)
       Guard.run do
-        Util.integer!(rgb, 'rgb', 0..0xffffff)
-        Util.check!(FFI.ncdirect_set_fg_rgb(to_ptr, rgb), DirectError, 'ncdirect_set_fg_rgb')
+        Util.integer!(rgb, "rgb", 0..0xffffff)
+        Util.check!(FFI.ncdirect_set_fg_rgb(to_ptr, rgb), DirectError, "ncdirect_set_fg_rgb")
         self
       end
     end
@@ -591,8 +591,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_bg_rgb24(rgb)
       Guard.run do
-        Util.integer!(rgb, 'rgb', 0..0xffffff)
-        Util.check!(FFI.ncdirect_set_bg_rgb(to_ptr, rgb), DirectError, 'ncdirect_set_bg_rgb')
+        Util.integer!(rgb, "rgb", 0..0xffffff)
+        Util.check!(FFI.ncdirect_set_bg_rgb(to_ptr, rgb), DirectError, "ncdirect_set_bg_rgb")
         self
       end
     end
@@ -608,8 +608,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_fg_palindex(index)
       Guard.run do
-        Util.integer!(index, 'index', 0...FFI::NCPALETTESIZE)
-        Util.check!(FFI.ncdirect_set_fg_palindex(to_ptr, index), DirectError, 'ncdirect_set_fg_palindex')
+        Util.integer!(index, "index", 0...FFI::NCPALETTESIZE)
+        Util.check!(FFI.ncdirect_set_fg_palindex(to_ptr, index), DirectError, "ncdirect_set_fg_palindex")
         self
       end
     end
@@ -624,8 +624,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_bg_palindex(index)
       Guard.run do
-        Util.integer!(index, 'index', 0...FFI::NCPALETTESIZE)
-        Util.check!(FFI.ncdirect_set_bg_palindex(to_ptr, index), DirectError, 'ncdirect_set_bg_palindex')
+        Util.integer!(index, "index", 0...FFI::NCPALETTESIZE)
+        Util.check!(FFI.ncdirect_set_bg_palindex(to_ptr, index), DirectError, "ncdirect_set_bg_palindex")
         self
       end
     end
@@ -638,7 +638,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_fg_default
       Guard.run do
-        Util.check!(FFI.ncdirect_set_fg_default(to_ptr), DirectError, 'ncdirect_set_fg_default')
+        Util.check!(FFI.ncdirect_set_fg_default(to_ptr), DirectError, "ncdirect_set_fg_default")
         self
       end
     end
@@ -650,7 +650,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def set_bg_default
       Guard.run do
-        Util.check!(FFI.ncdirect_set_bg_default(to_ptr), DirectError, 'ncdirect_set_bg_default')
+        Util.check!(FFI.ncdirect_set_bg_default(to_ptr), DirectError, "ncdirect_set_bg_default")
         self
       end
     end
@@ -687,7 +687,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         mask = supported_styles!(ptr, styles)
-        Util.check!(FFI.ncdirect_set_styles(ptr, mask), DirectError, 'ncdirect_set_styles')
+        Util.check!(FFI.ncdirect_set_styles(ptr, mask), DirectError, "ncdirect_set_styles")
       end
     end
 
@@ -704,7 +704,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         mask = supported_styles!(ptr, Util.styles_mask(styles))
-        Util.check!(FFI.ncdirect_on_styles(ptr, mask), DirectError, 'ncdirect_on_styles')
+        Util.check!(FFI.ncdirect_on_styles(ptr, mask), DirectError, "ncdirect_on_styles")
         self
       end
     end
@@ -721,7 +721,7 @@ module Notcurses
     def off_styles(*styles)
       Guard.run do
         mask = Util.styles_mask(styles)
-        Util.check!(FFI.ncdirect_off_styles(to_ptr, mask), DirectError, 'ncdirect_off_styles')
+        Util.check!(FFI.ncdirect_off_styles(to_ptr, mask), DirectError, "ncdirect_off_styles")
         self
       end
     end
@@ -743,8 +743,8 @@ module Notcurses
     def putstr(text, channels: 0)
       Guard.run do
         ptr = to_ptr
-        s = Util.string!(text, 'text')
-        write_text(ptr, Args.channels(channels, 'channels'), s)
+        s = Util.string!(text, "text")
+        write_text(ptr, Args.channels(channels, "channels"), s)
         self
       end
     end
@@ -768,8 +768,8 @@ module Notcurses
     def putegc(text, channels: 0)
       Guard.run do
         ptr = to_ptr
-        s = Util.zwj_segments(Util.string!(text, 'text')).first
-        chans = Args.channels(channels, 'channels')
+        s = Util.zwj_segments(Util.string!(text, "text")).first
+        chans = Args.channels(channels, "channels")
         sbytes = ::FFI::MemoryPointer.new(:int)
         sbytes.write_int(-1)
         cols = FFI.ncdirect_putegc(ptr, chans, s, sbytes)
@@ -811,18 +811,18 @@ module Notcurses
     def print_aligned(text, y: nil, align: :left, channels: 0)
       Guard.run do
         ptr = to_ptr
-        s = Util.string!(text, 'text')
-        Util.nonneg_int!(y, 'y') unless y.nil?
+        s = Util.string!(text, "text")
+        Util.nonneg_int!(y, "y") unless y.nil?
         a = Args.align(align)
-        chans = Args.channels(channels, 'channels')
+        chans = Args.channels(channels, "channels")
         width = begin
           Notcurses.strwidth(s)
         rescue ArgumentError
           raise ArgumentError, "text = #{s.inspect} contiene caratteri di controllo"
         end
 
-        x = a == FFI::NCALIGN_LEFT ? 0 : aligned_x(a, width, dims[1])
-        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x), DirectError, 'ncdirect_cursor_move_yx')
+        x = (a == FFI::NCALIGN_LEFT) ? 0 : aligned_x(a, width, dims[1])
+        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x), DirectError, "ncdirect_cursor_move_yx")
         write_text(ptr, chans, s)
         width
       end
@@ -836,7 +836,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def flush
       Guard.run do
-        Util.check!(FFI.ncdirect_flush(to_ptr), DirectError, 'ncdirect_flush')
+        Util.check!(FFI.ncdirect_flush(to_ptr), DirectError, "ncdirect_flush")
         self
       end
     end
@@ -854,7 +854,7 @@ module Notcurses
         ptr = to_ptr
         rows = FFI.ncdirect_dim_y(ptr)
         cols = FFI.ncdirect_dim_x(ptr)
-        raise DirectError, 'ncdirect_dim_y/ncdirect_dim_x fallita (0)' if rows.zero? || cols.zero?
+        raise DirectError, "ncdirect_dim_y/ncdirect_dim_x fallita (0)" if rows.zero? || cols.zero?
 
         [rows, cols]
       end
@@ -869,7 +869,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def clear
       Guard.run do
-        Util.check!(FFI.ncdirect_clear(to_ptr), DirectError, 'ncdirect_clear')
+        Util.check!(FFI.ncdirect_clear(to_ptr), DirectError, "ncdirect_clear")
         self
       end
     end
@@ -896,14 +896,14 @@ module Notcurses
     def move_cursor(y: nil, x: nil)
       Guard.run do
         ptr = to_ptr
-        Util.nonneg_int!(y, 'y') unless y.nil?
-        Util.nonneg_int!(x, 'x') unless x.nil?
+        Util.nonneg_int!(y, "y") unless y.nil?
+        Util.nonneg_int!(x, "x") unless x.nil?
         return self if y.nil? && x.nil?
         if x.nil? && !FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, 'move_cursor(x: nil): senza un terminale che riporti il cursore la colonna non si conserva'
+          raise DirectError, "move_cursor(x: nil): senza un terminale che riporti il cursore la colonna non si conserva"
         end
 
-        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x || -1), DirectError, 'ncdirect_cursor_move_yx')
+        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x || -1), DirectError, "ncdirect_cursor_move_yx")
         self
       end
     end
@@ -916,7 +916,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_enable
       Guard.run do
-        Util.check!(FFI.ncdirect_cursor_enable(to_ptr), DirectError, 'ncdirect_cursor_enable')
+        Util.check!(FFI.ncdirect_cursor_enable(to_ptr), DirectError, "ncdirect_cursor_enable")
         self
       end
     end
@@ -928,7 +928,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_disable
       Guard.run do
-        Util.check!(FFI.ncdirect_cursor_disable(to_ptr), DirectError, 'ncdirect_cursor_disable')
+        Util.check!(FFI.ncdirect_cursor_disable(to_ptr), DirectError, "ncdirect_cursor_disable")
         self
       end
     end
@@ -942,8 +942,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_up(count: 1)
       Guard.run do
-        Util.nonneg_int!(count, 'count')
-        Util.check!(FFI.ncdirect_cursor_up(to_ptr, count), DirectError, 'ncdirect_cursor_up')
+        Util.nonneg_int!(count, "count")
+        Util.check!(FFI.ncdirect_cursor_up(to_ptr, count), DirectError, "ncdirect_cursor_up")
         self
       end
     end
@@ -958,8 +958,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_down(count: 1)
       Guard.run do
-        Util.nonneg_int!(count, 'count')
-        Util.check!(FFI.ncdirect_cursor_down(to_ptr, count), DirectError, 'ncdirect_cursor_down')
+        Util.nonneg_int!(count, "count")
+        Util.check!(FFI.ncdirect_cursor_down(to_ptr, count), DirectError, "ncdirect_cursor_down")
         self
       end
     end
@@ -973,8 +973,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_left(count: 1)
       Guard.run do
-        Util.nonneg_int!(count, 'count')
-        Util.check!(FFI.ncdirect_cursor_left(to_ptr, count), DirectError, 'ncdirect_cursor_left')
+        Util.nonneg_int!(count, "count")
+        Util.check!(FFI.ncdirect_cursor_left(to_ptr, count), DirectError, "ncdirect_cursor_left")
         self
       end
     end
@@ -988,8 +988,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_right(count: 1)
       Guard.run do
-        Util.nonneg_int!(count, 'count')
-        Util.check!(FFI.ncdirect_cursor_right(to_ptr, count), DirectError, 'ncdirect_cursor_right')
+        Util.nonneg_int!(count, "count")
+        Util.check!(FFI.ncdirect_cursor_right(to_ptr, count), DirectError, "ncdirect_cursor_right")
         self
       end
     end
@@ -1009,12 +1009,12 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         unless FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, 'cursor_yx: il terminale non riporta la posizione del cursore'
+          raise DirectError, "cursor_yx: il terminale non riporta la posizione del cursore"
         end
 
         y = ::FFI::MemoryPointer.new(:uint)
         x = ::FFI::MemoryPointer.new(:uint)
-        Util.check!(FFI.ncdirect_cursor_yx(ptr, y, x), DirectError, 'ncdirect_cursor_yx')
+        Util.check!(FFI.ncdirect_cursor_yx(ptr, y, x), DirectError, "ncdirect_cursor_yx")
         [y.read_uint, x.read_uint]
       end
     end
@@ -1027,7 +1027,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_push
       Guard.run do
-        Util.check!(FFI.ncdirect_cursor_push(to_ptr), DirectError, 'ncdirect_cursor_push')
+        Util.check!(FFI.ncdirect_cursor_push(to_ptr), DirectError, "ncdirect_cursor_push")
         self
       end
     end
@@ -1039,7 +1039,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def cursor_pop
       Guard.run do
-        Util.check!(FFI.ncdirect_cursor_pop(to_ptr), DirectError, 'ncdirect_cursor_pop')
+        Util.check!(FFI.ncdirect_cursor_pop(to_ptr), DirectError, "ncdirect_cursor_pop")
         self
       end
     end
@@ -1064,10 +1064,10 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         s = Args.line_egc(egc)
-        Util.integer!(len, 'len', 1..MAX_LINE)
-        c1 = Args.line_channels(channels, 'channels')
-        c2 = Args.line_channels(to, 'to')
-        Util.check!(FFI.ncdirect_hline_interp(ptr, s, len, c1, c2), DirectError, 'ncdirect_hline_interp')
+        Util.integer!(len, "len", 1..MAX_LINE)
+        c1 = Args.line_channels(channels, "channels")
+        c2 = Args.line_channels(to, "to")
+        Util.check!(FFI.ncdirect_hline_interp(ptr, s, len, c1, c2), DirectError, "ncdirect_hline_interp")
         self
       end
     end
@@ -1089,10 +1089,10 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         s = Args.line_egc(egc)
-        Util.integer!(len, 'len', 1..MAX_LINE)
-        c1 = Args.line_channels(channels, 'channels')
-        c2 = Args.line_channels(to, 'to')
-        Util.check!(FFI.ncdirect_vline_interp(ptr, s, len, c1, c2), DirectError, 'ncdirect_vline_interp')
+        Util.integer!(len, "len", 1..MAX_LINE)
+        c1 = Args.line_channels(channels, "channels")
+        c2 = Args.line_channels(to, "to")
+        Util.check!(FFI.ncdirect_vline_interp(ptr, s, len, c1, c2), DirectError, "ncdirect_vline_interp")
         self
       end
     end
@@ -1127,23 +1127,23 @@ module Notcurses
     def box(rows, cols, set: :light, ul: 0, ur: ul, ll: ul, lr: ul, hide: [], corners: 0)
       Guard.run do
         ptr = to_ptr
-        Util.integer!(rows, 'rows', 2..MAX_LINE)
-        Util.integer!(cols, 'cols', 2..MAX_LINE)
+        Util.integer!(rows, "rows", 2..MAX_LINE)
+        Util.integer!(cols, "cols", 2..MAX_LINE)
         corner = [ul, ur, ll, lr].zip(%w[ul ur ll lr]).map { |v, name| Args.line_channels(v, name) }
-        ctlword = Array(hide).reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, 'hide') } |
-                  (Util.integer!(corners, 'corners', 0..3) << FFI::NCBOXCORNER_SHIFT)
+        ctlword = Array(hide).reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
+          (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
         rc = case set
-             when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
-             when :heavy then FFI.ncdirect_heavy_box(ptr, *corner, rows, cols, ctlword)
-             when :rounded then FFI.ncdirect_rounded_box(ptr, *corner, rows, cols, ctlword)
-             when :double then FFI.ncdirect_double_box(ptr, *corner, rows, cols, ctlword)
-             when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
-             when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
-             else
-               raise ArgumentError, "set = #{set.inspect} non valido: usa uno di " \
-                                    "#{BOX_STYLES.map(&:inspect).join(', ')} o 6 caratteri"
-             end
-        Util.check!(rc, DirectError, 'ncdirect_box')
+        when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
+        when :heavy then FFI.ncdirect_heavy_box(ptr, *corner, rows, cols, ctlword)
+        when :rounded then FFI.ncdirect_rounded_box(ptr, *corner, rows, cols, ctlword)
+        when :double then FFI.ncdirect_double_box(ptr, *corner, rows, cols, ctlword)
+        when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
+        when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
+        else
+          raise ArgumentError, "set = #{set.inspect} non valido: usa uno di " \
+                               "#{BOX_STYLES.map(&:inspect).join(", ")} o 6 caratteri"
+        end
+        Util.check!(rc, DirectError, "ncdirect_box")
         self
       end
     end
@@ -1170,8 +1170,8 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso, anche durante l'attesa
     def get(timeout: nil)
       to_ptr
-      timeout = Util.float!(timeout, 'timeout', Util::TIMEOUT) unless timeout.nil?
-      raise InputError, 'ncdirect_get: l\'input è scartato (drain_input: true)' if @drain_input
+      timeout = Util.float!(timeout, "timeout", Util::TIMEOUT) unless timeout.nil?
+      raise InputError, "ncdirect_get: l'input è scartato (drain_input: true)" if @drain_input
       return @eof_input if @eof_input
 
       # la guardia copre la lettura C, non l'attesa: un close durante l'attesa ferma subito il contesto
@@ -1203,7 +1203,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def inputready_fd
       Guard.run do
-        Util.check!(FFI.ncdirect_inputready_fd(to_ptr), InputError, 'ncdirect_inputready_fd')
+        Util.check!(FFI.ncdirect_inputready_fd(to_ptr), InputError, "ncdirect_inputready_fd")
       end
     end
 
@@ -1224,14 +1224,14 @@ module Notcurses
     #   non chiama il C)
     # @raise [TypeError, ArgumentError] se prompt non è una String valida
     # @raise [ClosedError] se il contesto è chiuso
-    def readline(prompt: '')
+    def readline(prompt: "")
       Guard.run do
         ptr = to_ptr
-        text = Util.string!(prompt, 'prompt')
-        raise InputError, 'ncdirect_readline: l\'input è scartato (drain_input: true)' if @drain_input
+        text = Util.string!(prompt, "prompt")
+        raise InputError, "ncdirect_readline: l'input è scartato (drain_input: true)" if @drain_input
         return nil if @eof_input
         unless FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, 'readline: il terminale non riporta la posizione del cursore'
+          raise DirectError, "readline: il terminale non riporta la posizione del cursore"
         end
 
         Util.take_string(FFI.ncdirect_readline(ptr, text))
@@ -1295,8 +1295,8 @@ module Notcurses
         file = Args.path(path)
         b = Args.blitter(blitter)
         s = Util.scale_value(scale)
-        Util.nonneg_int!(max_rows, 'max_rows')
-        Util.nonneg_int!(max_cols, 'max_cols')
+        Util.nonneg_int!(max_rows, "max_rows")
+        Util.nonneg_int!(max_cols, "max_cols")
         Util.create_resource do
           v = FFI.ncdirect_render_frame(ptr, file, b, s, max_rows, max_cols)
           raise DirectError, "ncdirect_render_frame(#{file.inspect}) ha restituito NULL" if v.null?
@@ -1516,13 +1516,13 @@ module Notcurses
       # @raise [ClosedError] se direct è chiuso
       def initialize(direct, path)
         Guard.run do
-          dptr = Util.ptr_of(direct, Direct, 'direct')
+          dptr = Util.ptr_of(direct, Direct, "direct")
           file = Args.path(path)
           Util.create_resource do
             ptr = FFI.ncdirectf_from_file(dptr, file)
             if ptr.null?
               raise DirectError, "ncdirectf_from_file(#{file.inspect}) ha restituito NULL (file mancante o non " \
-                                 'decodificabile? contesto senza multimedia?)'
+                                 "decodificabile? contesto senza multimedia?)"
             end
 
             @ptr = ptr
@@ -1545,7 +1545,7 @@ module Notcurses
           nil
         end
       end
-      alias free close
+      alias_method :free, :close
 
       # Scala l'immagine per il terminale senza disegnarla (+ncdirectf_render+):
       # la disegna {Frame#raster}. L'immagine resta riusabile.
@@ -1560,10 +1560,10 @@ module Notcurses
       # @raise [ClosedError] se l'immagine o direct sono chiusi
       def render(direct, blitter: :default, scale: :scale)
         Guard.run do
-          dptr = Util.ptr_of(direct, Direct, 'direct')
+          dptr = Util.ptr_of(direct, Direct, "direct")
           vopts = Args.visual_options(blitter, scale)
           v = FFI.ncdirectf_render(dptr, to_ptr, vopts)
-          raise DirectError, 'ncdirectf_render ha restituito NULL' if v.null?
+          raise DirectError, "ncdirectf_render ha restituito NULL" if v.null?
 
           Frame.new(v, direct)
         end
@@ -1585,10 +1585,10 @@ module Notcurses
       # @raise [ClosedError] se l'immagine o direct sono chiusi
       def geometry(direct, blitter: :default, scale: :scale)
         Guard.run do
-          dptr = Util.ptr_of(direct, Direct, 'direct')
+          dptr = Util.ptr_of(direct, Direct, "direct")
           vopts = Args.visual_options(blitter, scale)
           g = FFI::NcVgeom.new
-          Util.check!(FFI.ncdirectf_geom(dptr, to_ptr, vopts, g), DirectError, 'ncdirectf_geom')
+          Util.check!(FFI.ncdirectf_geom(dptr, to_ptr, vopts, g), DirectError, "ncdirectf_geom")
           Visual::Geometry.new(g)
         end
       end
@@ -1650,7 +1650,7 @@ module Notcurses
           dptr = @owner.to_ptr
           a = Args.align(align)
           @closed = true # il C libera il piano su tutti i percorsi: un secondo raster sarebbe un double free
-          Util.check!(FFI.ncdirect_raster_frame(dptr, ptr, a), DirectError, 'ncdirect_raster_frame')
+          Util.check!(FFI.ncdirect_raster_frame(dptr, ptr, a), DirectError, "ncdirect_raster_frame")
           nil
         end
       end
@@ -1721,7 +1721,7 @@ module Notcurses
       Guard.run do
         to_ptr
         rc = FFI.ncvisual_decode(image.to_ptr)
-        Util.check!(rc, DirectError, 'ncvisual_decode')
+        Util.check!(rc, DirectError, "ncvisual_decode")
         rc.zero?
       end
     end
@@ -1751,7 +1751,7 @@ module Notcurses
       FFI.fflush(nil)
       @muted_cloexec = stdout.close_on_exec?
       @muted_stdout = stdout.dup
-      File.open(File::NULL, 'w') { |null| stdout.reopen(null) }
+      File.open(File::NULL, "w") { |null| stdout.reopen(null) }
     rescue SystemCallError, IOError
       nil
     end
@@ -1792,7 +1792,7 @@ module Notcurses
       fd = fp.null? ? 1 : FFI.fileno(fp)
       return nil if fd.negative?
 
-      io = IO.for_fd(fd, 'wb', autoclose: false)
+      io = IO.for_fd(fd, "wb", autoclose: false)
       io.sync = true
       io
     rescue SystemCallError
@@ -1818,7 +1818,7 @@ module Notcurses
       release = out && @release_gvl && text.bytesize > LONG_WRITE && !Plane.computing_elsewhere?
       Guard.exclusive(release) do |free|
         # il ritorno è quello di fputs (1 con glibc): conta solo il segno
-        next Util.check!(FFI.ncdirect_putstr(ptr, chans, text), DirectError, 'ncdirect_putstr') unless free
+        next Util.check!(FFI.ncdirect_putstr(ptr, chans, text), DirectError, "ncdirect_putstr") unless free
 
         begin
           # Colori e flush girano nel C con il GVL e non ripetono la write dopo EINTR: su un terminale prima il
@@ -1829,8 +1829,8 @@ module Notcurses
           # ma accetta la write, e l'attesa fermerebbe per sempre una scrittura che riesce. Sugli altri output, e
           # con un FILE* del chiamante con un buffer più grande, il flush tiene il limite di EINTR.
           Thread.handle_interrupt(SignalException => :immediate) { out.wait_writable } if out.tty?
-          Util.check!(FFI.ncdirect_putstr(ptr, chans, ''), DirectError, 'ncdirect_putstr')
-          Util.check!(FFI.ncdirect_flush(ptr), DirectError, 'ncdirect_flush')
+          Util.check!(FFI.ncdirect_putstr(ptr, chans, ""), DirectError, "ncdirect_putstr")
+          Util.check!(FFI.ncdirect_flush(ptr), DirectError, "ncdirect_flush")
           Thread.handle_interrupt(SignalException => :immediate) { out.write(text) }
         rescue SystemCallError, IOError => e
           raise DirectError, "scrittura sull'output fallita (#{e.class}: #{e.message})"
@@ -1843,7 +1843,7 @@ module Notcurses
       case output
       when nil, String then nil
       when ::FFI::Pointer
-        raise ArgumentError, 'output è un puntatore NULL: usa nil per lo stdout' if output.null?
+        raise ArgumentError, "output è un puntatore NULL: usa nil per lo stdout" if output.null?
       else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{output.class}"
       end
     end
@@ -1856,11 +1856,11 @@ module Notcurses
 
       if output.nil?
         path = Util.tty_reopen_path(1)
-        fp = path ? FFI.fopen(path, 'ae') : ::FFI::Pointer::NULL
+        fp = path ? FFI.fopen(path, "ae") : ::FFI::Pointer::NULL
         return [fp, !fp.null?]
       end
 
-      fp = FFI.fopen(Util.string!(output, 'output'), 'w')
+      fp = FFI.fopen(Util.string!(output, "output"), "w")
       raise InitError, "fopen(#{output.inspect}, \"w\") fallita" if fp.null?
 
       [fp, true]
@@ -1882,9 +1882,9 @@ module Notcurses
     end
 
     def rgb8!(r, g, b)
-      Util.uint8!(r, 'r')
-      Util.uint8!(g, 'g')
-      Util.uint8!(b, 'b')
+      Util.uint8!(r, "r")
+      Util.uint8!(g, "g")
+      Util.uint8!(b, "b")
     end
 
     # Maschera degli stili, rifiutando quelli che il C non accetta.
@@ -1894,7 +1894,7 @@ module Notcurses
       return mask if extra.zero?
 
       names = Util.styles_symbols(extra)
-      names = format('0x%04x', extra) if names.empty?
+      names = format("0x%04x", extra) if names.empty?
       raise ArgumentError, "stili non supportati dal terminale: #{names.inspect}"
     end
 
@@ -1902,12 +1902,12 @@ module Notcurses
     def aligned_x(align, width, cols)
       return 0 if width > cols
 
-      align == FFI::NCALIGN_CENTER ? (cols - width) / 2 : cols - width
+      (align == FFI::NCALIGN_CENTER) ? (cols - width) / 2 : cols - width
     end
 
     # Sei caratteri di un box come vettore wchar_t (UL, UR, LL, LR, HL, VL).
     def box_chars(set)
-      chars = Util.string!(set, 'set').chars
+      chars = Util.string!(set, "set").chars
       unless chars.size == 6 && chars.all? { |c| FFI.wcwidth(c.ord) == 1 }
         raise ArgumentError, "set = #{set.inspect}: servono 6 caratteri larghi una colonna"
       end

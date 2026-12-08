@@ -112,7 +112,7 @@ module Notcurses
       Guard.run do
         ptr = context.to_ptr
         st = FFI.notcurses_stats_alloc(ptr)
-        raise ContextError, 'notcurses_stats_alloc ha restituito NULL' if st.null?
+        raise ContextError, "notcurses_stats_alloc ha restituito NULL" if st.null?
 
         begin
           reset ? FFI.notcurses_stats_reset(ptr, st) : FFI.notcurses_stats(ptr, st)
@@ -190,7 +190,7 @@ module Notcurses
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
     def ==(other) = other.is_a?(Stats) && other.to_h == to_h
-    alias eql? ==
+    alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Stats, to_h].hash
@@ -200,7 +200,7 @@ module Notcurses
 
     private
 
-    def minimum(value) = value == MIN_SENTINEL ? nil : value
+    def minimum(value) = (value == MIN_SENTINEL) ? nil : value
   end
 
   class << self

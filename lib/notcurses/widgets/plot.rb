@@ -126,53 +126,53 @@ module Notcurses
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano
     def initialize(plane, type: :uint64, min: 0, max: 0, blitter: :default, range_x: 0, title: nil,
-                   max_channels: 0, min_channels: 0, legend_style: 0, label_ticks: false,
-                   exponential: false, no_degrade: false, detect_max_only: false, print_sample: false)
+      max_channels: 0, min_channels: 0, legend_style: 0, label_ticks: false,
+      exponential: false, no_degrade: false, detect_max_only: false, print_sample: false)
       Guard.run do
         raise ArgumentError, "type = #{type.inspect} non valido: usa :uint64 o :double" unless TYPES.include?(type)
 
         @double = type == :double
-        @min = value!(min, 'min')
-        @max = value!(max, 'max')
+        @min = value!(min, "min")
+        @max = value!(max, "max")
         check_domain!(detect_max_only)
-        @label_ticks = Util.bool!(label_ticks, 'label_ticks')
+        @label_ticks = Util.bool!(label_ticks, "label_ticks")
         opts = FFI::NcPlotOptions.new
-        opts[:maxchannels] = Util.channels_value(max_channels, 'max_channels')
-        opts[:minchannels] = Util.channels_value(min_channels, 'min_channels')
+        opts[:maxchannels] = Util.channels_value(max_channels, "max_channels")
+        opts[:minchannels] = Util.channels_value(min_channels, "min_channels")
         opts[:legendstyle] = Util.styles_value(legend_style)
-        opts[:rangex] = Util.nonneg_int!(range_x, 'range_x')
-        title_ptr = Util.c_string(title.nil? ? nil : title!(title), 'title') # il C lo copia (strdup)
+        opts[:rangex] = Util.nonneg_int!(range_x, "range_x")
+        title_ptr = Util.c_string(title.nil? ? nil : title!(title), "title") # il C lo copia (strdup)
         opts[:title] = title_ptr || ::FFI::Pointer::NULL
-        flags = Util.flag(@label_ticks, FFI::NCPLOT_OPTION_LABELTICKSD, 'label_ticks') |
-                Util.flag(exponential, FFI::NCPLOT_OPTION_EXPONENTIALD, 'exponential') |
-                Util.flag(detect_max_only, FFI::NCPLOT_OPTION_DETECTMAXONLY, 'detect_max_only') |
-                Util.flag(print_sample, FFI::NCPLOT_OPTION_PRINTSAMPLE, 'print_sample')
+        flags = Util.flag(@label_ticks, FFI::NCPLOT_OPTION_LABELTICKSD, "label_ticks") |
+          Util.flag(exponential, FFI::NCPLOT_OPTION_EXPONENTIALD, "exponential") |
+          Util.flag(detect_max_only, FFI::NCPLOT_OPTION_DETECTMAXONLY, "detect_max_only") |
+          Util.flag(print_sample, FFI::NCPLOT_OPTION_PRINTSAMPLE, "print_sample")
         requested = Util.blitter_value(blitter)
-        Util.bool!(no_degrade, 'no_degrade')
+        Util.bool!(no_degrade, "no_degrade")
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('Plot.new', WidgetError)
+        ctx.check_not_in_callback!("Plot.new", WidgetError)
         cols = plane.dim_x
         if @label_ticks && cols <= FFI::NCPREFIXCOLUMNS
           raise WidgetError,
-                "label_ticks: richiede un piano di almeno #{FFI::NCPREFIXCOLUMNS + 1} colonne (ne ha #{cols})"
+            "label_ticks: richiede un piano di almeno #{FFI::NCPREFIXCOLUMNS + 1} colonne (ne ha #{cols})"
         end
 
         @blitter = resolve_blitter(ctx, plane, requested, no_degrade)
-        width = @blitter == FFI::NCBLIT_PIXEL ? plane.pixel_geom[:cell_pixel_x] : BLITTER_WIDTHS.fetch(@blitter)
+        width = (@blitter == FFI::NCBLIT_PIXEL) ? plane.pixel_geom[:cell_pixel_x] : BLITTER_WIDTHS.fetch(@blitter)
         @slot_count = slot_count_for(cols, width, opts[:rangex])
         opts[:gridtype] = @blitter
         # il blitter è già scelto: con NODEGRADE il C non può sceglierne un altro (e un altro numero di slot)
         opts[:flags] = flags | FFI::NCPLOT_OPTION_NODEGRADE
         ptr = if @double
-                FFI.ncdplot_create(plane.to_ptr, opts, @min, @max)
-              else
-                FFI.ncuplot_create(plane.to_ptr, opts, @min, @max)
-              end
+          FFI.ncdplot_create(plane.to_ptr, opts, @min, @max)
+        else
+          FFI.ncuplot_create(plane.to_ptr, opts, @min, @max)
+        end
         if ptr.null?
           plane_destroyed_on_failure!(plane) # "takes ownership of n on all paths" (plot.c:677)
           ctx.raise_callback_errors!
-          what = @double ? 'ncdplot_create' : 'ncuplot_create'
+          what = @double ? "ncdplot_create" : "ncuplot_create"
           raise WidgetError, "#{what} ha restituito NULL (il piano è stato distrutto)"
         end
 
@@ -260,8 +260,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         check_width!
-        value = value!(y, 'y')
-        xc, base = c_coordinate(Util.uint64!(x, 'x'))
+        value = value!(y, "y")
+        xc, base = c_coordinate(Util.uint64!(x, "x"))
         return false if xc.nil?
 
         if x <= @newest
@@ -271,7 +271,7 @@ module Notcurses
         rc = @double ? FFI.ncdplot_add_sample(ptr, xc, value) : FFI.ncuplot_add_sample(ptr, xc, value)
         advance!(x, xc, base)
         @context.raise_callback_errors!
-        sample_result(ptr, xc, rc, 'add_sample')
+        sample_result(ptr, xc, rc, "add_sample")
       end
     end
 
@@ -294,8 +294,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         check_width!
-        value = value!(y, 'y')
-        xc, base = c_coordinate(Util.uint64!(x, 'x'))
+        value = value!(y, "y")
+        xc, base = c_coordinate(Util.uint64!(x, "x"))
         return false if xc.nil?
 
         # rete di sicurezza per la scrittura fuori buffer: read_sample solleva se il C vede xc fuori finestra
@@ -303,7 +303,7 @@ module Notcurses
         rc = @double ? FFI.ncdplot_set_sample(ptr, xc, value) : FFI.ncuplot_set_sample(ptr, xc, value)
         advance!(x, xc, base)
         @context.raise_callback_errors!
-        sample_result(ptr, xc, rc, 'set_sample')
+        sample_result(ptr, xc, rc, "set_sample")
       end
     end
 
@@ -317,7 +317,7 @@ module Notcurses
     def sample(x)
       Guard.run do
         ptr = to_ptr
-        Util.uint64!(x, 'x')
+        Util.uint64!(x, "x")
         return nil unless window.cover?(x)
 
         read_sample(ptr, x - @base)
@@ -340,8 +340,8 @@ module Notcurses
         raise ArgumentError, "min == max (#{@min}) vale solo per 0, il dominio automatico"
       end
       raise ArgumentError, "max (#{@max}) < min (#{@min})" if @max < @min
-      if Util.bool!(detect_max_only, 'detect_max_only') && @min != @max
-        raise ArgumentError, 'detect_max_only: richiede il dominio automatico (min: 0, max: 0)'
+      if Util.bool!(detect_max_only, "detect_max_only") && @min != @max
+        raise ArgumentError, "detect_max_only: richiede il dominio automatico (min: 0, max: 0)"
       end
 
       @fixed = @min != @max
@@ -349,7 +349,7 @@ module Notcurses
 
     # Titolo senza caratteri di controllo (il C lo scrive con printf).
     def title!(title)
-      text = Util.string!(title, 'title')
+      text = Util.string!(title, "title")
       raise ArgumentError, "title = #{title.inspect} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
 
       text
@@ -360,17 +360,17 @@ module Notcurses
     def resolve_blitter(ctx, plane, requested, no_degrade)
       caps = ctx.capabilities
       id = if requested == FFI::NCBLIT_DEFAULT
-             caps.utf8? ? FFI::NCBLIT_8x1 : FFI::NCBLIT_1x1
-           else
-             requested
-           end
+        caps.utf8? ? FFI::NCBLIT_8x1 : FFI::NCBLIT_1x1
+      else
+        requested
+      end
       loop do
         available, fallback = blitter_support(ctx, caps, plane, id)
         return id if available
 
         if no_degrade
           raise WidgetError, "blitter #{Util.enum_symbol(Util::BLITTERS, id).inspect} non disponibile " \
-                             'su questo terminale (no_degrade: true)'
+                             "su questo terminale (no_degrade: true)"
         end
 
         id = fallback
@@ -403,7 +403,7 @@ module Notcurses
     def slot_count_for(cols, width, range_x)
       scaled = cols * width
       prefix = FFI::NCPREFIXCOLUMNS * width
-      count = range_x.zero? || cols < range_x ? scaled : range_x
+      count = (range_x.zero? || cols < range_x) ? scaled : range_x
       count = scaled - prefix if @label_ticks && count + prefix > scaled && scaled > prefix
       count
     end

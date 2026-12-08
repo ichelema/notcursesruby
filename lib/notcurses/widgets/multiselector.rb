@@ -57,15 +57,15 @@ module Notcurses
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano: il resize fallito fa fallire la creazione
     def initialize(plane, items:, title: nil, secondary: nil, footer: nil, max_display: 0,
-                   op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
+      op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
       Guard.run do
         claim_plane!(plane)
         ctx = plane.context
-        ctx.check_not_in_callback!('MultiSelector.new', WidgetError)
+        ctx.check_not_in_callback!("MultiSelector.new", WidgetError)
         entries = item_entries(items)
-        title = text!(title, 'title') unless title.nil?
-        secondary = text!(secondary, 'secondary') unless secondary.nil?
-        footer = text!(footer, 'footer') unless footer.nil?
+        title = text!(title, "title") unless title.nil?
+        secondary = text!(secondary, "secondary") unless secondary.nil?
+        footer = text!(footer, "footer") unless footer.nil?
         keep = [] # MemoryPointer delle stringhe: il C le copia durante la chiamata
         opts = FFI::NcMultiselectorOptions.new
         opts[:title] = c_text(title, keep)
@@ -80,18 +80,18 @@ module Notcurses
           item[:selected] = on
         end
         opts[:items] = vec
-        opts[:maxdisplay] = Util.uint!(max_display, 'max_display')
-        opts[:opchannels] = Util.channels_value(op_channels, 'op_channels')
-        opts[:descchannels] = Util.channels_value(desc_channels, 'desc_channels')
-        opts[:titlechannels] = Util.channels_value(title_channels, 'title_channels')
-        opts[:footchannels] = Util.channels_value(foot_channels, 'foot_channels')
-        opts[:boxchannels] = Util.channels_value(box_channels, 'box_channels')
+        opts[:maxdisplay] = Util.uint!(max_display, "max_display")
+        opts[:opchannels] = Util.channels_value(op_channels, "op_channels")
+        opts[:descchannels] = Util.channels_value(desc_channels, "desc_channels")
+        opts[:titlechannels] = Util.channels_value(title_channels, "title_channels")
+        opts[:footchannels] = Util.channels_value(foot_channels, "foot_channels")
+        opts[:boxchannels] = Util.channels_value(box_channels, "box_channels")
         check_room!(plane, entries, title, secondary, footer)
         ptr = FFI.ncmultiselector_create(plane.to_ptr, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
-          raise WidgetError, 'ncmultiselector_create ha restituito NULL (il piano è stato distrutto)'
+          raise WidgetError, "ncmultiselector_create ha restituito NULL (il piano è stato distrutto)"
         end
         attach!(ptr, plane)
         @count = entries.size
@@ -157,7 +157,7 @@ module Notcurses
     # Stato delle voci 1..n-1 (l'unico che il C scrive).
     def rest_flags(ptr)
       buf = ::FFI::MemoryPointer.new(:bool, @count)
-      Util.check!(FFI.ncmultiselector_selected(ptr, buf, @count), WidgetError, 'ncmultiselector_selected')
+      Util.check!(FFI.ncmultiselector_selected(ptr, buf, @count), WidgetError, "ncmultiselector_selected")
       buf.get_array_of_uint8(0, @count).drop(1).map { |b| b != 0 }
     end
 
@@ -167,7 +167,7 @@ module Notcurses
     def item_entries(items)
       items = items.to_a if items.is_a?(Hash)
       raise TypeError, "items deve essere un Array o un Hash, non #{items.class}" unless items.is_a?(Array)
-      raise ArgumentError, 'items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.17)' if items.empty?
+      raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.17)" if items.empty?
 
       items.each_with_index.map do |item, i|
         item = [item] if item.is_a?(String)
@@ -176,8 +176,8 @@ module Notcurses
         end
 
         option, desc, on = item
-        [text!(option, "items[#{i}] (opzione)"), text!(desc || '', "items[#{i}] (descrizione)"),
-         Util.bool!(on.nil? ? false : on, "items[#{i}] (selezionata)")]
+        [text!(option, "items[#{i}] (opzione)"), text!(desc || "", "items[#{i}] (descrizione)"),
+          Util.bool!(on.nil? ? false : on, "items[#{i}] (selezionata)")]
       end
     end
 

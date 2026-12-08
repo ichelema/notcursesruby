@@ -35,7 +35,7 @@ module Notcurses
     def inspect
       return "#<#{self.class.name} (chiuso)>" if closed?
 
-      format('#<%<cls>s 0x%<addr>x>', cls: self.class.name, addr: @ptr.address)
+      format("#<%<cls>s 0x%<addr>x>", cls: self.class.name, addr: @ptr.address)
     end
 
     # Costruttore con blocco: +Classe.open(...) { |obj| ... }+.
