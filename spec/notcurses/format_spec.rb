@@ -181,6 +181,14 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
       end
     end
 
+    # Review della PR #67: una costante non frozen non si legge da un Ractor non principale (EventLoop#background).
+    it 'funziona in un Ractor non principale, come Notcurses.strwidth' do
+      texts = ['abc', "क्ष"]
+      ractor = Ractor.new(texts) { |list| list.map { |text| Notcurses.break_conjuncts(text) } }
+      result = ractor.respond_to?(:value) ? ractor.value : ractor.take
+      expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
+    end
+
     it 'rifiuta i testi che non sono UTF-8 valido' do
       expect { Notcurses.break_conjuncts(nil) }.to raise_error(TypeError)
       expect { Notcurses.break_conjuncts("a\xff".b) }.to raise_error(ArgumentError)
