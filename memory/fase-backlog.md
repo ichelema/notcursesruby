@@ -65,14 +65,22 @@ Windows.
   del wrapper gira alla fine dell'operazione, e il blocco di `Direct#stream` e di `Visual.from_plane` gira fuori dalle
   operazioni ([lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo 2 giri di `3_independent-review` soft (9
   finding corretti, fra cui un HIGH; il secondo giro mirato sui fix) e un `2_work-verify` PASS prima della review,
-  non ripetuto dopo i fix; il lotto ha aperto ICH-671 (gruppo AH di [piano.md](piano.md)). La storia dei lotti
+  non ripetuto dopo i fix; il lotto ha aperto ICH-671 (gruppo AH di [piano.md](piano.md)). Lotto 32 (gruppo G,
+  ICH-590 e ICH-596, PR #67, merge `b5c0287`): `Notcurses.break_conjuncts` mette U+200C dopo i virama, solo per
+  Kitty, senza riscrivere il testo da solo; `LogView` limita in byte ogni riga con `max_line_bytes:` (al posto di
+  `max_partial_bytes:`) e le righe tenute hanno byte propri ([lezioni.md](lezioni.md), «Test e coverage»), dopo un
+  `2_work-verify` FAIL (il metodo peggiorava Ghostty: documentato solo per Kitty), un secondo verify PASS e un giro di
+  `3_independent-review` hard (6 finding corretti, nessun BLOCKER o HIGH). Le prove su Kitty sono su Xvfb
+  ([ambiente.md](ambiente.md)). Il lotto ha aperto ICH-673, ICH-674 e ICH-675 (gruppo AI di [piano.md](piano.md)).
+  La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-07, dopo il lotto 31, restano 30 issue aperte: 2 nel lotto 15, 26 senza lotto (con
+- Al 2026-12-08, dopo il lotto 32, restano 31 issue aperte: 2 nel lotto 15, 27 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
   ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
-  ICH-659 del lotto 13b, ICH-668 e ICH-669 del lotto 30, ICH-671 del lotto 31), ICH-463 e ICH-542 in Blocked.
+  ICH-659 del lotto 13b, ICH-668 e ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
+  lotto 32), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -93,8 +101,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
-| ICH-590 | Low | Bug | Kitty 0.51 disegna il coniugato devanagari "क्ष" largo 1, notcurses e Ghostty lo contano largo 2: su Kitty il testo dopo si sposta | Lotto 8d. La misura su Kitty serve all'utente (display); il comportamento lo sceglie l'utente |
-| ICH-596 | Low | Bug | Le righe finite di `LogView` non hanno un limite in byte: con `Subprocess` superano `max_partial_bytes` di al massimo un blocco da 8192 byte, con `append` diretto di un blocco solo restano intere | Lotto 9. Prima del fix l'utente sceglie la keyword e quale parte tenere oltre il limite |
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto solo su `ncvt`: prima del fix serve una prova su Ghostty e Kitty con un display (utente) |
 | ICH-604 | Low | Improvement | Eseguire i callback Ruby chiamati da notcurses in un contesto bloccante sotto un Fiber scheduler (`Util.blocking`) | Studio ICH-600, gruppo H. Commento su Linear: i trampolini con `Util.guard` sono quattro, non tre |
 | ICH-606 | Low | Improvement | Fiber scheduler di `EventLoop` (hook, `transfer`, `timeout_after`, `max_fps:`, `Error` con uno scheduler già attivo, warning di `IO::Buffer`) | Studio ICH-600, gruppo H. Bloccata da ICH-604 |

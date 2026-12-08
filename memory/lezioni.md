@@ -141,7 +141,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   la forma con le graffe (`\u{1F1EE}`) resta. `spec/source_chars_spec.rb` lo trova: riscrivi gli escape con uno script
   che costruisce i caratteri dai codici, senza scriverli nel testo (lotto 8d). Vale anche per Write e per il testo da
   cercare: Edit non sostituisce una sequenza letterale backslash-`u200D` con il carattere, perché vede i due testi
-  uguali. Nel lotto 9c lo script Ruby ha costruito i due testi con `[92].pack('U')` e `[0x200D].pack('U')`.
+  uguali. Nel lotto 9c lo script Ruby ha costruito i due testi con `[92].pack('U')` e `[0x200D].pack('U')`. Nel
+  lotto 32 è successo anche nei commenti YARD e nel `CHANGELOG`, dove `source_chars_spec` non guarda: dopo ogni
+  modifica controlla le righe aggiunte con `git diff -U0 | ugrep -P '^\+.*[\x{200C}\x{200D}]'`, e nelle spec scrivi
+  i codici con `pack('U*')`.
 - Uno spy su `ncplane_dim_x`, `ncplane_dim_y`, `ncplane_cursor_x` o `ncplane_cursor_y` conta due volte una lettura:
   `inline_reimpl.rb` le reimplementa sopra `ncplane_dim_yx` e `ncplane_cursor_yx`, e `ncplane_halign` chiama
   `ncplane_dim_x`. Una spec che conta le letture conta solo le primitive (`plane_write_cost_spec.rb`, lotto 9c).
@@ -203,9 +206,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   del Ractor dei job lasciava `lib/notcurses/ui/job.rb` all'89,66%, sotto il 90% per file. La spec esegue lo stesso
   corpo nel Ractor principale con un canale finto, e così prova anche il ripiego per le eccezioni che non si copiano
   (lotto 20, `background_spec.rb`).
-- `max_partial_bytes` non è un limite alla memoria di ogni riga: con `Subprocess` la riga terminata lo supera al
-  massimo di un blocco da 8192 byte, con `append` diretto una riga consegnata intera in un blocco solo resta intera.
-- Nel container della CI la suite gira come root: un `chmod 0` su un tty non impedisce di riaprirlo. Per provare un
+- In MRI una fetta in coda di una String lunga (`byteslice(cut..)`, `str[range]` che arriva alla fine) condivide il
+  buffer dell'originale, anche dopo `.dup`, `.b` o `String.new`: chi tiene la fetta trattiene tutto il blocco. L'ultima
+  parte di `split` condivide il buffer di tutto il testo, le parti di mezzo hanno un buffer proprio. Una copia vera è
+  `''.b + fetta` (Ruby 3.1.7 e 4.0.7: 20 righe da 4 MB tagliate a 64 KiB trattengono 80 MB, con la copia 1,3 MB).
+  Ruby copia nell'oggetto le fette corte: una spec della memoria (`ObjectSpace.memsize_of` più
+  `reachable_objects_from`) usa una fetta lunga, per esempio 2000 byte (lotto 32, ICH-596, `LogView#append`).
+- Una spec che aspetta un Ractor dal Ractor principale (`take`, `value`) si blocca su Ruby 3.x se nello stesso
+  processo ha già girato un job di `EventLoop#background`, perché il thread di consegna aspetta già un Ractor. Nella
+  suite in ordine casuale l'ordine lo decide il seme: prova un job in un Ractor con `EventLoop#background` (lotto 32:
+  il job «Ruby 3.2.11, ordine casuale» della CI, seme 59634, è finito al timeout di 600 s; riprodotto con `spec31` e
+  `background_spec.rb:107` prima della spec).- Nel container della CI la suite gira come root: un `chmod 0` su un tty non impedisce di riaprirlo. Per provare un
   terminale che il wrapper non riapre, il figlio prende il pty come terminale di controllo (`setsid` + TIOCSCTTY) e
   apre stdin e stdout da `/dev/tty` (lotto 23: la prova del ripiego con `chmod 0` passava in locale e falliva in CI).
 - `Thread.list` contiene il «FFI Callback Dispatcher» di ruby-ffi, che non finisce mai: un `join` di tutti gli altri

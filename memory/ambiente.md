@@ -26,8 +26,12 @@
   passa `RUBY_CFLAGS` a ruby-build e gcc 16 compila in C23. Metti `TMPDIR` in una
   cartella temporanea: il build scrive circa 340 MB.
 - Sulla VPS la sessione di Claude Code non ha un display: il 2026-11-23 `DISPLAY`, `WAYLAND_DISPLAY` e
-  `KITTY_WINDOW_ID` sono vuoti, anche se `kitty` è installato. Lì una prova su Kitty la fa l'utente. `kitty @ launch`
-  ([comandi.md](comandi.md)) funziona solo in una sessione dentro Kitty: controlla prima `KITTY_WINDOW_ID`.
+  `KITTY_WINDOW_ID` sono vuoti, anche se `kitty` è installato. Kitty 0.51.1 parte però su un display virtuale
+  (`xvfb-run`, pacchetto `xorg-server-xvfb`, lotto 32): colonna del cursore (CSI 6n) e testo dello schermo
+  (`kitty @ get-text`) sono quelli di Kitty; la ricetta è nella skill `verify`, sezione «Kitty su Xvfb». La resa
+  grafica (legature, glifi) la guarda solo l'utente, con un display. L'app Ghostty non è installata: per Ghostty vale
+  `ncvt` con il modo 2027. `kitty @ launch` ([comandi.md](comandi.md)) funziona solo in una sessione dentro Kitty:
+  controlla prima `KITTY_WINDOW_ID`.
 - Sul macOS 26.5.2 provato, Homebrew 3.0.17_1 fornisce anche `libnotcurses-ffi.3.dylib`: runtime e oracolo si caricano
   senza `DYLD_FALLBACK_LIBRARY_PATH`. Il `types.conf` arm64-darwin di ffi 1.17.4 contiene `wchar_t` e `uintmax_t`, e
   U+1FB38 non disattiva i sestanti: nessuna tabella separata per piattaforma. Sono risultati di quelle versioni.
@@ -88,7 +92,7 @@
   codepoint da solo e disegna una bandiera larga 4 invece di 2 (misura del 2026-11-23, ICH-586). `Screen.open` di
   `snap.rb` accende il modo; uno script lanciato con `ncvt` direttamente scrive `"\e[?2027h"` prima di
   `Context.open`. Kitty e l'app Ghostty si misurano con uno script che chiede la colonna del cursore (CSI 6n) prima
-  e dopo il testo, su una macchina con un display.
+  e dopo il testo, su una macchina con un display; Kitty anche con Xvfb (sezione «Macchine»).
 - La libreria compilata e `ncvt` sono in `~/.claude/tmp/libghostty-vt/` (`prefix` e `harness/ncvt`); se mancano, la
   ricetta li ricostruisce.
 - `ncvt -m` simula un terminale muto (ICH-576). `verify_reader.rb` chiede `ncvt -r 24`: lo scenario 7 usa
