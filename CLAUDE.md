@@ -1,9 +1,10 @@
 # CLAUDE.md — notcursesruby
 
 notcursesruby è il binding Ruby completo di notcurses 3.0.17, in Ruby puro sulla gem `ffi`: layer
-FFI raw, wrapper idiomatico e framework `Notcurses::UI`. Questo file contiene le regole di lavoro;
-le regole vincolanti sono in [memory/regole.md](memory/regole.md). Il prossimo passo è in
-[handoff.md](handoff.md), i fatti del progetto sono in [memory/indice.md](memory/indice.md).
+FFI raw, wrapper idiomatico e framework `Notcurses::UI`. Questo file contiene il workflow dei lotti
+e le procedure operative; le regole numerate su codice, API, test e qualità sono in
+[memory/regole.md](memory/regole.md). Il prossimo passo è in [handoff.md](handoff.md), i fatti del
+progetto sono in [memory/indice.md](memory/indice.md).
 
 ## Struttura delle cartelle
 
@@ -32,26 +33,23 @@ le regole vincolanti sono in [memory/regole.md](memory/regole.md). Il prossimo p
 
 ## Come riprendere il lavoro
 
-Quando l'utente chiede di riprendere o di continuare (per esempio: riprendi, continua, vai):
+Quando l'utente chiede di riprendere:
 
-1. Controlla di essere nel checkout principale su `master`. Se la sessione è aperta nel worktree di
-   un lotto in corso (`2_work-issue` prevede questo caso), salta il passo 2 e ai passi 3 e 6 usa
-   `handoff.md` del checkout principale. Se il checkout principale è su un altro branch, fermati e
-   chiedi all'utente. Se la sessione è in un worktree detached (per esempio un worktree di review),
-   fermati e chiedi all'utente.
+1. Controlla di essere nel checkout principale su `master`. Se sei su un altro branch o in un
+   worktree, fermati e chiedi all'utente.
 2. Porta `master` in pari con `git pull --ff-only origin master`.
 3. Leggi [handoff.md](handoff.md) per intero. Confronta lo stato che descrive con git, la CI e
    Linear: se non coincide, vale lo stato reale; dillo all'utente in una riga.
-4. Se il prossimo passo apre un lotto nuovo (`1_create-worktree`, `2_work-issue` o il passo 0 di una
-   issue), fai il recall in Hindsight sulle issue del lotto (sezione «Hindsight»). Se il prossimo
+4. Se il prossimo passo apre un lotto nuovo (il passo 0 di una issue o `2_work-issue`), fai il
+   recall in Hindsight sulle issue del lotto (sezione «Hindsight»). Se il prossimo
    passo chiude un lotto o ne controlla la chiusura, non fare il recall: per sapere se il retain del
    lotto è stato fatto basta `mcp__hindsight__list_operations` con `{"type": "retain", "limit": 5}`,
    e i fatti del retain si prendono dal commit della memoria e dalla PR. Negli altri casi fai il
    recall solo se il prossimo passo ne ha bisogno.
 5. Leggi per intero [memory/regole.md](memory/regole.md) e la coda in
    [memory/piano.md](memory/piano.md). Apri gli altri file solo quando `handoff.md` li cita per il
-   lotto, oppure quando [memory/indice.md](memory/indice.md) te li indica. La storia dei lotti sta
-   in git, nelle PR e in Linear.
+   lotto, oppure cerca il tema in [memory/indice.md](memory/indice.md) se ti serve altro. La storia
+   dei lotti sta in git, nelle PR e in Linear.
 6. Esegui il prossimo passo dello stato reale. Di solito è il «Prossimo passo» di `handoff.md`. Se
    al passo 3 lo stato non coincide, ricavalo dallo stato reale: per esempio, con il worktree del
    lotto già creato, il passo del workflow che segue.
@@ -71,8 +69,8 @@ regole di questo file, anche per le review. I comandi di suite, coverage e prove
 
 L'utente lancia i comandi della tabella: il modello non può invocarli. Proponi il comando con i suoi
 argomenti in un blocco di codice e fermati. `<ID...>` sono gli ID delle issue del lotto, nell'ordine
-di `memory/piano.md`. I comandi successivi trovano il worktree da quegli ID, quindi passali sempre
-nello stesso ordine.
+di `memory/piano.md`. I passi 2–6 trovano il worktree da quegli ID, quindi passali sempre nello
+stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numeri>`).
 
 <!-- prettier-ignore -->
 | Passo | Comando | Cosa fa |
@@ -82,7 +80,7 @@ nello stesso ordine.
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> soft` | Review avversaria in sola lettura: reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 5 | `/trinity:workflow:3_independent-review <ID...> [hard|soft]` | Review avversaria in sola lettura (di solito `soft`; `hard` per modifiche più delicate): reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
@@ -92,7 +90,7 @@ nello stesso ordine.
 - **Passo 0** (scelta dell'utente del 2026-11-18): prima del worktree, per ogni issue spiega in modo
   chiaro il problema, la causa, i dati misurati e le scelte aperte. Aggiungi un esempio (codice,
   sequenza di eventi o figura) quando l'esempio rende la spiegazione più chiara. Le domande della
-  regola 14 vengono dopo il worktree, prima di `2_work-issue`.
+  regola 14 vengono dentro `2_work-issue`, prima del piano (non al passo 0).
 - **Memoria nel piano**: aggiungi al piano di `2_work-issue` una sezione «Memoria consultata», come
   la riga «Percorso C letto» della regola 20. Scrivi nella sezione:
   - la query del recall in Hindsight (sezione «Hindsight») e i fatti utili trovati, con la data,
@@ -127,11 +125,11 @@ nello stesso ordine.
   `git diff --stat origin/master` (commit e modifiche non committate) e `git status --short` (file
   nuovi); apri il diff di un solo file solo per un dubbio preciso. Il diff completo lo rileggono
   `2_work-simplify` e la review.
-- **Piano e diff**: prima della PR, ogni voce di «Cosa cambia» e ogni decisione pubblicata su Linear
-  ha la riga del diff che la realizza. Una voce mancante si corregge; una voce realizzata in modo
-  diverso torna al piano, oppure l'utente conferma il testo nuovo e il commento su Linear si
-  aggiorna. La tabella «voce → riga» va nel corpo della PR, e i commit successivi che toccano quelle
-  righe la aggiornano.
+- **Piano e diff**: prima della PR, ogni voce del piano approvato (requisiti e modifiche previste) e
+  ogni decisione pubblicata su Linear ha la riga del diff che la realizza. Una voce mancante si
+  corregge; una voce realizzata in modo diverso torna al piano, oppure l'utente conferma il testo
+  nuovo e il commento su Linear si aggiorna. La tabella «voce → riga» va nel corpo della PR, e i
+  commit successivi che toccano quelle righe la aggiornano.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
@@ -148,11 +146,12 @@ nello stesso ordine.
   spiega, prima del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e
   difetti sospetti), la sezione «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un
   recall sul sintomo (nome della spec, messaggio d'errore, job della CI). Se il fallimento è già
-  noto, segui quello che dice la memoria; altrimenti vale il resto di questa regola e la regola 16.
+  noto, segui quello che dice la memoria; altrimenti applica la regola del gate sopra (ripetizione
+  con `--rand N`) e la regola 16.
 - **Gate leggero**: alla fine di `2_work-simplify`, e dopo un round di fix della review che non
   cambia il comportamento (refactor, rinomine, commenti, YARD), esegui solo la suite con la coverage
   e `bundle exec rubocop`, senza la suite in ordine casuale: il codice è già passato da un gate
-  completo, e la CI prova 5 ordini casuali. Usa il gate completo se il round cambia file in `spec/`:
+  completo, e la CI prova 5 ordini casuali. Usa il gate completo se la modifica cambia file in `spec/`:
   hook, `let!` e helper condivisi possono creare una dipendenza dall'ordine.
 - **PR**: nel corpo scrivi `Fixes ICH-<n>` per ogni issue che la PR risolve, ognuno sulla sua riga.
   Per una issue del lotto che la PR non risolve usa `Refs ICH-<n>`. Non citare issue fuori dal
@@ -164,10 +163,12 @@ nello stesso ordine.
   con il link della run, o che la run non c'è ancora. La run continua da sola: un push la cancella
   solo se è ancora in corso (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di
   `2_work-simplify` e prima del suo push guarda lo stato senza aspettare (`gh pr checks <n>`: exit 0
-  verde, 8 in corso, altro rosso): se è rosso, fermati e mostralo. Segui la CI alla fine di
-  `2_work-simplify`, anche se simplify non spinge niente, e dopo ogni push di fix della review. Se
-  l'utente salta `2_work-simplify`, seguila all'inizio della review (`3_independent-review` o
-  `4_review-fix-loop`) o quando chiede il merge; `2_work-verify` non la aspetta.
+  verde, 8 in corso, 1 se un check è rosso oppure se la run non è ancora partita): se un check è
+  rosso, fermati e mostralo; se la run non c'è ancora, prosegui. Segui la CI alla fine di
+  `2_work-simplify`, anche se simplify non spinge niente, e dopo ogni push successivo (fix di verify
+  o di review). Se l'utente salta `2_work-simplify`, seguila all'inizio della review
+  (`3_independent-review` o `4_review-fix-loop`) o quando chiede il merge; `2_work-verify` non la
+  aspetta.
 - **Merge**: chiedi il merge all'utente (regola 13) solo quando valgono tre condizioni: CI verde
   sull'ultimo commit della PR (regola 17), nessun `FAIL` o `BLOCKED` aperto del verify, nessun
   finding BLOCKER o HIGH aperto della review. Se un fix arrivato dopo il verify cambia quello che si
@@ -185,8 +186,8 @@ nello stesso ordine.
   worktree di lotto usa `--force` solo se il worktree ha in più il submodule `notcurses` e
   `git status` è vuoto (scelta dell'utente del 2026-11-08); negli altri casi chiedi conferma
   all'utente. Con il link di `notcurses/data` ([memory/ambiente.md](memory/ambiente.md)) il
-  submodule nei worktree non serve. Nei worktree di review vale «Dopo il report» di
-  `3_independent-review`, che vieta `--force`.
+  submodule nei worktree non serve. Nei worktree di review rimuovi con `git worktree remove`,
+  senza `--force`.
 
 ### Chiusura del lotto e handoff.md
 
@@ -209,8 +210,9 @@ quando l'utente chiude la sessione.
 - La storia dei lotti sta in git, nelle PR e in Linear: `memory/` tiene solo fatti durevoli. Come
   leggere i file di storia rimossi è in [memory/indice.md](memory/indice.md), sezione «Fuori da
   `memory/`».
-- Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le regole di lavoro (vanno in
-  questo file) e i segreti. Le regole vincolanti stanno solo in `memory/regole.md`.
+- Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le procedure del workflow (vanno
+  in questo file) e i segreti. Le regole numerate su codice, API, test e qualità stanno solo in
+  `memory/regole.md`.
 - Bug nuovi e lavoro futuro vanno in Linear, con la conferma dell'utente (regola 16). In
   [memory/punti-aperti.md](memory/punti-aperti.md) stanno solo i difetti sospetti che non sono
   ancora issue: quando un punto diventa una issue o si chiude, rimuovi la sua voce.
@@ -224,8 +226,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
 - Il bank è `notcursesruby`: lo shim MCP lo ricava dal remote `origin`. Usa i tool
   `mcp__hindsight__*`, non comandi shell. L'unica eccezione è la lettura completa di un periodo con
   `curl` in GET, descritta nella skill.
-- Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra le pagine di
-  conoscenza del bank: sono un consiglio, come il recall.
+- Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra solo il mental
+  model «Apprendimenti ricorrenti e criticità»: è un consiglio, come il recall.
 - **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sul
   codice e sui componenti del lotto; alla ripresa solo nei casi del passo 4 di «Come riprendere il
   lavoro». Riportane l'esito nel piano di `2_work-issue` (regola «Memoria nel piano»):
@@ -243,8 +245,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   sul sintomo, e prima di una domanda all'utente solo nei casi della regola «Prima di una domanda
   all'utente», con una query sul tema della domanda.
 
-- **Pagine**: all'avvio l'hook mostra solo «Apprendimenti ricorrenti e criticità». Le altre pagine
-  del bank si leggono con `mcp__hindsight__get_page` e il loro id:
+- **Pagine**: le 5 pagine di conoscenza del bank non vengono iniettate all'avvio; si leggono con
+  `mcp__hindsight__get_page` e il loro id:
 
   <!-- prettier-ignore -->
   | Pagina | `page_id` |

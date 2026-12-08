@@ -40,8 +40,7 @@
 - Blast Radius mette in coda per la conferma dell'utente ogni comando con `rm` o `rm -rf`, anche sotto
   `~/.claude/tmp` e anche quando lo chiede `2_work-verify` (lotto 8b). Per ripetere una prova usa una cartella nuova
   (`mktemp -d`). `git worktree remove` cancella da solo le cartelle ignorate (`doc`, `.yardoc`, `coverage`,
-  `.review-tmp`), senza `--force`: nella pulizia della review salta l'`rm -rf` di `.review-tmp` che chiedono la
-  sezione «Dopo il report» di `3_independent-review` e il passo 4 del round di `4_review-fix-loop`.
+  `.review-tmp`), senza `--force`: nella pulizia della review non serve `rm -rf` su `.review-tmp`.
 
 ## Submodule e build di notcurses
 
