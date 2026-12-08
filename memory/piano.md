@@ -16,14 +16,16 @@ Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamo
 ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
 ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), lotto 12 (fatto:
 ICH-227, PR #60), lotto 13 (fatto: ICH-231, PR #61), lotto 13b (fatto: ICH-457, PR #62; scelta dell'utente del
-2026-12-05: ICH-231 e ICH-457 in due lotti separati, in due sessioni), lotto 14 (fatto: ICH-483, PR #63), gruppo D (fatto: ICH-591 e ICH-592 nel lotto 29, PR #64), gruppo E (fatto: ICH-554, ICH-556 e ICH-562 nel lotto 30, PR #65), gruppo F (fatto: ICH-540 e ICH-541 nel lotto 31, PR #66), gruppo G (fatto: ICH-590 e ICH-596 nel lotto 32, PR #67), lotto 15 (fatto: ICH-469 e ICH-470, PR #68): l'ordine è finito. Il gruppo H e gli
+2026-12-05: ICH-231 e ICH-457 in due lotti separati, in due sessioni), lotto 14 (fatto: ICH-483, PR #63), gruppo D (fatto: ICH-591 e ICH-592 nel lotto 29, PR #64), gruppo E (fatto: ICH-554, ICH-556 e ICH-562 nel lotto 30, PR #65), gruppo F (fatto: ICH-540 e ICH-541 nel lotto 31, PR #66), gruppo G (fatto: ICH-590 e ICH-596 nel lotto 32, PR #67), lotto 15 (fatto: ICH-469 e ICH-470, PR #68). Poi, scelta dell'utente del 2026-12-08, i bug Medium, un gruppo per
+lotto: gruppo W (ICH-637), gruppo AF (ICH-668), gruppo Z (ICH-640), gruppo N (ICH-619), gruppo S (ICH-630), gruppo AE
+(ICH-658 e ICH-659). Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
-partono; i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
-ICH-619, nata nel lotto 20, ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-630, nata nel lotto 24, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-637, ICH-638 e ICH-639, nate nel lotto 28, e ICH-640, ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, e ICH-647, nata nel lotto 12, e ICH-651, nata nel lotto 13, e ICH-658 e ICH-659, nate nel lotto 13b, e ICH-668 e ICH-669, nate nel lotto 30, e ICH-671, nata nel lotto 31, e ICH-673, ICH-674 e ICH-675, nate nel lotto 32, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
+partono (il prossimo è il 33); i numeri 10–15 restano quelli della storia in git. ICH-603, nata nel lotto 9c, ICH-614, nata nel lotto 19, e
+ICH-620, nata nel lotto 21, e ICH-621, ICH-622 e ICH-624, nate nel lotto 22, e ICH-635 e ICH-636, nate nel lotto 27, e ICH-638 e ICH-639, nate nel lotto 28, e ICH-642 e ICH-643, nate nel lotto 10, e ICH-646, nata nel lotto 11, e ICH-647, nata nel lotto 12, e ICH-651, nata nel lotto 13, e ICH-669, nata nel lotto 30, e ICH-671, nata nel lotto 31, e ICH-673, ICH-674 e ICH-675, nate nel lotto 32, non hanno un posto nell'ordine: lo sceglie l'utente. ICH-463 e ICH-542 sono in Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
-Nessun lotto in coda: il prossimo lavoro lo sceglie l'utente fra le issue senza un posto nell'ordine.
+Nessun lotto numerato in coda: i gruppi dell'ordine prendono il numero quando partono.
 
 ## Gruppi
 
