@@ -377,7 +377,8 @@ module Notcurses
     CONJUNCT_LINKERS = [0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0,
                         0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack('U*').freeze
     # Cerca sui byte: un testo senza virama esce senza decodificare i caratteri (6 MB in 4-5 ms, 2026-12-07).
-    CONJUNCT_LINKER_BYTES = Regexp.union(CONJUNCT_LINKERS.chars.map(&:b))
+    # frozen: Regexp.union, a differenza di un letterale, non lo è, e un Ractor non principale non la leggerebbe
+    CONJUNCT_LINKER_BYTES = Regexp.union(CONJUNCT_LINKERS.chars.map(&:b)).freeze
     CONJUNCT_LINKER = /[#{CONJUNCT_LINKERS}](?![\u200C\u200D])/
 
     # Il testo con U+200C (ZWNJ) dopo ogni virama di {CONJUNCT_LINKERS} che non ha già dopo U+200C o U+200D.
