@@ -236,10 +236,12 @@ module Notcurses
     # e altre 12 scritture. Gurmukhi, tamil e kannada non servono: anche Kitty
     # li disegna larghi 2.
     #
-    # Costo (misura del 2026-12-07, Ruby 4.0.7 e 3.1.7): un testo breve senza
-    # virama 0,3-0,4 µs, con un coniugato 1,5-1,9 µs; 6 MB senza virama
-    # 4-5 ms. Caso peggiore misurato: 6 MB di hindi (409 089 virama),
-    # 163-252 ms.
+    # Costo (misure del 2026-12-07 e del 2026-12-08, Ruby 4.0.7 e 3.1.7): un
+    # testo breve senza virama 0,3-0,4 µs, con un coniugato 1,5-1,9 µs. Su
+    # 6 MB: ASCII e CJK 3-5 ms, perché il testo non ha i byte con cui
+    # cominciano i virama; un testo con quei byte ma senza virama
+    # (devanagari, thai, emoji) 94-219 ms; hindi 149-239 ms. Caso peggiore
+    # misurato: 6 MB di sole coppie consonante + virama, 235-471 ms.
     #
     # @param text [String]
     # @return [String] String UTF-8 nuova, anche se non cambia
