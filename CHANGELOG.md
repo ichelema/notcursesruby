@@ -191,7 +191,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   temporaneo (`fill.c:448-451`): un `Plane#resize` dal callback restringeva il framebuffer e la copia scriveva
   oltre l'heap (SIGSEGV, «malloc: top chunk is corrupt»). Ora un `resize`, `resize_region` o `resize_maximize`
   sul piano in rotazione solleva `PlaneError`; il C riceve -1 e salta la copia, e l'errore esce dal metodo che ha
-  iniziato la rotazione. Anche un secondo `rotate_cw`/`rotate_ccw` sullo stesso piano solleva `PlaneError`. Un
+  iniziato la rotazione. Anche il resizecb `:maximize`, che ora passa da un trampolino Ruby, e un secondo
+  `rotate_cw`/`rotate_ccw` sullo stesso piano sollevano `PlaneError`. Un
   callback che cattura l'errore lascia completare la rotazione. Un blit `:pixel` sul piano in rotazione resta fuori
   dal controllo (ICH-681).
 - `Notcurses::UI::LogView`: anche le righe finite tengono al massimo `max_line_bytes:` byte (default 65 536), gli

@@ -65,10 +65,11 @@ module Notcurses
   class Plane
     include Resource
 
-    # Simboli accettati da resize: e da {#set_resize_callback}. :maximize e
-    # :realign usano le funzioni C; :marginalized e :placewithin usano
-    # {#resize_marginalized} e {#resize_placewithin}, scritti in Ruby perché
-    # le versioni C di 3.0.17 spostano il piano fuori dal genitore.
+    # Simboli accettati da resize: e da {#set_resize_callback}. :realign usa la
+    # funzione C; :maximize passa dal trampolino Ruby di {#maximize_callback},
+    # così la guardia di rotazione vale anche nel callback; :marginalized e
+    # :placewithin usano {#resize_marginalized} e {#resize_placewithin}, scritti
+    # in Ruby perché le versioni C di 3.0.17 spostano il piano fuori dal genitore.
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
     # Funzioni C dei callback nativi.
@@ -468,7 +469,8 @@ module Notcurses
     def self.resize_function(context, resize)
       case resize
       when nil then [nil, nil]
-      when :maximize, :realign then [native_function(NATIVE_RESIZE_CALLBACKS.fetch(resize)), resize]
+      when :maximize then [ruby_resize_function(context, ->(plane) { plane.maximize_callback }), resize]
+      when :realign then [native_function(NATIVE_RESIZE_CALLBACKS.fetch(resize)), resize]
       when :marginalized then [ruby_resize_function(context, ->(plane) { plane.resize_marginalized }), resize]
       when :placewithin then [ruby_resize_function(context, ->(plane) { plane.resize_placewithin }), resize]
       when Symbol
@@ -783,6 +785,16 @@ module Notcurses
         Util.check!(rc, PlaneError, "ncplane_resize_maximize")
         self
       end
+    end
+
+    # Richiama +ncplane_resize_maximize+ dal trampolino Ruby del resizecb
+    # :maximize: la guardia di rotazione vale anche qui (ICH-637).
+    # @api private
+    # @raise [PlaneError] se il piano è in rotazione o se il C fallisce
+    def maximize_callback
+      ptr = to_ptr
+      @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
+      Util.check!(FFI.ncplane_resize_maximize(ptr), PlaneError, "ncplane_resize_maximize")
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
@@ -1446,10 +1458,12 @@ module Notcurses
     # nell'ordine che si vede (vedi "Righe dopo uno scroll" nella classe).
     #
     # Durante la rotazione il piano non si può ridimensionare né ruotare di
-    # nuovo: il C di 3.0.17 copia le celle dopo un resize con le dimensioni del
-    # piano temporaneo (fill.c:448-451) e scriverebbe oltre il framebuffer. Un
+    # nuovo: il resize invoca i callback dei figli (notcurses.c:804-812, 1006) e
+    # rotate_merge copia le celle con le dimensioni del piano temporaneo
+    # (fill.c:446-451), scrivendo oltre il framebuffer. Un
     # callback di resize che chiama {#resize}, {#resize_region} o
-    # {#resize_maximize} sul piano riceve PlaneError; il C riceve -1 e salta la
+    # {#resize_maximize} sul piano riceve PlaneError, come il resizecb nativo
+    # :maximize (che passa da {#maximize_callback}); il C riceve -1 e salta la
     # copia, poi l'errore esce dal metodo e il piano resta ridimensionato e
     # vuoto. Se il callback cattura l'errore, il C riceve 0 e la rotazione
     # completa normalmente. Un blit +:pixel+ sul piano in rotazione
