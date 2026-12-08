@@ -1469,8 +1469,9 @@ module Notcurses
     end
 
     # Solleva se il piano è in rotazione: un resize o una seconda rotazione
-    # dallo stesso piano corromperebbe il framebuffer (il C di 3.0.17 copia con
-    # le dimensioni del piano temporaneo, fill.c:448-451).
+    # dallo stesso piano corromperebbe il framebuffer. Il resize invoca i
+    # callback dei figli (notcurses.c:804-812, 1006) e rotate_merge copia con le
+    # dimensioni del piano temporaneo (fill.c:446-451).
     # @api private
     # @param what [String] metodo che chiede l'operazione
     # @param address [Integer] indirizzo del piano
