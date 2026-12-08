@@ -5,8 +5,9 @@ Aggiornato il 2026-12-08. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #68 (lotto 15, ICH-469 e ICH-470), merge `51bbf3d`. Le issue sono a Done. Con il
-  lotto 15 l'ordine dei lavori di [memory/piano.md](memory/piano.md) è finito: nessun lotto in coda.
+- Ultimo merge su `master`: PR #68 (lotto 15, ICH-469 e ICH-470), merge `51bbf3d`. Le issue sono a Done. Dopo il
+  lotto 15 l'utente ha scelto un ordine nuovo (2026-12-08, [memory/piano.md](memory/piano.md)): i 6 bug Medium, un
+  gruppo per lotto, ICH-637, ICH-668, ICH-640, ICH-619, ICH-630, poi ICH-658 con ICH-659.
 - Chiusura del lotto 15 fatta: memoria (`ed5b964`), commento di chiusura sulla PR #68 (esito di simplify e review;
   verify non eseguito, il comportamento non cambia), decisioni dell'utente nei commenti di ICH-469 e ICH-470, retain in
   Hindsight (operazione `6e402f58-9a7f-4e44-a598-59ba4e65050e`). Il record delle metriche della PR #68 lo scrive
@@ -44,19 +45,19 @@ Aggiornato il 2026-12-08. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. L'ordine dei lavori è finito: chiedi all'utente quale lavoro fare fra le issue senza un posto (prima voce di
-   «Decisioni che servono all'utente»). Le note delle issue e i gruppi sono in [memory/piano.md](memory/piano.md),
-   sezione «Gruppi», e in [memory/fase-backlog.md](memory/fase-backlog.md). Con la scelta dell'utente, scrivi il nuovo
-   ordine in `memory/piano.md`, poi esegui il passo 0 del primo lotto e proponi `1_create-worktree`.
+3. Lotto 33, gruppo W di [memory/piano.md](memory/piano.md): ICH-637 (corruzione della memoria in `Plane#rotate_cw` e
+   `#rotate_ccw` quando il callback di resize di un figlio ridimensiona il piano), prefisso `bug`. Se il passo 0 non è
+   già stato fatto in questa sessione, eseguilo (problema, causa, dati, scelte aperte, con un esempio), poi proponi:
+
+   ```text
+   /trinity:workflow:1_create-worktree master ICH-637
+   ```
 
 ## Decisioni che servono all'utente
 
-- Il prossimo lavoro e il suo ordine, fra le 27 issue in Backlog senza un posto: ICH-673, ICH-674 e ICH-675 (lotto 32,
-  gruppo AI: larghezze dei grapheme indiani fra notcurses e terminali), ICH-671 (lotto 31, gruppo AH), ICH-668 e
-  ICH-669 (lotto 30, gruppi AF e AG), ICH-658 e ICH-659 (lotto 13b, gruppo AE), ICH-651 (lotto 13), ICH-647 (lotto
-  12), ICH-646 (lotto 11), ICH-640, ICH-642 e ICH-643 (lotto 10), ICH-637, ICH-638 e ICH-639 (lotto 28), ICH-635 e
-  ICH-636 (lotto 27), ICH-630 (lotto 24), ICH-603, ICH-614, ICH-619, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q
-  (ICH-622).
+- Il posto nell'ordine delle 20 issue Low ancora senza un posto: ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-671
+  (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636,
+  ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q (ICH-622).
 - PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
   Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
   scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
