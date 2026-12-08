@@ -30,7 +30,9 @@ module Notcurses
   #
   # Callback. Dentro un callback chiamato da notcurses (resize:, widget) non si
   # possono distruggere o riparentare piani: il C sta ancora percorrendo le sue
-  # liste (use-after-free). Il wrapper lo impedisce con un'eccezione.
+  # liste (use-after-free). Il wrapper lo impedisce con un'eccezione. Né si può
+  # ridimensionare o ruotare di nuovo il piano che è in rotazione (vedi
+  # {#rotate_cw}): il C copierebbe oltre il framebuffer.
   #
   # Righe dopo uno scroll. Dopo il primo scroll notcurses 3.0.17 sbaglia
   # l'ordine delle righe quando duplica, ridimensiona, ruota, fonde o sfuma un
@@ -368,7 +370,9 @@ module Notcurses
     # @param vscroll [Boolean] NCPLANE_OPTION_VSCROLL: scorre verticalmente
     # @param resize [Symbol, #call, nil] callback quando il genitore cambia
     #   dimensione: :maximize, :realign, :marginalized (solo con margins:),
-    #   :placewithin (vedi {RESIZE_CALLBACKS}) o un oggetto con +call(plane)+
+    #   :placewithin (vedi {RESIZE_CALLBACKS}) o un oggetto con +call(plane)+.
+    #   Un callback che ridimensiona il piano durante una sua rotazione riceve
+    #   PlaneError (vedi {Plane#rotate_cw})
     # @return [Plane] il figlio; con un blocco, il valore del blocco (il figlio
     #   viene distrutto alla fine)
     # @raise [PlaneError] se +ncplane_create+ fallisce
@@ -610,8 +614,9 @@ module Notcurses
     # @param rows [Integer] nuove righe, >= 1
     # @param cols [Integer] nuove colonne, >= 1
     # @return [self]
-    # @raise [PlaneError] se il resize fallisce (per esempio sullo stdplane) o
-    #   se fallisce un callback nativo di un figlio (il resize resta applicato)
+    # @raise [PlaneError] se il resize fallisce (per esempio sullo stdplane), se
+    #   il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un callback
+    #   nativo di un figlio (il resize resta applicato)
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     # @raise [TypeError, ArgumentError] se rows o cols non sono validi
     # @raise [ClosedError] se il piano è chiuso
@@ -620,6 +625,7 @@ module Notcurses
         Util.integer!(rows, "rows", 1..Util::UINT32.max)
         Util.integer!(cols, "cols", 1..Util::UINT32.max)
         ptr = to_ptr
+        @context.rotation_in_progress!(ptr.address, "Plane#resize")
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
         rc |= FFI.ncplane_resize_simple(ptr, rows, cols)
@@ -684,7 +690,8 @@ module Notcurses
     # @param x_off [Integer] <= 0
     # @return [self]
     # @raise [PlaneError] se il resize fallisce (stdplane, regione fuori dal
-    #   piano) o se fallisce un callback nativo di un figlio
+    #   piano), se il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un
+    #   callback nativo di un figlio
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def resize_region(rows:, cols:, keep_y: 0, keep_x: 0, keep_rows: 0, keep_cols: 0, y_off: 0, x_off: 0)
@@ -714,6 +721,7 @@ module Notcurses
         end
 
         ptr = to_ptr
+        @context.rotation_in_progress!(ptr.address, "Plane#resize_region")
         # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:842-849): prima
         # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
@@ -760,12 +768,13 @@ module Notcurses
     # sullo stdplane, che il wrapper non può raddrizzare.
     #
     # @return [self]
-    # @raise [PlaneError] se il resize fallisce o se fallisce un callback
-    #   nativo di un figlio
+    # @raise [PlaneError] se il resize fallisce, se il piano è in rotazione
+    #   (vedi {#rotate_cw}) o se fallisce un callback nativo di un figlio
     # @raise [ClosedError] se il piano è chiuso
     def resize_maximize
       Guard.run do
         ptr = to_ptr
+        @context.rotation_in_progress!(ptr.address, "Plane#resize_maximize")
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
         rc |= FFI.ncplane_resize_maximize(ptr)
@@ -859,8 +868,10 @@ module Notcurses
     # solleva un'eccezione, il C riceve -1 e l'eccezione esce dal metodo che ha
     # causato il resize ({Context#render}, {#resize}, l'output che fa crescere
     # un piano con autogrow, ...). Il callback non può distruggere o
-    # riparentare piani. break, return e throw non possono uscire attraverso il
-    # C: diventano una LocalJumpError, che esce come un'eccezione.
+    # riparentare piani, né ridimensionare il piano durante una sua rotazione
+    # (riceve PlaneError; vedi {#rotate_cw}). break, return e throw non possono
+    # uscire attraverso il C: diventano una LocalJumpError, che esce come
+    # un'eccezione.
     #
     # @param callback [Symbol, #call, nil] uno dei {RESIZE_CALLBACKS}, un
     #   oggetto con +call(plane)+, o nil per toglierlo
@@ -1434,15 +1445,27 @@ module Notcurses
     # conserva niente). Su un piano che ha fatto scroll ruota le righe
     # nell'ordine che si vede (vedi "Righe dopo uno scroll" nella classe).
     #
+    # Durante la rotazione il piano non si può ridimensionare né ruotare di
+    # nuovo: il C di 3.0.17 copia le celle dopo un resize con le dimensioni del
+    # piano temporaneo (fill.c:448-451) e scriverebbe oltre il framebuffer. Un
+    # callback di resize che chiama {#resize}, {#resize_region} o
+    # {#resize_maximize} sul piano riceve PlaneError; il C riceve -1 e salta la
+    # copia, poi l'errore esce dal metodo e il piano resta ridimensionato e
+    # vuoto. Se il callback cattura l'errore, il C riceve 0 e la rotazione
+    # completa normalmente. Un blit +:pixel+ sul piano in rotazione
+    # ({Visual#blit}) non passa da questo controllo: non è supportato (ICH-681).
+    #
     # @return [self]
     # @raise [PlaneError] se la rotazione non è possibile (anche sullo
-    #   stdplane) o se fallisce un callback nativo di un figlio (il piano resta
-    #   ridimensionato e vuoto)
+    #   stdplane), se il piano è già in rotazione, o se un callback di resize
+    #   lo tocca (il piano resta ridimensionato e vuoto)
     # @raise [ClosedError] se il piano è chiuso
     def rotate_cw
       Guard.run do
         ptr = to_ptr
-        rc = keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_cw(ptr) } }
+        rc = @context.rotate_plane!(ptr.address, "Plane#rotate_cw") do
+          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_cw(ptr) } }
+        end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_rotate_cw")
         self
@@ -1453,12 +1476,16 @@ module Notcurses
     # stesse regole di {#rotate_cw}.
     #
     # @return [self]
-    # @raise [PlaneError] se la rotazione non è possibile
+    # @raise [PlaneError] se la rotazione non è possibile, se il piano è già in
+    #   rotazione o se un callback di resize lo tocca (il piano resta
+    #   ridimensionato e vuoto)
     # @raise [ClosedError] se il piano è chiuso
     def rotate_ccw
       Guard.run do
         ptr = to_ptr
-        rc = keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_ccw(ptr) } }
+        rc = @context.rotate_plane!(ptr.address, "Plane#rotate_ccw") do
+          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_ccw(ptr) } }
+        end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_rotate_ccw")
         self
