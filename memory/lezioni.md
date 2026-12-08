@@ -198,9 +198,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - RSpec mette in testa al load path `lib/` e `spec/` della directory corrente: il comando Ruby 3.4.12 di
   [comandi.md](comandi.md) con `-I <worktree>/lib`, lanciato dal checkout principale, carica il `lib/` di `master` e
   dà un rosso falso (review del lotto 19). Lancialo dalla radice del worktree da provare, oppure aggiungi
-  `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`. Con `bundle exec` non basta: il
-  `Gemfile` ha `gemspec`, e Bundler mette nel load path il `lib/` del checkout del `Gemfile` qualunque `-I` passi.
-  Per provare che una spec nuova fallisce con la lib di `master` (regola 11) usa l'rspec di Ruby 3.4.12 senza bundle,
+  `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`. Con `bundle exec` non basta (lotto
+  20). La causa non è il `Gemfile`: non ha `gemspec`, e `bundle exec` da solo non mette `lib/` nel load path
+  (controllato il 2026-12-08). Per provare che una spec nuova fallisce con la lib di `master` (regola 11) usa l'rspec di Ruby 3.4.12 senza bundle,
   con `-I <lib di master>`, da una directory senza `lib/` (lotto 20: con `bundle exec` la spec passava anche su master).
 - Coverage non conta il codice che gira in un Ractor diverso dal principale, come quello dei processi figli: il corpo
   del Ractor dei job lasciava `lib/notcurses/ui/job.rb` all'89,66%, sotto il 90% per file. La spec esegue lo stesso
@@ -287,6 +287,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `allow_any_instance_of(FFI::Pointer).to receive(:get_bytes).and_wrap_original` confronta offset e lunghezza con la
   misura del buffer e restituisce zeri invece di leggere; `TracePoint.new(:c_return)` su una funzione C (per esempio
   `ncplane_dim_yx`) fa da `trap` in un punto preciso (spec di `wide_cells`, PR #65).
+- Una correzione «sicura» di `rubocop -a` può cambiare il significato: in RuboCop 1.91.0
+  `Lint/RedundantSplatExpansion` ha trasformato `[*Array.new(4) { r64 }, pick(...), pick(...), rctl]` in
+  `Array.new(4) { r64 }`, togliendo tre argomenti, e le spec di `inline_reimpl_spec.rb` passavano lo stesso senza
+  provare le funzioni (lotto 15, PR #68). Dopo un `rubocop -a` confronta il bytecode di ogni file cambiato prima e
+  dopo il commit: `RubyVM::InstructionSequence.compile(src, "f.rb", "f.rb", 1).to_a`, togli percorsi,
+  `code_location`, `node_id` e, per le correzioni che spostano righe, i numeri di riga e gli eventi `RUBY_EVENT_*`.
+  Le differenze attese sono forme equivalenti: `alias` → `alias_method`, una coppia `dup`/`pop` per le parentesi
+  attorno a una condizione con `||`, `rescue StandardError` → `rescue`, `.freeze` tolto da un `Range`. Ogni altra
+  differenza va letta. `Style/TrivialAccessors` cambia anche YARD: un `attr_reader` passa dai metodi agli attributi.
+- `.git-blame-ignore-revs` elenca i due commit di formattazione del lotto 15 per SHA: vale solo con il merge
+  `--merge`, che li conserva. Un rebase, uno squash o un amend di quei commit lo svuota senza errori.
 
 ## Scelte di design chiuse
 

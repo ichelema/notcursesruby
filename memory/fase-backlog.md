@@ -72,10 +72,15 @@ Windows.
   `2_work-verify` FAIL (il metodo peggiorava Ghostty: documentato solo per Kitty), un secondo verify PASS e un giro di
   `3_independent-review` hard (6 finding corretti, nessun BLOCKER o HIGH). Le prove su Kitty sono su Xvfb
   ([ambiente.md](ambiente.md)). Il lotto ha aperto ICH-673, ICH-674 e ICH-675 (gruppo AI di [piano.md](piano.md)).
+  Lotto 15 (ICH-469 e ICH-470, PR #68, merge `51bbf3d`): virgolette doppie e tutte le correzioni sicure di RuboCop,
+  `.rubocop_todo.yml` con i soli cop non correggibili in sicurezza, `.git-blame-ignore-revs`; la Fase 1 cambia solo
+  nella forma, con l'approvazione dell'utente. Una correzione «sicura» sbagliata è stata trovata confrontando il
+  bytecode ([lezioni.md](lezioni.md), «Test e coverage»). Un giro di `3_independent-review` soft (2 finding LOW
+  corretti), senza verify: il comportamento non cambia. Con il lotto 15 l'ordine di [piano.md](piano.md) è finito.
   La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-08, dopo il lotto 32, restano 31 issue aperte: 2 nel lotto 15, 27 senza lotto (con
+- Al 2026-12-08, dopo il lotto 15, restano 29 issue aperte: nessuna in un lotto, 27 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-637, ICH-638 e ICH-639 del lotto 28,
   ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
