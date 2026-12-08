@@ -625,7 +625,7 @@ module Notcurses
         Util.integer!(rows, "rows", 1..Util::UINT32.max)
         Util.integer!(cols, "cols", 1..Util::UINT32.max)
         ptr = to_ptr
-        @context.rotation_in_progress!(ptr.address, "Plane#resize")
+        @context.check_not_rotating!("Plane#resize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
         rc |= FFI.ncplane_resize_simple(ptr, rows, cols)
@@ -721,7 +721,7 @@ module Notcurses
         end
 
         ptr = to_ptr
-        @context.rotation_in_progress!(ptr.address, "Plane#resize_region")
+        @context.check_not_rotating!("Plane#resize_region", ptr.address)
         # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:842-849): prima
         # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
@@ -774,7 +774,7 @@ module Notcurses
     def resize_maximize
       Guard.run do
         ptr = to_ptr
-        @context.rotation_in_progress!(ptr.address, "Plane#resize_maximize")
+        @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
         rc |= FFI.ncplane_resize_maximize(ptr)
