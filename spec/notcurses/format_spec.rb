@@ -4,6 +4,13 @@
 
 require_relative '../support/nc_helpers'
 
+module FormatSpecJobs
+  # Job di EventLoop#background: gira in un Ractor non principale.
+  module BreakConjuncts
+    def self.call(texts) = texts.map { |text| Notcurses.break_conjuncts(text) }
+  end
+end
+
 RSpec.describe 'Notcurses: funzioni di formattazione' do
   describe '.metric' do
     it 'formatta con i prefissi del sistema metrico' do
@@ -131,6 +138,121 @@ RSpec.describe 'Notcurses: funzioni di formattazione' do
       expect { Notcurses.strwidth("a\xff".b) }.to raise_error(ArgumentError)
       expect { Notcurses.strwidth("a\0") }.to raise_error(ArgumentError)
       expect { Notcurses.strwidth(nil) }.to raise_error(TypeError)
+    end
+  end
+
+  # ICH-590: Kitty 0.51 disegna largo 1 colonna un coniugato che notcurses e Ghostty contano largo 2.
+  describe '.break_conjuncts' do
+    zwnj = "\u200C"
+    zwj = "\u200D"
+    # i virama che Kitty 0.51 unisce alla consonante dopo (InCB=Linker di Unicode 17)
+    linkers = [
+      0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0, 0xAAF6,
+      0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42
+    ].map { |cp| [cp].pack('U') }
+
+    it 'aggiunge U+200C dopo ognuno dei 20 virama che Kitty unisce alla consonante dopo' do
+      linkers.each do |virama|
+        expect(Notcurses.break_conjuncts("क#{virama}ष")).to eq("क#{virama}#{zwnj}ष"), virama.ord.to_s(16)
+      end
+      expect(Notcurses.break_conjuncts("क\u094Dषab")).to eq("क\u094D#{zwnj}षab")
+      expect(Notcurses.break_conjuncts("स\u094Dत\u094Dर")).to eq("स\u094D#{zwnj}त\u094D#{zwnj}र")
+      expect(Notcurses.break_conjuncts("नमस\u094Dत\u0947")).to eq("नमस\u094D#{zwnj}त\u0947")
+    end
+
+    it 'aggiunge U+200C anche dopo un virama in coda, che Kitty unisce alla scrittura dopo' do
+      expect(Notcurses.break_conjuncts("क\u094D")).to eq("क\u094D#{zwnj}")
+    end
+
+    it 'lascia un virama seguito da U+200C o da U+200D (la mezza forma) ed è idempotente' do
+      expect(Notcurses.break_conjuncts("क\u094D#{zwnj}ष")).to eq("क\u094D#{zwnj}ष")
+      expect(Notcurses.break_conjuncts("क\u094D#{zwj}ष")).to eq("क\u094D#{zwj}ष")
+      once = Notcurses.break_conjuncts("क\u094Dषत\u094Dर\u093Fय क\u094D")
+      expect(Notcurses.break_conjuncts(once)).to eq(once)
+    end
+
+    it 'lascia i testi senza virama che lega e restituisce sempre una String UTF-8 nuova' do
+      ['', 'abc', '漢字', "ਕ\u0A4Dਸ", "க\u0BCDஷ", "ಕ\u0CCDಷ"].each do |text|
+        result = Notcurses.break_conjuncts(text)
+        expect(result).to eq(text)
+        expect(result).not_to be(text)
+        expect(result.encoding).to eq(Encoding::UTF_8)
+      end
+      expect(Notcurses.break_conjuncts("क\u094Dष".b)).to eq("क\u094D#{zwnj}ष")
+      expect(Notcurses.break_conjuncts('abc')).not_to be_frozen # 'abc' è frozen (frozen_string_literal)
+    end
+
+    it 'non cambia le colonne di notcurses' do
+      ["क\u094Dष", "नमस\u094Dत\u0947", "क\u094Dषत\u094Dर\u093Fय", "ক\u09CDষ", "ក\u17D2ស", "क\u094D#{zwj}ष"].each do |text|
+        expect(Notcurses.strwidth(Notcurses.break_conjuncts(text))).to eq(Notcurses.strwidth(text)), text
+      end
+    end
+
+    it 'rifiuta i testi che non sono UTF-8 valido' do
+      expect { Notcurses.break_conjuncts(nil) }.to raise_error(TypeError)
+      expect { Notcurses.break_conjuncts("a\xff".b) }.to raise_error(ArgumentError)
+      expect { Notcurses.break_conjuncts("a\0") }.to raise_error(ArgumentError)
+    end
+
+    # Regola 21: Ruby 4.0 (Unicode 17) unisce i coniugati come Kitty, Ruby 3.1-3.4 no.
+    it 'usa i virama che la versione di Unicode di Ruby unisce, quando Ruby unisce i coniugati' do
+      if "क\u094Dष".grapheme_clusters.size == 1
+        marks = [*0x300...0xD800, *0xE000..0x1FFFF].map { |cp| [cp].pack('U') }.grep(/\p{M}/)
+        joining = marks.select { |mark| "क#{mark}ष".grapheme_clusters.size == 1 }
+        expect(joining).to match_array(linkers)
+      else
+        expect("क\u094Dष".grapheme_clusters.size).to eq(2)
+        expect(Notcurses.break_conjuncts("क\u094Dष")).to eq("क\u094D#{zwnj}ष")
+      end
+    end
+
+    context 'con un piano' do
+      include_context 'con un contesto notcurses'
+
+      # Review della PR #67: una costante non frozen non si legge da un Ractor non principale. La prova passa da
+      # EventLoop#background, il caso d'uso: su Ruby 3.x un take diretto dal Ractor principale si blocca dopo il
+      # primo job della suite (il thread di consegna aspetta già un Ractor).
+      it 'funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth' do
+        texts = ['abc', [0x0915, 0x094D, 0x0937].pack('U*')]
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        result = :timeout
+        on_error = lambda do |error|
+          result = error
+          ev.stop
+        end
+        ev.background(FormatSpecJobs::BreakConjuncts, texts, on_error: on_error) do |value|
+          result = value
+          ev.stop
+        end
+        ev.run
+        expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
+      end
+
+      # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
+      # Unicode 16, U+11F42 da Unicode 15) forma con U+200C un grapheme largo 0, e Plane#putstr lo rifiuta.
+      it 'Plane#putstr rifiuta il testo del metodo per un virama che Ruby non conosce, e lo scrive negli altri casi' do
+        [[0x11390, 0x113D0], [0x11F12, 0x11F42], [0x0915, 0x094D]].each do |consonant, virama|
+          text = Notcurses.break_conjuncts([consonant, virama, consonant].pack('U*'))
+          nc.stdplane.create_child(rows: 1, cols: 8) do |plane|
+            if [virama].pack('U').match?(/\p{Cn}/)
+              expect { plane.putstr(text, y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+            else
+              expect(plane.putstr(text, y: 0, x: 0)).to eq(Notcurses.strwidth(text))
+            end
+          end
+        end
+      end
+
+      it 'Plane#putstr scrive il testo in celle separate e contents lo restituisce' do
+        text = Notcurses.break_conjuncts("क\u094Dषab")
+        nc.stdplane.create_child(rows: 1, cols: 8) do |plane|
+          plane.putstr(text, y: 0, x: 0)
+          expect([plane.at(y: 0, x: 0).egc, plane.at(y: 0, x: 1).egc, plane.at(y: 0, x: 2).egc])
+            .to eq(["क\u094D#{zwnj}", 'ष', 'a'])
+          expect(plane.contents.rstrip).to eq(text)
+        end
+      end
     end
   end
 end

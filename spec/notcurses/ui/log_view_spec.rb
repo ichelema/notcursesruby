@@ -50,7 +50,7 @@ RSpec.describe Notcurses::UI::LogView do
 
   # Review mirata di ICH-232: con l'egcpool pieno putstr solleva PlaneError, che il ripiego di put_text non prendeva.
   it "con l'egcpool pieno un EGC lungo diventa \"?\": append non solleva" do
-    view = log(3, cols: 4)
+    view = log(3, cols: 4, max_line_bytes: 6_000_001) # consiglio dello YARD: righe più lunghe del default (ICH-596)
     big = ->(c) { "#{c}#{"\u0301" * 3_000_000}\n" }
     expect { view.append(%w[a b c].map(&big).join) }.not_to raise_error
     expect(lines(view).map(&:bytesize)).to eq([6_000_001, 6_000_001, 1])
@@ -109,9 +109,9 @@ RSpec.describe Notcurses::UI::LogView do
   # ICH-230: la riga non finita ha un limite in byte e "\r" sostituisce la riga.
   def partial_bytes(view) = view.instance_variable_get(:@partial).bytesize
 
-  it '1 MiB senza "\n" lascia la riga non finita entro max_partial_bytes (default 65 536)' do
+  it '1 MiB senza "\n" lascia la riga non finita entro max_line_bytes (default 65 536)' do
     view = log(1)
-    expect(view.max_partial_bytes).to eq(65_536)
+    expect(view.max_line_bytes).to eq(65_536)
     256.times { view.append('x' * 4096) }
     expect(partial_bytes(view)).to eq(65_536)
     view.append('y' * 1_048_576) # anche in un solo blocco
@@ -120,7 +120,7 @@ RSpec.describe Notcurses::UI::LogView do
   end
 
   it 'oltre il limite toglie i byte più vecchi senza spezzare un carattere UTF-8' do
-    view = log(1, max_partial_bytes: 4)
+    view = log(1, max_line_bytes: 4)
     view.append('a漢字') # 7 byte: il taglio a 3 cade dentro 漢
     expect(view.lines).to eq(['字'])
     emoji = '😀'.b
@@ -146,7 +146,7 @@ RSpec.describe Notcurses::UI::LogView do
 
   # Review di ICH-230: i "\r" in coda contavano nel limite, e il taglio toglieva il testo.
   it 'i "\r" in coda oltre il limite non cancellano il testo della riga non finita' do
-    view = log(1, max_partial_bytes: 4)
+    view = log(1, max_line_bytes: 4)
     view.append("abc\r\r\r\r\r")
     expect(view.lines).to eq(['abc'])
     view.append("\n")
@@ -157,7 +157,7 @@ RSpec.describe Notcurses::UI::LogView do
     expect([view.lines, partial_bytes(view)]).to eq([['progress 50%'], 13])
     # review mirata: il "\r" in coda non conta nel limite, anche con un testo lungo quanto il limite
     %w[😀 abcd].each do |text|
-      view = log(1, max_partial_bytes: 4)
+      view = log(1, max_line_bytes: 4)
       [text, "\r", "\n"].each { |data| view.append(data) }
       expect(view.lines).to eq([text])
     end
@@ -169,12 +169,54 @@ RSpec.describe Notcurses::UI::LogView do
     expect([view.lines, lines(view)]).to eq([['20%', 'ok', ''], ['20%', 'ok', '']])
   end
 
+  # ICH-596: anche le righe finite hanno il limite in byte.
+  it 'una riga finita arrivata a blocchi da 8192 byte resta entro il limite (prima: 70 624 byte)' do
+    view = log(1)
+    chunk = 'x' * 8192
+    (300_000 / 8192).times { view.append(chunk) }
+    view.append("#{"x" * (300_000 % 8192)}\n")
+    expect(view.lines.map(&:bytesize)).to eq([65_536])
+  end
+
+  it 'una riga finita in un solo append resta entro il limite, con gli ultimi byte' do
+    view = log(1)
+    view.append("#{"a" * 1_048_575}b\n")
+    expect(view.lines).to eq(["#{"a" * 65_535}b"])
+  end
+
+  it 'il taglio di una riga finita non spezza un carattere UTF-8' do
+    view = log(1)
+    view.append("a#{"漢" * 21_846}\n") # 65 539 byte: il taglio a 3 cade dentro il primo 漢
+    expect(view.lines).to eq(['漢' * 21_845])
+  end
+
+  it 'in una riga finita il limite vale per il testo dopo l\'ultimo "\r"' do
+    view = log(2)
+    view.append("ok#{"\r" * 100_000}\n#{"x" * 100_000}\rdone\n")
+    expect(view.lines).to eq(%w[ok done])
+  end
+
+  it 'le righe tenute non trattengono il buffer del blocco da cui vengono' do
+    require 'objspace'
+    retained = ->(str) { ObjectSpace.memsize_of(str) + ObjectSpace.reachable_objects_from(str).grep(String).sum { ObjectSpace.memsize_of(_1) } }
+    stored = ->(view) { view.instance_variable_get(:@lines) + [view.instance_variable_get(:@partial)] }
+    # 2000 byte: una fetta corta Ruby la copia nell'oggetto, una lunga condivide il buffer. La riga non finita "q"
+    # non cambia, ma è l'ultima parte di split: condivide il buffer di tutto il blocco.
+    tail = log(3)
+    tail.append("#{"y" * 4_000_000}\r#{"d" * 2000}\n#{"w" * 4_000_000}\n#{"q" * 2000}")
+    cut = log(1)
+    cut.append("#{"z" * 4_000_000}\r#{"p" * 2000}")
+    GC.start
+    expect([stored.call(tail).map(&:bytesize), stored.call(cut).map(&:bytesize)]).to eq([[2000, 65_536, 2000], [2000]])
+    expect([stored.call(tail).sum(&retained), stored.call(cut).sum(&retained)]).to all(be < 100_000)
+  end
+
   it 'valida gli argomenti; chiuso solleva ClosedError' do
     view = log(1)
     expect { view.append(:x) }.to raise_error(TypeError)
     expect { described_class.new(app.root, max_lines: 0) }.to raise_error(ArgumentError)
-    expect { described_class.new(app.root, max_partial_bytes: 3) }.to raise_error(ArgumentError)
-    expect { described_class.new(app.root, max_partial_bytes: '4') }.to raise_error(TypeError)
+    expect { described_class.new(app.root, max_line_bytes: 3) }.to raise_error(ArgumentError)
+    expect { described_class.new(app.root, max_line_bytes: '4') }.to raise_error(TypeError)
     view.close
     expect { view.append('x') }.to raise_error(Notcurses::ClosedError)
     expect { view.clear }.to raise_error(Notcurses::ClosedError)
