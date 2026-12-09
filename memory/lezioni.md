@@ -541,27 +541,22 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   subagente (studio ICH-600, Gemini 4 Neon). Una skill che gira come agente separato, per esempio `trinity:linear`,
   dentro quel reviewer fallisce con 404 `model_not_found`: usa il modello base dell'agente litellm-bridge, senza la
   riga `[litellm-model: ...]`. Nel prompt metti il testo delle issue e indica `linear.py query` per altre letture.
-  Fino al 2026-12-04 la mod si chiamava `gpt-bridge` e la riga `[gpt-model: ...]`: le voci dei lotti qui sotto usano
-  i nomi di allora.
+  Fino al 2026-12-04 la mod si chiamava `gpt-bridge` e la riga `[gpt-model: ...]`.
 - Un reviewer GPT può finire senza report. Cause viste nel 2026-11: il tunnel SSH verso LiteLLM (porta 4000, host
   `litellm-vps`) cadeva dopo pochi minuti, con `ssh` uscito con 144 e nessun errore; il modello rispondeva
   `usage_limit_reached` (si vede con una richiesta diretta al proxy); il subagente non chiamava l'hand-back. Prima di
   rilanciare manda all'agente `SendMessage` con la richiesta del report: dopo una caduta del tunnel ha recuperato il
-  report. Un agente nuovo con l'istruzione esplicita di consegnare il report ha funzionato quando l'agente si
-  fermava di nuovo.
-- Nel lotto 24 la review con GPT-6.2 Sol (`[gpt-model: claude-gpt-6-2-sol-xhigh]`, verify dei candidati su Fable)
-  ha consegnato il report: il testo della issue e del commento con le decisioni nel prompt, e `linear.py query`
-  indicato al posto della skill, hanno evitato il 404. Il suo subagente di verify ha però lasciato un file non
-  tracciato nel checkout principale (`e`, una riga di grep): dopo una review controlla anche `git status` del
-  checkout principale, non solo il worktree di review.
+  report. Se l'agente risponde con il solo testo, il secondo messaggio chiede la chiamata al tool `SubagentHandback`
+  e dice che il testo della risposta non arriva a nessuno. Se l'agente si ferma ancora, ripiega su
+  `trinity:reviewer`, oppure lancia un agente nuovo con l'istruzione esplicita di consegnare il report.
+- Il subagente di verify di un reviewer può lasciare un file non tracciato nel checkout principale (lotto 24: `e`,
+  una riga di grep): dopo una review controlla anche `git status` del checkout principale, non solo il worktree di
+  review.
 - Nel lotto 25 (PR #54) tre giri di review hanno dato 4, 7 e 1 finding. Il fix di un finding del primo giro
   (`IO#wait_writable` prima del flush) ha introdotto l'unico HIGH del secondo: valeva per ogni descrittore e fermava
   per sempre una `putstr` su una pipe. Prova ogni fix di una review anche sugli altri tipi di output (pipe, file,
   `FILE*` del chiamante), non solo sul caso del finding. Il finding del terzo giro era una frase del `CHANGELOG` che
   metteva tre chiamate C sotto la stessa garanzia, vera solo per due: in un elenco controlla ogni voce sul codice.
-- Nel terzo giro del lotto 25 `gpt-bridge:reviewer` si è fermato due volte senza usare strumenti (24 s e 58 s, meno
-  di 1000 token), anche dopo il `SendMessage` con la richiesta del report. Il ripiego su `trinity:reviewer` ha
-  consegnato il report in circa 9 minuti.
 - Nel lotto 26 (PR #55) due giri di review hanno dato 3 e 2 finding, con un HIGH per giro nello stesso punto:
   `Plane#qrcode` chiama `data.b` sui dati dell'utente, e una sottoclasse di `String` che lo ridefinisce rientra nel
   wrapper dallo stesso thread (`Guard.run` lo permette). Nel primo giro `b` spostava il cursore dopo il controllo; il
@@ -569,18 +564,12 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   metodo che chiama metodi Ruby di un oggetto dell'utente l'ordine è: tutte le chiamate sui dati, poi `to_ptr`, poi i
   controlli di stato, poi il C con sole variabili locali. Un `to_ptr` da solo in testa al metodo tiene `ClosedError`
   prima degli errori degli argomenti.
-- Nel lotto 26 `gpt-bridge:reviewer` ha finito due volte il lavoro (35–39 chiamate ai tool) senza l'hand-back. Nel
-  primo giro è bastato un `SendMessage`. Nel secondo l'agente ha risposto di nuovo con il solo testo, e ha consegnato
-  dopo un secondo messaggio che chiedeva la chiamata al tool `SubagentHandback` e diceva che il testo della risposta
-  non arriva a nessuno.
 - Nel lotto 27 (PR #56) due giri di review hanno dato 4 e 2 finding. L'HIGH del primo giro era un callback di resize
   di un figlio che riallarga il piano durante il blit `:pixel`. Il suo fix, un controllo dei bordi prima di ogni
   resize Ruby, ha introdotto un LOW del secondo giro: errori falsi nel log del C su un piano con un bitmap. Un
   controllo nuovo che legge celle si prova anche su un piano con un bitmap e con `loglevel: :error`. L'altro LOW era
   un assoluto nello YARD («i frame bassi non tornano») smentito da una riga di partenza non provata, la 0: una
-  frase con «mai» o «non» si prova anche ai bordi dell'intervallo. In tutti e due i giri `gpt-bridge:reviewer` ha
-  consegnato il report al primo tentativo e ha letto le issue con `linear.py query`; il fork della skill
-  `trinity:linear` è fallito con il 404 senza effetti.
+  frase con «mai» o «non» si prova anche ai bordi dell'intervallo.
 - Nel lotto 28 (PR #57) la review ha dato 7 finding in un giro, 3 HIGH, tutti nati dai due resize in più di
   `straighten_rows!`. Le spec del lotto non li vedevano per tre motivi. Ogni scrittura di prova dopo il resize
   cominciava con `"\n"` o aveva le coordinate, e nascondeva il cursore di fine riga spostato dal secondo resize: dopo
@@ -588,8 +577,7 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   controllava solo che il processo arrivasse in fondo, non l'ordine delle righe, il numero dei giri e lo spazio nel
   pool. Una spec in un processo figlio aveva un'asserzione condizionata (`if out.include?('fade')`) e il fade veniva
   dopo un'operazione che aveva già corretto lo stato: passava anche con il fix spento. Per una spec di questo tipo
-  spegni il fix a mano e controlla che fallisca. `gpt-bridge:reviewer` ha consegnato il report al primo tentativo.
-  L'utente ha fatto il merge dopo i fix, con gate e CI verdi, senza rilanciare il verify e la review mirata.
+  spegni il fix a mano e controlla che fallisca.
 - Nel lotto 10 (PR #58) due giri di review hanno dato 4 finding (1 HIGH) e 1 finding MEDIUM. Tutti e cinque
   nascevano da un cambio fatto dopo il primo disegno, che le spec del lotto non costruivano: resize del genitore con
   una sezione del menu aperta, `delete` della voce con il fuoco, `add` sopra il fuoco, altezze delle voci che
@@ -600,11 +588,7 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   prima della review, costa pochi minuti. Altre due lezioni dei finding: una geometria ricalcolata in Ruby non prova
   che il C abbia disegnato (dopo un resize fallito `ncmenu_unroll` lascia la sezione aperta senza riquadro); un
   metodo che restituisce `true` per «fatto» controlla lo stato dopo la chiamata C, non la sola chiamata
-  (`Menu#offer_input` e `selected`). Nel primo giro `gpt-bridge:reviewer` ha consegnato il report al primo
-  tentativo. Nel secondo ha finito tre volte senza l'hand-back (50 chiamate ai tool), anche dopo due `SendMessage`,
-  il secondo con la richiesta esplicita del tool `SubagentHandback`: il ripiego su `trinity:reviewer` ha consegnato
-  in circa 10 minuti. L'utente ha fatto il merge dopo il fix del secondo giro, con gate e CI verdi, senza review
-  mirata su quel commit e senza verify.
+  (`Menu#offer_input` e `selected`).
 - Il verify di un blit `:pixel` si fa sul terminale finto a pixel delle spec, perché `ncvt` non ha la grafica a
   pixel. Per vedere lo schermo, lo script salva i byte arrivati al master del pty e `ncvt` li riproduce:
   `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat file"`. Senza `stty -echo` le risposte di Ghostty alle query
@@ -614,8 +598,7 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   cambia o ferma il piano durante una scrittura: aspetta, restringe il piano a 1 colonna, lo allarga. Prima della
   review di un fix che tocca `putstr` o `puttext`, prova un piano con l'autogrow e un figlio con un callback di
   resize, con e senza scrolling. Un fix che anticipa un controllo va provato anche con un callback che cambia la
-  geometria su cui il controllo si basa (finding N2). Il merge è entrato senza un terzo giro di review sui fix del
-  secondo, per scelta dell'utente.
+  geometria su cui il controllo si basa (finding N2).
 - Una spec «il `kill` arriva dopo la prima scrittura C» aggancia `FFI.ncplane_putegc_yx` sul puntatore del piano
   della spec, non `FFI.ncplane_putstr_yx`, che è un ciclo Ruby di una `ncplane_putegc_yx` per EGC
   (`inline_reimpl.rb`). Una spec che prova che `close` aspetta legge `Thread#pending_interrupt?` del thread di
