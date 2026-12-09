@@ -52,18 +52,18 @@ Tra i risultati della risoluzione, scegli in base a:
 
 - La corrispondenza esatta o più vicina al nome chiesto dall'utente
 - Il benchmark score: un punteggio più alto indica una documentazione di qualità migliore
-- Se l'utente ha indicato una versione (per esempio "React 19"), preferisci gli ID specifici per
+- Se l'utente ha indicato una versione (per esempio "RSpec 3.13"), preferisci gli ID specifici per
   versione
 
 ### Passo 3: recupera la documentazione
 
 Chiama `query-docs` con:
 
-- `libraryId`: l'ID Context7 della libreria scelta (per esempio `/vercel/next.js`)
+- `libraryId`: l'ID Context7 della libreria scelta (per esempio `/ffi/ffi`)
 - `query`: cosa cercare nella documentazione della libreria, limitato a un solo concetto
 
-Se la domanda dell'utente copre più concetti distinti (per esempio routing, autenticazione e
-caching), fai una chiamata `query-docs` separata per ogni concetto con lo stesso ID di libreria. Fai
+Se la domanda dell'utente copre più concetti distinti (per esempio struct, callback ed enum di
+`ffi`), fai una chiamata `query-docs` separata per ogni concetto con lo stesso ID di libreria. Fai
 eccezione quando la domanda riguarda l'interazione tra i concetti. Le query combinate diluiscono
 l'ordinamento e restituiscono risultati superficiali per ogni argomento.
 
@@ -82,7 +82,7 @@ Integra la documentazione recuperata nella risposta:
 - **Un argomento per query**: dividi le domande su più argomenti in chiamate `query-docs` separate.
   Risolvi l'ID della libreria una sola volta, poi fai una query per concetto. Fai eccezione quando
   la domanda riguarda l'interazione tra i concetti
-- **Attenzione alle versioni**: quando l'utente nomina una versione ("Next.js 16", "React 19"), usa
+- **Attenzione alle versioni**: quando l'utente nomina una versione ("ffi 1.17", "RSpec 3.13"), usa
   gli ID specifici per versione, se il passo di risoluzione li restituisce
 - **Preferisci le fonti ufficiali**: quando esistono più corrispondenze, preferisci i pacchetti
   ufficiali o principali rispetto ai fork della comunità
