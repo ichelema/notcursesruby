@@ -198,8 +198,8 @@ contare quello che il programma ha scritto). Per i casi senza terminale basta
 - Trappola: uno script bash non interattivo avvia i comandi con `&` e con SIGINT e SIGQUIT ignorati
   (`grep SigIgn /proc/<pid>/status` dà `0x6`). Metti `set -m` nello script che avvia il processo.
 - Un processo fermo nell'init di notcurses (terminale che non risponde mai) esce con SIGTERM o SIGINT in circa 2 s
-  dal lotto 8c (ICH-576: `Util.await_init`, `INIT_GRACE`). Prima del lotto 8c serviva `kill -KILL`, e serve ancora
-  per i casi fuori dal limite, per esempio `Thread#kill`.
+  (ICH-576: `Util.await_init`, `INIT_GRACE`). `kill -KILL` serve per i casi fuori dal limite, per esempio
+  `Thread#kill`.
 
 ## Cosa provare
 
