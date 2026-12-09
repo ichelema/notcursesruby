@@ -487,6 +487,10 @@ RSpec.describe Notcurses::Menu do
         # di larghezza zero: U+3164 è una lettera (Lo), U+0897 è un segno (Mn) solo da Unicode 16 (Ruby 4.0)
         "un nome con il riempitivo hangul U+3164" => '[sec.("File"), :right, sec.("A" + ("\u{3164}" * 3))]',
         "un nome con un segno che Ruby 3.4 non conosce" => '[sec.("File"), :right, sec.(("\u{AD}\u{897}" * 3) + "Z")]',
+        # per Ruby è un grapheme solo, largo 2; notcurses stacca il jamo finale U+11A8 in una cella larga zero
+        # (egcpool.h:119): lo trova solo la misura sul nome intero, non quella per grapheme di Ruby
+        "un nome che notcurses divide diversamente da Ruby" =>
+          '[sec.("File"), :right, sec.("\u{115F}\u{E33}\u{AC00}\u{11A8}" * 3)]',
         "una scorciatoia su un nome con un'emoji ZWJ" => '[sec.("File"), :right, sec.(family + "X", alt_x)]',
         "nomi più grandi dell'egcpool" => "[sec.(big * 3)]"
       }.each do |title, sections_source|
