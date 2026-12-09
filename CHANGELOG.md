@@ -186,6 +186,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Visual#rotate` e `Visual#blit` non usano più un visual già distrutto quando un gestore `trap` li interrompe,
+  chiude il visual e poi chiama `decode`, `decode_loop` o `stream` (ICH-668). Il `close` rinviava la distruzione,
+  ma l'uscita di `decode`, `decode_loop` e `stream`, che sollevano `ClosedError`, chiamava subito
+  `ncvisual_destroy`: `rotate` scriveva poi i pixel in memoria liberata. Ora la distruzione avviene all'uscita
+  dell'operazione più esterna. Fuori da un'altra operazione nello stesso thread, un `close` durante `decode`,
+  `decode_loop` o `stream` distrugge il visual al loro ritorno, come prima.
 - `Plane#rotate_cw` e `#rotate_ccw` non corrompono più la memoria quando un callback di resize di un figlio
   ridimensiona il piano durante la rotazione (ICH-637). Il C di 3.0.17 copia le celle con le dimensioni del piano
   temporaneo (`fill.c:448-451`): un `Plane#resize` dal callback restringeva il framebuffer e la copia scriveva

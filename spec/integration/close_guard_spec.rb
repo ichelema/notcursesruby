@@ -1314,4 +1314,109 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
   end
+
+  # ICH-668: un gestore trap che chiude il visual durante un'operazione che lo
+  # usa, e poi chiama decode, decode_loop o stream, non lo fa distruggere
+  # dall'uscita di visual_guard: la distruzione resta all'uscita
+  # dell'operazione più esterna.
+  describe "gestore trap che chiude il visual e chiama decode, decode_loop o stream (ICH-668)" do
+    # Il gestore gira al ritorno di ncvisual_resize_noninterpolative (a rotate
+    # restano la lettura dei campi privati e put_bytes) o subito prima di
+    # ncvisual_blit. ncvisual_destroy con un'operazione in corso fa uscire il
+    # figlio con 6 prima di liberare il visual: anche senza il fix il puntatore
+    # non viene usato dopo il rilascio.
+    ops = {
+      "rotate" => ["def ncvisual_resize_noninterpolative(v, *rest) = super.tap { fire }",
+        "v.rotate(Math::PI / 2)", :write],
+      "blit" => ["def ncvisual_blit(nc, v, *rest) = (fire; $log << :blit; super)",
+        "v.blit(plane: nc.stdplane, blitter: :ascii)", :blit]
+    }
+    calls = {"decode" => "v.decode", "decode_loop" => "v.decode_loop", "stream" => "v.stream(plane: nc.stdplane)"}
+    ops.each do |op, (hook, action, use)|
+      calls.each do |name, call|
+        it "Visual##{op}: il gestore che chiude il visual e chiama #{name} non anticipa ncvisual_destroy" do
+          expect_exit(<<~RUBY)
+            #{prelude}
+            $log = []
+            $armed = false
+            $watch = false
+            def fire
+              return unless $armed
+
+              $armed = false
+              $watch = true
+              Process.kill('USR1', Process.pid) # il gestore gira prima del ritorno di kill
+            end
+            Notcurses::FFI.singleton_class.prepend(Module.new do
+              #{hook}
+              def ncvisual_destroy(v)
+                if Notcurses::Guard.busy.positive?
+                  warn "ncvisual_destroy con un'operazione in corso: \#{$log.inspect}"
+                  exit!(6)
+                end
+                $log << :destroy
+                super
+              end
+            end)
+            ::FFI::Pointer.prepend(Module.new { def put_bytes(*) = super.tap { $log << :write if $watch } })
+            nc = Notcurses::Context.new(**CTX_OPTS)
+            v = Notcurses::Visual.from_file(MKV)
+            trap('USR1') do
+              v.close
+              begin
+                #{call}
+                $log << :eseguita
+              rescue Notcurses::ClosedError
+                $log << :closed_error
+              end
+            end
+            $armed = true
+            #{action}
+            $watch = false
+            warn $log.inspect
+            exit($log == [:closed_error, #{use.inspect}, :destroy] && v.closed? ? 0 : 4)
+          RUBY
+        end
+      end
+    end
+
+    # Fuori da un'operazione esterna la distruzione resta all'uscita di stream,
+    # nel suo thread, anche con un'operazione in corso in un altro thread: la
+    # Guard.run di stream non conta come operazione esterna.
+    it "Visual#close durante Visual#stream distrugge il visual al ritorno, anche con un'operazione di un altro thread" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        $inside = Queue.new
+        $destroyed = {}
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncvisual_stream(nc, v, *rest)
+            $inside << true
+            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # la chiamata C senza GVL
+            super
+          end
+          def ncvisual_destroy(v) = ($destroyed[v.address] = Thread.current; super)
+        end)
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        v = Notcurses::Visual.from_file(MKV)
+        addr = v.to_ptr.address
+        ready = Queue.new
+        release = Queue.new
+        other = Thread.new { Notcurses::Guard.run { ready << true; release.pop } }
+        ready.pop
+        closer = Thread.new { $inside.pop; v.close }
+        begin
+          v.stream(blitter: :ascii, timescale: 0.01)
+          exit 3
+        rescue Notcurses::ClosedError
+          at_return = $destroyed[addr]
+        end
+        closer.join
+        release << true
+        other.join
+        nc.close
+        warn "distrutto da \#{at_return.inspect}"
+        exit(at_return.equal?(Thread.main) ? 0 : 4)
+      RUBY
+    end
+  end
 end

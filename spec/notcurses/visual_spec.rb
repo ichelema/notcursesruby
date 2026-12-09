@@ -684,12 +684,15 @@ RSpec.describe Notcurses::Visual do
       end
 
       # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
-      # sollevano ClosedError, come su master e come stream, e non VisualError.
+      # sollevano ClosedError, come su master e come stream, e non VisualError. ICH-668: anche decode, decode_loop
+      # e stream, che all'uscita lasciano la distruzione alla fine di rotate (l'ordine lo prova
+      # spec/integration/close_guard_spec.rb, in un processo figlio).
       it "durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)" do
         described_class.from_file(png) do |v|
           errors = []
           calls = {resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
-                   rotate: -> { v.rotate(1.0) }}
+                   rotate: -> { v.rotate(1.0) }, decode: -> { v.decode }, decode_loop: -> { v.decode_loop },
+                   stream: -> { v.stream(plane: nc.stdplane) }}
           tp = TracePoint.new(:c_return) do |t|
             next unless t.method_id == :ncvisual_resize_noninterpolative && errors.empty?
 
