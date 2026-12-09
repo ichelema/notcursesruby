@@ -44,18 +44,20 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   tramite `post` (ICH-608): un calcolo pesante non ferma più input e render. `job` è un oggetto condivisibile fra
   Ractor che risponde a `call`, di solito un modulo con `self.call`: un altro valore solleva `ArgumentError`, e un
   argomento che non si può copiare solleva nel chiamante. Gli argomenti non condivisibili si copiano nel thread del
-  ciclo: un input grande va passato frozen. Anche il risultato si copia, nel Ractor del job: con `move: true` Ruby
-  3.4 andava in crash con più job che restituiscono String. Uno `StandardError` del job arriva a `on_error:`, con il backtrace del
-  job; senza `on_error:`, e per le altre eccezioni, esce da `run`. `Notcurses::UI::Job#cancel` scarta il risultato,
+  ciclo: un input grande va passato frozen. Il risultato invece non si copia: è il valore finale del Ractor del job
+  (ICH-619), e Thread, IO, Mutex e oggetti con memoria nativa nel risultato non sono supportati. Uno
+  `StandardError` del job arriva a `on_error:` com'è, con la sua classe e il backtrace del job; senza `on_error:`, e
+  per le altre eccezioni, esce da `run`. `Notcurses::UI::Job#cancel` scarta il risultato,
   anche se è già in coda, e il job si ferma se controlla `Notcurses::UI::Job.cancelled?`; all'uscita di `run` i job
   non consegnati ricevono `cancel`, e `run` non li attende. Durante `run`, da un altro thread, `background` solleva
   `Error`, come `async`: usa `post { background(...) }`. La cancellazione è un byte di memoria nativa letto dal
   job, senza un thread nel suo Ractor: il Ractor finisce appena consegna e non ritarda l'uscita del processo. Lo
-  schermo resta pulito: niente warning «experimental» e niente «terminated with exception» su stderr. Su Ruby 3.x,
-  dopo il primo job, il Ractor principale non può più attendere un Ractor (`take`, `Ractor.select`,
-  `Ractor.receive`). Limite noto di Ruby 3.3 e 3.4: con molti job concorrenti che restituiscono molte String il
-  processo si può bloccare nell'attesa del thread che riceve i risultati (nelle prove circa un'esecuzione su
-  quattro con 8 job per 20 volte e 300 String per risultato; mai su Ruby 4.0). `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
+  schermo resta pulito: niente warning «experimental» e niente «terminated with exception» su stderr. Un thread per
+  processo consegna i risultati senza attendere messaggi di Ractor, e l'applicazione può attendere i suoi Ractor.
+  Limite noto di Ruby 3.3 e 3.4: con molti job al lavoro, un'attesa di Ractor dell'applicazione (`take`, `value`,
+  `Ractor.select`, `Ractor.receive`) può bloccare il processo, per un difetto di Ruby (nelle prove, con 8 job per 20
+  volte e un thread che attende di continuo un suo Ractor, 3 esecuzioni su 30 su Ruby 3.3.13 e 1 su 30 su 3.4.12).
+  `examples/demo.rb` disegna un frattale calcolato in un Ractor; `benchmark/ractor/` usa il
   codice finale, e il prototipo `benchmark/ractor/background.rb` esce dal repository.
 - `Notcurses::UI::EventLoop.new` e `App.new` accettano `queue_limit:` (ICH-231): il numero massimo di blocchi di
   `post` in coda. Il default `nil` lascia la coda senza limite, come prima. Con la coda piena `post` da un altro
@@ -186,6 +188,17 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `EventLoop#background` non blocca più il processo su Ruby 3.3 e 3.4 con molti job concorrenti che restituiscono
+  molte String (ICH-619). Il thread che consegnava i risultati li riceveva con `Ractor.receive`, e quell'attesa si
+  bloccava per un difetto di Ruby: con l'API vera, 8 job per 20 volte e 300 String per risultato, 2 esecuzioni su
+  20 su Ruby 3.3.13 e su 3.4.12 (circa una su quattro nelle prove del lotto 20). Ora ogni job scrive il suo id in
+  un pipe, e il thread prende il valore finale del Ractor del job: `take` su Ruby 3.x, quando il Ractor è finito, e
+  `value` su Ruby 4.0, al posto del `Ractor::Port`. Con lo stesso carico, 0 blocchi su 50 su Ruby 3.3.13 e su
+  3.4.12. Il risultato non si copia più: un `NoMethodError` del job arriva com'è anche su Ruby 3.x (prima arrivava
+  come `RuntimeError`), e un Proc nel risultato arriva. Dalla chiamata alla consegna, con il job che crea i dati (5
+  prove per caso su Ruby 3.1.7, 3.4.12 e 4.0.7): 200 000 String passano da 57-145 ms a 24-56 ms, 16 MB di String da
+  1-20 ms a 1-12 ms, mentre 1 000 000 di Float resta 37-59 ms, come prima. Dopo il primo job l'applicazione può di nuovo attendere i suoi Ractor su Ruby 3.x, e nel figlio di `fork`
+  `background` consegna (prima non consegnava mai).
 - `Menu.new` non termina più il processo con le sezioni che notcurses 3.0.17 non riesce a scrivere nella barra
   (ICH-640). Quando la scrittura della barra fallisce, `ncmenu_create` libera due volte il menu (`free(): invalid
   pointer` o `double free`). Ora `Menu.new` solleva `ArgumentError` prima della chiamata C in quattro casi: più di

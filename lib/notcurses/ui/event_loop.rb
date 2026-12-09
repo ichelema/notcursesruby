@@ -589,19 +589,22 @@ module Notcurses
       # di 200 000 String nelle prove. Un input grande va passato frozen (per
       # esempio con +Ractor.make_shareable+), e allora non si copia. Un
       # argomento che non si può copiare (per esempio un Proc) fa sollevare
-      # qui. Anche il risultato si copia, nel Ractor del job: nelle prove il
-      # thread del ciclo si è fermato al massimo 2-10 ms per un risultato di
-      # 200 000 String, 16 MB di String o 1 000 000 di Float.
+      # qui.
+      #
+      # Il risultato. Non si copia: è il valore finale del Ractor del job, e
+      # arriva al blocco com'è, anche con un Proc dentro (ICH-619). Un Thread,
+      # un IO, un Mutex o un oggetto con memoria nativa (per esempio un
+      # FFI::MemoryPointer) nel risultato non sono supportati: appartengono al
+      # Ractor del job, che è finito. Nelle prove, 5 per caso su Ruby 3.1.7,
+      # 3.4.12 e 4.0.7, il thread del ciclo si è fermato al massimo 16 ms
+      # mentre un job creava e consegnava 200 000 String, e 2 ms con 16 MB di
+      # String o 1 000 000 di Float (con la copia di prima, fino a 62 ms).
       #
       # Gli errori. Uno StandardError del job arriva a on_error:, nel thread
-      # del ciclo, con il backtrace del job; senza on_error:, e per le altre
-      # eccezioni, esce da {#run} come quella di un handler. Un'eccezione del
-      # blocco o di on_error: esce da {#run}. Un'eccezione che non si può
-      # copiare arriva come RuntimeError con classe e messaggio
-      # dell'originale: per esempio su Ruby 3.x NoMethodError e NameError
-      # arrivano sempre così, quindi il confronto per classe vale solo per le
-      # eccezioni che si copiano. Anche un risultato che non si può copiare
-      # (per esempio un Proc o un Thread) arriva come errore.
+      # del ciclo, com'è: con la sua classe e il backtrace del job, anche un
+      # NoMethodError. Senza on_error:, e per le altre eccezioni, esce da
+      # {#run} come quella di un handler. Un'eccezione del blocco o di
+      # on_error: esce da {#run}.
       #
       # La cancellazione. Dopo {Job#cancel} non arrivano né il blocco né
       # on_error:, anche se il risultato è già in coda. Il calcolo si ferma
@@ -610,23 +613,31 @@ module Notcurses
       # Ractor, e un job che non controlla {Job.cancelled?} gira fino alla
       # fine, o fino all'uscita del processo.
       #
-      # Limiti di Ruby 3.x. Un solo thread per processo riceve i risultati
-      # di tutti i job, dalla coda di +Ractor.main+ (Ruby 3.x non ha
-      # +Ractor::Port+; su Ruby 4.0 il canale è un Port dedicato). Dopo il
-      # primo job quel thread resta in attesa, e su Ruby 3.1 e 3.4 due thread
-      # dello stesso Ractor non possono attendere insieme: il Ractor
-      # principale non può più fare nessuna attesa di Ractor: +take+,
-      # +Ractor.select+ e +Ractor.receive+ dell'applicazione non tornano su
-      # Ruby 3.1, e su Ruby 3.4 tornano ma poi il processo non esce. Il job
-      # stesso può attendere un suo Ractor. Con molti job concorrenti che
-      # restituiscono molte String il processo intero si può bloccare, per un
-      # difetto di Ruby nell'attesa del thread che riceve: nelle prove, con 8
-      # job per 20 volte e 300 String per risultato, circa un'esecuzione su
-      # quattro su Ruby 3.3.13 e 3.4.12, una su trenta su Ruby 3.1.7, mai su
-      # Ruby 3.2.11 e 4.0.7. Il blocco non dipende dal modo in cui passa il
-      # risultato (copia, frozen o move); su Ruby 3.3 e 3.4 meno job
-      # concorrenti e risultati con meno oggetti lo rendono più raro. Le
-      # misure dello studio ICH-601, con 4 job su 4 core:
+      # La consegna. Un solo thread per processo consegna i risultati di
+      # tutti i job: il job scrive il suo id in un pipe, e il thread prende il
+      # valore finale del Ractor con +take+ (Ruby 3.x) o +value+ (Ruby 4.0),
+      # senza attendere messaggi di Ractor. Su Ruby 3.x il thread lo prende
+      # quando il Ractor del job è finito: due thread dello stesso Ractor che
+      # attendono insieme un Ractor si bloccano, e così l'applicazione può
+      # attendere i suoi Ractor (+take+, +value+, +Ractor.select+,
+      # +Ractor.receive+) anche mentre i job consegnano. Un thread lasciato
+      # vivo dal job ritarda la fine del suo Ractor: su Ruby 3.x il risultato
+      # arriva lo stesso, dopo circa 1 s. Nel figlio di +fork+ il primo
+      # background riparte con un pipe e un thread suoi, e i job del padre non
+      # arrivano al figlio.
+      #
+      # Limite di Ruby 3.3 e 3.4. Con molti job al lavoro, un'attesa di
+      # Ractor dell'applicazione (+take+, +value+, +Ractor.select+,
+      # +Ractor.receive+) può bloccare il processo intero, per un difetto di
+      # Ruby nell'attesa dei Ractor: nelle prove, con 8 job per 20 volte, 300
+      # String per risultato e un thread che attende di continuo un suo
+      # Ractor, 3 esecuzioni su 30 su Ruby 3.3.13 e 1 su 30 su 3.4.12, mai su
+      # Ruby 3.1.7, 3.2.11 e 4.0.7. background stesso non attende
+      # Ractor: prima di ICH-619 il suo thread di consegna, fermo in
+      # +Ractor.receive+, bloccava così il processo circa un'esecuzione su
+      # quattro con 8 job per 20 volte e 300 String per risultato.
+      #
+      # Le prestazioni. Le misure dello studio ICH-601, con 4 job su 4 core:
       # la latenza dei tasti migliora su tutte le versioni (mediana da 188-442
       # ms a 0,1-8,4 ms), mentre il tempo totale dipende dalla versione: su
       # Ruby 3.x un carico che crea molti oggetti può essere più lento del
