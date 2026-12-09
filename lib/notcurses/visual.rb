@@ -633,13 +633,17 @@ module Notcurses
     # stato disegnato non cambiano.
     #
     # Durante {#decode}, {#decode_loop} o {#stream} sul visual in un altro
-    # thread, o durante un'operazione del wrapper che un gestore +trap+ ha
-    # interrotto nel thread corrente (per esempio {#dims} o {#blit}), il
-    # visual risulta subito chiuso, e +ncvisual_destroy+ avviene alla fine
-    # dell'operazione, nel suo thread. Le operazioni in corso in altri thread
-    # su altri oggetti non rinviano la distruzione. Dopo un'eccezione
-    # asincrona arrivata prima della distruzione, un close successivo (o il
-    # close del contesto) la esegue.
+    # thread, il visual risulta subito chiuso, e +ncvisual_destroy+ avviene
+    # alla fine della chiamata, nel suo thread: le operazioni in corso in
+    # altri thread su altri oggetti non la rinviano. Durante un'operazione del
+    # wrapper che un gestore +trap+ ha interrotto nel thread corrente (per
+    # esempio {#dims} o {#blit}), e quando quella chiamata gira a sua volta
+    # dentro un'altra operazione del suo thread (per esempio {#decode} nel
+    # blocco di {#stream} di un altro visual), la distruzione va invece in
+    # coda: avviene all'uscita dell'ultima operazione del wrapper in corso nel
+    # processo, anche se quell'operazione non usa questo visual (ICH-668).
+    # Dopo un'eccezione asincrona arrivata prima della distruzione, un close
+    # successivo (o il close del contesto) la esegue.
     #
     # @return [nil]
     # @raise [VisualError] dentro un callback chiamato da notcurses nel thread
@@ -745,8 +749,12 @@ module Notcurses
     # del contesto durante la chiamata (da un altro thread, dall'hook at_exit o
     # alla fine del blocco di {Context.open}) ferma subito notcurses; un close
     # del contesto o del visual lascia il visual in uso fino al ritorno della
-    # chiamata, che lo distrugge. La chiamata in corso finisce, la successiva
-    # solleva ClosedError. Il close non interrompe la chiamata C: una lettura
+    # chiamata, che lo distrugge. Dentro un'altra operazione del wrapper nello
+    # stesso thread (per esempio da un gestore +trap+ che ha interrotto
+    # {#rotate} o {#blit}) la distruzione avviene invece all'uscita
+    # dell'operazione più esterna, che usa ancora il visual (ICH-668). La
+    # chiamata in corso finisce, la successiva solleva ClosedError. Il close
+    # non interrompe la chiamata C: una lettura
     # bloccata (per esempio da una FIFO) tiene il visual fino al suo ritorno,
     # e all'uscita del processo Ruby attende il thread.
     #
@@ -1148,7 +1156,10 @@ module Notcurses
     # close del visual o del contesto durante lo stream (da un altro thread,
     # dall'hook at_exit o da un gestore +trap+) ferma lo stream al frame
     # successivo, che non viene disegnato, e stream solleva ClosedError; la
-    # chiusura fisica avviene al ritorno, nel thread dello stream. Se il
+    # chiusura fisica avviene al ritorno, nel thread dello stream, oppure,
+    # se lo stream gira dentro un'altra operazione del wrapper nello stesso
+    # thread (per esempio da un gestore +trap+ che ha interrotto {#rotate}),
+    # all'uscita dell'operazione più esterna (ICH-668). Se il
     # processo esce prima di quel frame, il terminale può restare non
     # ripristinato.
     #
@@ -1182,7 +1193,7 @@ module Notcurses
     #   anche durante lo stream
     def stream(plane: nil, timescale: 1.0, **options, &block)
       Guard.run do
-        visual_guard do
+        visual_guard(own_runs: 1) do # la Guard.run di stream non è un'operazione esterna
           ptr = to_ptr
           reshape_free!("Visual#stream")
           raise VisualError, "stream: il visual non viene da un file (from_file/open)" unless @file
@@ -1237,15 +1248,20 @@ module Notcurses
 
     # Esegue il blocco come operazione in corso sul visual: un {#close}
     # arrivato durante il blocco (da un gestore trap o da un altro thread)
-    # distrugge il visual all'uscita.
-    def visual_guard
+    # distrugge il visual all'uscita. Se il blocco gira dentro un'altra
+    # operazione del thread (un gestore trap che ha interrotto {#rotate} o
+    # {#blit}, che usano ancora il puntatore), la distruzione va in coda a
+    # {Guard} come in {#close} (ICH-668). own_runs: le Guard.run del chiamante
+    # che non contano come operazione esterna ({Guard.running_here?}).
+    def visual_guard(own_runs: 0)
       op = Object.new
       begin
         @in_use << op # dentro il begin, con un oggetto unico: l'ensure toglie solo questa operazione
         yield
       ensure
         @in_use.delete(op)
-        release_native! if @closed # un close arrivato durante il blocco
+        # un close arrivato durante il blocco; un visual già distrutto non torna in coda
+        (Guard.running_here?(own: own_runs) ? Guard.defer(self) : release_native!) if @closed && !@destroyed
       end
     end
 

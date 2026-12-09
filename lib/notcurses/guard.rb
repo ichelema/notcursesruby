@@ -11,8 +11,11 @@ module Notcurses
   # subito la radice chiusa per le chiamate nuove, ma rinvia lo stop: lo
   # esegue l'ultima operazione che esce, nel suo thread. Lo stesso vale per
   # +ncvisual_destroy+ di un {Visual#close} chiamato dentro un'operazione del
-  # thread corrente (un gestore +trap+, vedi {running_here?}). Il contatore è
-  # unico per il processo perché notcurses ammette un solo contesto.
+  # thread corrente (un gestore +trap+, vedi {running_here?}), e per quello
+  # che l'uscita di {Visual#decode}, {Visual#decode_loop} o {Visual#stream}
+  # su un visual chiuso esegue dentro un'altra operazione del thread
+  # (ICH-668). Il contatore è unico per il processo perché notcurses ammette
+  # un solo contesto.
   #
   # Un oggetto può essere in coda più volte (un close ripetuto, o l'hook
   # at_exit, rimette in coda una chiusura che un'eccezione asincrona ha tolto
@@ -237,14 +240,21 @@ module Notcurses
       # true se il thread corrente è dentro un'operazione del wrapper: per
       # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
       # Fiber, quindi costa solo a chi lo chiama ({Visual#close}); nel Fiber
-      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking.
+      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking. Un
+      # gestore +trap+ che gira nell'+ensure+ di una {run}, dopo che ha tolto
+      # la sua operazione, vede ancora il suo frame: la risposta può essere
+      # vera, e la chiusura va in coda fino all'uscita dell'ultima operazione
+      # del processo (finestra ammessa, come le altre dei gestori +trap+).
       #
+      # @param own [Integer] {run} del chiamante che non contano: per esempio
+      #   1 per l'uscita di {Visual#stream}, che apre la sua {run} subito
+      #   prima di occupare il visual (ICH-668)
       # @return [Boolean]
-      def running_here?
-        return false if @ops.empty?
+      def running_here?(own: 0)
+        return false if @ops.size <= own
         return true if Thread.current[OP_FIBER]
 
-        caller_locations.any? { |l| l.path == __FILE__ && l.base_label == "run" }
+        caller_locations.count { |l| l.path == __FILE__ && l.base_label == "run" } > own
       end
 
       # true se il chiamante è un gestore +trap+ (che gira sempre nel thread

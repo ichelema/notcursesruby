@@ -359,6 +359,19 @@ RSpec.describe Notcurses::Visual do
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
+
+      # Review di ICH-668 (finding 1): l'uscita di decode, decode_loop e stream su un visual già distrutto non
+      # mette in coda a Guard un'altra chiusura, anche dentro un'operazione del wrapper.
+      it "decode, decode_loop e stream su un visual già distrutto non lo mettono in coda a Guard" do
+        v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
+        v.close
+        expect(Notcurses::Guard).not_to receive(:defer)
+        Notcurses::Guard.run do
+          [-> { v.decode }, -> { v.decode_loop }, -> { v.stream }].each do |call|
+            expect(&call).to raise_error(Notcurses::ClosedError)
+          end
+        end
+      end
     end
 
     describe "#dims e #geometry" do
@@ -684,12 +697,15 @@ RSpec.describe Notcurses::Visual do
       end
 
       # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
-      # sollevano ClosedError, come su master e come stream, e non VisualError.
+      # sollevano ClosedError, come su master e come stream, e non VisualError. ICH-668: anche decode, decode_loop
+      # e stream, che all'uscita lasciano la distruzione alla fine di rotate (l'ordine lo prova
+      # spec/integration/close_guard_spec.rb, in un processo figlio).
       it "durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)" do
         described_class.from_file(png) do |v|
           errors = []
           calls = {resize: -> { v.resize(1, 1) }, resize_noninterpolative: -> { v.resize_noninterpolative(1, 1) },
-                   rotate: -> { v.rotate(1.0) }}
+                   rotate: -> { v.rotate(1.0) }, decode: -> { v.decode }, decode_loop: -> { v.decode_loop },
+                   stream: -> { v.stream(plane: nc.stdplane) }}
           tp = TracePoint.new(:c_return) do |t|
             next unless t.method_id == :ncvisual_resize_noninterpolative && errors.empty?
 
