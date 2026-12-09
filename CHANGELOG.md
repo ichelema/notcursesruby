@@ -189,8 +189,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - `Menu.new` non termina più il processo con le sezioni che notcurses 3.0.17 non riesce a scrivere nella barra
   (ICH-640). Quando la scrittura della barra fallisce, `ncmenu_create` libera due volte il menu (`free(): invalid
   pointer` o `double free`). Ora `Menu.new` solleva `ArgumentError` prima della chiamata C in quattro casi: più di
-  una sezione dopo `:right`; un nome di sezione con un carattere che `Plane#putstr` rifiuta (larghezza zero,
-  indicatore regionale da solo); una sezione con una scorciatoia il cui nome ha per codepoint (`wcwidth`) colonne
+  una sezione dopo `:right`; un nome di sezione con un carattere che notcurses scrive largo zero (per esempio
+  U+200B o il riempitivo hangul U+3164) o che `Plane#putstr` rifiuta (per esempio un indicatore regionale da
+  solo); una sezione con una scorciatoia il cui nome ha per codepoint (`wcwidth`) colonne
   diverse da quelle della barra, per esempio con un'emoji con ZWJ; nomi delle sezioni oltre
   `Menu::SECTION_NAMES_MAX_BYTES` (1 MiB) in tutto. Cambia un comportamento: due sezioni dopo `:right` con un
   secondo nome di 1 o 2 colonne prima creavano il menu, con i due nomi attaccati.

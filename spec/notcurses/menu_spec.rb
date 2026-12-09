@@ -483,6 +483,10 @@ RSpec.describe Notcurses::Menu do
       {
         "più sezioni dopo :right" => '[sec.("File"), :right, sec.("Uno"), sec.("Due")]',
         "un nome con un carattere di larghezza zero" => '[sec.("File"), :right, sec.("A" + (zwsp * 5))]',
+        # larghi zero per wcwidth e per notcurses, ma fuori dalle categorie Unicode che Ruby dà ai caratteri
+        # di larghezza zero: U+3164 è una lettera (Lo), U+0897 è un segno (Mn) solo da Unicode 16 (Ruby 4.0)
+        "un nome con il riempitivo hangul U+3164" => '[sec.("File"), :right, sec.("A" + ("\u{3164}" * 3))]',
+        "un nome con un segno che Ruby 3.4 non conosce" => '[sec.("File"), :right, sec.(("\u{AD}\u{897}" * 3) + "Z")]',
         "una scorciatoia su un nome con un'emoji ZWJ" => '[sec.("File"), :right, sec.(family + "X", alt_x)]',
         "nomi più grandi dell'egcpool" => "[sec.(big * 3)]"
       }.each do |title, sections_source|
@@ -539,7 +543,7 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "rifiuta nel nome i caratteri che Plane#putstr rifiuta, a sinistra e a destra" do
-        ["A\u{200b}", "\u{200b}A", "A\u{1F1EE}"].each do |name|
+        ["A\u{200b}", "\u{200b}A", "A\u{1F1EE}", "A\u{3164}", "A\u{FFA0}B", "A\u{FE0F}\u{897}"].each do |name|
           [[sec(name)], [sec("File"), :right, sec(name)]].each do |sections|
             expect { described_class.new(std, sections: sections) }
               .to raise_error(ArgumentError, /sections\[\d\]\[:name\].*(larghezza zero|indicatore regionale)/)

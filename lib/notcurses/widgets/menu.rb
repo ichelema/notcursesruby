@@ -100,8 +100,9 @@ module Notcurses
     #   Se notcurses 3.0.17 non riesce a scrivere la barra, +ncmenu_create+
     #   libera due volte il menu e il processo termina (menu.c:428-436,
     #   825-833): per questo il nome di una sezione segue le regole di
-    #   {Plane#putstr} (niente caratteri di larghezza zero, niente indicatore
-    #   regionale da solo), i nomi occupano in tutto al massimo
+    #   {Plane#putstr} (per esempio niente indicatore regionale da solo) e
+    #   non ha caratteri che notcurses scrive larghi zero (U+200B, il
+    #   riempitivo hangul U+3164), i nomi occupano in tutto al massimo
     #   {SECTION_NAMES_MAX_BYTES} byte, e in una sezione con una scorciatoia
     #   ogni codepoint del nome occupa le colonne che gli dà +wcwidth+ (non
     #   vale, per esempio, per un'emoji con ZWJ)
@@ -467,7 +468,9 @@ module Notcurses
                                "tutto (#{name_at} porta il totale a #{bytes})"
         end
         # un pezzo di larghezza zero occupa una cella (notcurses.c:1954) che ncstrwidth non conta: il nome
-        # di una sezione a destra esce dal bordo
+        # di una sezione a destra esce dal bordo. check_text! sceglie i caratteri da misurare con le categorie
+        # Unicode di Ruby e non vede, per esempio, U+3164: check_zero_width! li sceglie con wcwidth
+        parent.check_zero_width!(name, name_at)
         parent.check_text!(name, name_at)
         items = sec[:items]
         raise TypeError, "#{where}[:items] deve essere un Array, non #{items.class}" unless items.is_a?(Array)
