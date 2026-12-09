@@ -109,6 +109,21 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect(ev.instance_variable_get(:@jobs)).to be_empty
   end
 
+  # Review della PR #72: Ractor.new copiava gli argomenti con il lock del registro preso, e il thread di consegna non
+  # consegnava i job degli altri cicli fino alla fine della copia (con 1 500 000 String, 600-850 ms).
+  it "Ractor.new copia gli argomenti senza il lock del registro" do
+    lock = Notcurses::UI::Job.instance_variable_get(:@lock)
+    held = nil
+    allow(Notcurses::UI::Job).to receive(:spawn).and_wrap_original do |original, *args|
+      held = lock.owned?
+      original.call(*args)
+    end
+    ev = new_loop
+    ev.background(BackgroundSpecJobs::Square, 4) { ev.stop }
+    expect(run_loop(ev)).to eq(:stop)
+    expect(held).to be(false)
+  end
+
   it "il blocco riceve il risultato nel thread del ciclo, e il job gira in un altro thread" do
     ev = new_loop
     seen = []
@@ -822,50 +837,6 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
     expect(output).to eq("primo ThreadError, poi 9\n")
-  end
-
-  # Review della PR #72: il lock del registro restava preso per tutta la copia degli argomenti di Ractor.new, e il
-  # thread di consegna non consegnava i job degli altri cicli fino alla fine della copia. Il ciclo B gira in un altro
-  # thread; il ciclo A non gira, e copia 1 500 000 String (circa 600-850 ms).
-  it "la copia degli argomenti di un ciclo non ferma la consegna di un altro ciclo" do
-    script = <<~RUBY
-      require "notcurses"
-      module Size
-        def self.call(a) = a.size
-      end
-      module Nap
-        def self.call
-          sleep 0.03
-          :b
-        end
-      end
-      def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      big = Array.new(1_500_000) { |i| "s\#{i}" }
-      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
-      Notcurses::Context.open(**opts) do |nc|
-        b_at = nil
-        running = Queue.new
-        loop_b = Thread.new do
-          ev = Notcurses::UI::EventLoop.new(nc)
-          ev.after(10) { ev.stop }
-          ev.after(0) { running << true }
-          ev.background(Nap) do
-            b_at = now
-            ev.stop
-          end
-          ev.run
-        end
-        running.pop
-        Notcurses::UI::EventLoop.new(nc).background(Size, big) { nil }
-        a_done = now
-        loop_b.join
-        $stdout.write("B prima della fine della copia di A: \#{b_at < a_done}\\n")
-      end
-    RUBY
-    output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
-    expect(timed_out).to be(false), output
-    expect(status).to be_success, output
-    expect(output).to eq("B prima della fine della copia di A: true\n")
   end
 
   # Review della PR #72: il thread di consegna aspettava un job alla volta, e su Ruby 3.x tre job così ritardavano in
