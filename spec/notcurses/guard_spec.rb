@@ -36,6 +36,24 @@ RSpec.describe Notcurses::Guard do
     expect(described_class.busy).to eq(0)
   end
 
+  # ICH-668: Visual#stream passa own: 1, perché la sua run non è un'operazione esterna
+  it "running_here?(own:) non conta le run del chiamante" do
+    expect(described_class.running_here?).to be(false)
+    seen = described_class.run do
+      outer = [described_class.running_here?, described_class.running_here?(own: 1)]
+      described_class.run { outer + [described_class.running_here?(own: 1), described_class.running_here?(own: 2)] }
+    end
+    expect(seen).to eq([true, false, true, false])
+    leave = Queue.new
+    # una run di un altro thread conta in busy, ma non è sulla pila di questo
+    other = Thread.new { described_class.run { leave.pop } } # rubocop:disable ThreadSafety/NewThread
+    Thread.pass until described_class.busy == 1
+    expect(described_class.run { [described_class.busy, described_class.running_here?(own: 1)] }).to eq([2, false])
+  ensure
+    leave&.push(true)
+    other&.join
+  end
+
   it "esegue una chiusura in coda all'uscita dell'ultima operazione, una sola volta" do
     described_class.run do
       described_class.run do
