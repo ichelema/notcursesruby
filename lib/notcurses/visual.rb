@@ -633,13 +633,17 @@ module Notcurses
     # stato disegnato non cambiano.
     #
     # Durante {#decode}, {#decode_loop} o {#stream} sul visual in un altro
-    # thread, o durante un'operazione del wrapper che un gestore +trap+ ha
-    # interrotto nel thread corrente (per esempio {#dims} o {#blit}), il
-    # visual risulta subito chiuso, e +ncvisual_destroy+ avviene alla fine
-    # dell'operazione, nel suo thread. Le operazioni in corso in altri thread
-    # su altri oggetti non rinviano la distruzione. Dopo un'eccezione
-    # asincrona arrivata prima della distruzione, un close successivo (o il
-    # close del contesto) la esegue.
+    # thread, il visual risulta subito chiuso, e +ncvisual_destroy+ avviene
+    # alla fine della chiamata, nel suo thread: le operazioni in corso in
+    # altri thread su altri oggetti non la rinviano. Durante un'operazione del
+    # wrapper che un gestore +trap+ ha interrotto nel thread corrente (per
+    # esempio {#dims} o {#blit}), e quando quella chiamata gira a sua volta
+    # dentro un'altra operazione del suo thread (per esempio {#decode} nel
+    # blocco di {#stream} di un altro visual), la distruzione va invece in
+    # coda: avviene all'uscita dell'ultima operazione del wrapper in corso nel
+    # processo, anche se quell'operazione non usa questo visual (ICH-668).
+    # Dopo un'eccezione asincrona arrivata prima della distruzione, un close
+    # successivo (o il close del contesto) la esegue.
     #
     # @return [nil]
     # @raise [VisualError] dentro un callback chiamato da notcurses nel thread

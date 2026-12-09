@@ -1418,5 +1418,43 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         exit(at_return.equal?(Thread.main) ? 0 : 4)
       RUBY
     end
+
+    # Review di ICH-668 (finding 2): dentro un'altra operazione del thread la
+    # distruzione va in coda anche se l'operazione esterna non usa il visual
+    # chiuso (decode di v2 nel blocco di v1.stream, close da un altro thread
+    # durante la decodifica): avviene all'uscita di v1.stream (YARD di close).
+    it "Visual#decode nel blocco di stream di un altro visual: il close da un altro thread aspetta lo stream" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        $inside = Queue.new
+        $destroyed = []
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncvisual_decode(v)
+            return super unless v.address == $v2
+            $inside << true
+            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # la chiamata C senza GVL
+            super
+          end
+          def ncvisual_destroy(v) = ($destroyed << v.address; super)
+        end)
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        v1 = Notcurses::Visual.from_file(MKV)
+        v2 = Notcurses::Visual.from_file(MKV)
+        $v2 = v2.to_ptr.address
+        closer = Thread.new { $inside.pop; v2.close }
+        seen = nil
+        v1.stream(blitter: :ascii, timescale: 0.01) do
+          v2.decode
+          closer.join
+          seen = [v2.closed?, $destroyed.include?($v2)]
+          :stop
+        end
+        after = $destroyed.include?($v2)
+        v1.close
+        nc.close
+        warn "nel blocco=\#{seen.inspect} dopo lo stream=\#{after}"
+        exit(seen == [true, false] && after ? 0 : 4)
+      RUBY
+    end
   end
 end
