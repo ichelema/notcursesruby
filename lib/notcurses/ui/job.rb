@@ -83,8 +83,8 @@ module Notcurses
       private_constant :FLAG_KEY, :RUNNER
 
       @lock = Mutex.new
-      # id => [Job, Ractor]: i job il cui id non è ancora arrivato nel pipe, sotto @lock. Tiene vivo il byte della
-      # cancellazione finché il Ractor del job lo può leggere.
+      # id => [Job, Ractor]: i job non ancora consegnati, sotto @lock; il Ractor è nil finché Ractor.new non torna.
+      # Tiene vivo il byte della cancellazione finché il Ractor del job lo può leggere.
       @jobs = {} # rubocop:disable ThreadSafety/MutableClassInstanceVariable -- tabella che cambia, protetta da @lock
       @next_id = 0
       @pid = nil # il processo del pipe e del thread di consegna
@@ -177,31 +177,50 @@ module Notcurses
           end
         end
 
+        # Legge gli id dal pipe e consegna i job pronti. Un job non ancora
+        # pronto aspetta in waiting senza fermare gli altri, anche quelli degli
+        # altri cicli: finché ce n'è uno, il thread guarda il pipe ogni 0,2 ms.
         def dispatch(reader)
-          while (frame = reader.read(8))
-            handle, ractor = @lock.synchronize { @jobs.delete(frame.unpack1("Q")) }
-            handle&.deliver(*final_value(ractor))
+          waiting = {} # id => scadenza: l'id è arrivato, il job non è ancora pronto
+          loop do
+            if waiting.empty? || IO.select([reader], nil, nil, 0.0002)
+              waiting[reader.read(8).unpack1("Q")] = Util.monotonic + 1
+            end
+            waiting.delete_if { |id, deadline| deliver_ready(id, deadline) }
           end
         end
 
-        # Il messaggio del job: il valore finale del suo Ractor, con value su
-        # Ruby 4.0 e con take su Ruby 3.x, ma solo a Ractor finito. Con il
-        # Ractor ancora vivo take attende, e su Ruby 3.x due thread dello
-        # stesso Ractor che attendono insieme un Ractor si bloccano (fatto 4
-        # dello studio ICH-601): un take o un value dell'applicazione nello
-        # stesso momento non tornerebbe più. Ruby 3.x non ha un metodo per lo
-        # stato di un Ractor: inspect lo scrive in fondo
-        # ("#<Ractor:#2 file:riga terminated>"). Un thread lasciato vivo dal
-        # job ritarda la fine del Ractor: dopo 1 s take arriva comunque, e il
-        # valore c'è già, perché il blocco finisce subito dopo l'id nel pipe.
-        # Un errore di take o value arriva al job come errore: il thread di
-        # consegna è uno per processo, e consegna i job di tutti i cicli.
-        def final_value(ractor)
-          return ractor.value if ractor.respond_to?(:value)
+        # true se il job id è consegnato o scartato, false se non è ancora
+        # pronto: start aggiunge il Ractor al registro dopo Ractor.new, e il
+        # Ractor deve risultare finito ({ready?}). Alla scadenza un job con il
+        # Ractor si consegna comunque; un job ancora senza Ractor è stato
+        # interrotto in start, e si scarta.
+        def deliver_ready(id, deadline)
+          handle, ractor = @lock.synchronize { @jobs[id] }
+          return false if handle && !(ractor && ready?(ractor)) && Util.monotonic <= deadline
 
-          deadline = Util.monotonic + 1
-          sleep 0.0002 until ractor.inspect.end_with?("terminated>") || Util.monotonic > deadline
-          ractor.take
+          @lock.synchronize { @jobs.delete(id) }
+          handle.deliver(*final_value(ractor)) if handle && ractor
+          true
+        end
+
+        # Su Ruby 4.0 value non attende più della fine del blocco del job, che
+        # arriva subito dopo l'id nel pipe. Su Ruby 3.x take si chiama solo a
+        # Ractor finito: con il Ractor ancora vivo take attende, e due thread
+        # dello stesso Ractor che attendono insieme un Ractor si bloccano
+        # (fatto 4 dello studio ICH-601), quindi un take o un value
+        # dell'applicazione nello stesso momento non tornerebbe più. Ruby 3.x
+        # non ha un metodo per lo stato di un Ractor: inspect lo scrive in
+        # fondo ("#<Ractor:#2 file:riga terminated>"). Un thread lasciato vivo
+        # dal job ritarda la fine del Ractor: alla scadenza take arriva
+        # comunque, e il valore c'è già.
+        def ready?(ractor) = ractor.respond_to?(:value) || ractor.inspect.end_with?("terminated>")
+
+        # Il messaggio del job: il valore finale del suo Ractor. Un errore di
+        # take o value arriva al job come errore: il thread di consegna è uno
+        # per processo, e consegna i job di tutti i cicli.
+        def final_value(ractor)
+          ractor.respond_to?(:value) ? ractor.value : ractor.take
         rescue Ractor::RemoteError => e
           [:error, e.cause || e]
         rescue Ractor::Error, Ractor::ClosedError => e # ClosedError è uno StopIteration, non un Ractor::Error

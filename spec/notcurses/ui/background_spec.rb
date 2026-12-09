@@ -380,11 +380,14 @@ RSpec.describe Notcurses::UI::Job, "corpo del Ractor" do
   end
 end
 
-# Il valore finale del Ractor di un job, con Ractor finti: la coverage gira su Ruby 4.0, che non ha take.
+# Il valore finale del Ractor di un job e la consegna dei job pronti, con Ractor finti: la coverage gira su Ruby 4.0,
+# che non ha take.
 RSpec.describe Notcurses::UI::Job, "valore finale" do
   def final_value(ractor) = described_class.send(:final_value, ractor)
 
-  # Come un Ractor di Ruby 3.x: niente value, e lo stato in fondo a inspect.
+  def deliver_ready(id, deadline) = described_class.send(:deliver_ready, id, deadline)
+
+  # Come un Ractor di Ruby 3.x: niente value, e lo stato in fondo a inspect, "terminated" dopo running chiamate.
   let(:ractor3) do
     Class.new do
       def initialize(running) = (@running = running)
@@ -404,8 +407,37 @@ RSpec.describe Notcurses::UI::Job, "valore finale" do
     end
   end
 
-  it "su Ruby 3.x usa take solo dopo che il Ractor risulta finito" do
-    expect(final_value(ractor3.new(3))).to eq([:ok, 0])
+  # Un job finto: ricorda la consegna.
+  let(:job_class) { Struct.new(:delivered) { def deliver(*message) = (self.delivered = message) } }
+
+  it "su Ruby 3.x un Ractor è pronto solo quando risulta finito; su Ruby 4.0 subito" do
+    ractor = ractor3.new(2)
+    expect([described_class.send(:ready?, ractor), described_class.send(:ready?, ractor)]).to eq([false, true])
+    expect(described_class.send(:ready?, failing.new(nil))).to be(true)
+    expect(final_value(ractor3.new(1))).to eq([:ok, 1])
+  end
+
+  # Gli id negativi non arrivano mai nel pipe: il thread di consegna vero non li tocca.
+  it "un job non pronto aspetta senza consegnare; alla scadenza si consegna, e senza Ractor si scarta" do
+    registry = described_class.instance_variable_get(:@jobs)
+    lock = described_class.instance_variable_get(:@lock)
+    later = Notcurses::Util.monotonic + 60
+    alive = job_class.new
+    orphan = job_class.new
+    lock.synchronize { registry[-1] = [alive, nil] }
+    expect(deliver_ready(-1, later)).to be(false) # Ractor.new non ancora tornato in start
+    lock.synchronize { registry[-1] = [alive, ractor3.new(100)] }
+    expect(deliver_ready(-1, later)).to be(false) # Ractor ancora vivo
+    expect(alive.delivered).to be_nil
+    expect(deliver_ready(-1, 0)).to be(true) # scaduto: take arriva comunque
+    expect(alive.delivered&.first).to eq(:ok)
+    lock.synchronize { registry[-2] = [orphan, nil] }
+    expect(deliver_ready(-2, 0)).to be(true) # interrotto in start: si scarta
+    expect(orphan.delivered).to be_nil
+    expect(deliver_ready(-3, later)).to be(true) # id sconosciuto
+    expect(registry.keys & [-1, -2]).to be_empty
+  ensure
+    lock&.synchronize { [-1, -2].each { |id| registry.delete(id) } }
   end
 
   it "un errore di take o value arriva come errore del job, con la causa di Ractor::RemoteError" do
@@ -575,14 +607,21 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
         ev.run
       end
       after = wait_for(Ractor.new { 6 * 7 })
+      # come il thread di consegna, con un job finto (id negativo, che non arriva mai nel pipe)
       busy = Ractor.new do
         sleep 0.3
         [:ok, 5]
       end
-      taker = Thread.new { Notcurses::UI::Job.send(:final_value, busy) }
+      job = Struct.new(:message) { def deliver(*message) = (self.message = message) }.new
+      Notcurses::UI::Job.instance_variable_get(:@lock).synchronize do
+        Notcurses::UI::Job.instance_variable_get(:@jobs)[-1] = [job, busy]
+      end
+      deadline = Notcurses::Util.monotonic + 5
+      taker = Thread.new { sleep 0.0002 until Notcurses::UI::Job.send(:deliver_ready, -1, deadline) }
       sleep 0.05
       during = wait_for(Ractor.new { 7 * 6 })
-      $stdout.write("consegnato \#{got}, dopo \#{after}, durante \#{during}, valore \#{taker.value.inspect}\\n")
+      taker.join
+      $stdout.write("consegnato \#{got}, dopo \#{after}, durante \#{during}, valore \#{job.message.inspect}\\n")
     RUBY
     output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
     expect(timed_out).to be(false), output
@@ -666,5 +705,51 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     result, elapsed = output.split
     expect(result).to eq(":fatto"), output
     expect(Float(elapsed)).to be < 1.8
+  end
+
+  # Review della PR #72: il thread di consegna aspettava un job alla volta, e su Ruby 3.x tre job così ritardavano in
+  # serie di 1, 2 e 3 s anche gli altri job. Il thread lasciato vivo ha un ensure lento: su Ruby 3.4 il Ractor lo
+  # ferma alla fine del blocco, e l'ensure tiene vivo il Ractor.
+  it "più job che lasciano un thread vivo non ritardano gli altri, e consegnano entro circa 1 s" do
+    script = <<~RUBY
+      require "notcurses"
+      module Lingering
+        def self.call
+          Thread.new do
+            sleep 3
+          ensure
+            sleep 3
+          end
+          :fatto
+        end
+      end
+      module Square
+        def self.call(x) = x * x
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      times = {}
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(8) { ev.stop }
+        t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        done = lambda do |key|
+          times[key] = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).round(2)
+          ev.stop if times.size == 4
+        end
+        3.times { |i| ev.background(Lingering) { done.call("lingering\#{i}") } }
+        ev.after(0.05) { ev.background(Square, 2) { done.call("square") } }
+        ev.run
+      end
+      $stdout.write(times.sort.map { |k, v| "\#{k}=\#{v}" }.join(" ") + "\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare i thread lasciati dai job
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    times = output.scan(/(\w+)=([\d.]+)/).to_h { |k, v| [k, Float(v)] }
+    expect(times.keys).to eq(%w[lingering0 lingering1 lingering2 square]), output
+    expect(times["square"]).to be < 0.6, output
+    expect(times.values_at("lingering0", "lingering1", "lingering2")).to all(be < 1.6), output
   end
 end
