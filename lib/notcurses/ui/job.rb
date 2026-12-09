@@ -165,10 +165,10 @@ module Notcurses
             @signal&.each(&:close)
             @jobs.clear
             @signal = IO.pipe
-            @pid = Process.pid
             # rubocop:disable ThreadSafety/NewThread -- consegna dei risultati
             Thread.new(@signal.first) { |r| Thread.handle_interrupt(Object => :immediate) { dispatch(r) } }
             # rubocop:enable ThreadSafety/NewThread
+            @pid = Process.pid # solo con il thread vivo: se Thread.new fallisce, il job successivo riprova
           end
           @signal.last
         end

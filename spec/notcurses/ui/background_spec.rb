@@ -783,6 +783,47 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     expect(output).to eq("Interrupt, nel ciclo true, annullato true, registro 1 poi 0\n")
   end
 
+  # Review della PR #72: il processo risultava già servito prima che il thread di consegna nascesse, e dopo un
+  # Thread.new fallito nessun background consegnava più.
+  it "se il thread di consegna non nasce, il background successivo lo crea e consegna" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Thread.singleton_class.prepend(Module.new do
+        def new(*args, &block)
+          if !@failed && caller_locations(1, 1).first.path.end_with?("ui/job.rb")
+            @failed = true
+            raise ThreadError, "can't create Thread: Resource temporarily unavailable"
+          end
+          super
+        end
+      end)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(3) { ev.stop }
+        first = begin
+          ev.background(Square, 2) { nil }
+        rescue ThreadError => e
+          e.class
+        end
+        got = nil
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+        $stdout.write("primo \#{first}, poi \#{got.inspect}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("primo ThreadError, poi 9\n")
+  end
+
   # Review della PR #72: il lock del registro restava preso per tutta la copia degli argomenti di Ractor.new, e il
   # thread di consegna non consegnava i job degli altri cicli fino alla fine della copia. Il ciclo B gira in un altro
   # thread; il ciclo A non gira, e copia 1 500 000 String (circa 600-850 ms).
