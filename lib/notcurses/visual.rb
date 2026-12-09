@@ -1256,7 +1256,8 @@ module Notcurses
         yield
       ensure
         @in_use.delete(op)
-        (Guard.running_here?(own: own_runs) ? Guard.defer(self) : release_native!) if @closed # close nel blocco
+        # un close arrivato durante il blocco; un visual già distrutto non torna in coda
+        (Guard.running_here?(own: own_runs) ? Guard.defer(self) : release_native!) if @closed && !@destroyed
       end
     end
 

@@ -359,6 +359,19 @@ RSpec.describe Notcurses::Visual do
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
+
+      # Review di ICH-668 (finding 1): l'uscita di decode, decode_loop e stream su un visual già distrutto non
+      # mette in coda a Guard un'altra chiusura, anche dentro un'operazione del wrapper.
+      it "decode, decode_loop e stream su un visual già distrutto non lo mettono in coda a Guard" do
+        v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
+        v.close
+        expect(Notcurses::Guard).not_to receive(:defer)
+        Notcurses::Guard.run do
+          [-> { v.decode }, -> { v.decode_loop }, -> { v.stream }].each do |call|
+            expect(&call).to raise_error(Notcurses::ClosedError)
+          end
+        end
+      end
     end
 
     describe "#dims e #geometry" do
