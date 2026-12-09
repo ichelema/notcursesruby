@@ -2282,6 +2282,47 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def check_text!(text, name) = Guard.run { output_text!(to_ptr, text, name).first }
 
+    # Rifiuta un testo con un pezzo che notcurses scrive largo zero, in una
+    # cella propria, anche quando {#check_text!} non lo vede. {#check_text!}
+    # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
+    # cambiano con la versione di Ruby e non contengono, per esempio, il
+    # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
+    # notcurses (egcpool.h:130): se un codepoint non è largo, notcurses divide
+    # in pezzi il testo intero (+nccell_load+), non un grapheme di Ruby per
+    # volta, perché decide dove finisce un pezzo dal suo primo carattere
+    # (egcpool.h:119) e può staccare un jamo finale da una sillaba che per
+    # Ruby è un grapheme solo. I widget lo usano per un testo che il C scrive
+    # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
+    # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint e, se
+    # serve, una chiamata C per pezzo: non è per le scritture. Misurato su
+    # Ruby 4.0.7 con un testo di 1 MiB: 0,04 s per 349.525 glifi CJK (nessuna
+    # chiamata C), 1,7 s per 349.525 lettere con un accento combinante (il
+    # caso peggiore: una chiamata C per pezzo); niente per un testo ASCII.
+    # @api private
+    # @param text [String] testo UTF-8 valido, senza caratteri di controllo
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [String] il testo
+    # @raise [ArgumentError] se notcurses scrive un pezzo del testo largo zero,
+    #   o non lo accetta
+    # @raise [ClosedError] se il piano è chiuso
+    def check_zero_width!(text, name)
+      Guard.run do
+        ptr = to_ptr
+        next text if text.ascii_only? || text.each_codepoint.all? { |cp| FFI.wcwidth(cp).positive? }
+
+        read = nc_pieces(ptr, text) do |piece, width|
+          next unless width.zero?
+
+          codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
+          raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.17 scrive #{codes} come un " \
+                               "carattere di larghezza zero, in una cella propria"
+        end
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
+
+        text
+      end
+    end
+
     # --- stile e colori dell'output ---
 
     # @return [Array<Symbol>] stili delle scritture successive (+ncplane_styles+)
