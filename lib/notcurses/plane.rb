@@ -2282,6 +2282,59 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def check_text!(text, name) = Guard.run { output_text!(to_ptr, text, name).first }
 
+    # Rifiuta un testo con un pezzo che notcurses scrive largo zero, in una
+    # cella propria, anche quando {#check_text!} non lo vede. {#check_text!}
+    # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
+    # cambiano con la versione di Ruby e non contengono, per esempio, il
+    # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
+    # notcurses (egcpool.h:130): se un codepoint ha +wcwidth+ zero o negativo,
+    # notcurses divide in pezzi il testo intero (+nccell_load+), non un
+    # grapheme di Ruby per volta, perché decide dove finisce un pezzo dal suo
+    # primo carattere
+    # (egcpool.h:119) e può staccare un jamo finale da una sillaba che per
+    # Ruby è un grapheme solo. I widget lo usano per un testo che il C scrive
+    # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
+    # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint. Se un
+    # solo codepoint ha +wcwidth+ zero o negativo, costa anche una chiamata a
+    # +nccell_load+ per pezzo di tutto il testo, e ogni chiamata riceve il
+    # resto del testo: il tempo cresce con il quadrato della lunghezza. Non è
+    # per le scritture, né per testi lunghi. Misurato su Ruby 4.0.7, con
+    # l'egcpool del piano lontano dal limite di 16 MiB e un testo di 1 MiB:
+    # niente per un testo ASCII; 0,04 s per 349.525 glifi CJK (nessuna
+    # +nccell_load+); 1,8 s per 349.525 lettere con un accento combinante;
+    # 5,2 s nel caso peggiore, una lettera con un accento combinante e poi
+    # lettere ASCII (1.048.574 pezzi; 1,3 s a 512 KiB, 0,4 s a 256 KiB). Un
+    # testo di 6 byte con un accento costa 0,1 ms. Con l'egcpool del piano
+    # quasi pieno il costo è un altro: ogni pezzo di più di 4 byte cerca il
+    # suo posto nel pool un byte per volta (egcpool.c:57-91). Con 8 byte
+    # liberi su 16 MiB, 2.000 pezzi da 5 byte (10 KB) costano 15,9 s, cioè
+    # 8 ms per pezzo; con 64 byte liberi 0,8 ms per pezzo; con 2 MB liberi
+    # 0,01 s in tutto.
+    # @api private
+    # @param text [String] testo UTF-8 valido, senza caratteri di controllo
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [String] il testo
+    # @raise [ArgumentError] se notcurses scrive un pezzo del testo largo zero,
+    #   o non lo accetta
+    # @raise [ClosedError] se il piano è chiuso
+    def check_zero_width!(text, name)
+      Guard.run do
+        ptr = to_ptr
+        next text if text.ascii_only? || text.each_codepoint.all? { |cp| FFI.wcwidth(cp).positive? }
+
+        read = nc_pieces(ptr, text) do |piece, width|
+          next unless width.zero?
+
+          codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
+          raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.17 scrive #{codes} come un " \
+                               "carattere di larghezza zero, in una cella propria"
+        end
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
+
+        text
+      end
+    end
+
     # --- stile e colori dell'output ---
 
     # @return [Array<Symbol>] stili delle scritture successive (+ncplane_styles+)

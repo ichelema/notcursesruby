@@ -477,6 +477,139 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
+    # ICH-640: se write_header fallisce dentro ncmenu_create, il C libera due volte sezioni e menu
+    # (menu.c:428-436, 825-833) e il processo termina: ogni caso gira in un processo figlio (regola 11)
+    describe "sezioni con cui ncmenu_create termina il processo" do
+      {
+        "più sezioni dopo :right" => '[sec.("File"), :right, sec.("Uno"), sec.("Due")]',
+        "un nome con un carattere di larghezza zero" => '[sec.("File"), :right, sec.("A" + (zwsp * 5))]',
+        # larghi zero per wcwidth e per notcurses, ma fuori dalle categorie Unicode che Ruby dà ai caratteri
+        # di larghezza zero: U+3164 è una lettera (Lo), U+0897 è un segno (Mn) solo da Unicode 16 (Ruby 4.0)
+        "un nome con il riempitivo hangul U+3164" => '[sec.("File"), :right, sec.("A" + ("\u{3164}" * 3))]',
+        "un nome con un segno che Ruby 3.4 non conosce" => '[sec.("File"), :right, sec.(("\u{AD}\u{897}" * 3) + "Z")]',
+        # per Ruby la sillaba U+AC00 U+11A8 è un grapheme solo, largo 2; notcurses parte da U+115F, unisce
+        # U+0E33 e U+AC00 e stacca il jamo finale U+11A8 in una cella larga zero (egcpool.h:119): lo trova
+        # solo la misura sul nome intero, non quella per grapheme di Ruby
+        "un nome che notcurses divide diversamente da Ruby" =>
+          '[sec.("File"), :right, sec.("\u{115F}\u{E33}\u{AC00}\u{11A8}" * 3)]',
+        "una scorciatoia su un nome con un'emoji ZWJ" => '[sec.("File"), :right, sec.(family + "X", alt_x)]',
+        "nomi più grandi dell'egcpool" => "[sec.(big * 3)]"
+      }.each do |title, sections_source|
+        it "#{title}: ArgumentError, e parent resta utilizzabile" do
+          script = <<~'RUBY'.sub("SECTIONS", sections_source)
+            require 'notcurses'
+            sec = ->(name, shortcut = nil) { {name: name, items: ["Voce"], shortcut: shortcut} }
+            alt_x = Notcurses::Input.synthesize("X".ord, modifiers: [:alt])
+            zwsp = "\u{200b}"
+            family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}"
+            big = "a#{"\u{301}" * 3_000_000}"
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              std = nc.stdplane
+              begin
+                Notcurses::Menu.new(std, sections: SECTIONS)
+                puts "creato"
+              rescue ArgumentError
+                puts "rifiutato"
+              end
+              std.putstr("ok", y: 2, x: 0)
+              Notcurses::Menu.open(std, sections: [sec.("File"), :right, sec.("Aiuto")]) do |menu|
+                puts "valido #{menu.unroll(2)}"
+              end
+              puts "piani #{nc.stats.planes}"
+            end
+            puts "fine"
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: {"TERM" => "xterm-256color"})
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("rifiutato", "valido true", "piani 1", "fine")
+        end
+      end
+    end
+
+    describe "regole delle sezioni per la barra (ICH-640)" do
+      let(:family) { "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}" }
+      let(:alt_x) { ev("X".ord, modifiers: [:alt]) }
+
+      def sec(name, shortcut = nil) = {name: name, items: ["Voce"], shortcut: shortcut}
+
+      # La riga della barra: contents non ripete un glifo largo per ogni sua cella, row_text sì.
+      def bar(menu) = menu.plane.contents(y: 0, x: 0, rows: 1)
+
+      it "rifiuta più sezioni dopo :right, anche quelle che il C scriverebbe" do
+        [%w[Uno Due], %w[Aiuto Z], %w[Aiuto Z Y]].each do |names|
+          expect { described_class.new(std, sections: [sec("File"), :right] + names.map { |n| sec(n) }) }
+            .to raise_error(ArgumentError, /una sola sezione dopo il divisore :right, non #{names.size}/)
+        end
+        expect { described_class.new(std, sections: [:right, sec("Uno"), sec("Due")]) }
+          .to raise_error(ArgumentError, /una sola sezione/)
+        expect(nc.stats.planes).to eq(1)
+      end
+
+      it "rifiuta nel nome i caratteri che Plane#putstr rifiuta, a sinistra e a destra" do
+        ["A\u{200b}", "\u{200b}A", "A\u{1F1EE}", "A\u{3164}", "A\u{FFA0}B", "A\u{FE0F}\u{897}"].each do |name|
+          [[sec(name)], [sec("File"), :right, sec(name)]].each do |sections|
+            expect { described_class.new(std, sections: sections) }
+              .to raise_error(ArgumentError, /sections\[\d\]\[:name\].*(larghezza zero|indicatore regionale)/)
+          end
+        end
+        expect(nc.stats.planes).to eq(1)
+      end
+
+      it "rifiuta una scorciatoia di sezione se il nome ha colonne diverse per codepoint, e la accetta senza" do
+        # l'emoji con ZWJ (per notcurses un solo grapheme con la X: 2 colonne, 9 per codepoint) e una
+        # consonante devanagari con un segno vocalico (3 colonne, 4 per codepoint)
+        ["#{family}X", "\u{930}\u{93E} X"].each do |name|
+          [[sec(name, alt_x)], [sec("File"), :right, sec(name, alt_x)]].each do |sections|
+            expect { described_class.new(std, sections: sections) }
+              .to raise_error(ArgumentError, /scorciatoia.*shortcut: nil/)
+          end
+          # il consiglio del messaggio (regola 22): senza la scorciatoia il menu si crea e la sezione si apre
+          described_class.open(std, sections: [sec("File"), :right, sec(name)]) do |menu|
+            expect(bar(menu)).to end_with("#{name}  ")
+            expect(menu.unroll(2)).to be true
+          end
+        end
+        expect(nc.stats.planes).to eq(1)
+      end
+
+      it "accetta una scorciatoia su un nome con un accento combinante, un glifo largo o una bandiera" do
+        ["Cafe\u{301} X", "\u{6F22}\u{5B57}X", "\u{1F1EE}\u{1F1F9} X"].each do |name|
+          described_class.open(std, sections: [sec("File"), :right, sec(name, alt_x)]) do |menu|
+            expect(bar(menu)).to end_with("#{name}  ")
+            expect(menu.offer_input(alt_x)).to be true
+            expect(menu.selected.section).to eq(name)
+          end
+        end
+      end
+
+      it "limita i nomi delle sezioni a SECTION_NAMES_MAX_BYTES byte in tutto" do
+        max = described_class::SECTION_NAMES_MAX_BYTES
+        expect(max).to eq(1 << 20)
+        long = "a#{"\u{301}" * ((max - 4) / 2)}" # un grapheme di max - 3 byte
+        alt_a = ev("a".ord, modifiers: [:alt])
+        expect { described_class.new(std, sections: [sec(long, alt_a), sec("abcd")]) }
+          .to raise_error(ArgumentError, /più di #{max} byte.*sections\[1\]\[:name\] porta il totale a #{max + 1}/)
+        expect(nc.stats.planes).to eq(1)
+        # al limite, con la scorciatoia che fa copiare nel pool il grapheme lungo (menu.c:337-346)
+        described_class.open(std, sections: [sec(long, alt_a), :right, sec("abc")]) do |menu|
+          expect(menu.unroll(0)).to be true
+          expect(menu.unroll(2)).to be true
+        end
+      end
+
+      it "con bottom: true una sezione a destra si crea e si apre" do
+        parent = std.create_child(rows: 6, cols: 12)
+        described_class.open(parent, sections: [sec("F"), :right, sec("Aiuto")], bottom: true) do |menu|
+          expect(row_text(menu.plane, menu.plane.dim_y - 1)).to eq("  F  Aiuto  ")
+          expect(menu.unroll(2)).to be true
+        end
+      ensure
+        parent&.close
+      end
+    end
+
     it "close distrugge il piano del menu ma non parent, è idempotente, poi ClosedError" do
       parent = std.create_child(rows: 10, cols: 30)
       menu = described_class.new(parent, sections: sections)
