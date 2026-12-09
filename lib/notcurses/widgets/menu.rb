@@ -50,6 +50,16 @@ module Notcurses
     include Widget
     extend Resource::ClassMethods
 
+    # Byte ammessi per i nomi delle sezioni, in tutto (1 MiB). Il C tiene i
+    # nomi nell'egcpool del piano del menu, che cresce a raddoppi fino a 16
+    # MiB (egcpool.h:36, 47-73): con un nome che non entra la scrittura della
+    # barra fallisce e +ncmenu_create+ termina il processo. Sotto questo
+    # limite il pool tiene i nomi e una copia di un loro grapheme, per la
+    # sottolineatura della scorciatoia (menu.c:337-346, internal.h:909-926;
+    # +ncplane_put+ rilascia la cella prima di ricaricarla,
+    # notcurses.c:1923, 1948), e non supera gli 8 MiB.
+    SECTION_NAMES_MAX_BYTES = 1 << 20
+
     # Voce di un menu, come la restituiscono {Menu#selected},
     # {Menu#mouse_selected}, {Menu#next_item} e {Menu#prev_item}. Value object
     # immutabile.
@@ -82,11 +92,19 @@ module Notcurses
     #   o nil }+; ogni voce di +items+ è una String (la descrizione), un Hash
     #   +{ desc: String, shortcut: Input o nil }+ o nil (separatore
     #   orizzontale), e serve almeno una voce che non sia un separatore. Il
-    #   simbolo +:right+ (al massimo uno, non da solo) allinea a destra le
-    #   sezioni che lo seguono. La scorciatoia di una voce deve essere un
-    #   carattere stampabile sotto U+0800: da U+0800 il C scrive oltre il
-    #   buffer della descrizione, da U+10000 (e per ogni {Key}) il processo
-    #   termina (menu.c:103-124)
+    #   simbolo +:right+ (al massimo uno, non da solo) allinea a destra la
+    #   sezione che lo segue: dopo +:right+ va una sola sezione. La
+    #   scorciatoia di una voce deve essere un carattere stampabile sotto
+    #   U+0800: da U+0800 il C scrive oltre il buffer della descrizione, da
+    #   U+10000 (e per ogni {Key}) il processo termina (menu.c:103-124).
+    #   Se notcurses 3.0.17 non riesce a scrivere la barra, +ncmenu_create+
+    #   libera due volte il menu e il processo termina (menu.c:428-436,
+    #   825-833): per questo il nome di una sezione segue le regole di
+    #   {Plane#putstr} (niente caratteri di larghezza zero, niente indicatore
+    #   regionale da solo), i nomi occupano in tutto al massimo
+    #   {SECTION_NAMES_MAX_BYTES} byte, e in una sezione con una scorciatoia
+    #   ogni codepoint del nome occupa le colonne che gli dà +wcwidth+ (non
+    #   vale, per esempio, per un'emoji con ZWJ)
     # @param bottom [Boolean] NCMENU_OPTION_BOTTOM: barra in fondo a parent
     # @param header_channels [Channels, Integer] colori della barra e dei bordi
     # @param section_channels [Channels, Integer] colori delle voci (la voce
@@ -102,7 +120,7 @@ module Notcurses
         parent_ptr = parent.to_ptr
         ctx = parent.context
         ctx.check_not_in_callback!("Menu.new", WidgetError)
-        @sections = mirror_sections(sections)
+        @sections = mirror_sections(parent, sections)
         keep = [] # MemoryPointer di stringhe e vettori: il C li copia durante la chiamata
         secs = ::FFI::MemoryPointer.new(FFI::NcMenuSection, @sections.size)
         @sections.each_with_index do |sec, si|
@@ -405,14 +423,30 @@ module Notcurses
     # xoff:, bodycols: }. xoff e bodycols sono quelli che calcola il C
     # (menu.c:138-165, 202-211): la colonna del nome nella barra, negativa
     # (dal bordo destro) dopo il divisore, e le colonne della voce più larga.
-    def mirror_sections(sections)
+    #
+    # Rifiuta le sezioni con cui write_header fallisce dentro ncmenu_create
+    # (menu.c:295-358, 428): lì il C distrugge il piano, il distruttore del
+    # widget libera sezioni e menu (notcurses.c:482-489, menu.c:825-833) e
+    # ncmenu_create li libera di nuovo (menu.c:432-436). Il processo termina
+    # (ICH-640).
+    def mirror_sections(parent, sections)
       raise TypeError, "sections deve essere un Array, non #{sections.class}" unless sections.is_a?(Array)
       raise ArgumentError, "sections deve avere almeno una sezione" if sections.empty?
       raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count(:right) > 1
       raise ArgumentError, "il divisore :right non può essere l'unica sezione" if sections == [:right]
 
+      # ogni sezione dopo il divisore prende xoff = -(colonne + 2) (menu.c:207-208): write_header scrive
+      # la seconda da dimx - 2, e un nome scritto a metà è un errore (menu.c:316-336, notcurses.h:2283-2285)
+      divider = sections.index(:right)
+      if divider && sections.size - divider > 2
+        raise ArgumentError, "sections ammette una sola sezione dopo il divisore :right, non " \
+                             "#{sections.size - divider - 1}: notcurses 3.0.17 scrive le altre sopra il bordo " \
+                             "destro della barra"
+      end
+
       xoff = 2
       right = false
+      bytes = 0
       sections.each_with_index.map do |sec, si|
         if sec == :right
           right = true
@@ -426,18 +460,44 @@ module Notcurses
         raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
 
         name = text!(sec[:name], "#{where}[:name]")
+        bytes += name.bytesize
+        if bytes > SECTION_NAMES_MAX_BYTES
+          raise ArgumentError, "sections: i nomi delle sezioni occupano più di #{SECTION_NAMES_MAX_BYTES} byte in " \
+                               "tutto (#{where}[:name] porta il totale a #{bytes})"
+        end
+        # un pezzo di larghezza zero occupa una cella (notcurses.c:1954) che ncstrwidth non conta: il nome
+        # di una sezione a destra esce dal bordo
+        parent.check_text!(name, "#{where}[:name]")
         items = sec[:items]
         raise TypeError, "#{where}[:items] deve essere un Array, non #{items.class}" unless items.is_a?(Array)
         raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
-        mirror = {name: name, shortcut: shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false),
+        shortcut = shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false)
+        underline_in_name!(name, cols, "#{where}[:name]") if shortcut
+        mirror = {name: name, shortcut: shortcut,
                   items: entries, enabled: entries.map { |entry| entry && true },
                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max}
         xoff += cols + 2
         mirror
       end
+    end
+
+    # Con una scorciatoia write_header sottolinea nel nome la cella del suo
+    # carattere, e la trova sommando il wcwidth dei codepoint che lo precedono
+    # (mbstr_find_codepoint, menu.c:38-61), non le colonne dei grapheme. Se le
+    # due misure del nome sono diverse (per esempio con un'emoji con ZWJ) la
+    # cella può cadere fuori dal piano: ncplane_at_yx_cell fallisce
+    # (menu.c:337-341). Il carattere si cerca con towlower, che il wrapper non
+    # ha: il controllo vale per ogni sezione con una scorciatoia.
+    def underline_in_name!(name, cols, where)
+      widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
+      return if widths.sum == cols && widths.none?(&:negative?)
+
+      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: in una sezione con una scorciatoia ogni codepoint del " \
+                           "nome deve occupare le sue colonne (qui #{widths.sum} per codepoint, #{cols} nella barra); " \
+                           "togli la scorciatoia della sezione (shortcut: nil) o cambia il nome"
     end
 
     # Colonne di una voce nel riquadro: la descrizione e, con una scorciatoia,
