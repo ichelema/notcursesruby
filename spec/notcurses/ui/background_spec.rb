@@ -707,6 +707,126 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     expect(Float(elapsed)).to be < 1.8
   end
 
+  # Review della PR #72: un Ctrl+C durante la copia di un argomento grande arrivava, su Ruby 3.4 e 4.0, dopo l'avvio del
+  # job e prima che il ciclo lo registrasse: all'uscita di run il job non riceveva cancel e restava al lavoro. Il
+  # segnale lo manda un altro processo, 30 ms dopo l'inizio di background: arriva durante la copia di 400 000 String.
+  it "un Ctrl+C durante background non lascia un job al lavoro dopo run" do
+    script = <<~RUBY
+      require "notcurses"
+      module Spin
+        def self.call(_data)
+          n = 0
+          n += 1 until Notcurses::UI::Job.cancelled?
+          n
+        end
+      end
+      big = Array.new(400_000) { |i| "s\#{i}" }
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      reason = nil
+      got = 0
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        ev.after(0.01) do
+          Process.detach(Process.spawn("sleep 0.03; kill -INT \#{Process.pid}"))
+          ev.background(Spin, big) { got += 1 }
+        end
+        reason = ev.run
+      end
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+      sleep 0.01 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      $stdout.write("\#{reason}, Ractor \#{Ractor.count}, blocchi \#{got}\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare un job rimasto al lavoro
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("interrupt, Ractor 1, blocchi 0\n")
+  end
+
+  # Review della PR #72: un'interruzione subito dopo Ractor.new lasciava il job partito fuori dal registro di Job, e il
+  # byte della cancellazione si poteva liberare mentre il job lo leggeva. Qui spawn solleva Interrupt dopo Ractor.new.
+  it "un'interruzione dopo Ractor.new lascia il job nei registri, annullato, finché arriva il suo id" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Notcurses::UI::Job.singleton_class.prepend(Module.new do
+        private
+
+        def spawn(*args)
+          super
+          raise Interrupt
+        end
+      end)
+      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        error = begin
+          ev.background(Square, 3) { nil }
+        rescue Interrupt => e
+          e
+        end
+        job = ev.instance_variable_get(:@jobs).keys.first
+        kept = registry.size
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
+        sleep 0.01 until registry.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        $stdout.write("\#{error.class}, nel ciclo \#{!job.nil?}, annullato \#{job&.cancelled?}, registro \#{kept} poi \#{registry.size}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("Interrupt, nel ciclo true, annullato true, registro 1 poi 0\n")
+  end
+
+  # Review della PR #72: il lock del registro restava preso per tutta la copia degli argomenti di Ractor.new, e il
+  # thread di consegna non consegnava i job degli altri cicli fino alla fine della copia. Il ciclo B gira in un altro
+  # thread; il ciclo A non gira, e copia 1 500 000 String (circa 600-850 ms).
+  it "la copia degli argomenti di un ciclo non ferma la consegna di un altro ciclo" do
+    script = <<~RUBY
+      require "notcurses"
+      module Size
+        def self.call(a) = a.size
+      end
+      module Nap
+        def self.call
+          sleep 0.03
+          :b
+        end
+      end
+      def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      big = Array.new(1_500_000) { |i| "s\#{i}" }
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        b_at = nil
+        running = Queue.new
+        loop_b = Thread.new do
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(10) { ev.stop }
+          ev.after(0) { running << true }
+          ev.background(Nap) do
+            b_at = now
+            ev.stop
+          end
+          ev.run
+        end
+        running.pop
+        Notcurses::UI::EventLoop.new(nc).background(Size, big) { nil }
+        a_done = now
+        loop_b.join
+        $stdout.write("B prima della fine della copia di A: \#{b_at < a_done}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("B prima della fine della copia di A: true\n")
+  end
+
   # Review della PR #72: il thread di consegna aspettava un job alla volta, e su Ruby 3.x tre job così ritardavano in
   # serie di 1, 2 e 3 s anche gli altri job. Il thread lasciato vivo ha un ensure lento: su Ruby 3.4 il Ractor lo
   # ferma alla fine del blocco, e l'ensure tiene vivo il Ractor.
