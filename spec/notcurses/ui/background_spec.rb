@@ -51,6 +51,11 @@ module BackgroundSpecJobs
     def self.call = Notcurses::UI::Job.cancelled?
   end
 
+  # Con la copia del risultato un Proc non passava (allocator undefined for Proc) e arrivava come errore.
+  module ProcResult
+    def self.call = proc { 6 * 7 }
+  end
+
   # Un Ractor annidato: con un secondo thread nel Ractor del job, su Ruby 3.x l'attesa si bloccherebbe.
   module Nested
     def self.call
@@ -184,10 +189,9 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect { ev.run }.to raise_error(RangeError, "da on_error")
   end
 
-  it "un'eccezione che non si copia arriva come RuntimeError con classe e messaggio (NoMethodError su Ruby 3.x)" do
-    # facts.rb dello studio ICH-601 (fatto 8): su Ruby 4.0 un NoMethodError con ricevente nil si copia. Una prova
-    # qui attenderebbe un Ractor nel Ractor principale, che su Ruby 3.x si blocca dopo il primo job (vedi background)
-    copies = RUBY_VERSION.to_i >= 4
+  # Il risultato è il valore finale del Ractor del job, e non si copia (ICH-619): con la copia, su Ruby 3.x un
+  # NoMethodError non passava (allocator undefined for RubyVM::InstructionSequence) e arrivava come RuntimeError.
+  it "un NoMethodError del job arriva com'è, con il backtrace del job, su ogni versione" do
     ev = new_loop
     errors = []
     ev.background(BackgroundSpecJobs::NoMethod, on_error: lambda { |e|
@@ -195,13 +199,25 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
       ev.stop
     }) { nil }
     expect(run_loop(ev)).to eq(:stop)
-    if copies
-      expect(errors.map(&:class)).to eq([NoMethodError])
-    else
-      expect(errors.map(&:class)).to eq([RuntimeError])
-      expect(errors.first.message).to start_with("NoMethodError: ")
-    end
+    expect(errors.map(&:class)).to eq([NoMethodError])
+    expect(errors.first.message).to include("undefined_in_job")
     expect(errors.first.backtrace.first).to include("background_spec.rb")
+  end
+
+  it "un Proc nel risultato arriva e si chiama: il risultato non si copia" do
+    ev = new_loop
+    seen = nil
+    errors = []
+    ev.background(BackgroundSpecJobs::ProcResult, on_error: lambda { |e|
+      errors << e
+      ev.stop
+    }) do |r|
+      seen = r
+      ev.stop
+    end
+    expect(run_loop(ev)).to eq(:stop)
+    expect(errors).to be_empty
+    expect(seen.call).to eq(42)
   end
 
   it "dopo cancel il calcolo si ferma, se il job controlla Job.cancelled?, e il blocco non arriva" do
@@ -332,60 +348,80 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
   end
 end
 
-# Il corpo del Ractor di un job, eseguito qui nel Ractor principale con un canale finto: la coverage non conta il
-# codice che gira negli altri Ractor, e un canale finto prova anche il ripiego per un'eccezione che non si copia, che
-# su Ruby 4.0 un NoMethodError con ricevente nil non raggiunge.
+# Il corpo del Ractor di un job, eseguito qui nel Ractor principale con un pipe vero: la coverage non conta il codice
+# che gira negli altri Ractor.
 RSpec.describe Notcurses::UI::Job, "corpo del Ractor" do
-  # Registra i messaggi come Ractor#send; con fail_error il primo messaggio d'errore solleva, come la copia di
-  # un'eccezione che contiene un oggetto non copiabile.
-  let(:channel_class) do
+  let(:runner) { described_class.const_get(:RUNNER) }
+  let(:handle) { described_class.new(nil, proc {}, nil) }
+  let(:pipe) { IO.pipe.each(&:binmode) }
+
+  after { pipe.each(&:close) }
+
+  # Gli id che il corpo ha scritto nel pipe, 8 byte ciascuno.
+  def ids(count) = Array.new(count) { pipe.first.read(8).unpack1("Q") }
+
+  it "restituisce il risultato come valore finale, scrive l'id nel pipe, e il job legge il flag della cancellazione" do
+    first = runner.call(pipe.last.fileno, 7, handle.flag, BackgroundSpecJobs::Square, 9)
+    handle.cancel
+    second = runner.call(pipe.last.fileno, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
+    expect([first, second]).to eq([[:ok, 81], [:ok, true]])
+    expect(ids(2)).to eq([7, 8])
+    expect(described_class.cancelled?).to be(false) # il corpo toglie il flag dopo il job
+    expect(pipe.last).not_to be_closed # il pipe è di tutto il processo: il corpo non lo chiude
+  end
+
+  it "restituisce l'eccezione originale, con il backtrace del job" do
+    standard = runner.call(pipe.last.fileno, 1, handle.flag, BackgroundSpecJobs::Fail, KeyError)
+    other = runner.call(pipe.last.fileno, 2, handle.flag, BackgroundSpecJobs::Fail, NotImplementedError)
+    expect([standard.first, standard.last.class, other.first, other.last.class])
+      .to eq([:error, KeyError, :error, NotImplementedError])
+    expect(standard.last.backtrace.first).to include("background_spec.rb")
+    expect(ids(2)).to eq([1, 2])
+  end
+end
+
+# Il valore finale del Ractor di un job, con Ractor finti: la coverage gira su Ruby 4.0, che non ha take.
+RSpec.describe Notcurses::UI::Job, "valore finale" do
+  def final_value(ractor) = described_class.send(:final_value, ractor)
+
+  # Come un Ractor di Ruby 3.x: niente value, e lo stato in fondo a inspect.
+  let(:ractor3) do
     Class.new do
-      attr_reader :messages
+      def initialize(running) = (@running = running)
 
-      def initialize(fail_error: false)
-        @messages = []
-        @fail_error = fail_error
-      end
+      def inspect = (@running -= 1).positive? ? "#<Ractor:#9 job.rb:1 running>" : "#<Ractor:#9 job.rb:1 terminated>"
 
-      def send(message, move: false)
-        if @fail_error && message[1] == :error
-          @fail_error = false
-          raise TypeError, "allocator undefined for Thread"
-        end
-        @messages << [message, move]
-      end
+      def take = [:ok, @running]
     end
   end
 
-  let(:runner) { described_class.const_get(:RUNNER) }
-  let(:handle) { described_class.new(nil, proc {}, nil) }
+  # Un Ractor il cui value solleva error.
+  let(:failing) do
+    Class.new do
+      def initialize(error) = (@error = error)
 
-  it "manda il risultato per copia, e il job legge il flag della cancellazione" do
-    out = channel_class.new
-    runner.call(out, 7, handle.flag, BackgroundSpecJobs::Square, 9)
-    handle.cancel
-    runner.call(out, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
-    expect(out.messages).to eq([[[7, :ok, 81], false], [[8, :ok, true], false]])
-    expect(described_class.cancelled?).to be(false) # il corpo toglie il flag dopo il job
+      def value = raise(@error)
+    end
   end
 
-  it "manda l'eccezione con il backtrace e la classe decisa sull'originale" do
-    out = channel_class.new
-    runner.call(out, 1, handle.flag, BackgroundSpecJobs::Fail, KeyError)
-    runner.call(out, 2, handle.flag, BackgroundSpecJobs::Fail, NotImplementedError)
-    (id, status, error, trace, standard), move = out.messages.first
-    expect([id, status, error.class, standard, move]).to eq([1, :error, KeyError, true, false])
-    expect(trace.first).to include("background_spec.rb")
-    expect(out.messages.last.first.values_at(0, 2, 4).map { |v| v.is_a?(Exception) ? v.class : v })
-      .to eq([2, NotImplementedError, false])
+  it "su Ruby 3.x usa take solo dopo che il Ractor risulta finito" do
+    expect(final_value(ractor3.new(3))).to eq([:ok, 0])
   end
 
-  it "un'eccezione che non si copia diventa RuntimeError con classe e messaggio, con lo stesso backtrace" do
-    out = channel_class.new(fail_error: true)
-    runner.call(out, 3, handle.flag, BackgroundSpecJobs::Fail, IndexError)
-    (id, status, error, trace, standard), = out.messages.first
-    expect([id, status, error.class, error.message, standard]).to eq([3, :error, RuntimeError, "IndexError: fallito nel job", true])
-    expect(trace.first).to include("background_spec.rb")
+  it "un errore di take o value arriva come errore del job, con la causa di Ractor::RemoteError" do
+    cause = KeyError.new("nel job")
+    remote = begin
+      begin
+        raise cause
+      rescue KeyError
+        raise Ractor::RemoteError, "remota"
+      end
+    rescue Ractor::RemoteError => e
+      e
+    end
+    closed = Ractor::ClosedError.new("chiuso")
+    expect(final_value(failing.new(remote))).to eq([:error, cause])
+    expect(final_value(failing.new(closed))).to eq([:error, closed])
   end
 end
 
@@ -479,5 +515,156 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     at = output[/\Aexit (\d+\.\d+)\n\z/, 1]
     expect(at).not_to be_nil, output
     expect(ended - Float(at)).to be < 0.5
+  end
+
+  # ICH-619: su Ruby 3.3 e 3.4 il Ractor.receive del thread di consegna bloccava il processo intero con molti job
+  # concorrenti che restituiscono molte String: circa un'esecuzione su quattro con 8 job per 20 ondate e 300 String.
+  # Qui 8 job per 200 ondate, dieci volte quel carico nello stesso processo.
+  it "molti job concorrenti che restituiscono molte String consegnano tutti, senza bloccare il processo" do
+    script = <<~RUBY
+      require "notcurses"
+      module Strings
+        def self.call(n) = Array.new(n) { |i| "s\#{i}" }
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = 0
+      Notcurses::Context.open(**opts) do |nc|
+        200.times do
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(10) { ev.stop }
+          seen = 0
+          8.times do
+            ev.background(Strings, 300) do |r|
+              seen += 1 if r.size == 300 && r.last == "s299"
+              ev.stop if seen == 8
+            end
+          end
+          ev.run
+          got += seen
+        end
+      end
+      $stdout.write("consegnati \#{got}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 60)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("consegnati 1600\n")
+  end
+
+  # Prima di ICH-619 il thread di consegna restava in Ractor.receive: su Ruby 3.1 un take dell'applicazione non
+  # tornava, su 3.3 e 3.4 tornava ma il processo non usciva (fatto 4 dello studio ICH-601: due thread dello stesso
+  # Ractor che attendono insieme un Ractor si bloccano). La seconda parte prova la finestra fra l'id nel pipe e la fine
+  # del Ractor del job: su Ruby 3.x il thread di consegna non entra in take finché il Ractor non è finito.
+  it "l'applicazione attende un suo Ractor dopo un job e durante una consegna, e il processo esce" do
+    script = <<~RUBY
+      require "notcurses"
+      Warning[:experimental] = false
+      def wait_for(r) = r.respond_to?(:value) ? r.value : r.take
+      module Square
+        def self.call(x) = x * x
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+      end
+      after = wait_for(Ractor.new { 6 * 7 })
+      busy = Ractor.new do
+        sleep 0.3
+        [:ok, 5]
+      end
+      taker = Thread.new { Notcurses::UI::Job.send(:final_value, busy) }
+      sleep 0.05
+      during = wait_for(Ractor.new { 7 * 6 })
+      $stdout.write("consegnato \#{got}, dopo \#{after}, durante \#{during}, valore \#{taker.value.inspect}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("consegnato 9, dopo 42, durante 42, valore [:ok, 5]\n")
+  end
+
+  # Il pipe e il thread di consegna sono del processo: il figlio di fork non ha il thread, e scriverebbe i suoi id nel
+  # pipe del padre. Il primo background del figlio riparte con un pipe e un thread suoi.
+  it "nel figlio di fork background consegna, e il padre continua a consegnare" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      OPTS = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      def square(x)
+        got = :nessuno
+        Notcurses::Context.open(**OPTS) do |nc|
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(3) { ev.stop }
+          ev.background(Square, x) do |r|
+            got = r
+            ev.stop
+          end
+          ev.run
+        end
+        got
+      end
+      before = square(3)
+      rd, wr = IO.pipe
+      pid = fork do
+        rd.close
+        wr.write(square(4).to_s)
+        wr.close
+        exit!(0)
+      end
+      wr.close
+      child = rd.read
+      Process.wait(pid)
+      $stdout.write("padre \#{before}, figlio \#{child}, padre dopo \#{square(5)}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("padre 9, figlio 16, padre dopo 25\n")
+  end
+
+  # Su Ruby 3.x il thread di consegna aspetta che il Ractor del job risulti finito, e un thread lasciato vivo dal job
+  # ritarda la fine del Ractor: dopo 1 s il thread prende comunque il valore. Su Ruby 4.0 value non aspetta il thread.
+  it "un job che lascia un thread vivo nel suo Ractor consegna entro circa 1 s" do
+    script = <<~RUBY
+      require "notcurses"
+      module Lingering
+        def self.call
+          Thread.new { sleep 3 }
+          :fatto
+        end
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
+      elapsed = nil
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ev.background(Lingering) do |r|
+          got = r
+          elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
+          ev.stop
+        end
+        ev.run
+      end
+      $stdout.write("\#{got.inspect} \#{elapsed.round(2)}\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare il thread lasciato dal job
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    result, elapsed = output.split
+    expect(result).to eq(":fatto"), output
+    expect(Float(elapsed)).to be < 1.8
   end
 end

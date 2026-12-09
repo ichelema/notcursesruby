@@ -22,6 +22,11 @@ module Notcurses
     # finisce appena il job restituisce il risultato, e non ritarda l'uscita
     # del processo.
     #
+    # Il risultato è il valore finale del Ractor del job, e passa al Ractor
+    # principale senza copia (ICH-619). Un thread per processo lo consegna:
+    # il job scrive il suo id in un pipe, e il thread prende il valore finale
+    # con take (Ruby 3.x) o value (Ruby 4.0).
+    #
     # Thread: {#cancel} e {#cancelled?} da qualsiasi thread, non da un
     # gestore +trap+ (usano un Mutex).
     #
@@ -45,47 +50,45 @@ module Notcurses
 
       # Corpo di ogni Ractor. Ractor.new isola il blocco: niente variabili
       # esterne. Il rescue tiene l'eccezione del job fuori da stderr (senza,
-      # Ruby scrive "terminated with exception" sullo schermo) e la manda al
-      # Ractor principale. La copia di un'eccezione arriva con il backtrace
-      # vuoto, e su Ruby 3.x NoMethodError e NameError non si copiano
-      # (allocator undefined for RubyVM::InstructionSequence): il backtrace
-      # viaggia a parte, e la classe (StandardError o no) si decide qui,
-      # sull'eccezione originale. Un risultato che non si può copiare
-      # arriva come errore, dal rescue. Il risultato si copia, non si sposta:
-      # con move: true Ruby 3.4.12 va in segmentation fault nel GC già con due
-      # job che restituiscono String, e su Ruby 4.0 un oggetto presente due
-      # volte nel risultato arriva come Ractor::MovedObject (review della PR
-      # #49). La copia la paga il Ractor del job.
-      RUNNER = proc do |out, id, flag, job, *args|
+      # Ruby scrive "terminated with exception" sullo schermo). Il messaggio,
+      # [:ok, risultato] o [:error, eccezione], è il valore finale del blocco:
+      # take e value lo passano al Ractor principale senza copia, e
+      # un'eccezione arriva intera, con il backtrace. Con Ractor#send il
+      # risultato si copiava (con move: true Ruby 3.4.12 andava in
+      # segmentation fault nel GC, review della PR #49), e su Ruby 3.x
+      # NoMethodError non si copiava; e su Ruby 3.3 e 3.4 il Ractor.receive
+      # del thread di consegna bloccava il processo con molti job concorrenti
+      # che restituiscono molte String (ICH-619). Prima di tornare il corpo
+      # scrive l'id nel pipe di notifica: 8 byte in una sola write(2),
+      # atomica anche con più job che scrivono insieme (PIPE_BUF).
+      RUNNER = proc do |signal, id, flag, job, *args|
         Ractor.current[FLAG_KEY] = flag
-        begin
+        message = begin
           result = begin
             job.call(*args)
           ensure
-            # dopo il messaggio finale il Ractor principale può liberare il byte
+            # dopo l'id nel pipe il Ractor principale può liberare il byte
             Ractor.current[FLAG_KEY] = nil
           end
-          out.send([id, :ok, result])
+          [:ok, result]
         rescue Exception => e # rubocop:disable Lint/RescueException -- anche le Exception del job tornano al ciclo
-          trace = e.backtrace
-          standard = e.is_a?(StandardError)
-          begin
-            out.send([id, :error, e, trace, standard])
-          rescue Exception # rubocop:disable Lint/RescueException -- un'eccezione che non si può copiare
-            out.send([id, :error, RuntimeError.new("#{e.class}: #{e.message}"), trace, standard])
-          end
+          [:error, e]
         end
-        nil
+        out = IO.for_fd(signal, autoclose: false) # il pipe è del processo: non lo chiude il job
+        out.binmode
+        out.sync = true
+        out.write([id].pack("Q"))
+        message
       end
       private_constant :FLAG_KEY, :RUNNER
 
       @lock = Mutex.new
-      # id => Job: i job il cui messaggio finale non è ancora arrivato, sotto @lock. Tiene vivo il byte della
+      # id => [Job, Ractor]: i job il cui id non è ancora arrivato nel pipe, sotto @lock. Tiene vivo il byte della
       # cancellazione finché il Ractor del job lo può leggere.
       @jobs = {} # rubocop:disable ThreadSafety/MutableClassInstanceVariable -- tabella che cambia, protetta da @lock
       @next_id = 0
-      @channel = nil
-      @dispatcher = nil
+      @pid = nil # il processo del pipe e del thread di consegna
+      @signal = nil # [lettura, scrittura] del pipe di notifica
       @warning_lock = Mutex.new # Warning[:experimental] intorno a Ractor.new
 
       class << self
@@ -113,34 +116,49 @@ module Notcurses
         # @api private
         def start(loop, job, args, on_result, on_error)
           handle = new(loop, on_result, on_error)
-          id, channel = register(handle)
-          begin
-            spawn(channel, id, handle.flag, job, args)
-          rescue Exception # rubocop:disable Lint/RescueException -- anche Interrupt: il job non resta registrato
-            @lock.synchronize { @jobs.delete(id) }
-            raise
+          # Il job entra nel registro con Ractor.new, sotto il lock: il thread
+          # di consegna, che può leggere l'id appena il job finisce, aspetta il
+          # lock e trova il Ractor. Senza la maschera un Ctrl+C fra Ractor.new
+          # e la registrazione lascerebbe un job partito fuori dal registro, e
+          # il byte della cancellazione si potrebbe liberare mentre il job lo
+          # legge. L'errore di Ractor.new (un argomento che non si copia) esce
+          # lo stesso: la maschera rinvia solo le interruzioni asincrone.
+          Thread.handle_interrupt(Object => :never) do
+            @lock.synchronize do
+              signal = channel
+              id = (@next_id += 1)
+              @jobs[id] = [handle, spawn(signal.fileno, id, handle.flag, job, args)]
+            end
           end
           handle
         end
 
         private
 
-        # Registra il job e avvia il thread di consegna al primo job: uno solo
-        # per processo, perché su Ruby 3.1 e 3.4 due thread dello stesso
-        # Ractor che attendono insieme un'operazione di Ractor si bloccano.
-        # Su Ruby 4.0 il canale è un Ractor::Port, e la coda di Ractor.main
-        # resta all'applicazione; Ruby 3.x non ha Port.
-        def register(handle)
-          @lock.synchronize do
-            unless @dispatcher
-              @channel = defined?(Ractor::Port) ? Ractor::Port.new : Ractor.main
-              @dispatcher = Thread.new(@channel) { |channel| dispatch(channel) } # rubocop:disable ThreadSafety/NewThread -- consegna dei risultati
-            end
-            id = (@next_id += 1)
-            @jobs[id] = handle
-            [id, @channel]
+        # Il lato di scrittura del pipe di notifica, sotto @lock. Pipe e thread
+        # di consegna nascono al primo job del processo: un solo thread, che
+        # attende I/O e non messaggi di Ractor. Il figlio di fork eredita il
+        # pipe ma non il thread: al suo primo job chiude le copie ereditate,
+        # dimentica i job del padre e riparte, e non scrive i suoi id nel pipe
+        # del padre. Il thread nasce dentro la maschera di start e la eredita:
+        # senza :immediate il kill dell'uscita del processo resterebbe rinviato
+        # per sempre, e il processo non uscirebbe.
+        # rubocop:disable ThreadSafety/ClassInstanceVariable -- solo da start, dentro @lock.synchronize
+        def channel
+          unless @pid == Process.pid
+            @signal&.each(&:close)
+            @jobs.clear
+            reader, writer = IO.pipe
+            reader.binmode
+            @signal = [reader, writer]
+            @pid = Process.pid
+            # rubocop:disable ThreadSafety/NewThread -- consegna dei risultati
+            Thread.new(reader) { |r| Thread.handle_interrupt(Object => :immediate) { dispatch(r) } }
+            # rubocop:enable ThreadSafety/NewThread
           end
+          @signal.last
         end
+        # rubocop:enable ThreadSafety/ClassInstanceVariable
 
         # Ruby scrive "Ractor is experimental" (3.x) o "Ractor API is
         # experimental" (4.0) su stderr al primo Ractor.new riuscito del
@@ -150,28 +168,49 @@ module Notcurses
         # categoria si spegne a ogni Ractor.new. Il lock serializza i
         # Ractor.new di più thread: senza, il secondo leggerebbe la categoria
         # già spenta dal primo e la lascerebbe spenta (review della PR #49).
-        def spawn(channel, id, flag, job, args)
+        def spawn(signal, id, flag, job, args)
           @warning_lock.synchronize do
             previous = Warning[:experimental]
             Warning[:experimental] = false
             begin
-              Ractor.new(channel, id, flag, job, *args, &RUNNER)
+              Ractor.new(signal, id, flag, job, *args, &RUNNER)
             ensure
               Warning[:experimental] = previous
             end
           end
         end
 
-        def dispatch(channel)
-          main = channel.is_a?(Ractor)
-          loop do
-            id, status, value, trace, standard = main ? Ractor.receive : channel.receive
-            handle = @lock.synchronize { @jobs.delete(id) }
-            next unless handle
-
-            value.set_backtrace(trace) if status == :error && trace
-            handle.deliver(status, value, standard)
+        def dispatch(reader)
+          while (frame = reader.read(8))
+            handle, ractor = @lock.synchronize { @jobs.delete(frame.unpack1("Q")) }
+            handle&.deliver(*final_value(ractor))
           end
+        end
+
+        # Il messaggio del job: il valore finale del suo Ractor, con value su
+        # Ruby 4.0 e con take su Ruby 3.x, ma solo a Ractor finito. Con il
+        # Ractor ancora vivo take attende, e su Ruby 3.x due thread dello
+        # stesso Ractor che attendono insieme un Ractor si bloccano (fatto 4
+        # dello studio ICH-601): un take o un value dell'applicazione nello
+        # stesso momento non tornerebbe più. Ruby 3.x non ha un metodo per lo
+        # stato di un Ractor: inspect lo scrive in fondo
+        # ("#<Ractor:#2 file:riga terminated>"). Un thread lasciato vivo dal
+        # job ritarda la fine del Ractor: dopo 1 s take arriva comunque, e il
+        # valore c'è già, perché il blocco finisce subito dopo l'id nel pipe.
+        # Un errore di take o value arriva al job come errore: il thread di
+        # consegna è uno per processo, e consegna i job di tutti i cicli.
+        def final_value(ractor)
+          return ractor.value if ractor.respond_to?(:value)
+
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1
+          until ractor.inspect.end_with?("terminated>") || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+            sleep 0.0002
+          end
+          ractor.take
+        rescue Ractor::RemoteError => e
+          [:error, e.cause || e]
+        rescue Ractor::Error, Ractor::ClosedError => e # ClosedError è uno StopIteration, non un Ractor::Error
+          [:error, e]
         end
       end
 
@@ -229,12 +268,10 @@ module Notcurses
       # processo, e un'attesa fermerebbe i job di tutti i cicli.
       #
       # @param status [Symbol] :ok o :error
-      # @param value [Object] il risultato, o l'eccezione
-      # @param standard [Boolean] true se l'eccezione originale è uno
-      #   StandardError
+      # @param value [Object] il risultato, o l'eccezione originale del job
       # @return [void]
       # @api private
-      def deliver(status, value, standard)
+      def deliver(status, value)
         @loop.post_result do
           @loop.forget_job(self)
           on_result, on_error = finish
@@ -242,7 +279,7 @@ module Notcurses
 
           if status == :ok
             on_result.call(value)
-          elsif standard && on_error
+          elsif value.is_a?(StandardError) && on_error
             on_error.call(value)
           else
             raise value
