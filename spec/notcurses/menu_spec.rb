@@ -579,11 +579,12 @@ RSpec.describe Notcurses::Menu do
         max = described_class::SECTION_NAMES_MAX_BYTES
         expect(max).to eq(1 << 20)
         long = "a#{"\u{301}" * ((max - 4) / 2)}" # un grapheme di max - 3 byte
-        expect { described_class.new(std, sections: [sec(long, ev("a".ord, modifiers: [:alt])), sec("abcd")]) }
+        alt_a = ev("a".ord, modifiers: [:alt])
+        expect { described_class.new(std, sections: [sec(long, alt_a), sec("abcd")]) }
           .to raise_error(ArgumentError, /più di #{max} byte.*sections\[1\]\[:name\] porta il totale a #{max + 1}/)
         expect(nc.stats.planes).to eq(1)
         # al limite, con la scorciatoia che fa copiare nel pool il grapheme lungo (menu.c:337-346)
-        described_class.open(std, sections: [sec(long, ev("a".ord, modifiers: [:alt])), :right, sec("abc")]) do |menu|
+        described_class.open(std, sections: [sec(long, alt_a), :right, sec("abc")]) do |menu|
           expect(menu.unroll(0)).to be true
           expect(menu.unroll(2)).to be true
         end

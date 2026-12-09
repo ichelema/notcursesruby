@@ -459,15 +459,16 @@ module Notcurses
         extra = sec.keys - %i[name items shortcut]
         raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
 
-        name = text!(sec[:name], "#{where}[:name]")
+        name_at = "#{where}[:name]"
+        name = text!(sec[:name], name_at)
         bytes += name.bytesize
         if bytes > SECTION_NAMES_MAX_BYTES
           raise ArgumentError, "sections: i nomi delle sezioni occupano più di #{SECTION_NAMES_MAX_BYTES} byte in " \
-                               "tutto (#{where}[:name] porta il totale a #{bytes})"
+                               "tutto (#{name_at} porta il totale a #{bytes})"
         end
         # un pezzo di larghezza zero occupa una cella (notcurses.c:1954) che ncstrwidth non conta: il nome
         # di una sezione a destra esce dal bordo
-        parent.check_text!(name, "#{where}[:name]")
+        parent.check_text!(name, name_at)
         items = sec[:items]
         raise TypeError, "#{where}[:items] deve essere un Array, non #{items.class}" unless items.is_a?(Array)
         raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
@@ -475,7 +476,7 @@ module Notcurses
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
         shortcut = shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false)
-        underline_in_name!(name, cols, "#{where}[:name]") if shortcut
+        underline_in_name!(name, cols, name_at) if shortcut
         mirror = {name: name, shortcut: shortcut,
                   items: entries, enabled: entries.map { |entry| entry && true },
                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max}
