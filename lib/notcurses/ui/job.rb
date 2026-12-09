@@ -202,10 +202,8 @@ module Notcurses
         def final_value(ractor)
           return ractor.value if ractor.respond_to?(:value)
 
-          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1
-          until ractor.inspect.end_with?("terminated>") || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-            sleep 0.0002
-          end
+          deadline = Util.monotonic + 1
+          sleep 0.0002 until ractor.inspect.end_with?("terminated>") || Util.monotonic > deadline
           ractor.take
         rescue Ractor::RemoteError => e
           [:error, e.cause || e]
