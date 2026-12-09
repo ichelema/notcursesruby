@@ -609,7 +609,9 @@ module Notcurses
       # La cancellazione. Dopo {Job#cancel} non arrivano né il blocco né
       # on_error:, anche se il risultato è già in coda. Il calcolo si ferma
       # solo se il job controlla {Job.cancelled?}. All'uscita di {#run} ogni
-      # job non ancora consegnato riceve {Job#cancel}; run non attende i
+      # job non ancora consegnato riceve {Job#cancel}, anche quello di un
+      # background interrotto da un Ctrl+C durante la copia degli argomenti;
+      # run non attende i
       # Ractor, e un job che non controlla {Job.cancelled?} gira fino alla
       # fine, o fino all'uscita del processo.
       #
@@ -688,9 +690,9 @@ module Notcurses
           raise Error, "EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }"
         end
 
-        handle = Job.start(self, job, args, block, on_error)
-        @jobs[handle] = true
-        handle
+        # il job entra fra quelli del ciclo prima di partire: un Ctrl+C durante la copia degli argomenti non lascia un
+        # job partito che all'uscita di run non riceve cancel
+        Job.start(self, job, args, block, on_error) { |started| @jobs[started] = true }
       end
 
       # Esegue il blocco una volta, dopo seconds secondi (dal thread del ciclo).

@@ -110,25 +110,41 @@ module Notcurses
         # @param args [Array] argomenti di job.call
         # @param on_result [Proc] il blocco di background
         # @param on_error [#call, nil]
+        # @yieldparam handle [Job] il job, prima che parta: il ciclo lo
+        #   registra
         # @return [Job]
         # @raise [Exception] l'errore di Ractor.new, per esempio un argomento
         #   che non si può copiare
         # @api private
         def start(loop, job, args, on_result, on_error)
           handle = new(loop, on_result, on_error)
-          # Il job entra nel registro con Ractor.new, sotto il lock: il thread
-          # di consegna, che può leggere l'id appena il job finisce, aspetta il
-          # lock e trova il Ractor. Senza la maschera un Ctrl+C fra Ractor.new
-          # e la registrazione lascerebbe un job partito fuori dal registro, e
-          # il byte della cancellazione si potrebbe liberare mentre il job lo
-          # legge. L'errore di Ractor.new (un argomento che non si copia) esce
-          # lo stesso: la maschera rinvia solo le interruzioni asincrone.
-          Thread.handle_interrupt(Object => :never) do
-            @lock.synchronize do
-              id = (@next_id += 1)
-              @jobs[id] = [handle, spawn(channel.fileno, id, handle.flag, job, args)]
-            end
+          # Il job entra nel registro e nel ciclo prima di Ractor.new: un
+          # Ctrl+C in qualunque punto non lascia un job partito fuori dai
+          # registri, dove il byte della cancellazione si potrebbe liberare
+          # mentre il job lo legge, e dove all'uscita di run non riceverebbe
+          # cancel. Ractor.new copia gli argomenti fuori dal lock: il thread di
+          # consegna non aspetta la copia. Il Ractor entra nel registro dopo, e
+          # fino ad allora il job è "non pronto" (deliver_ready). Un errore di
+          # Ractor.new (StandardError: un argomento che non si copia) vuol dire
+          # che il job non è partito; un'interruzione no, e il job si annulla.
+          id = nil
+          signal = @lock.synchronize do
+            writer = channel
+            @jobs[id = (@next_id += 1)] = [handle, nil]
+            writer.fileno
           end
+          begin
+            yield handle
+            ractor = spawn(signal, id, handle.flag, job, args)
+          rescue # StandardError: Ractor.new è fallito, e il job non è partito
+            @lock.synchronize { @jobs.delete(id) }
+            loop.forget_job(handle)
+            raise
+          rescue Exception # rubocop:disable Lint/RescueException -- un'interruzione: il job può essere già partito
+            handle.cancel
+            raise
+          end
+          @lock.synchronize { @jobs[id] &&= [handle, ractor] }
           handle
         end
 
@@ -139,9 +155,10 @@ module Notcurses
         # attende I/O e non messaggi di Ractor. Il figlio di fork eredita il
         # pipe ma non il thread: al suo primo job chiude le copie ereditate,
         # dimentica i job del padre e riparte, e non scrive i suoi id nel pipe
-        # del padre. Il thread nasce dentro la maschera di start e la eredita:
-        # senza :immediate il kill dell'uscita del processo resterebbe rinviato
-        # per sempre, e il processo non uscirebbe.
+        # del padre. Un thread nuovo eredita la maschera di handle_interrupt
+        # del thread che lo crea: se background gira dentro una maschera
+        # :never, senza :immediate il kill dell'uscita del processo resterebbe
+        # rinviato per sempre, e il processo non uscirebbe.
         # rubocop:disable ThreadSafety/ClassInstanceVariable -- solo da start, dentro @lock.synchronize
         def channel
           unless @pid == Process.pid
