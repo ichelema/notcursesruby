@@ -353,7 +353,7 @@ end
 RSpec.describe Notcurses::UI::Job, "corpo del Ractor" do
   let(:runner) { described_class.const_get(:RUNNER) }
   let(:handle) { described_class.new(nil, proc {}, nil) }
-  let(:pipe) { IO.pipe.each(&:binmode) }
+  let(:pipe) { IO.pipe }
 
   after { pipe.each(&:close) }
 

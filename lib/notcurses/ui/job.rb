@@ -125,9 +125,8 @@ module Notcurses
           # lo stesso: la maschera rinvia solo le interruzioni asincrone.
           Thread.handle_interrupt(Object => :never) do
             @lock.synchronize do
-              signal = channel
               id = (@next_id += 1)
-              @jobs[id] = [handle, spawn(signal.fileno, id, handle.flag, job, args)]
+              @jobs[id] = [handle, spawn(channel.fileno, id, handle.flag, job, args)]
             end
           end
           handle
@@ -148,12 +147,10 @@ module Notcurses
           unless @pid == Process.pid
             @signal&.each(&:close)
             @jobs.clear
-            reader, writer = IO.pipe
-            reader.binmode
-            @signal = [reader, writer]
+            @signal = IO.pipe
             @pid = Process.pid
             # rubocop:disable ThreadSafety/NewThread -- consegna dei risultati
-            Thread.new(reader) { |r| Thread.handle_interrupt(Object => :immediate) { dispatch(r) } }
+            Thread.new(@signal.first) { |r| Thread.handle_interrupt(Object => :immediate) { dispatch(r) } }
             # rubocop:enable ThreadSafety/NewThread
           end
           @signal.last
