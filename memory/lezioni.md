@@ -495,6 +495,19 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   Fiber in `@ops` (un Fiber antenato riprende su memoria liberata, +48–50 ns per `Guard.run`); `Fiber#kill` (solo
   da Ruby 3.3); lo stop nell'hook `at_exit`; per `Reel`, una `Guard.run` solo attorno ai passi C (double free a metà
   di `wipe`). Lo stesso difetto in altri metodi che distruggono è ICH-671.
+- Distruzione del visual all'uscita di `visual_guard` (ICH-668, lotto 34, PR #70, scelta dell'utente del 2026-12-09
+  dopo i pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). L'`ensure` di `visual_guard` rinvia
+  `ncvisual_destroy` con `Guard.defer` quando il thread è dentro un'altra operazione del wrapper
+  (`Guard.running_here?(own: own_runs)`), e non rimette in coda un visual già distrutto. `running_here?(own:)` non
+  conta le `own` `Guard.run` del chiamante: `Visual#stream` passa `own_runs: 1`, perché apre la sua `Guard.run`
+  subito prima di `visual_guard`. Scartati: `running_here?` senza `own` (la proposta della issue: con `stream` rinvia
+  sempre, e la coda di `Guard` si svuota solo con `@ops` vuoto in tutto il processo, quindi un `close` da un altro
+  thread durante `stream` aspettava le operazioni degli altri thread); `Guard.interrupting?` (vero solo in un trap:
+  una consegna che non viene da un trap, come il `TracePoint` delle spec, lasciava il use-after-free); `visual_guard`
+  fuori dalla `Guard.run` di `stream` (`ncvisual_destroy` dopo un `notcurses_stop` rinviato). Limite nello YARD di
+  `Visual#close`: dentro un'altra operazione del thread la distruzione va in coda anche se quell'operazione non usa
+  il visual. Restano aperti il Fiber nuovo nel gestore e il trap mentre un altro thread usa il visual: ICH-682
+  propone la strada «PIN» (ogni metodo di `Visual` occupa il visual con `visual_guard`).
 
 ## Review
 
