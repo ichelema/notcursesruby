@@ -87,15 +87,23 @@ Windows.
   wrapper, senza contare la `Guard.run` di `stream` (`Guard.running_here?(own:)`; [lezioni.md](lezioni.md),
   «Scelte di design chiuse»), dopo i pareri di design di Fable e GPT, un `2_work-verify` PASS e un giro di
   `3_independent-review` soft con 3 finding LOW, tutti corretti. Il lotto ha aperto ICH-682 (gruppo AK di
-  [piano.md](piano.md)). La storia dei lotti
+  [piano.md](piano.md)). Lotto 35 (gruppo Z, ICH-640, PR #71, merge `fe0c8d5`): `Menu.new` solleva `ArgumentError`
+  prima della chiamata C per le sezioni che fanno fallire `write_header` dentro `ncmenu_create` (una sola sezione
+  dopo `:right`, nessun pezzo di larghezza zero nel nome, scorciatoia solo con colonne per codepoint uguali a
+  `ncstrwidth`, nomi fino a 1 MiB in tutto; [bug-notcurses.md](bug-notcurses.md), tabella «Widget A»;
+  [lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo un parere di design GPT, un `2_work-verify` PASS prima
+  della review, non ripetuto dopo i fix, e 3 giri di `3_independent-review` soft (7 finding corretti: un HIGH, due
+  MEDIUM e quattro LOW; il secondo e il terzo giro mirati sui fix). Il lotto ha aperto ICH-683 e ICH-684 (gruppi AL
+  e Z di [piano.md](piano.md)). La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-09, dopo il lotto 34, restano 29 issue aperte: nessuna in un lotto, 27 senza lotto (con
+- Al 2026-12-09, dopo il lotto 35, restano 30 issue aperte: nessuna in un lotto, 28 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
-  ICH-640, ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
+  ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
   ICH-659 del lotto 13b, ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
-  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34), ICH-463 e ICH-542 in Blocked.
+  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 e ICH-684 del lotto 35), ICH-463 e ICH-542 in
+  Blocked.
 
 ## Criteri dei lotti
 

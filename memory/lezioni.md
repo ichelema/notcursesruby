@@ -40,6 +40,20 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   di un figlio può riallargare il piano mentre il blit è ancora nel C. Per questo i resize Ruby controllano i bordi
   anche prima del resize C (`settle_cut_glyphs!`), ma non su un piano con il bitmap attaccato: lì ogni
   `ncplane_at_yx_cell` fallisce e scrive «invoked on a sprixel plane» nel log del C (review della PR #56, lotto 27).
+- Per sapere se notcurses scrive un pezzo di larghezza zero non scegliere i caratteri con le categorie Unicode di
+  Ruby e non misurare un grapheme di Ruby per volta (lotto 35, review della PR #71). notcurses sceglie con `wcwidth`
+  di libc (`egcpool.h:130`): U+3164 e U+FFA0 sono lettere (`Lo`) con `wcwidth` 0, e un segno di Unicode 14-16 non è
+  `Mn` per Ruby 3.1-3.4. notcurses decide dove finisce un pezzo confrontando ogni carattere con il primo del pezzo
+  (`egcpool.h:119`): in `U+115F U+0E33 U+AC00 U+11A8` unisce i primi tre e stacca il jamo finale, mentre Ruby divide
+  in `U+115F U+0E33` e `U+AC00 U+11A8`, con Unicode 13.0, 15.0 e 17.0. `Plane#check_zero_width!` sceglie con
+  `wcwidth` e fa dividere a notcurses il testo intero. Un confronto con la segmentazione di notcurses su 260.879 nomi
+  ha trovato 4 falsi negativi nella versione per grapheme: per un controllo che deve prevedere il C, scrivi prima
+  l'oracolo (lo stesso C sul testo intero) e confrontalo su nomi casuali.
+- `nc_pieces` passa a ogni `nccell_load` il resto del testo (`str.byteslice(off..)`): il costo cresce con il quadrato
+  del numero dei pezzi (5,2 s per 1.048.574 pezzi da 1 byte, Ruby 4.0.7). Con l'egcpool del piano quasi pieno ogni
+  pezzo di più di 4 byte cerca il posto nel pool un byte per volta (`egcpool.c:57-91`): 8 ms per pezzo con 8 byte
+  liberi su 16 MiB, 0,8 ms con 64 byte liberi (lotto 35). Per `Menu` l'utente ha scelto di scrivere il costo nello
+  YARD e di non cambiare il codice.
 
 ## Gestori trap, segnali e thread
 
@@ -402,6 +416,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
     sezioni a destra, `offer_input` per le sezioni a destra e le sezioni a sinistra che il C sposta perché non
     entrano (due criteri aggiunti alla issue). Un clic su un separatore, su una voce disabilitata o fuori dalle voci
     restituisce `false` senza chiamare il C.
+- Sezioni di `Menu.new` (lotto 35, ICH-640, PR #71, scelte dell'utente del 2026-12-09). `Menu.new` solleva
+  `ArgumentError` prima della chiamata C per le sezioni che fanno fallire `write_header`
+  ([bug-notcurses.md](bug-notcurses.md), tabella «Widget A»):
+  - Una sola sezione dopo `:right`. Scartati: ammettere altre sezioni che entrano in 2 colonne (nomi attaccati, e il
+    clic sul secondo nome non apre), e rifiutare solo i casi che terminano il processo (restano sezioni invisibili).
+  - Tre controlli sui nomi delle sezioni, non sulle voci: nessun pezzo di larghezza zero, colonne per codepoint
+    uguali a `ncstrwidth` se la sezione ha una scorciatoia, al massimo 1 MiB in tutto
+    (`Menu::SECTION_NAMES_MAX_BYTES`). Scartata la prova di `write_header` su un piano gemello: circa 40 righe del C
+    da rifare in Ruby, e `towlower` non è nel layer FFI.
+  - La regola della scorciatoia vale anche quando la lettera non è nel nome, e rifiuta nomi che senza il controllo
+    funzionano (un nome in hindi con Alt+F). L'utente l'ha confermata per la PR #71 e ha aperto ICH-684 per la regola
+    esatta, che chiede `towlower` nel layer FFI (regola 1) e una regola per i locale non UTF-8. Scartati: una copia
+    di `towlower` in Ruby (dipende dal locale e dalle tabelle di glibc: un falso negativo è un crash), e rifiutare
+    solo quando la cella cade fuori dal piano (dipende dalla larghezza del genitore).
+  - Il costo di `Plane#check_zero_width!` è quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
+    scriverlo nello YARD e di non rendere lineare la misura.
 - Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
   - Chiusura (ICH-459): `Component#close`, `Dialog#close` e `Container#close_parts` usano `Util.run_steps`: ogni
     passo e ogni figlio si chiudono anche dopo un'eccezione, anche `Interrupt` e `SystemExit`, o un `throw`. Vince la
@@ -626,3 +656,20 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 - In `4_review-fix-loop` la sessione resta nel checkout principale finché i reviewer non hanno finito: un
   `EnterWorktree` nel worktree di implementazione isola anche i subagenti in corso, e la shell del reviewer rifiuta
   ogni comando (round 2 della PR #65: la review ha verificato una parte dei punti solo leggendo il codice).
+- Un «caso peggiore» della regola 27 si cerca dalla struttura del codice, non fra gli input già misurati (lotto 35,
+  tre giri di review sulla PR #71). Il primo numero di `Plane#check_zero_width!` veniva dall'input con più segni
+  combinanti; il caso peggiore è quello con più pezzi, cioè pezzi da 1 byte dopo un solo codepoint non largo, ed è 3
+  volte più lento. Il secondo numero non diceva lo stato del piano: con l'egcpool quasi pieno il costo è di un altro
+  ordine. Prima di scrivere un costo chiedi: quale ciclo gira più volte, e quale stato (egcpool, scroll, bitmap)
+  cambia il costo di un giro. Nomina l'input con le parole che lo riproducono alla lettera.
+- Un commento che spiega un dato Unicode (quanti grapheme, quale larghezza) si controlla con uno script sulle tre
+  versioni di Ruby prima del commit, come il codice: nel lotto 35 il commento di una spec e il messaggio del suo
+  commit dicevano «un grapheme solo» di una sequenza che per Ruby sono due.
+- Il gate completo esegue le due suite in parallelo: con la macchina carica (una sessione grafica, un'altra suite)
+  la gara di `getvec` di [punti-aperti.md](punti-aperti.md) fallisce nella suite con la coverage, anche due volte di
+  seguito. Nel lotto 35 la spec è passata 6 volte su 6 da sola; i tre controlli del gate sono risultati verdi sullo
+  stesso albero con `.claude/scripts/gate --light` (coverage in serie e RuboCop) più la suite in ordine casuale già
+  verde. Scrivilo nel corpo della PR.
+- Un `litellm-bridge:deep-reasoner` può consegnare un parere dopo un minuto, con le sole man page lette e nessuna
+  sonda (lotto 35, parere sulla regola della scorciatoia). Il report lo dichiara: leggi l'elenco «controllato
+  direttamente» prima di usare la raccomandazione, e controlla sul C i punti che il parere lascia aperti.

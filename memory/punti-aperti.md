@@ -24,9 +24,11 @@ voce.
   divide per `yscale` e `xscale` non impostati. Letto nel C dalla review di ICH-634 (2026-12-02), mai riprodotto:
   `ncvt` ha sempre i mezzi blocchi. Senza issue (scelta dell'utente del 2026-12-02).
 - **Esempio instabile di `getvec` in `spec/integration/pty_spec.rb`**: «get attende senza GVL, getvec legge più
-  eventi, il timeout scade con nil e un Interrupt esce da get» (riga 433 al 2026-11-23, prima riga 173). La causa è
-  una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti. Se fallisce, ripeti la suite con lo stesso seme
-  prima di cercare una regressione.
+  eventi, il timeout scade con nil e un Interrupt esce da get» (riga 417 al 2026-12-09, prima 433 e 173). La causa è
+  una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti (nell'output c'è `getvec x` al posto di
+  `getvec x,y,z,UP`). Se fallisce, ripeti la suite con lo stesso seme prima di cercare una regressione. Nel lotto 35
+  è fallito due volte di seguito nella suite con la coverage del gate completo, con la macchina carica, ed è passato
+  da solo e con `.claude/scripts/gate --light` ([lezioni.md](lezioni.md), «Review»).
 - **Esempio instabile in `spec/notcurses/context_spec.rb:94`** («un errore nel rollback del thread di init lascia al
   chiamante il suo RuntimeError…»). Nella CI della PR #59 (2026-12-04, commit `a7d7f09`, job «Ruby 3.4.12, ordine
   casuale», seme 55347) l'interruzione di `NcHelpers.raise_at_c_return(:pop, …)` non è arrivata: `open_context` ha
