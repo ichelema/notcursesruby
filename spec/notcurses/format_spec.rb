@@ -210,8 +210,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       include_context "con un contesto notcurses"
 
       # Review della PR #67: una costante non frozen non si legge da un Ractor non principale. La prova passa da
-      # EventLoop#background, il caso d'uso: su Ruby 3.x un take diretto dal Ractor principale si blocca dopo il
-      # primo job della suite (il thread di consegna aspetta già un Ractor).
+      # EventLoop#background, il caso d'uso.
       it "funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth" do
         texts = ["abc", [0x0915, 0x094D, 0x0937].pack("U*")]
         ev = Notcurses::UI::EventLoop.new(nc)
