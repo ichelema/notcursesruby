@@ -1,11 +1,20 @@
 # Regole vincolanti
 
 Le regole valgono per ogni lotto e per ogni modifica al codice: leggile per intero prima di `2_work-issue`. Sono
-vincolanti, non un consiglio come il resto della memoria, e valgono anche per le review. Le regole 1–10 vengono dalle
-fasi 1–5, le regole 11–17 dai lotti della revisione del 2026-11-06, le regole 18–22 dai lotti successivi. Le regole
-23–25, sulle review e sulle prove, raccolgono istruzioni dei lotti e della Fase 5 (2026-11-23). Le regole 26 e 27
-vengono dalla review del lotto 30 (2026-12-07). Spec, script e log
-citano le regole per numero: non rinumerarle. Una regola nuova prende il numero successivo.
+vincolanti, non un consiglio come il resto della memoria, e valgono anche per le review.
+
+Questo file è l'unico posto in cui una regola è scritta. Gli altri file, le spec, gli script e i log citano una
+regola per numero («regola 11») e non ne riscrivono il testo: non rinumerare le regole. Una regola nuova prende il
+numero successivo. Nessun altro file scrive quante regole ci sono.
+
+Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
+
+- la numerazione va da 1 all'ultima regola, senza salti e senza doppioni;
+- ogni citazione per numero punta a una regola che esiste e che dice ancora quello che la citazione si aspetta.
+  Trova le citazioni con
+  `grep -rniE 'regol[ae] [0-9]+' CLAUDE.md handoff.md memory .claude/skills .claude/scripts spec benchmark`;
+- ogni percorso che la regola nomina esiste;
+- ogni helper o metodo che la regola nomina è definito nel codice.
 
 1. Non cambiare la Fase 1 (`lib/notcurses/ffi/`, `lib/notcurses/ffi.rb`) senza l'approvazione dell'utente. Se un
    fix lo richiede, fermati e chiedi.
