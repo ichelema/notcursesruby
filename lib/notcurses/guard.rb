@@ -240,7 +240,11 @@ module Notcurses
       # true se il thread corrente è dentro un'operazione del wrapper: per
       # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
       # Fiber, quindi costa solo a chi lo chiama ({Visual#close}); nel Fiber
-      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking.
+      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking. Un
+      # gestore +trap+ che gira nell'+ensure+ di una {run}, dopo che ha tolto
+      # la sua operazione, vede ancora il suo frame: la risposta può essere
+      # vera, e la chiusura va in coda fino all'uscita dell'ultima operazione
+      # del processo (finestra ammessa, come le altre dei gestori +trap+).
       #
       # @param own [Integer] {run} del chiamante che non contano: per esempio
       #   1 per l'uscita di {Visual#stream}, che apre la sua {run} subito
