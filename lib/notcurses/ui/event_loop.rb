@@ -622,7 +622,8 @@ module Notcurses
       # attendere i suoi Ractor (+take+, +value+, +Ractor.select+,
       # +Ractor.receive+) anche mentre i job consegnano. Un thread lasciato
       # vivo dal job ritarda la fine del suo Ractor: su Ruby 3.x il risultato
-      # arriva lo stesso, dopo circa 1 s. Nel figlio di +fork+ il primo
+      # di quel job arriva lo stesso, dopo circa 1 s, e intanto gli altri job
+      # consegnano. Nel figlio di +fork+ il primo
       # background riparte con un pipe e un thread suoi, e i job del padre non
       # arrivano al figlio.
       #
