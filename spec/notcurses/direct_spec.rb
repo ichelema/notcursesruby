@@ -370,6 +370,50 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
+    # Review della PR #73: un -1 di dup2 diventa SystemCallError. Nello spostamento del fd 1 l'errore resta ignorato e
+    # lo stop avviene con il fd 1 al suo posto: il reset del C arriva sullo stdout. Nel ripristino l'errore esce da
+    # close, e l'ensure esterno di release_native! rimette il fd 1. dup2 restituisce -1 una volta sola, alla chiamata
+    # numero FAIL.
+    {
+      "nello spostamento del fd 1" => ["1", "nessun errore", "before\n\e[39;49m\e(B\e[mafter\n"],
+      "nel ripristino del fd 1" => ["2", "SystemCallError dup2", "before\nafter\n"]
+    }.each do |name, (fail_at, err, out)|
+      it "con output: su un file un -1 di dup2 #{name} dà #{err} e lo stdout resta al suo posto" do
+        Dir.mktmpdir do |dir|
+          script = <<~RUBY
+            require 'notcurses'
+            $dup2_calls = 0
+            module FailDup2
+              def dup2(from, to) = ($dup2_calls += 1) == Integer(ENV['FAIL']) ? -1 : super
+            end
+            Notcurses::FFI.singleton_class.prepend(FailDup2)
+            STDOUT.write("before\\n")
+            d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', drain_input: true)
+            begin
+              d.close
+              STDERR.write('nessun errore')
+            rescue SystemCallError => e
+              STDERR.write("SystemCallError \#{e.message[/dup2/]}")
+            end
+            STDOUT.write("after\\n")
+          RUBY
+          stdout = File.join(dir, "stdout")
+          stderr = File.join(dir, "stderr")
+          pid = spawn({"FAIL" => fail_at}, RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
+            in: File::NULL, out: stdout, err: stderr)
+          status = begin
+            Timeout.timeout(30) { Process.wait2(pid)[1] }
+          rescue Timeout::Error
+            Process.kill(:KILL, pid)
+            Process.wait(pid)
+            nil
+          end
+          expect([status&.exitstatus, File.read(stderr)]).to eq([0, err]), name
+          expect(File.binread(stdout)).to eq(out), name
+        end
+      end
+    end
+
     # Review della PR #29: un secondo close che non fa lo stop (claim perso) rimetteva il fd 1 mentre il primo stava
     # per chiamare ncdirect_stop, e il reset arrivava sullo stdout.
     # Review della PR #29 (round 2): un'eccezione asincrona consegnata fra il ripristino del fd 1 e mark_closed!
