@@ -410,7 +410,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   su un file), durante lo stop il wrapper sposta il fd 1 su `/dev/null` e poi lo rimette (ICH-222), e lo faceva con
   `IO#reopen`: su quelle versioni `IO#reopen` interrompe chi aspetta sullo stesso numero di fd. Con lo stdout su una
   pipe piena la scrittura in attesa falliva a ogni `close`, su Ruby 3.1 e 3.4. Ora il wrapper sposta il fd 1 con
-  `dup2` della libc, che Ruby non vede. Il testo scritto durante lo stop si perde, come prima.
+  `dup2` della libc, che Ruby non vede. Il testo scritto durante lo stop si perde, come prima. Se il ripristino del
+  fd 1 fallisce, `close` solleva `SystemCallError` e libera comunque il registro: prima restava occupato, e ogni
+  `Direct.open` successivo sollevava `InitError`.
 - `Notcurses::Direct` con `output: nil` non perde più il testo su un terminale lento quando stdout e stdin vengono
   dallo stesso `open`, come in un terminale normale (ICH-610). notcurses mette stdin in `O_NONBLOCK`, e il flag
   valeva anche per stdout: una `putstr` di 64 KB a 100 KB/s sollevava `DirectError` con 11–30 KB arrivati. Ora il
