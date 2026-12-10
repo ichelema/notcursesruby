@@ -202,6 +202,10 @@ module Notcurses
         # Legge gli id dal pipe e consegna i job pronti. Un job non ancora
         # pronto aspetta in waiting senza fermare gli altri, anche quelli degli
         # altri cicli: finché ce n'è uno, il thread guarda il pipe ogni 0,2 ms.
+        # Un'interruzione che esce da Thread.new a thread già nato lascia
+        # questo thread orfano: channel ne chiude il pipe al job successivo, e
+        # il thread finisce senza scrivere il backtrace su stderr, cioè sullo
+        # schermo (review della PR #72).
         def dispatch(reader)
           waiting = {} # id => scadenza: l'id è arrivato, il job non è ancora pronto
           loop do
@@ -210,6 +214,8 @@ module Notcurses
             end
             waiting.delete_if { |id, deadline| deliver_ready(id, deadline) }
           end
+        rescue IOError
+          raise unless reader.closed?
         end
 
         # true se il job id è consegnato o scartato, false se non è ancora
