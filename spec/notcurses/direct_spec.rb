@@ -372,11 +372,11 @@ RSpec.describe Notcurses::Direct do
 
     # Review della PR #73: un -1 di dup2 diventa SystemCallError. Nello spostamento del fd 1 l'errore resta ignorato e
     # lo stop avviene con il fd 1 al suo posto: il reset del C arriva sullo stdout. Nel ripristino l'errore esce da
-    # close, e l'ensure esterno di release_native! rimette il fd 1. dup2 restituisce -1 una volta sola, alla chiamata
-    # numero FAIL.
+    # close, e l'ensure esterno di release_native! rimette il fd 1. dup2 fallisce una volta sola, alla chiamata numero
+    # FAIL, con un fd non valido passato alla libc: l'errno dell'eccezione è quello vero (EBADF), non uno vecchio.
     {
       "nello spostamento del fd 1" => ["1", "nessun errore", "before\n\e[39;49m\e(B\e[mafter\n"],
-      "nel ripristino del fd 1" => ["2", "SystemCallError dup2", "before\nafter\n"]
+      "nel ripristino del fd 1" => ["2", "Errno::EBADF dup2", "before\nafter\n"]
     }.each do |name, (fail_at, err, out)|
       it "con output: su un file un -1 di dup2 #{name} dà #{err} e lo stdout resta al suo posto" do
         Dir.mktmpdir do |dir|
@@ -384,7 +384,7 @@ RSpec.describe Notcurses::Direct do
             require 'notcurses'
             $dup2_calls = 0
             module FailDup2
-              def dup2(from, to) = ($dup2_calls += 1) == Integer(ENV['FAIL']) ? -1 : super
+              def dup2(from, to) = ($dup2_calls += 1) == Integer(ENV['FAIL']) ? super(-1, to) : super
             end
             Notcurses::FFI.singleton_class.prepend(FailDup2)
             STDOUT.write("before\\n")
@@ -393,7 +393,7 @@ RSpec.describe Notcurses::Direct do
               d.close
               STDERR.write('nessun errore')
             rescue SystemCallError => e
-              STDERR.write("SystemCallError \#{e.message[/dup2/]}")
+              STDERR.write("\#{e.class} \#{e.message[/dup2/]}")
             end
             STDOUT.write("after\\n")
           RUBY
