@@ -159,3 +159,7 @@
   Writes», 2026-11-24); con la regola `issueUpdate` è passato il 2026-12-06 (criterio di ICH-554). Il 2026-12-10 il
   classificatore ha bloccato un `commentUpdate` preparato da un subagente (`trinity:linear`, con uno script che
   scriveva il body); la stessa mutation lanciata dalla sessione principale, dopo il sì dell'utente, è passata.
+  Un body lungo va in un file JSON di variabili, scritto con il tool Write e passato con `--variables @<file>`: così
+  sono passati `issueCreate`, `issueUpdate`, `commentCreate` e `commentUpdate` il 2026-12-10 e il 2026-12-11. In una
+  sessione isolata in un worktree un comando con un heredoc (anche `python3 - <<EOF`) viene rifiutato («too complex
+  to verify»): lo script che prepara il JSON va in un file.
