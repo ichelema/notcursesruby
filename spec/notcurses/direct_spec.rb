@@ -372,13 +372,14 @@ RSpec.describe Notcurses::Direct do
 
     # Review della PR #73: un -1 di dup2 diventa SystemCallError. Nello spostamento del fd 1 l'errore resta ignorato e
     # lo stop avviene con il fd 1 al suo posto: il reset del C arriva sullo stdout. Nel ripristino l'errore esce da
-    # close, e l'ensure esterno di release_native! rimette il fd 1. dup2 fallisce una volta sola, alla chiamata numero
+    # close, l'ensure esterno di release_native! rimette il fd 1 e il registro si libera lo stesso (prima restava
+    # occupato, e ogni Direct.open successivo sollevava InitError). dup2 fallisce una volta sola, alla chiamata numero
     # FAIL, con un fd non valido passato alla libc: l'errno dell'eccezione è quello vero (EBADF), non uno vecchio.
     {
       "nello spostamento del fd 1" => ["1", "nessun errore", "before\n\e[39;49m\e(B\e[mafter\n"],
       "nel ripristino del fd 1" => ["2", "Errno::EBADF dup2", "before\nafter\n"]
     }.each do |name, (fail_at, err, out)|
-      it "con output: su un file un -1 di dup2 #{name} dà #{err} e lo stdout resta al suo posto" do
+      it "con output: su un file un -1 di dup2 #{name} dà #{err}, libera il registro e lascia lo stdout al suo posto" do
         Dir.mktmpdir do |dir|
           script = <<~RUBY
             require 'notcurses'
@@ -395,6 +396,9 @@ RSpec.describe Notcurses::Direct do
             rescue SystemCallError => e
               STDERR.write("\#{e.class} \#{e.message[/dup2/]}")
             end
+            STDERR.write(Notcurses.active_context.nil? ? ' libero' : ' occupato')
+            Notcurses::Direct.open(output: #{File.join(dir, "out2").dump}, termtype: 'xterm-256color', drain_input: true) { nil }
+            STDERR.write(' riaperto')
             STDOUT.write("after\\n")
           RUBY
           stdout = File.join(dir, "stdout")
@@ -408,7 +412,7 @@ RSpec.describe Notcurses::Direct do
             Process.wait(pid)
             nil
           end
-          expect([status&.exitstatus, File.read(stderr)]).to eq([0, err]), name
+          expect([status&.exitstatus, File.read(stderr)]).to eq([0, "#{err} libero riaperto"]), name
           expect(File.binread(stdout)).to eq(out), name
         end
       end

@@ -503,9 +503,11 @@ module Notcurses
           rc = FFI.ncdirect_stop(@ptr)
         ensure
           # prima di fclose: con il fd 1 chiuso all'avvio, fopen ha dato all'output il fd 1. Senza eccezioni
-          # asincrone fra i due: dopo lo stop del C il registro va liberato comunque
+          # asincrone fra i due: dopo lo stop del C il registro va liberato comunque, anche se il ripristino del
+          # fd 1 solleva (dup2 fallito; l'ensure esterno lo riprova)
           Thread.handle_interrupt(Object => :never) do
             unmute_stdout!
+          ensure
             mark_closed!(fclose: @own_fp)
           end
         end
