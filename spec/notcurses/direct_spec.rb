@@ -382,9 +382,9 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :reopen && Thread.current[:pausa] && !Thread.current[:fatto]
-            Thread.current[:fatto] = true if (Thread.current[:reopen] = Thread.current[:reopen].to_i + 1) == 2
-            next unless Thread.current[:fatto] # il secondo reopen: quello di unmute_stdout!
+            next unless t.method_id == :dup2 && Thread.current[:pausa] && !Thread.current[:fatto]
+            Thread.current[:fatto] = true if (Thread.current[:dup2] = Thread.current[:dup2].to_i + 1) == 2
+            next unless Thread.current[:fatto] # il secondo dup2: quello di unmute_stdout!
             paused << true
             resume.pop
           end
@@ -426,7 +426,7 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           caller_thread = nil
-          reopens = 0
+          dup2s = 0
           popped = false
           # Queue#pop è un metodo C su alcune versioni di Ruby e un metodo Ruby su altre
           tp = TracePoint.new(:c_return, :return) do |t|
@@ -434,8 +434,8 @@ RSpec.describe Notcurses::Direct do
             when :pop # ready.pop nel chiamante: il puntatore c'è
               next unless Thread.current.equal?(caller_thread) && !popped
               popped = true
-            when :reopen # il secondo reopen: quello di unmute_stdout!, nel thread di init
-              next unless (reopens += 1) == 2
+            when :dup2 # il secondo dup2: quello di unmute_stdout!, nel thread di init
+              next unless (dup2s += 1) == 2
             else next
             end
             paused << true

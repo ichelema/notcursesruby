@@ -659,12 +659,19 @@ module Notcurses
     # Direct sposti il fd 1 su /dev/null: ncdirect_stop svuota lo stdout della
     # libc a fd già spostato (fbuf.h:321), e il testo in quel buffer andrebbe
     # perso (ICH-560).
+    # dup2 sposta il fd 1 su /dev/null durante lo stop di Direct e poi lo
+    # rimette: su Ruby 3.1-3.4 IO#reopen avvisa gli altri thread fermi sul
+    # fd 1, e la loro operazione solleva IOError; dup2 non passa da Ruby
+    # (ICH-630).
 
     # --- stdio ---
     attach_function :fopen, [:string, :string], :pointer
     attach_function :fclose, [:pointer], :int
     attach_function :fileno, [:pointer], :int
     attach_function :fflush, [:pointer], :int
+
+    # --- descrittori ---
+    attach_function :dup2, [:int, :int], :int
 
     # --- memoria ---
     # free è ncpalette_free di libnotcurses-core, che esegue solo free(p)
