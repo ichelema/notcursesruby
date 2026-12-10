@@ -406,8 +406,15 @@ RSpec.describe Notcurses::Direct do
         err = File.join(dir, "stderr")
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
           in: File::NULL, out: File::NULL, err: err)
-        _, status = Process.wait2(pid)
-        expect([status.exitstatus, File.read(err)]).to eq([0, "ok"])
+        # se il TracePoint non vede il secondo dup2, paused.pop non torna (review della PR #73)
+        status = begin
+          Timeout.timeout(30) { Process.wait2(pid)[1] }
+        rescue Timeout::Error
+          Process.kill(:KILL, pid)
+          Process.wait(pid)
+          nil
+        end
+        expect([status&.exitstatus, File.read(err)]).to eq([0, "ok"])
       end
     end
 
