@@ -890,6 +890,54 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     expect(output).to eq("primo ThreadError, poi 9\n")
   end
 
+  # Secondo giro di review della PR #72: un'interruzione che esce da Thread.new a thread già nato lasciava un thread di
+  # consegna orfano. Il background successivo chiudeva il suo pipe, e il thread moriva scrivendo su stderr il
+  # backtrace di IOError, cioè sullo schermo. L'output del figlio comprende stderr.
+  it "un thread di consegna orfano finisce in silenzio quando il background successivo chiude il suo pipe" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Thread.singleton_class.prepend(Module.new do
+        def new(*args, &block)
+          thread = super
+          if !$orphan && caller_locations(1, 1).first.path.end_with?("ui/job.rb")
+            $orphan = thread
+            raise Interrupt
+          end
+          thread
+        end
+      end)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(3) { ev.stop }
+        first = begin
+          ev.background(Square, 2) { nil }
+        rescue Interrupt => e
+          e.class
+        end
+        got = nil
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+        orphan = begin
+          $orphan.join(2) ? $orphan.status.inspect : "vivo"
+        rescue IOError => e
+          e.class
+        end
+        $stdout.write("primo \#{first}, poi \#{got.inspect}, orfano \#{orphan}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("primo Interrupt, poi 9, orfano false\n")
+  end
+
   # Review della PR #72: il thread di consegna aspettava un job alla volta, e su Ruby 3.x tre job così ritardavano in
   # serie di 1, 2 e 3 s anche gli altri job. Il thread lasciato vivo ha un ensure lento: su Ruby 3.4 il Ractor lo
   # ferma alla fine del blocco, e l'ensure tiene vivo il Ractor.
