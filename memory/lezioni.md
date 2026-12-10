@@ -240,18 +240,29 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   apre stdin e stdout da `/dev/tty` (lotto 23: la prova del ripiego con `chmod 0` passava in locale e falliva in CI).
 - `Thread.list` contiene il «FFI Callback Dispatcher» di ruby-ffi, che non finisce mai: un `join` di tutti gli altri
   thread blocca il processo. Per aspettare i thread di un'operazione aspetta solo quelli nati durante l'operazione
-  (`(Thread.list - prima).each(&:join)`; lotto 23, prima del fix di ICH-628).
+  (`(Thread.list - prima).each(&:join)`; lotto 23, prima del fix di ICH-628). Per lo stesso motivo un processo che
+  ha usato ffi non riceve mai il fatal «No live threads left. Deadlock?»: un `Queue#pop` senza produttori resta fermo
+  per sempre. Una spec che in un figlio si ferma su una `Queue` aspetta il figlio con `Timeout.timeout` e `kill`
+  (review della PR #73).
 - Su Ruby 3.1–3.4 `IO#close` e `IO#reopen` di un IO avvisano tutti i thread fermi sullo stesso numero di fd, anche
   se il fd resta aperto (Ruby non chiude i fd 0–2), e la loro operazione solleva `IOError` («stream closed in another
   thread»); Ruby 4.0 avvisa solo chi usa lo stesso oggetto IO. Il GC di un `IO.for_fd(n, autoclose: false)` non
-  avvisa nessuno. Un IO preso in prestito non si chiude: `close` solo se `io.autoclose?` (ICH-628, lotto 24; lo
-  stesso effetto in `mute_stdout!` è ICH-630).
+  avvisa nessuno. Un IO preso in prestito non si chiude: `close` solo se `io.autoclose?` (ICH-628, lotto 24). Per
+  spostare un fd che altri thread usano senza avvisarli serve `dup2` della libc, che Ruby non vede (ICH-630, lotto
+  37: `Direct#mute_stdout!`).
 - Una spec di questa corsa deve avere un'operazione davvero ferma sul fd quando arriva la chiusura. Con `$stdout` non
   sync, su Ruby 3.1 l'errore è raro (una spec debole è verde 19 volte su 20 prima del fix): usa
   `STDOUT.sync = true`. Per renderla deterministica, lo scrittore manda più del buffer della pipe (64 KB), il figlio
   aspetta `scribe.status == 'sleep'` prima dell'operazione e svuota la pipe solo dopo (lotto 24, finding della
   review). Con la pipe piena un init che scrive sullo stdout aspetterebbe il lettore: `Context.new` non va in quella
   prova.
+- Il `TracePoint` `:c_return` vede il ritorno di una funzione attaccata con ruby-ffi, con `method_id` uguale al nome
+  dato ad `attach_function` (Ruby 3.1.7–4.0.7, ffi 1.17.4): una spec si può fermare su una chiamata C, come su
+  `dup2` in `direct_spec.rb` (lotto 37).
+- Per far fallire una funzione FFI in un processo figlio: `prepend` di un modulo sulla `singleton_class` di
+  `Notcurses::FFI`. Il finto chiama la funzione vera con un argomento non valido (per `dup2`, `super(-1, to)`: `EBADF`
+  senza toccare il fd 1) e non restituisce -1 da solo: `::FFI.errno` resterebbe quello di un'altra chiamata
+  (`ENOTTY`), e la spec accetterebbe qualsiasi errno (review mirata della PR #73).
 - Ruby crea pipe e socket già in `O_NONBLOCK`: una prova che simula un socket ereditato (inetd, socat) gli toglie il
   flag (`io.nonblock = false`), altrimenti misura un flag acceso prima del codice provato (lotto 23).
 - La shell dei comandi di Claude Code è zsh: una variabile con più file (`F="a.rb b.rb"`, poi `rspec $F`) non si
@@ -381,8 +392,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `Direct#close`, non corretti per scelta: il testo si perde se lo stdout rifiuta la scrittura; `close` aspetta con il
   GVL se uno stream è fermo (2,8 s misurati con una pipe piena; un SIGINT fa uscire `close` con `Interrupt` e quel
   testo si perde); `fflush(NULL)` tocca anche gli stream che `Direct` non usa, e se uno rifiuta la scrittura glibc
-  ne scarta il buffer (finding della review, corretto solo nel testo). ICH-630 resta aperta sullo stesso
-  `mute_stdout!`.
+  ne scarta il buffer (finding della review, corretto solo nel testo).
+- `Direct#mute_stdout!` e `#unmute_stdout!` spostano il fd 1 con `dup2` della libc, non con `IO#reopen` (ICH-630,
+  scelta dell'utente del 2026-12-10: cambio della Fase 1 approvato per `attach_function :dup2`). Prototipo con uno
+  scrittore fermo sul fd 1, 20 corse per versione: `IOError` in 20 su 20 con `IO#reopen` su Ruby 3.1.7 e 3.4.12, 0
+  su 4.0.7; con `dup2` 0 su tutte. Scartato: il limite scritto nello YARD. Un -1 di `dup2` diventa `SystemCallError`
+  (`Direct#dup2!`): ignorato nello spostamento (lo stop avviene con il fd 1 al suo posto), esce da `close` nel
+  ripristino, e il registro si libera lo stesso (`mark_closed!` in un `ensure` di `release_native!`, review mirata
+  della PR #73). Un fd 1 in sola lettura resta com'è, come prima. Il rollback dell'init (`undo` di
+  `Direct#initialize`) ha ancora l'ordine vecchio: ICH-688.
 - `Direct#stream` con `:pixel` e frame di altezze diverse ha un esito definito e documentato, senza cambi al codice
   (ICH-567, scelta dell'utente del 2026-12-02): dopo un frame alto quanto lo schermo i frame successivi partono
   dalla riga 0 dello schermo, sui due modelli di terminale. Scartato: riportare i frame bassi sulla riga di contenuto
