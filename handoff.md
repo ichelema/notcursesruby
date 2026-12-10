@@ -14,14 +14,15 @@ Aggiornato il 2026-12-10. Questo file dice solo cosa fare nella prossima session
 - Ultima suite: CI della PR #72 sull'ultimo commit `9697f4a` verde su tutti i 10 job (run `48592478501`). Il merge
   `c532d4f` ha lo stesso albero; la sua run su `master` (`48609824125`) era in corso alla chiusura. I commit dopo il
   merge sono solo memoria, handoff e metriche, con `[skip ci]`.
-- Il lotto 36 non ha aperto issue. La seconda review ha lasciato un rischio residuo senza issue, presente anche prima
-  del lotto: `Job.@warning_lock` resta preso per tutta la copia degli argomenti di `Ractor.new`
-  ([memory/punti-aperti.md](memory/punti-aperti.md)).
+- Il lotto 36 non ha aperto issue. Dal rischio residuo della seconda review (`Job.@warning_lock` preso per tutta la
+  copia degli argomenti di `Ractor.new`) l'utente ha aperto ICH-685 il 2026-12-10 (Performance Low, Backlog, gruppo AM
+  di [memory/piano.md](memory/piano.md)).
+- Il 2026-12-10 l'utente ha messo ICH-684 nell'ordine dopo il gruppo S e prima del gruppo AE, da sola.
 - Il verify (`2_work-verify`) della PR #72 non è stato eseguito.
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`, nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Al 2026-12-10 la PR era aperta; commenti, review e CI non controllati in questa sessione.
+  Al 2026-12-10 la PR era aperta, senza commenti né review, con la CI verde (3 check su 3).
 - Sulla VPS Kitty 0.51.1 parte su un display virtuale (`xvfb-run`): la ricetta è nella skill `verify`, sezione
   «Kitty su Xvfb». L'app Ghostty non è installata: per Ghostty vale `ncvt` con il modo 2027.
 - Le mutation di Linear passano dalla sessione principale con il comando che inizia esattamente con
@@ -43,11 +44,7 @@ Aggiornato il 2026-12-10. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Chiedi all'utente se ICH-684 (Bug Medium, nata nel lotto 35) entra nell'ordine dei bug Medium prima del gruppo S:
-   la restrizione che corregge è in `[Non rilasciato]`. Chiedi anche se il rischio residuo di `Job.@warning_lock`
-   diventa una issue (regola 16).
-4. Lotto 37, gruppo S di [memory/piano.md](memory/piano.md), nell'ordine dei bug Medium, se l'utente non sceglie
-   altro al passo 3: ICH-630 (su Ruby 3.1–3.4 `Direct#close` con `output:` su file interrompe con `IOError` le
+3. Lotto 37, gruppo S di [memory/piano.md](memory/piano.md), nell'ordine dei bug Medium: ICH-630 (su Ruby 3.1–3.4 `Direct#close` con `output:` su file interrompe con `IOError` le
    scritture su `$stdout` degli altri thread), prefisso `bug`. Prima del fix l'utente sceglie il rimedio (regola 14,
    in `2_work-issue`): `dup2` chiede la regola 1, oppure il limite nello YARD. Esegui il passo 0 (problema, causa,
    dati, scelte aperte, con un esempio), poi proponi:
@@ -58,12 +55,12 @@ Aggiornato il 2026-12-10. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il posto nell'ordine delle 24 issue ancora senza un posto: ICH-684 (gruppo Z, Medium), ICH-683 (gruppo AL),
+- Il posto nell'ordine delle 24 issue ancora senza un posto: ICH-685 (gruppo AM), ICH-683 (gruppo AL),
   ICH-682 (gruppo AK, Medium), ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH),
   ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603,
   ICH-614, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q (ICH-622).
-- Il rischio residuo del lotto 36: `Job.@warning_lock` tenuto per tutta la copia degli argomenti di `Ractor.new`
-  (un `background` di un altro ciclo aspetta la fine della copia). Una issue in Backlog, oppure niente (regola 16).
+- Prima del fix di ICH-685, la strada (regola 14): spegnere la categoria e prendere il lock solo finché nessun
+  `Ractor.new` è riuscito (da controllare su Ruby 3.1–4.0), oppure il limite nello YARD di `background`.
 - Prima del fix di ICH-630, il rimedio (regola 14): `dup2` nel layer FFI (regola 1), oppure il limite nello YARD.
 - Prima del fix di ICH-684, la strada (regola 14): `towlower` nel layer FFI (regola 1), con una regola per i locale
   non UTF-8, oppure un fix nel C a monte.
