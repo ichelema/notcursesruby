@@ -433,26 +433,23 @@ RSpec.describe Notcurses::UI::Job, "valore finale" do
   end
 
   # Gli id negativi non arrivano mai nel pipe: il thread di consegna vero non li tocca.
-  it "un job non pronto aspetta senza consegnare; alla scadenza si consegna, e senza Ractor si scarta" do
+  it "un job non pronto aspetta senza consegnare; alla scadenza si consegna, e senza Ractor aspetta start" do
     registry = described_class.instance_variable_get(:@jobs)
     lock = described_class.instance_variable_get(:@lock)
     later = Notcurses::Util.monotonic + 60
     alive = job_class.new
-    orphan = job_class.new
     lock.synchronize { registry[-1] = [alive, nil] }
     expect(deliver_ready(-1, later)).to be(false) # Ractor.new non ancora tornato in start
+    expect(deliver_ready(-1, 0)).to be(false) # anche dopo la scadenza: start aggiunge il Ractor, o toglie il job
     lock.synchronize { registry[-1] = [alive, ractor3.new(100)] }
     expect(deliver_ready(-1, later)).to be(false) # Ractor ancora vivo
     expect(alive.delivered).to be_nil
     expect(deliver_ready(-1, 0)).to be(true) # scaduto: take arriva comunque
     expect(alive.delivered&.first).to eq(:ok)
-    lock.synchronize { registry[-2] = [orphan, nil] }
-    expect(deliver_ready(-2, 0)).to be(true) # interrotto in start: si scarta
-    expect(orphan.delivered).to be_nil
-    expect(deliver_ready(-3, later)).to be(true) # id sconosciuto
-    expect(registry.keys & [-1, -2]).to be_empty
+    expect(deliver_ready(-3, later)).to be(true) # id sconosciuto: per esempio un job tolto da start
+    expect(registry.keys & [-1]).to be_empty
   ensure
-    lock&.synchronize { [-1, -2].each { |id| registry.delete(id) } }
+    lock&.synchronize { registry.delete(-1) }
   end
 
   it "un errore di take o value arriva come errore del job, con la causa di Ractor::RemoteError" do
@@ -725,7 +722,8 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
   # Review della PR #72: un Ctrl+C durante la copia di un argomento grande arrivava, su Ruby 3.4 e 4.0, dopo l'avvio del
   # job e prima che il ciclo lo registrasse: all'uscita di run il job non riceveva cancel e restava al lavoro. Il
   # segnale lo manda un altro processo, 30 ms dopo l'inizio di background: arriva durante la copia di 400 000 String.
-  it "un Ctrl+C durante background non lascia un job al lavoro dopo run" do
+  # Secondo giro di review: il job annullato restava per sempre nel registro di Job, anche se non era mai partito.
+  it "un Ctrl+C durante background non lascia un job al lavoro dopo run, né nel registro di Job" do
     script = <<~RUBY
       require "notcurses"
       module Spin
@@ -750,19 +748,76 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
       end
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
       sleep 0.01 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      $stdout.write("\#{reason}, Ractor \#{Ractor.count}, blocchi \#{got}\\n")
+      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
+      $stdout.write("\#{reason}, Ractor \#{Ractor.count}, blocchi \#{got}, registro \#{registry.size}\\n")
       $stdout.flush
       exit!(0) # senza aspettare un job rimasto al lavoro
     RUBY
     output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
-    expect(output).to eq("interrupt, Ractor 1, blocchi 0\n")
+    expect(output).to eq("interrupt, Ractor 1, blocchi 0, registro 0\n")
   end
 
   # Review della PR #72: un'interruzione subito dopo Ractor.new lasciava il job partito fuori dal registro di Job, e il
-  # byte della cancellazione si poteva liberare mentre il job lo leggeva. Qui spawn solleva Interrupt dopo Ractor.new.
-  it "un'interruzione dopo Ractor.new lascia il job nei registri, annullato, finché arriva il suo id" do
+  # byte della cancellazione si poteva liberare mentre il job lo leggeva. Secondo giro: uno StandardError da un gestore
+  # trap dopo Ractor.new toglieva dai registri il job partito senza annullarlo, e un'eccezione che non è uno
+  # StandardError lasciava per sempre nei registri il job mai partito. Ora ogni eccezione dell'avvio annulla il job e lo
+  # toglie dai registri, e il byte non si libera più. Qui spawn solleva dopo Ractor.new, o al posto di Ractor.new.
+  it "un'eccezione dell'avvio annulla il job, lo toglie dai registri e tiene il byte della cancellazione" do
+    script = <<~RUBY
+      require "notcurses"
+      module Spin
+        def self.call
+          n = 0
+          n += 1 until Notcurses::UI::Job.cancelled?
+          n
+        end
+      end
+      Notcurses::UI::Job.singleton_class.prepend(Module.new do
+        def new(*) = ($job = super)
+
+        private
+
+        def spawn(*)
+          raise SystemStackError, "stack level too deep" if $raise == SystemStackError
+
+          super.tap { raise $raise }
+        end
+      end)
+      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        [Interrupt, RuntimeError, SystemStackError].each do |klass|
+          $raise = klass
+          error = begin
+            ev.background(Spin) { nil }
+          rescue klass => e
+            e
+          end
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
+          sleep 0.01 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          freeable = $job.instance_variable_get(:@flag_memory).autorelease?
+          $stdout.write("\#{error.class}: ciclo \#{ev.instance_variable_get(:@jobs).size}, registro \#{registry.size}, " \\
+                        "annullato \#{$job.cancelled?}, byte liberabile \#{freeable}, Ractor \#{Ractor.count}\\n")
+        end
+      end
+      $stdout.flush
+      exit!(0) # senza aspettare un job rimasto al lavoro
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq(%w[Interrupt RuntimeError SystemStackError].map do |name|
+      "#{name}: ciclo 0, registro 0, annullato true, byte liberabile false, Ractor 1\n"
+    end.join)
+  end
+
+  # Secondo giro di review della PR #72: alla scadenza di 1 s il thread di consegna scartava un job ancora senza Ractor
+  # nel registro, anche se il job era partito e start non era finito (per esempio per un gestore trap lungo durante
+  # Ractor.new), e il risultato si perdeva. Qui spawn torna 1,5 s dopo Ractor.new.
+  it "un job il cui Ractor entra nel registro dopo più di 1 s consegna lo stesso" do
     script = <<~RUBY
       require "notcurses"
       module Square
@@ -771,31 +826,27 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
       Notcurses::UI::Job.singleton_class.prepend(Module.new do
         private
 
-        def spawn(*args)
-          super
-          raise Interrupt
+        def spawn(*)
+          super.tap { sleep 1.5 }
         end
       end)
-      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
       opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
       Notcurses::Context.open(**opts) do |nc|
         ev = Notcurses::UI::EventLoop.new(nc)
-        error = begin
-          ev.background(Square, 3) { nil }
-        rescue Interrupt => e
-          e
+        ev.after(5) { ev.stop }
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
         end
-        job = ev.instance_variable_get(:@jobs).keys.first
-        kept = registry.size
-        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
-        sleep 0.01 until registry.empty? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-        $stdout.write("\#{error.class}, nel ciclo \#{!job.nil?}, annullato \#{job&.cancelled?}, registro \#{kept} poi \#{registry.size}\\n")
+        ev.run
       end
+      $stdout.write("\#{got.inspect}\\n")
     RUBY
     output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
-    expect(output).to eq("Interrupt, nel ciclo true, annullato true, registro 1 poi 0\n")
+    expect(output).to eq("9\n")
   end
 
   # Review della PR #72: il processo risultava già servito prima che il thread di consegna nascesse, e dopo un
