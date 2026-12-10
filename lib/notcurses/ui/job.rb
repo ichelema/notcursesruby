@@ -118,33 +118,38 @@ module Notcurses
         # @api private
         def start(loop, job, args, on_result, on_error)
           handle = new(loop, on_result, on_error)
-          # Il job entra nel registro e nel ciclo prima di Ractor.new: un
-          # Ctrl+C in qualunque punto non lascia un job partito fuori dai
-          # registri, dove il byte della cancellazione si potrebbe liberare
-          # mentre il job lo legge, e dove all'uscita di run non riceverebbe
-          # cancel. Ractor.new copia gli argomenti fuori dal lock: il thread di
+          # Il job entra nel registro e nel ciclo prima di Ractor.new.
+          # Ractor.new copia gli argomenti fuori dal lock: il thread di
           # consegna non aspetta la copia. Il Ractor entra nel registro dopo, e
-          # fino ad allora il job è "non pronto" (deliver_ready). Un errore di
-          # Ractor.new (StandardError: un argomento che non si copia) vuol dire
-          # che il job non è partito; un'interruzione no, e il job si annulla.
+          # fino ad allora il job è "non pronto" (deliver_ready). Un'eccezione
+          # durante l'avvio non dice se il Ractor è partito: un argomento che
+          # non si copia no, un'eccezione di un gestore trap alla fine di
+          # Ractor.new sì (review della PR #72). Per questo l'ensure annulla il
+          # job, lo toglie dai registri e tiene il byte della cancellazione
+          # (abandon); l'ensure vale anche per Thread#kill, così una voce senza
+          # Ractor non resta nel registro.
           id = nil
-          signal = @lock.synchronize do
-            writer = channel
-            @jobs[id = (@next_id += 1)] = [handle, nil]
-            writer.fileno
-          end
+          started = false
           begin
+            signal = @lock.synchronize do
+              writer = channel
+              @jobs[id = (@next_id += 1)] = [handle, nil]
+              writer.fileno
+            end
             yield handle
             ractor = spawn(signal, id, handle.flag, job, args)
-          rescue # StandardError: Ractor.new è fallito, e il job non è partito
-            @lock.synchronize { @jobs.delete(id) }
-            loop.forget_job(handle)
-            raise
-          rescue Exception # rubocop:disable Lint/RescueException -- un'interruzione: il job può essere già partito
-            handle.cancel
-            raise
+            @lock.synchronize { @jobs[id] &&= [handle, ractor] }
+            started = true
+          ensure
+            unless started
+              # un secondo Ctrl+C arriva dopo la pulizia, non a metà (su Ruby 3.4 e dopo anche quello di un segnale)
+              Thread.handle_interrupt(Object => :never) do
+                handle.abandon
+                @lock.synchronize { @jobs.delete(id) }
+                loop.forget_job(handle)
+              end
+            end
           end
-          @lock.synchronize { @jobs[id] &&= [handle, ractor] }
           handle
         end
 
@@ -208,16 +213,18 @@ module Notcurses
         end
 
         # true se il job id è consegnato o scartato, false se non è ancora
-        # pronto: start aggiunge il Ractor al registro dopo Ractor.new, e il
-        # Ractor deve risultare finito ({ready?}). Alla scadenza un job con il
-        # Ractor si consegna comunque; un job ancora senza Ractor è stato
-        # interrotto in start, e si scarta.
+        # pronto. Un job senza Ractor aspetta start, anche oltre la scadenza:
+        # start aggiunge il Ractor dopo Ractor.new, oppure toglie il job se
+        # l'avvio fallisce (un gestore trap lungo può tenerlo fermo più di 1
+        # s). Un job con il Ractor si consegna quando il Ractor risulta finito
+        # ({ready?}), o alla scadenza. Un id senza job è di un job tolto da
+        # start, e si scarta.
         def deliver_ready(id, deadline)
           handle, ractor = @lock.synchronize { @jobs[id] }
-          return false if handle && !(ractor && ready?(ractor)) && Util.monotonic <= deadline
+          return false if handle && (ractor.nil? || (!ready?(ractor) && Util.monotonic <= deadline))
 
           @lock.synchronize { @jobs.delete(id) }
-          handle.deliver(*final_value(ractor)) if handle && ractor
+          handle&.deliver(*final_value(ractor))
           true
         end
 
@@ -280,6 +287,19 @@ module Notcurses
       # @return [Boolean] true dopo {#cancel}, se il risultato non era già
       #   stato consegnato
       def cancelled? = @lock.synchronize { @state == :cancelled }
+
+      # Da {Job.start}, se l'avvio esce con un'eccezione: annulla il job, e il
+      # byte della cancellazione non si libera più, perché il job può essere
+      # già partito e leggerlo. Costa un'allocazione di 1 byte per ogni
+      # background fallito o interrotto.
+      #
+      # @return [self]
+      # @api private
+      def abandon
+        cancel
+        @flag_memory.autorelease = false
+        self
+      end
 
       # @return [String]
       def inspect = "#<#{self.class.name} #{@lock.synchronize { @state }}>"
