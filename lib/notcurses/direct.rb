@@ -385,8 +385,9 @@ module Notcurses
     # quando al close il fd 1 non è più il terminale riaperto (per esempio
     # dopo +$stdout.reopen+ su un file), il wrapper, durante lo stop, fa
     # puntare il fd 1 a /dev/null e poi lo rimette com'era (prima svuota
-    # +$stdout+). Il fd 1 è del processo: un altro thread che scrive
-    # sullo stdout durante lo stop perde quell'output. Con un FILE* passato
+    # +$stdout+), con +dup2+. Il fd 1 è del processo: un altro thread che
+    # scrive sullo stdout durante lo stop perde quell'output, ma non riceve
+    # errori, anche su Ruby 3.1-3.4 (ICH-630). Con un FILE* passato
     # come output che scrive sul fd 1 il reset del C si perde, ma il wrapper
     # ha già scritto il proprio sull'output. Prima di spostare il fd 1 il
     # wrapper svuota anche gli stream di output della libc (+fflush(NULL)+,
@@ -1731,12 +1732,11 @@ module Notcurses
     # a /dev/null. Il fd salvato sta in @muted_stdout, non in una variabile
     # locale: un'eccezione asincrona arrivata a metà non lascia lo stdout su
     # /dev/null, perché unmute_stdout! gira nell'ensure. Con il fd 1 chiuso
-    # non c'è niente da proteggere. Il fd 1 si riapre da un IO aperto su
-    # /dev/null, non dal path: reopen con un path va in segfault (Ruby da 3.1
-    # a 4.0) quando il fd 1 è aperto in lettura e scrittura, per esempio un
-    # terminale o un file aperto con r+. Un fd 1 in sola lettura resta com'è:
-    # il ripristino fra modi d'accesso diversi va in segfault anche con un IO,
-    # e il C non riesce comunque a scriverci il reset.
+    # non c'è niente da proteggere. Il fd 1 si sposta con dup2, non con
+    # IO#reopen: su Ruby 3.1-3.4 reopen avvisa gli altri thread fermi sul
+    # fd 1, e la loro operazione solleva IOError (ICH-630). Un fd 1 in sola
+    # lettura resta com'è: il C non riesce a scriverci il reset, e close
+    # solleva DirectError come senza il wrapper.
     def mute_stdout!
       stdout = IO.for_fd(1, autoclose: false)
       return if (stdout.fcntl(Fcntl::F_GETFL) & Fcntl::O_ACCMODE) == Fcntl::O_RDONLY
@@ -1751,7 +1751,7 @@ module Notcurses
       FFI.fflush(nil)
       @muted_cloexec = stdout.close_on_exec?
       @muted_stdout = stdout.dup
-      File.open(File::NULL, "w") { |null| stdout.reopen(null) }
+      File.open(File::NULL, "w") { |null| dup2!(null.fileno, 1) }
     rescue SystemCallError, IOError
       nil
     end
@@ -1762,12 +1762,16 @@ module Notcurses
         saved = @muted_stdout
         return unless saved
 
-        stdout = IO.for_fd(1, autoclose: false)
-        stdout.reopen(saved)
-        stdout.close_on_exec = @muted_cloexec # reopen toglie FD_CLOEXEC
+        dup2!(saved.fileno, 1)
+        IO.for_fd(1, autoclose: false).close_on_exec = @muted_cloexec # dup2 toglie FD_CLOEXEC
         @muted_stdout = nil
         saved.close
       end
+    end
+
+    # dup2 della libc: un -1 diventa SystemCallError.
+    def dup2!(from, to)
+      raise SystemCallError.new("dup2", ::FFI.errno) if FFI.dup2(from, to) == -1
     end
 
     # Stato Ruby di un contesto chiuso: FILE* chiuso (se fclose), registro libero.
