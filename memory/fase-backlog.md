@@ -94,11 +94,17 @@ Windows.
   [lezioni.md](lezioni.md), «Scelte di design chiuse»), dopo un parere di design GPT, un `2_work-verify` PASS prima
   della review, non ripetuto dopo i fix, e 3 giri di `3_independent-review` soft (7 finding corretti: un HIGH, due
   MEDIUM e quattro LOW; il secondo e il terzo giro mirati sui fix). Il lotto ha aperto ICH-683 e ICH-684 (gruppi AL
-  e Z di [piano.md](piano.md)). La storia dei lotti
+  e Z di [piano.md](piano.md)). Lotto 36 (gruppo N, ICH-619, PR #72, merge `c532d4f`): il thread di consegna di
+  `EventLoop#background` non attende più messaggi di Ractor: ogni job scrive il suo id in un pipe per processo, e il
+  thread prende il valore finale del Ractor, senza copia (`take` su Ruby 3.x a Ractor finito, `value` su 4.0); un
+  avvio interrotto annulla il job e non libera più il byte della cancellazione ([studio-ractor.md](studio-ractor.md),
+  D5, D7 e D9; [lezioni.md](lezioni.md), «Scelte di design chiuse»). Due giri di `3_independent-review` hard (11
+  finding corretti: due MEDIUM e nove LOW; il secondo giro mirato sui fix), senza `2_work-verify`. Il lotto non ha
+  aperto issue. La storia dei lotti
   sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-09, dopo il lotto 35, restano 30 issue aperte: nessuna in un lotto, 28 senza lotto (con
-  ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-619 del lotto 20, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
+- Al 2026-12-10, dopo il lotto 36, restano 29 issue aperte: nessuna in un lotto, 27 senza lotto (con
+  ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-630 del lotto 24, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
   ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
   ICH-659 del lotto 13b, ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
@@ -136,9 +142,9 @@ Creati il 2026-11-24 su richiesta dell'utente, dopo l'analisi delle prestazioni 
 ([prestazioni.md](prestazioni.md)). ICH-600, ICH-601 e ICH-602 sono fatti. Ogni studio produce un design approvato dall'utente, un prototipo misurato e le issue di implementazione.
 Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fiber.md).
 
-- ICH-601, fatto (PR #45): calcolo parallelo in Ractor; design, fatti e scelte D1–D5 in
+- ICH-601, fatto (PR #45): calcolo parallelo in Ractor; design, fatti e scelte D1–D9 in
   [studio-ractor.md](studio-ractor.md). Issue di implementazione: ICH-608 (fatta nel lotto 20, PR #49), che ha aperto
-  ICH-619 (gruppo N di [piano.md](piano.md)). Lezione
+  ICH-619 (fatta nel lotto 36, PR #72). Lezione
   della review: ogni fatto dello studio ha una prova in `benchmark/ractor/facts.rb` ([lezioni.md](lezioni.md)).
 - ICH-602, fatto (PR #47): rilascio del GVL nelle scritture sul terminale; inventario, fatti, porta esclusiva in
   `Guard` e scelte D1–D5 in [studio-gvl.md](studio-gvl.md). Issue di implementazione: ICH-609, ICH-611 e ICH-612

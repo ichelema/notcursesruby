@@ -218,19 +218,24 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   con `-I <lib di master>`, da una directory senza `lib/` (lotto 20: con `bundle exec` la spec passava anche su master).
 - Coverage non conta il codice che gira in un Ractor diverso dal principale, come quello dei processi figli: il corpo
   del Ractor dei job lasciava `lib/notcurses/ui/job.rb` all'89,66%, sotto il 90% per file. La spec esegue lo stesso
-  corpo nel Ractor principale con un canale finto, e così prova anche il ripiego per le eccezioni che non si copiano
-  (lotto 20, `background_spec.rb`).
+  corpo (`RUNNER`) nel Ractor principale, con un pipe vero (lotto 20; dal lotto 36 il ripiego per le eccezioni che non
+  si copiavano non c'è più, `background_spec.rb`).
 - In MRI una fetta in coda di una String lunga (`byteslice(cut..)`, `str[range]` che arriva alla fine) condivide il
   buffer dell'originale, anche dopo `.dup`, `.b` o `String.new`: chi tiene la fetta trattiene tutto il blocco. L'ultima
   parte di `split` condivide il buffer di tutto il testo, le parti di mezzo hanno un buffer proprio. Una copia vera è
   `''.b + fetta` (Ruby 3.1.7 e 4.0.7: 20 righe da 4 MB tagliate a 64 KiB trattengono 80 MB, con la copia 1,3 MB).
   Ruby copia nell'oggetto le fette corte: una spec della memoria (`ObjectSpace.memsize_of` più
   `reachable_objects_from`) usa una fetta lunga, per esempio 2000 byte (lotto 32, ICH-596, `LogView#append`).
-- Una spec che aspetta un Ractor dal Ractor principale (`take`, `value`) si blocca su Ruby 3.x se nello stesso
-  processo ha già girato un job di `EventLoop#background`, perché il thread di consegna aspetta già un Ractor. Nella
-  suite in ordine casuale l'ordine lo decide il seme: prova un job in un Ractor con `EventLoop#background` (lotto 32:
-  il job «Ruby 3.2.11, ordine casuale» della CI, seme 59634, è finito al timeout di 600 s; riprodotto con `spec31` e
-  `background_spec.rb:107` prima della spec).- Nel container della CI la suite gira come root: un `chmod 0` su un tty non impedisce di riaprirlo. Per provare un
+- Dal lotto 36 (ICH-619) una spec può attendere un Ractor dal Ractor principale (`take`, `value`) anche dopo un job
+  di `EventLoop#background`: il thread di consegna non attende più un Ractor vivo (spec `background_spec.rb:602`).
+  Fino al lotto 35 su Ruby 3.x l'attesa si bloccava (lotto 32: il job «Ruby 3.2.11, ordine casuale» della CI, seme
+  59634, finito al timeout di 600 s). Su Ruby 3.3 e 3.4 resta il difetto di Ruby nelle attese di Ractor con molti
+  job al lavoro (YARD di `background`).
+- Una spec che misura i tempi di due thread durante una copia lunga dipende dallo scheduling: nel lotto 36 la spec
+  «il ciclo B consegna prima della fine della copia del ciclo A» è passata 11/11 in locale ed è fallita in CI (Ruby
+  4.0.9, ordine casuale, seme 18773). Il controllo deterministico prova la causa, non il tempo: `lock.owned?`
+  all'ingresso di `Job.spawn` (`background_spec.rb:114`).
+- Nel container della CI la suite gira come root: un `chmod 0` su un tty non impedisce di riaprirlo. Per provare un
   terminale che il wrapper non riapre, il figlio prende il pty come terminale di controllo (`setsid` + TIOCSCTTY) e
   apre stdin e stdout da `/dev/tty` (lotto 23: la prova del ripiego con `chmod 0` passava in locale e falliva in CI).
 - `Thread.list` contiene il «FFI Callback Dispatcher» di ruby-ffi, che non finisce mai: un `join` di tutti gli altri
@@ -463,11 +468,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   senza un task pronto è ICH-614, che riapre la scelta di ICH-606.
 - Il callback FFI può riprendere il GVL, ma `rb_rescue2` di ruby-ffi intercetta le eccezioni e non i trasferimenti
   `throw`, `break`, `return`: l'`ensure` del trampolino resta obbligatorio (review della Fase 2).
-- `EventLoop#background` (ICH-608, scelte dell'utente del 2026-11-29): il job controlla la cancellazione leggendo un
-  byte di memoria nativa (`Job.cancelled?`), senza un secondo thread nel suo Ractor; il risultato passa per copia, non
-  con `move: true`, che manda in segfault Ruby 3.4.12 con più job concorrenti. Il blocco di Ruby 3.3/3.4 nel
-  `Ractor.receive` del thread di consegna è scritto nello YARD, e il canale nuovo è ICH-619
-  ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D6–D8).
+- `EventLoop#background` (ICH-608, scelte dell'utente del 2026-11-29; ICH-619, lotto 36, scelte del 2026-12-09 e
+  del 2026-12-10): il job controlla la cancellazione leggendo un byte di memoria nativa (`Job.cancelled?`), senza un
+  secondo thread nel suo Ractor. Il job scrive il suo id in un pipe per processo e restituisce il risultato come
+  valore finale del Ractor, che passa senza copia; il thread di consegna, uno per processo, lo prende con `take` su
+  Ruby 3.x, solo a Ractor finito (`inspect` finisce con `terminated>`, ripiego dopo 1 s), e con `value` su 4.0.
+  Scartati: `Ractor.receive` (blocca il processo su 3.3/3.4), un pipe con `Marshal` (ferma il thread del ciclo fino a
+  609 ms), `take` subito dopo l'id (22/30 blocchi su 3.1.7 con un'attesa dell'applicazione), `move: true` (segfault su
+  3.4.12). Un'eccezione dell'avvio non dice se il Ractor è partito: un `ensure` di `Job.start` annulla il job, lo
+  toglie dai due registri e non libera più il byte (`Job#abandon`, `autorelease = false`). Scartati: la maschera
+  `handle_interrupt` (su 3.1–3.3 non rinvia l'Interrupt di un segnale), la classe dell'eccezione come prova
+  dell'avvio, il solo byte nel registro fino all'id ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D5–D9).
 - `FdPlane#close` e i metodi di testo (ICH-227, lotto 12, scelte dell'utente del 2026-12-05). `Plane#puttext` fa
   tutti i controlli del testo prima della prima scrittura C, come `Plane#putstr`: una `close` li ferma prima che
   scrivano, mai a metà testo. Scartate: una maschera `Thread.handle_interrupt(Object => :never)` nei thread di
@@ -574,6 +585,11 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   dopo il fix, un blocco di Ruby 3.3/3.4 appariva solo a 8 job × 20 ondate (a 3 ondate 0 su 120). Una prova di
   Ractor usa più job concorrenti, risultati con molti oggetti e la scala del caso d'uso, e riporta la frequenza con
   il campione: 0 su 5 non esclude un blocco che capita una volta su quattro.
+- Nel lotto 36 (ICH-619) i due giri di review hanno trovato 8 finding su 11 nell'avvio del job (`Job.start` e
+  `Job.channel`): un Ctrl+C durante la copia degli argomenti, un'eccezione di un gestore `trap` alla fine di
+  `Ractor.new`, un `Thread.new` che fallisce o è interrotto a thread nato, un lock tenuto durante la copia. Una review di codice che avvia Ractor o thread prova
+  un'eccezione in ogni punto dell'avvio, con un `prepend` sul metodo che crea (`super` e poi `raise`, oppure `raise`
+  al posto di `super`), e un segnale vero da un altro processo durante una copia lunga.
 - Il verify di una PR che non deve cambiare il comportamento (lotto 9c, prestazioni) lancia lo stesso script con la
   lib di `master` e con quella della PR, e confronta gli output con `diff`: deve cambiare solo il pid. `screen` usa la
   lib del proprio checkout: per il confronto lancia `ncvt` direttamente con `ruby -I<lib> -r<skill>/snap.rb`,

@@ -13,6 +13,11 @@ voce.
   l'entrata del thread di input in `poll`. Alla prossima occorrenza traccia inizio e fine di ogni esempio e prendi
   `sample <pid> 2` durante il blocco. L'utente ha scelto il 2026-11-15 di non aprire una issue: resta fuori dalla fase
   «Issue in Backlog».
+- **`Job.@warning_lock` resta preso per tutta la copia degli argomenti di `Ractor.new`** (`lib/notcurses/ui/job.rb`,
+  `Job.spawn`): un `background` di un altro ciclo, in un altro thread, aspetta la fine della copia prima del suo
+  `Ractor.new`. Trovato dalla seconda review della PR #72 (2026-12-10) come rischio residuo, presente anche su
+  `master` prima del lotto 36: con 1 500 000 String la copia dura 570–800 ms. Solo latenza fra cicli, con un input
+  grande non frozen che lo YARD sconsiglia. Senza issue: la scelta è dell'utente (regola 16).
 - **`ncdirect_render_frame` non libera `ncv`** quando `rgba_blitter_low` restituisce NULL (`direct.c:750-752`). Letto
   nel C dalla revisione del 2026-11-06, mai riprodotto e senza issue.
 - **Lo sprixel di un blit `:pixel` fallito resta nella lista della pila** (`visual.c:1094`, «FIXME need to pull off

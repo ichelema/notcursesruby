@@ -156,4 +156,6 @@
   `issueRelationCreate`, `commentCreate`) se il comando inizia esattamente con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza variabili prima e
   fuori da un ciclo. Senza la regola il classificatore dei permessi bloccava `issueUpdate` («External System
-  Writes», 2026-11-24); con la regola `issueUpdate` è passato il 2026-12-06 (criterio di ICH-554).
+  Writes», 2026-11-24); con la regola `issueUpdate` è passato il 2026-12-06 (criterio di ICH-554). Il 2026-12-10 il
+  classificatore ha bloccato un `commentUpdate` preparato da un subagente (`trinity:linear`, con uno script che
+  scriveva il body); la stessa mutation lanciata dalla sessione principale, dopo il sì dell'utente, è passata.

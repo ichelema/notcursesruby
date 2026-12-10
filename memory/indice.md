@@ -26,7 +26,7 @@ Leggi questo indice, poi apri solo i file che servono. Le regole d'uso sono in [
 | [fase4-design.md](fase4-design.md) | Design della Fase 4: gemspec, file del pacchetto, YARD, coverage, CI |
 | [fase5-design.md](fase5-design.md) | Design della Fase 5: blitter su un terminale vero, spec grafiche, piano per macOS |
 | [studio-fiber.md](studio-fiber.md) | Studio ICH-600: Fiber al posto dei thread in `Notcurses::UI`, misure del prototipo `benchmark/fiber/`, design e scelte D1–D7, fatti provati nei lotti 17 e 18 (scheduler, `Task`) |
-| [studio-ractor.md](studio-ractor.md) | Studio ICH-601: calcolo in Ractor per `Notcurses::UI`, misure del prototipo `benchmark/ractor/`, fatti sui Ractor di Ruby 3.1–4.0, design e scelte D1–D5 |
+| [studio-ractor.md](studio-ractor.md) | Studio ICH-601: calcolo in Ractor per `Notcurses::UI`, misure del prototipo `benchmark/ractor/`, fatti sui Ractor di Ruby 3.1–4.0, design e scelte D1–D9 (canale di consegna di ICH-619) |
 | [studio-gvl.md](studio-gvl.md) | Studio ICH-602: rilascio del GVL nelle scritture sul terminale, inventario dei percorsi di scrittura del C, misure del prototipo `benchmark/gvl/` con un terminale lento, porta esclusiva in `Guard`, scelte D1–D5 e issue ICH-609–612 |
 
 ## Fuori da `memory/`

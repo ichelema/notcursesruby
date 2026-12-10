@@ -4,6 +4,8 @@
 - Stato: scelte D1–D5 **approvate dall'utente il 2026-11-28** (sezione 6). Implementato da ICH-608 (lotto 20, PR #49,
   merge `4519af5`) in `lib/notcurses/ui/job.rb` e `EventLoop#background`, con due cambi del 2026-11-29: la
   cancellazione usa un byte di memoria nativa (punto 4) e il risultato passa per copia, non con `move: true` (punto 5).
+  ICH-619 (lotto 36, PR #72, merge `c532d4f`) ha cambiato il canale e il risultato: pipe e valore finale del Ractor,
+  senza copia (punto 5, D5, D7 e D9).
 - Misure: `benchmark/ractor/` (`jobs.rb`, `compute.rb`, `app.rb`, `run.rb`, `facts.rb`; uso nell'intestazione di ogni
   file), che dopo ICH-608 usano il codice finale. Il prototipo `background.rb` è uscito dal repository con la PR #49:
   i fatti 14–17 sul «corpo di `RUNNER`» descrivono il suo secondo thread, e `facts.rb` li prova senza il prototipo.
@@ -220,20 +222,28 @@ thread di input (InputReader, invariato)
    write`). Il registro dei job tiene vivo il byte fino al messaggio finale del job. Misure (ffi 1.17.4 su 3.1.7,
    3.4.12, 4.0.7; ffi 1.16.3 su 3.4.12): il job vede `cancel` in 0,003–0,12 ms, il Ractor finisce subito dopo la
    consegna, l'`exit` con un job al lavoro non ha ritardo, e un Ractor annidato funziona anche su 3.x.
-5. **Canale (D5).** Un solo thread di consegna per processo (fatto 4), avviato al primo job. Su Ruby 4.0 riceve da un
-   `Ractor::Port` dedicato; su 3.x dalla coda di `Ractor.main`, perché 3.x non ha `Port`. Lo YARD scrive il limite di
-   3.x (fatto 4): dopo il primo job il Ractor principale non può più fare nessuna attesa di Ractor. Un
-   `Ractor.receive` dell'applicazione prende anche i messaggi dei job; un `take`, un `value` o un `Ractor.select` non
-   torna su 3.1.7, e su 3.4.12 torna ma poi il processo non esce. Dentro il Ractor del job il limite non vale più,
-   perché il job non ha un secondo thread (punto 4). **Il risultato passa per copia** (review della PR #49, scelta
-   dell'utente del 2026-11-29): con `move: true` Ruby 3.4.12 va in segmentation fault nel GC già con 2 job
-   concorrenti che restituiscono String non frozen (5/5), e su 4.0 un oggetto presente due volte nel risultato
-   arriva come `Ractor::MovedObject`. Con la copia la pausa massima del thread del ciclo passa da 1,1–6,0 ms a
-   2,2–9,6 ms (200 000 String, 16 MB di String, 1 000 000 di Float). Un risultato che non si copia arriva come errore.
-   **Limite noto (ICH-619):** su Ruby 3.3 e 3.4 il `Ractor.receive` del thread di consegna può bloccare l'intero
-   processo con molti job concorrenti che restituiscono molte String (8 job × 20 ondate × 300 String: circa 1
-   esecuzione su 4 su 3.3.13 e 3.4.12, 1/30 su 3.1.7, mai su 3.2.11 e 4.0.7), con copia, `make_shareable` o `move`.
-   Un canale con pipe e Marshal ha dato 0/30 nel repro senza notcurses.
+5. **Canale (D5, cambiato da ICH-619 il 2026-12-09).** Un solo thread di consegna per processo (fatto 4), avviato
+   al primo job, che non attende messaggi di Ractor. Il job scrive il suo id (8 byte, una sola `write(2)`, atomica
+   sotto `PIPE_BUF`) in un pipe per processo, e restituisce `[:ok, risultato]` o `[:error, eccezione]` come valore
+   finale del Ractor. Il thread legge l'id e prende il valore con `take` su Ruby 3.x, solo quando `inspect` dice
+   `terminated` (con il Ractor vivo due attese nello stesso Ractor si bloccano, fatto 4), e con `value` su 4.0, senza
+   `Ractor::Port`. Un job non pronto aspetta in una tabella senza fermare gli altri; dopo 1 s (un thread lasciato
+   vivo dal job) il thread prende il valore comunque. Nel figlio di `fork` il primo job crea pipe e thread nuovi.
+   **Il risultato non si copia (D7, 2026-12-09):** il valore finale passa al Ractor principale senza copia, le
+   eccezioni arrivano intere (anche `NoMethodError` su 3.x) e un Proc arriva; Thread, IO, Mutex e oggetti con memoria
+   nativa non sono supportati. Prima (review della PR #49, 2026-11-29) passava per copia, perché con `move: true` Ruby
+   3.4.12 va in segmentation fault nel GC già con 2 job concorrenti che restituiscono String non frozen (5/5).
+   **Misure di ICH-619** (8 job × 20 ondate × 300 String): il canale con `Ractor.receive` si bloccava 12/50 su 3.3.13
+   e 16/50 su 3.4.12 (Ruby puro), quello nuovo 0/50 su 3.1.7–4.0.7, e con l'API vera 0/50 su 3.3.13 e 3.4.12 (master
+   2/20). Un pipe con `Marshal` non attende Ractor ma `Marshal.load` ferma il thread del ciclo 31–49 ms (200 000
+   String) e 300–609 ms (1 000 000 di Float); `take` subito dopo l'id si blocca 22/30 su 3.1.7 con un'attesa
+   dell'applicazione (0/30 con il controllo di `terminated`). **Limite che resta:** su Ruby 3.3 e 3.4 un'attesa di
+   Ractor dell'applicazione con molti job al lavoro può bloccare il processo, con qualsiasi canale (3/30 su 3.3.13,
+   1/30 su 3.4.12; nella review 9/180 su 3.4.12): è un difetto di Ruby, scritto nello YARD.
+   **Avvio interrotto (D9, 2026-12-10):** il job entra nel registro e nel ciclo prima di `Ractor.new`, che copia gli
+   argomenti fuori dal lock. Un'eccezione dell'avvio non dice se il Ractor è partito: un `ensure` annulla il job, lo
+   toglie dai due registri e non libera più il byte della cancellazione (`Job#abandon`); un job senza Ractor nel
+   registro aspetta la fine di `start`.
 6. **Warning.** Ogni `Ractor.new` dell'helper gira con `Warning[:experimental] = false` (fatto 2): basta il primo
    riuscito, ma un primo `Ractor.new` che fallisce non consuma il warning, quindi spegnerlo solo alla prima chiamata
    non basta. La categoria è globale: per un istante un altro thread non vede un warning sperimentale suo. Lo stesso
@@ -244,7 +254,8 @@ thread di input (InputReader, invariato)
 8. **Alternativa scartata per il canale.** Il valore finale del blocco passa senza costo (sezione 2), ma per riceverlo
    il thread di consegna deve usare `Ractor.select` sui Ractor aperti, con un risveglio diverso per 3.x
    (`Ractor.current`) e 4.0 (`Port`) per i job nuovi (fatto 6). Il guadagno è nella latenza del risultato, non nella
-   reattività: il costo di `move: true` lo paga il Ractor che manda.
+   reattività: il costo di `move: true` lo paga il Ractor che manda. ICH-619 usa il valore finale con il pipe come
+   risveglio, senza `Ractor.select` (punto 5).
 
 ## 5. Non provato
 
@@ -267,10 +278,11 @@ thread di input (InputReader, invariato)
 | D2 | Versioni | Ruby 3.1–4.0 con un solo codice; lo YARD scrive le differenze di tempo su 3.x | solo Ruby 4.0, con un errore su 3.x |
 | D3 | Errori del job | `on_error:` facoltativo, solo `StandardError`, nel thread del ciclo; senza `on_error:` esce da `run`; dopo `cancel` si scarta. Consigliata da `trinity:deep-reasoner` e `gpt-bridge:deep-reasoner` in modo indipendente | esce sempre da `run`; il blocco riceve `\|risultato, errore\|` |
 | D4 | Chiusura | all'uscita di `run` i job ricevono `cancel` e il risultato si scarta; `run` non li attende | `run` attende i job |
-| D5 | Canale | `Ractor::Port` su Ruby 4.0, coda di `Ractor.main` su 3.x | coda di `Ractor.main` su tutte le versioni |
+| D5 (2026-12-09, ICH-619) | Canale | id in un pipe per processo e valore finale del Ractor: `take` su 3.x a Ractor finito, `value` su 4.0 | `Ractor::Port` su 4.0 e coda di `Ractor.main` su 3.x (scelta del 2026-11-28); pipe con `Marshal`; `take` subito dopo l'id |
 | D6 (2026-11-29) | Cancellazione | byte di memoria nativa letto dal job con `Notcurses::UI::Job.cancelled?` | secondo thread del prototipo con i limiti nello YARD; nessun controllo nel job |
-| D7 (2026-11-29) | Risultato | per copia su tutte le versioni (review della PR #49) | copia su 3.x e `move` su 4.0; `move` con il limite nello YARD |
-| D8 (2026-11-29) | Blocco su 3.3/3.4 | limite in YARD e `CHANGELOG`, canale nuovo in ICH-619 | canale con pipe nella PR #49 |
+| D7 (2026-12-09, ICH-619) | Risultato | valore finale senza copia; Thread, IO, Mutex e memoria nativa non supportati | per copia su tutte le versioni (scelta del 2026-11-29); `move` su 4.0 |
+| D8 (2026-11-29) | Blocco su 3.3/3.4 | limite in YARD e `CHANGELOG`, canale nuovo in ICH-619 (fatto nel lotto 36) | canale con pipe nella PR #49 |
+| D9 (2026-12-10, ICH-619) | Avvio interrotto | ogni eccezione dell'avvio annulla il job, lo toglie dai due registri e non libera più il byte della cancellazione | maschera `handle_interrupt` (su 3.1–3.3 non rinvia l'Interrupt di un segnale); «uno `StandardError` lo toglie, un'interruzione lo annulla»; solo il byte nel registro fino all'id |
 
 ## 7. Issue di implementazione
 
@@ -279,4 +291,4 @@ Creata in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, priorit�
 | Issue | Label | Contenuto |
 | --- | --- | --- |
 | ICH-608 | Improvement | `EventLoop#background` e `Notcurses::UI::Job` (punti 1–7; D1–D5), con spec su Ruby 3.1, 3.4 e 4.0, YARD, `CHANGELOG`, un esempio in `examples/demo.rb` e `benchmark/ractor/` adattato al codice finale. Fatta: lotto 20, PR #49, merge `4519af5` |
-| ICH-619 | Bug | Creata il 2026-11-29 dalla review della PR #49: canale di consegna su Ruby 3.x senza `Ractor.receive` (per esempio un pipe con Marshal), per togliere il blocco del punto 5. Cambia D5 |
+| ICH-619 | Bug | Creata il 2026-11-29 dalla review della PR #49: canale di consegna su Ruby 3.x senza `Ractor.receive`, per togliere il blocco del punto 5. Fatta: lotto 36, PR #72, merge `c532d4f` (D5, D7 e D9) |
