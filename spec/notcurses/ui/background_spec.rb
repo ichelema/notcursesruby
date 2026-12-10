@@ -51,6 +51,11 @@ module BackgroundSpecJobs
     def self.call = Notcurses::UI::Job.cancelled?
   end
 
+  # Con la copia del risultato un Proc non passava (allocator undefined for Proc) e arrivava come errore.
+  module ProcResult
+    def self.call = proc { 6 * 7 }
+  end
+
   # Un Ractor annidato: con un secondo thread nel Ractor del job, su Ruby 3.x l'attesa si bloccherebbe.
   module Nested
     def self.call
@@ -102,6 +107,21 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect { ev.background(BackgroundSpecJobs::Square, proc { 1 }) { nil } }.to raise_error(TypeError)
     expect(registered.size).to eq(before)
     expect(ev.instance_variable_get(:@jobs)).to be_empty
+  end
+
+  # Review della PR #72: Ractor.new copiava gli argomenti con il lock del registro preso, e il thread di consegna non
+  # consegnava i job degli altri cicli fino alla fine della copia (con 1 500 000 String, 600-850 ms).
+  it "Ractor.new copia gli argomenti senza il lock del registro" do
+    lock = Notcurses::UI::Job.instance_variable_get(:@lock)
+    held = nil
+    allow(Notcurses::UI::Job).to receive(:spawn).and_wrap_original do |original, *args|
+      held = lock.owned?
+      original.call(*args)
+    end
+    ev = new_loop
+    ev.background(BackgroundSpecJobs::Square, 4) { ev.stop }
+    expect(run_loop(ev)).to eq(:stop)
+    expect(held).to be(false)
   end
 
   it "il blocco riceve il risultato nel thread del ciclo, e il job gira in un altro thread" do
@@ -184,10 +204,9 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
     expect { ev.run }.to raise_error(RangeError, "da on_error")
   end
 
-  it "un'eccezione che non si copia arriva come RuntimeError con classe e messaggio (NoMethodError su Ruby 3.x)" do
-    # facts.rb dello studio ICH-601 (fatto 8): su Ruby 4.0 un NoMethodError con ricevente nil si copia. Una prova
-    # qui attenderebbe un Ractor nel Ractor principale, che su Ruby 3.x si blocca dopo il primo job (vedi background)
-    copies = RUBY_VERSION.to_i >= 4
+  # Il risultato è il valore finale del Ractor del job, e non si copia (ICH-619): con la copia, su Ruby 3.x un
+  # NoMethodError non passava (allocator undefined for RubyVM::InstructionSequence) e arrivava come RuntimeError.
+  it "un NoMethodError del job arriva com'è, con il backtrace del job, su ogni versione" do
     ev = new_loop
     errors = []
     ev.background(BackgroundSpecJobs::NoMethod, on_error: lambda { |e|
@@ -195,13 +214,25 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
       ev.stop
     }) { nil }
     expect(run_loop(ev)).to eq(:stop)
-    if copies
-      expect(errors.map(&:class)).to eq([NoMethodError])
-    else
-      expect(errors.map(&:class)).to eq([RuntimeError])
-      expect(errors.first.message).to start_with("NoMethodError: ")
-    end
+    expect(errors.map(&:class)).to eq([NoMethodError])
+    expect(errors.first.message).to include("undefined_in_job")
     expect(errors.first.backtrace.first).to include("background_spec.rb")
+  end
+
+  it "un Proc nel risultato arriva e si chiama: il risultato non si copia" do
+    ev = new_loop
+    seen = nil
+    errors = []
+    ev.background(BackgroundSpecJobs::ProcResult, on_error: lambda { |e|
+      errors << e
+      ev.stop
+    }) do |r|
+      seen = r
+      ev.stop
+    end
+    expect(run_loop(ev)).to eq(:stop)
+    expect(errors).to be_empty
+    expect(seen.call).to eq(42)
   end
 
   it "dopo cancel il calcolo si ferma, se il job controlla Job.cancelled?, e il blocco non arriva" do
@@ -332,60 +363,109 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
   end
 end
 
-# Il corpo del Ractor di un job, eseguito qui nel Ractor principale con un canale finto: la coverage non conta il
-# codice che gira negli altri Ractor, e un canale finto prova anche il ripiego per un'eccezione che non si copia, che
-# su Ruby 4.0 un NoMethodError con ricevente nil non raggiunge.
+# Il corpo del Ractor di un job, eseguito qui nel Ractor principale con un pipe vero: la coverage non conta il codice
+# che gira negli altri Ractor.
 RSpec.describe Notcurses::UI::Job, "corpo del Ractor" do
-  # Registra i messaggi come Ractor#send; con fail_error il primo messaggio d'errore solleva, come la copia di
-  # un'eccezione che contiene un oggetto non copiabile.
-  let(:channel_class) do
+  let(:runner) { described_class.const_get(:RUNNER) }
+  let(:handle) { described_class.new(nil, proc {}, nil) }
+  let(:pipe) { IO.pipe }
+
+  after { pipe.each(&:close) }
+
+  # Gli id che il corpo ha scritto nel pipe, 8 byte ciascuno.
+  def ids(count) = Array.new(count) { pipe.first.read(8).unpack1("Q") }
+
+  it "restituisce il risultato come valore finale, scrive l'id nel pipe, e il job legge il flag della cancellazione" do
+    first = runner.call(pipe.last.fileno, 7, handle.flag, BackgroundSpecJobs::Square, 9)
+    handle.cancel
+    second = runner.call(pipe.last.fileno, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
+    expect([first, second]).to eq([[:ok, 81], [:ok, true]])
+    expect(ids(2)).to eq([7, 8])
+    expect(described_class.cancelled?).to be(false) # il corpo toglie il flag dopo il job
+    expect(pipe.last).not_to be_closed # il pipe è di tutto il processo: il corpo non lo chiude
+  end
+
+  it "restituisce l'eccezione originale, con il backtrace del job" do
+    standard = runner.call(pipe.last.fileno, 1, handle.flag, BackgroundSpecJobs::Fail, KeyError)
+    other = runner.call(pipe.last.fileno, 2, handle.flag, BackgroundSpecJobs::Fail, NotImplementedError)
+    expect([standard.first, standard.last.class, other.first, other.last.class])
+      .to eq([:error, KeyError, :error, NotImplementedError])
+    expect(standard.last.backtrace.first).to include("background_spec.rb")
+    expect(ids(2)).to eq([1, 2])
+  end
+end
+
+# Il valore finale del Ractor di un job e la consegna dei job pronti, con Ractor finti: la coverage gira su Ruby 4.0,
+# che non ha take.
+RSpec.describe Notcurses::UI::Job, "valore finale" do
+  def final_value(ractor) = described_class.send(:final_value, ractor)
+
+  def deliver_ready(id, deadline) = described_class.send(:deliver_ready, id, deadline)
+
+  # Come un Ractor di Ruby 3.x: niente value, e lo stato in fondo a inspect, "terminated" dopo running chiamate.
+  let(:ractor3) do
     Class.new do
-      attr_reader :messages
+      def initialize(running) = (@running = running)
 
-      def initialize(fail_error: false)
-        @messages = []
-        @fail_error = fail_error
-      end
+      def inspect = (@running -= 1).positive? ? "#<Ractor:#9 job.rb:1 running>" : "#<Ractor:#9 job.rb:1 terminated>"
 
-      def send(message, move: false)
-        if @fail_error && message[1] == :error
-          @fail_error = false
-          raise TypeError, "allocator undefined for Thread"
-        end
-        @messages << [message, move]
-      end
+      def take = [:ok, @running]
     end
   end
 
-  let(:runner) { described_class.const_get(:RUNNER) }
-  let(:handle) { described_class.new(nil, proc {}, nil) }
+  # Un Ractor il cui value solleva error.
+  let(:failing) do
+    Class.new do
+      def initialize(error) = (@error = error)
 
-  it "manda il risultato per copia, e il job legge il flag della cancellazione" do
-    out = channel_class.new
-    runner.call(out, 7, handle.flag, BackgroundSpecJobs::Square, 9)
-    handle.cancel
-    runner.call(out, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
-    expect(out.messages).to eq([[[7, :ok, 81], false], [[8, :ok, true], false]])
-    expect(described_class.cancelled?).to be(false) # il corpo toglie il flag dopo il job
+      def value = raise(@error)
+    end
   end
 
-  it "manda l'eccezione con il backtrace e la classe decisa sull'originale" do
-    out = channel_class.new
-    runner.call(out, 1, handle.flag, BackgroundSpecJobs::Fail, KeyError)
-    runner.call(out, 2, handle.flag, BackgroundSpecJobs::Fail, NotImplementedError)
-    (id, status, error, trace, standard), move = out.messages.first
-    expect([id, status, error.class, standard, move]).to eq([1, :error, KeyError, true, false])
-    expect(trace.first).to include("background_spec.rb")
-    expect(out.messages.last.first.values_at(0, 2, 4).map { |v| v.is_a?(Exception) ? v.class : v })
-      .to eq([2, NotImplementedError, false])
+  # Un job finto: ricorda la consegna.
+  let(:job_class) { Struct.new(:delivered) { def deliver(*message) = (self.delivered = message) } }
+
+  it "su Ruby 3.x un Ractor è pronto solo quando risulta finito; su Ruby 4.0 subito" do
+    ractor = ractor3.new(2)
+    expect([described_class.send(:ready?, ractor), described_class.send(:ready?, ractor)]).to eq([false, true])
+    expect(described_class.send(:ready?, failing.new(nil))).to be(true)
+    expect(final_value(ractor3.new(1))).to eq([:ok, 1])
   end
 
-  it "un'eccezione che non si copia diventa RuntimeError con classe e messaggio, con lo stesso backtrace" do
-    out = channel_class.new(fail_error: true)
-    runner.call(out, 3, handle.flag, BackgroundSpecJobs::Fail, IndexError)
-    (id, status, error, trace, standard), = out.messages.first
-    expect([id, status, error.class, error.message, standard]).to eq([3, :error, RuntimeError, "IndexError: fallito nel job", true])
-    expect(trace.first).to include("background_spec.rb")
+  # Gli id negativi non arrivano mai nel pipe: il thread di consegna vero non li tocca.
+  it "un job non pronto aspetta senza consegnare; alla scadenza si consegna, e senza Ractor aspetta start" do
+    registry = described_class.instance_variable_get(:@jobs)
+    lock = described_class.instance_variable_get(:@lock)
+    later = Notcurses::Util.monotonic + 60
+    alive = job_class.new
+    lock.synchronize { registry[-1] = [alive, nil] }
+    expect(deliver_ready(-1, later)).to be(false) # Ractor.new non ancora tornato in start
+    expect(deliver_ready(-1, 0)).to be(false) # anche dopo la scadenza: start aggiunge il Ractor, o toglie il job
+    lock.synchronize { registry[-1] = [alive, ractor3.new(100)] }
+    expect(deliver_ready(-1, later)).to be(false) # Ractor ancora vivo
+    expect(alive.delivered).to be_nil
+    expect(deliver_ready(-1, 0)).to be(true) # scaduto: take arriva comunque
+    expect(alive.delivered&.first).to eq(:ok)
+    expect(deliver_ready(-3, later)).to be(true) # id sconosciuto: per esempio un job tolto da start
+    expect(registry.keys & [-1]).to be_empty
+  ensure
+    lock&.synchronize { registry.delete(-1) }
+  end
+
+  it "un errore di take o value arriva come errore del job, con la causa di Ractor::RemoteError" do
+    cause = KeyError.new("nel job")
+    remote = begin
+      begin
+        raise cause
+      rescue KeyError
+        raise Ractor::RemoteError, "remota"
+      end
+    rescue Ractor::RemoteError => e
+      e
+    end
+    closed = Ractor::ClosedError.new("chiuso")
+    expect(final_value(failing.new(remote))).to eq([:error, cause])
+    expect(final_value(failing.new(closed))).to eq([:error, closed])
   end
 end
 
@@ -479,5 +559,428 @@ RSpec.describe Notcurses::UI::Job, "in un processo nuovo" do
     at = output[/\Aexit (\d+\.\d+)\n\z/, 1]
     expect(at).not_to be_nil, output
     expect(ended - Float(at)).to be < 0.5
+  end
+
+  # ICH-619: su Ruby 3.3 e 3.4 il Ractor.receive del thread di consegna bloccava il processo intero con molti job
+  # concorrenti che restituiscono molte String: circa un'esecuzione su quattro con 8 job per 20 ondate e 300 String.
+  # Qui 8 job per 200 ondate, dieci volte quel carico nello stesso processo.
+  it "molti job concorrenti che restituiscono molte String consegnano tutti, senza bloccare il processo" do
+    script = <<~RUBY
+      require "notcurses"
+      module Strings
+        def self.call(n) = Array.new(n) { |i| "s\#{i}" }
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = 0
+      Notcurses::Context.open(**opts) do |nc|
+        200.times do
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(10) { ev.stop }
+          seen = 0
+          8.times do
+            ev.background(Strings, 300) do |r|
+              seen += 1 if r.size == 300 && r.last == "s299"
+              ev.stop if seen == 8
+            end
+          end
+          ev.run
+          got += seen
+        end
+      end
+      $stdout.write("consegnati \#{got}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 60)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("consegnati 1600\n")
+  end
+
+  # Prima di ICH-619 il thread di consegna restava in Ractor.receive: su Ruby 3.1 un take dell'applicazione non
+  # tornava, su 3.3 e 3.4 tornava ma il processo non usciva (fatto 4 dello studio ICH-601: due thread dello stesso
+  # Ractor che attendono insieme un Ractor si bloccano). La seconda parte prova la finestra fra l'id nel pipe e la fine
+  # del Ractor del job: su Ruby 3.x il thread di consegna non entra in take finché il Ractor non è finito.
+  it "l'applicazione attende un suo Ractor dopo un job e durante una consegna, e il processo esce" do
+    script = <<~RUBY
+      require "notcurses"
+      Warning[:experimental] = false
+      def wait_for(r) = r.respond_to?(:value) ? r.value : r.take
+      module Square
+        def self.call(x) = x * x
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+      end
+      after = wait_for(Ractor.new { 6 * 7 })
+      # come il thread di consegna, con un job finto (id negativo, che non arriva mai nel pipe)
+      busy = Ractor.new do
+        sleep 0.3
+        [:ok, 5]
+      end
+      job = Struct.new(:message) { def deliver(*message) = (self.message = message) }.new
+      Notcurses::UI::Job.instance_variable_get(:@lock).synchronize do
+        Notcurses::UI::Job.instance_variable_get(:@jobs)[-1] = [job, busy]
+      end
+      deadline = Notcurses::Util.monotonic + 5
+      taker = Thread.new { sleep 0.0002 until Notcurses::UI::Job.send(:deliver_ready, -1, deadline) }
+      sleep 0.05
+      during = wait_for(Ractor.new { 7 * 6 })
+      taker.join
+      $stdout.write("consegnato \#{got}, dopo \#{after}, durante \#{during}, valore \#{job.message.inspect}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("consegnato 9, dopo 42, durante 42, valore [:ok, 5]\n")
+  end
+
+  # Il pipe e il thread di consegna sono del processo: il figlio di fork non ha il thread, e scriverebbe i suoi id nel
+  # pipe del padre. Il primo background del figlio riparte con un pipe e un thread suoi.
+  it "nel figlio di fork background consegna, e il padre continua a consegnare" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      OPTS = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      def square(x)
+        got = :nessuno
+        Notcurses::Context.open(**OPTS) do |nc|
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(3) { ev.stop }
+          ev.background(Square, x) do |r|
+            got = r
+            ev.stop
+          end
+          ev.run
+        end
+        got
+      end
+      before = square(3)
+      rd, wr = IO.pipe
+      pid = fork do
+        rd.close
+        wr.write(square(4).to_s)
+        wr.close
+        exit!(0)
+      end
+      wr.close
+      child = rd.read
+      Process.wait(pid)
+      $stdout.write("padre \#{before}, figlio \#{child}, padre dopo \#{square(5)}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("padre 9, figlio 16, padre dopo 25\n")
+  end
+
+  # Su Ruby 3.x il thread di consegna aspetta che il Ractor del job risulti finito, e un thread lasciato vivo dal job
+  # ritarda la fine del Ractor: dopo 1 s il thread prende comunque il valore. Su Ruby 4.0 value non aspetta il thread.
+  it "un job che lascia un thread vivo nel suo Ractor consegna entro circa 1 s" do
+    script = <<~RUBY
+      require "notcurses"
+      module Lingering
+        def self.call
+          Thread.new { sleep 3 }
+          :fatto
+        end
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
+      elapsed = nil
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ev.background(Lingering) do |r|
+          got = r
+          elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
+          ev.stop
+        end
+        ev.run
+      end
+      $stdout.write("\#{got.inspect} \#{elapsed.round(2)}\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare il thread lasciato dal job
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    result, elapsed = output.split
+    expect(result).to eq(":fatto"), output
+    expect(Float(elapsed)).to be < 1.8
+  end
+
+  # Review della PR #72: un Ctrl+C durante la copia di un argomento grande arrivava, su Ruby 3.4 e 4.0, dopo l'avvio del
+  # job e prima che il ciclo lo registrasse: all'uscita di run il job non riceveva cancel e restava al lavoro. Il
+  # segnale lo manda un altro processo, 30 ms dopo l'inizio di background: arriva durante la copia di 400 000 String.
+  # Secondo giro di review: il job annullato restava per sempre nel registro di Job, anche se non era mai partito.
+  it "un Ctrl+C durante background non lascia un job al lavoro dopo run, né nel registro di Job" do
+    script = <<~RUBY
+      require "notcurses"
+      module Spin
+        def self.call(_data)
+          n = 0
+          n += 1 until Notcurses::UI::Job.cancelled?
+          n
+        end
+      end
+      big = Array.new(400_000) { |i| "s\#{i}" }
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      reason = nil
+      got = 0
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        ev.after(0.01) do
+          Process.detach(Process.spawn("sleep 0.03; kill -INT \#{Process.pid}"))
+          ev.background(Spin, big) { got += 1 }
+        end
+        reason = ev.run
+      end
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+      sleep 0.01 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
+      $stdout.write("\#{reason}, Ractor \#{Ractor.count}, blocchi \#{got}, registro \#{registry.size}\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare un job rimasto al lavoro
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("interrupt, Ractor 1, blocchi 0, registro 0\n")
+  end
+
+  # Review della PR #72: un'interruzione subito dopo Ractor.new lasciava il job partito fuori dal registro di Job, e il
+  # byte della cancellazione si poteva liberare mentre il job lo leggeva. Secondo giro: uno StandardError da un gestore
+  # trap dopo Ractor.new toglieva dai registri il job partito senza annullarlo, e un'eccezione che non è uno
+  # StandardError lasciava per sempre nei registri il job mai partito. Ora ogni eccezione dell'avvio annulla il job e lo
+  # toglie dai registri, e il byte non si libera più. Qui spawn solleva dopo Ractor.new, o al posto di Ractor.new.
+  it "un'eccezione dell'avvio annulla il job, lo toglie dai registri e tiene il byte della cancellazione" do
+    script = <<~RUBY
+      require "notcurses"
+      module Spin
+        def self.call
+          n = 0
+          n += 1 until Notcurses::UI::Job.cancelled?
+          n
+        end
+      end
+      Notcurses::UI::Job.singleton_class.prepend(Module.new do
+        def new(*) = ($job = super)
+
+        private
+
+        def spawn(*)
+          raise SystemStackError, "stack level too deep" if $raise == SystemStackError
+
+          super.tap { raise $raise }
+        end
+      end)
+      registry = Notcurses::UI::Job.instance_variable_get(:@jobs)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        [Interrupt, RuntimeError, SystemStackError].each do |klass|
+          $raise = klass
+          error = begin
+            ev.background(Spin) { nil }
+          rescue klass => e
+            e
+          end
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 3
+          sleep 0.01 until Ractor.count == 1 || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          freeable = $job.instance_variable_get(:@flag_memory).autorelease?
+          $stdout.write("\#{error.class}: ciclo \#{ev.instance_variable_get(:@jobs).size}, registro \#{registry.size}, " \\
+                        "annullato \#{$job.cancelled?}, byte liberabile \#{freeable}, Ractor \#{Ractor.count}\\n")
+        end
+      end
+      $stdout.flush
+      exit!(0) # senza aspettare un job rimasto al lavoro
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq(%w[Interrupt RuntimeError SystemStackError].map do |name|
+      "#{name}: ciclo 0, registro 0, annullato true, byte liberabile false, Ractor 1\n"
+    end.join)
+  end
+
+  # Secondo giro di review della PR #72: alla scadenza di 1 s il thread di consegna scartava un job ancora senza Ractor
+  # nel registro, anche se il job era partito e start non era finito (per esempio per un gestore trap lungo durante
+  # Ractor.new), e il risultato si perdeva. Qui spawn torna 1,5 s dopo Ractor.new.
+  it "un job il cui Ractor entra nel registro dopo più di 1 s consegna lo stesso" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Notcurses::UI::Job.singleton_class.prepend(Module.new do
+        private
+
+        def spawn(*)
+          super.tap { sleep 1.5 }
+        end
+      end)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      got = nil
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+      end
+      $stdout.write("\#{got.inspect}\\n")
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("9\n")
+  end
+
+  # Review della PR #72: il processo risultava già servito prima che il thread di consegna nascesse, e dopo un
+  # Thread.new fallito nessun background consegnava più.
+  it "se il thread di consegna non nasce, il background successivo lo crea e consegna" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Thread.singleton_class.prepend(Module.new do
+        def new(*args, &block)
+          if !@failed && caller_locations(1, 1).first.path.end_with?("ui/job.rb")
+            @failed = true
+            raise ThreadError, "can't create Thread: Resource temporarily unavailable"
+          end
+          super
+        end
+      end)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(3) { ev.stop }
+        first = begin
+          ev.background(Square, 2) { nil }
+        rescue ThreadError => e
+          e.class
+        end
+        got = nil
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+        $stdout.write("primo \#{first}, poi \#{got.inspect}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("primo ThreadError, poi 9\n")
+  end
+
+  # Secondo giro di review della PR #72: un'interruzione che esce da Thread.new a thread già nato lasciava un thread di
+  # consegna orfano. Il background successivo chiudeva il suo pipe, e il thread moriva scrivendo su stderr il
+  # backtrace di IOError, cioè sullo schermo. L'output del figlio comprende stderr.
+  it "un thread di consegna orfano finisce in silenzio quando il background successivo chiude il suo pipe" do
+    script = <<~RUBY
+      require "notcurses"
+      module Square
+        def self.call(x) = x * x
+      end
+      Thread.singleton_class.prepend(Module.new do
+        def new(*args, &block)
+          thread = super
+          if !$orphan && caller_locations(1, 1).first.path.end_with?("ui/job.rb")
+            $orphan = thread
+            raise Interrupt
+          end
+          thread
+        end
+      end)
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(3) { ev.stop }
+        first = begin
+          ev.background(Square, 2) { nil }
+        rescue Interrupt => e
+          e.class
+        end
+        got = nil
+        ev.background(Square, 3) do |r|
+          got = r
+          ev.stop
+        end
+        ev.run
+        orphan = begin
+          $orphan.join(2) ? $orphan.status.inspect : "vivo"
+        rescue IOError => e
+          e.class
+        end
+        $stdout.write("primo \#{first}, poi \#{got.inspect}, orfano \#{orphan}\\n")
+      end
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("primo Interrupt, poi 9, orfano false\n")
+  end
+
+  # Review della PR #72: il thread di consegna aspettava un job alla volta, e su Ruby 3.x tre job così ritardavano in
+  # serie di 1, 2 e 3 s anche gli altri job. Il thread lasciato vivo ha un ensure lento: su Ruby 3.4 il Ractor lo
+  # ferma alla fine del blocco, e l'ensure tiene vivo il Ractor.
+  it "più job che lasciano un thread vivo non ritardano gli altri, e consegnano entro circa 1 s" do
+    script = <<~RUBY
+      require "notcurses"
+      module Lingering
+        def self.call
+          Thread.new do
+            sleep 3
+          ensure
+            sleep 3
+          end
+          :fatto
+        end
+      end
+      module Square
+        def self.call(x) = x * x
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      times = {}
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(8) { ev.stop }
+        t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        done = lambda do |key|
+          times[key] = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).round(2)
+          ev.stop if times.size == 4
+        end
+        3.times { |i| ev.background(Lingering) { done.call("lingering\#{i}") } }
+        ev.after(0.05) { ev.background(Square, 2) { done.call("square") } }
+        ev.run
+      end
+      $stdout.write(times.sort.map { |k, v| "\#{k}=\#{v}" }.join(" ") + "\\n")
+      $stdout.flush
+      exit!(0) # senza aspettare i thread lasciati dai job
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    times = output.scan(/(\w+)=([\d.]+)/).to_h { |k, v| [k, Float(v)] }
+    expect(times.keys).to eq(%w[lingering0 lingering1 lingering2 square]), output
+    expect(times["square"]).to be < 0.6, output
+    expect(times.values_at("lingering0", "lingering1", "lingering2")).to all(be < 1.6), output
   end
 end
