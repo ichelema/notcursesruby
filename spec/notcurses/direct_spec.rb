@@ -370,6 +370,54 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
+    # Review della PR #73: un -1 di dup2 diventa SystemCallError. Nello spostamento del fd 1 l'errore resta ignorato e
+    # lo stop avviene con il fd 1 al suo posto: il reset del C arriva sullo stdout. Nel ripristino l'errore esce da
+    # close, l'ensure esterno di release_native! rimette il fd 1 e il registro si libera lo stesso (prima restava
+    # occupato, e ogni Direct.open successivo sollevava InitError). dup2 fallisce una volta sola, alla chiamata numero
+    # FAIL, con un fd non valido passato alla libc: l'errno dell'eccezione è quello vero (EBADF), non uno vecchio.
+    {
+      "nello spostamento del fd 1" => ["1", "nessun errore", "before\n\e[39;49m\e(B\e[mafter\n"],
+      "nel ripristino del fd 1" => ["2", "Errno::EBADF dup2", "before\nafter\n"]
+    }.each do |name, (fail_at, err, out)|
+      it "con output: su un file un -1 di dup2 #{name} dà #{err}, libera il registro e lascia lo stdout al suo posto" do
+        Dir.mktmpdir do |dir|
+          script = <<~RUBY
+            require 'notcurses'
+            $dup2_calls = 0
+            module FailDup2
+              def dup2(from, to) = ($dup2_calls += 1) == Integer(ENV['FAIL']) ? super(-1, to) : super
+            end
+            Notcurses::FFI.singleton_class.prepend(FailDup2)
+            STDOUT.write("before\\n")
+            d = Notcurses::Direct.new(output: #{File.join(dir, "out").dump}, termtype: 'xterm-256color', drain_input: true)
+            begin
+              d.close
+              STDERR.write('nessun errore')
+            rescue SystemCallError => e
+              STDERR.write("\#{e.class} \#{e.message[/dup2/]}")
+            end
+            STDERR.write(Notcurses.active_context.nil? ? ' libero' : ' occupato')
+            Notcurses::Direct.open(output: #{File.join(dir, "out2").dump}, termtype: 'xterm-256color', drain_input: true) { nil }
+            STDERR.write(' riaperto')
+            STDOUT.write("after\\n")
+          RUBY
+          stdout = File.join(dir, "stdout")
+          stderr = File.join(dir, "stderr")
+          pid = spawn({"FAIL" => fail_at}, RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
+            in: File::NULL, out: stdout, err: stderr)
+          status = begin
+            Timeout.timeout(30) { Process.wait2(pid)[1] }
+          rescue Timeout::Error
+            Process.kill(:KILL, pid)
+            Process.wait(pid)
+            nil
+          end
+          expect([status&.exitstatus, File.read(stderr)]).to eq([0, "#{err} libero riaperto"]), name
+          expect(File.binread(stdout)).to eq(out), name
+        end
+      end
+    end
+
     # Review della PR #29: un secondo close che non fa lo stop (claim perso) rimetteva il fd 1 mentre il primo stava
     # per chiamare ncdirect_stop, e il reset arrivava sullo stdout.
     # Review della PR #29 (round 2): un'eccezione asincrona consegnata fra il ripristino del fd 1 e mark_closed!
@@ -382,9 +430,9 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :reopen && Thread.current[:pausa] && !Thread.current[:fatto]
-            Thread.current[:fatto] = true if (Thread.current[:reopen] = Thread.current[:reopen].to_i + 1) == 2
-            next unless Thread.current[:fatto] # il secondo reopen: quello di unmute_stdout!
+            next unless t.method_id == :dup2 && Thread.current[:pausa] && !Thread.current[:fatto]
+            Thread.current[:fatto] = true if (Thread.current[:dup2] = Thread.current[:dup2].to_i + 1) == 2
+            next unless Thread.current[:fatto] # il secondo dup2: quello di unmute_stdout!
             paused << true
             resume.pop
           end
@@ -406,8 +454,15 @@ RSpec.describe Notcurses::Direct do
         err = File.join(dir, "stderr")
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
           in: File::NULL, out: File::NULL, err: err)
-        _, status = Process.wait2(pid)
-        expect([status.exitstatus, File.read(err)]).to eq([0, "ok"])
+        # se il TracePoint non vede il secondo dup2, paused.pop non torna (review della PR #73)
+        status = begin
+          Timeout.timeout(30) { Process.wait2(pid)[1] }
+        rescue Timeout::Error
+          Process.kill(:KILL, pid)
+          Process.wait(pid)
+          nil
+        end
+        expect([status&.exitstatus, File.read(err)]).to eq([0, "ok"])
       end
     end
 
@@ -426,7 +481,7 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           caller_thread = nil
-          reopens = 0
+          dup2s = 0
           popped = false
           # Queue#pop è un metodo C su alcune versioni di Ruby e un metodo Ruby su altre
           tp = TracePoint.new(:c_return, :return) do |t|
@@ -434,8 +489,8 @@ RSpec.describe Notcurses::Direct do
             when :pop # ready.pop nel chiamante: il puntatore c'è
               next unless Thread.current.equal?(caller_thread) && !popped
               popped = true
-            when :reopen # il secondo reopen: quello di unmute_stdout!, nel thread di init
-              next unless (reopens += 1) == 2
+            when :dup2 # il secondo dup2: quello di unmute_stdout!, nel thread di init
+              next unless (dup2s += 1) == 2
             else next
             end
             paused << true

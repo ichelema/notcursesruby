@@ -1762,6 +1762,48 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(out.scan(/^Direct \d ok$/).size).to eq(3), out
   end
 
+  # ICH-630: con output: su un file Direct#close sposta il fd 1 su /dev/null durante lo stop e poi lo rimette
+  # (ICH-222). Con IO#reopen, su Ruby 3.1-3.4, lo spostamento interrompeva con IOError (stream closed in another
+  # thread) le operazioni sul fd 1 degli altri thread. Lo stdout è una pipe del figlio: uno scrittore manda più byte
+  # del buffer della pipe e resta in attesa sul fd 1 per tutto close; la pipe si svuota solo dopo close. Dopo close il
+  # fd 1 è di nuovo la pipe (stesso inode del lettore). Ruby 4.0 avvisa solo chi usa lo stesso oggetto IO: lì la spec
+  # passa anche senza il fix.
+  def close_fd1_pipe_script = <<~'RUBY'
+    require 'notcurses'
+    Process.setsid
+    reader, writer = IO.pipe
+    STDOUT.reopen(writer)
+    writer.close
+    STDOUT.sync = true
+    drain = -> { nil until reader.read_nonblock(65_536, exception: false) == :wait_readable }
+    out = File.join(ENV.fetch('NC_DIR'), 'out')
+    3.times do |round|
+      d = Notcurses::Direct.new(termtype: 'xterm-256color', output: out)
+      scribe = Thread.new do
+        STDOUT.write('y' * 200_000) # più del buffer della pipe (64 KB): aspetta il lettore
+        'ok'
+      rescue IOError => e
+        "IOError: #{e.message}"
+      end
+      sleep 0.001 until scribe.status == 'sleep'
+      d.close
+      pipe = IO.for_fd(1, autoclose: false).stat.ino == reader.stat.ino
+      drain.call until scribe.join(0.01)
+      drain.call
+      STDERR.puts "Direct #{round} #{scribe.value} fd1=#{pipe ? 'pipe' : 'altro'}"
+    end
+  RUBY
+
+  it "durante Direct#close con output: su un file una scrittura in attesa sul fd 1 non solleva IOError (prima: IOError su Ruby 3.1-3.4)" do
+    Dir.mktmpdir do |dir|
+      out, status, timed_out = run_child(close_fd1_pipe_script, timeout: 60, env: {"NC_DIR" => dir})
+      expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+      expect(out).not_to include("IOError")
+      expect(status.exitstatus).to eq(0), out
+      expect(out.scan(/^Direct \d ok fd1=pipe$/).size).to eq(3), out
+    end
+  end
+
   # ICH-218: il ridisegno di ncreader accende il cursore del terminale (reader.c:105). Il terminale finto registra
   # le sequenze; per ogni operazione del reader il figlio stampa l'ultima fra \e[?25h (mostra) e \e[?25l (nasconde).
   # order: i valori di cursor: dei reader, nell'ordine in cui girano (ICH-580).
