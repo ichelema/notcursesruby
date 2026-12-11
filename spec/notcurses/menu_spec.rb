@@ -708,6 +708,39 @@ RSpec.describe Notcurses::Menu do
           expect(nc.stats.planes).to eq(1)
         end
 
+        # Un wcwidth negativo può pareggiare la somma dei wcwidth con ncstrwidth anche con la colonna per codepoint
+        # sbagliata. Se Menu.new accettasse il nome, dopo :right la cella cadrebbe fuori dal piano e ncmenu_create
+        # libererebbe due volte il menu (menu.c:428-436): il caso gira in un processo figlio (regola 11).
+        it "rifiuta la scorciatoia quando un wcwidth negativo pareggia le due misure del nome" do
+          script = <<~'RUBY'
+            require 'notcurses'
+            name = "\u{1F468}\u{200D}\u{1F469}X\u{378}\u{378}\u{378}"
+            alt_x = Notcurses::Input.synthesize("x".ord, modifiers: [:alt])
+            sections = lambda do |key|
+              [{name: "F", items: ["Voce"]}, :right, {name: name, items: ["Voce"], shortcut: key}]
+            end
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              puts "misure #{name.each_codepoint.sum { |cp| Notcurses::FFI.wcwidth(cp) }} " \
+                   "#{Notcurses::FFI.ncstrwidth(name, nil, nil)}"
+              begin
+                Notcurses::Menu.new(nc.stdplane, sections: sections.(alt_x)).close
+                puts "creato"
+              rescue ArgumentError => e
+                puts "rifiutato: #{e.message}"
+              end
+              Notcurses::Menu.open(nc.stdplane, sections: sections.(nil)) { |menu| puts "senza: #{menu.unroll(2)}" }
+            end
+            puts "fine"
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: {"TERM" => "xterm-256color"})
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("misure 2 2", "senza: true", "fine")
+          expect(out).to match(/rifiutato: .*colonna 4 .*colonna 0/)
+          expect(out).not_to include("creato")
+        end
+
         # Criterio 4: notcurses 3.0.17 parte solo con un locale UTF-8 o ASCII (notcurses.c:1205-1217), e nel
         # locale ASCII Widget#text! rifiuta ogni nome non ASCII, con o senza la scorciatoia.
         it "nel locale ASCII una sezione con una scorciatoia ha un nome ASCII, come ogni sezione" do
@@ -745,14 +778,17 @@ RSpec.describe Notcurses::Menu do
         it "su nomi casuali sottolinea sempre il glifo della lettera, o nessuno" do
           script = <<~'RUBY'.sub("SEED", RSpec.configuration.seed.to_s)
             require 'notcurses'
-            $stdout.sync = true # se il C termina il processo, i FAIL già scritti restano nell'output
+            $stdout.sync = true # se il C termina il processo, il seme, l'ultimo caso e i FAIL restano nell'output
             F = Notcurses::FFI
-            rng = Random.new(SEED)
+            seed = SEED
+            puts "seme #{seed}"
+            rng = Random.new(seed)
             ascii = ["X", "x", "a", "K", "i", "I", " "]
+            # U+0378 non è assegnato (wcwidth -1): la colonna per codepoint può essere negativa
             tokens = ascii + ["\u{930}\u{93E}", "\u{92B}\u{93E}", "\u{915}\u{94D}\u{937}", "\u{E01}\u{E33}",
                               "\u{E01}\u{E34}", "e\u{301}", "\u{6F22}", "\u{1F44D}", "\u{1F44D}\u{1F3FD}",
                               "\u{1F468}\u{200D}\u{1F469}", "\u{200D}", "\u{2764}\u{FE0F}", "\u{1F1EE}\u{1F1F9}",
-                              "\u{212A}", "\u{130}", "\u{3A3}", "\u{3C3}"]
+                              "\u{212A}", "\u{130}", "\u{3A3}", "\u{3C3}", "\u{378}"]
             ids = ["X", "x", "K", "k", "I", "i", "\u{3C3}"].map(&:ord) + [Notcurses::Key::F01, 0x301]
             counts = Hash.new(0)
             styles = ::FFI::MemoryPointer.new(:uint16)
@@ -790,6 +826,9 @@ RSpec.describe Notcurses::Menu do
                 base.close
                 target = F.towlower(id)
                 hit = glyphs.find { |_, egc| egc.each_codepoint.any? { |cp| F.towlower(cp) == target } }
+                # con la colonna per codepoint negativa il C non sottolinea niente (menu.c:337)
+                by_codepoint = name.each_char.take_while { |c| F.towlower(c.ord) != target }.sum { |c| F.wcwidth(c.ord) }
+                puts "caso #{name.inspect} id=#{id} right=#{right}"
                 begin
                   menu = Notcurses::Menu.new(parent, sections: sections.(shortcut))
                 rescue ArgumentError => e
@@ -800,13 +839,14 @@ RSpec.describe Notcurses::Menu do
                   Notcurses::Util.free(F.ncplane_at_yx(menu.plane.to_ptr, 0, x, styles, nil))
                   styles.read_uint16.anybits?(F::NCSTYLE_UNDERLINE)
                 end
-                expected = hit ? hit[0] : []
+                expected = hit && !by_codepoint.negative? ? hit[0] : []
                 puts "FAIL sottolineate #{name.inspect} id=#{id} right=#{right}: #{got} invece di #{expected}" if got != expected
                 opened = menu.offer_input(shortcut) && menu.selected&.section == name
                 puts "FAIL apertura #{name.inspect} id=#{id} right=#{right}" unless opened
                 mixed = name.each_codepoint.sum { |cp| F.wcwidth(cp) } != cols
                 kind = if name.ascii_only? then :ascii
                        elsif hit.nil? then :absent
+                       elsif by_codepoint.negative? then :unmarked
                        elsif mixed then :slow
                        else :fast
                        end
@@ -820,12 +860,15 @@ RSpec.describe Notcurses::Menu do
             puts "fine"
           RUBY
           out, status, timed_out = NcHelpers.run_child(script, timeout: 120, env: {"TERM" => "xterm-256color"})
-          expect(timed_out).to be(false), out
-          expect(status.exitstatus).to eq(0), out
-          expect(out).not_to include("FAIL"), out
+          # nei messaggi solo l'ultimo caso, quello in corso se il C ha terminato il processo
+          cases = out.lines.grep(/^caso /)
+          diag = out.lines.grep_v(/^caso /).join + cases.last.to_s
+          expect(timed_out).to be(false), diag
+          expect(status.exitstatus).to eq(0), diag
+          expect(out).not_to include("FAIL"), diag
           counts = out[/^conteggi (.*)$/, 1].to_s.scan(/(\w+)=(\d+)/).to_h { |kind, n| [kind.to_sym, n.to_i] }
-          expect(counts.values_at(:ascii, :absent, :fast, :slow, :rejected)).to all(be_positive), out
-          expect(counts[:other]).to be_nil, out
+          expect(counts.values_at(:ascii, :absent, :fast, :slow, :rejected)).to all(be_positive), diag
+          expect(counts[:other]).to be_nil, diag
           expect(out).to include("fine")
         end
       end
