@@ -2350,7 +2350,7 @@ module Notcurses
     # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
     # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
     # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
-    # ICH-684 rifiutava quel nome in 5,4-5,6 s).
+    # ICH-684 rifiutava quel nome in 5,4-5,7 s).
     # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
     # {#check_zero_width!}.
     # @api private
