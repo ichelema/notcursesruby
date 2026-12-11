@@ -332,6 +332,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   anche un `@api private` chiamato da un trampolino (per esempio `Plane#maximize_callback`): senza, il gate
   fallisce anche se il metodo gira già dentro `Util.guard` (lotto 33, ICH-637). Le eccezioni motivate stanno
   nella lista `exceptions` della spec.
+- Ogni guard di un controllo che evita un crash (e ogni confine di una condizione, `< 0` contro `<= 0`) si prova
+  prima della PR con un mutante che la toglie o la sposta: una spec deve diventare rossa. Una spec casuale non basta:
+  nel lotto 38 senza la guard sui `wcwidth` negativi la suite restava verde (il `double free` di ICH-640 tornava),
+  e il mutante `<= 0` passava circa un'esecuzione locale su cinque. Trovati nelle due review della PR #74: ora ci
+  sono spec fisse, in un processo figlio quando il mutante termina il processo.
 
 ## Scelte di design chiuse
 
@@ -444,15 +449,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   ([bug-notcurses.md](bug-notcurses.md), tabella «Widget A»):
   - Una sola sezione dopo `:right`. Scartati: ammettere altre sezioni che entrano in 2 colonne (nomi attaccati, e il
     clic sul secondo nome non apre), e rifiutare solo i casi che terminano il processo (restano sezioni invisibili).
-  - Tre controlli sui nomi delle sezioni, non sulle voci: nessun pezzo di larghezza zero, colonne per codepoint
-    uguali a `ncstrwidth` se la sezione ha una scorciatoia, al massimo 1 MiB in tutto
-    (`Menu::SECTION_NAMES_MAX_BYTES`). Scartata la prova di `write_header` su un piano gemello: circa 40 righe del C
-    da rifare in Ruby, e `towlower` non è nel layer FFI.
-  - La regola della scorciatoia vale anche quando la lettera non è nel nome, e rifiuta nomi che senza il controllo
-    funzionano (un nome in hindi con Alt+F). L'utente l'ha confermata per la PR #71 e ha aperto ICH-684 per la regola
-    esatta, che chiede `towlower` nel layer FFI (regola 1) e una regola per i locale non UTF-8. Scartati: una copia
-    di `towlower` in Ruby (dipende dal locale e dalle tabelle di glibc: un falso negativo è un crash), e rifiutare
-    solo quando la cella cade fuori dal piano (dipende dalla larghezza del genitore).
+  - Tre controlli sui nomi delle sezioni, non sulle voci: nessun pezzo di larghezza zero, la lettera della
+    scorciatoia nella colonna del suo grapheme, al massimo 1 MiB in tutto (`Menu::SECTION_NAMES_MAX_BYTES`).
+    Scartata la prova di `write_header` su un piano gemello: circa 40 righe del C da rifare in Ruby.
+  - Regola della scorciatoia (lotto 38, ICH-684, PR #74, scelte dell'utente del 2026-12-11). Il lotto 35 rifiutava
+    ogni nome con colonne per codepoint diverse da `ncstrwidth`, anche un nome in hindi con Alt+F. Ora
+    `Menu#find_letter` rifà `mbstr_find_codepoint` con `FFI.towlower` (aggiunta al layer FFI con l'approvazione
+    dell'utente, regola 1) e `Plane#piece_column` dà la colonna del pezzo della lettera: il nome è rifiutato solo se
+    le due colonne sono diverse. Passano un nome ASCII, un nome senza la lettera e una lettera con la colonna per
+    codepoint negativa (un codepoint con `wcwidth` -1 prima: il C non sottolinea niente, scelta dopo la review).
+    Nessun ramo per i locale non UTF-8: notcurses parte solo con UTF-8 o ASCII, e nel locale ASCII `Widget#text!`
+    rifiuta già i nomi non ASCII. Scartati: una copia di `towlower` in Ruby (dipende dal locale e dalle tabelle di
+    glibc: un falso negativo è un crash); rifiutare solo quando la cella cade fuori dal piano (dipende dalla
+    larghezza del genitore); un fix nel C a monte (ICH-684 resterebbe Blocked con la 3.0.17); la scorciatoia gestita
+    in Ruby in `offer_input` (si perde la sottolineatura); un ramo per il locale non UTF-8 (irraggiungibile, e il
+    consiglio «shortcut: nil» non vale lì); `nc_pieces` lineare (servirebbe un cambio FFI: il costo è nello YARD).
+    Fuori perimetro: il genitore più stretto della barra (ICH-689) e le scorciatoie delle voci (ICH-690).
   - Il costo di `Plane#check_zero_width!` è quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
     scriverlo nello YARD e di non rendere lineare la misura.
 - Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
@@ -695,7 +707,10 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   combinanti; il caso peggiore è quello con più pezzi, cioè pezzi da 1 byte dopo un solo codepoint non largo, ed è 3
   volte più lento. Il secondo numero non diceva lo stato del piano: con l'egcpool quasi pieno il costo è di un altro
   ordine. Prima di scrivere un costo chiedi: quale ciclo gira più volte, e quale stato (egcpool, scroll, bitmap)
-  cambia il costo di un giro. Nomina l'input con le parole che lo riproducono alla lettera.
+  cambia il costo di un giro. Nomina l'input con le parole che lo riproducono alla lettera. Nel lotto 38 il caso
+  peggiore di `Menu.new` era il doppio di quello scritto: un carattere largo zero all'inizio del nome attiva anche la
+  divisione di `check_zero_width!`, oltre a quella di `Plane#piece_column`. Se più passate leggono lo stesso input,
+  il caso peggiore è quello che le attiva tutte.
 - Un commento che spiega un dato Unicode (quanti grapheme, quale larghezza) si controlla con uno script sulle tre
   versioni di Ruby prima del commit, come il codice: nel lotto 35 il commento di una spec e il messaggio del suo
   commit dicevano «un grapheme solo» di una sequenza che per Ruby sono due.

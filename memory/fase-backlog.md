@@ -107,15 +107,20 @@ Windows.
   ([lezioni.md](lezioni.md), «Scelte di design chiuse»; [bug-notcurses.md](bug-notcurses.md), tabella di
   `ncdirect_stop`). Un `2_work-verify` PASS prima della review, non ripetuto dopo i fix (solo spec e percorso
   d'errore), e due giri di `3_independent-review` soft (4 finding LOW corretti; il secondo giro mirato sui fix). Il
-  lotto ha aperto ICH-688 (gruppo AN di [piano.md](piano.md)). La storia dei lotti
-  sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  lotto ha aperto ICH-688 (gruppo AN di [piano.md](piano.md)). Lotto 38 (gruppo Z, ICH-684, PR #74, merge
+  `4662ea3`): `Menu.new` rifiuta una scorciatoia di sezione solo se notcurses la sottolineerebbe nella cella
+  sbagliata; cambio della Fase 1 approvato (`attach_function :towlower`) ([lezioni.md](lezioni.md), «Scelte di
+  design chiuse»; [bug-notcurses.md](bug-notcurses.md), tabella «Widget A»). Un parere GPT sul piano, un
+  `3_independent-review` hard (5 finding corretti: due MEDIUM e tre LOW) e uno soft mirato sui fix (4 LOW corretti),
+  senza `2_work-verify`. Il lotto ha aperto ICH-689 e ICH-690 (gruppi AO e AP di [piano.md](piano.md)). La storia
+  dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-11, dopo il lotto 37, restano 30 issue aperte: nessuna in un lotto, 28 senza lotto (con
+- Al 2026-12-11, dopo il lotto 38, restano 31 issue aperte: nessuna in un lotto, 29 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
   ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
   ICH-659 del lotto 13b, ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
-  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 e ICH-684 del lotto 35, ICH-685 del lotto 36, ICH-688 del lotto 37), ICH-463 e ICH-542 in
+  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 del lotto 35, ICH-685 del lotto 36, ICH-688 del lotto 37, ICH-689 e ICH-690 del lotto 38), ICH-463 e ICH-542 in
   Blocked.
 
 ## Criteri dei lotti
