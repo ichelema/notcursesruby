@@ -708,6 +708,22 @@ RSpec.describe Notcurses::Menu do
           expect(nc.stats.planes).to eq(1)
         end
 
+        # Con un codepoint che la libc non conosce (wcwidth -1) prima della lettera la colonna per codepoint può
+        # essere negativa: ncmenu_create la tiene (menu.c:230-233) e write_header non sottolinea niente
+        # (menu.c:337), come per una lettera che il nome non contiene.
+        it "accetta la scorciatoia se la colonna per codepoint è negativa, e il C non sottolinea niente" do
+          expect(Notcurses::FFI.wcwidth(0x378)).to eq(-1) # U+0378 non è assegnato
+          ["\u{378}X", "a\u{378}\u{378}Xyz"].each do |name|
+            [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
+              described_class.open(std, sections: sections) do |menu|
+                expect(underlined(menu)).to be_empty
+                expect(opens?(menu, alt_x, name)).to be true
+              end
+            end
+          end
+          expect(nc.stats.planes).to eq(1)
+        end
+
         # Un wcwidth negativo può pareggiare la somma dei wcwidth con ncstrwidth anche con la colonna per codepoint
         # sbagliata. Se Menu.new accettasse il nome, dopo :right la cella cadrebbe fuori dal piano e ncmenu_create
         # libererebbe due volte il menu (menu.c:428-436): il caso gira in un processo figlio (regola 11).
