@@ -11,8 +11,12 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
   `1ca1acae-7642-405a-b3e0-be6c48a1532c`). Il record delle metriche della PR #74 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI su `master` del merge `4662ea3` verde su tutti i 10 job (run `48836729677`). I commit dopo il
-  merge sono solo memoria, handoff e metriche, con `[skip ci]`.
+- Ultima suite: CI su `master` del commit `8eba52f` verde su tutti i 10 job (run `48872530412`). Quel commit,
+  fuori dai lotti su richiesta dell'utente, ha spostato `gate` e `spec31` da `.claude/scripts/` a `bin/`; prima del
+  push il gate completo era verde in un worktree di prova (1855 esempi, seme 56578). I commit dopo sono solo memoria
+  e handoff, con `[skip ci]`.
+- ICH-694 (Improvement Medium, in Backlog) è stata aperta l'11 dicembre 2026 su richiesta dell'utente: `bin/mutate`
+  e la regola dei mutanti. È il gruppo AQ di [memory/piano.md](memory/piano.md), il prossimo lotto.
 - Il lotto 38 ha aperto due Bug Low, presenti anche prima: ICH-689 (gruppo AO di
   [memory/piano.md](memory/piano.md): con il genitore più stretto della barra di `Menu` la sezione dopo `:right`
   sparisce e il C sottolinea uno spazio) e ICH-690 (gruppo AP: la scorciatoia di una voce è sottolineata nella cella
@@ -45,17 +49,35 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 39, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
-   (Medium) e ICH-659 (Low), sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono
-   un'identità per ogni cattura, da progettare insieme. Esegui il passo 0 (problema, causa, dati, scelte aperte, con
-   un esempio), poi proponi:
+3. Prima di un lotto nuovo chiedi all'utente la scelta sui file di Claude nel repository pubblico, la prima voce di
+   «Decisioni che servono all'utente»: l'utente vuole chiuderla prima di riprendere i lotti.
+4. Lotto 39, gruppo AQ di [memory/piano.md](memory/piano.md), scelta dell'utente del 2026-12-11: ICH-694
+   (Improvement Medium), `bin/mutate` e la regola dei mutanti, prefisso `improvments`. La issue ha quattro scelte
+   aperte (regola 14): chiedile dentro `2_work-issue`, prima del piano. Esegui il passo 0 (problema, causa, dati,
+   scelte aperte, con un esempio), poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-658 ICH-659
+   /trinity:workflow:1_create-worktree master ICH-694
    ```
+
+5. Dopo il lotto 39 viene il gruppo AE, il prossimo nell'ordine dei bug Medium: ICH-658 (Medium) e ICH-659 (Low),
+   sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono un'identità per ogni cattura, da
+   progettare insieme.
 
 ## Decisioni che servono all'utente
 
+- I file di Claude nel repository pubblico (richiesta dell'utente dell'11 dicembre 2026, da chiudere prima dei
+  lotti): l'utente non vuole che `CLAUDE.md`, `handoff.md`, `.mcp.json`, `hindsight.config.json`, `memory/` e
+  `.claude/` siano visibili su GitHub, con le stesse funzioni di oggi. Sono 33 file tracciati; 375 commit su 982 li
+  toccano, e 27 PR su 74 li cambiano dentro il branch del lotto. Strategie confrontate, nessuna scelta: (1)
+  repository privato, come `hindsight-mod`: nessun cambio per l'agente, ma la CI consuma circa 27 000 minuti in 30
+  giorni (86 minuti di job per run, 320 run); (2) secondo repository privato sulla stessa cartella, e link nei
+  worktree creati da un hook `post-checkout` di Git; (4) solo sul disco, senza storia. Scartata: la copia nei
+  worktree (Worktrunk o un hook di Claude Code), perché perde i cambi fatti nel lotto. Scelta a parte: lasciare o
+  riscrivere la storia pubblica. Il confronto è nella pagina
+  `/home/ichelema/.claude/tmp/notcursesruby-file-claude/meccanismo.html`, fuori dal repository. Fatti provati su
+  link di prova: Read attraverso un link riesce; Edit su un link a un file si ferma con un errore; Edit dentro un
+  link a una cartella riesce; `ugrep -r` e `bfs` dalla radice non entrano nei link.
 - Il posto nell'ordine delle 27 issue ancora senza un posto: ICH-690 (gruppo AP), ICH-689 (gruppo AO), ICH-688
   (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673, ICH-674 e ICH-675
   (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642,
