@@ -683,7 +683,9 @@ RSpec.describe Notcurses::Menu do
 
         it "rifiuta la scorciatoia se il C sottolineerebbe un'altra cella, e i consigli del messaggio funzionano" do
           thumbs = "\u{1F44D}\u{1F3FD}" # pollice con il tono della pelle: per notcurses 2 colonne, 4 per codepoint
-          {"#{ra} Xyz" => [3, 2], "#{ra} X" => [3, 2], "#{thumbs}X\u{6F22}" => [4, 2]}.each do |name, (by_cp, col)|
+          # con U+0378 (wcwidth -1) davanti la colonna per codepoint è 0, non negativa: il C sottolinea U+0378
+          rejected = {"#{ra} Xyz" => [3, 2], "#{ra} X" => [3, 2], "#{thumbs}X\u{6F22}" => [4, 2], "\u{378}aX" => [0, 2]}
+          rejected.each do |name, (by_cp, col)|
             [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
               expect { described_class.new(std, sections: sections) }
                 .to raise_error(ArgumentError, /colonna #{by_cp} .*colonna #{col}.*shortcut: nil.*né maiuscola né minuscola/)
@@ -820,6 +822,7 @@ RSpec.describe Notcurses::Menu do
                   sec = {name: name, items: ["Voce"], shortcut: key}
                   right ? [{name: "F", items: ["Voce"]}, :right, sec] : [sec]
                 end
+                puts "caso #{name.inspect} id=#{id} right=#{right}"
                 parent = nc.stdplane.create_child(rows: 4, cols: [6, 80].sample(random: rng))
                 begin
                   base = Notcurses::Menu.new(parent, sections: sections.(nil))
@@ -844,7 +847,6 @@ RSpec.describe Notcurses::Menu do
                 hit = glyphs.find { |_, egc| egc.each_codepoint.any? { |cp| F.towlower(cp) == target } }
                 # con la colonna per codepoint negativa il C non sottolinea niente (menu.c:337)
                 by_codepoint = name.each_char.take_while { |c| F.towlower(c.ord) != target }.sum { |c| F.wcwidth(c.ord) }
-                puts "caso #{name.inspect} id=#{id} right=#{right}"
                 begin
                   menu = Notcurses::Menu.new(parent, sections: sections.(shortcut))
                 rescue ArgumentError => e
