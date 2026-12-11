@@ -11,8 +11,7 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
   `1ca1acae-7642-405a-b3e0-be6c48a1532c`). Il record delle metriche della PR #74 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI della PR #74 sull'ultimo commit `5b26d16` verde su tutti i 12 check (run `48834712006`). Il merge
-  `4662ea3` ha lo stesso albero; la sua run su `master` (`48836729677`) era in corso alla chiusura. I commit dopo il
+- Ultima suite: CI su `master` del merge `4662ea3` verde su tutti i 10 job (run `48836729677`). I commit dopo il
   merge sono solo memoria, handoff e metriche, con `[skip ci]`.
 - Il lotto 38 ha aperto due Bug Low, presenti anche prima: ICH-689 (gruppo AO di
   [memory/piano.md](memory/piano.md): con il genitore più stretto della barra di `Menu` la sezione dopo `:right`
@@ -35,14 +34,7 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Controlla che la run `48836729677` su `master` (merge `4662ea3`) sia verde:
-
-   ```sh
-   gh run view 48836729677 -R ichelema/notcursesruby --json status,conclusion
-   ```
-
-   Se è rossa, fermati e mostra all'utente i job rossi prima di aprire un lotto nuovo.
-3. Controlla la PR a monte #2958, senza cambiarla:
+2. Controlla la PR a monte #2958, senza cambiarla:
 
    ```sh
    gh pr view 2958 -R dankamongmen/notcurses --json state,mergedAt,comments,reviews
@@ -53,7 +45,7 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-4. Lotto 39, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
+3. Lotto 39, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
    (Medium) e ICH-659 (Low), sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono
    un'identità per ogni cattura, da progettare insieme. Esegui il passo 0 (problema, causa, dati, scelte aperte, con
    un esempio), poi proponi:
