@@ -5,19 +5,22 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #73 (lotto 37, gruppo S, ICH-630), merge `5ec6364`. ICH-630 è a Done.
-- Chiusura del lotto 37 fatta: memoria (`c8d538d`), commento di chiusura sulla PR #73, commento di chiusura su
-  ICH-630 e commento «Decisioni del piano» aggiornato (riga R6), retain in Hindsight (operazione
-  `382eb057-d7e4-4a48-9b6d-da7a6f4d8ceb`). Il record delle metriche della PR #73 lo scrive `5_remove-worktree` dopo
+- Ultimo merge su `master`: PR #74 (lotto 38, gruppo Z, ICH-684), merge `4662ea3`. ICH-684 è a Done.
+- Chiusura del lotto 38 fatta: memoria (`42e4750`), commento di chiusura sulla PR #74, commento di chiusura su
+  ICH-684 e commento «Decisioni del piano» aggiornato (R1, R3, R5), retain in Hindsight (operazione
+  `1ca1acae-7642-405a-b3e0-be6c48a1532c`). Il record delle metriche della PR #74 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI della PR #73 sull'ultimo commit `7186ff2` verde su tutti i 12 check (run `48656839285`). Il merge
-  `5ec6364` ha lo stesso albero; la sua run su `master` (`48672048717`) era in corso alla chiusura. I commit dopo il
+- Ultima suite: CI della PR #74 sull'ultimo commit `5b26d16` verde su tutti i 12 check (run `48834712006`). Il merge
+  `4662ea3` ha lo stesso albero; la sua run su `master` (`48836729677`) era in corso alla chiusura. I commit dopo il
   merge sono solo memoria, handoff e metriche, con `[skip ci]`.
-- Il lotto 37 ha aperto ICH-688 (Bug Low, gruppo AN di [memory/piano.md](memory/piano.md)): il rollback dell'init
-  di `Direct` lascia il registro occupato e il fd 1 su `/dev/null` se il ripristino dello stdout fallisce. Il
-  2026-12-10 l'utente ha anche aperto ICH-685 (Performance Low, gruppo AM) e ha messo ICH-684 nell'ordine dopo il
-  gruppo S e prima del gruppo AE.
+- Il lotto 38 ha aperto due Bug Low, presenti anche prima: ICH-689 (gruppo AO di
+  [memory/piano.md](memory/piano.md): con il genitore più stretto della barra di `Menu` la sezione dopo `:right`
+  sparisce e il C sottolinea uno spazio) e ICH-690 (gruppo AP: la scorciatoia di una voce è sottolineata nella cella
+  sbagliata dopo un grapheme di più codepoint).
+- Le pagine «Decisions» e «Conventions» del bank Hindsight possono dire ancora la regola del lotto 35 sulle
+  scorciatoie di sezione (somma dei `wcwidth` uguale a `ncstrwidth`): oggi è falsa. Vale la voce «Sezioni di
+  `Menu.new`» di [memory/lezioni.md](memory/lezioni.md), «Scelte di design chiuse».
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`, nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
@@ -32,7 +35,14 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Controlla la PR a monte #2958, senza cambiarla:
+2. Controlla che la run `48836729677` su `master` (merge `4662ea3`) sia verde:
+
+   ```sh
+   gh run view 48836729677 -R ichelema/notcursesruby --json status,conclusion
+   ```
+
+   Se è rossa, fermati e mostra all'utente i job rossi prima di aprire un lotto nuovo.
+3. Controlla la PR a monte #2958, senza cambiarla:
 
    ```sh
    gh pr view 2958 -R dankamongmen/notcurses --json state,mergedAt,comments,reviews
@@ -43,24 +53,30 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 38, ICH-684 del gruppo Z di [memory/piano.md](memory/piano.md), nell'ordine dei bug Medium: `Menu.new`
-   rifiuta nomi di sezione validi quando la sezione ha una scorciatoia, prefisso `bug`. Prima del fix l'utente
-   sceglie la strada (regola 14, in `2_work-issue`): `towlower` nel layer FFI (regola 1), con una regola per i locale
-   non UTF-8, oppure un fix nel C a monte. Esegui il passo 0 (problema, causa, dati, scelte aperte, con un esempio),
-   poi proponi:
+4. Lotto 39, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
+   (Medium) e ICH-659 (Low), sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono
+   un'identità per ogni cattura, da progettare insieme. Esegui il passo 0 (problema, causa, dati, scelte aperte, con
+   un esempio), poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-684
+   /trinity:workflow:1_create-worktree master ICH-658 ICH-659
    ```
 
 ## Decisioni che servono all'utente
 
-- Il posto nell'ordine delle 25 issue ancora senza un posto: ICH-688 (gruppo AN), ICH-685 (gruppo AM), ICH-683
-  (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671
-  (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636,
-  ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q (ICH-622).
-- Prima del fix di ICH-684, la strada (regola 14): `towlower` nel layer FFI (regola 1), con una regola per i locale
-  non UTF-8, oppure un fix nel C a monte.
+- Il posto nell'ordine delle 27 issue ancora senza un posto: ICH-690 (gruppo AP), ICH-689 (gruppo AO), ICH-688
+  (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673, ICH-674 e ICH-675
+  (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642,
+  ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q
+  (ICH-622).
+- Prima del fix di ICH-689, la strada (regola 14): il limite nello YARD di `Menu`, un trampolino Ruby al posto del
+  callback nativo `resize_menu`, oppure un fix nel C a monte.
+- Prima del fix di ICH-690, la strada (regola 14): lo stesso controllo di ICH-684 per le scorciatoie delle voci
+  (`Menu#find_letter` e `Plane#piece_column`), il limite nello YARD, oppure un fix nel C a monte.
+- Un sospetto del lotto 38, dedotto e non provato perché il locale Latin-1 non è installato: con un locale Latin-1
+  impostato dopo l'avvio, un nome di sezione come `À`, anche senza scorciatoia, potrebbe far fallire `putstr` (un
+  carattere di controllo C1) e terminare il processo. L'utente sceglie se annotarlo in
+  [memory/punti-aperti.md](memory/punti-aperti.md).
 - Prima del fix di ICH-688, la strada (regola 14): le righe dopo `unmute_stdout!` in un `ensure`, un secondo
   tentativo del ripristino del fd 1, e cosa fare dell'errore che `Util.init_thread` oggi ignora.
 - Prima del fix di ICH-685, la strada (regola 14): spegnere la categoria e prendere il lock solo finché nessun
@@ -89,6 +105,7 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
   `Direct.new(release_gvl: false)` (lotto 25): resta vera, ma l'utente può volere una frase in più.
 - Prima del fix di ICH-614, la politica dei render di `EventLoop` (riapre la scelta di ICH-606).
 - ICH-603: serve una prova su Ghostty e Kitty con un display (Kitty ora anche con Xvfb).
-- ICH-610: il ripiego su macOS non è provato; serve una prova a mano sul Mac. Lo stesso vale per `dup2` di ICH-630.
+- ICH-610: il ripiego su macOS non è provato; serve una prova a mano sul Mac. Lo stesso vale per `dup2` di ICH-630 e
+  per `towlower` di ICH-684 (anche su musl).
 - La skill `verify` del progetto potrebbe ricevere l'opzione di input e la geometria in pixel di `ncvt` (ricetta in
   [memory/ambiente.md](memory/ambiente.md)): la domanda del verify del lotto 13b è rimasta senza risposta.
