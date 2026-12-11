@@ -109,7 +109,10 @@ module Notcurses
     #   maiuscola o minuscola) e ne conta la colonna per codepoint, con
     #   +wcwidth+ (menu.c:43-61): dopo un'emoji con ZWJ o con il tono della
     #   pelle, o dopo una consonante indiana con un segno vocalico, la colonna
-    #   è sbagliata. Una lettera che il nome non contiene va sempre bene. Con
+    #   è sbagliata. Una lettera che il nome non contiene va sempre bene, e
+    #   così una lettera con la colonna per codepoint negativa (dopo un
+    #   codepoint che la libc non conosce, con +wcwidth+ -1): notcurses non
+    #   la sottolinea, e la scorciatoia apre la sezione. Con
     #   il locale ASCII, l'unico con cui notcurses parte oltre a UTF-8, un
     #   nome non ASCII è rifiutato in ogni sezione, con o senza scorciatoia
     # @param bottom [Boolean] NCMENU_OPTION_BOTTOM: barra in fondo a parent
@@ -507,7 +510,9 @@ module Notcurses
       return if name.ascii_only?
 
       char, by_codepoint, byte = find_letter(name, letter)
-      return if char.nil?
+      # con la colonna negativa (un codepoint con wcwidth -1 prima della lettera) ncmenu_create la tiene
+      # (menu.c:230-233) e write_header non sottolinea niente (menu.c:337)
+      return if char.nil? || by_codepoint.negative?
 
       # Un pezzo è largo quanto il suo primo carattere largo (egcpool.h:126-140): con i wcwidth non negativi e
       # la loro somma uguale a ncstrwidth ogni pezzo ha al più un carattere largo, e una lettera larga sta
