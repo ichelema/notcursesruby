@@ -204,10 +204,22 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   pointer` o `double free`). Ora `Menu.new` solleva `ArgumentError` prima della chiamata C in quattro casi: più di
   una sezione dopo `:right`; un nome di sezione con un carattere che notcurses scrive largo zero (per esempio
   U+200B o il riempitivo hangul U+3164) o che `Plane#putstr` rifiuta (per esempio un indicatore regionale da
-  solo); una sezione con una scorciatoia il cui nome ha per codepoint (`wcwidth`) colonne
-  diverse da quelle della barra, per esempio con un'emoji con ZWJ; nomi delle sezioni oltre
+  solo); una sezione con una scorciatoia che notcurses sottolineerebbe in un'altra cella, per esempio una lettera
+  dopo un'emoji con ZWJ (la regola esatta è quella di ICH-684, sotto); nomi delle sezioni oltre
   `Menu::SECTION_NAMES_MAX_BYTES` (1 MiB) in tutto. Cambia un comportamento: due sezioni dopo `:right` con un
   secondo nome di 1 o 2 colonne prima creavano il menu, con i due nomi attaccati.
+- `Menu.new` accetta una sezione con una scorciatoia quando il nome non contiene la lettera, o quando notcurses la
+  sottolinea nella cella giusta (ICH-684). Il controllo di ICH-640 rifiutava ogni nome con colonne per codepoint
+  (`wcwidth`) diverse da quelle della barra, anche un nome in hindi con Alt+F. notcurses 3.0.17 cerca la lettera con
+  `towlower` di libc, anche maiuscola o minuscola, e ne conta la colonna per codepoint (`menu.c:43-61`). Ora
+  `Menu.new` fa la stessa ricerca, con `towlower` nel layer FFI (`Notcurses::FFI.towlower`), e rifiuta solo se
+  quella colonna non è la colonna del grapheme della lettera: per esempio una `X` dopo `रा`, dopo un'emoji con il
+  tono della pelle o dentro un'emoji con ZWJ. Il messaggio d'errore consiglia di togliere la scorciatoia o di
+  scegliere una lettera che il nome non contiene. Cambia un comportamento: una scorciatoia larga zero dentro un
+  grapheme (per esempio U+0301 in `Café`) prima creava il menu con la sottolineatura nella cella dopo, ora solleva
+  `ArgumentError`. Un nome lungo con la lettera in fondo costa di più: su Ruby 4.0.7, con un nome di 1 MiB di
+  lettere ASCII che finisce con la lettera e `रा`, in un ordine o nell'altro, `Menu.new` impiega 5,4-6,0 s, mentre
+  prima sollevava `ArgumentError` in 0,3 s; con la lettera all'inizio o assente, 0,14-0,23 s.
 - `Visual#rotate` e `Visual#blit` non usano più un visual già distrutto quando un gestore `trap` li interrompe,
   chiude il visual e poi chiama `decode`, `decode_loop` o `stream` (ICH-668). Il `close` rinviava la distruzione,
   ma l'uscita di `decode`, `decode_loop` e `stream`, che sollevano `ClosedError`, chiamava subito
