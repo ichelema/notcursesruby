@@ -217,7 +217,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   tono della pelle o dentro un'emoji con ZWJ. Con una colonna negativa, dopo un codepoint che la libc non conosce
   (`wcwidth` -1), notcurses non sottolinea niente e `Menu.new` accetta il nome. Il messaggio d'errore consiglia di
   togliere la scorciatoia o di scegliere una lettera che il nome non contiene. Cambia un comportamento: una
-  scorciatoia larga zero dentro un grapheme (per esempio U+0301 nel nome `"Cafe\u{301}"`, con la `e` seguita
+  scorciatoia larga zero dentro un grapheme (per esempio U+0301 nel nome `"Cafe\u{301} X"`, con la `e` seguita
   dall'accento combinante) prima creava il menu con la sottolineatura nella cella dopo, ora solleva
   `ArgumentError`. Un nome lungo con la lettera in fondo costa di più: su Ruby 4.0.7, con un nome di 1 MiB di
   lettere ASCII che finisce con la lettera e `रा`, in un ordine o nell'altro, `Menu.new` impiega 5,4-6,0 s, mentre
