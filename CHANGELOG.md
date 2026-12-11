@@ -223,7 +223,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   lettere ASCII che finisce con la lettera e `रा`, in un ordine o nell'altro, `Menu.new` impiega 5,4-6,0 s, mentre
   prima sollevava `ArgumentError` in 0,3 s; con la lettera all'inizio o assente, 0,14-0,23 s. Il caso peggiore è
   lo stesso nome con un carattere largo zero all'inizio (per esempio una `e` con U+0301), che `Menu.new` divide
-  due volte: 10,6-11,2 s, mentre prima sollevava `ArgumentError` in 5,4-5,6 s.
+  due volte: 10,6-11,2 s, mentre prima sollevava `ArgumentError` in 5,4-5,7 s.
 - `Visual#rotate` e `Visual#blit` non usano più un visual già distrutto quando un gestore `trap` li interrompe,
   chiude il visual e poi chiama `decode`, `decode_loop` o `stream` (ICH-668). Il `close` rinviava la distruzione,
   ma l'uscita di `decode`, `decode_loop` e `stream`, che sollevano `ClosedError`, chiamava subito
