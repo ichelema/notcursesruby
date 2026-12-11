@@ -2335,6 +2335,47 @@ module Notcurses
       end
     end
 
+    # Colonna, dall'inizio di +text+, del pezzo che notcurses scrive per il
+    # carattere al byte +byte+. I pezzi sono quelli di una scrittura di tutto
+    # il testo (egcpool.h:104-150), e ognuno occupa le colonne del suo primo
+    # carattere largo: un carattere dentro un pezzo sta nella colonna del
+    # pezzo. Serve a {Menu.new} per sapere in quale cella notcurses scrive la
+    # lettera di una scorciatoia. Divide il testo come {#check_zero_width!},
+    # fino al pezzo del byte, e il tempo cresce con il quadrato dei pezzi
+    # prima del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del
+    # piano lontano dal limite e un nome di 1 MiB: 0,14 s con la lettera
+    # all'inizio di un nome in hindi; 5,4-6,0 s con 1 MiB di lettere ASCII che
+    # finisce con la lettera e una consonante indiana con un segno vocalico,
+    # in un ordine o nell'altro (prima di ICH-684 Menu.new rifiutava quel nome
+    # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
+    # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
+    # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
+    # ICH-684 rifiutava quel nome in 5,4-5,7 s).
+    # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
+    # {#check_zero_width!}.
+    # @api private
+    # @param text [String] testo UTF-8 valido, senza caratteri di controllo
+    # @param byte [Integer] offset in byte di un carattere di text
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [Integer] colonna del pezzo che contiene byte
+    # @raise [ArgumentError] se notcurses non accetta un pezzo prima di byte
+    # @raise [ClosedError] se il piano è chiuso
+    def piece_column(text, byte, name)
+      Guard.run do
+        col = 0
+        off = 0
+        reached = nc_pieces(to_ptr, text) do |piece, width|
+          break true if off + piece.bytesize > byte
+
+          col += width
+          off += piece.bytesize
+        end
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" unless reached == true
+
+        col
+      end
+    end
+
     # --- stile e colori dell'output ---
 
     # @return [Array<Symbol>] stili delle scritture successive (+ncplane_styles+)

@@ -19,6 +19,13 @@ RSpec.describe Notcurses::FFI do
     expect(version).to match(/\d+\.\d+\.\d+/)
   end
 
+  # ICH-684: Menu.new searches the shortcut as ncmenu_create does, with towlower(wint_t) of libc (menu.c:43-61).
+  it "binds towlower of libc and keeps the 32 bits of the argument" do
+    expect(Notcurses::FFI.towlower(0x41)).to eq(0x61)
+    expect(Notcurses::FFI.towlower(0x61)).to eq(0x61)
+    expect(Notcurses::FFI.towlower(0xFFFF_FFFF)).to eq(0xFFFF_FFFF) # WEOF comes back unchanged
+  end
+
   it "can init and stop without crash" do
     # usa /dev/null come output per evitare di prendere il terminale
     opts = Notcurses::FFI::NotcursesOptions.new
