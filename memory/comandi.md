@@ -10,11 +10,11 @@ scritto nel prompt di sistema: assegnalo a mano. Non esiste una variabile `$SCRA
 # sotto), poi RuboCop. Lo script crea il link notcurses/data in un worktree, si ferma se gira un'altra suite e
 # stampa esito, esempi, seme, coverage e spec fallite; i log vanno in GATE_DIR (default ~/.claude/tmp/gate.*).
 # Exit 0 verde, 1 rosso, 2 uso sbagliato o un'altra suite in corso. Lancialo in background: dura ~6 minuti
-.claude/scripts/gate
+bin/gate
 # Gate leggero (fine di 2_work-simplify, fix di review senza cambio di comportamento): coverage e RuboCop
-.claude/scripts/gate --light
+bin/gate --light
 # una suite casuale rossa: ripetila da sola, in serie, con lo stesso seme (lo script stampa il comando)
-.claude/scripts/gate --rand N
+bin/gate --rand N
 
 # I comandi che lo script esegue, per una suite fuori dal gate. COLORTERM serve alle 10 spec dei colori RGB, TERM
 # fisso anche dentro Kitty o Ghostty
@@ -39,7 +39,7 @@ TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout -k 5
 
 # il diff tocca grapheme o Unicode? Se sì, esegui le spec cambiate anche con Ruby 3.1.7 (regola 21)
 git diff origin/master...HEAD | grep -E 'grapheme|\\X|\\p\{|unicode_normalize|strwidth|\\u[0-9A-Fa-f{]'
-.claude/scripts/spec31 spec/...
+bin/spec31 spec/...
 
 # Ruby 3.4.12 in locale, senza bundle (gem ffi e rspec in ~/.claude/tmp/gems34): per un comportamento di Ruby che
 # cambia fra 3.1 e 4.0, per esempio i Fiber (lotto 17: un difetto visibile solo su 3.4.12)
@@ -60,7 +60,7 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
 - Le spec che leggono le immagini di `notcurses/data` hanno il tag `:notcurses_data`. Senza la cartella, una run che
   le contiene si ferma subito nel `before(:suite)` di `spec/support/nc_helpers.rb`, con il comando che la crea; una
   run senza quelle spec parte lo stesso (lotto 18: il gate senza il link dava 11 fallimenti dopo 5 minuti).
-  `.claude/scripts/gate` crea da solo il link di [ambiente.md](ambiente.md) in un worktree.
+  `bin/gate` crea da solo il link di [ambiente.md](ambiente.md) in un worktree.
 - Non lanciare `rspec` con cwd in un checkout per provare il codice di un altro: `rspec` mette il `lib/` del cwd nel
   load path prima di `-I`. Nei worktree esegui la suite dalla radice del worktree. Senza `cd`, usa
   `mise -C <checkout> x -- bundle exec rspec ...`: il comando gira con cwd in `<checkout>` e carica il suo `lib/`

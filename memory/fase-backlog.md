@@ -21,7 +21,7 @@ Windows.
 - Fase «Issue in Backlog», dal 2026-11-15, base `ad0315b`: lotti 1–9c fatti (PR #22…#37), studio ICH-600 (PR #38,
   merge `e90c5d3`), lotto 16 (ICH-604, PR #39, merge `185cb82`), lotto 17 (ICH-606, PR #40, merge `e524c00`) e
   lotto 18 (ICH-607, PR #41, merge `84e4cd6`): il gruppo H è chiuso. Fuori dai lotti, la PR #42 (merge `a37e000`) ha
-  messo in cache i database di pacman della CI, e la PR #43 (merge `d7db438`) ha aggiunto `.claude/scripts/gate`, lo
+  messo in cache i database di pacman della CI, e la PR #43 (merge `d7db438`) ha aggiunto lo script `gate` (oggi `bin/gate`), lo
   stop delle spec senza `notcurses/data`, la regola 24 sulla suite dei reviewer e i «Controlli finali» sulla CI di
   `master` (scelte dell'utente del 2026-11-28); la PR #44 (merge `0ac533d`) ha diviso le due suite della CI in job
   paralleli. Studio ICH-601 (PR #45, merge `5be7b06`), studio ICH-602 (PR #47, merge `0d8754a`), lotto 19 (gruppo I,

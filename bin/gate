@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# gate: il gate di CLAUDE.md («Prima della PR e dopo ogni round di fix della review»), dalla radice del checkout che
+# gate: il controllo da eseguire prima di una PR e dopo ogni round di fix di una review, dalla radice del checkout che
 # contiene lo script (anche un worktree). Senza argomenti esegue in parallelo la suite con la coverage e una suite in
 # ordine casuale con un seme nuovo, poi RuboCop. In un worktree crea prima il link notcurses/data al checkout
-# principale (memory/ambiente.md): senza, le spec con il tag :notcurses_data non partono.
+# principale: senza, le spec con il tag :notcurses_data non partono.
 #
-# Uso: .claude/scripts/gate [--light | --rand SEME]
+# Uso: bin/gate [--light | --rand SEME]
 #   --light     gate leggero: solo la suite con la coverage e RuboCop
 #   --rand SEME solo la suite in ordine casuale con quel seme: la ripetizione di un fallimento, in serie
 # Log in GATE_DIR (default: una cartella nuova in ~/.claude/tmp). Exit 0 se tutto è verde, 1 altrimenti, 2 per un
@@ -37,7 +37,7 @@ cd "$root" || exit 2
 
 echo "gate: $mode in $root"
 
-# Una suite di un'altra sessione sulla stessa macchina falsa i tempi delle spec pty (memory/comandi.md). Il processo
+# Una suite di un'altra sessione sulla stessa macchina falsa i tempi delle spec pty. Il processo
 # di una suite è ".../bin/rspec ..." (bundle exec, spec31, Ruby 3.4 senza bundle): non conta una riga di comando che
 # contiene solo la parola, e non contano gli antenati del gate (la shell che lo lancia).
 ancestors=" $$ "
@@ -162,7 +162,7 @@ if [ "$mode" != light ]; then
   if [ "$rand_status" -ne 0 ]; then
     failed=1
     used="$(grep -m1 -oE 'seed [0-9]+' "$dir/rand.log" 2> /dev/null | cut -d' ' -f2)"
-    [ -z "$used" ] || echo "  ripeti con lo stesso seme, in serie: .claude/scripts/gate --rand $used"
+    [ -z "$used" ] || echo "  ripeti con lo stesso seme, in serie: bin/gate --rand $used"
   fi
 fi
 if [ "$mode" != rand ]; then

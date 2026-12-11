@@ -19,7 +19,7 @@
   2026-11-23).
 - notcurses 3.0.17 di sistema, con `/usr/lib/libnotcurses-ffi.so.3`. Ruby 4.0.7 da mise.
 - Ruby 3.1.7 locale non ha `rspec` né `ffi`, e con Bundler 4 del lockfile `bundle` non parte: usa
-  `.claude/scripts/spec31 spec/...` dalla radice del checkout o del worktree. Lo script installa la prima volta
+  `bin/spec31 spec/...` dalla radice del checkout o del worktree. Lo script installa la prima volta
   `rspec` 3.13.2 e `ffi` 1.17.4 in `~/.claude/tmp/gems31`, che resta tra le sessioni, ed esegue rspec senza `bundle`.
 - Su una macchina senza Ruby 3.1.7, mise lo compila con ruby-build. Da gcc 15 lo standard C di default è C23, e
   Ruby 3.1 compila solo con `CFLAGS=-std=gnu17` e `RUBY_CFLAGS=-std=gnu17`, come in `ci.yml`: mise 2026.10.19 non

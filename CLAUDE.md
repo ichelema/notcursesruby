@@ -18,6 +18,7 @@ progetto sono in [memory/indice.md](memory/indice.md).
 | `spec/` | Suite RSpec: unità in `spec/notcurses/`, pty in `spec/integration/`, prove grafiche in `spec/graphics/` (`NC_GRAPHICS=1`), helper in `spec/support/` |
 | `examples/` | `demo.rb`, nel pacchetto della gem |
 | `benchmark/` | `plane_writes.rb`: scritture di `Plane` contro la FFI diretta (ICH-594); `fiber/`: thread di `Notcurses::UI` contro Fiber (studio ICH-600); `ractor/`: calcolo in Ractor contro `Thread` e handler (studio ICH-601); `gvl/`: scritture sul terminale con e senza GVL, su un terminale lento (studio ICH-602). Fuori dal pacchetto della gem |
+| `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree. `spec31`: spec con Ruby 3.1.7 (regola 21) |
 | `notcurses/` | Submodule: sorgenti C di notcurses 3.0.17, per leggere i percorsi C (regola 20) |
 | `libnotcurses-sys/` | Submodule: binding Rust di notcurses, riferimento della Fase 1 |
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
@@ -26,8 +27,6 @@ progetto sono in [memory/indice.md](memory/indice.md).
 | `CHANGELOG.md` | Una voce per ogni fix in `[Non rilasciato]` (regola 11) |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
 | `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
-| `.claude/scripts/spec31` | Spec con Ruby 3.1.7 (regola 21) |
-| `.claude/scripts/gate` | Gate prima della PR: suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree |
 | `.claude/rules/context7.md` | Quando usare Context7 |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch), creati da `3_independent-review` e `4_review-fix-loop` |
 
@@ -134,12 +133,12 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
   `bundle exec rubocop`. La CI controlla l'ordine casuale e la soglia della coverage: un controllo
-  saltato in locale costa un giro di CI. Il gate si lancia con `.claude/scripts/gate` (gate leggero:
+  saltato in locale costa un giro di CI. Il gate si lancia con `bin/gate` (gate leggero:
   `--light`), che in un worktree crea anche il link `notcurses/data`. Se la suite in ordine casuale
   fallisce, ripetila con lo stesso seme (`--rand N`), non con un seme nuovo: un altro seme può
   nascondere la dipendenza. Se il fallimento si ripete e riguarda spec che il lotto non tocca,
   fermati e chiedi all'utente (regola 16). Se il diff tocca grapheme o Unicode, esegui le spec
-  cambiate anche con `.claude/scripts/spec31` (regola 21). Prova sulla superficie ogni consiglio
+  cambiate anche con `bin/spec31` (regola 21). Prova sulla superficie ogni consiglio
   nuovo nei messaggi d'errore, nello YARD o nel `CHANGELOG` (regola 22): elenca nel piano di
   `2_work-issue` i consigli e come provarli.
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non

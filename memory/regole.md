@@ -12,7 +12,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 - la numerazione va da 1 all'ultima regola, senza salti e senza doppioni;
 - ogni citazione per numero punta a una regola che esiste e che dice ancora quello che la citazione si aspetta.
   Trova le citazioni con
-  `grep -rniE 'regol[ae] [0-9]+' CLAUDE.md handoff.md memory .claude/skills .claude/scripts spec benchmark`;
+  `grep -rniE 'regol[ae] [0-9]+' CLAUDE.md handoff.md memory .claude/skills bin spec benchmark`;
 - ogni percorso che la regola nomina esiste;
 - ogni helper o metodo che la regola nomina è definito nel codice.
 
@@ -72,7 +72,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 21. La segmentazione di Ruby cambia con la versione di Unicode: Ruby 3.1 usa la 13.0, Ruby 3.2-3.4 la 15.0, Ruby 4.0
     la 17.0 (per esempio, prima della 15.1 Ruby divide il coniugato "क्ष"). Se il diff tocca grapheme o Unicode
     (`grapheme_clusters`, `each_grapheme_cluster`, `\X`, `\p{...}`, `unicode_normalize`, `Notcurses.strwidth`,
-    codepoint `\u` nelle spec), prima della PR esegui le spec cambiate anche con `.claude/scripts/spec31` (Ruby 3.1.7).
+    codepoint `\u` nelle spec), prima della PR esegui le spec cambiate anche con `bin/spec31` (Ruby 3.1.7).
     Una spec il cui risultato dipende dalla versione ricava l'atteso da Ruby al momento (per esempio
     `str.grapheme_clusters.size == 1`) e controlla tutti e due i rami. Ruby 3.2-3.4 li prova solo la CI (lotto 8b: la
     CI è fallita su Ruby 3.1-3.4 dopo i fix della review).

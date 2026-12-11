@@ -28,7 +28,7 @@ voce.
   una gara di tempi: `getvec` si sveglia dopo il primo di 4 tasti (nell'output c'è `getvec x` al posto di
   `getvec x,y,z,UP`). Se fallisce, ripeti la suite con lo stesso seme prima di cercare una regressione. Nel lotto 35
   è fallito due volte di seguito nella suite con la coverage del gate completo, con la macchina carica, ed è passato
-  da solo e con `.claude/scripts/gate --light` ([lezioni.md](lezioni.md), «Review»). Nel lotto 37 è fallito una volta
+  da solo e con `bin/gate --light` ([lezioni.md](lezioni.md), «Review»). Nel lotto 37 è fallito una volta
   nella suite in ordine casuale del gate completo (seme 47781) ed è passato ripetendo la suite da sola con lo stesso
   seme.
 - **Esempio instabile in `spec/notcurses/context_spec.rb:94`** («un errore nel rollback del thread di init lascia al

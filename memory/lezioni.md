@@ -142,7 +142,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   falso. Il codice che gira dentro un'operazione (chiamata C di `exclusive`, callback chiamati dal C con
   `Util.guard`) passa da `Guard.blocking`, che scrive il Fiber dell'operazione nella chiave `OP_FIBER`; il ciclo di
   `EventLoop`, fuori dalle operazioni, usa `Util.blocking`. Le due review della PR #66 hanno trovato il caso prima in
-  `exclusive`, poi nei callback; le spec falliscono senza il fix solo con `.claude/scripts/spec31` (lotto 31).
+  `exclusive`, poi nei callback; le spec falliscono senza il fix solo con `bin/spec31` (lotto 31).
 
 ## Test e coverage
 
@@ -698,7 +698,7 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   sessione prima di scriverle nello YARD.
 - Un ciclo di attesa `while pgrep -f '<testo>'` in un comando in background trova se stesso, perché il testo è nella
   sua riga di comando, e non finisce mai: nel lotto 12 ha tenuto fermo il gate per un'ora e mezza. Aspetta un pid
-  con `kill -0 <pid>`, oppure lascia che `.claude/scripts/gate` rifiuti di partire e rilancialo.
+  con `kill -0 <pid>`, oppure lascia che `bin/gate` rifiuti di partire e rilancialo.
 - In `4_review-fix-loop` la sessione resta nel checkout principale finché i reviewer non hanno finito: un
   `EnterWorktree` nel worktree di implementazione isola anche i subagenti in corso, e la shell del reviewer rifiuta
   ogni comando (round 2 della PR #65: la review ha verificato una parte dei punti solo leggendo il codice).
@@ -717,7 +717,7 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 - Il gate completo esegue le due suite in parallelo: con la macchina carica (una sessione grafica, un'altra suite)
   la gara di `getvec` di [punti-aperti.md](punti-aperti.md) fallisce nella suite con la coverage, anche due volte di
   seguito. Nel lotto 35 la spec è passata 6 volte su 6 da sola; i tre controlli del gate sono risultati verdi sullo
-  stesso albero con `.claude/scripts/gate --light` (coverage in serie e RuboCop) più la suite in ordine casuale già
+  stesso albero con `bin/gate --light` (coverage in serie e RuboCop) più la suite in ordine casuale già
   verde. Scrivilo nel corpo della PR.
 - Un `litellm-bridge:deep-reasoner` può consegnare un parere dopo un minuto, con le sole man page lette e nessuna
   sonda (lotto 35, parere sulla regola della scorciatoia). Il report lo dichiara: leggi l'elenco «controllato
