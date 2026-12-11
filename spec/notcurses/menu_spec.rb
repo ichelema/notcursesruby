@@ -608,232 +608,226 @@ RSpec.describe Notcurses::Menu do
       ensure
         parent&.close
       end
-    end
 
-    # ICH-684: ncmenu_create cerca la lettera della scorciatoia per codepoint (menu.c:43-61) e write_header
-    # sottolinea la cella a quella colonna (menu.c:337-345). Menu.new rifiuta solo se la cella è sbagliata.
-    describe "scorciatoia di sezione e cella sottolineata (ICH-684)" do
-      let(:alt_x) { ev("X".ord, modifiers: [:alt]) }
-      let(:alt_q) { ev("q".ord, modifiers: [:alt]) }
-      let(:ra) { "\u{930}\u{93E}" } # consonante devanagari con un segno vocalico: 2 codepoint, 1 colonna
+      # ICH-684: ncmenu_create cerca la lettera della scorciatoia per codepoint (menu.c:43-61) e write_header
+      # sottolinea la cella a quella colonna (menu.c:337-345). Menu.new rifiuta solo se la cella è sbagliata.
+      describe "scorciatoia di sezione e cella sottolineata (ICH-684)" do
+        let(:alt_q) { ev("q".ord, modifiers: [:alt]) }
+        let(:ra) { "\u{930}\u{93E}" } # consonante devanagari con un segno vocalico: 2 codepoint, 1 colonna
 
-      def sec(name, shortcut = nil) = {name: name, items: ["Voce"], shortcut: shortcut}
-
-      def bar(menu) = menu.plane.contents(y: 0, x: 0, rows: 1)
-
-      # Colonne sottolineate della barra, con lo stile letto dal C anche nella metà destra di un glifo largo.
-      def underlined(menu)
-        plane = menu.plane
-        styles = ::FFI::MemoryPointer.new(:uint16)
-        (0...plane.dim_x).select do |x|
-          Notcurses::Util.free(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, 0, x, styles, nil))
-          styles.read_uint16.anybits?(Notcurses::FFI::NCSTYLE_UNDERLINE)
+        # Colonne sottolineate della barra, con lo stile letto dal C anche nella metà destra di un glifo largo.
+        def underlined(menu)
+          plane = menu.plane
+          styles = ::FFI::MemoryPointer.new(:uint16)
+          (0...plane.dim_x).select do |x|
+            Notcurses::Util.free(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, 0, x, styles, nil))
+            styles.read_uint16.anybits?(Notcurses::FFI::NCSTYLE_UNDERLINE)
+          end
         end
-      end
 
-      # La scorciatoia apre la sezione: offer_input restituisce true anche se ncmenu_unroll fallisce (menu.c:750).
-      def opens?(menu, shortcut, name) = menu.offer_input(shortcut) && menu.selected&.section == name
+        # La scorciatoia apre la sezione: offer_input restituisce true anche se ncmenu_unroll fallisce (menu.c:750).
+        def opens?(menu, shortcut, name) = menu.offer_input(shortcut) && menu.selected&.section == name
 
-      it "accetta la scorciatoia se la lettera non è nel nome" do
-        hindi = "\u{92B}\u{93E}\u{907}\u{932}" # «file» in hindi: 4 codepoint, 3 colonne
-        [[hindi, alt_f], ["#{ra} Xyz", alt_q], ["#{ra} X", ev(key::F01)]].each do |name, shortcut|
-          [[sec(name, shortcut)], [sec("F"), :right, sec(name, shortcut)]].each do |sections|
-            described_class.open(std, sections: sections) do |menu|
-              expect(bar(menu)).to include(name)
-              expect(underlined(menu)).to be_empty
+        it "accetta la scorciatoia se la lettera non è nel nome" do
+          hindi = "\u{92B}\u{93E}\u{907}\u{932}" # «file» in hindi: 4 codepoint, 3 colonne
+          [[hindi, alt_f], ["#{ra} Xyz", alt_q], ["#{ra} X", ev(key::F01)]].each do |name, shortcut|
+            [[sec(name, shortcut)], [sec("F"), :right, sec(name, shortcut)]].each do |sections|
+              described_class.open(std, sections: sections) do |menu|
+                expect(bar(menu)).to include(name)
+                expect(underlined(menu)).to be_empty
+                expect(opens?(menu, shortcut, name)).to be true
+              end
+            end
+          end
+          # un id oltre U+10FFFF arriva a towlower com'è, come dal C
+          described_class.open(std, sections: [sec("#{ra} X", ev(0x8000_0000))]) do |menu|
+            expect(underlined(menu)).to be_empty
+          end
+        end
+
+        it "accetta la scorciatoia se la lettera è nella colonna del suo grapheme, anche dopo un resize" do
+          name = "X #{ra}"
+          described_class.open(std, sections: [sec(name, alt_x)]) do |menu|
+            expect(underlined(menu)).to eq([2])
+            expect(opens?(menu, alt_x, name)).to be true
+          end
+          parent = std.create_child(rows: 6, cols: 20)
+          described_class.open(parent, sections: [sec("F"), :right, sec(name, alt_x)]) do |menu|
+            [20, 30, 10].each do |cols| # la barra entra sempre: il genitore più stretto è ICH-689
+              parent.resize(6, cols)
+              expect(bar(menu)).to end_with("#{name}  ")
+              expect(underlined(menu)).to eq([cols - 5]) # il nome è largo 3, più 2 colonne di margine
+            end
+            expect(opens?(menu, alt_x, name)).to be true
+          end
+        ensure
+          parent&.close
+        end
+
+        it "cerca la lettera con towlower di libc, come il C" do
+          alt_i = ev("I".ord, modifiers: [:alt])
+          alt_k = ev("K".ord, modifiers: [:alt])
+          # glibc porta U+0130 a i (String#downcase di Ruby dà "i̇") e il segno Kelvin U+212A a k
+          {"x #{ra}" => alt_x, "\u{130} #{ra}" => alt_i, "\u{212A} #{ra}" => alt_k}.each do |name, shortcut|
+            described_class.open(std, sections: [sec(name, shortcut)]) do |menu|
+              expect(underlined(menu)).to eq([2])
               expect(opens?(menu, shortcut, name)).to be true
             end
           end
-        end
-        # un id oltre U+10FFFF arriva a towlower com'è, come dal C
-        described_class.open(std, sections: [sec("#{ra} X", ev(0x8000_0000))]) do |menu|
-          expect(underlined(menu)).to be_empty
-        end
-      end
-
-      it "accetta la scorciatoia se la lettera è nella colonna del suo grapheme, anche dopo un resize" do
-        name = "X #{ra}"
-        described_class.open(std, sections: [sec(name, alt_x)]) do |menu|
-          expect(underlined(menu)).to eq([2])
-          expect(opens?(menu, alt_x, name)).to be true
-        end
-        parent = std.create_child(rows: 6, cols: 20)
-        described_class.open(parent, sections: [sec("F"), :right, sec(name, alt_x)]) do |menu|
-          [20, 30, 10].each do |cols| # la barra entra sempre: il genitore più stretto è ICH-689
-            parent.resize(6, cols)
-            expect(bar(menu)).to end_with("#{name}  ")
-            expect(underlined(menu)).to eq([cols - 5]) # il nome è largo 3, più 2 colonne di margine
+          {"#{ra} x" => alt_x, "#{ra} \u{130}" => alt_i, "#{ra} \u{212A}" => alt_k}.each do |name, shortcut|
+            expect { described_class.new(std, sections: [sec(name, shortcut)]) }
+              .to raise_error(ArgumentError, /colonna 3 .*colonna 2/)
           end
-          expect(opens?(menu, alt_x, name)).to be true
+          expect(nc.stats.planes).to eq(1)
         end
-      ensure
-        parent&.close
-      end
 
-      it "cerca la lettera con towlower di libc, come il C" do
-        alt_i = ev("I".ord, modifiers: [:alt])
-        alt_k = ev("K".ord, modifiers: [:alt])
-        # glibc porta U+0130 a i (String#downcase di Ruby dà "i̇") e il segno Kelvin U+212A a k
-        {"x #{ra}" => alt_x, "\u{130} #{ra}" => alt_i, "\u{212A} #{ra}" => alt_k}.each do |name, shortcut|
-          described_class.open(std, sections: [sec(name, shortcut)]) do |menu|
-            expect(underlined(menu)).to eq([2])
-            expect(opens?(menu, shortcut, name)).to be true
-          end
-        end
-        {"#{ra} x" => alt_x, "#{ra} \u{130}" => alt_i, "#{ra} \u{212A}" => alt_k}.each do |name, shortcut|
-          expect { described_class.new(std, sections: [sec(name, shortcut)]) }
-            .to raise_error(ArgumentError, /colonna 3 .*colonna 2/)
-        end
-        expect(nc.stats.planes).to eq(1)
-      end
-
-      it "rifiuta la scorciatoia se il C sottolineerebbe un'altra cella, e i consigli del messaggio funzionano" do
-        thumbs = "\u{1F44D}\u{1F3FD}" # pollice con il tono della pelle: per notcurses 2 colonne, 4 per codepoint
-        {"#{ra} Xyz" => [3, 2], "#{ra} X" => [3, 2], "#{thumbs}X\u{6F22}" => [4, 2]}.each do |name, (by_cp, col)|
-          [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
-            expect { described_class.new(std, sections: sections) }
-              .to raise_error(ArgumentError, /colonna #{by_cp} .*colonna #{col}.*shortcut: nil.*né maiuscola né minuscola/)
-          end
-          # i consigli (regola 22): senza la scorciatoia, o con una lettera che il nome non contiene
-          described_class.open(std, sections: [sec("F"), :right, sec(name)]) do |menu|
-            expect(bar(menu)).to end_with("#{name}  ")
-            expect(menu.unroll(2)).to be true
-          end
-          described_class.open(std, sections: [sec("F"), :right, sec(name, alt_q)]) do |menu|
-            expect(underlined(menu)).to be_empty
-            expect(opens?(menu, alt_q, name)).to be true
-          end
-        end
-        expect(nc.stats.planes).to eq(1)
-      end
-
-      it "rifiuta una scorciatoia larga zero dentro un grapheme, che il C sottolineerebbe nella cella dopo" do
-        acute = ev(0x301, modifiers: [:alt])
-        expect { described_class.new(std, sections: [sec("Cafe\u{301} X", acute)]) }
-          .to raise_error(ArgumentError, /colonna 4 .*colonna 3/)
-        expect(nc.stats.planes).to eq(1)
-      end
-
-      # Criterio 4: notcurses 3.0.17 parte solo con un locale UTF-8 o ASCII (notcurses.c:1205-1217), e nel
-      # locale ASCII Widget#text! rifiuta ogni nome non ASCII, con o senza la scorciatoia.
-      it "nel locale ASCII una sezione con una scorciatoia ha un nome ASCII, come ogni sezione" do
-        script = <<~'RUBY'
-          require 'notcurses'
-          sec = ->(name, shortcut = nil) { {name: name, items: ["Voce"], shortcut: shortcut} }
-          alt_f = Notcurses::Input.synthesize("f".ord, modifiers: [:alt])
-          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
-                                  drain_input: true, inhibit_setlocale: true) do |nc|
-            puts "charmap #{Encoding.locale_charmap}"
-            Notcurses::Menu.open(nc.stdplane, sections: [sec.("File", alt_f)]) do |menu|
-              puts "ascii #{menu.offer_input(alt_f) && menu.selected.section}"
+        it "rifiuta la scorciatoia se il C sottolineerebbe un'altra cella, e i consigli del messaggio funzionano" do
+          thumbs = "\u{1F44D}\u{1F3FD}" # pollice con il tono della pelle: per notcurses 2 colonne, 4 per codepoint
+          {"#{ra} Xyz" => [3, 2], "#{ra} X" => [3, 2], "#{thumbs}X\u{6F22}" => [4, 2]}.each do |name, (by_cp, col)|
+            [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
+              expect { described_class.new(std, sections: sections) }
+                .to raise_error(ArgumentError, /colonna #{by_cp} .*colonna #{col}.*shortcut: nil.*né maiuscola né minuscola/)
             end
-            [nil, alt_f].each do |shortcut|
-              Notcurses::Menu.new(nc.stdplane, sections: [sec.("Caf\u{E9} f", shortcut)])
-              puts "creato"
-            rescue ArgumentError => e
-              puts "rifiutato #{shortcut ? "con" : "senza"}: #{e.message}"
+            # i consigli (regola 22): senza la scorciatoia, o con una lettera che il nome non contiene
+            described_class.open(std, sections: [sec("F"), :right, sec(name)]) do |menu|
+              expect(bar(menu)).to end_with("#{name}  ")
+              expect(menu.unroll(2)).to be true
+            end
+            described_class.open(std, sections: [sec("F"), :right, sec(name, alt_q)]) do |menu|
+              expect(underlined(menu)).to be_empty
+              expect(opens?(menu, alt_q, name)).to be true
             end
           end
-          puts "fine"
-        RUBY
-        env = {"TERM" => "xterm-256color", "LC_ALL" => "C", "LANG" => "C", "LC_CTYPE" => nil}
-        out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: env)
-        expect(timed_out).to be(false), out
-        expect(status.exitstatus).to eq(0), out
-        expect(out).to include("charmap ANSI_X3.4-1968", "ascii File", "fine")
-        expect(out).to match(/rifiutato senza: .*non stampabili/).and match(/rifiutato con: .*non stampabili/)
-        expect(out).not_to include("creato")
-      end
+          expect(nc.stats.planes).to eq(1)
+        end
 
-      # Criterio 3: per ogni nome che Menu.new accetta, il menu vero non termina il processo e sottolinea il
-      # glifo che contiene il primo carattere uguale alla lettera per towlower, o nessun glifo. L'oracolo
-      # prende i glifi dalla barra dello stesso menu senza scorciatoia, non dalla regola di Menu.
-      it "su nomi casuali sottolinea sempre il glifo della lettera, o nessuno" do
-        script = <<~'RUBY'.sub("SEED", RSpec.configuration.seed.to_s)
-          require 'notcurses'
-          $stdout.sync = true # se il C termina il processo, i FAIL già scritti restano nell'output
-          F = Notcurses::FFI
-          rng = Random.new(SEED)
-          ascii = ["X", "x", "a", "K", "i", "I", " "]
-          tokens = ascii + ["\u{930}\u{93E}", "\u{92B}\u{93E}", "\u{915}\u{94D}\u{937}", "\u{E01}\u{E33}",
-                            "\u{E01}\u{E34}", "e\u{301}", "\u{6F22}", "\u{1F44D}", "\u{1F44D}\u{1F3FD}",
-                            "\u{1F468}\u{200D}\u{1F469}", "\u{200D}", "\u{2764}\u{FE0F}", "\u{1F1EE}\u{1F1F9}",
-                            "\u{212A}", "\u{130}", "\u{3A3}", "\u{3C3}"]
-          ids = ["X", "x", "K", "k", "I", "i", "\u{3C3}"].map(&:ord) + [Notcurses::Key::F01, 0x301]
-          counts = Hash.new(0)
-          styles = ::FFI::MemoryPointer.new(:uint16)
-          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
-                                  drain_input: true) do |nc|
-            600.times do
-              pool = rng.rand < 0.15 ? ascii : tokens
-              name = Array.new(rng.rand(1..5)) { pool.sample(random: rng) }.join
-              id = ids.sample(random: rng)
-              shortcut = Notcurses::Input.synthesize(id, modifiers: [:alt])
-              right = rng.rand(2).zero?
-              sections = lambda do |key|
-                sec = {name: name, items: ["Voce"], shortcut: key}
-                right ? [{name: "F", items: ["Voce"]}, :right, sec] : [sec]
+        it "rifiuta una scorciatoia larga zero dentro un grapheme, che il C sottolineerebbe nella cella dopo" do
+          acute = ev(0x301, modifiers: [:alt])
+          expect { described_class.new(std, sections: [sec("Cafe\u{301} X", acute)]) }
+            .to raise_error(ArgumentError, /colonna 4 .*colonna 3/)
+          expect(nc.stats.planes).to eq(1)
+        end
+
+        # Criterio 4: notcurses 3.0.17 parte solo con un locale UTF-8 o ASCII (notcurses.c:1205-1217), e nel
+        # locale ASCII Widget#text! rifiuta ogni nome non ASCII, con o senza la scorciatoia.
+        it "nel locale ASCII una sezione con una scorciatoia ha un nome ASCII, come ogni sezione" do
+          script = <<~'RUBY'
+            require 'notcurses'
+            sec = ->(name, shortcut = nil) { {name: name, items: ["Voce"], shortcut: shortcut} }
+            alt_f = Notcurses::Input.synthesize("f".ord, modifiers: [:alt])
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true, inhibit_setlocale: true) do |nc|
+              puts "charmap #{Encoding.locale_charmap}"
+              Notcurses::Menu.open(nc.stdplane, sections: [sec.("File", alt_f)]) do |menu|
+                puts "ascii #{menu.offer_input(alt_f) && menu.selected.section}"
               end
-              parent = nc.stdplane.create_child(rows: 4, cols: [6, 80].sample(random: rng))
-              begin
-                base = Notcurses::Menu.new(parent, sections: sections.(nil))
-              rescue ArgumentError
-                counts[:invalid] += 1
-                next
-              end
-              # glifi del nome nella barra senza scorciatoia: [colonne, testo]. Un glifo occupa le colonne della
-              # sua larghezza: la metà destra di un glifo largo può ripetere il testo (un EGC lungo) o essere ""
-              cols = F.ncstrwidth(name, nil, nil)
-              start = right ? base.plane.dim_x - cols - 2 : 2
-              glyphs = []
-              x = start
-              while x < start + cols
-                egc = Notcurses::Util.take_string(F.ncplane_at_yx(base.plane.to_ptr, 0, x, nil, nil))
-                width = [F.ncstrwidth(egc, nil, nil), 1].max
-                glyphs << [(x...(x + width)).to_a, egc]
-                x += width
-              end
-              base.close
-              target = F.towlower(id)
-              hit = glyphs.find { |_, egc| egc.each_codepoint.any? { |cp| F.towlower(cp) == target } }
-              begin
-                menu = Notcurses::Menu.new(parent, sections: sections.(shortcut))
+              [nil, alt_f].each do |shortcut|
+                Notcurses::Menu.new(nc.stdplane, sections: [sec.("Caf\u{E9} f", shortcut)])
+                puts "creato"
               rescue ArgumentError => e
-                counts[e.message.include?("colonna") ? :rejected : :other] += 1
-                next
+                puts "rifiutato #{shortcut ? "con" : "senza"}: #{e.message}"
               end
-              got = (0...menu.plane.dim_x).select do |x|
-                Notcurses::Util.free(F.ncplane_at_yx(menu.plane.to_ptr, 0, x, styles, nil))
-                styles.read_uint16.anybits?(F::NCSTYLE_UNDERLINE)
-              end
-              expected = hit ? hit[0] : []
-              puts "FAIL sottolineate #{name.inspect} id=#{id} right=#{right}: #{got} invece di #{expected}" if got != expected
-              opened = menu.offer_input(shortcut) && menu.selected&.section == name
-              puts "FAIL apertura #{name.inspect} id=#{id} right=#{right}" unless opened
-              mixed = name.each_codepoint.sum { |cp| F.wcwidth(cp) } != cols
-              kind = if name.ascii_only? then :ascii
-                     elsif hit.nil? then :absent
-                     elsif mixed then :slow
-                     else :fast
-                     end
-              counts[kind] += 1
-              menu.close
-            ensure
-              parent.close
             end
-          end
-          puts "conteggi #{counts.sort.to_h}"
-          puts "fine"
-        RUBY
-        out, status, timed_out = NcHelpers.run_child(script, timeout: 120, env: {"TERM" => "xterm-256color"})
-        expect(timed_out).to be(false), out
-        expect(status.exitstatus).to eq(0), out
-        expect(out).not_to include("FAIL"), out
-        counts = out[/conteggi (\{.*\})/, 1].to_s.scan(/(\w+): (\d+)|:(\w+)=>(\d+)/)
-          .to_h { |a, b, c, d| [(a || c).to_sym, (b || d).to_i] }
-        expect(counts.values_at(:ascii, :absent, :fast, :slow, :rejected)).to all(be_positive), out
-        expect(counts[:other]).to be_nil, out
-        expect(out).to include("fine")
+            puts "fine"
+          RUBY
+          env = {"TERM" => "xterm-256color", "LC_ALL" => "C", "LANG" => "C", "LC_CTYPE" => nil}
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: env)
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("charmap ANSI_X3.4-1968", "ascii File", "fine")
+          expect(out).to match(/rifiutato senza: .*non stampabili/).and match(/rifiutato con: .*non stampabili/)
+          expect(out).not_to include("creato")
+        end
+
+        # Criterio 3: per ogni nome che Menu.new accetta, il menu vero non termina il processo e sottolinea il
+        # glifo che contiene il primo carattere uguale alla lettera per towlower, o nessun glifo. L'oracolo
+        # prende i glifi dalla barra dello stesso menu senza scorciatoia, non dalla regola di Menu.
+        it "su nomi casuali sottolinea sempre il glifo della lettera, o nessuno" do
+          script = <<~'RUBY'.sub("SEED", RSpec.configuration.seed.to_s)
+            require 'notcurses'
+            $stdout.sync = true # se il C termina il processo, i FAIL già scritti restano nell'output
+            F = Notcurses::FFI
+            rng = Random.new(SEED)
+            ascii = ["X", "x", "a", "K", "i", "I", " "]
+            tokens = ascii + ["\u{930}\u{93E}", "\u{92B}\u{93E}", "\u{915}\u{94D}\u{937}", "\u{E01}\u{E33}",
+                              "\u{E01}\u{E34}", "e\u{301}", "\u{6F22}", "\u{1F44D}", "\u{1F44D}\u{1F3FD}",
+                              "\u{1F468}\u{200D}\u{1F469}", "\u{200D}", "\u{2764}\u{FE0F}", "\u{1F1EE}\u{1F1F9}",
+                              "\u{212A}", "\u{130}", "\u{3A3}", "\u{3C3}"]
+            ids = ["X", "x", "K", "k", "I", "i", "\u{3C3}"].map(&:ord) + [Notcurses::Key::F01, 0x301]
+            counts = Hash.new(0)
+            styles = ::FFI::MemoryPointer.new(:uint16)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              600.times do
+                pool = rng.rand < 0.15 ? ascii : tokens
+                name = Array.new(rng.rand(1..5)) { pool.sample(random: rng) }.join
+                id = ids.sample(random: rng)
+                shortcut = Notcurses::Input.synthesize(id, modifiers: [:alt])
+                right = rng.rand(2).zero?
+                sections = lambda do |key|
+                  sec = {name: name, items: ["Voce"], shortcut: key}
+                  right ? [{name: "F", items: ["Voce"]}, :right, sec] : [sec]
+                end
+                parent = nc.stdplane.create_child(rows: 4, cols: [6, 80].sample(random: rng))
+                begin
+                  base = Notcurses::Menu.new(parent, sections: sections.(nil))
+                rescue ArgumentError
+                  counts[:invalid] += 1
+                  next
+                end
+                # glifi del nome nella barra senza scorciatoia: [colonne, testo]. Un glifo occupa le colonne della
+                # sua larghezza: la metà destra di un glifo largo può ripetere il testo (un EGC lungo) o essere ""
+                cols = F.ncstrwidth(name, nil, nil)
+                start = right ? base.plane.dim_x - cols - 2 : 2
+                glyphs = []
+                x = start
+                while x < start + cols
+                  egc = Notcurses::Util.take_string(F.ncplane_at_yx(base.plane.to_ptr, 0, x, nil, nil))
+                  width = [F.ncstrwidth(egc, nil, nil), 1].max
+                  glyphs << [(x...(x + width)).to_a, egc]
+                  x += width
+                end
+                base.close
+                target = F.towlower(id)
+                hit = glyphs.find { |_, egc| egc.each_codepoint.any? { |cp| F.towlower(cp) == target } }
+                begin
+                  menu = Notcurses::Menu.new(parent, sections: sections.(shortcut))
+                rescue ArgumentError => e
+                  counts[e.message.include?("colonna") ? :rejected : :other] += 1
+                  next
+                end
+                got = (0...menu.plane.dim_x).select do |x|
+                  Notcurses::Util.free(F.ncplane_at_yx(menu.plane.to_ptr, 0, x, styles, nil))
+                  styles.read_uint16.anybits?(F::NCSTYLE_UNDERLINE)
+                end
+                expected = hit ? hit[0] : []
+                puts "FAIL sottolineate #{name.inspect} id=#{id} right=#{right}: #{got} invece di #{expected}" if got != expected
+                opened = menu.offer_input(shortcut) && menu.selected&.section == name
+                puts "FAIL apertura #{name.inspect} id=#{id} right=#{right}" unless opened
+                mixed = name.each_codepoint.sum { |cp| F.wcwidth(cp) } != cols
+                kind = if name.ascii_only? then :ascii
+                       elsif hit.nil? then :absent
+                       elsif mixed then :slow
+                       else :fast
+                       end
+                counts[kind] += 1
+                menu.close
+              ensure
+                parent.close
+              end
+            end
+            puts "conteggi #{counts.map { |kind, n| "#{kind}=#{n}" }.join(" ")}"
+            puts "fine"
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 120, env: {"TERM" => "xterm-256color"})
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).not_to include("FAIL"), out
+          counts = out[/^conteggi (.*)$/, 1].to_s.scan(/(\w+)=(\d+)/).to_h { |kind, n| [kind.to_sym, n.to_i] }
+          expect(counts.values_at(:ascii, :absent, :fast, :slow, :rejected)).to all(be_positive), out
+          expect(counts[:other]).to be_nil, out
+          expect(out).to include("fine")
+        end
       end
     end
 
