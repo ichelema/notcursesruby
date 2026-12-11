@@ -104,8 +104,17 @@ module Notcurses
     #   non ha caratteri che notcurses scrive larghi zero (U+200B, il
     #   riempitivo hangul U+3164), i nomi occupano in tutto al massimo
     #   {SECTION_NAMES_MAX_BYTES} byte, e in una sezione con una scorciatoia
-    #   ogni codepoint del nome occupa le colonne che gli dà +wcwidth+ (non
-    #   vale, per esempio, per un'emoji con ZWJ)
+    #   la lettera, se è nel nome, sta nella colonna del suo grapheme.
+    #   notcurses 3.0.17 cerca la lettera come +towlower+ di libc (anche
+    #   maiuscola o minuscola) e ne conta la colonna per codepoint, con
+    #   +wcwidth+ (menu.c:43-61): dopo un'emoji con ZWJ o con il tono della
+    #   pelle, o dopo una consonante indiana con un segno vocalico, la colonna
+    #   è sbagliata. Una lettera che il nome non contiene va sempre bene, e
+    #   così una lettera con la colonna per codepoint negativa (dopo un
+    #   codepoint che la libc non conosce, con +wcwidth+ -1): notcurses non
+    #   la sottolinea, e la scorciatoia apre la sezione. Con
+    #   il locale ASCII, l'unico con cui notcurses parte oltre a UTF-8, un
+    #   nome non ASCII è rifiutato in ogni sezione, con o senza scorciatoia
     # @param bottom [Boolean] NCMENU_OPTION_BOTTOM: barra in fondo a parent
     # @param header_channels [Channels, Integer] colori della barra e dei bordi
     # @param section_channels [Channels, Integer] colori delle voci (la voce
@@ -479,7 +488,7 @@ module Notcurses
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
         shortcut = shortcut!(sec[:shortcut], "#{where}[:shortcut]", item: false)
-        underline_in_name!(name, cols, name_at) if shortcut
+        underline_in_name!(parent, name, cols, shortcut.id, name_at) if shortcut
         mirror = {name: name, shortcut: shortcut,
                   items: entries, enabled: entries.map { |entry| entry && true },
                   xoff: right ? -(cols + 2) : xoff, bodycols: entries.compact.map { |entry| item_cols(entry) }.max}
@@ -489,19 +498,52 @@ module Notcurses
     end
 
     # Con una scorciatoia write_header sottolinea nel nome la cella del suo
-    # carattere, e la trova sommando il wcwidth dei codepoint che lo precedono
-    # (mbstr_find_codepoint, menu.c:38-61), non le colonne dei grapheme. Se le
-    # due misure del nome sono diverse (per esempio con un'emoji con ZWJ) la
-    # cella può cadere fuori dal piano: ncplane_at_yx_cell fallisce
-    # (menu.c:337-341). Il carattere si cerca con towlower, che il wrapper non
-    # ha: il controllo vale per ogni sezione con una scorciatoia.
-    def underline_in_name!(name, cols, where)
-      widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
-      return if widths.sum == cols && widths.none?(&:negative?)
+    # carattere (menu.c:337-345), alla colonna che ncmenu_create conta per
+    # codepoint ({#find_letter}). La cella giusta è la prima del pezzo che
+    # notcurses scrive per quel carattere ({Plane#piece_column}): con un'altra
+    # colonna il C sottolinea un'altra cella o, fuori dal piano, fallisce e
+    # libera due volte il menu (ICH-640). Il C decodifica il nome con mbrtowc
+    # secondo il locale (menu.c:50): con un contesto aperto il locale è UTF-8,
+    # dove i caratteri sono quelli di each_char, o ASCII (notcurses.c:1205-1217),
+    # dove Widget#text! rifiuta già ogni nome non ASCII.
+    def underline_in_name!(parent, name, cols, letter, where)
+      return if name.ascii_only?
 
-      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: in una sezione con una scorciatoia ogni codepoint del " \
-                           "nome deve occupare le sue colonne (qui #{widths.sum} per codepoint, #{cols} nella barra); " \
-                           "togli la scorciatoia della sezione (shortcut: nil) o cambia il nome"
+      char, by_codepoint, byte = find_letter(name, letter)
+      # con la colonna negativa (un codepoint con wcwidth -1 prima della lettera) ncmenu_create la tiene
+      # (menu.c:230-233) e write_header non sottolinea niente (menu.c:337)
+      return if char.nil? || by_codepoint.negative?
+
+      # Un pezzo è largo quanto il suo primo carattere largo (egcpool.h:126-140): con i wcwidth non negativi e
+      # la loro somma uguale a ncstrwidth ogni pezzo ha al più un carattere largo, e una lettera larga sta
+      # nella colonna del suo pezzo. Così il nome si divide solo quando le due misure sono diverse.
+      widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
+      return if FFI.wcwidth(char.ord).positive? && widths.sum == cols && widths.none?(&:negative?)
+
+      col = parent.piece_column(name, byte, where)
+      return if col == by_codepoint
+
+      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.17 cerca la scorciatoia nel nome per " \
+                           "codepoint e sottolineerebbe la colonna #{by_codepoint} del nome, ma #{char.inspect} è " \
+                           "nella colonna #{col}: togli la scorciatoia della sezione (shortcut: nil) o scegli una " \
+                           "lettera che il nome non contiene, né maiuscola né minuscola"
+    end
+
+    # Primo carattere del nome uguale alla lettera per towlower, con la sua
+    # colonna per codepoint (la somma, anche negativa, dei wcwidth dei
+    # caratteri prima) e il suo offset in byte, come mbstr_find_codepoint
+    # (menu.c:43-61); nil se il nome non contiene la lettera.
+    def find_letter(name, letter)
+      target = FFI.towlower(letter)
+      col = 0
+      byte = 0
+      name.each_char do |char|
+        return [char, col, byte] if FFI.towlower(char.ord) == target
+
+        col += FFI.wcwidth(char.ord)
+        byte += char.bytesize
+      end
+      nil
     end
 
     # Colonne di una voce nel riquadro: la descrizione e, con una scorciatoia,

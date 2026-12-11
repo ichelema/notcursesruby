@@ -663,6 +663,9 @@ module Notcurses
     # rimette: su Ruby 3.1-3.4 IO#reopen avvisa gli altri thread fermi sul
     # fd 1, e la loro operazione solleva IOError; dup2 non passa da Ruby
     # (ICH-630).
+    # towlower e wcwidth servono a Menu.new per sapere quale cella della barra
+    # ncmenu_create sottolinea per la scorciatoia di una sezione: il C cerca
+    # la lettera nel nome con le stesse funzioni (menu.c:43-61, ICH-684).
 
     # --- stdio ---
     attach_function :fopen, [:string, :string], :pointer
@@ -687,6 +690,10 @@ module Notcurses
     # --- stringhe e caratteri estesi ---
     attach_function :snprintf, [:pointer, :size_t, :string, :varargs], :int
     attach_function :wcwidth, [:wchar_t], :int
+    # wint_t towlower(wint_t): wint_t è unsigned int su glibc e int su macOS,
+    # con gli stessi 32 bit; ncmenu_create le passa l'id uint32_t della
+    # scorciatoia così com'è (menu.c:54)
+    attach_function :towlower, [:uint32], :uint32
     attach_function :wcswidth, [:pointer, :size_t], :int
     attach_function :wcslen, [:pointer], :size_t
     attach_function :wcsrtombs, [:pointer, :pointer, :size_t, :pointer], :size_t
