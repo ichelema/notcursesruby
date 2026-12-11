@@ -51,7 +51,7 @@ module NcHelpers
     fix = if common.empty? || main == root
       "git submodule update --init --depth 1 notcurses"
     else
-      ".claude/scripts/gate (crea il link), oppure ln -s #{main}/notcurses/data #{DATA_DIR}"
+      "bin/gate (crea il link), oppure ln -s #{main}/notcurses/data #{DATA_DIR}"
     end
     "manca #{DATA_DIR}: le spec con il tag :notcurses_data leggono le sue immagini. Crea la cartella: #{fix}"
   end
