@@ -217,11 +217,13 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   tono della pelle o dentro un'emoji con ZWJ. Con una colonna negativa, dopo un codepoint che la libc non conosce
   (`wcwidth` -1), notcurses non sottolinea niente e `Menu.new` accetta il nome. Il messaggio d'errore consiglia di
   togliere la scorciatoia o di scegliere una lettera che il nome non contiene. Cambia un comportamento: una
-  scorciatoia larga zero dentro un grapheme (per esempio U+0301 in `Café`) prima creava il menu con la
-  sottolineatura nella cella dopo, ora solleva `ArgumentError`. Un nome lungo con la lettera in fondo costa di più:
-  su Ruby 4.0.7, con un nome di 1 MiB di lettere ASCII che finisce con la lettera e `रा`, in un ordine o
-  nell'altro, `Menu.new` impiega 5,4-6,0 s, mentre prima sollevava `ArgumentError` in 0,3 s; con la lettera
-  all'inizio o assente, 0,14-0,23 s.
+  scorciatoia larga zero dentro un grapheme (per esempio U+0301 nel nome `"Cafe\u{301}"`, con la `e` seguita
+  dall'accento combinante) prima creava il menu con la sottolineatura nella cella dopo, ora solleva
+  `ArgumentError`. Un nome lungo con la lettera in fondo costa di più: su Ruby 4.0.7, con un nome di 1 MiB di
+  lettere ASCII che finisce con la lettera e `रा`, in un ordine o nell'altro, `Menu.new` impiega 5,4-6,0 s, mentre
+  prima sollevava `ArgumentError` in 0,3 s; con la lettera all'inizio o assente, 0,14-0,23 s. Il caso peggiore è
+  lo stesso nome con un carattere largo zero all'inizio (per esempio una `e` con U+0301), che `Menu.new` divide
+  due volte: 10,6-11,2 s, mentre prima sollevava `ArgumentError` in 5,4-5,6 s.
 - `Visual#rotate` e `Visual#blit` non usano più un visual già distrutto quando un gestore `trap` li interrompe,
   chiude il visual e poi chiama `decode`, `decode_loop` o `stream` (ICH-668). Il `close` rinviava la distruzione,
   ma l'uscita di `decode`, `decode_loop` e `stream`, che sollevano `ClosedError`, chiamava subito

@@ -2344,10 +2344,13 @@ module Notcurses
     # fino al pezzo del byte, e il tempo cresce con il quadrato dei pezzi
     # prima del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del
     # piano lontano dal limite e un nome di 1 MiB: 0,14 s con la lettera
-    # all'inizio di un nome in hindi; 5,4-6,0 s nel caso peggiore, 1 MiB di
-    # lettere ASCII che finisce con la lettera e una consonante indiana con un
-    # segno vocalico, in un ordine o nell'altro (prima di ICH-684 Menu.new
-    # rifiutava quel nome in 0,3 s).
+    # all'inizio di un nome in hindi; 5,4-6,0 s con 1 MiB di lettere ASCII che
+    # finisce con la lettera e una consonante indiana con un segno vocalico,
+    # in un ordine o nell'altro (prima di ICH-684 Menu.new rifiutava quel nome
+    # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
+    # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
+    # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
+    # ICH-684 rifiutava quel nome in 5,4-5,6 s).
     # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
     # {#check_zero_width!}.
     # @api private
