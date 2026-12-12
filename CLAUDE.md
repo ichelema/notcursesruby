@@ -125,10 +125,14 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   nuovi); apri il diff di un solo file solo per un dubbio preciso. Il diff completo lo rileggono
   `2_work-simplify` e la review.
 - **Piano e diff**: prima della PR, ogni voce del piano approvato (requisiti e modifiche previste) e
-  ogni decisione pubblicata su Linear ha la riga del diff che la realizza. Una voce mancante si
+  ogni decisione pubblicata su Linear ha il punto del diff che la realizza. Una voce mancante si
   corregge; una voce realizzata in modo diverso torna al piano, oppure l'utente conferma il testo
-  nuovo e il commento su Linear si aggiorna. La tabella «voce → riga» va nel corpo della PR, e i
-  commit successivi che toccano quelle righe la aggiornano.
+  nuovo e il commento su Linear si aggiorna. La tabella «voce → punto» va nel corpo della PR e cita
+  file e nome, senza numeri di riga: il metodo o la costante (`Plane#putstr`, `bin/mutate`
+  `judge_failures`) e la spec con la sua descrizione (`spec/mutate_spec.rb` «dà ERROR se…»). Un
+  numero di riga solo per un punto senza nome, per esempio una chiave di configurazione. I commit
+  successivi aggiornano la tabella solo se rinominano, spostano in un altro file o tolgono un punto
+  citato (lotto 39: con i numeri di riga la tabella andava ricalcolata a ogni commit).
 - **Mutanti**: per i fix della regola 28, il piano di `2_work-issue` elenca i mutanti e
   `bin/mutate` li esegue prima della PR; la PR riporta i mutanti fermati sul totale.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
