@@ -153,13 +153,9 @@ def rspec_run(dest, specs, seed, json, markers, feature, probe)
   FileUtils.rm_f(json)
   FileUtils.rm_rf(markers)
   FileUtils.mkdir_p(markers)
-  Open3.popen3(env, *cmd, chdir: dest, pgroup: true) do |stdin, stdout, stderr, wait|
-    stdin.close
-    @child = wait.pid
-    stdout.read
-    stderr.read
-    wait.value
-  end
+  # l'esito sta nel report JSON: l'output di rspec non serve
+  @child = Process.spawn(env, *cmd, chdir: dest, pgroup: true, in: File::NULL, out: File::NULL, err: File::NULL)
+  Process.wait(@child)
 ensure
   @child = nil
 end
