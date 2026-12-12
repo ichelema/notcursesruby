@@ -22,6 +22,9 @@ require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
 TIMEOUT = 600
+# sorgenti, lista e report sono UTF-8: con il locale C Ruby li leggerebbe come
+# US-ASCII, e scan o JSON.parse si fermerebbero sul primo byte non ASCII
+Encoding.default_external = Encoding::UTF_8
 
 PROBE = <<~RUBY
   at_exit do
@@ -261,7 +264,8 @@ mutants.each do |mutant|
     next
   end
   path = File.join(copy, mutant["file"])
-  original = File.read(File.join(ROOT, mutant["file"]))
+  # dalla copia, uguale al checkout all'avvio: il checkout può cambiare mentre lo script gira
+  original = File.read(path)
   from = mutant["from"]
   count = original.scan(from).size
   unless count == 1

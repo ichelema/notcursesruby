@@ -222,6 +222,72 @@ RSpec.describe "bin/mutate" do
     expect(out).to include("ripetuto: ERROR (from compare 2 volte, serve una)")
   end
 
+  # Un file di lib/ cambiato nel checkout mentre lo script gira (per esempio
+  # durante i minuti della suite intera) non cambia i mutanti successivi.
+  it "prende il codice originale dalla copia, non dal checkout" do
+    checkout = File.join(@dir, "lib/fixture/guard.rb")
+    write(File.join(@dir, "spec/touch_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "modifica del checkout" do
+        it "cambia il file nel checkout" do
+          File.write(#{checkout.dump}, File.read(#{checkout.dump}).sub("n.negative?", "n < 0"))
+          expect(Fixture::Guard.sign(-1)).to eq(:neg)
+        end
+      end
+    RUBY
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: primo
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [spec/touch_spec.rb]
+      - id: secondo
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(out).to include("primo: SURVIVED")
+    expect(out).to include("secondo: KILLED")
+    expect(status.exitstatus).to eq(1)
+  end
+
+  # Quasi ogni file di lib/ ha byte non ASCII; con il locale C Ruby legge i
+  # file come US-ASCII (review della PR #75).
+  it "legge file e report in UTF-8 anche con il locale C" do
+    write(File.join(@dir, "lib/fixture/half.rb"), <<~RUBY)
+      # Metà di un numero: è il caso più semplice.
+      module Fixture
+        def self.half(n)
+          n / 2
+        end
+      end
+    RUBY
+    write(File.join(@dir, "spec/half_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/half"
+
+      RSpec.describe "Fixture.half" do
+        it "dà la metà, così è" do
+          expect(Fixture.half(4)).to eq(2)
+        end
+      end
+    RUBY
+    list = File.join(@dir, "mutants.yml")
+    File.write(list, <<~YAML)
+      - id: metà
+        file: lib/fixture/half.rb
+        from: "n / 2"
+        to: "n / 3"
+        specs: [spec/half_spec.rb]
+    YAML
+    env = mutate_env.merge("LC_ALL" => "C", "LANG" => "C", "LC_CTYPE" => nil)
+    out, err, status = Open3.capture3(env, File.join(@dir, "bin/mutate"), list, chdir: @dir)
+    expect(err).to be_empty
+    expect(out.force_encoding(Encoding::UTF_8)).to include("metà: KILLED")
+    expect(status.exitstatus).to eq(0)
+  end
+
   it "dà ERROR se le spec non caricano il file mutato" do
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: mai caricato
