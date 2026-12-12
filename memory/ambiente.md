@@ -163,3 +163,18 @@
   sono passati `issueCreate`, `issueUpdate`, `commentCreate` e `commentUpdate` il 2026-12-10 e il 2026-12-11. In una
   sessione isolata in un worktree un comando con un heredoc (anche `python3 - <<EOF`) viene rifiutato («too complex
   to verify»): lo script che prepara il JSON va in un file.
+
+## Shell
+
+- I nomi dei worktree hanno un `+` (`improvments+ICH-694`, `review+ICH-694`), che in una regex è un quantificatore:
+  `ugrep "^worktree $W\$"` su `git worktree list --porcelain` non trova la voce. Cerca il percorso con `ugrep -F`.
+- In tmux il pannello mostra anche il comando digitato, quindi un marcatore come `echo EXIT=$?` compare già
+  nella riga del comando; e dopo un Ctrl-C il terminale stampa `^C` davanti all'output (`^CEXIT=0`). Cerca
+  `EXIT=[0-9]` senza `^`: non corrisponde a `EXIT=$?` del comando e trova `^CEXIT=0`.
+- `pgrep -f '<testo>'` trova anche la shell del tool Bash, perché la sua riga di comando contiene lo stesso testo.
+  Scrivi il primo carattere tra parentesi quadre (`pgrep -f '[r]spec --format json'`): la regex trova ancora il
+  processo, ma non la propria riga.
+- Blast Radius (`~/.claude/mods/blast-radius`) lascia passare senza conferma un `rm -rf` sotto `~/.claude/tmp/`,
+  anche su una variabile, se la variabile riceve un percorso letterale nella stessa riga di comando, all'inizio o
+  dopo `;` (modifica dell'utente del 2026-12-12; `V=$(mktemp …)`, `&&`, `|` e subshell restano in attesa). Un
+  comando in attesa che l'utente conferma più tardi parte quando lui preme Yes, anche a lavoro andato avanti.
