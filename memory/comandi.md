@@ -107,12 +107,12 @@ La lista YAML ha un mutante per voce:
   non lanciarlo mentre gira il gate).
 - Un mutante che le spec indicate non fermano riprova sulla suite intera: `KILLED` se la suite lo ferma,
   `SURVIVED` altrimenti. Al massimo tre mutanti per fix; la PR riporta quelli fermi sul totale.
-- Se a fallire sono solo le spec instabili note di [punti-aperti.md](punti-aperti.md), lo script ripete con lo
-  stesso seme e rilancia gli stessi esempi sul codice originale: `KILLED` solo se falliscono di nuovo sul mutante e
-  passano sull'originale; negli altri casi `ERROR`. Un mutante che non si carica, un report senza esempi e un
-  timeout danno `ERROR`, non `KILLED`.
+- Gli esempi falliti si rilanciano per id, con lo stesso seme, sul mutante e poi sul codice originale (regola 28):
+  «fallimento non ripetuto sul mutante» e «le spec fallite falliscono anche sul codice originale» sono `ERROR`. Un
+  mutante che non si carica, un report senza esempi e un timeout danno `ERROR`, non `KILLED`.
 - Tempi misurati il 2026-12-12 (Ruby 4.0.7, nessun'altra suite): il mutante di ICH-684 dell'esempio sopra,
-  fermato dalla sola spec indicata, 0,4–0,5 s compresa la copia (`KILLED` in 10 esecuzioni su 10); un mutante
+  fermato dalla sola spec indicata, 1,3–1,4 s compresa la copia e le due esecuzioni di conferma (`KILLED` in 5
+  esecuzioni su 5); un mutante
   che passa le spec indicate e riprova sulla suite intera, 406 s (`SURVIVED`, mutante di un commento). Il caso
   peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto: lancia lo script in background.
 

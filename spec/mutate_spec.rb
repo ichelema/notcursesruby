@@ -234,44 +234,74 @@ RSpec.describe "bin/mutate" do
     expect(out).to include("mai caricato: ERROR")
   end
 
-  # Le spec instabili si riconoscono dal file e dall'inizio della descrizione
-  # dell'esempio, dentro i loro gruppi come nel repository (memory/punti-aperti.md).
-  def unstable_fixture(dir, body)
-    write(File.join(dir, "spec/integration/pty_spec.rb"), <<~RUBY)
-      require_relative "../../lib/fixture/guard"
+  # Una spec che fallisce anche senza il mutante, e carica il file mutato.
+  def red_fixture(dir)
+    write(File.join(dir, "spec/red_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
 
-      RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
-        it "get attende senza GVL, getvec legge più eventi (copia di prova)" do
-          #{body}
+      RSpec.describe "sempre rossa" do
+        it "fallisce anche sul codice originale" do
+          Fixture::Guard.unused(1)
+          expect(1).to eq(2)
         end
       end
     RUBY
   end
 
-  it "conferma una spec instabile: fallisce di nuovo sul mutante e passa sull'originale" do
-    unstable_fixture(@dir, "expect(Fixture::Guard.sign(-1)).to eq(:neg)")
-    out, _, status = run_mutate(@dir, <<~YAML)
-      - id: instabile
-        file: lib/fixture/guard.rb
-        from: "n.negative? ? :neg : :pos"
-        to: "n.positive? ? :neg : :pos"
-        specs: [spec/integration/pty_spec.rb]
-    YAML
-    expect(status.exitstatus).to eq(0)
-    expect(out).to include("instabile: KILLED (spec instabile confermata)")
-  end
-
-  it "dà ERROR se la spec instabile fallisce anche sul codice originale" do
-    unstable_fixture(@dir, "Fixture::Guard.sign(-1)\n    expect(1).to eq(2)")
+  # Un mutante che nessuna spec ferma (Guard.unused non ha spec) non è KILLED
+  # se a fallire è una spec rossa anche sul codice originale (review della PR #75).
+  it "dà ERROR se le spec fallite falliscono anche sul codice originale" do
+    red_fixture(@dir)
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: sempre-rossa
         file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [spec/red_spec.rb]
+    YAML
+    expect(out).to include("sempre-rossa: ERROR (le spec fallite falliscono anche sul codice originale)")
+    expect(status.exitstatus).to eq(1)
+  end
+
+  # Un falso rosso, per esempio per carico: la spec fallisce la prima volta e
+  # passa quando lo script la ripete sul mutante con lo stesso seme.
+  it "dà ERROR se il fallimento non si ripete sul mutante" do
+    write(File.join(@dir, "spec/flaky_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "instabile" do
+        it "fallisce solo la prima volta" do
+          Fixture::Guard.unused(1)
+          mark = File.join(#{@dir.dump}, "tmp", "flaky")
+          first = !File.exist?(mark)
+          File.write(mark, "")
+          expect(first).to be(false)
+        end
+      end
+    RUBY
+    FileUtils.mkdir_p(File.join(@dir, "tmp"))
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: falso-rosso
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [spec/flaky_spec.rb]
+    YAML
+    expect(out).to include("falso-rosso: ERROR (fallimento non ripetuto sul mutante)")
+    expect(status.exitstatus).to eq(1)
+  end
+
+  it "dà KILLED se almeno un esempio fallito passa sul codice originale" do
+    red_fixture(@dir)
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: misto
+        file: lib/fixture/guard.rb
         from: "n.negative? ? :neg : :pos"
         to: "n.positive? ? :neg : :pos"
-        specs: [spec/integration/pty_spec.rb]
+        specs: [spec/red_spec.rb, spec/fixture_spec.rb]
     YAML
-    expect(status.exitstatus).to eq(1)
-    expect(out).to include("sempre-rossa: ERROR (instabile anche sul codice originale)")
+    expect(out).to include("misto: KILLED")
+    expect(status.exitstatus).to eq(0)
   end
 
   # Il Ctrl-C arriva mentre rspec gira (una spec lenta): lo script ferma rspec,
