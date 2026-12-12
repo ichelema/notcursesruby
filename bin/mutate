@@ -54,6 +54,9 @@ end
 usage("Serve una sola lista YAML") unless ARGV.size == 1
 LIST = File.expand_path(ARGV.fetch(0))
 usage("Lista non trovata: #{LIST}") unless File.file?(LIST)
+mutants = YAML.safe_load_file(LIST)
+usage("La lista deve contenere i mutanti") unless mutants.is_a?(Array) && !mutants.empty?
+mutants.each { |m| usage("Ogni mutante deve essere un hash") unless m.is_a?(Hash) }
 
 def ancestor_pids
   known = " #{Process.pid} "
@@ -208,21 +211,21 @@ def validate(mutant, dest)
 end
 
 copy_tree(copy)
-File.write(File.join(copy, ".mutate-probe.rb"), PROBE)
-probe = File.join(copy, ".mutate-probe.rb")
-mutants = YAML.safe_load_file(LIST)
-usage("La lista deve contenere i mutanti") unless mutants.is_a?(Array) && !mutants.empty?
-mutants.each { |m| usage("Ogni mutante deve essere un hash") unless m.is_a?(Hash) }
+probe = File.join(work, "probe.rb")
+File.write(probe, PROBE)
 
 seed = Random.new_seed % 100_000
 json = File.join(work, "report.json")
 markers = File.join(work, "markers")
 results = []
 
-# Conferma una spec instabile: rilancia gli stessi esempi sul mutante con lo
-# stesso seme, poi sul codice originale. KILLED solo se il mutante li fa
-# fallire ancora e l'originale li passa.
-confirm_unstable = lambda do |failed, path, original, feature|
+# Esempi falliti sul mutante: KILLED, salvo che siano tutti spec instabili
+# note. Allora rilancia gli stessi esempi sul mutante con lo stesso seme, poi
+# sul codice originale: KILLED solo se il mutante li fa fallire ancora e
+# l'originale li passa.
+judge_failures = lambda do |failed, detail, path, original, feature|
+  return [:killed, detail] unless failed.all? { |ex| unstable?(ex) }
+
   rspec_run(copy, failed.map { |ex| location(ex, copy) }, seed, json, markers, feature, probe)
   again, again_failed = read_report(json, markers)
   if again == :pass
@@ -252,7 +255,7 @@ mutants.each do |mutant|
   path = File.join(copy, mutant["file"])
   original = File.read(File.join(ROOT, mutant["file"]))
   from = mutant["from"]
-  count = original.split(from, -1).size - 1
+  count = original.scan(from).size
   unless count == 1
     puts "#{id}: ERROR (from compare #{count} volte, serve una)"
     results << :error
@@ -272,20 +275,10 @@ mutants.each do |mutant|
       full, full_failed = read_report(json, markers)
       case full
       when :pass then [:survived, nil]
-      when :fail
-        if full_failed.all? { |example| unstable?(example) }
-          confirm_unstable.call(full_failed, path, original, feature)
-        else
-          [:killed, "suite intera"]
-        end
+      when :fail then judge_failures.call(full_failed, "suite intera", path, original, feature)
       else [:error, full_failed]
       end
-    when :fail
-      if failed.all? { |example| unstable?(example) }
-        confirm_unstable.call(failed, path, original, feature)
-      else
-        [:killed, nil]
-      end
+    when :fail then judge_failures.call(failed, nil, path, original, feature)
     end
   label = verdict.to_s.upcase
   puts "#{id}: #{label}#{detail ? " (#{detail})" : ""}"
