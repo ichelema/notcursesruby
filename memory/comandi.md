@@ -99,7 +99,9 @@ La lista YAML ha un mutante per voce:
 - Ogni mutante gira in una copia dei file di lavoro del checkout (tracciati e non ignorati), con il link
   `notcurses/data` quando c'è: le spec e i loro processi figli caricano il `lib/` della copia, non quello del
   checkout. Il checkout non viene mai modificato, la copia sta in una cartella temporanea e viene rimossa
-  all'uscita, anche con Ctrl-C.
+  all'uscita, anche con Ctrl-C (exit 130). rspec gira in una sessione nuova, senza terminale di controllo: lo
+  script funziona anche da un terminale interattivo, dove un process group in background si fermerebbe su
+  `SIGTTOU` appena notcurses apre `/dev/tty`.
 - L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Exit 0 se ogni mutante è
   `KILLED`, 1 altrimenti, 2 per un errore d'uso o un'altra suite in corso (lo stesso controllo di `bin/gate`:
   non lanciarlo mentre gira il gate).

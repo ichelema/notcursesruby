@@ -4,6 +4,7 @@
 
 require "fileutils"
 require "open3"
+require "pty"
 require "tmpdir"
 
 # bin/mutate su un progetto di prova: la mutazione di una guardia deve far
@@ -111,7 +112,7 @@ RSpec.describe "bin/mutate" do
   around do |example|
     Dir.mktmpdir("mutate_spec.") do |dir|
       fixture(dir, source)
-      File.write(File.join(dir, ".gitignore"), "mutants.yml\ntmp/\nfakebin/\n")
+      File.write(File.join(dir, ".gitignore"), "mutants.yml\ntmp/\ntmp.err\nfakebin/\n")
       git = ["git", "-C", dir, "-c", "user.name=spec", "-c", "user.email=spec@example.invalid",
         "-c", "commit.gpgsign=false"]
       system(*git, "init", "-q", exception: true)
@@ -252,7 +253,19 @@ RSpec.describe "bin/mutate" do
     expect(out).to include("sempre-rossa: ERROR (instabile anche sul codice originale)")
   end
 
-  it "lascia intatti il checkout e la cartella temporanea dopo un Ctrl-C" do
+  # Il Ctrl-C arriva mentre rspec gira (una spec lenta): lo script ferma rspec,
+  # rimuove la copia ed esce con 130, senza errori su stderr (verify della PR #75).
+  it "dopo un Ctrl-C durante rspec esce con 130 e lascia intatti checkout e cartella temporanea" do
+    write(File.join(@dir, "spec/slow_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "lenta" do
+        it "aspetta" do
+          sleep 60
+          expect(Fixture::Guard.sign(-1)).to eq(:neg)
+        end
+      end
+    RUBY
     tmp = File.join(@dir, "tmp")
     FileUtils.mkdir_p(tmp)
     list = File.join(@dir, "mutants.yml")
@@ -261,31 +274,127 @@ RSpec.describe "bin/mutate" do
         file: lib/fixture/guard.rb
         from: "n.negative? ? :neg : :pos"
         to: "n.positive? ? :neg : :pos"
-        specs: [spec/fixture_spec.rb]
+        specs: [spec/slow_spec.rb]
     YAML
+    err = File.join(@dir, "tmp.err")
+    before = git_status(@dir)
     pid = spawn(mutate_env.merge("TMPDIR" => tmp), File.join(@dir, "bin/mutate"), list,
-      chdir: @dir, out: File::NULL, err: File::NULL)
-    began = nil
-    200.times do
-      began = Dir.children(tmp).any?
-      break if began || !Process.wait(pid, Process::WNOHANG).nil?
+      chdir: @dir, out: File::NULL, err: err)
+    running = nil
+    400.times do
+      running = Dir.glob(File.join(tmp, "*/work/markers")).any?
+      break if running || !Process.wait(pid, Process::WNOHANG).nil?
       sleep 0.05
     end
-    if began
+    sleep 1 if running # rspec è partito e carica la spec lenta
+    Process.kill("INT", pid) if running
+    _, status = Process.wait2(pid)
+    expect(running).to be(true)
+    expect(status.exitstatus).to eq(130)
+    expect(File.read(err)).to be_empty
+    expect(Dir.children(tmp)).to be_empty
+    expect(IO.popen(["pgrep", "-f", tmp], &:read)).to be_empty
+    expect(git_status(@dir)).to eq(before)
+  end
+
+  # Da un terminale interattivo una spec che cambia il modo del terminale, come
+  # fa notcurses, non deve fermare rspec su SIGTTOU (verify della PR #75).
+  it "dà un esito anche lanciato da un terminale interattivo" do
+    write(File.join(@dir, "spec/tty_spec.rb"), <<~RUBY)
+      require "io/console"
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "terminale" do
+        it "cambia il modo del terminale" do
+          begin
+            File.open("/dev/tty", "r+") { |tty| tty.echo = tty.echo? }
+          rescue Errno::ENXIO, Errno::ENOENT
+            nil
+          end
+          expect(Fixture::Guard.sign(-1)).to eq(:neg)
+        end
+      end
+    RUBY
+    list = File.join(@dir, "mutants.yml")
+    File.write(list, <<~YAML)
+      - id: terminale
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/tty_spec.rb]
+    YAML
+    output = +""
+    tmp = File.join(@dir, "tmp")
+    FileUtils.mkdir_p(tmp)
+    # l'INT dell'ensure arriva anche a esito stampato, come un Ctrl-C tardivo: non
+    # deve interrompere la rimozione della copia
+    PTY.spawn(mutate_env.merge("TMPDIR" => tmp), File.join(@dir, "bin/mutate"), list) do |reader, writer, pid|
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
+      until output.include?("mutate: 1/1") || output.include?("mutate: 0/1") ||
+          Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        begin
+          output << reader.read_nonblock(4096)
+        rescue IO::WaitReadable
+          reader.wait_readable(0.2)
+        rescue EOFError, Errno::EIO
+          break
+        end
+      end
+    ensure
       begin
         Process.kill("INT", pid)
       rescue Errno::ESRCH
         nil
       end
-      begin
-        Process.wait(pid)
-      rescue Errno::ECHILD
-        nil
-      end
+      Process.wait(pid)
+      # PTY.spawn non chiude i due IO del pty: chiusi dal GC più tardi, durante
+      # un'altra spec, falsano il conto dei descrittori (context_spec.rb)
+      [reader, writer].each(&:close)
     end
-    expect(began).to be(true)
+    expect(output).to include("terminale: KILLED")
     expect(Dir.children(tmp)).to be_empty
-    expect(git_status(@dir)).to be_empty
+  end
+
+  it "scrive il testo di to com'è, anche con i backslash" do
+    write(File.join(@dir, "lib/fixture/v.rb"), "module Fixture\n  V = 'ab'\nend\n")
+    write(File.join(@dir, "spec/v_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/v"
+
+      RSpec.describe "Fixture::V" do
+        it "vale ab" do
+          expect(Fixture::V).to eq("ab")
+        end
+      end
+    RUBY
+    # \& in una sostituzione di String#sub vorrebbe dire «tutto il testo trovato»
+    out, _, status = run_mutate(@dir, <<~'YAML')
+      - id: backslash
+        file: lib/fixture/v.rb
+        from: "V = 'ab'"
+        to: 'V = ''a\&b'''
+        specs: [spec/v_spec.rb]
+    YAML
+    expect(out).to include("backslash: KILLED")
+    expect(status.exitstatus).to eq(0)
+  end
+
+  it "rifiuta una lista YAML malformata come errore d'uso, senza stack trace" do
+    _, err, status = run_mutate(@dir, "- id: rotta\n  file: [lib/fixture/guard.rb\n")
+    expect(status.exitstatus).to eq(2)
+    expect(err).to include("Lista non valida")
+    expect(err).not_to match(/^\s+from /)
+  end
+
+  it "dà ERROR con il motivo giusto se to è uguale a from" do
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: uguale
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.negative? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(status.exitstatus).to eq(1)
+    expect(out).to include("uguale: ERROR (to uguale a from)")
   end
 
   it "non parte se un'altra suite è in corso" do

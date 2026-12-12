@@ -54,7 +54,11 @@ end
 usage("Serve una sola lista YAML") unless ARGV.size == 1
 LIST = File.expand_path(ARGV.fetch(0))
 usage("Lista non trovata: #{LIST}") unless File.file?(LIST)
-mutants = YAML.safe_load_file(LIST)
+begin
+  mutants = YAML.safe_load_file(LIST)
+rescue Psych::Exception => e
+  usage("Lista non valida: #{e.message}")
+end
 usage("La lista deve contenere i mutanti") unless mutants.is_a?(Array) && !mutants.empty?
 mutants.each { |m| usage("Ogni mutante deve essere un hash") unless m.is_a?(Hash) }
 
@@ -119,20 +123,30 @@ end
 @child = nil
 work_root = nil
 
-cleanup = lambda do
-  if @child
-    begin
-      Process.kill("TERM", -@child)
-    rescue StandardError
-      nil
-    end
+# Ferma rspec e i suoi figli (la sessione del figlio, vedi rspec_run) e aspetta
+# che escano, così nessuno scrive più nella copia.
+stop_child = lambda do
+  next unless @child
+
+  begin
+    Process.kill("TERM", -@child)
+    Process.wait(@child)
+  rescue SystemCallError
+    nil
   end
+  @child = nil
+end
+# Un segnale ferma rspec ed esce: gli ensure rimettono la copia com'era e
+# at_exit la rimuove.
+Signal.trap("INT") { stop_child.call; exit 130 }
+Signal.trap("TERM") { stop_child.call; exit 143 }
+Signal.trap("HUP") { stop_child.call; exit 129 }
+at_exit do
+  # un Ctrl-C tardivo chiamerebbe exit a metà della rimozione e lascerebbe la copia
+  %w[INT TERM HUP].each { |signal| Signal.trap(signal, "IGNORE") }
+  stop_child.call
   FileUtils.remove_entry(work_root) if work_root && File.directory?(work_root)
 end
-Signal.trap("INT") { cleanup.call; exit 130 }
-Signal.trap("TERM") { cleanup.call; exit 143 }
-Signal.trap("HUP") { cleanup.call; exit 129 }
-at_exit { cleanup.call }
 
 # percorso reale: require_relative e __dir__ risolvono i link, quindi i file di
 # lib/ arrivano in $LOADED_FEATURES senza link, e la sonda li confronta con il
@@ -158,8 +172,18 @@ def rspec_run(dest, specs, seed, json, markers, feature, probe)
   FileUtils.rm_f(json)
   FileUtils.rm_rf(markers)
   FileUtils.mkdir_p(markers)
-  # l'esito sta nel report JSON: l'output di rspec non serve
-  @child = Process.spawn(env, *cmd, chdir: dest, pgroup: true, in: File::NULL, out: File::NULL, err: File::NULL)
+  # L'esito sta nel report JSON: l'output di rspec non serve. rspec gira in una
+  # sessione nuova, senza terminale di controllo, come quando lo lancia un agente:
+  # in un process group in background di un terminale interattivo, notcurses
+  # aprirebbe /dev/tty e rspec si fermerebbe su SIGTTOU fino al timeout.
+  @child = fork do
+    # i gestori del padre chiamerebbero exit, e gli at_exit ereditati rimuoverebbero la copia
+    %w[INT TERM HUP].each { |signal| Signal.trap(signal, "DEFAULT") }
+    Process.setsid
+    exec(env, *cmd, chdir: dest, in: File::NULL, out: File::NULL, err: File::NULL)
+  rescue SystemCallError
+    exit!(127) # senza gli at_exit ereditati, che rimuoverebbero la copia
+  end
   Process.wait(@child)
 ensure
   @child = nil
@@ -201,7 +225,8 @@ def validate(mutant, dest)
   return [id, "file non trovato: #{file}"] unless File.file?(File.join(dest, file))
   from = mutant["from"]
   to = mutant["to"]
-  return [id, "from o to vuoti"] unless from.is_a?(String) && !from.empty? && to.is_a?(String) && to != from
+  return [id, "from o to vuoti"] unless from.is_a?(String) && !from.empty? && to.is_a?(String)
+  return [id, "to uguale a from"] if to == from
   specs = mutant["specs"]
   return [id, "specs vuote"] unless specs.is_a?(Array) && !specs.empty?
   specs.each do |spec|
@@ -263,7 +288,9 @@ mutants.each do |mutant|
     results << :error
     next
   end
-  File.write(path, original.sub(from, mutant["to"]))
+  # con il blocco il testo di to resta com'è: una stringa di sostituzione
+  # interpreterebbe \&, \0-\9 e \\
+  File.write(path, original.sub(from) { mutant["to"] })
   feature = File.expand_path(path)
   specs = mutant["specs"]
 
