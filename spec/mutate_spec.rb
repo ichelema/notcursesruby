@@ -165,6 +165,27 @@ RSpec.describe "bin/mutate" do
     expect(out).to include("vivo: SURVIVED")
   end
 
+  it "ferma sulla suite intera un mutante che solo un'altra spec copre" do
+    write(File.join(@dir, "spec/unused_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "Fixture::Guard.unused" do
+        it "dà il valore assoluto" do
+          expect(Fixture::Guard.unused(-2)).to eq(2)
+        end
+      end
+    RUBY
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: altrove
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(out).to include("altrove: KILLED (suite intera)")
+    expect(status.exitstatus).to eq(0)
+  end
+
   it "prova ogni mutante sul codice originale, senza i mutanti precedenti di altri file" do
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: primo
@@ -197,8 +218,8 @@ RSpec.describe "bin/mutate" do
         specs: [spec/fixture_spec.rb]
     YAML
     expect(status.exitstatus).to eq(1)
-    expect(out).to include("assente: ERROR")
-    expect(out).to include("ripetuto: ERROR")
+    expect(out).to include("assente: ERROR (from compare 0 volte, serve una)")
+    expect(out).to include("ripetuto: ERROR (from compare 2 volte, serve una)")
   end
 
   it "dà ERROR se le spec non caricano il file mutato" do
