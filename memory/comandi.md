@@ -77,6 +77,45 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   alla 1268. Per un albero diverso da quello della corsa, esporta il commit con `git archive` in una cartella dello
   scratchpad e fai lì il dry-run (lotto 9b).
 
+## Mutanti
+
+```sh
+# prima della PR, per i fix e con i limiti della regola 28
+bin/mutate lista.yml
+```
+
+La lista YAML ha un mutante per voce:
+
+```yaml
+- id: colonna-zero
+  file: lib/notcurses/widgets/menu.rb
+  from: "return if char.nil? || by_codepoint.negative?"
+  to: "return if char.nil? || by_codepoint <= 0"
+  specs: [spec/notcurses/menu_spec.rb:684]
+```
+
+- `file` sta sotto `lib/`, le `specs` sotto `spec/` e ammettono il numero di riga (`file:riga`). `from` deve
+  comparire una volta sola nel file: zero o più occorrenze danno `ERROR`.
+- Ogni mutante gira in una copia dei file di lavoro del checkout (tracciati e non ignorati), con il link
+  `notcurses/data` quando c'è: le spec e i loro processi figli caricano il `lib/` della copia, non quello del
+  checkout. Il checkout non viene mai modificato, la copia sta in una cartella temporanea e viene rimossa
+  all'uscita, anche con Ctrl-C (exit 130). rspec gira in una sessione nuova, senza terminale di controllo: lo
+  script funziona anche da un terminale interattivo, dove un process group in background si fermerebbe su
+  `SIGTTOU` appena notcurses apre `/dev/tty`.
+- L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Sotto un `ERROR` lo script
+  mostra i messaggi del report di rspec e l'inizio del suo stderr (per esempio un errore di sintassi o un Gemfile
+  mancante); il timeout ha il suo motivo. Exit 0 se ogni mutante è `KILLED`, 1 altrimenti, 2 per un errore d'uso
+  o un'altra suite in corso (lo stesso controllo di `bin/gate`: non lanciarlo mentre gira il gate).
+- Un mutante che le spec indicate non fermano riprova sulla suite intera; `SURVIVED` se passa anche quella.
+- Gli esempi falliti si rilanciano per id, con lo stesso seme, sul mutante e poi sul codice originale, come
+  chiede la regola 28: «fallimento non ripetuto sul mutante» e «le spec fallite falliscono anche sul codice
+  originale» sono `ERROR`. Un mutante che non si carica, un report senza esempi e un timeout danno `ERROR`.
+- Tempi misurati il 2026-12-12 (Ruby 4.0.7, nessun'altra suite): il mutante di ICH-684 dell'esempio sopra,
+  fermato dalla sola spec indicata, 1,2–1,4 s compresa la copia e le due esecuzioni di conferma (`KILLED` in 10
+  esecuzioni su 10); un mutante che passa le spec indicate e riprova sulla suite intera, 406–417 s (`SURVIVED`,
+  mutante di un commento). Il caso peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto:
+  lancia lo script in background.
+
 ## Script di prova
 
 ```sh

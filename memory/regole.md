@@ -108,3 +108,11 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
     glifi larghi, piano con un bitmap, piano che ha fatto scroll). Il benchmark del piano di `2_work-issue` misura
     tutti e due i casi, sul branch e su `master` (lotto 30: «circa 1 ms» per un blit `:braille` 60x200 valeva solo
     senza glifi larghi; con il piano pieno di CJK il costo restava 40 ms, come su `master`).
+28. Una correzione che dipende da una guardia, un limite, un intervallo o un ordine si prova con un mutante: una
+    modifica realistica e piccola che la toglie o la sposta, e almeno una spec deve diventare rossa. Vale per i fix
+    con un confine, non per ogni fix; i mutanti di un fix sono al massimo tre e li esegue chi implementa prima della
+    PR, non i reviewer. Il piano di `2_work-issue` elenca i mutanti e la PR riporta quelli fermati sul totale; i
+    comandi e il formato della lista sono in [comandi.md](comandi.md), «Mutanti». `bin/mutate` ripete gli esempi
+    falliti con lo stesso seme e dà `KILLED` solo se falliscono di nuovo sul mutante e almeno uno passa sul codice
+    originale; negli altri casi l'esito è `ERROR` (una spec rossa anche senza il mutante, o un falso rosso per carico,
+    non ferma il mutante).
