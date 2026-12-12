@@ -77,6 +77,43 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   alla 1268. Per un albero diverso da quello della corsa, esporta il commit con `git archive` in una cartella dello
   scratchpad e fai lì il dry-run (lotto 9b).
 
+## Mutanti
+
+```sh
+# prima della PR, per un fix con una guardia, un limite, un intervallo o un ordine (regola 28)
+bin/mutate lista.yml
+```
+
+La lista YAML ha un mutante per voce:
+
+```yaml
+- id: colonna-zero
+  file: lib/notcurses/widgets/menu.rb
+  from: "return if char.nil? || by_codepoint.negative?"
+  to: "return if char.nil? || by_codepoint <= 0"
+  specs: [spec/notcurses/menu_spec.rb:684]
+```
+
+- `file` sta sotto `lib/`, le `specs` sotto `spec/` e ammettono il numero di riga (`file:riga`). `from` deve
+  comparire una volta sola nel file: zero o più occorrenze danno `ERROR`.
+- Ogni mutante gira in una copia dei file di lavoro del checkout (tracciati e non ignorati), con il link
+  `notcurses/data` quando c'è: le spec e i loro processi figli caricano il `lib/` della copia, non quello del
+  checkout. Il checkout non viene mai modificato, la copia sta in una cartella temporanea e viene rimossa
+  all'uscita, anche con Ctrl-C.
+- L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Exit 0 se ogni mutante è
+  `KILLED`, 1 altrimenti, 2 per un errore d'uso o un'altra suite in corso (lo stesso controllo di `bin/gate`:
+  non lanciarlo mentre gira il gate).
+- Un mutante che le spec indicate non fermano riprova sulla suite intera: `KILLED` se la suite lo ferma,
+  `SURVIVED` altrimenti. Al massimo tre mutanti per fix; la PR riporta quelli fermi sul totale.
+- Se a fallire sono solo le spec instabili note di [punti-aperti.md](punti-aperti.md), lo script ripete con lo
+  stesso seme e rilancia gli stessi esempi sul codice originale: `KILLED` solo se falliscono di nuovo sul mutante e
+  passano sull'originale; negli altri casi `ERROR`. Un mutante che non si carica, un report senza esempi e un
+  timeout danno `ERROR`, non `KILLED`.
+- Tempi misurati il 2026-12-12 (Ruby 4.0.7, nessun'altra suite): il mutante di ICH-684 dell'esempio sopra,
+  fermato dalla sola spec indicata, 0,4–0,5 s compresa la copia (`KILLED` in 10 esecuzioni su 10); un mutante
+  che passa le spec indicate e riprova sulla suite intera, 406 s (`SURVIVED`, mutante di un commento). Il caso
+  peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto: lancia lo script in background.
+
 ## Script di prova
 
 ```sh

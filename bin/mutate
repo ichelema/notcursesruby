@@ -1,0 +1,306 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# mutate: esegue i mutanti di una lista YAML e dice se le spec li fermano.
+#
+# Uso: bin/mutate <lista>.yml
+#   Ogni mutante è un hash con id, file (sotto lib/), from, to e specs (sotto
+#   spec/). from deve comparire una volta sola. Il mutante gira in una copia
+#   dei file del checkout: le spec e i loro processi figli caricano quel lib/.
+#   Un mutante fermato dalle spec indicate è KILLED. Uno che le passa riprova
+#   sulla suite intera: KILLED se la suite lo ferma, SURVIVED altrimenti.
+#   Se a fallire sono solo spec instabili note (memory/punti-aperti.md), lo
+#   script ripete con lo stesso seme e conferma sulla copia originale.
+#
+# Exit 0 se ogni mutante è KILLED, 1 se uno non lo è (SURVIVED o ERROR), 2 per
+# un errore d'uso o un'altra suite in corso.
+require "fileutils"
+require "json"
+require "open3"
+require "tmpdir"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+TIMEOUT = 600
+
+# Spec instabili note in memory/punti-aperti.md: file e inizio della
+# descrizione dell'esempio (senza i gruppi), perché i numeri di riga cambiano.
+UNSTABLE = [
+  [%r{/integration/pty_spec\.rb\z}, /\Aget attende senza GVL/],
+  [%r{/notcurses/context_spec\.rb\z}, /\Aun errore nel rollback del thread di init lascia al chiamante il suo RuntimeError/]
+].freeze
+
+PROBE = <<~RUBY
+  at_exit do
+    begin
+      dir = ENV["MUTATE_MARKER_DIR"]
+      feature = ENV["MUTATE_FEATURE"]
+      if dir && feature
+        loaded = $LOADED_FEATURES.include?(feature) || $LOADED_FEATURES.include?(ENV["MUTATE_FEATURE_REAL"])
+        File.write(File.join(dir, Process.pid.to_s), loaded ? "loaded" : "missing")
+      end
+    rescue StandardError
+      nil
+    end
+  end
+RUBY
+
+def usage(message = nil)
+  warn message if message
+  warn "Uso: bin/mutate <lista>.yml"
+  exit 2
+end
+
+usage("Serve una sola lista YAML") unless ARGV.size == 1
+LIST = File.expand_path(ARGV.fetch(0))
+usage("Lista non trovata: #{LIST}") unless File.file?(LIST)
+
+def ancestor_pids
+  known = " #{Process.pid} "
+  pid = Process.pid
+  loop do
+    ppid = `ps -o ppid= -p #{pid}`.to_i
+    break if ppid <= 1
+    known += "#{ppid} "
+    pid = ppid
+  end
+  known
+end
+
+# Come bin/gate: conta ogni processo ".../bin/rspec ..." che non è un antenato
+# di questo script (la suite che lo lancia non conta).
+def other_suites
+  known = ancestor_pids
+  IO.popen(["pgrep", "-af", "--", "/bin/rspec( |$)"], err: File::NULL, &:read).lines.reject do |line|
+    known.include?(" #{line.split(" ", 2).first} ")
+  end
+end
+
+busy = other_suites
+unless busy.empty?
+  warn "FAIL: un'altra suite è in corso; aspetta che finisca:"
+  warn busy.join
+  exit 2
+end
+
+def copy_tree(dest)
+  files, status = Open3.capture2("git", "-C", ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+  unless status.success?
+    warn "FAIL: git ls-files non riesce in #{ROOT}"
+    exit 2
+  end
+  files.split("\0").each do |rel|
+    src = File.join(ROOT, rel)
+    next unless File.file?(src)
+    dst = File.join(dest, rel)
+    FileUtils.mkdir_p(File.dirname(dst))
+    FileUtils.cp(src, dst, preserve: true)
+  end
+  data = data_dir
+  return unless data
+  FileUtils.mkdir_p(File.join(dest, "notcurses"))
+  File.symlink(data, File.join(dest, "notcurses", "data"))
+end
+
+# Le immagini di notcurses/data: quelle del checkout, oppure, in un worktree
+# senza submodule, quelle del checkout principale, come fa bin/gate. Il link va
+# solo nella copia: il checkout non cambia.
+def data_dir
+  own = File.join(ROOT, "notcurses", "data")
+  return own if File.directory?(own)
+  common, = Open3.capture2("git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
+  main = File.join(common.strip.delete_suffix("/.git"), "notcurses", "data")
+  File.directory?(main) ? main : nil
+end
+
+@child = nil
+work_root = nil
+
+cleanup = lambda do
+  if @child
+    begin
+      Process.kill("TERM", -@child)
+    rescue StandardError
+      nil
+    end
+  end
+  FileUtils.remove_entry(work_root) if work_root && File.directory?(work_root)
+end
+Signal.trap("INT") { cleanup.call; exit 130 }
+Signal.trap("TERM") { cleanup.call; exit 143 }
+Signal.trap("HUP") { cleanup.call; exit 129 }
+at_exit { cleanup.call }
+
+work_root = Dir.mktmpdir("mutate.")
+copy = File.join(work_root, "copy")
+work = File.join(work_root, "work")
+FileUtils.mkdir_p(copy)
+FileUtils.mkdir_p(work)
+
+def rspec_run(dest, specs, seed, json, markers, feature, probe)
+  env = {
+    "TERM" => "xterm-256color", "COLORTERM" => "truecolor",
+    "LANG" => "C.UTF-8", "LC_ALL" => "C.UTF-8",
+    "RUBYLIB" => nil, "RUBYOPT" => "-r#{probe}",
+    "MUTATE_FEATURE" => feature, "MUTATE_FEATURE_REAL" => File.realpath(feature),
+    "MUTATE_MARKER_DIR" => markers
+  }
+  # un BUNDLE_GEMFILE già impostato resta (la CI di Ruby 3.1 usa un Gemfile senza lock)
+  gemfile = File.join(ROOT, "Gemfile")
+  env["BUNDLE_GEMFILE"] = gemfile if File.file?(gemfile) && !ENV["BUNDLE_GEMFILE"]
+  cmd = ["timeout", "-k", "5", "-s", "KILL", TIMEOUT.to_s, "bundle", "exec", "rspec",
+    "--format", "json", "--out", json, "--seed", seed.to_s, *specs]
+  FileUtils.rm_f(json)
+  FileUtils.rm_rf(markers)
+  FileUtils.mkdir_p(markers)
+  Open3.popen3(env, *cmd, chdir: dest, pgroup: true) do |stdin, stdout, stderr, wait|
+    stdin.close
+    @child = wait.pid
+    stdout.read
+    stderr.read
+    wait.value
+  end
+ensure
+  @child = nil
+end
+
+def read_report(json, markers)
+  return [:error, "report mancante o troncato"] unless File.file?(json)
+  loaded = Dir.children(markers).any? { |name| File.read(File.join(markers, name)) == "loaded" }
+  return [:error, "le spec non hanno caricato il file mutato"] unless loaded
+  data = JSON.parse(File.read(json))
+  summary = data.fetch("summary")
+  return [:error, "errori fuori dagli esempi"] if summary["errors_outside_of_examples_count"].to_i.positive?
+  return [:error, "nessun esempio eseguito"] if summary["example_count"].to_i.zero?
+  failed = data.fetch("examples").select { |ex| ex["status"] == "failed" }
+  failed.empty? ? [:pass, []] : [:fail, failed]
+rescue JSON::ParserError, KeyError, Errno::ENOENT
+  [:error, "report non leggibile"]
+end
+
+def unstable?(example)
+  path = example["file_path"].to_s
+  desc = example["description"].to_s
+  UNSTABLE.any? { |file, text| path.match?(file) && desc.match?(text) }
+end
+
+def inside?(rel, dest)
+  !rel.split("/").include?("..") && File.expand_path(rel, dest).start_with?("#{dest}/")
+end
+
+def location(example, dest)
+  "#{File.expand_path(example.fetch("file_path"), dest)}:#{example.fetch("line_number")}"
+end
+
+def validate(mutant, dest)
+  id = mutant["id"].to_s
+  return [id, "id mancante"] if id.empty?
+  file = mutant["file"].to_s
+  return [id, "file fuori da lib/"] unless file.start_with?("lib/") && inside?(file, dest)
+  return [id, "file non trovato: #{file}"] unless File.file?(File.join(dest, file))
+  from = mutant["from"]
+  to = mutant["to"]
+  return [id, "from o to vuoti"] unless from.is_a?(String) && !from.empty? && to.is_a?(String) && to != from
+  specs = mutant["specs"]
+  return [id, "specs vuote"] unless specs.is_a?(Array) && !specs.empty?
+  specs.each do |spec|
+    base = spec.to_s.split(":", 2).first
+    return [id, "spec fuori da spec/: #{spec}"] unless base.start_with?("spec/") && inside?(base, dest)
+    return [id, "spec non trovata: #{spec}"] unless File.file?(File.join(dest, base))
+  end
+  [id, nil]
+end
+
+copy_tree(copy)
+File.write(File.join(copy, ".mutate-probe.rb"), PROBE)
+probe = File.join(copy, ".mutate-probe.rb")
+mutants = YAML.safe_load_file(LIST)
+usage("La lista deve contenere i mutanti") unless mutants.is_a?(Array) && !mutants.empty?
+mutants.each { |m| usage("Ogni mutante deve essere un hash") unless m.is_a?(Hash) }
+
+seed = Random.new_seed % 100_000
+json = File.join(work, "report.json")
+markers = File.join(work, "markers")
+results = []
+
+# Conferma una spec instabile: rilancia gli stessi esempi sul mutante con lo
+# stesso seme, poi sul codice originale. KILLED solo se il mutante li fa
+# fallire ancora e l'originale li passa.
+confirm_unstable = lambda do |failed, path, original, feature|
+  rspec_run(copy, failed.map { |ex| location(ex, copy) }, seed, json, markers, feature, probe)
+  again, again_failed = read_report(json, markers)
+  if again == :pass
+    [:error, "spec instabile non confermata"]
+  elsif again != :fail
+    [:error, again_failed]
+  elsif again_failed.any? { |ex| !unstable?(ex) }
+    [:killed, nil]
+  else
+    File.write(path, original)
+    rspec_run(copy, again_failed.map { |ex| location(ex, copy) }, seed, json, markers, feature, probe)
+    base, = read_report(json, markers)
+    base == :pass ? [:killed, "spec instabile confermata"] : [:error, "instabile anche sul codice originale"]
+  end
+end
+
+puts "mutate: #{mutants.size} mutanti, seme #{seed}, copia in #{copy}"
+
+mutants.each do |mutant|
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  id, problem = validate(mutant, copy)
+  if problem
+    puts "#{id}: ERROR (#{problem})"
+    results << :error
+    next
+  end
+  path = File.join(copy, mutant["file"])
+  original = File.read(File.join(ROOT, mutant["file"]))
+  from = mutant["from"]
+  count = original.split(from, -1).size - 1
+  unless count == 1
+    puts "#{id}: ERROR (from compare #{count} volte, serve una)"
+    results << :error
+    next
+  end
+  File.write(path, original.sub(from, mutant["to"]))
+  feature = File.expand_path(path)
+  specs = mutant["specs"]
+
+  rspec_run(copy, specs, seed, json, markers, feature, probe)
+  state, failed = read_report(json, markers)
+  verdict, detail =
+    case state
+    when :error then [:error, failed]
+    when :pass
+      rspec_run(copy, [], seed, json, markers, feature, probe)
+      full, full_failed = read_report(json, markers)
+      case full
+      when :pass then [:survived, nil]
+      when :fail
+        if full_failed.all? { |example| unstable?(example) }
+          confirm_unstable.call(full_failed, path, original, feature)
+        else
+          [:killed, "suite intera"]
+        end
+      else [:error, full_failed]
+      end
+    when :fail
+      if failed.all? { |example| unstable?(example) }
+        confirm_unstable.call(failed, path, original, feature)
+      else
+        [:killed, nil]
+      end
+    end
+  label = verdict.to_s.upcase
+  puts "#{id}: #{label}#{detail ? " (#{detail})" : ""}"
+  results << verdict
+ensure
+  # il mutante successivo parte dalla copia originale, anche se cambia un altro file
+  File.write(path, original) if path && original
+  elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  puts "  #{id}: #{elapsed.round(1)} s" if started
+end
+
+killed = results.count(:killed)
+puts "mutate: #{killed}/#{results.size} KILLED"
+exit(killed == results.size ? 0 : 1)

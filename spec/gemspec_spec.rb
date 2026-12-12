@@ -18,6 +18,7 @@ RSpec.describe "notcursesruby.gemspec" do
     expect(spec.files).to include("README.md", "LICENSE", "NOTICE", "CHANGELOG.md", ".yardopts", "examples/demo.rb")
     internal = spec.files.grep(%r{\A(spec|memory|notcurses|libnotcurses-sys|\.github)/|\A(RICONSEGNA|handoff|CLAUDE)})
     expect(internal).to be_empty
+    expect(spec.files).not_to include("bin/mutate")
     expect(spec.files.reject { |f| File.file?(File.join(root, f)) }).to be_empty
   end
 
