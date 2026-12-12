@@ -112,7 +112,11 @@ Windows.
   sbagliata; cambio della Fase 1 approvato (`attach_function :towlower`) ([lezioni.md](lezioni.md), «Scelte di
   design chiuse»; [bug-notcurses.md](bug-notcurses.md), tabella «Widget A»). Un parere GPT sul piano, un
   `3_independent-review` hard (5 finding corretti: due MEDIUM e tre LOW) e uno soft mirato sui fix (4 LOW corretti),
-  senza `2_work-verify`. Il lotto ha aperto ICH-689 e ICH-690 (gruppi AO e AP di [piano.md](piano.md)). La storia
+  senza `2_work-verify`. Il lotto ha aperto ICH-689 e ICH-690 (gruppi AO e AP di [piano.md](piano.md)). Lotto 39
+  (gruppo AQ, ICH-694, PR #75, merge `8b65807`): `bin/mutate` e la regola 28 sui mutanti; `bin/` non è più esclusa
+  da RuboCop ([comandi.md](comandi.md), «Mutanti»). Due `2_work-verify` (il primo FAIL, 5 problemi corretti; il
+  secondo PASS) e due giri di `3_independent-review` soft (12 finding corretti, poi 4 sul giro mirato). Il lotto ha
+  aperto ICH-711 (gruppo AR di [piano.md](piano.md)). La storia
   dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
 - Al 2026-12-11, dopo il lotto 38, restano 31 issue aperte: nessuna in un lotto, 29 senza lotto (con

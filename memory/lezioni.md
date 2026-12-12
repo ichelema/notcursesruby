@@ -336,7 +336,24 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   prima della PR con un mutante che la toglie o la sposta: una spec deve diventare rossa. Una spec casuale non basta:
   nel lotto 38 senza la guard sui `wcwidth` negativi la suite restava verde (il `double free` di ICH-640 tornava),
   e il mutante `<= 0` passava circa un'esecuzione locale su cinque. Trovati nelle due review della PR #74: ora ci
-  sono spec fisse, in un processo figlio quando il mutante termina il processo.
+  sono spec fisse, in un processo figlio quando il mutante termina il processo. Dal lotto 39 i mutanti si eseguono
+  con `bin/mutate` (regola 28).
+- `PTY.spawn` con il blocco non chiude i due IO del pty all'uscita dal blocco: li chiude il GC più tardi, durante
+  un'altra spec, e `NcHelpers.open_fd_count` di `spec/notcurses/context_spec.rb` (rollback del thread di init) conta
+  due descrittori in meno. Chiudili nell'`ensure` della spec (lotto 39: 3 fallimenti su 3 con `spec/mutate_spec.rb` e
+  `context_spec.rb` in ordine definito).
+- Un processo avviato da uno script in un process group in background (per esempio da `timeout` senza
+  `--foreground`) si ferma su `SIGTTOU` se lo script parte da un terminale interattivo e una spec apre `/dev/tty`
+  e ne cambia il modo, come fa notcurses: resta nello stato `T` fino al timeout. Senza terminale, come lo lancia un
+  agente, non succede, quindi lo vede solo una prova da tmux (lotto 39: `bin/mutate` avvia rspec con `fork`,
+  `Process.setsid` ed `exec`).
+- Allo scadere `timeout -s KILL` senza `--foreground` manda il segnale al suo process group e muore anche lui di
+  SIGKILL: chi lo aspetta con `Process.wait2` vede `termsig == 9` e `exitstatus == nil`, non 137 (il 137 lo vede
+  solo una shell). Una spec del timeout usa il `timeout` vero con pochi secondi, non uno finto che esce con 137
+  (lotto 39, review mirata della PR #75).
+- Uno script lanciato da una spec sotto `bundle exec` eredita `RUBYOPT=-rbundler/setup` e `BUNDLER_SETUP`: per
+  provare un `BUNDLE_GEMFILE` diverso nel `bundle exec` dello script, togli tutte e due le variabili all'avvio dello
+  script, altrimenti lo script stesso si ferma sul Gemfile (lotto 39).
 
 ## Scelte di design chiuse
 
