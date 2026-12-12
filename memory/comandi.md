@@ -80,7 +80,7 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
 ## Mutanti
 
 ```sh
-# prima della PR, per un fix con una guardia, un limite, un intervallo o un ordine (regola 28)
+# prima della PR, per i fix e con i limiti della regola 28
 bin/mutate lista.yml
 ```
 
@@ -104,19 +104,17 @@ La lista YAML ha un mutante per voce:
   `SIGTTOU` appena notcurses apre `/dev/tty`.
 - L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Sotto un `ERROR` lo script
   mostra i messaggi del report di rspec e l'inizio del suo stderr (per esempio un errore di sintassi o un Gemfile
-  mancante); il timeout ha il suo motivo. Exit 0 se ogni mutante è
-  `KILLED`, 1 altrimenti, 2 per un errore d'uso o un'altra suite in corso (lo stesso controllo di `bin/gate`:
-  non lanciarlo mentre gira il gate).
-- Un mutante che le spec indicate non fermano riprova sulla suite intera: `KILLED` se la suite lo ferma,
-  `SURVIVED` altrimenti. Al massimo tre mutanti per fix; la PR riporta quelli fermi sul totale.
-- Gli esempi falliti si rilanciano per id, con lo stesso seme, sul mutante e poi sul codice originale (regola 28):
-  «fallimento non ripetuto sul mutante» e «le spec fallite falliscono anche sul codice originale» sono `ERROR`. Un
-  mutante che non si carica, un report senza esempi e un timeout danno `ERROR`, non `KILLED`.
+  mancante); il timeout ha il suo motivo. Exit 0 se ogni mutante è `KILLED`, 1 altrimenti, 2 per un errore d'uso
+  o un'altra suite in corso (lo stesso controllo di `bin/gate`: non lanciarlo mentre gira il gate).
+- Un mutante che le spec indicate non fermano riprova sulla suite intera; `SURVIVED` se passa anche quella.
+- Gli esempi falliti si rilanciano per id, con lo stesso seme, sul mutante e poi sul codice originale, come
+  chiede la regola 28: «fallimento non ripetuto sul mutante» e «le spec fallite falliscono anche sul codice
+  originale» sono `ERROR`. Un mutante che non si carica, un report senza esempi e un timeout danno `ERROR`.
 - Tempi misurati il 2026-12-12 (Ruby 4.0.7, nessun'altra suite): il mutante di ICH-684 dell'esempio sopra,
-  fermato dalla sola spec indicata, 1,3–1,4 s compresa la copia e le due esecuzioni di conferma (`KILLED` in 5
-  esecuzioni su 5); un mutante
-  che passa le spec indicate e riprova sulla suite intera, 406 s (`SURVIVED`, mutante di un commento). Il caso
-  peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto: lancia lo script in background.
+  fermato dalla sola spec indicata, 1,2–1,4 s compresa la copia e le due esecuzioni di conferma (`KILLED` in 10
+  esecuzioni su 10); un mutante che passa le spec indicate e riprova sulla suite intera, 406–417 s (`SURVIVED`,
+  mutante di un commento). Il caso peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto:
+  lancia lo script in background.
 
 ## Script di prova
 
