@@ -210,8 +210,9 @@ def diagnosis(json)
 end
 
 def read_report(json, markers)
-  # timeout -s KILL esce con 128 + 9 quando ferma rspec
-  return [:error, "timeout dopo #{TIMEOUT} s"] if @status&.exitstatus == 137
+  # allo scadere timeout -s KILL uccide il suo gruppo, quindi anche se stesso:
+  # muore di SIGKILL (da una shell sarebbe exit 137)
+  return [:error, "timeout dopo #{TIMEOUT} s"] if @status && (@status.termsig == 9 || @status.exitstatus == 137)
   return [:error, "report mancante o troncato"] unless File.file?(json)
   loaded = Dir.children(markers).any? { |name| File.read(File.join(markers, name)) == "loaded" }
   return [:error, "le spec non hanno caricato il file mutato"] unless loaded

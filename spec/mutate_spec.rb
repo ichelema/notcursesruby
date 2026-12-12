@@ -347,15 +347,30 @@ RSpec.describe "bin/mutate" do
     expect(status.exitstatus).to eq(1)
   end
 
+  # Il timeout vero con gli stessi flag dello script, ma 2 s invece di 600: allo
+  # scadere timeout manda SIGKILL al suo gruppo e muore di segnale, senza exit
+  # 137 (review della PR #75).
   it "dice timeout quando timeout ferma rspec" do
-    File.write(File.join(@dir, "fakebin/timeout"), "#!/bin/sh\nexit 137\n")
+    real = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "timeout") }
+      .find { |path| File.executable?(path) }
+    File.write(File.join(@dir, "fakebin/timeout"), "#!/bin/sh\nshift 5\nexec #{real} -k 1 -s KILL 2 \"$@\"\n")
     FileUtils.chmod("+x", File.join(@dir, "fakebin/timeout"))
+    write(File.join(@dir, "spec/slow_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "lenta" do
+        it "aspetta" do
+          sleep 60
+          expect(Fixture::Guard.sign(-1)).to eq(:neg)
+        end
+      end
+    RUBY
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: lento
         file: lib/fixture/guard.rb
         from: "n.negative? ? :neg : :pos"
         to: "n.positive? ? :neg : :pos"
-        specs: [spec/fixture_spec.rb]
+        specs: [spec/slow_spec.rb]
     YAML
     expect(out).to include("lento: ERROR (timeout dopo 600 s)")
     expect(status.exitstatus).to eq(1)
