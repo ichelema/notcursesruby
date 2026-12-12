@@ -135,6 +135,9 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   citato (lotto 39: con i numeri di riga la tabella andava ricalcolata a ogni commit).
 - **Mutanti**: per i fix della regola 28, il piano di `2_work-issue` elenca i mutanti e
   `bin/mutate` li esegue prima della PR; la PR riporta i mutanti fermati sul totale.
+- **Script di `bin/`**: se il lotto aggiunge o cambia uno script di `bin/`, il piano di
+  `2_work-issue` elenca i casi della «Checklist di uno script di `bin/`» della skill `verify` che lo
+  script incontra, ognuno con la sua spec.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e

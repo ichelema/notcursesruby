@@ -231,3 +231,25 @@ Per gli script del progetto, per esempio `bin/mutate`, la superficie è la riga 
   non vanno: la seconda esce con 2 per «un'altra suite». Un `to` con backslash si prova su un progetto di prova
   (una cartella con `git init`, un file di `lib/`, una spec e una copia dello script), perché nel repository il
   testo finale del file mutato non si vede.
+
+### Checklist di uno script di `bin/`
+
+I casi che il verify e le due review della PR #75 hanno trovato in `bin/mutate` (21 problemi). Il piano di
+`2_work-issue` elenca quelli che lo script incontra, ognuno con la sua spec; il verify li riprova dalla riga di
+comando.
+
+- **Ingresso**: argomenti mancanti o in più, file inesistente, file malformato, lista vuota, voci vuote o `null`,
+  campi del tipo sbagliato. Un errore d'uso esce con 2 e un messaggio, senza stack trace; una voce sbagliata dà il
+  suo errore e la lista prosegue.
+- **Testo**: `LC_ALL=C` con file non ASCII (Ruby li legge come US-ASCII); byte non UTF-8 nell'output dei processi
+  figli; il testo dell'utente scritto com'è (`sub` con il blocco: una stringa di sostituzione interpreta `\&` e
+  `\\`).
+- **Processi figli**: lancio da un terminale interattivo in tmux (`SIGTTOU`, sopra); lo stato d'uscita letto, anche
+  la morte per segnale (`timeout -s KILL` muore di SIGKILL, non esce con 137); lo stderr salvato per spiegare un
+  errore. Una spec del timeout usa il `timeout` vero con pochi secondi, non uno finto.
+- **Segnali**: Ctrl-C mentre gira un processo figlio e subito dopo l'esito; exit 130, nessuno stack trace,
+  nessun processo e nessuna cartella temporanea rimasti.
+- **Stato**: il checkout non cambia; i file si leggono dalla copia, non dal checkout che può cambiare mentre lo
+  script gira; due esecuzioni insieme.
+- **Esiti**: ogni esito positivo ha una spec che fallisce su una variante rotta dello script (un ramo tolto o un
+  confine spostato), come un mutante della regola 28; un fallimento non confermato non dà mai un esito positivo.
