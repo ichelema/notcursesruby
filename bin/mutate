@@ -36,7 +36,7 @@ PROBE = <<~RUBY
       dir = ENV["MUTATE_MARKER_DIR"]
       feature = ENV["MUTATE_FEATURE"]
       if dir && feature
-        loaded = $LOADED_FEATURES.include?(feature) || $LOADED_FEATURES.include?(ENV["MUTATE_FEATURE_REAL"])
+        loaded = $LOADED_FEATURES.include?(feature)
         File.write(File.join(dir, Process.pid.to_s), loaded ? "loaded" : "missing")
       end
     rescue StandardError
@@ -134,7 +134,10 @@ Signal.trap("TERM") { cleanup.call; exit 143 }
 Signal.trap("HUP") { cleanup.call; exit 129 }
 at_exit { cleanup.call }
 
-work_root = Dir.mktmpdir("mutate.")
+# percorso reale: require_relative e __dir__ risolvono i link, quindi i file di
+# lib/ arrivano in $LOADED_FEATURES senza link, e la sonda li confronta con il
+# file mutato (TMPDIR può passare da un link, come ~/.claude/tmp)
+work_root = File.realpath(Dir.mktmpdir("mutate."))
 copy = File.join(work_root, "copy")
 work = File.join(work_root, "work")
 FileUtils.mkdir_p(copy)
@@ -145,8 +148,7 @@ def rspec_run(dest, specs, seed, json, markers, feature, probe)
     "TERM" => "xterm-256color", "COLORTERM" => "truecolor",
     "LANG" => "C.UTF-8", "LC_ALL" => "C.UTF-8",
     "RUBYLIB" => nil, "RUBYOPT" => "-r#{probe}",
-    "MUTATE_FEATURE" => feature, "MUTATE_FEATURE_REAL" => File.realpath(feature),
-    "MUTATE_MARKER_DIR" => markers
+    "MUTATE_FEATURE" => feature, "MUTATE_MARKER_DIR" => markers
   }
   # un BUNDLE_GEMFILE già impostato resta (la CI di Ruby 3.1 usa un Gemfile senza lock)
   gemfile = File.join(ROOT, "Gemfile")
