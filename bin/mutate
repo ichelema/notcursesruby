@@ -134,9 +134,12 @@ stop_child = lambda do
 end
 # Un segnale ferma rspec ed esce: gli ensure rimettono la copia com'era e
 # at_exit la rimuove.
-Signal.trap("INT") { stop_child.call; exit 130 }
-Signal.trap("TERM") { stop_child.call; exit 143 }
-Signal.trap("HUP") { stop_child.call; exit 129 }
+{"INT" => 130, "TERM" => 143, "HUP" => 129}.each do |signal, code|
+  Signal.trap(signal) do
+    stop_child.call
+    exit code
+  end
+end
 at_exit do
   # un Ctrl-C tardivo chiamerebbe exit a metà della rimozione e lascerebbe la copia
   %w[INT TERM HUP].each { |signal| Signal.trap(signal, "IGNORE") }
@@ -318,7 +321,7 @@ mutants.each do |mutant|
     when :fail then judge_failures.call(failed, nil, path, original, feature)
     end
   label = verdict.to_s.upcase
-  puts "#{id}: #{label}#{detail ? " (#{detail})" : ""}"
+  puts detail ? "#{id}: #{label} (#{detail})" : "#{id}: #{label}"
   diagnosis(json).each { |line| puts "    #{line}" } if verdict == :error
   results << verdict
 ensure
@@ -330,4 +333,4 @@ end
 
 killed = results.count(:killed)
 puts "mutate: #{killed}/#{results.size} KILLED"
-exit(killed == results.size ? 0 : 1)
+exit((killed == results.size) ? 0 : 1)
