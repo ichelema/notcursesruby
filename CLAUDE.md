@@ -129,9 +129,8 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   corregge; una voce realizzata in modo diverso torna al piano, oppure l'utente conferma il testo
   nuovo e il commento su Linear si aggiorna. La tabella «voce → riga» va nel corpo della PR, e i
   commit successivi che toccano quelle righe la aggiornano.
-- **Mutanti**: per un fix con una guardia, un limite, un intervallo o un ordine, il piano di
-  `2_work-issue` elenca al massimo tre mutanti e `bin/mutate` li esegue prima della PR; la PR
-  riporta i mutanti fermati sul totale (regola 28).
+- **Mutanti**: per i fix della regola 28, il piano di `2_work-issue` elenca i mutanti e
+  `bin/mutate` li esegue prima della PR; la PR riporta i mutanti fermati sul totale.
 - **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
