@@ -216,7 +216,7 @@ def validate(mutant, dest)
   specs = mutant["specs"]
   return [id, "specs vuote"] unless specs.is_a?(Array) && !specs.empty?
   specs.each do |spec|
-    base = spec.to_s.split(":", 2).first
+    base = spec.to_s.split(":", 2).first.to_s # "" e null danno nil
     return [id, "spec fuori da spec/: #{spec}"] unless base.start_with?("spec/") && inside?(base, dest)
     return [id, "spec non trovata: #{spec}"] unless File.file?(File.join(dest, base))
   end

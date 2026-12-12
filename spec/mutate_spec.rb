@@ -288,6 +288,31 @@ RSpec.describe "bin/mutate" do
     expect(status.exitstatus).to eq(0)
   end
 
+  it "dà ERROR per una voce vuota in specs e prosegue con la lista" do
+    out, err, status = run_mutate(@dir, <<~YAML)
+      - id: vuota
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [""]
+      - id: nulla
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [null]
+      - id: guardia
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(err).to be_empty
+    expect(out).to include("vuota: ERROR (spec fuori da spec/: )")
+    expect(out).to include("nulla: ERROR (spec fuori da spec/: )")
+    expect(out).to include("guardia: KILLED")
+    expect(status.exitstatus).to eq(1)
+  end
+
   it "dà ERROR se le spec non caricano il file mutato" do
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: mai caricato
