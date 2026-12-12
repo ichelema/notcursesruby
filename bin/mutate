@@ -205,7 +205,10 @@ def diagnosis(json)
     nil
   end
   err = stderr_path(json)
-  lines.concat(File.readlines(err)) if File.file?(err)
+  # solo l'inizio, e senza fidarsi dei byte: lo stderr raccoglie anche quello
+  # che scrivono le spec e notcurses
+  head = File.file?(err) ? File.binread(err, 8192) : nil
+  lines.concat(head.force_encoding(Encoding::UTF_8).scrub.lines) if head
   lines.map(&:rstrip).reject { |line| line.empty? || line.match?(/\A\s+from /) }.first(12)
 end
 

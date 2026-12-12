@@ -347,6 +347,40 @@ RSpec.describe "bin/mutate" do
     expect(status.exitstatus).to eq(1)
   end
 
+  # Lo stderr di rspec raccoglie anche quello che scrivono le spec e notcurses:
+  # un byte non UTF-8 non deve fermare la lista (review della PR #75).
+  it "mostra uno stderr non UTF-8 e prosegue con la lista" do
+    write(File.join(@dir, "spec/bytes_spec.rb"), <<~RUBY)
+      require_relative "../lib/fixture/guard"
+
+      RSpec.describe "byte non UTF-8" do
+        it "scrive 0xFF sullo stderr e fallisce anche sul codice originale" do
+          Fixture::Guard.unused(1)
+          $stderr.write([0x63, 0x61, 0x75, 0x73, 0x61, 0x20, 0xFF, 0x0A].pack("C*"))
+          expect(1).to eq(2)
+        end
+      end
+    RUBY
+    out, err, status = run_mutate(@dir, <<~YAML)
+      - id: byte
+        file: lib/fixture/guard.rb
+        from: "n.abs"
+        to: "n.abs + 1"
+        specs: [spec/bytes_spec.rb]
+      - id: guardia
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(err).to be_empty
+    expect(out).to include("byte: ERROR")
+    expect(out.b).to include("    causa ".b)
+    expect(out).to include("guardia: KILLED")
+    expect(out).to include("mutate: 1/2 KILLED")
+    expect(status.exitstatus).to eq(1)
+  end
+
   # Il timeout vero con gli stessi flag dello script, ma 2 s invece di 600: allo
   # scadere timeout manda SIGKILL al suo gruppo e muore di segnale, senza exit
   # 137 (review della PR #75).
