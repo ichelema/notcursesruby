@@ -102,7 +102,9 @@ La lista YAML ha un mutante per voce:
   all'uscita, anche con Ctrl-C (exit 130). rspec gira in una sessione nuova, senza terminale di controllo: lo
   script funziona anche da un terminale interattivo, dove un process group in background si fermerebbe su
   `SIGTTOU` appena notcurses apre `/dev/tty`.
-- L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Exit 0 se ogni mutante è
+- L'output è `id: KILLED|SURVIVED|ERROR (motivo)`, con i secondi di ogni mutante. Sotto un `ERROR` lo script
+  mostra i messaggi del report di rspec e l'inizio del suo stderr (per esempio un errore di sintassi o un Gemfile
+  mancante); il timeout ha il suo motivo. Exit 0 se ogni mutante è
   `KILLED`, 1 altrimenti, 2 per un errore d'uso o un'altra suite in corso (lo stesso controllo di `bin/gate`:
   non lanciarlo mentre gira il gate).
 - Un mutante che le spec indicate non fermano riprova sulla suite intera: `KILLED` se la suite lo ferma,

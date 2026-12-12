@@ -313,6 +313,54 @@ RSpec.describe "bin/mutate" do
     expect(status.exitstatus).to eq(1)
   end
 
+  # Un ERROR dice la causa: lo stdout e lo stderr di rspec vanno su /dev/null,
+  # e senza queste righe serve rilanciare rspec a mano (review della PR #75).
+  it "mostra sotto un ERROR il messaggio di rspec, per esempio un errore di sintassi" do
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: sintassi
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.negative? ? :neg :"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(out).to include("sintassi: ERROR")
+    expect(out).to match(/^    .*syntax/i)
+    expect(status.exitstatus).to eq(1)
+  end
+
+  it "mostra sotto un ERROR lo stderr di bundler" do
+    list = File.join(@dir, "mutants.yml")
+    File.write(list, <<~YAML)
+      - id: senza-gemfile
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    # senza RUBYOPT e BUNDLER_SETUP (il bundler/setup di questa suite) il
+    # Gemfile mancante ferma solo il bundle exec dello script, non lo script
+    env = mutate_env.merge("BUNDLE_GEMFILE" => File.join(@dir, "non-esiste", "Gemfile"),
+      "RUBYOPT" => nil, "BUNDLER_SETUP" => nil)
+    out, _, status = Open3.capture3(env, File.join(@dir, "bin/mutate"), list, chdir: @dir)
+    expect(out).to include("senza-gemfile: ERROR")
+    expect(out).to match(/^    .*Gemfile/)
+    expect(status.exitstatus).to eq(1)
+  end
+
+  it "dice timeout quando timeout ferma rspec" do
+    File.write(File.join(@dir, "fakebin/timeout"), "#!/bin/sh\nexit 137\n")
+    FileUtils.chmod("+x", File.join(@dir, "fakebin/timeout"))
+    out, _, status = run_mutate(@dir, <<~YAML)
+      - id: lento
+        file: lib/fixture/guard.rb
+        from: "n.negative? ? :neg : :pos"
+        to: "n.positive? ? :neg : :pos"
+        specs: [spec/fixture_spec.rb]
+    YAML
+    expect(out).to include("lento: ERROR (timeout dopo 600 s)")
+    expect(status.exitstatus).to eq(1)
+  end
+
   it "dà ERROR se le spec non caricano il file mutato" do
     out, _, status = run_mutate(@dir, <<~YAML)
       - id: mai caricato

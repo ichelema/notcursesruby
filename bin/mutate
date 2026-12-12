@@ -165,27 +165,50 @@ def rspec_run(dest, specs, seed, json, markers, feature, probe)
   env["BUNDLE_GEMFILE"] = gemfile if File.file?(gemfile) && !ENV["BUNDLE_GEMFILE"]
   cmd = ["timeout", "-k", "5", "-s", "KILL", TIMEOUT.to_s, "bundle", "exec", "rspec",
     "--format", "json", "--out", json, "--seed", seed.to_s, *specs]
-  FileUtils.rm_f(json)
+  err = stderr_path(json)
+  FileUtils.rm_f([json, err])
   FileUtils.rm_rf(markers)
   FileUtils.mkdir_p(markers)
-  # L'esito sta nel report JSON: l'output di rspec non serve. rspec gira in una
-  # sessione nuova, senza terminale di controllo, come quando lo lancia un agente:
-  # in un process group in background di un terminale interattivo, notcurses
-  # aprirebbe /dev/tty e rspec si fermerebbe su SIGTTOU fino al timeout.
+  # L'esito sta nel report JSON; lo stderr serve solo a spiegare un ERROR. rspec
+  # gira in una sessione nuova, senza terminale di controllo, come quando lo
+  # lancia un agente: in un process group in background di un terminale
+  # interattivo, notcurses aprirebbe /dev/tty e rspec si fermerebbe su SIGTTOU
+  # fino al timeout.
   @child = fork do
     # i gestori del padre chiamerebbero exit, e gli at_exit ereditati rimuoverebbero la copia
     %w[INT TERM HUP].each { |signal| Signal.trap(signal, "DEFAULT") }
     Process.setsid
-    exec(env, *cmd, chdir: dest, in: File::NULL, out: File::NULL, err: File::NULL)
+    exec(env, *cmd, chdir: dest, in: File::NULL, out: File::NULL, err: err)
   rescue SystemCallError
     exit!(127) # senza gli at_exit ereditati, che rimuoverebbero la copia
   end
-  Process.wait(@child)
+  _, @status = Process.wait2(@child)
 ensure
   @child = nil
 end
 
+def stderr_path(json)
+  File.join(File.dirname(json), "rspec.err")
+end
+
+# Le righe che spiegano un ERROR: i messaggi del report (per esempio un errore
+# di sintassi mentre rspec carica le spec) e lo stderr di rspec e bundler, senza
+# le righe "from" degli stack trace: il messaggio sta all'inizio.
+def diagnosis(json)
+  lines = []
+  begin
+    lines.concat(JSON.parse(File.read(json)).fetch("messages", []).flat_map(&:lines))
+  rescue JSON::ParserError, Errno::ENOENT
+    nil
+  end
+  err = stderr_path(json)
+  lines.concat(File.readlines(err)) if File.file?(err)
+  lines.map(&:rstrip).reject { |line| line.empty? || line.match?(/\A\s+from /) }.first(12)
+end
+
 def read_report(json, markers)
+  # timeout -s KILL esce con 128 + 9 quando ferma rspec
+  return [:error, "timeout dopo #{TIMEOUT} s"] if @status&.exitstatus == 137
   return [:error, "report mancante o troncato"] unless File.file?(json)
   loaded = Dir.children(markers).any? { |name| File.read(File.join(markers, name)) == "loaded" }
   return [:error, "le spec non hanno caricato il file mutato"] unless loaded
@@ -296,6 +319,7 @@ mutants.each do |mutant|
     end
   label = verdict.to_s.upcase
   puts "#{id}: #{label}#{detail ? " (#{detail})" : ""}"
+  diagnosis(json).each { |line| puts "    #{line}" } if verdict == :error
   results << verdict
 ensure
   # il mutante successivo parte dalla copia originale, anche se cambia un altro file
