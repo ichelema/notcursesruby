@@ -1,26 +1,27 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #74 (lotto 38, gruppo Z, ICH-684), merge `4662ea3`. ICH-684 è a Done.
-- Chiusura del lotto 38 fatta: memoria (`42e4750`), commento di chiusura sulla PR #74, commento di chiusura su
-  ICH-684 e commento «Decisioni del piano» aggiornato (R1, R3, R5), retain in Hindsight (operazione
-  `1ca1acae-7642-405a-b3e0-be6c48a1532c`). Il record delle metriche della PR #74 lo scrive `5_remove-worktree` dopo
+- Ultimo merge su `master`: PR #75 (lotto 39, gruppo AQ, ICH-694), merge `8b65807`: `bin/mutate` e la regola 28 sui
+  mutanti; `bin/` non è più esclusa da RuboCop. ICH-694 è a Done.
+- Chiusura del lotto 39 fatta: memoria (`79b57bb`), commento con l'esito di verify e review sulla PR #75, commenti
+  «Decisioni del piano» e «Decisioni dopo la review» su ICH-694, retain in Hindsight (operazione
+  `f213e1ee-cf29-4a56-b570-f9d75f7f7978`). Il record delle metriche della PR #75 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI su `master` del commit `8eba52f` verde su tutti i 10 job (run `48872530412`). Quel commit,
-  fuori dai lotti su richiesta dell'utente, ha spostato `gate` e `spec31` da `.claude/scripts/` a `bin/`; prima del
-  push il gate completo era verde in un worktree di prova (1855 esempi, seme 56578). I commit dopo sono solo memoria
-  e handoff, con `[skip ci]`.
-- ICH-694 (Improvement Medium, in Backlog) è stata aperta l'11 dicembre 2026 su richiesta dell'utente: `bin/mutate`
-  e la regola dei mutanti. È il gruppo AQ di [memory/piano.md](memory/piano.md), il prossimo lotto.
-- Il lotto 38 ha aperto due Bug Low, presenti anche prima: ICH-689 (gruppo AO di
-  [memory/piano.md](memory/piano.md): con il genitore più stretto della barra di `Menu` la sezione dopo `:right`
-  sparisce e il C sottolinea uno spazio) e ICH-690 (gruppo AP: la scorciatoia di una voce è sottolineata nella cella
-  sbagliata dopo un grapheme di più codepoint).
+- Ultima suite: CI dell'ultimo commit della PR #75 (`b47bacc`) verde su tutti i 10 job (run `49014013005`); il merge
+  `8b65807` ha lo stesso albero. Gate completo locale verde (1878 esempi, seme 64012). I commit dopo sono solo
+  memoria e handoff, con `[skip ci]`.
+- Il lotto 39 ha aperto ICH-711 (Bug Low, gruppo AR di [memory/piano.md](memory/piano.md)): `bin/gate` lanciato da un
+  terminale interattivo potrebbe fermarsi su `SIGTTOU`, come faceva `bin/mutate`; non ancora riprodotto.
+- File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
+  strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
+  (379 commit su 986 toccano quei file) è solo pianificata, nel piano
+  `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna
+  esecuzione senza una conferma esplicita dell'utente (regola 13).
 - Le pagine «Decisions» e «Conventions» del bank Hindsight possono dire ancora la regola del lotto 35 sulle
   scorciatoie di sezione (somma dei `wcwidth` uguale a `ncstrwidth`): oggi è falsa. Vale la voce «Sezioni di
   `Menu.new`» di [memory/lezioni.md](memory/lezioni.md), «Scelte di design chiuse».
@@ -49,40 +50,26 @@ Aggiornato il 2026-12-11. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Prima di un lotto nuovo chiedi all'utente la scelta sui file di Claude nel repository pubblico, la prima voce di
-   «Decisioni che servono all'utente»: l'utente vuole chiuderla prima di riprendere i lotti.
-4. Lotto 39, gruppo AQ di [memory/piano.md](memory/piano.md), scelta dell'utente del 2026-12-11: ICH-694
-   (Improvement Medium), `bin/mutate` e la regola dei mutanti, prefisso `improvments`. La issue ha quattro scelte
-   aperte (regola 14): chiedile dentro `2_work-issue`, prima del piano. Esegui il passo 0 (problema, causa, dati,
-   scelte aperte, con un esempio), poi proponi:
+3. Lotto 40, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
+   (Medium) e ICH-659 (Low), sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono un'identità
+   per ogni cattura, da progettare insieme. È il primo lotto con la regola 28: il piano di `2_work-issue` elenca i
+   mutanti dei fix con un confine, e `bin/mutate` li esegue prima della PR. Esegui il passo 0 (problema, causa,
+   dati, scelte aperte, con un esempio), poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-694
+   /trinity:workflow:1_create-worktree master ICH-658 ICH-659
    ```
-
-5. Dopo il lotto 39 viene il gruppo AE, il prossimo nell'ordine dei bug Medium: ICH-658 (Medium) e ICH-659 (Low),
-   sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono un'identità per ogni cattura, da
-   progettare insieme.
 
 ## Decisioni che servono all'utente
 
-- I file di Claude nel repository pubblico (richiesta dell'utente dell'11 dicembre 2026, da chiudere prima dei
-  lotti): l'utente non vuole che `CLAUDE.md`, `handoff.md`, `.mcp.json`, `hindsight.config.json`, `memory/` e
-  `.claude/` siano visibili su GitHub, con le stesse funzioni di oggi. Sono 33 file tracciati; 375 commit su 982 li
-  toccano, e 27 PR su 74 li cambiano dentro il branch del lotto. Strategie confrontate, nessuna scelta: (1)
-  repository privato, come `hindsight-mod`: nessun cambio per l'agente, ma la CI consuma circa 27 000 minuti in 30
-  giorni (86 minuti di job per run, 320 run); (2) secondo repository privato sulla stessa cartella, e link nei
-  worktree creati da un hook `post-checkout` di Git; (4) solo sul disco, senza storia. Scartata: la copia nei
-  worktree (Worktrunk o un hook di Claude Code), perché perde i cambi fatti nel lotto. Scelta a parte: lasciare o
-  riscrivere la storia pubblica. Il confronto è nella pagina
-  `/home/ichelema/.claude/tmp/notcursesruby-file-claude/meccanismo.html`, fuori dal repository. Fatti provati su
-  link di prova: Read attraverso un link riesce; Edit su un link a un file si ferma con un errore; Edit dentro un
-  link a una cartella riesce; `ugrep -r` e `bfs` dalla radice non entrano nei link.
-- Il posto nell'ordine delle 27 issue ancora senza un posto: ICH-690 (gruppo AP), ICH-689 (gruppo AO), ICH-688
-  (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673, ICH-674 e ICH-675
-  (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647, ICH-646, ICH-642,
-  ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621, ICH-624) e Q
-  (ICH-622).
+- Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
+  una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
+  locali» quando `wt` sarà operativo.
+- Il posto nell'ordine delle 28 issue ancora senza un posto: ICH-711 (gruppo AR), ICH-690 (gruppo AP), ICH-689
+  (gruppo AO), ICH-688 (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673,
+  ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647,
+  ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621,
+  ICH-624) e Q (ICH-622).
 - Prima del fix di ICH-689, la strada (regola 14): il limite nello YARD di `Menu`, un trampolino Ruby al posto del
   callback nativo `resize_menu`, oppure un fix nel C a monte.
 - Prima del fix di ICH-690, la strada (regola 14): lo stesso controllo di ICH-684 per le scorciatoie delle voci
