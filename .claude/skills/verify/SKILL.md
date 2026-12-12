@@ -210,3 +210,24 @@ contare quello che il programma ha scritto). Per i casi senza terminale basta
   e conta i descrittori in `/proc/self/fd` prima e dopo.
 - Le finestre di un solo punto di codice (una seconda eccezione in una riga precisa) non hanno un innesco
   affidabile dall'API pubblica: le coprono le spec con `TracePoint`.
+
+## Script di `bin/` (CLI)
+
+Per gli script del progetto, per esempio `bin/mutate`, la superficie è la riga di comando, non la gem.
+
+- Lancia lo script dalla radice del worktree: `mise -C <worktree> x -- <worktree>/bin/mutate <lista>.yml`. Le
+  liste YAML vanno in `~/.claude/tmp/verify.*`, fuori dal worktree.
+- Provalo in due modi: senza terminale, come lo lancia l'agente con il tool Bash, e da un terminale interattivo
+  dentro tmux: `tmux -L <nome> new-session -d -s v -x 160 -y 40 -c <worktree> zsh -f`, poi `send-keys` e
+  `capture-pane -p`. Nel terminale un processo figlio in un process group in background si ferma su `SIGTTOU`
+  quando una spec apre `/dev/tty`: guarda `ps -o pid,pgid,tpgid,stat,cmd --forest -g <sid>`, dove `T` nella
+  colonna `STAT` vuol dire fermo. Alla fine `tmux -L <nome> kill-server`.
+- Ctrl-C da tmux (`send-keys -t v C-c`): controlla il codice d'uscita, lo stderr, i processi rimasti
+  (`pgrep -af '/bin/rspec( |$)'`) e le cartelle temporanee dello script.
+- Il percorso della suite intera di `bin/mutate` si prova con un mutante che cambia solo un commento di `lib/`:
+  circa 7 minuti, in background.
+- Trappole: ogni file di `lib/` viene caricato da `require "notcurses"`, quindi il caso «file non caricato» si
+  prova con una spec che non carica la libreria (per esempio `spec/ci_workflow_spec.rb`). Due esecuzioni insieme
+  non vanno: la seconda esce con 2 per «un'altra suite». Un `to` con backslash si prova su un progetto di prova
+  (una cartella con `git init`, un file di `lib/`, una spec e una copia dello script), perché nel repository il
+  testo finale del file mutato non si vede.
