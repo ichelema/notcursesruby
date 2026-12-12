@@ -119,6 +119,11 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   issue la spec che fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix
   (ultima issue del lotto, ultimo fix di un round di review), la suite della regola 11 è la suite
   con la coverage del gate: non eseguire prima la suite senza coverage.
+- **`[skip ci]`**: solo nel messaggio di un commit di sola documentazione o memoria. Su un branch di
+  PR GitHub guarda solo l'ultimo commit: con `[skip ci]` lì la CI non parte per tutto il push,
+  anche per i commit con codice. Se il push contiene codice, il suo ultimo commit non ha
+  `[skip ci]`, anche quando cambia solo documenti (lotto 39: il commit di memoria che chiudeva i
+  fix della review l'aveva, e la CI dei fix non sarebbe partita).
 - **Diff prima del commit**: non rileggere per intero il diff del codice che hai scritto nella
   sessione, perché le modifiche sono già nel contesto. Per controllare file e perimetro bastano
   `git diff --stat origin/master` (commit e modifiche non committate) e `git status --short` (file
