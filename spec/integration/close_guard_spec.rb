@@ -1560,7 +1560,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
 
     it "Visual#at: il gestore che chiude e chiama decode in un Fiber nuovo non anticipa ncvisual_destroy" do
       hook, action, = ops.fetch("at")
-      handler = "v.close\nFiber.new { #{call_body("v.decode")} }.resume"
+      handler = "v.close\n#{launchers.fetch("Fiber.new { }.resume").call(call_body("v.decode"))}"
       expect_exit("EXPECTED = [:closed_error, :at, :destroy]\n#{script(hook, action, handler)}")
     end
 
