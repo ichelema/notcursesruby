@@ -12,14 +12,14 @@ module Notcurses
   # esegue l'ultima operazione che esce, nel suo thread. Lo stesso vale per
   # +ncvisual_destroy+ di un {Visual#close} chiamato dentro un'operazione del
   # thread corrente (un gestore +trap+, vedi {running_here?}), e per quello
-  # che l'uscita di {Visual#decode}, {Visual#decode_loop} o {Visual#stream}
-  # su un visual chiuso esegue dentro un'altra operazione del thread
-  # (ICH-668). Il contatore è unico per il processo perché notcurses ammette
-  # un solo contesto.
+  # che l'uscita di un metodo di {Visual} su un visual chiuso durante il
+  # metodo esegue dentro la sua operazione o dentro un'altra operazione del
+  # thread (ICH-668, ICH-682). Il contatore è unico per il processo perché
+  # notcurses ammette un solo contesto.
   #
-  # Un oggetto può essere in coda più volte (un close ripetuto, o l'hook
-  # at_exit, rimette in coda una chiusura che un'eccezione asincrona ha tolto
-  # dalla coda): +release_native!+ esegue la chiusura una volta sola.
+  # Un oggetto è in coda al massimo una volta ({defer}); un close ripetuto, o
+  # l'hook at_exit, rimette in coda una chiusura che un'eccezione asincrona ha
+  # tolto dalla coda, e +release_native!+ esegue la chiusura una volta sola.
   #
   # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
   # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
@@ -228,19 +228,23 @@ module Notcurses
       end
 
       # Mette in coda la chiusura fisica di obj (+release_native!+). Il
-      # chiamante ha già segnato obj chiuso per le chiamate nuove.
+      # chiamante ha già segnato obj chiuso per le chiamate nuove. Un oggetto
+      # già in coda non entra una seconda volta: l'uscita di ogni metodo su un
+      # visual chiuso e non ancora distrutto chiede di nuovo la chiusura
+      # (ICH-682).
       #
       # @param obj [Context, Direct, Visual]
       # @return [nil]
       def defer(obj)
-        @pending << obj
+        @pending << obj unless @pending.any? { |queued| queued.equal?(obj) }
         nil
       end
 
       # true se il thread corrente è dentro un'operazione del wrapper: per
       # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
-      # Fiber, quindi costa solo a chi lo chiama ({Visual#close}); nel Fiber
-      # nuovo di {blocking} su Ruby 3.1 legge il segno di blocking. Un
+      # Fiber, quindi costa solo a chi lo chiama ({Visual#close} e l'uscita di
+      # un metodo di {Visual} su un visual chiuso); nel Fiber nuovo di
+      # {blocking} su Ruby 3.1 legge il segno di blocking. Un
       # gestore +trap+ che gira nell'+ensure+ di una {run}, dopo che ha tolto
       # la sua operazione, vede ancora il suo frame: la risposta può essere
       # vera, e la chiusura va in coda fino all'uscita dell'ultima operazione

@@ -7,6 +7,11 @@
 # Util.ptr_of) gira dentro un'operazione protetta, così un close da un gestore
 # trap o da un altro thread non libera il puntatore prima dell'ultimo uso.
 # L'audit a runtime (spec/support/guard_audit.rb) controlla i chiamanti.
+# La libreria si carica anche se il controllo legge solo i sorgenti:
+# bin/mutate accetta un mutante fermato da queste spec solo se il file
+# mutato risulta caricato.
+require "notcurses"
+
 RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
   before(:all) do
     require "prism"
@@ -88,5 +93,87 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
     end
     expect(missing).to be_empty, "metodi senza Guard.run: #{missing.join(", ")}"
     expect(exceptions.keys - seen).to be_empty, "eccezioni non più usate: #{(exceptions.keys - seen).join(", ")}"
+  end
+
+  # ICH-682: un close durante un'operazione sul visual trova il visual occupato
+  # e lascia la distruzione all'uscita di visual_guard. Vale solo se ogni
+  # lettura del puntatore sta dentro il blocco: un to_ptr prima del blocco
+  # lascia una finestra in cui il close distrugge subito.
+  def visual_pin_exceptions = {
+    "release_native!" => "ncvisual_destroy: la esegue close o l'ultima operazione sul visual",
+    "reshape_free!" => "to_ptr solo come controllo di chiusura, dentro il pin del metodo che la chiama"
+  }
+
+  # Letture del puntatore del visual (to_ptr senza ricevitore o con self, @ptr)
+  # nei metodi d'istanza di Visual: [metodo, riga, dentro visual_guard].
+  def visual_pointer_reads
+    finder = Class.new(Prism::Visitor) do
+      attr_reader :reads
+
+      def initialize
+        @reads = []
+        @scopes = []
+        @defs = []
+        @pins = 0
+        super
+      end
+
+      def visit_class_node(node) = scoped(node) { super }
+
+      def visit_module_node(node) = scoped(node) { super }
+
+      def visit_def_node(node)
+        @defs.push(node)
+        super
+      ensure
+        @defs.pop
+      end
+
+      def visit_call_node(node)
+        if node.name == :visual_guard && node.receiver.nil? && node.block
+          visit(node.arguments) if node.arguments
+          @pins += 1
+          begin
+            visit(node.block)
+          ensure
+            @pins -= 1
+          end
+          return
+        end
+        read(node) if node.name == :to_ptr && (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+        super
+      end
+
+      def visit_instance_variable_read_node(node)
+        read(node) if node.name == :@ptr
+        super
+      end
+
+      private
+
+      def scoped(node)
+        @scopes.push(node.constant_path.slice)
+        yield
+      ensure
+        @scopes.pop
+      end
+
+      def read(node)
+        d = @defs.last
+        return unless d && d.receiver.nil? && @scopes.last == "Visual"
+
+        @reads << [d.name.to_s, node.location.start_line, @pins.positive?]
+      end
+    end.new
+    Prism.parse_file(File.join(lib_dir, "visual.rb")).value.accept(finder)
+    finder.reads
+  end
+
+  it "in visual.rb il puntatore del visual si legge solo dentro visual_guard (ICH-682)" do
+    reads = visual_pointer_reads
+    outside = reads.reject { |name, _, pinned| pinned || visual_pin_exceptions.key?(name) }
+    expect(outside.map { |name, line, _| "#{name} (riga #{line})" }).to be_empty
+    unused = visual_pin_exceptions.keys - reads.map(&:first)
+    expect(unused).to be_empty, "eccezioni non più usate: #{unused.join(", ")}"
   end
 end
