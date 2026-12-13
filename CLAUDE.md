@@ -117,8 +117,9 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   precedente.
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope (regola 15). Per ogni
   issue la spec che fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix
-  (ultima issue del lotto, ultimo fix di un round di review), la suite della regola 11 è la suite
-  con la coverage del gate: non eseguire prima la suite senza coverage.
+  (ultima issue del lotto), la suite della regola 11 è la suite con la coverage del gate: non eseguire
+  prima la suite senza coverage. Per un round di fix della review vale «Dopo un round di fix della
+  review».
 - **`[skip ci]`**: solo nel messaggio di un commit di sola documentazione o memoria. Su un branch di
   PR GitHub guarda solo l'ultimo commit: con `[skip ci]` lì la CI non parte per tutto il push,
   anche per i commit con codice. Se il push contiene codice, il suo ultimo commit non ha
@@ -143,7 +144,7 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 - **Script di `bin/`**: se il lotto aggiunge o cambia uno script di `bin/`, il piano di
   `2_work-issue` elenca i casi della «Checklist di uno script di `bin/`» della skill `verify` che lo
   script incontra, ognuno con la sua spec.
-- **Prima della PR e dopo ogni round di fix della review** (eccezioni in «Gate leggero»): suite
+- **Prima della PR** (eccezione in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
   `bundle exec rubocop`. La CI controlla l'ordine casuale e la soglia della coverage: un controllo
@@ -155,14 +156,19 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   cambiate anche con `bin/spec31` (regola 21). Prova sulla superficie ogni consiglio
   nuovo nei messaggi d'errore, nello YARD o nel `CHANGELOG` (regola 22): elenca nel piano di
   `2_work-issue` i consigli e come provarli.
+- **Dopo un round di fix della review** (scelta dell'utente del 2026-12-13): niente gate locale. In locale
+  esegui le spec dei file del diff del round e quelle del codice che li usa (come la regola 24),
+  `bin/mutate` sui mutanti dei fix con un confine (regola 28), `bin/spec31` se il round tocca grapheme
+  o Unicode (regola 21) e `bundle exec rubocop`; poi fai il push. Il gate del round è la CI (suite con
+  la coverage e 5 ordini casuali): seguila con `gh pr checks <n> --watch` prima della review
+  successiva e prima del merge. Se la CI è rossa, vale «Fallimento inatteso».
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non
   spiega, prima del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e
   difetti sospetti), la sezione «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un
   recall sul sintomo (nome della spec, messaggio d'errore, job della CI). Se il fallimento è già
   noto, segui quello che dice la memoria; altrimenti applica la regola del gate sopra (ripetizione
   con `--rand N`) e la regola 16.
-- **Gate leggero**: alla fine di `2_work-simplify`, e dopo un round di fix della review che non
-  cambia il comportamento (refactor, rinomine, commenti, YARD), esegui solo la suite con la coverage
+- **Gate leggero**: alla fine di `2_work-simplify` esegui solo la suite con la coverage
   e `bundle exec rubocop`, senza la suite in ordine casuale: il codice è già passato da un gate
   completo, e la CI prova 5 ordini casuali. Usa il gate completo se la modifica cambia file in `spec/`:
   hook, `let!` e helper condivisi possono creare una dipendenza dall'ordine.

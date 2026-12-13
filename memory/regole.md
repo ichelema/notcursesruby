@@ -37,6 +37,8 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 9. Ogni metodo pubblico ha un commento YARD con `@param`, `@return` e `@raise`.
 10. Dipendenze runtime: solo la gem `ffi`. Ruby >= 3.1.
 11. Ogni fix parte da una spec che fallisce sul codice attuale: prima la spec, poi il fix, poi la suite completa.
+    Per i fix di un round di review la suite completa è quella della CI sul push del round (`CLAUDE.md`, «Dopo un
+    round di fix della review»).
     Una spec di un crash (SIGSEGV, abort, double free) o di un blocco esegue il caso in un processo figlio con un
     timeout e controlla lo stato di uscita, così la suite sopravvive anche prima del fix. Un bug di notcurses nuovo
     va in [bug-notcurses.md](bug-notcurses.md), nella tabella della sua area. Ogni fix ha una voce in "Corretto" di

@@ -66,12 +66,14 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651,
   ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P
   (ICH-621, ICH-624) e Q (ICH-622).
-- Tempi del workflow (proposta del 2026-12-13, nessuna decisione): nel lotto 40 ogni giro di fix della review è
-  costato circa 17 minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Le leve
-  proposte: una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per
-  i lotti con una macchina a stati; dopo i fix della review solo le spec toccate e RuboCop in locale, con la CI come
-  gate (cambia la regola «Prima della PR e dopo ogni round di fix della review» di [CLAUDE.md](CLAUDE.md)); la
-  review lanciata insieme alla CI; la suite della CI divisa in due parti per job (serve unire la coverage).
+- Tempi del workflow (proposte del 2026-12-13): nel lotto 40 ogni giro di fix della review è costato circa 17
+  minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Deciso il 2026-12-13: dopo i
+  fix della review niente gate locale, la CI fa da gate («Dopo un round di fix della review» in
+  [CLAUDE.md](CLAUDE.md), regola 11). Restano da decidere: una review più forte al primo giro
+  (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per i lotti con una macchina a stati; la review
+  lanciata insieme alla CI; la suite della CI divisa in due parti per job (serve unire la coverage); il commento in
+  testa a `bin/gate` («dopo ogni round di fix di una review») da allineare alla regola nuova, con un commit che fa
+  partire la CI.
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
   una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
   locali» quando `wt` sarà operativo.
