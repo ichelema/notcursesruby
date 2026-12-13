@@ -98,7 +98,9 @@ module Notcurses
       # La cattura del drag di una pressione: il componente catturato, nil
       # quando la cattura cade. È pronta alla fine del cambio di focus della
       # pressione: un oggetto per pressione, così il codice che gira nel
-      # frattempo non può farla tornare dopo averla fatta cadere.
+      # frattempo non può farla tornare dopo averla fatta cadere. Non uno
+      # Struct: l'elenco dei rilasci in consegna la toglie con Array#delete,
+      # che confronta con ==, e due catture uguali sono comunque diverse.
       class Capture
         attr_accessor :target, :ready
 
@@ -344,8 +346,9 @@ module Notcurses
       # Il componente si nasconde o si chiude: la cattura del drag nel
       # componente (o in un suo discendente) cade subito, anche se torna
       # visibile prima del movimento dopo; anche la cattura di una pressione
-      # che sta cambiando il focus o di un rilascio in consegna. Lo chiamano {#release_focus} e
-      # {Component#layout}, prima del resize del piano, che può sollevare.
+      # che sta cambiando il focus o di un rilascio in consegna. Lo chiamano
+      # {#release_focus} e {Component#layout}, prima del resize del piano,
+      # che può sollevare.
       #
       # @param component [Component]
       # @return [void]
