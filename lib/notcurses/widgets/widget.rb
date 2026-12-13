@@ -47,15 +47,25 @@ module Notcurses
     # dell'operazione interrotta: fino ad allora il widget resta aperto. Un
     # errore della distruzione esce dall'operazione interrotta (ICH-540).
     #
+    # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
+    # o un thread creato da un gestore +trap+, un thread non principale: i
+    # casi e i limiti di {Plane#close}), la distruzione aspetta che nessuna
+    # operazione sia in corso nel processo: fino ad allora il widget resta
+    # aperto, e un errore della distruzione diventa un avviso su stderr
+    # (ICH-725).
+    #
     # @return [nil]
     # @raise [WidgetError] dentro un callback chiamato da notcurses (il C sta
     #   ancora usando il widget)
     def close
-      return close_now unless Guard.interrupting?
+      mode = Guard.deferral
+      return close_now unless mode
       return nil if @closed
 
       @context.check_not_in_callback!("#{self.class.name}#close", WidgetError)
-      Guard.later { close_now }
+      return Guard.later { close_now } if mode == :fiber
+
+      Guard.defer_idle(@idle_close ||= Guard::IdleJob.new { close_now })
     end
     alias_method :destroy, :close
 

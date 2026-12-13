@@ -313,16 +313,37 @@ module Notcurses
     # un render nel gestore lo disegna ancora. Un errore della distruzione
     # esce dall'operazione interrotta (ICH-540).
     #
+    # Con un'operazione del wrapper in corso che non è del chiamante, la
+    # distruzione aspetta che nessuna operazione sia in corso nel processo, e
+    # fino ad allora il piano resta aperto ({#closed?} è false al ritorno).
+    # Vale dentro un gestore +trap+ per un Fiber o un thread creato dal
+    # gestore (<tt>Thread.new { plane.close }.join</tt>) e per il gestore a
+    # riposo mentre un altro thread è in un'operazione, e fuori dai gestori
+    # per un thread non principale. Un'operazione lunga di un altro thread
+    # (per esempio {Visual#stream}) tiene quindi aperto il piano fino alla sua
+    # uscita. La distruzione gira nel thread che esce per ultimo dalle
+    # operazioni: un suo errore diventa un avviso su stderr (ICH-725).
+    #
+    # Limiti: il thread principale fuori dai gestori distrugge subito, anche
+    # se un altro thread sta usando il piano (un contesto si usa da un thread
+    # alla volta); lo stesso vale per un Fiber o un Enumerator creato fuori
+    # dal gestore e ripreso dentro il gestore, e per un gestore che chiude,
+    # dall'operazione che ha interrotto nel thread principale, un piano in
+    # uso in un altro thread.
+    #
     # @return [nil]
     # @raise [PlaneError] dentro un callback chiamato da notcurses, o se
     #   notcurses segnala un errore nel riaggancio dei figli (in questo caso il
     #   piano risulta comunque distrutto)
     def close
-      return close_now unless Guard.interrupting?
+      mode = Guard.deferral
+      return close_now unless mode
       return nil if closed? || !@owned
 
       @context.check_not_in_callback!("Plane#close", PlaneError)
-      Guard.later { close_now }
+      return Guard.later { close_now } if mode == :fiber
+
+      Guard.defer_idle(@idle_close ||= Guard::IdleJob.new { close_now })
     end
     alias_method :destroy, :close
 
@@ -336,16 +357,33 @@ module Notcurses
     # {Widget#close} chiamato prima nello stesso gestore, rinviato anche lui
     # (ICH-540).
     #
+    # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
+    # o un thread creato da un gestore +trap+, un thread non principale: i
+    # casi e i limiti di {#close}), la distruzione aspetta che nessuna
+    # operazione sia in corso nel processo. Subito avvengono solo i controlli
+    # sul piano chiuso, non posseduto o dentro un callback; un errore degli
+    # altri controlli o della distruzione diventa un avviso su stderr, e la
+    # famiglia resta aperta (ICH-725).
+    #
     # @return [nil]
     # @raise [PlaneError] se un discendente è il piano di un widget aperto
     #   (chiudi prima il widget), se il piano non è posseduto, dentro un
     #   callback chiamato da notcurses, o se notcurses segnala un errore
     # @raise [ClosedError] se il piano è chiuso
     def family_destroy
-      return family_destroy_now unless Guard.interrupting?
+      mode = Guard.deferral
+      return family_destroy_now unless mode
 
-      family_victims(widgets: false)
-      Guard.later { family_destroy_now }
+      if mode == :fiber
+        family_victims(widgets: false)
+        return Guard.later { family_destroy_now }
+      end
+      # a riposo: solo i controlli che non entrano in Guard.run (vedi Guard.defer_idle)
+      raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
+      raise PlaneError, "family_destroy: il piano non è posseduto dal wrapper" unless @owned
+
+      @context.check_not_in_callback!("Plane#family_destroy", PlaneError)
+      Guard.defer_idle(@idle_family ||= Guard::IdleJob.new { family_destroy_now })
     end
 
     # --- creazione ---
