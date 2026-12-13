@@ -1331,29 +1331,28 @@ module Notcurses
     # Esegue il blocco con il ncvisual* da disegnare e, se la regione non è
     # l'immagine intera, [righe, colonne, begy, begx] del visual: il ncvisual*
     # è allora una copia temporanea della regione. ptr è il puntatore del
-    # visual, letto dal chiamante dentro visual_guard (ICH-682).
+    # visual, letto dal chiamante dentro la sua Guard.run e visual_guard
+    # (ICH-682).
     def with_region(ptr, begy, begx, leny, lenx)
-      Guard.run do
-        rows, cols = Internal.pixel_dims(ptr)
-        Util.uint!(begy, "begy")
-        Util.uint!(begx, "begx")
-        Util.uint!(leny, "leny")
-        Util.uint!(lenx, "lenx")
-        raise ArgumentError, "regione da (#{begy}, #{begx}) fuori dal visual #{rows}x#{cols}" if begy >= rows || begx >= cols
+      rows, cols = Internal.pixel_dims(ptr)
+      Util.uint!(begy, "begy")
+      Util.uint!(begx, "begx")
+      Util.uint!(leny, "leny")
+      Util.uint!(lenx, "lenx")
+      raise ArgumentError, "regione da (#{begy}, #{begx}) fuori dal visual #{rows}x#{cols}" if begy >= rows || begx >= cols
 
-        leny = rows - begy if leny.zero?
-        lenx = cols - begx if lenx.zero?
-        if begy + leny > rows || begx + lenx > cols
-          raise ArgumentError, "regione (#{begy}, #{begx}) #{leny}x#{lenx} fuori dal visual #{rows}x#{cols}"
-        end
-        return yield(ptr, nil) if leny == rows && lenx == cols
+      leny = rows - begy if leny.zero?
+      lenx = cols - begx if lenx.zero?
+      if begy + leny > rows || begx + lenx > cols
+        raise ArgumentError, "regione (#{begy}, #{begx}) #{leny}x#{lenx} fuori dal visual #{rows}x#{cols}"
+      end
+      return yield(ptr, nil) if leny == rows && lenx == cols
 
-        copy = Internal.crop(ptr, begy, begx, leny, lenx)
-        begin
-          yield copy, [rows, cols, begy, begx]
-        ensure
-          FFI.ncvisual_destroy(copy)
-        end
+      copy = Internal.crop(ptr, begy, begx, leny, lenx)
+      begin
+        yield copy, [rows, cols, begy, begx]
+      ensure
+        FFI.ncvisual_destroy(copy)
       end
     end
 
