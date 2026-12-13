@@ -67,6 +67,14 @@ RSpec.describe Notcurses::Guard do
     expect(root.releases).to eq(1)
   end
 
+  # ICH-682: ogni uscita di un'operazione su un visual chiuso e non ancora distrutto chiede di nuovo la chiusura
+  it "defer non mette in coda due volte lo stesso oggetto" do
+    described_class.run do
+      3.times { described_class.defer(root) }
+    end
+    expect(root.releases).to eq(1)
+  end
+
   it "senza operazioni in corso settle_if_idle esegue subito la chiusura" do
     described_class.defer(root)
     described_class.settle_if_idle

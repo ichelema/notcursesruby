@@ -188,6 +188,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Visual` non usa più un visual già distrutto quando un gestore `trap` lo chiude da un Fiber o da un thread
+  nuovo, o lo chiude mentre un altro thread lo usa (ICH-682). Solo `decode`, `decode_loop` e `stream` occupavano
+  il visual: un `close` durante gli altri metodi, o un `decode` chiamato dal gestore in un Fiber o in un thread
+  nuovo, chiamava subito `ncvisual_destroy`, e `rotate`, `blit` o `at` usavano poi memoria liberata. Ora ogni
+  metodo d'istanza di `Visual` occupa il visual mentre usa il puntatore, e la distruzione avviene dopo la fine del
+  metodo: dopo `decode`, `decode_loop` e `stream` al loro ritorno, come prima; dopo gli altri metodi quando
+  nessuna operazione del wrapper è in corso nel processo. Costo misurato (visual 64x64, un solo thread, senza
+  YJIT, Ruby 4.0.7 e 3.1.7): `at`, `set` e `polyfill` costano come prima (differenze fra -0,12 e +0,05 µs),
+  perché il controllo delle coordinate non chiama più `dims`; il caso peggiore è `dims`, +0,16-0,23 µs (da
+  0,90-1,05 a 1,09-1,21 µs).
 - `Notcurses::UI::App`: il rilascio del drag non sale più ai contenitori se il callback del componente catturato fa
   cadere la cattura e la ripristina nella stessa consegna, per esempio aprendo e chiudendo un `Dialog` o nascondendo
   e rimostrando il componente (ICH-659). Il rilascio controllava solo lo stato finale del componente, e un
