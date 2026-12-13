@@ -51,8 +51,8 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
 3. L'ordine dei lavori è finito: chiedi all'utente il prossimo gruppo, con AskUserQuestion, fra quelli di
-   «Decisioni che servono all'utente». Restano due bug Medium, ICH-682 (gruppo AK) e ICH-688 (gruppo AN, Low ma con
-   la strada già proposta): proponi per primo ICH-682, l'unico Medium rimasto. Dopo la scelta, aggiorna «Ordine dei
+   «Decisioni che servono all'utente». L'unico bug Medium rimasto è ICH-682 (gruppo AK): proponilo per primo, con la
+   domanda sulla sua strada (regola 14) che va poi in `2_work-issue`. Dopo la scelta, aggiorna «Ordine dei
    lavori» di [memory/piano.md](memory/piano.md), esegui il passo 0 del lotto 41 e proponi:
 
    ```text
