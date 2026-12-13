@@ -143,13 +143,14 @@ jobs:
         if: matrix.suite == 'normal'
         run: |
           args=()
-          [[ "${{ matrix.full }}" == true ]] && args=(--require ./spec/support/coverage.rb)
-          timeout -k 5 -s KILL 600 bundle exec rspec "${args[@]}" < /dev/null
+          [[ "${{ matrix.full }}" == true ]] && args=(--coverage)
+          # 4 processi (bin/pspec): il runner ha 4 CPU e molte spec aspettano pty e processi figli
+          timeout -k 10 -s TERM 700 bin/pspec "${args[@]}" < /dev/null
 
-      # il seme compare nel log ("Randomized with seed N"): rspec --order rand:N lo riproduce
+      # un solo seme per tutti i processi, nel log ("Randomized with seed N"): bin/pspec --order rand:N lo riproduce
       - name: Suite in ordine casuale
         if: matrix.suite == 'random'
-        run: timeout -k 5 -s KILL 600 bundle exec rspec --order rand < /dev/null
+        run: timeout -k 10 -s TERM 700 bin/pspec --order rand < /dev/null
 
       # con spec fallite SimpleCov non scrive .last_run.json (il report HTML sì)
       - name: Riepilogo della coverage
