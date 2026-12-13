@@ -1902,6 +1902,133 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         RUBY
         expect(output).not_to include("chiusura rinviata fallita")
       end
+
+      # tre richieste alternate fra le due code, e un close ripetuto: l'ordine
+      # resta quello delle richieste (seconda review della PR #78)
+      {
+        "other.close; #{launcher} con bar.close; parent.family_destroy" =>
+          ["other.close", wrap.call("bar.close"), "parent.family_destroy"],
+        "#{launcher} con bar.close; parent.family_destroy; di nuovo bar.close" =>
+          [wrap.call("bar.close"), "parent.family_destroy", wrap.call("bar.close")]
+      }.each do |title, calls|
+        it "gestore { #{title} }: nessun errore, il widget e poi la famiglia" do
+          output = expect_exit(<<~RUBY)
+            #{prelude}
+            #{plane_hooks}
+            #{idle_hooks}
+            parent = nc.stdplane.create_child(rows: 3, cols: 10)
+            bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+            other = nc.stdplane.create_child(rows: 1, cols: 1)
+            err = nil
+            trap('USR1') do
+              #{calls.join("\n              ")}
+            end
+            $log.clear
+            $armed = :dim
+            begin
+              nc.stdplane.dims
+            rescue Notcurses::Error => e
+              err = e
+            end
+            puts "err=\#{err&.message} log=\#{$log.inspect}"
+            order = [$log.index(:ncprogbar_destroy), $log.index(:ncplane_family_destroy)]
+            ok = err.nil? && bar.closed? && parent.closed? && order.all? && order[0] < order[1] &&
+              $log.count(:ncprogbar_destroy) == 1
+            nc.close
+            exit(ok ? 0 : 4)
+          RUBY
+          expect(output).not_to include("chiusura rinviata fallita")
+        end
+      end
+    end
+
+    # Un'eccezione asincrona durante la pulizia dei wrapper, dopo il
+    # distruttore C: i wrapper sono già chiusi, e il lavoro rimasto in coda
+    # non chiede altro lavoro al C (seconda review della PR #78)
+    it "Plane#family_destroy a riposo interrotto durante la pulizia dei wrapper: tutta la famiglia è chiusa" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        $calls = 0
+        $cut = false
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncplane_family_destroy(p)
+            if (($calls += 1) > 1)
+              warn "seconda chiamata di ncplane_family_destroy"
+              exit!(6)
+            end
+            $cut = true
+            super
+          end
+        end)
+        Notcurses::Plane.prepend(Module.new do
+          def invalidate!
+            super
+            return unless $cut
+
+            $cut = false
+            raise Interrupt
+          end
+        end)
+        target = nc.stdplane.create_child(rows: 3, cols: 3)
+        kids = Array.new(3) { target.create_child(rows: 1, cols: 1) }
+        trap('USR1') { Fiber.new { target.family_destroy }.resume }
+        $armed = :dim
+        interrupted = begin
+          nc.stdplane.dims
+          false
+        rescue Interrupt
+          true
+        end
+        closed = [target, *kids].map(&:closed?)
+        nc.stdplane.dims
+        nc.stdplane.dims
+        warn "interrupted=\#{interrupted} closed=\#{closed.inspect} calls=\#{$calls}"
+        nc.close
+        exit(interrupted && closed.all? && $calls == 1 ? 0 : 4)
+      RUBY
+    end
+
+    it "Plane#close a riposo interrotto durante la pulizia del wrapper: un piano preso in prestito è già chiuso" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        $calls = 0
+        $cut = false
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncplane_destroy(p)
+            if (($calls += 1) > 1)
+              warn "seconda chiamata di ncplane_destroy"
+              exit!(6)
+            end
+            $cut = true
+            super
+          end
+        end)
+        Notcurses::Context.prepend(Module.new do
+          def untrack_plane(plane)
+            return super unless $cut
+
+            $cut = false
+            raise Interrupt
+          end
+        end)
+        target = nc.stdplane.create_child(rows: 1, cols: 1)
+        borrowed = Notcurses::Plane.new(target.address_ptr, owned: false, context: nc, tracked: false)
+        trap('USR1') { Fiber.new { target.close }.resume }
+        $armed = :dim
+        interrupted = begin
+          nc.stdplane.dims
+          false
+        rescue Interrupt
+          true
+        end
+        closed = [target.closed?, borrowed.closed?]
+        nc.stdplane.dims
+        warn "interrupted=\#{interrupted} closed=\#{closed.inspect} calls=\#{$calls}"
+        nc.close
+        exit(interrupted && closed == [true, true] && $calls == 1 ? 0 : 4)
+      RUBY
     end
 
     it "Context#drop_planes dal gestore in un Fiber nuovo solleva ContextError e non distrugge niente" do

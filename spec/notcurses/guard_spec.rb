@@ -663,6 +663,36 @@ RSpec.describe Notcurses::Guard do
       expect(calls).to eq([:job])
     end
 
+    # Dentro il rescue di chi chiama, $! è un'eccezione già gestita: non è
+    # un'eccezione in volo, e non trasforma in avviso l'Interrupt di un lavoro
+    # (seconda review della PR #78)
+    it "dentro il rescue di chi chiama, l'Interrupt di un lavoro dopo una chiamata di later esce" do
+      job = described_class::IdleJob.new { raise Interrupt }
+      expect do
+        raise "già gestita"
+      rescue RuntimeError
+        described_class.run do
+          later_queue << [Fiber.current, -> {}]
+          described_class.defer_idle(job)
+        end
+      end.to raise_error(Interrupt)
+    ensure
+      described_class.forget(job)
+    end
+
+    it "una richiesta ripetuta non cambia la chiamata di later che il lavoro aspetta" do
+      job = described_class::IdleJob.new { nil }
+      first = [Fiber.current, -> {}]
+      later_queue << first
+      described_class.run do
+        described_class.defer_idle(job)
+        later_queue << [Fiber.current, -> {}]
+        described_class.defer_idle(job)
+        expect(job.after).to equal(first)
+      end
+      expect(pending_queue).to be_empty
+    end
+
     it "con una chiamata di later in attesa il lavoro aspetta, e la chiusura di un Context no" do
       calls = []
       job = described_class::IdleJob.new { calls << :job }
