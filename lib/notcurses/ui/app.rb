@@ -233,13 +233,13 @@ module Notcurses
       #
       # @return [Component, nil] il componente con il focus; nil se nessun
       #   componente visibile può averlo
-      def focus_next = cycle_focus(1)
+      def focus_next = cycle_focus(1) && @focused # i ridisegni possono averlo spostato
 
       # Passa il focus al componente precedente (Shift+Tab), in modo circolare.
       #
       # @return [Component, nil] il componente con il focus; nil se nessun
       #   componente visibile può averlo
-      def focus_prev = cycle_focus(-1)
+      def focus_prev = cycle_focus(-1) && @focused
 
       # Componente sotto un punto: il primo piano dall'alto della pila dello
       # stdplane che contiene il punto e appartiene a un componente visibile
@@ -639,7 +639,7 @@ module Notcurses
         mods = input.modifiers
         return false unless input.id == Key::TAB && !input.release? && mods.nobits?(MOD_CTRL | MOD_ALT | MOD_OTHER)
 
-        !(mods.anybits?(MOD_SHIFT) ? focus_prev : focus_next).nil?
+        !cycle_focus(mods.anybits?(MOD_SHIFT) ? -1 : 1).nil? # consumato se c'era un candidato
       end
 
       def resized(rows, cols)

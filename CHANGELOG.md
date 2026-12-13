@@ -203,8 +203,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   del cambio di focus il componente non è più visibile o nella radice attiva (per esempio un `Dialog` aperto dal suo
   `draw` che resta aperto), la pressione e il resto del drag vanno solo a `on_input`: prima la pressione arrivava al
   componente sotto la finestra modale. Se il ridisegno del componente che perde il focus chiude quello della
-  pressione, la pressione va solo a `on_input`: prima `App` lo ridisegnava già chiuso e `dispatch` sollevava
-  `ClosedError`, che dentro `run` usciva dal ciclo. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
+  pressione, la pressione va solo a `on_input`; con Tab, `focus_next` e `focus_prev` il focus passa al componente
+  successivo, e i due metodi restituiscono il componente che ha il focus: prima `App` ridisegnava il componente già
+  chiuso e sollevava `ClosedError`, che dentro `run` usciva dal ciclo. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
   componente: prima saliva ai contenitori.
 - `EventLoop#background` non blocca più il processo su Ruby 3.3 e 3.4 con molti job concorrenti che restituiscono
   molte String (ICH-619). Il thread che consegnava i risultati li riceveva con `Ractor.receive`, e quell'attesa si
