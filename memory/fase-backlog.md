@@ -124,13 +124,9 @@ Windows.
   GPT (3 finding, poi 1, poi 1, tutti corretti). Il lotto non ha aperto issue. La storia
   dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-13, dopo il lotto 40, restano 30 issue aperte: nessuna in un lotto, 28 senza lotto (con
-  ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
-  del lotto 22, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
-  ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13,
-  ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
-  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 del lotto 35, ICH-685 del lotto 36, ICH-688 del lotto 37, ICH-689 e ICH-690 del lotto 38, ICH-711 del lotto 39), ICH-463 e ICH-542 in
-  Blocked.
+- Al 2026-12-13, dopo il lotto 40 e la revisione delle decisioni aperte (ICH-711 e ICH-638 a Done, ICH-647 a
+  Canceled; aperte ICH-717, ICH-719 e ICH-720), restano 30 issue aperte: nessuna in un lotto, 28 in Backlog (26 con
+  un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -155,7 +151,7 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | ICH-604 | Low | Improvement | Eseguire i callback Ruby chiamati da notcurses in un contesto bloccante sotto un Fiber scheduler (`Util.blocking`) | Studio ICH-600, gruppo H. Commento su Linear: i trampolini con `Util.guard` sono quattro, non tre |
 | ICH-606 | Low | Improvement | Fiber scheduler di `EventLoop` (hook, `transfer`, `timeout_after`, `max_fps:`, `Error` con uno scheduler già attivo, warning di `IO::Buffer`) | Studio ICH-600, gruppo H. Bloccata da ICH-604 |
 | ICH-607 | Low | Improvement | `app.async` e `Task` (`wait`, `stop`, `alive?`, `pass`) | Studio ICH-600, gruppo H. Bloccata da ICH-606 |
-| ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606, che l'utente fa prima del fix. Il render rimandato deve partire anche senza eventi nuovi |
+| ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606. Politica scelta dall'utente il 2026-12-13: ogni render rispetta `max_fps`. Il render rimandato deve partire anche senza eventi nuovi |
 
 ## Studi di design
 
@@ -200,6 +196,8 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   2026-12-02 la PR è aperta e il difetto è ancora nel ramo principale di notcurses: lo stato si legge con
   `gh pr view 2958 -R dankamongmen/notcurses`. La review ha lasciato aperti solo finding LOW e NIT sul test e sul
   testo, non corretti per scelta dell'utente.
+- Se la CI a monte della PR #2958 fallisce o il maintainer chiede modifiche, il lavoro riapre ICH-634 e prosegue nel
+  fork (scelta dell'utente del 2026-12-13).
 - Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
   controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
   issue.

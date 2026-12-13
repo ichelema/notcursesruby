@@ -12,14 +12,19 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   `2733282b-27d0-49d2-89ed-01437af1228d`). Il record delle metriche della PR #76 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI di `master` sul merge `9659acc` verde su tutti i 10 job (run `49061666379`). I commit dopo sono
-  solo memoria e handoff, con `[skip ci]`.
-- L'ordine dei lavori scelto dall'utente finisce con il gruppo AE: le 28 issue in Backlog non hanno un posto
-  nell'ordine ([memory/piano.md](memory/piano.md)).
+- Ultima suite: CI di `master` su `136be47` verde (run `49069648660`), dopo `d96a886` (`bin/pspec` nella CI, verde,
+  run `49068653372`). I commit dopo sono solo documenti, memoria e la skill `verify`, con `[skip ci]`.
+- Decisioni aperte di questo file chiuse tutte il 2026-12-13, con l'utente: le strade scelte sono nei commenti
+  delle issue su Linear e nelle righe dei gruppi di [memory/piano.md](memory/piano.md). Ordine dei lavori nuovo:
+  prima ICH-682 (gruppo AK, unico Medium), poi le Low per file toccato. ICH-711 e ICH-638 a Done, ICH-647 a Canceled;
+  aperte ICH-717 (costo di `Plane#putstr` su testi enormi), ICH-719 (storia pubblica) e ICH-720 (sospetto Latin-1
+  di `Menu`). Prima review dei lotti con una macchina a stati: `4_review-fix-loop` ([CLAUDE.md](CLAUDE.md)).
+  `ncvt` ha le opzioni `-i FILE` e `-p LxA` per tasti e mouse (skill `verify`).
 - File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
   strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
   è solo pianificata, nel piano `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori
-  dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13).
+  dal repository, e nella issue ICH-719 (Backlog, senza posto nell'ordine): nessuna esecuzione senza una conferma
+  esplicita dell'utente (regola 13).
 - Le pagine «Decisions» e «Conventions» del bank Hindsight possono dire ancora la regola del lotto 35 sulle
   scorciatoie di sezione (somma dei `wcwidth` uguale a `ncstrwidth`): oggi è falsa. Vale la voce «Sezioni di
   `Menu.new`» di [memory/lezioni.md](memory/lezioni.md), «Scelte di design chiuse».
@@ -46,79 +51,20 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
    gh pr checks 2958 -R dankamongmen/notcurses
    ```
 
-   Riporta all'utente lo stato in una riga. Se la CI è rossa, o il maintainer ha chiesto modifiche, fermati e fai
-   all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
+   Riporta all'utente lo stato in una riga. Se la CI è rossa, o il maintainer ha chiesto modifiche, riapri ICH-634
+   e proponi all'utente il lavoro nel fork (scelta del 2026-12-13, nota «ICH-542 in Blocked» di
+   [memory/fase-backlog.md](memory/fase-backlog.md)). Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. L'ordine dei lavori è finito: chiedi all'utente il prossimo gruppo, con AskUserQuestion, fra quelli di
-   «Decisioni che servono all'utente». L'unico bug Medium rimasto è ICH-682 (gruppo AK): proponilo per primo, con la
-   domanda sulla sua strada (regola 14) che va poi in `2_work-issue`. Dopo la scelta, aggiorna «Ordine dei
-   lavori» di [memory/piano.md](memory/piano.md), esegui il passo 0 del lotto 41 e proponi:
+3. Esegui il passo 0 del lotto 41: ICH-682 (gruppo AK, Medium), scelta dell'utente del 2026-12-13. La strada non
+   è ancora scelta: dentro `2_work-issue`, prima del piano, un parere di `trinity:deep-reasoner` cerca un'altra
+   strada oltre a «PIN» e al limite nello YARD, poi l'utente sceglie (regola 14; commento del 2026-12-13 su
+   Linear). Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master <ID...>
+   /trinity:workflow:1_create-worktree master ICH-682
    ```
 
 ## Decisioni che servono all'utente
 
-- Il prossimo gruppo e il posto nell'ordine delle 28 issue in Backlog: ICH-711 (gruppo AR), ICH-690 (gruppo AP),
-  ICH-689 (gruppo AO), ICH-688 (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium),
-  ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651,
-  ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P
-  (ICH-621, ICH-624) e Q (ICH-622).
-- ICH-711 (gruppo AR): il commit `d96a886` avvia ogni rspec di `bin/pspec` in una sessione nuova
-  (`Process.setsid`), la strada proposta in [memory/piano.md](memory/piano.md), e `bin/gate` ferma le suite al
-  Ctrl-C (`stop_suites`). La prova da tmux che la issue chiede non è fatta: dopo la prova l'utente sceglie se
-  chiudere la issue oppure correggere altro.
-- Tempi del workflow: resta da decidere una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high`
-  o `4_review-fix-loop`) per i lotti con una macchina a stati. Le altre proposte del 2026-12-13 sono applicate
-  (niente gate locale dopo i fix della review, review insieme alla CI, `bin/pspec`: [CLAUDE.md](CLAUDE.md) e
-  [memory/comandi.md](memory/comandi.md)) oppure scartate (egcpool con la FFI diretta, 2,4 s su 106,7 s:
-  [memory/lezioni.md](memory/lezioni.md), «Test e coverage»).
-- Issue per il costo di `Plane#putstr` su testi enormi (4–7 volte la chiamata C su un EGC da 6 MB): l'utente sceglie
-  se aprirla (regola 16); velocizzerebbe anche le spec dell'egcpool di `plane_spec.rb`.
-- Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
-  una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
-  locali» quando `wt` sarà operativo.
-- Prima del fix di ICH-689, la strada (regola 14): il limite nello YARD di `Menu`, un trampolino Ruby al posto del
-  callback nativo `resize_menu`, oppure un fix nel C a monte.
-- Prima del fix di ICH-690, la strada (regola 14): lo stesso controllo di ICH-684 per le scorciatoie delle voci
-  (`Menu#find_letter` e `Plane#piece_column`), il limite nello YARD, oppure un fix nel C a monte.
-- Un sospetto del lotto 38, dedotto e non provato perché il locale Latin-1 non è installato: con un locale Latin-1
-  impostato dopo l'avvio, un nome di sezione come `À`, anche senza scorciatoia, potrebbe far fallire `putstr` (un
-  carattere di controllo C1) e terminare il processo. L'utente sceglie se annotarlo in
-  [memory/punti-aperti.md](memory/punti-aperti.md).
-- Prima del fix di ICH-688, la strada (regola 14): le righe dopo `unmute_stdout!` in un `ensure`, un secondo
-  tentativo del ripristino del fd 1, e cosa fare dell'errore che `Util.init_thread` oggi ignora.
-- Prima del fix di ICH-685, la strada (regola 14): spegnere la categoria e prendere il lock solo finché nessun
-  `Ractor.new` è riuscito (da controllare su Ruby 3.1–4.0), oppure il limite nello YARD di `background`.
-- Prima del fix di ICH-683, la strada (regola 14): aggiungere U+3164 e U+FFA0 alla regex, scegliere i candidati con
-  `wcwidth` (costo sulle scritture da misurare), oppure una tabella fissa.
-- Prima del fix di ICH-682, la strada (regola 14): «PIN» (ogni metodo di `Visual` che usa il puntatore occupa il
-  visual con `visual_guard`, costo da misurare su `at`/`set`), un'altra strada, oppure documentare il limite.
-- PR a monte #2958: se la CI a monte fallisce o il maintainer chiede modifiche, il lavoro riapre nel fork. ICH-634 è
-  Done: l'utente sceglie se riaprirla, creare una issue nuova o lavorare senza issue. Restano non corretti, per
-  scelta dell'utente, 3 finding LOW e 5 NIT della review (commento di chiusura di ICH-634 su Linear).
-- Prima del fix di ICH-673, ICH-674 e ICH-675: la misura sull'app Ghostty (serve un display) e la strada per ognuna
-  (regola 14); ICH-590 è un precedente (metodo esplicito per un solo terminale).
-- Prima del fix di ICH-681, la strada (regola 14): rifiutare in `Internal.keeping_glyphs_whole` il blitter `:pixel`
-  sul piano in rotazione, oppure documentare il limite come non supportato.
-- Prima del fix di ICH-671, la strada per ogni metodo (regola 14): il rinvio di ICH-540 (`Guard.later`), oppure un
-  errore dal gestore.
-- ICH-647 (lotto 12): confermare la strada prima del fix. Rinviare a fine scrittura i callback di resize
-  dell'utente cambia un comportamento approvato; nel lotto 28 l'utente ha scartato la soppressione dei callback. La
-  proposta viene da un parere fatto con la sola lettura: non c'è un prototipo.
-- Prima del fix di ICH-643, la strada: cambiare la frase dello YARD di `Menu#offer_input`, oppure ridisegnare anche
-  al clic sulla voce già selezionata.
-- ICH-638: confermare la scrittura del campo privato `x` del cursore dopo i due resize di `straighten_rows!` (il
-  codice su `master` la fa), oppure cercare una strada senza quella scrittura.
-- La regola 3 di [memory/regole.md](memory/regole.md) non nomina le scritture lunghe di `Direct` né
-  `Direct.new(release_gvl: false)` (lotto 25): resta vera, ma l'utente può volere una frase in più.
-- Prima del fix di ICH-614, la politica dei render di `EventLoop` (riapre la scelta di ICH-606).
-- ICH-603: serve una prova su Ghostty e Kitty con un display (Kitty ora anche con Xvfb).
-- ICH-610: il ripiego su macOS non è provato; serve una prova a mano sul Mac. Lo stesso vale per `dup2` di ICH-630 e
-  per `towlower` di ICH-684 (anche su musl).
-- La skill `verify` del progetto potrebbe ricevere l'opzione di input e la geometria in pixel di `ncvt` (ricetta in
-  [memory/ambiente.md](memory/ambiente.md)): la domanda del verify del lotto 13b è rimasta senza risposta. Il verify
-  del lotto 40 ha provato il mouse con il terminale finto su pty ([memory/lezioni.md](memory/lezioni.md), «Test e
-  coverage»).
+Nessuna al 2026-12-13. La strada di ICH-682 si sceglie dopo il parere, dentro `2_work-issue` (passo 3 sopra).

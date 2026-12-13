@@ -197,6 +197,9 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   merge Linear porta le issue a Done.
 - **Acceptance criteria**: se un criterio si rivela sbagliato o impossibile, non cambiarlo da solo.
   Proponi il testo nuovo all'utente e, dopo la conferma, aggiorna la issue su Linear.
+- **Review di una macchina a stati** (scelta dell'utente del 2026-12-13): se il lotto aggiunge o cambia una macchina
+  a stati, la prima review è `4_review-fix-loop`, al posto di `3_independent-review` (lotto 40: 3 giri di fix con la
+  review mirata).
 - **Review**: `4_review-fix-loop` lancia di default una review con `trinity:reviewer` (Fable) e una
   con `litellm-bridge:reviewer` (GPT); `model=`, `model2=` e `lastcheck=` cambiano i modelli. Il
   comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la

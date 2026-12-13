@@ -355,7 +355,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `--foreground`) si ferma su `SIGTTOU` se lo script parte da un terminale interattivo e una spec apre `/dev/tty`
   e ne cambia il modo, come fa notcurses: resta nello stato `T` fino al timeout. Senza terminale, come lo lancia un
   agente, non succede, quindi lo vede solo una prova da tmux (lotto 39: `bin/mutate` avvia rspec con `fork`,
-  `Process.setsid` ed `exec`).
+  `Process.setsid` ed `exec`; dal commit `d96a886` lo fa anche `bin/pspec`, quindi `bin/gate`). Prova da tmux di
+  ICH-711 (2026-12-13): il `bin/gate` di `d96a886^` aveva rspec in `T` dopo 14 s; quello attuale finisce verde, e
+  Ctrl-C ferma tutti e 4 gli rspec.
 - Allo scadere `timeout -s KILL` senza `--foreground` manda il segnale al suo process group e muore anche lui di
   SIGKILL: chi lo aspetta con `Process.wait2` vede `termsig == 9` e `exitstatus == nil`, non 137 (il 137 lo vede
   solo una shell). Una spec del timeout usa il `timeout` vero con pochi secondi, non uno finto che esce con 137
@@ -441,8 +443,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Ordine delle righe dopo uno scroll (ICH-214, lotto 28, scelte dell'utente del 2026-12-02 e del 2026-12-03): il
   wrapper corregge l'ordine, non rifiuta l'operazione, e non aggiunge `PlaneError` per i piani che hanno fatto
   scroll. Usa funzioni pubbliche del C e scrive solo interi nei campi privati: `logrow` e, dal giro di fix della
-  review, la colonna `x` del cursore (nessuna funzione pubblica rimette il cursore a `x == colonne`; ICH-638 tiene
-  aperta la scelta fra confermare quella scrittura e trovare un'altra strada). Il framebuffer non viene copiato né
+  review, la colonna `x` del cursore (nessuna funzione pubblica rimette il cursore a `x == colonne`; scrittura
+  confermata dall'utente il 2026-12-13, ICH-638 chiusa). Il framebuffer non viene copiato né
   riscritto da Ruby e la Fase 1 non cambia. Prima di un resize e di `autogrow = true` il wrapper fa due resize del C,
   il primo con una colonna in più: i callback di resize dei figli girano due volte in più e vedono la larghezza
   intermedia (approvato). `FadeContext` lega i colori alle righe in memoria: dopo uno scroll la riga nuova prende i
@@ -521,7 +523,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `App#render_frame` la ridisegna una volta prima del render (ICH-605, scelta dell'utente del 2026-11-28, dopo il
   parere di due deep-reasoner). Scartati: un timer di 60 draw al secondo dentro `LogView` (seconda politica di frame)
   e un draw più economico senza rinvio (al massimo il 20%: il 75% del draw è `ncplane_putstr_yx`). Il limite dei render
-  senza un task pronto è ICH-614, che riapre la scelta di ICH-606.
+  senza un task pronto è ICH-614, che riapre la scelta di ICH-606: politica scelta dall'utente il 2026-12-13, ogni
+  render rispetta `max_fps` e un render rimandato parte anche senza eventi nuovi (timer).
 - Il callback FFI può riprendere il GVL, ma `rb_rescue2` di ruby-ffi intercetta le eccezioni e non i trasferimenti
   `throw`, `break`, `return`: l'`ensure` del trampolino resta obbligatorio (review della Fase 2).
 - `EventLoop#background` (ICH-608, scelte dell'utente del 2026-11-29; ICH-619, lotto 36, scelte del 2026-12-09 e
@@ -543,7 +546,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   l'autogrow mentre il callback di resize Ruby di un figlio aspetta (quell'attesa è del blocco). Per il secondo,
   dopo il parere di `trinity:deep-reasoner`, scartate la crescita del piano prima della scrittura (per `putstr`
   serve scrivere il testo due volte) e il rinvio del `kill` attorno al callback (`close` fa `join` senza scadenza);
-  la strada che lo toglie, il rinvio dei callback dell'utente a fine scrittura, è ICH-647. Dentro
+  la strada che lo toglierebbe, il rinvio dei callback dell'utente a fine scrittura (ICH-647), è scartata
+  dall'utente il 2026-12-13: cambia un comportamento approvato, e il limite resta. Dentro
   `handle_interrupt(:never)` `close` aspetta anche un callback di resize che aspetta: lo YARD lo dice. La larghezza
   che il piano ha alla chiamata è il vincolo di `puttext`: una riga più larga è rifiutata prima di scrivere, anche
   se un callback di resize allargherebbe il piano durante la scrittura (su `master` in quel caso la riga entrava).

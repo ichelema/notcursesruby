@@ -28,7 +28,9 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
    il terminale solo con il buffer del pty già pieno. L'a capo di una riga che fa scorrere lo stdplane rilascia il
    GVL solo se vale anche una terza condizione: nessun altro thread di `Thread.list` ha lo stato `"run"`
    (`Plane.computing_elsewhere?`, ICH-611). Ogni funzione nuova con `blocking: true` che tocca lo stato del
-   contesto passa da `Guard.exclusive`. `Context.new(release_gvl: false)` spegne il rilascio (ICH-609).
+   contesto passa da `Guard.exclusive`. `Context.new(release_gvl: false)` spegne il rilascio (ICH-609). Le
+   scritture lunghe di `Direct` (`putstr` e `print_aligned` oltre `Direct::LONG_WRITE` byte) rilasciano il GVL con le
+   stesse condizioni, e `Direct.new(release_gvl: false)` lo spegne (ICH-612, lotto 25).
 4. I metodi restituiscono `self` dove il chaining ha senso.
 5. Nomi Ruby: `snake_case`, suffisso `?` per i predicati, nessun prefisso `nc` o `notcurses_`.
 6. Ogni ritorno C che indica un errore (-1 o NULL) diventa un'eccezione con un messaggio chiaro.

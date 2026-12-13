@@ -101,10 +101,10 @@
 - Mouse (verify di ICH-457, 2026-12-06): `ncvt` non ha un canale per l'input dell'utente, e il kernel ha
   `dev.tty.legacy_tiocsti = 0` (niente `TIOCSTI` senza `CAP_SYS_ADMIN`). libghostty-vt risponde che supporta il modo
   1016 (mouse in pixel), quindi notcurses legge i report SGR come pixel; il pty di `ncvt` ha `ws_xpixel` e `ws_ypixel`
-  a 0, e `pixelmouse_click` scarta ogni clic (`in.c:559-562`), mentre i tasti arrivano. Ricetta provata: una copia di
-  `ncvt.c` in `~/.claude/tmp/verify.*` con un'opzione `-i FILE` (quando lo script crea FILE, i byte vanno sul master
-  del pty e FILE si cancella) e la `winsize` con celle di 10x20 pixel; lo script manda le coordinate in pixel,
-  1-based, al centro della cella (`x*10+6`, `y*20+11`). Uno snapshot di `ncvt -s` aspetta 200 ms senza output: un
+  a 0, e `pixelmouse_click` scarta ogni clic (`in.c:559-562`), mentre i tasti arrivano. Dal 2026-12-13 (scelta
+  dell'utente) `ncvt` ha le opzioni `-i FILE` (quando lo script crea FILE, i byte vanno sul master del pty e FILE si
+  cancella) e `-p LxA` (pixel di una cella nella `winsize`); con `-p 10x20` lo script manda le coordinate in pixel,
+  1-based, al centro della cella (`x*10+6`, `y*20+11`). Esempio provato: `verify_input.rb` della skill `verify`. Uno snapshot di `ncvt -s` aspetta 200 ms senza output: un
   timer che fa un render a ogni giro lo blocca fino alla fine del processo.
 
 ## CI
@@ -131,6 +131,8 @@
 - La CI gira solo su Linux: l'utente ha escluso un job macOS (Fase 5). Dopo un cambio a `notcurses_stop` o a
   `Context#close`, esegui la suite a mano su macOS: i 2 esempi della chiusura del contesto passano su Linux anche
   senza il fix.
+- Non provati su macOS, per scelta dell'utente del 2026-12-13 (nessuna prova a mano prevista): il ripiego di ICH-610
+  (`O_NONBLOCK` spento dopo l'init), `dup2` di ICH-630 e `towlower` di ICH-684, quest'ultimo neanche su musl.
 - Una CI rossa in circa 30 secondi su tutti i job indica di solito un guasto dell'infrastruttura, non il codice (lotto
   8b: `archive.archlinux.org` giù). Conferma con `gh run view <id> --log-failed` e controlla il servizio con `curl`.
 - Cache dello step dei pacchetti (PR #42, 2026-11-28): la chiave `pacman-<snapshot>-v2` tiene i pacchetti e anche i
