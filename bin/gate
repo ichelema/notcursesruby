@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# gate: il controllo da eseguire prima di una PR e dopo ogni round di fix di una review, dalla radice del checkout che
-# contiene lo script (anche un worktree). Senza argomenti esegue in parallelo la suite con la coverage e una suite in
-# ordine casuale con un seme nuovo, poi RuboCop. In un worktree crea prima il link notcurses/data al checkout
+# gate: il controllo da eseguire prima di una PR, dalla radice del checkout che contiene lo script (anche un
+# worktree). Senza argomenti esegue in parallelo la suite con la coverage e una suite in ordine casuale con un seme
+# nuovo, ognuna divisa in 2 processi da bin/pspec (4 rspec in tutto), poi RuboCop. In un worktree crea prima il link notcurses/data al checkout
 # principale: senza, le spec con il tag :notcurses_data non partono.
 #
 # Uso: bin/gate [--light | --rand SEME]
@@ -76,19 +76,21 @@ if [ -z "$dir" ]; then
 fi
 mkdir -p "$dir" || exit 2
 # un GATE_DIR riusato: il riepilogo non deve leggere i log di una run vecchia
-rm -f -- "$dir/coverage.log" "$dir/coverage.out" "$dir/rand.log" "$dir/rubocop.log"
+rm -f -- "$dir/coverage.log" "$dir/rand.log" "$dir/rubocop.log"
 echo "log in $dir"
 free -h | awk 'NR == 2 { print "memoria disponibile: " $7 }'
 
 run_env=(env TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8)
 
+# bin/pspec: 2 processi per suite, ognuno con il suo timeout di 600 s; il timeout esterno manda TERM, che bin/pspec
+# gira ai suoi processi
 coverage() {
-  "${run_env[@]}" timeout -k 5 -s KILL 600 bundle exec rspec --require ./spec/support/coverage.rb \
-    --format documentation --out "$dir/coverage.log" < /dev/null > "$dir/coverage.out" 2>&1
+  "${run_env[@]}" timeout -k 10 -s TERM 700 bin/pspec -j 2 --coverage --format documentation \
+    < /dev/null > "$dir/coverage.log" 2>&1
 }
 
 random() {
-  "${run_env[@]}" timeout -k 5 -s KILL 600 bundle exec rspec --order "${1:-rand}" < /dev/null > "$dir/rand.log" 2>&1
+  "${run_env[@]}" timeout -k 10 -s TERM 700 bin/pspec -j 2 --order "${1:-rand}" < /dev/null > "$dir/rand.log" 2>&1
 }
 
 # Riepilogo di una suite: esito, esempi, spec fallite.
@@ -109,8 +111,9 @@ report() {
   grep -E '^rspec ' "$log" | sed -e "s|^rspec $root/|rspec ./|" -e 's/^/  /'
 }
 
-# Un Ctrl-C o un TERM al gate non raggiunge le suite: timeout ha un process group suo, con rspec e i suoi figli. Senza
-# questa pulizia le suite restano vive fino a 600 s, e il gate successivo si ferma per «un'altra suite».
+# Un Ctrl-C o un TERM al gate non raggiunge le suite: timeout ha un process group suo, con bin/pspec, che a sua volta
+# ferma i suoi rspec. Senza questa pulizia le suite restano vive fino a 700 s, e il gate successivo si ferma per
+# «un'altra suite».
 suites=()
 # shellcheck disable=SC2329 # la chiama il trap
 stop_suites() {
@@ -151,8 +154,8 @@ trap - INT TERM HUP
 failed=0
 if [ "$mode" != rand ]; then
   report coverage "$coverage_status" "$dir/coverage.log"
-  grep -E 'Coverage:' "$dir/coverage.out" 2> /dev/null | tail -2 | sed 's/^/  /'
-  # exit 2: spec verdi, coverage sotto la soglia (spec/support/coverage.rb)
+  grep -E 'Coverage:' "$dir/coverage.log" 2> /dev/null | tail -2 | sed 's/^/  /'
+  # exit 2: spec verdi, coverage sotto la soglia (spec/support/coverage_profile.rb, sul risultato unito)
   [ "$coverage_status" -ne 2 ] || echo "  coverage sotto la soglia"
   [ "$coverage_status" -eq 0 ] || failed=1
 fi

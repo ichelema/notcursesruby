@@ -7,8 +7,8 @@
 #   Ogni mutante è un hash con id, file (sotto lib/), from, to e specs (sotto
 #   spec/). from deve comparire una volta sola. Il mutante gira in una copia
 #   dei file del checkout: le spec e i loro processi figli caricano quel lib/.
-#   Un mutante che le spec indicate passano riprova sulla suite intera:
-#   SURVIVED se passa anche quella. Gli esempi falliti si ripetono con lo
+#   Un mutante che le spec indicate passano riprova sulla suite intera, divisa
+#   in processi da bin/pspec: SURVIVED se passa anche quella. Gli esempi falliti si ripetono con lo
 #   stesso seme sul mutante e poi sul codice originale: KILLED solo se
 #   falliscono di nuovo sul mutante e almeno uno passa sull'originale.
 #
@@ -156,6 +156,8 @@ work = File.join(work_root, "work")
 FileUtils.mkdir_p(copy)
 FileUtils.mkdir_p(work)
 
+# Con specs vuote esegue la suite intera con bin/pspec (della copia), che unisce
+# i report dei suoi processi in json; altrimenti un rspec solo.
 def rspec_run(dest, specs, seed, json, markers, feature, probe)
   env = {
     "TERM" => "xterm-256color", "COLORTERM" => "truecolor",
@@ -166,8 +168,15 @@ def rspec_run(dest, specs, seed, json, markers, feature, probe)
   # un BUNDLE_GEMFILE già impostato resta (la CI di Ruby 3.1 usa un Gemfile senza lock)
   gemfile = File.join(ROOT, "Gemfile")
   env["BUNDLE_GEMFILE"] = gemfile if File.file?(gemfile) && !ENV["BUNDLE_GEMFILE"]
-  cmd = ["timeout", "-k", "5", "-s", "KILL", TIMEOUT.to_s, "bundle", "exec", "rspec",
-    "--format", "json", "--out", json, "--seed", seed.to_s, *specs]
+  cmd =
+    if specs.empty?
+      # bin/pspec ha il suo timeout per processo (exit 137); quello esterno manda TERM, che lo gira ai processi
+      ["timeout", "-k", "10", "-s", "TERM", (TIMEOUT + 100).to_s, RbConfig.ruby, "bin/pspec",
+        "--timeout", TIMEOUT.to_s, "--json", json, "--seed", seed.to_s]
+    else
+      ["timeout", "-k", "5", "-s", "KILL", TIMEOUT.to_s, "bundle", "exec", "rspec",
+        "--format", "json", "--out", json, "--seed", seed.to_s, *specs]
+    end
   err = stderr_path(json)
   FileUtils.rm_f([json, err])
   FileUtils.rm_rf(markers)
@@ -214,8 +223,8 @@ end
 
 def read_report(json, markers)
   # allo scadere timeout -s KILL uccide il suo gruppo, quindi anche se stesso:
-  # muore di SIGKILL (da una shell sarebbe exit 137)
-  return [:error, "timeout dopo #{TIMEOUT} s"] if @status && (@status.termsig == 9 || @status.exitstatus == 137)
+  # muore di SIGKILL (da una shell sarebbe exit 137); bin/pspec esce con 137, il suo timeout esterno con 124
+  return [:error, "timeout dopo #{TIMEOUT} s"] if @status && (@status.termsig == 9 || [124, 137].include?(@status.exitstatus))
   return [:error, "report mancante o troncato"] unless File.file?(json)
   loaded = Dir.children(markers).any? { |name| File.read(File.join(markers, name)) == "loaded" }
   return [:error, "le spec non hanno caricato il file mutato"] unless loaded

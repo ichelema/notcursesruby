@@ -70,11 +70,12 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Deciso il 2026-12-13: dopo i
   fix della review niente gate locale, la CI fa da gate («Dopo un round di fix della review» in
   [CLAUDE.md](CLAUDE.md), regola 11); la review parte insieme alla CI, senza aspettarla dopo un push (regola «CI»
-  in [CLAUDE.md](CLAUDE.md)). Restano da decidere: una review più forte al primo giro
-  (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per i lotti con una macchina a stati; la suite
-  della CI divisa in due parti per job (serve unire la coverage); il commento in
-  testa a `bin/gate` («dopo ogni round di fix di una review») da allineare alla regola nuova, con un commit che fa
-  partire la CI.
+  in [CLAUDE.md](CLAUDE.md)); la suite divisa in processi paralleli da `bin/pspec` nella CI (4), in `bin/gate`
+  (2 per suite) e nella suite intera di `bin/mutate` (4), applicata direttamente su `master` senza issue (gate
+  locale 3:52 invece di 7:15, mutante sopravvissuto 113 s invece di circa 410 s; [memory/comandi.md](memory/comandi.md)).
+  Resta da decidere: una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high` o
+  `4_review-fix-loop`) per i lotti con una macchina a stati. Il #2 delle proposte (riempire l'egcpool con la FFI
+  diretta in `NcHelpers.fill_egcpool`, circa 15–20 s per suite) è da fare.
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
   una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
   locali» quando `wt` sarà operativo.

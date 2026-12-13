@@ -18,7 +18,7 @@ progetto sono in [memory/indice.md](memory/indice.md).
 | `spec/` | Suite RSpec: unità in `spec/notcurses/`, pty in `spec/integration/`, prove grafiche in `spec/graphics/` (`NC_GRAPHICS=1`), helper in `spec/support/` |
 | `examples/` | `demo.rb`, nel pacchetto della gem |
 | `benchmark/` | `plane_writes.rb`: scritture di `Plane` contro la FFI diretta (ICH-594); `fiber/`: thread di `Notcurses::UI` contro Fiber (studio ICH-600); `ractor/`: calcolo in Ractor contro `Thread` e handler (studio ICH-601); `gvl/`: scritture sul terminale con e senza GVL, su un terminale lento (studio ICH-602). Fuori dal pacchetto della gem |
-| `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, RuboCop, link `notcurses/data` in un worktree. `spec31`: spec con Ruby 3.1.7 (regola 21). `mutate`: mutanti di un fix da una lista YAML (regola 28) |
+| `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, ognuna in 2 processi, RuboCop, link `notcurses/data` in un worktree. `pspec`: la suite divisa in processi paralleli con i tempi di `spec/support/spec_times.tsv` (4 nella CI e nella suite intera di `mutate`), coverage unita. `spec31`: spec con Ruby 3.1.7 (regola 21). `mutate`: mutanti di un fix da una lista YAML (regola 28) |
 | `notcurses/` | Submodule: sorgenti C di notcurses 3.0.17, per leggere i percorsi C (regola 20) |
 | `libnotcurses-sys/` | Submodule: binding Rust di notcurses, riferimento della Fase 1 |
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |

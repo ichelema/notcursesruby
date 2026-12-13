@@ -225,7 +225,7 @@ Per gli script del progetto, per esempio `bin/mutate`, la superficie è la riga 
 - Ctrl-C da tmux (`send-keys -t v C-c`): controlla il codice d'uscita, lo stderr, i processi rimasti
   (`pgrep -af '/bin/rspec( |$)'`) e le cartelle temporanee dello script.
 - Il percorso della suite intera di `bin/mutate` si prova con un mutante che cambia solo un commento di `lib/`:
-  circa 7 minuti, in background.
+  circa 2 minuti con `bin/pspec` in 4 processi, in background.
 - Trappole: ogni file di `lib/` viene caricato da `require "notcurses"`, quindi il caso «file non caricato» si
   prova con una spec che non carica la libreria (per esempio `spec/ci_workflow_spec.rb`). Due esecuzioni insieme
   non vanno: la seconda esce con 2 per «un'altra suite». Un `to` con backslash si prova su un progetto di prova

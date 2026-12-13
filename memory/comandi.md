@@ -6,18 +6,30 @@ scritto nel prompt di sistema: assegnalo a mano. Non esiste una variabile `$SCRA
 ## Suite e coverage
 
 ```sh
-# gate prima della PR (CLAUDE.md): la suite con la coverage e una suite in ordine casuale, in parallelo (nota
-# sotto), poi RuboCop. Lo script crea il link notcurses/data in un worktree, si ferma se gira un'altra suite e
-# stampa esito, esempi, seme, coverage e spec fallite; i log vanno in GATE_DIR (default ~/.claude/tmp/gate.*).
-# Exit 0 verde, 1 rosso, 2 uso sbagliato o un'altra suite in corso. Lancialo in background: dura ~6 minuti
+# gate prima della PR (CLAUDE.md): la suite con la coverage e una suite in ordine casuale, in parallelo e ognuna
+# divisa in 2 processi da bin/pspec (nota sotto), poi RuboCop. Lo script crea il link notcurses/data in un worktree,
+# si ferma se gira un'altra suite e stampa esito, esempi, seme, coverage e spec fallite; i log vanno in GATE_DIR
+# (default ~/.claude/tmp/gate.*). Exit 0 verde, 1 rosso, 2 uso sbagliato o un'altra suite in corso. Lancialo in
+# background: dura ~4 minuti (3:52 il 2026-12-13, 1901 esempi, 4 CPU)
 bin/gate
 # Gate leggero (fine di 2_work-simplify, fix di review senza cambio di comportamento): coverage e RuboCop
 bin/gate --light
 # una suite casuale rossa: ripetila da sola, in serie, con lo stesso seme (lo script stampa il comando)
 bin/gate --rand N
 
-# I comandi che lo script esegue, per una suite fuori dal gate. COLORTERM serve alle 10 spec dei colori RGB, TERM
-# fisso anche dentro Kitty o Ghostty
+# bin/pspec: la suite intera divisa in N processi (default 4) con i tempi di spec/support/spec_times.tsv; la usano
+# la CI (4 processi), bin/gate (2 per suite) e la suite intera di bin/mutate (4). Stampa il log di ogni processo,
+# poi il totale degli esempi (l'ultima riga "N examples, ..."). Con --order rand sceglie un solo seme per tutti i
+# processi: --order rand:N ripete la corsa con gli stessi gruppi. Per un processo rosso stampa il comando rspec che lo
+# ripete da solo. Exit 0 verde, 1 spec rosse, 2 coverage sotto la soglia o uso sbagliato, 137 timeout di un processo
+TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 bin/pspec --coverage < /dev/null
+TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 bin/pspec --order rand < /dev/null
+# riscrive spec/support/spec_times.tsv con i tempi della corsa, solo se è verde: dopo un lotto che aggiunge o
+# rallenta molte spec (un file senza tempo conta 1 s, e lo script lo elenca)
+TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 bin/pspec --write-times < /dev/null
+
+# Una suite in un solo processo, fuori dal gate. COLORTERM serve alle 10 spec dei colori RGB, TERM fisso anche dentro
+# Kitty o Ghostty
 S=/percorso/dello/scratchpad   # dal prompt di sistema della sessione
 
 # suite con la coverage, in ordine normale (report in coverage/). Eseguita su un solo file di spec fallisce per la
@@ -49,7 +61,11 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
 ```
 
 - Il gate esegue la suite con la coverage e la suite casuale **in parallelo** (scelta dell'utente del 2026-11-24):
-  ~5 minuti invece di ~10. La prova del 2026-11-23 su `master` aveva dato 1 coppia su 4 rossa in
+  ~5 minuti invece di ~10. Dal 2026-12-13 (scelta dell'utente) `bin/pspec` divide ogni suite in processi: con 4
+  processi la suite passa da 408 s a 107–113 s (5 corse su 5 verdi in ordine casuale, 4 CPU), perché molte spec
+  aspettano pty, processi figli e terminali lenti con la CPU libera; il limite è `plane_spec.rb` (108 s da solo). La
+  coverage dei processi si unisce con `SimpleCov.collate` (profilo `notcurses` di
+  `spec/support/coverage_profile.rb`) e dà gli stessi valori della suite in un processo. La prova del 2026-11-23 su `master` aveva dato 1 coppia su 4 rossa in
   `spec/integration/ui_pty_spec.rb:786` (caso «coda piena», limite di 4 s); dopo il fix di ICH-595 (lotto 9b) 10
   coppie su 10 sono verdi. Se una delle due suite fallisce, ripetila da sola, in serie, con lo stesso seme
   (`--order rand:N`) prima di dichiarare un fallimento vero: un falso rosso per carico passa da solo. Altri tipi di
@@ -113,8 +129,9 @@ La lista YAML ha un mutante per voce:
 - Tempi misurati il 2026-12-12 (Ruby 4.0.7, nessun'altra suite): il mutante di ICH-684 dell'esempio sopra,
   fermato dalla sola spec indicata, 1,2–1,4 s compresa la copia e le due esecuzioni di conferma (`KILLED` in 10
   esecuzioni su 10); un mutante che passa le spec indicate e riprova sulla suite intera, 406–417 s (`SURVIVED`,
-  mutante di un commento). Il caso peggiore di una lista è quindi circa 7 minuti per mutante sopravvissuto:
-  lancia lo script in background.
+  mutante di un commento). Dal 2026-12-13 la suite intera gira con `bin/pspec` in 4 processi: lo stesso mutante
+  sopravvissuto costa 112,7 s (`SURVIVED`, mutante di un commento di `lib/notcurses/version.rb`, 4 CPU). Il caso
+  peggiore di una lista è quindi circa 2 minuti per mutante sopravvissuto: lancia lo script in background.
 
 ## Script di prova
 

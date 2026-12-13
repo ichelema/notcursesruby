@@ -22,6 +22,8 @@ RSpec.describe "bin/mutate" do
     FileUtils.mkdir_p(File.join(dir, "bin"))
     FileUtils.cp(source, File.join(dir, "bin/mutate"))
     FileUtils.chmod("+x", File.join(dir, "bin/mutate"))
+    # la suite intera di un mutante gira con bin/pspec della copia
+    FileUtils.cp(File.join(File.dirname(source), "pspec"), File.join(dir, "bin/pspec"))
     write(File.join(dir, "lib/fixture/guard.rb"), <<~RUBY)
       module Fixture
         module Guard
