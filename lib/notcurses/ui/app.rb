@@ -134,6 +134,7 @@ module Notcurses
         @focus_off = false # focus(nil) esplicito nella radice attiva
         @cursor_at = nil
         @held = {} # tasto BUTTON1..3 premuto e non ancora rilasciato => la sua Capture
+        @releasing = [] # Capture dei rilasci in consegna, già tolte da held
         # sulla console Linux il mouse viene da gpm, che manda solo pressioni (gpm.c:31)
         @releases = !LINUX_CONSOLE.match?(context.detected_terminal.to_s.b) # la versione può non essere UTF-8
         @closed = false
@@ -296,7 +297,7 @@ module Notcurses
         else
           @modals << component
           # ogni cattura del drag esce dalla radice attiva e cade, anche quella di una pressione che cambia il focus
-          @held.each_value { |capture| capture.target = nil }
+          (@held.values + @releasing).each { |capture| capture.target = nil }
           # anche il focus che un resize deve ridare, e un focus(nil) esplicito, che nel dialogo non vale
           @saved_focus << [@focused || @lost_focus, @focus_off]
           @focus_off = false
@@ -343,14 +344,14 @@ module Notcurses
       # Il componente si nasconde o si chiude: la cattura del drag nel
       # componente (o in un suo discendente) cade subito, anche se torna
       # visibile prima del movimento dopo; anche la cattura di una pressione
-      # che sta cambiando il focus. Lo chiamano {#release_focus} e
+      # che sta cambiando il focus o di un rilascio in consegna. Lo chiamano {#release_focus} e
       # {Component#layout}, prima del resize del piano, che può sollevare.
       #
       # @param component [Component]
       # @return [void]
       # @api private
       def release_capture(component)
-        @held.each_value do |capture|
+        (@held.values + @releasing).each do |capture|
           capture.target = nil if capture.target && inside?(capture.target, component)
         end
       end
@@ -568,9 +569,9 @@ module Notcurses
 
       # Un movimento del drag va a offer_drag del componente catturato e dei
       # suoi contenitori, il rilascio a offer_input; senza cattura, a nessuno.
-      # Il movimento non sale più se un componente fa cadere la cattura
-      # durante la consegna; il rilascio, se il componente catturato non è
-      # più visibile o nella radice attiva.
+      # Il movimento e il rilascio non salgono più se un componente fa cadere
+      # la cattura durante la consegna, anche se poi la ripristina (un
+      # Dialog aperto e chiuso, il componente nascosto e rimostrato).
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_captured(input)
         id = input.id
@@ -586,10 +587,15 @@ module Notcurses
         end
 
         @held.delete(id) # prima dei callback: una pressione che mandano è un clic nuovo
-        offer_up(target) do |component|
-          break false unless capturable?(target)
+        @releasing << capture # ma la cattura può ancora cadere: release_capture e un Dialog la trovano qui
+        begin
+          offer_up(target) do |component|
+            break false unless captor(capture)
 
-          component.offer_input(input)
+            component.offer_input(input)
+          end
+        ensure
+          @releasing.delete(capture)
         end
       end
 
