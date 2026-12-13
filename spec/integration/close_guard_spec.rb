@@ -1572,4 +1572,352 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
   end
+
+  describe "piano o widget chiuso da un Fiber o da un thread nuovo del gestore, o da un altro thread (ICH-725)" do
+    # Dopo plane_hooks. $using conta le chiamate C in corso su un piano: un
+    # distruttore che parte intanto fa uscire il figlio con 6, prima del C.
+    # Guard.busy qui non serve: la distruzione a riposo gira dentro la Guard.run
+    # della forma immediata. $in_use è un blocco eseguito una volta dentro la
+    # prima chiamata C; $worker_fire fa mandare il segnale a un thread non
+    # principale, che riprende dopo la fine del gestore ($handled).
+    def idle_hooks = <<~RUBY
+      $using = 0
+      $in_use = nil
+      $worker_fire = false
+      $handled = Queue.new
+      def in_c
+        $using += 1
+        if (job = $in_use)
+          $in_use = nil
+          job.call
+        end
+        if $worker_fire && !Thread.current.equal?(Thread.main)
+          $worker_fire = false
+          Process.kill('USR1', Process.pid) # il gestore gira nel thread principale
+          $handled.pop
+        end
+        yield
+      ensure
+        $using -= 1
+      end
+      def early!(what)
+        return unless $using.positive?
+
+        warn "\#{what} con una chiamata C in corso su un piano: \#{$log.inspect}"
+        exit!(6)
+      end
+      Notcurses::FFI.singleton_class.prepend(Module.new do
+        def ncplane_dim_yx(*) = in_c { super }
+        def ncvisual_blit(*) = in_c { fire(:blit); $log << :blit; super }
+        def ncplane_destroy(p) = (early!(:ncplane_destroy); super)
+        def ncplane_family_destroy(p) = (early!(:ncplane_family_destroy); super)
+        def ncprogbar_destroy(p) = (early!(:ncprogbar_destroy); super)
+      end)
+    RUBY
+
+    targets = {
+      "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 3)", "target.close", "[2, 3]",
+        :ncplane_destroy],
+      "Plane#family_destroy" => ["target = nc.stdplane.create_child(rows: 3, cols: 3)\n" \
+                                 "target.create_child(rows: 1, cols: 2)", "target.family_destroy", "[3, 3]",
+        :ncplane_family_destroy],
+      "Widget#close" => ["bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))\n" \
+                         "target = bar.plane", "bar.close", "[1, 10]", :ncprogbar_destroy]
+    }
+    launchers = {
+      "Fiber.new { }.resume" => ->(body) { "Fiber.new { #{body} }.resume" },
+      "Thread.new { }.join" => ->(body) { "Thread.new { #{body} }.join" }
+    }
+
+    # dims del thread principale interrotta prima della chiamata C: il
+    # distruttore arriva dopo la chiamata C, una volta, e fino ad allora
+    # l'oggetto risulta aperto
+    targets.each do |name, (setup, close, dims, destroy)|
+      launchers.each do |launcher, wrap|
+        it "#{name} dal gestore con #{launcher}: la distruzione avviene dopo l'operazione interrotta" do
+          expect_exit(<<~RUBY)
+            #{prelude}
+            #{plane_hooks}
+            #{idle_hooks}
+            #{setup}
+            seen = nil
+            trap('USR1') do
+              #{wrap.call(close)}
+              seen = target.closed?
+            end
+            $log.clear # la creazione dei piani chiama già ncplane_dim_yx
+            $armed = :dim
+            dims = target.dims
+            begin
+              target.dims
+              warn "nessun ClosedError: log=\#{$log.inspect}"
+              exit 3
+            rescue Notcurses::ClosedError
+              at = $log.index(#{destroy.inspect})
+              warn "dims=\#{dims.inspect} seen=\#{seen.inspect} log=\#{$log.inspect}"
+              ok = dims == #{dims} && seen == false && at && $log.index(:dim) < at && $log.count(#{destroy.inspect}) == 1
+              exit(ok ? 0 : 4)
+            ensure
+              nc.close
+            end
+          RUBY
+        end
+      end
+    end
+
+    launchers.each do |launcher, wrap|
+      it "Visual#blit(plane:) interrotto: Plane#close dal gestore con #{launcher} aspetta la fine del blit" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{idle_hooks}
+          v = Notcurses::Visual.from_file(MKV)
+          target = nc.stdplane.create_child(rows: 4, cols: 8)
+          trap('USR1') { #{wrap.call("target.close")} }
+          $log.clear
+          $armed = :blit
+          v.blit(plane: target, blitter: :ascii)
+          warn "log=\#{$log.inspect}"
+          at = $log.index(:ncplane_destroy)
+          ok = target.closed? && at && $log.index(:blit) < at
+          v.close
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+
+      it "gestore { target.close } più #{launcher} che richiude: una sola distruzione" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{idle_hooks}
+          target = nc.stdplane.create_child(rows: 2, cols: 2)
+          trap('USR1') do
+            #{wrap.call("target.close")}
+            target.close
+            #{wrap.call("target.close")}
+          end
+          $log.clear
+          $armed = :dim
+          target.dims
+          nc.stdplane.dims
+          warn "log=\#{$log.inspect}"
+          ok = target.closed? && $log.count(:ncplane_destroy) == 1
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+
+      # la richiesta a riposo non passa davanti a quella del gestore (ICH-540)
+      it "gestore { bar.close; #{launcher} con parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
+        output = expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{idle_hooks}
+          parent = nc.stdplane.create_child(rows: 3, cols: 10)
+          bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+          other = nc.stdplane.create_child(rows: 1, cols: 1)
+          err = nil
+          trap('USR1') do
+            bar.close
+            #{wrap.call("parent.family_destroy")}
+          rescue Notcurses::Error => e
+            err = e
+          end
+          $log.clear
+          $armed = :dim
+          begin
+            other.dims
+          rescue Notcurses::Error => e
+            err = e
+          end
+          puts "err=\#{err&.message} log=\#{$log.inspect}"
+          order = [$log.index(:ncprogbar_destroy), $log.index(:ncplane_family_destroy)]
+          ok = err.nil? && bar.closed? && parent.closed? && order.all? && order[0] < order[1]
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+        expect(output).not_to include("chiusura rinviata fallita")
+      end
+
+      ["#{wrap.call("target.close")}; nc.close", "nc.close; #{wrap.call("target.close")}"].each do |handler|
+        it "gestore { #{handler} }: nessuna ncplane_destroy dopo lo stop, uno stop" do
+          expect_exit(<<~RUBY)
+            #{prelude}
+            #{plane_hooks}
+            #{idle_hooks}
+            target = nc.stdplane.create_child(rows: 2, cols: 2)
+            trap('USR1') { #{handler} }
+            $armed = :dim
+            dims = target.dims
+            stop = $log.index(:notcurses_stop)
+            warn "log=\#{$log.inspect}"
+            exit(dims == [2, 2] && stop && !$log[stop..].include?(:ncplane_destroy) && $stops == 1 ? 0 : 4)
+          RUBY
+        end
+      end
+    end
+
+    targets.each do |name, (setup, close, dims, destroy)|
+      it "#{name} dal gestore mentre un thread non principale usa il piano: aspetta la fine dell'operazione" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{idle_hooks}
+          #{setup}
+          seen = nil
+          trap('USR1') do
+            #{close}
+            seen = target.closed?
+            $handled << true
+          end
+          $log.clear
+          $worker_fire = true
+          dims = Thread.new { target.dims }.value
+          at = $log.index(#{destroy.inspect})
+          warn "dims=\#{dims.inspect} seen=\#{seen.inspect} log=\#{$log.inspect}"
+          ok = dims == #{dims} && seen == false && target.closed? && at && $log.index(:dim) < at
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+
+      it "#{name} da un thread non principale durante un'operazione del principale: torna con l'oggetto aperto" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          #{idle_hooks}
+          #{setup}
+          seen = nil
+          $log.clear
+          $in_use = -> { Thread.new { #{close}; seen = target.closed? }.join }
+          dims = target.dims
+          at = $log.index(#{destroy.inspect})
+          warn "dims=\#{dims.inspect} seen=\#{seen.inspect} log=\#{$log.inspect}"
+          ok = dims == #{dims} && seen == false && target.closed? && at && $log.index(:dim) < at
+          nc.close
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+    end
+
+    it "Context#drop_planes dal gestore in un Fiber nuovo solleva ContextError e non distrugge niente" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        #{idle_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 3)
+        err = nil
+        trap('USR1') do
+          Fiber.new do
+            nc.drop_planes
+          rescue Notcurses::ContextError => e
+            err = e
+          end.resume
+        end
+        $armed = :dim
+        dims = target.dims
+        warn "errore: \#{err&.message} log=\#{$log.inspect}"
+        ok = err && dims == [2, 3] && target.dims == [2, 3] && !$log.include?(:ncplane_destroy)
+        # il consiglio del messaggio: il gestore segna la richiesta, drop_planes gira dopo l'operazione
+        want = false
+        trap('USR1') { Fiber.new { want = true }.resume }
+        $armed = :dim
+        target.dims
+        nc.drop_planes if want
+        exit(ok && want && target.closed? ? 0 : 4)
+      RUBY
+    end
+
+    it "Context#drop_planes da un thread non principale con un'operazione in corso altrove non solleva, come prima" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        target = nc.stdplane.create_child(rows: 2, cols: 3)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        err = Thread.new do
+          nc.drop_planes
+          nil
+        rescue Notcurses::Error => e
+          e
+        end.value
+        release << 1
+        t.join
+        warn "err=\#{err&.message}"
+        ok = err.nil? && target.closed?
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # il ramo rinviato non entra in Guard.run: lì aspetterebbe la porta del
+    # thread principale, fermo nel join
+    it "Plane#family_destroy dal gestore con Thread.new { }.join durante la scrittura senza GVL non si blocca" do
+      expect_exit(<<~RUBY, timeout: 10)
+        #{prelude}
+        #{plane_hooks}
+        #{idle_hooks}
+        parent = nc.stdplane.create_child(rows: 3, cols: 3)
+        parent.create_child(rows: 1, cols: 1)
+        $fired = false
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncpile_rasterize_nogvl(n)
+            unless $fired
+              $fired = true
+              Process.kill('USR1', Process.pid)
+            end
+            super
+          end
+        end)
+        trap('USR1') { Thread.new { parent.family_destroy }.join }
+        nc.render
+        warn "fired=\#{$fired.inspect} log=\#{$log.inspect}"
+        ok = $fired && parent.closed? && $log.count(:ncplane_family_destroy) == 1
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+    end
+
+    # i controlli che non toccano il C sollevano subito a chi chiede; l'errore
+    # della distruzione eseguita a riposo è un avviso, non esce dall'operazione
+    # che svuota la coda
+    it "family_destroy da un thread non principale: il piano non posseduto solleva subito, il widget aperto dà un avviso" do
+      output = expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        #{idle_hooks}
+        parent = nc.stdplane.create_child(rows: 3, cols: 10)
+        bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+        now = later = :none
+        $in_use = lambda do
+          Thread.new do
+            now = begin
+              nc.stdplane.family_destroy
+            rescue Notcurses::PlaneError => e
+              e.class
+            end
+            later = begin
+              parent.family_destroy
+            rescue Notcurses::PlaneError => e
+              e.class
+            end
+          end.join
+        end
+        err = nil
+        begin
+          nc.stdplane.dims
+        rescue Notcurses::Error => e
+          err = e
+        end
+        puts "now=\#{now.inspect} later=\#{later.inspect} err=\#{err.inspect}"
+        ok = now == Notcurses::PlaneError && later.nil? && err.nil? && !parent.closed? && !bar.closed?
+        nc.close
+        exit(ok ? 0 : 4)
+      RUBY
+      expect(output).to include("chiusura rinviata fallita").and include("widget aperto")
+    end
+  end
 end

@@ -795,16 +795,23 @@ module Notcurses
     # interrotta può usare uno qualsiasi dei piani, e rinviato distruggerebbe
     # anche i piani creati dopo la richiesta. Il gestore può segnare la
     # richiesta, e il codice principale chiamare drop_planes dopo (ICH-540).
+    # Lo stesso vale per un Fiber creato dal gestore, e per un gestore a
+    # riposo mentre un altro thread è in un'operazione del wrapper. Limite: un
+    # thread creato dal gestore (<tt>Thread.new { nc.drop_planes }.join</tt>)
+    # non risulta in un gestore e distrugge i piani mentre l'operazione
+    # interrotta li usa (ICH-725).
     #
     # @return [self]
     # @raise [ContextError] dentro un callback chiamato da notcurses, o da un
-    #   gestore +trap+ che ha interrotto un'operazione del wrapper
+    #   gestore +trap+ (o da un Fiber creato dal gestore) con un'operazione
+    #   del wrapper in corso
     # @raise [ClosedError] se il contesto è chiuso
     # @raise [Exception] la prima eccezione sollevata dal close di un oggetto
     #   figlio, dopo il drop
     def drop_planes
       # prima della guardia: dentro la sua operazione anche un gestore a riposo risulterebbe interrompere
-      if Guard.interrupting?
+      # solo nel thread principale: un thread non principale aspetta all'ingresso dell'operazione, come prima
+      if Thread.current.equal?(Thread.main) && Guard.deferral
         raise ContextError, "drop_planes da un gestore trap durante un'operazione del wrapper: i piani sono in uso " \
                             "(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)"
       end

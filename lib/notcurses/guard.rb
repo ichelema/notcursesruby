@@ -23,8 +23,8 @@ module Notcurses
   #
   # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
   # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
-  # gestore +trap+ che ha interrotto un'operazione ({interrupting?}), mettono in
-  # coda la loro forma immediata ({later}, +close_now+ e
+  # gestore +trap+ che ha interrotto un'operazione ({deferral} :fiber), mettono
+  # in coda la loro forma immediata ({later}, +close_now+ e
   # +family_destroy_now+), che il thread principale esegue all'uscita
   # dell'operazione più esterna del Fiber interrotto (un Enumerator può
   # sospendere un Fiber dentro un'operazione mentre gli altri Fiber del thread
@@ -33,6 +33,15 @@ module Notcurses
   # aperto: non c'è uno stato a metà da annullare se l'operazione interrotta
   # distrugge lo stesso oggetto, perché la chiamata rieseguita ricontrolla se
   # l'oggetto è chiuso.
+  #
+  # Chi non ha l'operazione in corso sulla sua pila non può usare +@later+: un
+  # Fiber o un thread creato dal gestore, un gestore a riposo mentre un altro
+  # thread è in un'operazione, un thread non principale ({deferral} :idle,
+  # ICH-725). La forma immediata va allora nella prima coda come {IdleJob}
+  # ({defer_idle}), e gira quando nessuna operazione è in corso nel processo,
+  # nel thread la cui uscita svuota le operazioni; fino ad allora l'oggetto
+  # resta aperto. Un IdleJob aspetta le chiamate di +@later+ ancora in attesa,
+  # resta in coda finché non ha finito, e il suo errore è un avviso.
   #
   # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
   # Array per le operazioni in corso, +[]=+ e +shift+ di un Hash per identità
@@ -116,6 +125,48 @@ module Notcurses
     @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
     @later = [] # [Fiber, chiamata] rinviate da un gestore trap del thread principale (ICH-540)
 
+    # Chiusura di un oggetto del contesto rinviata a quando nessuna operazione
+    # è in corso nel processo ({defer_idle}, ICH-725). Il lavoro è la forma
+    # immediata della chiusura (+close_now+, +family_destroy_now+), che
+    # ricontrolla da sé se l'oggetto è già chiuso. Chi lo esegue non è chi ha
+    # chiesto la chiusura: un errore del wrapper diventa un avviso e non esce
+    # dall'operazione, estranea, che svuota la coda.
+    class IdleJob
+      def initialize(&job)
+        @job = job
+        @claims = [] # richieste di esecuzione: esegue solo la prima, come in Context#release_native!
+      end
+
+      # Esegue il lavoro e lo toglie dalla coda. Con un'eccezione asincrona
+      # il lavoro resta in coda, per l'uscita dell'operazione successiva.
+      #
+      # @return [Boolean] false se un altro thread lo sta eseguendo
+      # @raise [Exception] un'eccezione asincrona arrivata durante il lavoro
+      def release_native!
+        claim = Object.new
+        done = false
+        begin
+          @claims << claim
+          return false unless @claims.first.equal?(claim)
+
+          begin
+            @job.call
+          rescue ClosedError
+            nil
+          rescue Error => e
+            warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+          end
+          done = true
+        ensure
+          if @claims.first.equal?(claim)
+            Guard.forget(self) if done
+            @claims.clear
+          end
+        end
+        true
+      end
+    end
+
     class << self
       # @return [Integer] operazioni del wrapper in corso
       def busy = @ops.size
@@ -153,7 +204,11 @@ module Notcurses
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
           end
-          resume(failed) unless @later.empty?
+          unless @later.empty?
+            resume(failed)
+            # gli IdleJob che aspettavano le chiamate di later
+            settle(failed) if @later.empty? && @ops.empty? && !@pending.empty?
+          end
         end
       end
 
@@ -263,29 +318,74 @@ module Notcurses
         caller_locations.count { |l| l.path == __FILE__ && l.base_label == "run" } > own
       end
 
-      # true se il chiamante è un gestore +trap+ (che gira sempre nel thread
-      # principale) che ha interrotto un'operazione del wrapper: la chiusura
-      # di un oggetto va rinviata con {later}. Ruby non dice se si è in un
-      # trap: lì Mutex#synchronize solleva ThreadError, anche su un Mutex nuovo
-      # (comportamento provato da Ruby 3.1 a 4.0, non documentato). Falso
-      # fuori dai gestori, anche dentro un'operazione. Vero anche in un
-      # gestore a riposo dentro un'operazione aperta dal gestore stesso: per
-      # questo il wrapper che chiude un oggetto dentro una sua operazione usa
-      # la chiusura immediata (+close_now+; per esempio +drop_planes+ chiude i
-      # widget prima di distruggerne i piani).
+      # Come deve chiudere un oggetto del contesto chi chiama adesso
+      # ({Plane#close}, {Plane#family_destroy}, {Widget#close}):
+      # - nil: subito. Nessuna operazione in corso, oppure il thread
+      #   principale fuori dai gestori +trap+ (anche dentro un'operazione), o
+      #   un thread non principale con le sole sue operazioni in corso.
+      # - :fiber: il chiamante è un gestore +trap+ con l'operazione interrotta
+      #   sulla sua pila ({running_here?}): la chiusura va in {later} (ICH-540).
+      #   Vale anche in un gestore a riposo dentro un'operazione aperta dal
+      #   gestore stesso: per questo il wrapper che chiude un oggetto dentro
+      #   una sua operazione usa la chiusura immediata (+close_now+; per
+      #   esempio +drop_planes+ chiude i widget prima di distruggerne i piani).
+      # - :idle: c'è un'operazione in corso che non è sulla pila del
+      #   chiamante, e il chiamante è in un gestore +trap+ (un Fiber nuovo
+      #   creato dal gestore, o un gestore a riposo mentre un altro thread è
+      #   in un'operazione) o in un thread non principale (anche quello creato
+      #   da un gestore): la chiusura va in {defer_idle} (ICH-725).
       #
-      # @return [Boolean]
-      def interrupting?
-        return false unless Thread.current.equal?(Thread.main) && !@ops.empty?
+      # Ruby non dice se si è in un trap: lì Mutex#synchronize solleva
+      # ThreadError, anche su un Mutex nuovo (comportamento provato da Ruby
+      # 3.1 a 4.0, non documentato). La risposta segue il Fiber: un Fiber
+      # creato fuori dal gestore e ripreso dentro il gestore non risulta in un
+      # trap, e chiude subito (limite ammesso, nello YARD di {Plane#close}).
+      #
+      # @return [Symbol, nil]
+      def deferral
+        return nil if @ops.empty?
 
-        Mutex.new.synchronize { false }
-      rescue ThreadError
-        running_here?
+        if Thread.current.equal?(Thread.main)
+          begin
+            return Mutex.new.synchronize { nil }
+          rescue ThreadError
+            return running_here? ? :fiber : :idle
+          end
+        end
+        return nil if Thread.current[OP_FIBER] # Fiber bloccante di Ruby 3.1: dentro un'operazione di questo thread
+
+        own = caller_locations.count { |l| l.path == __FILE__ && l.base_label == "run" }
+        (@ops.size > own) ? :idle : nil
+      end
+
+      # Mette in coda la chiusura di un oggetto del contesto, eseguita quando
+      # nessuna operazione è in corso nel processo, dal thread la cui uscita
+      # svuota le operazioni (ICH-725). Non entra in {run}: un thread creato
+      # da un gestore +trap+ durante una chiamata senza GVL del thread
+      # principale aspetterebbe lì la porta, con il principale fermo nel join.
+      # Lo stesso lavoro non entra due volte (vedi {defer}).
+      #
+      # @param job [IdleJob] sempre lo stesso per la stessa chiusura
+      # @return [nil]
+      # @raise [Exception] un'eccezione asincrona arrivata durante la
+      #   chiusura, se nessuna operazione è in corso
+      def defer_idle(job)
+        @pending[job] = true
+        settle_if_idle
+      end
+
+      # Toglie dalla coda un lavoro eseguito.
+      #
+      # @param job [IdleJob]
+      # @return [nil]
+      def forget(job)
+        @pending.delete(job)
+        nil
       end
 
       # Mette in coda una chiamata che il thread principale esegue
       # all'uscita dell'operazione più esterna del Fiber corrente, cioè di
-      # quello interrotto dal gestore (vedi {interrupting?}). La chiamata
+      # quello interrotto dal gestore (vedi {deferral}). La chiamata
       # ricontrolla da sé se l'oggetto è già chiuso.
       #
       # @return [nil]
@@ -372,10 +472,18 @@ module Notcurses
 
       # Con failed (un'eccezione già in volo dal blocco) l'errore di una
       # chiusura diventa un avviso: non sostituisce quella eccezione.
+      #
+      # Un {IdleJob} resta in coda finché non ha finito, e si toglie da sé:
+      # un'eccezione asincrona arrivata prima o durante la chiusura non perde
+      # la richiesta. Se un altro thread lo sta eseguendo il giro si ferma.
       def settle(failed)
-        while @ops.empty? && (obj = @pending.shift&.first) # shift: una sola esecuzione per oggetto
+        while @ops.empty? && (obj = ready)
           begin
-            obj.release_native!
+            if obj.is_a?(IdleJob)
+              break unless obj.release_native!
+            elsif @pending.delete(obj) # delete: una sola esecuzione per oggetto
+              obj.release_native!
+            end
           rescue Exception => e # rubocop:disable Lint/RescueException
             raise unless failed
 
@@ -383,6 +491,17 @@ module Notcurses
             break
           end
         end
+      end
+
+      # La prossima chiusura di +@pending+ da eseguire. Con chiamate di
+      # {later} in attesa gli {IdleJob} aspettano: una richiesta fatta prima
+      # nello stesso gestore con {later} (per esempio il close di un widget
+      # prima del family_destroy del suo antenato) gira prima. +keys+ è una
+      # copia: un gestore +trap+ può scrivere la coda durante la ricerca.
+      def ready
+        return @pending.first&.first if @later.empty?
+
+        @pending.keys.find { |obj| !obj.is_a?(IdleJob) }
       end
 
       # Le chiamate di {later}, solo nel thread principale all'uscita
