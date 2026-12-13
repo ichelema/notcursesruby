@@ -196,8 +196,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   metodo: dopo `decode`, `decode_loop` e `stream` al loro ritorno, come prima; dopo gli altri metodi quando
   nessuna operazione del wrapper è in corso nel processo. Costo misurato (visual 64x64, un solo thread, senza
   YJIT, Ruby 4.0.7 e 3.1.7): `at`, `set` e `polyfill` costano come prima (differenze fra -0,12 e +0,05 µs),
-  perché il controllo delle coordinate non chiama più `dims`; il caso peggiore è `dims`, +0,16-0,23 µs (da
-  0,90-1,05 a 1,09-1,21 µs).
+  perché il controllo delle coordinate non chiama più `dims`; su un visual aperto il caso peggiore è `dims`,
+  +0,16-0,23 µs (da 0,90-1,05 a 1,09-1,21 µs). Il caso peggiore misurato è `dims` su un visual già chiuso, che
+  solleva `ClosedError`: +0,6-0,9 µs (da 5,7-6,1 a 6,4-6,8 µs).
 - `Notcurses::UI::App`: il rilascio del drag non sale più ai contenitori se il callback del componente catturato fa
   cadere la cattura e la ripristina nella stessa consegna, per esempio aprendo e chiudendo un `Dialog` o nascondendo
   e rimostrando il componente (ICH-659). Il rilascio controllava solo lo stato finale del componente, e un
