@@ -329,7 +329,9 @@ module Notcurses
     # alla volta); lo stesso vale per un Fiber o un Enumerator creato fuori
     # dal gestore e ripreso dentro il gestore, e per un gestore che chiude,
     # dall'operazione che ha interrotto nel thread principale, un piano in
-    # uso in un altro thread.
+    # uso in un altro thread. Il rinvio non riserva il piano: un thread che
+    # entra in un'operazione fra il controllo «nessuna operazione in corso» e
+    # la distruzione usa un piano che sta per essere distrutto.
     #
     # @return [nil]
     # @raise [PlaneError] dentro un callback chiamato da notcurses, o se
@@ -3285,9 +3287,14 @@ module Notcurses
 
         ctx = @context
         ctx.check_not_in_callback!("Plane#close", PlaneError)
-        rc = FFI.ncplane_destroy(@ptr)
-        invalidate!
-        ctx.planes_destroyed!
+        begin
+          rc = FFI.ncplane_destroy(@ptr)
+        ensure
+          # anche con un'eccezione asincrona al ritorno del C: il piano è già liberato, e un close rimasto in
+          # coda (Guard::IdleJob) non deve chiamare il distruttore una seconda volta
+          invalidate!
+          ctx.planes_destroyed!
+        end
         Util.check!(rc, PlaneError, "ncplane_destroy")
         nil
       end
@@ -3298,10 +3305,14 @@ module Notcurses
       Guard.run do
         ptr, victims = family_victims
         ctx = @context
-        rc = FFI.ncplane_family_destroy(ptr)
-        victims.each(&:invalidate!)
-        invalidate!
-        ctx.planes_destroyed!
+        begin
+          rc = FFI.ncplane_family_destroy(ptr)
+        ensure
+          # come in close_now: anche con un'eccezione asincrona al ritorno del C
+          victims.each(&:invalidate!)
+          invalidate!
+          ctx.planes_destroyed!
+        end
         Util.check!(rc, PlaneError, "ncplane_family_destroy")
         nil
       end

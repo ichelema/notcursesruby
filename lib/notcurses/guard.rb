@@ -132,13 +132,22 @@ module Notcurses
     # chiesto la chiusura: un errore del wrapper diventa un avviso e non esce
     # dall'operazione, estranea, che svuota la coda.
     class IdleJob
+      # L'ultima chiamata di {Guard.later} in coda al momento della richiesta
+      # (o nil): il lavoro aspetta solo le chiamate chieste prima di lui.
+      # @return [Array, nil]
+      attr_accessor :after
+
       def initialize(&job)
         @job = job
-        @claims = [] # richieste di esecuzione: esegue solo la prima, come in Context#release_native!
+        @claims = [] # richieste di esecuzione: esegue solo la prima
       end
 
       # Esegue il lavoro e lo toglie dalla coda. Con un'eccezione asincrona
-      # il lavoro resta in coda, per l'uscita dell'operazione successiva.
+      # il lavoro resta in coda, per l'uscita dell'operazione successiva: il
+      # lavoro ricontrolla se l'oggetto è già chiuso. Ogni richiesta toglie
+      # la sua voce da +@claims+ con una sola chiamata C, la prima
+      # dell'ensure: un'eccezione asincrona, che arriva al ritorno di una
+      # chiamata C, non lascia il lavoro intestato a un'esecuzione finita.
       #
       # @return [Boolean] false se un altro thread lo sta eseguendo
       # @raise [Exception] un'eccezione asincrona arrivata durante il lavoro
@@ -158,10 +167,8 @@ module Notcurses
           end
           done = true
         ensure
-          if @claims.first.equal?(claim)
-            Guard.forget(self) if done
-            @claims.clear
-          end
+          @claims.delete(claim)
+          Guard.forget(self) if done
         end
         true
       end
@@ -205,9 +212,13 @@ module Notcurses
             settle(failed) if @ops.empty? && !@pending.empty?
           end
           unless @later.empty?
-            resume(failed)
-            # gli IdleJob che aspettavano le chiamate di later
-            settle(failed) if @later.empty? && @ops.empty? && !@pending.empty?
+            begin
+              resume(failed)
+            ensure
+              # gli IdleJob che aspettavano le chiamate di later, anche se l'ultima ha sollevato: con
+              # un'eccezione in volo un loro errore è un avviso
+              settle(failed || $!) if @ops.empty? && !@pending.empty?
+            end
           end
         end
       end
@@ -370,6 +381,7 @@ module Notcurses
       # @raise [Exception] un'eccezione asincrona arrivata durante la
       #   chiusura, se nessuna operazione è in corso
       def defer_idle(job)
+        job.after = @later.last
         @pending[job] = true
         settle_if_idle
       end
@@ -493,15 +505,16 @@ module Notcurses
         end
       end
 
-      # La prossima chiusura di +@pending+ da eseguire. Con chiamate di
-      # {later} in attesa gli {IdleJob} aspettano: una richiesta fatta prima
-      # nello stesso gestore con {later} (per esempio il close di un widget
-      # prima del family_destroy del suo antenato) gira prima. +keys+ è una
+      # La prossima chiusura di +@pending+ da eseguire. Un {IdleJob} aspetta
+      # le chiamate di {later} chieste prima di lui e ancora in coda
+      # ({IdleJob#after}): le due code rispettano l'ordine delle richieste
+      # dello stesso gestore, per esempio il close di un widget e il
+      # family_destroy del suo antenato, in tutti e due i versi. +keys+ è una
       # copia: un gestore +trap+ può scrivere la coda durante la ricerca.
       def ready
         return @pending.first&.first if @later.empty?
 
-        @pending.keys.find { |obj| !obj.is_a?(IdleJob) }
+        @pending.keys.find { |obj| !obj.is_a?(IdleJob) || !@later.include?(obj.after) }
       end
 
       # Le chiamate di {later}, solo nel thread principale all'uscita
