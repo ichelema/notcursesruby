@@ -190,9 +190,13 @@ componente torna visibile prima del movimento dopo: `App#release_capture` fa cad
 l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
 risalita: il movimento si ferma se un callback fa cadere la cattura, il rilascio se il componente non è più visibile o
 nella radice attiva (una cattura caduta e ripristinata nello stesso callback del rilascio non lo ferma: ICH-659, dalla
-review della PR #62; ICH-658 per la cattura sostituita durante il cambio di focus della pressione). La cattura si registra dopo il cambio di focus della
-pressione (se il ridisegno solleva, il tasto resta premuto senza cattura) e il rilascio libera il tasto prima dei
-callback (una pressione che mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
+review della PR #62). Ogni pressione ha una cattura sua (`App::Capture`, ICH-658, lotto 40): nasce prima del cambio di
+focus della pressione, l'apertura di un `Dialog` e `release_capture` la fanno cadere anche durante il ridisegno, ed è
+pronta solo alla fine (se il ridisegno solleva, il tasto resta premuto senza cattura); un rilascio e una pressione
+mandati dal ridisegno ne creano un'altra, che resta. Il movimento sale solo finché il tasto ha la stessa cattura. Se
+alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione va solo a
+`on_input` (scelta dell'utente del 2026-12-13). Il rilascio libera il tasto prima dei callback (una pressione che
+mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
 `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
 autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si
 riconosce.

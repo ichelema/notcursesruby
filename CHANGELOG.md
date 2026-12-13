@@ -188,6 +188,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::UI::App`: il ridisegno del cambio di focus di una pressione del mouse non dà più la cattura del drag a
+  un componente che non deve averla (ICH-658). La cattura si registrava dopo il cambio di focus senza guardare cosa
+  era successo nel frattempo: se il `draw` del componente apriva e chiudeva un `Dialog`, o lo nascondeva e lo
+  rimostrava, il componente riceveva comunque movimento e rilascio; se mandava un rilascio e un clic nuovo su un altro
+  componente, la cattura del clic nuovo veniva sovrascritta. Ora ogni pressione ha una cattura sua, che l'apertura di
+  un `Dialog` e il componente nascosto o chiuso fanno cadere anche durante il cambio di focus. In più, se alla fine
+  del cambio di focus il componente non è più visibile o nella radice attiva (per esempio un `Dialog` aperto dal suo
+  `draw` che resta aperto), la pressione va solo a `on_input`: prima arrivava al componente sotto la finestra
+  modale. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
+  componente: prima saliva ai contenitori.
 - `EventLoop#background` non blocca più il processo su Ruby 3.3 e 3.4 con molti job concorrenti che restituiscono
   molte String (ICH-619). Il thread che consegnava i risultati li riceveva con `Ractor.receive`, e quell'attesa si
   bloccava per un difetto di Ruby: con l'API vera, 8 job per 20 volte e 300 String per risultato, 2 esecuzioni su
