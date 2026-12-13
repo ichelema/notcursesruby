@@ -520,7 +520,7 @@ module Notcurses
         old = @focused
         @focused = component
         old.redraw if old && !old.closed?
-        component&.redraw
+        component.redraw if component && !component.closed? # il ridisegno di old può averlo chiuso
       end
 
       def cycle_focus(step)
