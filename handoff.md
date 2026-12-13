@@ -74,8 +74,10 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   (2 per suite) e nella suite intera di `bin/mutate` (4), applicata direttamente su `master` senza issue (gate
   locale 3:52 invece di 7:15, mutante sopravvissuto 113 s invece di circa 410 s; [memory/comandi.md](memory/comandi.md)).
   Resta da decidere: una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high` o
-  `4_review-fix-loop`) per i lotti con una macchina a stati. Il #2 delle proposte (riempire l'egcpool con la FFI
-  diretta in `NcHelpers.fill_egcpool`, circa 15–20 s per suite) è da fare.
+  `4_review-fix-loop`) per i lotti con una macchina a stati. Il riempimento dell'egcpool con la FFI diretta in
+  `NcHelpers.fill_egcpool` è stato misurato e scartato il 2026-12-13 (2,4 s su 106,7 s di `plane_spec.rb`,
+  [memory/lezioni.md](memory/lezioni.md), «Test e coverage»). L'utente può aprire una issue per il costo di
+  `Plane#putstr` su testi enormi (4–7 volte la chiamata C su un EGC da 6 MB), che velocizzerebbe anche quelle spec.
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
   una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
   locali» quando `wt` sarà operativo.

@@ -195,6 +195,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   terminale vero o si legge soltanto.
 - `component_at(y, x)` trova sempre `root` sotto ogni punto: confronta con `equal` sul componente atteso oppure usa
   `not_to equal(root)` (lotto 12).
+- Le spec dell'egcpool di `plane_spec.rb` costano per le scritture sotto prova (più EGC da 6 MB con `Plane#putstr`,
+  0,25–0,42 s l'una contro 0,06 s della chiamata C, e le istantanee del piano), non per la preparazione: riempire il
+  pool con la FFI diretta in `NcHelpers.fill_egcpool` (12 usi) ha tolto 2,4 s su 106,7 s, ed è stato scartato
+  (2026-12-13).
 - Il mouse di `Notcurses::UI` si verifica dall'API pubblica con il terminale finto di `spec/integration/ui_pty_spec.rb`
   (ncvt non ha un canale di input): un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
   pressione, `ESC[<32;x;yM` movimento, `ESC[<0;x;ym` rilascio) e poi un tasto marcatore legato con `on_key`, che
