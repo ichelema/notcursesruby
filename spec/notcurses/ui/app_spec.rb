@@ -524,6 +524,22 @@ RSpec.describe Notcurses::UI::App do
         end
       end
 
+      [[], [:shift]].each do |modifiers|
+        it "Tab #{modifiers.inspect}: resta consumato se il ridisegno di a toglie il focus a tutti" do
+          once = true
+          allow(a).to receive(:redraw).and_wrap_original do |original|
+            if once
+              once = false
+              app.focus(nil)
+            end
+            original.call
+          end
+          expect(app.dispatch(syn(Notcurses::Key::TAB, modifiers: modifiers))).to be(true)
+          expect(app.focused).to be_nil
+          expect(seen).to eq([]) # Tab non arriva a on_input
+        end
+      end
+
       it "manda un rilascio e un clic nuovo su a: la cattura nuova di a resta" do
         on_first_redraw do
           app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
