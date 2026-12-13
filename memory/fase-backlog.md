@@ -116,15 +116,20 @@ Windows.
   (gruppo AQ, ICH-694, PR #75, merge `8b65807`): `bin/mutate` e la regola 28 sui mutanti; `bin/` non è più esclusa
   da RuboCop ([comandi.md](comandi.md), «Mutanti»). Due `2_work-verify` (il primo FAIL, 5 problemi corretti; il
   secondo PASS) e due giri di `3_independent-review` soft (12 finding corretti, poi 4 sul giro mirato). Il lotto ha
-  aperto ICH-711 (gruppo AR di [piano.md](piano.md)). La storia
+  aperto ICH-711 (gruppo AR di [piano.md](piano.md)). Lotto 40 (gruppo AE, ICH-658 e ICH-659, PR #76, merge
+  `9659acc`): un oggetto di cattura per ogni pressione del mouse (`App::Capture`) e, per scelta dell'utente del
+  2026-12-13, la pressione solo a `on_input` se dopo il cambio di focus il componente non è più visibile o nella
+  radice attiva ([lezioni.md](lezioni.md), «Scelte di design chiuse»). Primo lotto con la regola 28 (6 mutanti
+  fermati su 6, poi 5 su 5 nei fix della review); un `2_work-verify` PASS e tre giri di `3_independent-review` con
+  GPT (3 finding, poi 1, poi 1, tutti corretti). Il lotto non ha aperto issue. La storia
   dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-11, dopo il lotto 38, restano 31 issue aperte: nessuna in un lotto, 29 senza lotto (con
+- Al 2026-12-13, dopo il lotto 40, restano 30 issue aperte: nessuna in un lotto, 28 senza lotto (con
   ICH-603 del lotto 9c, ICH-614 del lotto 19, ICH-620 del lotto 21, ICH-621, ICH-622 e ICH-624
   del lotto 22, ICH-635 e ICH-636 del lotto 27, ICH-638 e ICH-639 del lotto 28,
-  ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13, ICH-658 e
-  ICH-659 del lotto 13b, ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
-  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 del lotto 35, ICH-685 del lotto 36, ICH-688 del lotto 37, ICH-689 e ICH-690 del lotto 38), ICH-463 e ICH-542 in
+  ICH-642 e ICH-643 del lotto 10, ICH-646 del lotto 11, ICH-647 del lotto 12, ICH-651 del lotto 13,
+  ICH-669 del lotto 30, ICH-671 del lotto 31, ICH-673, ICH-674 e ICH-675 del
+  lotto 32, ICH-681 del lotto 33, ICH-682 del lotto 34, ICH-683 del lotto 35, ICH-685 del lotto 36, ICH-688 del lotto 37, ICH-689 e ICH-690 del lotto 38, ICH-711 del lotto 39), ICH-463 e ICH-542 in
   Blocked.
 
 ## Criteri dei lotti

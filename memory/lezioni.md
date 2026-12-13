@@ -195,6 +195,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   terminale vero o si legge soltanto.
 - `component_at(y, x)` trova sempre `root` sotto ogni punto: confronta con `equal` sul componente atteso oppure usa
   `not_to equal(root)` (lotto 12).
+- Il mouse di `Notcurses::UI` si verifica dall'API pubblica con il terminale finto di `spec/integration/ui_pty_spec.rb`
+  (ncvt non ha un canale di input): un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
+  pressione, `ESC[<32;x;yM` movimento, `ESC[<0;x;ym` rilascio) e poi un tasto marcatore legato con `on_key`, che
+  dice quando gli eventi prima sono stati consegnati; la preparazione di ogni scenario va in `app.post`, nel thread
+  del ciclo (verify del lotto 40).
 - Per una prova di timer usa un `EventLoop` nuovo per ogni coppia di tasti: i timer di sicurezza dei run precedenti
   sono già scaduti e svegliano il ciclo (lotto 13).
 - YARD: un `@` in un commento apre un tag sconosciuto (`@held`) e `--fail-on-warning` fallisce; il link a una classe
@@ -564,8 +569,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   giri di review: uno stato che deve cadere a una transizione (nascosto, dialogo aperto) va azzerato nel punto della
   transizione (`App#release_capture`, da `Component#layout(0, 0)` prima del resize e da `release_focus`; ramo dei
   dialoghi di `attached`), non controllato al prossimo uso: il controllo pigro non vede un'interruzione già finita.
-  Limiti aperti: ICH-658 (cattura sostituita da un ridisegno durante il cambio di focus della pressione) e ICH-659
-  (rilascio che sale se il suo callback fa cadere e ripristina la cattura): servono un'identità per ogni cattura.
+  Dal lotto 40 (ICH-658 e ICH-659, PR #76) ogni pressione ha una cattura sua (`App::Capture`, una classe semplice e
+  non uno `Struct`: l'elenco dei rilasci in consegna la toglie con `Array#delete`, che confronta con `==`). Nasce
+  prima di `change_focus`, è pronta solo dopo, e il rilascio la tiene raggiungibile durante i callback: così il
+  codice dell'utente che gira in mezzo (il `draw` del cambio di focus, il callback del rilascio) non può farla
+  tornare dopo averla fatta cadere. Scelta dell'utente del 2026-12-13: se dopo `change_focus` il componente della
+  pressione non è più visibile o nella radice attiva, pressione e drag vanno solo a `on_input`. Lezioni delle 3
+  review della PR #76: un controllo che scarta un evento fa cadere anche lo stato legato a quell'evento (la cattura
+  della pressione scartata), non solo il destinatario; dopo `change_focus` un metodo pubblico restituisce il focus
+  reale (`@focused`), perché i ridisegni dell'utente possono chiudere o cambiare il candidato (`focus_next` e
+  `focus_prev`), mentre Tab resta consumato se c'era un candidato (`focus_key` chiama `cycle_focus`).
 - Chiusure da un gestore `trap` e Fiber sospesi (ICH-540 e ICH-541, lotto 31, PR #66, scelte dell'utente del
   2026-12-07 dopo il parere di `trinity:deep-reasoner`). ICH-540, «Rinvio + errore»: da un gestore che ha interrotto
   un'operazione del thread principale (`Guard.interrupting?`: sonda `Mutex.new.synchronize` più `running_here?`),
