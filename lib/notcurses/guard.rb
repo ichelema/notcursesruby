@@ -35,13 +35,14 @@ module Notcurses
   # l'oggetto è chiuso.
   #
   # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
-  # Array per le operazioni in corso, +<<+ e +shift+ per la coda), che né un
-  # gestore trap né un cambio di thread interrompono a metà: con un intero e
-  # <tt>+= 1</tt>, su Ruby 3.1 un aggiornamento si perdeva fra il thread
-  # principale e il lettore di un {Subprocess} fermato con Thread#kill. Chi
-  # chiude scrive lo stato di chiusura e la coda prima di leggere le
-  # operazioni in corso; chi esce toglie la sua prima di leggere la coda:
-  # almeno uno dei due vede l'altro, e +shift+ dà la coda a uno solo.
+  # Array per le operazioni in corso, +[]=+ e +shift+ di un Hash per identità
+  # per la coda), che né un gestore trap né un cambio di thread interrompono a
+  # metà: con un intero e <tt>+= 1</tt>, su Ruby 3.1 un aggiornamento si
+  # perdeva fra il thread principale e il lettore di un {Subprocess} fermato
+  # con Thread#kill. Chi chiude scrive lo stato di chiusura e la coda prima di
+  # leggere le operazioni in corso; chi esce toglie la sua prima di leggere la
+  # coda: almeno uno dei due vede l'altro, e +shift+ dà ogni voce della coda a
+  # uno solo.
   #
   # == Porta esclusiva (ICH-609)
   #
