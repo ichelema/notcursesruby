@@ -188,9 +188,9 @@ o se la pressione non cade su un componente, il resto del drag, rilascio compres
 componente torna visibile prima del movimento dopo: `App#release_capture` fa cadere la cattura subito, da
 `Component#layout(0, 0)` prima del resize del piano (che può sollevare) e da `release_focus` (chiuso), e così
 l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
-risalita: il movimento si ferma se un callback fa cadere la cattura, il rilascio se il componente non è più visibile o
-nella radice attiva (una cattura caduta e ripristinata nello stesso callback del rilascio non lo ferma: ICH-659, dalla
-review della PR #62). Ogni pressione ha una cattura sua (`App::Capture`, ICH-658, lotto 40): nasce prima del cambio di
+risalita: il movimento e il rilascio si fermano se un callback fa cadere la cattura, anche se poi la ripristina (il
+rilascio tiene la sua cattura in un elenco dei rilasci in consegna, dove `release_capture` e l'apertura di un `Dialog`
+la trovano: ICH-659, lotto 40). Ogni pressione ha una cattura sua (`App::Capture`, ICH-658, lotto 40): nasce prima del cambio di
 focus della pressione, l'apertura di un `Dialog` e `release_capture` la fanno cadere anche durante il ridisegno, ed è
 pronta solo alla fine (se il ridisegno solleva, il tasto resta premuto senza cattura); un rilascio e una pressione
 mandati dal ridisegno ne creano un'altra, che resta. Il movimento sale solo finché il tasto ha la stessa cattura. Se

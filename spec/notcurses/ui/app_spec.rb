@@ -584,6 +584,24 @@ RSpec.describe Notcurses::UI::App do
         end
         expect_release_to_on_input
       end
+
+      it "apre e chiude un Dialog (ICH-659)" do
+        allow(a).to receive(:offer_input) do
+          Notcurses::UI::Dialog.new(app, text: "x").close
+          false
+        end
+        expect_release_to_on_input
+      end
+
+      it "nasconde e rimostra il componente catturato (ICH-659)" do
+        allow(a).to receive(:offer_input) do
+          a.layout(0, 0)
+          app.root.layout(*nc.dims)
+          false
+        end
+        expect_release_to_on_input
+        expect(app.component_at(0, 1)).to equal(a)
+      end
     end
 
     it "mouse: una pressione fuori dai componenti non apre una cattura (ICH-457)" do

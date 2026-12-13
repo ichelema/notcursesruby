@@ -188,6 +188,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::UI::App`: il rilascio del drag non sale più ai contenitori se il callback del componente catturato fa
+  cadere la cattura e la ripristina nella stessa consegna, per esempio aprendo e chiudendo un `Dialog` o nascondendo
+  e rimostrando il componente (ICH-659). Il rilascio controllava solo lo stato finale del componente, e un
+  contenitore che lo consumava lo riceveva al posto di `on_input`. Ora la cattura del rilascio resta visibile
+  all'apertura di un `Dialog` e al componente nascosto o chiuso anche durante la consegna. Una pressione mandata da
+  un callback del rilascio resta un clic nuovo.
 - `Notcurses::UI::App`: il ridisegno del cambio di focus di una pressione del mouse non dà più la cattura del drag a
   un componente che non deve averla (ICH-658). La cattura si registrava dopo il cambio di focus senza guardare cosa
   era successo nel frattempo: se il `draw` del componente apriva e chiudeva un `Dialog`, o lo nascondeva e lo
