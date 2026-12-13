@@ -1,12 +1,18 @@
 // ncvt: esegue un comando su un pty e fa da terminale con libghostty-vt 1.x.
 //
-// Uso: ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] -- comando [argomenti...]
+// Uso: ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] [-i FILE] [-p LxA] -- comando [argomenti...]
 //   -c, -r  dimensioni del terminale (default 80x24)
 //   -t      limite di tempo totale (default 30): poi SIGKILL al gruppo del comando
 //   -m      terminale muto: non risponde a nessuna query (DA1, posizione del cursore, ...)
 //   -s FILE punti di controllo: quando il comando crea FILE (la prima riga è un'etichetta),
 //           ncvt aspetta che l'output si fermi, stampa lo stato, cancella FILE e crea
 //           FILE.done; il comando aspetta FILE.done, lo cancella e prosegue
+//   -i FILE input dell'utente: quando il comando crea FILE, ncvt ne scrive i byte sul pty
+//           (tasti, report del mouse) e cancella FILE; il comando crea FILE con un rename
+//   -p LxA  pixel di una cella (per esempio 10x20) nella winsize del pty (ws_xpixel e
+//           ws_ypixel); senza -p valgono 0. libghostty-vt dichiara il modo 1016 (mouse in
+//           pixel): notcurses legge i report SGR del mouse in pixel e, con i pixel a 0,
+//           scarta ogni clic (in.c:559-562)
 //
 // Output: "=== pid N", uno "=== snapshot ETICHETTA" per ogni punto di controllo e uno
 // finale, poi "=== exit ...". Uno snapshot ha la riga del cursore (posizione da 0,
@@ -140,28 +146,57 @@ static void checkpoint(GhosttyTerminal terminal, const char *file) {
   if (f) fclose(f);
 }
 
+// L'input chiesto dal comando: i byte di FILE vanno sul pty, poi FILE si cancella.
+static void send_input(const char *file) {
+  FILE *f = fopen(file, "rb");
+  if (!f) return;
+  uint8_t buf[65536];
+  size_t len = fread(buf, 1, sizeof buf, f);
+  fclose(f);
+  unlink(file);
+  const uint8_t *data = buf;
+  while (len > 0) {
+    ssize_t n = write(master_fd, data, len);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      fprintf(stderr, "ncvt: write dell'input sul pty: %s\n", strerror(errno));
+      return;
+    }
+    data += n;
+    len -= (size_t)n;
+  }
+}
+
 static void usage(void) {
-  fprintf(stderr, "uso: ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] -- comando [argomenti...]\n");
+  fprintf(stderr, "uso: ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] [-i FILE] [-p LxA] -- comando [argomenti...]\n");
   exit(2);
 }
 
 int main(int argc, char **argv) {
-  int cols = 80, rows = 24, limit = 30, opt;
-  const char *control = NULL;
-  while ((opt = getopt(argc, argv, "+c:r:t:ms:")) != -1) {
+  int cols = 80, rows = 24, limit = 30, cell_w = 0, cell_h = 0, opt;
+  const char *control = NULL, *input = NULL;
+  while ((opt = getopt(argc, argv, "+c:r:t:ms:i:p:")) != -1) {
     switch (opt) {
       case 'c': cols = atoi(optarg); break;
       case 'r': rows = atoi(optarg); break;
       case 't': limit = atoi(optarg); break;
       case 'm': mute = true; break;
       case 's': control = optarg; break;
+      case 'i': input = optarg; break;
+      case 'p':
+        if (sscanf(optarg, "%dx%d", &cell_w, &cell_h) != 2 || cell_w <= 0 || cell_h <= 0) usage();
+        break;
       default: usage();
     }
   }
   if (optind >= argc || cols <= 0 || rows <= 0 || limit <= 0) usage();
+  if ((long)cols * cell_w > 65535 || (long)rows * cell_h > 65535) usage();
   setvbuf(stdout, NULL, _IOLBF, 0);
 
-  struct winsize ws = {.ws_row = (unsigned short)rows, .ws_col = (unsigned short)cols};
+  struct winsize ws = {.ws_row = (unsigned short)rows,
+                       .ws_col = (unsigned short)cols,
+                       .ws_xpixel = (unsigned short)(cols * cell_w),
+                       .ws_ypixel = (unsigned short)(rows * cell_h)};
   pid_t pid = forkpty(&master_fd, NULL, NULL, &ws);
   if (pid < 0) {
     perror("ncvt: forkpty");
@@ -193,6 +228,7 @@ int main(int argc, char **argv) {
     }
     ssize_t n = feed(terminal, 50);
     if (control && access(control, F_OK) == 0) checkpoint(terminal, control);
+    if (input && access(input, F_OK) == 0) send_input(input);
     if (waitpid(pid, &status, WNOHANG) == pid) {
       exited = true;
       drain(terminal, 100);

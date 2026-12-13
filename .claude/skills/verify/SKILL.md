@@ -52,8 +52,8 @@ PKG_CONFIG_PATH="$B/prefix/lib/pkgconfig" cc -O2 -Wall -Wextra -o "$B/harness/nc
   le altre minor. Usa i tarball di `release.files.ghostty.org`, non l'archivio dei tag GitHub, che costruisce l'app.
 - `minisign` è il pacchetto di sistema (`sudo pacman -S minisign`).
 
-Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] -- comando`
-(`ncvt` non è nel `PATH`).
+Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECONDI] [-m] [-s FILE] [-i FILE]
+[-p LxA] -- comando` (`ncvt` non è nel `PATH`).
 
 - `-s FILE`: lo script crea FILE con un'etichetta nella prima riga; ncvt aspetta che l'output si fermi, stampa lo
   snapshot, cancella FILE e crea `FILE.done`; lo script aspetta `FILE.done`, lo cancella e prosegue.
@@ -61,6 +61,15 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
 - Uno snapshot ha la riga `cursor x=.. y=.. visible=0|1 screen=primary|alternate replies=N` (posizione da 0,
   `visible` è il modo 25) e le righe dello schermo numerate da 0. Alla fine stampa uno snapshot e l'exit status.
 - `-m`: terminale muto, non risponde a niente; con `-t` il comando fermo nell'init viene ucciso con SIGKILL.
+- `-i FILE`: input dell'utente. Lo script crea FILE con un rename; ncvt ne scrive i byte sul pty (tasti, report
+  SGR del mouse) e cancella FILE; lo script aspetta che FILE sparisca prima del prossimo input.
+- `-p LxA`: pixel di una cella nella `winsize` del pty (per esempio `-p 10x20`). Serve per il mouse: libghostty-vt
+  dichiara il modo 1016, quindi notcurses legge i report SGR in pixel, e con i pixel a 0 (senza `-p`) scarta ogni
+  clic (`in.c:559-562`). Con celle LxA lo script manda le coordinate in pixel 1-based al centro della cella:
+  `x*L + L/2 + 1` e `y*A + A/2 + 1` (con 10x20: `"\e[<0;56;71M"` preme il tasto 1 nella cella y=3, x=5, e la `m`
+  finale lo rilascia). `verify_input.rb`, in questa cartella, è un esempio completo (un tasto e un clic letti con
+  `Context#get`). Per il mouse di `Notcurses::UI` c'è anche il terminale finto su pty di
+  `spec/integration/ui_pty_spec.rb` (`memory/lezioni.md`, «Test e coverage»).
 - Lancia lo script con `TERM=xterm-256color LANG=C.UTF-8 LC_ALL=C.UTF-8` e
   `Context.open(termtype: 'xterm-256color', suppress_banners: true)`, senza `output:`.
 - Prendi lo snapshot a widget aperto: la chiusura di un Reader con `cursor: true` spegne il cursore.
