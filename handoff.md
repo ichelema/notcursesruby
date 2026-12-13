@@ -1,40 +1,40 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #75 (lotto 39, gruppo AQ, ICH-694), merge `8b65807`: `bin/mutate` e la regola 28 sui
-  mutanti; `bin/` non è più esclusa da RuboCop. ICH-694 è a Done.
-- Chiusura del lotto 39 fatta: memoria (`79b57bb`), commento con l'esito di verify e review sulla PR #75, commenti
-  «Decisioni del piano» e «Decisioni dopo la review» su ICH-694, retain in Hindsight (operazione
-  `f213e1ee-cf29-4a56-b570-f9d75f7f7978`). Il record delle metriche della PR #75 lo scrive `5_remove-worktree` dopo
+- Ultimo merge su `master`: PR #76 (lotto 40, gruppo AE, ICH-658 e ICH-659), merge `9659acc`: un oggetto di cattura
+  per ogni pressione del mouse in `Notcurses::UI::App` (`App::Capture`). ICH-658 e ICH-659 sono a Done.
+- Chiusura del lotto 40 fatta: memoria (`954bbcd`), commento con l'esito di verify e review sulla PR #76, commenti
+  «Decisioni del piano» (ICH-658 e ICH-659) e «Decisioni dopo la review» (ICH-658), retain in Hindsight (operazione
+  `2733282b-27d0-49d2-89ed-01437af1228d`). Il record delle metriche della PR #76 lo scrive `5_remove-worktree` dopo
   questo file.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: CI dell'ultimo commit della PR #75 (`b47bacc`) verde su tutti i 10 job (run `49014013005`); il merge
-  `8b65807` ha lo stesso albero. Gate completo locale verde (1878 esempi, seme 64012). I commit dopo sono solo
-  memoria e handoff, con `[skip ci]`.
-- Il lotto 39 ha aperto ICH-711 (Bug Low, gruppo AR di [memory/piano.md](memory/piano.md)): `bin/gate` lanciato da un
-  terminale interattivo potrebbe fermarsi su `SIGTTOU`, come faceva `bin/mutate`; non ancora riprodotto.
+- Ultima suite: CI di `master` sul merge `9659acc` verde su tutti i 10 job (run `49061666379`). I commit dopo sono
+  solo memoria e handoff, con `[skip ci]`.
+- L'ordine dei lavori scelto dall'utente finisce con il gruppo AE: le 28 issue in Backlog non hanno un posto
+  nell'ordine ([memory/piano.md](memory/piano.md)).
 - File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
   strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
-  (379 commit su 986 toccano quei file) è solo pianificata, nel piano
-  `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna
-  esecuzione senza una conferma esplicita dell'utente (regola 13).
+  è solo pianificata, nel piano `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori
+  dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13).
 - Le pagine «Decisions» e «Conventions» del bank Hindsight possono dire ancora la regola del lotto 35 sulle
   scorciatoie di sezione (somma dei `wcwidth` uguale a `ncstrwidth`): oggi è falsa. Vale la voce «Sezioni di
   `Menu.new`» di [memory/lezioni.md](memory/lezioni.md), «Scelte di design chiuse».
 - ICH-542 è in Blocked: aspetta una versione di notcurses con il fix di `ncplane_qrcode`, nella PR a monte
   [#2958](https://github.com/dankamongmen/notcurses/pull/2958) di `dankamongmen/notcurses` (ICH-634, Done), dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/qrcode-cursor-overflow`, commit `5de55293e`).
-  Al 2026-12-11 la PR era aperta, senza commenti né review; la CI a monte era verde (3 check su 3) il 2026-12-10.
+  Al 2026-12-13 la PR era aperta, senza commenti né review, con la CI a monte verde (3 check su 3).
 - Sulla VPS Kitty 0.51.1 parte su un display virtuale (`xvfb-run`): la ricetta è nella skill `verify`, sezione
   «Kitty su Xvfb». L'app Ghostty non è installata: per Ghostty vale `ncvt` con il modo 2027.
 - Le mutation di Linear passano dalla sessione principale con il comando che inizia esattamente con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza variabili prima e
   fuori da un ciclo; le variabili vanno in un file JSON (`--variables @<file>`) scritto con il tool Write
   ([memory/ambiente.md](memory/ambiente.md), «Linear»).
+- `3_independent-review` dal 2026-12-13 vuole `model=` e `verify=` (per esempio `model=fable-high verify=deepseek`,
+  l'ex `soft`); la tabella dei comandi di [CLAUDE.md](CLAUDE.md) lo descrive.
 
 ## Prossimo passo
 
@@ -50,26 +50,31 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
    all'utente la domanda su #2958 di «Decisioni che servono all'utente». Se la PR è nel ramo principale, aggiorna la
    nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
    [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Lotto 40, gruppo AE di [memory/piano.md](memory/piano.md), il prossimo nell'ordine dei bug Medium: ICH-658
-   (Medium) e ICH-659 (Low), sulla cattura del puntatore di `App`, prefisso `bug`. Le due issue chiedono un'identità
-   per ogni cattura, da progettare insieme. È il primo lotto con la regola 28: il piano di `2_work-issue` elenca i
-   mutanti dei fix con un confine, e `bin/mutate` li esegue prima della PR. Esegui il passo 0 (problema, causa,
-   dati, scelte aperte, con un esempio), poi proponi:
+3. L'ordine dei lavori è finito: chiedi all'utente il prossimo gruppo, con AskUserQuestion, fra quelli di
+   «Decisioni che servono all'utente». Restano due bug Medium, ICH-682 (gruppo AK) e ICH-688 (gruppo AN, Low ma con
+   la strada già proposta): proponi per primo ICH-682, l'unico Medium rimasto. Dopo la scelta, aggiorna «Ordine dei
+   lavori» di [memory/piano.md](memory/piano.md), esegui il passo 0 del lotto 41 e proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-658 ICH-659
+   /trinity:workflow:1_create-worktree master <ID...>
    ```
 
 ## Decisioni che servono all'utente
 
+- Il prossimo gruppo e il posto nell'ordine delle 28 issue in Backlog: ICH-711 (gruppo AR), ICH-690 (gruppo AP),
+  ICH-689 (gruppo AO), ICH-688 (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium),
+  ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651,
+  ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P
+  (ICH-621, ICH-624) e Q (ICH-622).
+- Tempi del workflow (proposta del 2026-12-13, nessuna decisione): nel lotto 40 ogni giro di fix della review è
+  costato circa 17 minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Le leve
+  proposte: una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per
+  i lotti con una macchina a stati; dopo i fix della review solo le spec toccate e RuboCop in locale, con la CI come
+  gate (cambia la regola «Prima della PR e dopo ogni round di fix della review» di [CLAUDE.md](CLAUDE.md)); la
+  review lanciata insieme alla CI; la suite della CI divisa in due parti per job (serve unire la coverage).
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
   una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
   locali» quando `wt` sarà operativo.
-- Il posto nell'ordine delle 28 issue ancora senza un posto: ICH-711 (gruppo AR), ICH-690 (gruppo AP), ICH-689
-  (gruppo AO), ICH-688 (gruppo AN), ICH-685 (gruppo AM), ICH-683 (gruppo AL), ICH-682 (gruppo AK, Medium), ICH-673,
-  ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651, ICH-647,
-  ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P (ICH-621,
-  ICH-624) e Q (ICH-622).
 - Prima del fix di ICH-689, la strada (regola 14): il limite nello YARD di `Menu`, un trampolino Ruby al posto del
   callback nativo `resize_menu`, oppure un fix nel C a monte.
 - Prima del fix di ICH-690, la strada (regola 14): lo stesso controllo di ICH-684 per le scorciatoie delle voci
@@ -109,4 +114,6 @@ Aggiornato il 2026-12-12. Questo file dice solo cosa fare nella prossima session
 - ICH-610: il ripiego su macOS non è provato; serve una prova a mano sul Mac. Lo stesso vale per `dup2` di ICH-630 e
   per `towlower` di ICH-684 (anche su musl).
 - La skill `verify` del progetto potrebbe ricevere l'opzione di input e la geometria in pixel di `ncvt` (ricetta in
-  [memory/ambiente.md](memory/ambiente.md)): la domanda del verify del lotto 13b è rimasta senza risposta.
+  [memory/ambiente.md](memory/ambiente.md)): la domanda del verify del lotto 13b è rimasta senza risposta. Il verify
+  del lotto 40 ha provato il mouse con il terminale finto su pty ([memory/lezioni.md](memory/lezioni.md), «Test e
+  coverage»).
