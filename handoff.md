@@ -66,18 +66,17 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   ICH-673, ICH-674 e ICH-675 (gruppo AI), ICH-681 (gruppo AJ), ICH-671 (gruppo AH), ICH-669 (gruppo AG), ICH-651,
   ICH-647, ICH-646, ICH-642, ICH-643, ICH-638, ICH-639, ICH-635, ICH-636, ICH-603, ICH-614, ICH-620 e i gruppi P
   (ICH-621, ICH-624) e Q (ICH-622).
-- Tempi del workflow (proposte del 2026-12-13): nel lotto 40 ogni giro di fix della review è costato circa 17
-  minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Deciso il 2026-12-13: dopo i
-  fix della review niente gate locale, la CI fa da gate («Dopo un round di fix della review» in
-  [CLAUDE.md](CLAUDE.md), regola 11); la review parte insieme alla CI, senza aspettarla dopo un push (regola «CI»
-  in [CLAUDE.md](CLAUDE.md)); la suite divisa in processi paralleli da `bin/pspec` nella CI (4), in `bin/gate`
-  (2 per suite) e nella suite intera di `bin/mutate` (4), applicata direttamente su `master` senza issue (gate
-  locale 3:52 invece di 7:15, mutante sopravvissuto 113 s invece di circa 410 s; [memory/comandi.md](memory/comandi.md)).
-  Resta da decidere: una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high` o
-  `4_review-fix-loop`) per i lotti con una macchina a stati. Il riempimento dell'egcpool con la FFI diretta in
-  `NcHelpers.fill_egcpool` è stato misurato e scartato il 2026-12-13 (2,4 s su 106,7 s di `plane_spec.rb`,
-  [memory/lezioni.md](memory/lezioni.md), «Test e coverage»). L'utente può aprire una issue per il costo di
-  `Plane#putstr` su testi enormi (4–7 volte la chiamata C su un EGC da 6 MB), che velocizzerebbe anche quelle spec.
+- ICH-711 (gruppo AR): il commit `d96a886` avvia ogni rspec di `bin/pspec` in una sessione nuova
+  (`Process.setsid`), la strada proposta in [memory/piano.md](memory/piano.md), e `bin/gate` ferma le suite al
+  Ctrl-C (`stop_suites`). La prova da tmux che la issue chiede non è fatta: dopo la prova l'utente sceglie se
+  chiudere la issue oppure correggere altro.
+- Tempi del workflow: resta da decidere una review più forte al primo giro (`model=fable-xhigh verify=gpt-sol-high`
+  o `4_review-fix-loop`) per i lotti con una macchina a stati. Le altre proposte del 2026-12-13 sono applicate
+  (niente gate locale dopo i fix della review, review insieme alla CI, `bin/pspec`: [CLAUDE.md](CLAUDE.md) e
+  [memory/comandi.md](memory/comandi.md)) oppure scartate (egcpool con la FFI diretta, 2,4 s su 106,7 s:
+  [memory/lezioni.md](memory/lezioni.md), «Test e coverage»).
+- Issue per il costo di `Plane#putstr` su testi enormi (4–7 volte la chiamata C su un EGC da 6 MB): l'utente sceglie
+  se aprirla (regola 16); velocizzerebbe anche le spec dell'egcpool di `plane_spec.rb`.
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve
   una conferma esplicita per eseguirla, e il momento lo sceglie l'utente, insieme al passaggio dei 33 file a «solo
   locali» quando `wt` sarà operativo.
