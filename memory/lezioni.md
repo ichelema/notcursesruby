@@ -641,13 +641,12 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   lib di `master` e con quella della PR, e confronta gli output con `diff`: deve cambiare solo il pid. `screen` usa la
   lib del proprio checkout: per il confronto lancia `ncvt` direttamente con `ruby -I<lib> -r<skill>/snap.rb`,
   con le variabili d'ambiente di `screen`.
-- `3_independent-review` lancia `litellm-bridge:reviewer` (GPT di default) e ripiega su `trinity:reviewer` se il
-  modello non risponde. Per un altro modello LiteLLM (GPT, Gemini, DeepSeek, Kimi) la sessione lancia
-  `litellm-bridge:reviewer` con la riga `[litellm-model: <alias>]` e il prompt che il comando darebbe al suo
-  subagente (studio ICH-600, Gemini 4 Neon). Una skill che gira come agente separato, per esempio `trinity:linear`,
-  dentro quel reviewer fallisce con 404 `model_not_found`: usa il modello base dell'agente litellm-bridge, senza la
-  riga `[litellm-model: ...]`. Nel prompt metti il testo delle issue e indica `linear.py query` per altre letture.
-  Fino al 2026-12-04 la mod si chiamava `gpt-bridge` e la riga `[gpt-model: ...]`.
+- Dal 2026-12-13 `3_independent-review` vuole sempre `model=` e `verify=`, con nomi brevi o alias LiteLLM (per
+  esempio `model=gemini-neon verify=sonnet-high`): per un modello LiteLLM non serve più lanciare a mano
+  `litellm-bridge:reviewer` con la riga `[litellm-model: <alias>]`, come nello studio ICH-600 (Gemini 4 Neon).
+  `trinity:linear` dentro un reviewer LiteLLM non fallisce più con 404 `model_not_found`: dal commit `d41e35e` di
+  Trinity il fork della skill gira su Sonnet. Fino al 2026-12-04 la mod si chiamava `gpt-bridge` e la riga
+  `[gpt-model: ...]`.
 - Un reviewer GPT può finire senza report. Cause viste nel 2026-11: il tunnel SSH verso LiteLLM (porta 4000, host
   `litellm-vps`) cadeva dopo pochi minuti, con `ssh` uscito con 144 e nessun errore; il modello rispondeva
   `usage_limit_reached` (si vede con una richiesta diretta al proxy); il subagente non chiamava l'hand-back. Prima di

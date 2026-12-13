@@ -79,8 +79,8 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> [hard\|soft]` | Review avversaria in sola lettura (di solito `soft`; `hard` per modifiche più delicate): reviewer e modelli sono quelli che indica il comando, senza controllarli altrove. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
-| 6 | `/trinity:workflow:4_review-fix-loop <ID...>` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round |
+| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso: di solito `model=fable-high verify=deepseek` (l'ex `soft`), per modifiche più delicate `model=fable-xhigh verify=gpt-sol-high` (l'ex `hard`). Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5). Gli argomenti facoltativi cambiano reviewer e verify delle due review e il modello del round finale sul diff dei fix; senza, valgono quelli del comando |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
 
@@ -191,10 +191,11 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   merge Linear porta le issue a Done.
 - **Acceptance criteria**: se un criterio si rivela sbagliato o impossibile, non cambiarlo da solo.
   Proponi il testo nuovo all'utente e, dopo la conferma, aggiorna la issue su Linear.
-- **Review**: `4_review-fix-loop` lancia una review con `litellm-bridge:reviewer` e una con
-  `trinity:reviewer`, con i modelli che indica il comando. Il comando crea le issue dei finding
-  residui senza chiedere: in questo progetto chiedi prima la conferma all'utente (regola 16). Le
-  istruzioni per i reviewer sono le regole 23 e 24 di [memory/regole.md](memory/regole.md).
+- **Review**: `4_review-fix-loop` lancia di default una review con `trinity:reviewer` (Fable) e una
+  con `litellm-bridge:reviewer` (GPT); `model=`, `model2=` e `lastcheck=` cambiano i modelli. Il
+  comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la
+  conferma all'utente (regola 16). Le istruzioni per i reviewer sono le regole 23 e 24 di
+  [memory/regole.md](memory/regole.md).
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un
   worktree di lotto usa `--force` solo se il worktree ha in più il submodule `notcurses` e
   `git status` è vuoto (scelta dell'utente del 2026-11-08); negli altri casi chiedi conferma
