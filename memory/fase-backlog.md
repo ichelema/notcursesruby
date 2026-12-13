@@ -121,12 +121,18 @@ Windows.
   2026-12-13, la pressione solo a `on_input` se dopo il cambio di focus il componente non è più visibile o nella
   radice attiva ([lezioni.md](lezioni.md), «Scelte di design chiuse»). Primo lotto con la regola 28 (6 mutanti
   fermati su 6, poi 5 su 5 nei fix della review); un `2_work-verify` PASS e tre giri di `3_independent-review` con
-  GPT (3 finding, poi 1, poi 1, tutti corretti). Il lotto non ha aperto issue. La storia
-  dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  GPT (3 finding, poi 1, poi 1, tutti corretti). Il lotto non ha aperto issue. Lotto 41 (gruppo AK, ICH-682, PR #77,
+  merge `d7c2d9d`): ogni metodo d'istanza di `Visual` che usa il puntatore occupa il visual con `visual_guard`
+  (strada «PIN completo», scelta dell'utente del 2026-12-13 dopo i pareri di Fable e GPT), un solo pin per chiamata,
+  e la distruzione dopo un pin va nella coda di `Guard` (opzione A); la coda di `Guard` è un Hash per identità
+  ([lezioni.md](lezioni.md), «Scelte di design chiuse»). 3 mutanti fermati su 3; un `2_work-verify` PASS (36 prove
+  con segnali mandati da fuori) e due giri di `3_independent-review` con GPT xhigh e verify Sonnet (2 finding LOW,
+  poi 2 LOW di documentazione, tutti corretti). Il lotto ha aperto ICH-725 e ICH-726 (gruppi AU e AV di
+  [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-13, dopo il lotto 40 e la revisione delle decisioni aperte (ICH-711 e ICH-638 a Done, ICH-647 a
-  Canceled; aperte ICH-717, ICH-719 e ICH-720), restano 30 issue aperte: nessuna in un lotto, 28 in Backlog (26 con
-  un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
+- Al 2026-12-13, dopo il lotto 41 (ICH-682 a Done; aperte ICH-725 e ICH-726), restano 31 issue aperte: nessuna in
+  un lotto, 29 in Backlog (25 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603, ICH-719,
+  ICH-725 e ICH-726), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 

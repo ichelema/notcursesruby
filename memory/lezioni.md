@@ -143,6 +143,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `Util.guard`) passa da `Guard.blocking`, che scrive il Fiber dell'operazione nella chiave `OP_FIBER`; il ciclo di
   `EventLoop`, fuori dalle operazioni, usa `Util.blocking`. Le due review della PR #66 hanno trovato il caso prima in
   `exclusive`, poi nei callback; le spec falliscono senza il fix solo con `bin/spec31` (lotto 31).
+- Un rinvio che legge la pila (`Guard.running_here?`) non vede un Fiber o un thread creato dal gestore `trap`, né un
+  altro thread che usa l'oggetto: chi usa un puntatore lo segna sull'oggetto (il pin di `Visual`, ICH-682). Un
+  controllo e un inserimento in due chiamate (`any?`, poi `<<`) lasciano una finestra a un gestore `trap`, che gira
+  al ritorno del metodo C: la coda di `Guard` è un Hash per identità, e `[]=` controlla e inserisce in una sola
+  chiamata C (review della PR #77).
 
 ## Test e coverage
 
@@ -365,6 +370,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Uno script lanciato da una spec sotto `bundle exec` eredita `RUBYOPT=-rbundler/setup` e `BUNDLER_SETUP`: per
   provare un `BUNDLE_GEMFILE` diverso nel `bundle exec` dello script, togli tutte e due le variabili all'avvio dello
   script, altrimenti lo script stesso si ferma sul Gemfile (lotto 39).
+- Una finestra di un gestore `trap` dentro un metodo del wrapper si prova con una `TracePoint(:line, :c_return)`
+  limitata alle righe del metodo, che in ogni punto rientra nel metodo come farebbe il gestore: lì Ruby consegna le
+  interruzioni (`guard_spec.rb`, `defer` rientrante; review della PR #77).
+- `bin/mutate` accetta un mutante fermato da una spec solo se la spec carica il file mutato: per questo
+  `guard_coverage_spec.rb`, che legge i sorgenti con Prism, fa `require "notcurses"` (lotto 41). Un mutante che
+  sopravvive perché la struttura dei dati garantisce già la regola (un secondo `[]=` sulla stessa chiave) è
+  equivalente: la prova del fix è la spec rossa sulla versione di prima.
+- Un uso dopo la distruzione si prova dalla superficie agganciando le funzioni C che usano il puntatore
+  (`Notcurses::FFI`) e contando le chiamate dopo `ncvisual_destroy`, stampate prima di eseguirle. Non conta una
+  distruzione «durante la chiamata dell'utente»: rinviata all'uscita della `Guard.run` del metodo, avviene ancora
+  dentro la chiamata, dopo l'ultimo uso (verify del lotto 41, segnali mandati con `kill -USR1` dalla shell).
 
 ## Scelte di design chiuse
 
@@ -615,8 +631,25 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   una consegna che non viene da un trap, come il `TracePoint` delle spec, lasciava il use-after-free); `visual_guard`
   fuori dalla `Guard.run` di `stream` (`ncvisual_destroy` dopo un `notcurses_stop` rinviato). Limite nello YARD di
   `Visual#close`: dentro un'altra operazione del thread la distruzione va in coda anche se quell'operazione non usa
-  il visual. Restano aperti il Fiber nuovo nel gestore e il trap mentre un altro thread usa il visual: ICH-682
-  propone la strada «PIN» (ogni metodo di `Visual` occupa il visual con `visual_guard`).
+  il visual. Il Fiber nuovo nel gestore e il trap mentre un altro thread usa il visual li chiude ICH-682 (voce
+  sotto).
+- Ogni metodo di `Visual` occupa il visual (ICH-682, lotto 41, PR #77, scelta dell'utente del 2026-12-13 dopo i
+  pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). Strada «PIN completo»: ogni metodo d'istanza
+  che usa il puntatore lo legge solo dentro `visual_guard`, dentro la sua `Guard.run`; un `close` da un altro thread,
+  da un gestore `trap`, o da un Fiber o un thread creato dal gestore, trova `@in_use` non vuoto e lascia la
+  distruzione all'uscita del pin. Un solo pin per chiamata: `point!`, `rotate` e `with_region` leggono le dimensioni
+  con `Internal.pixel_dims(ptr)`, e `point!` prende il puntatore da un blocco dopo i controlli sugli interi. Opzione
+  A (`own_runs: 0`): l'uscita del pin mette la distruzione nella coda di `Guard`, eseguita quando nessuna operazione
+  è in corso nel processo; `decode`, `decode_loop` e `stream` distruggono ancora al ritorno, nel loro thread. Un
+  esempio statico di `guard_coverage_spec.rb` controlla che ogni `to_ptr` del visual e ogni lettura di `@ptr` stiano
+  dentro il blocco di `visual_guard`. Costo misurato (64x64, Ruby 4.0.7 e 3.1.7): `at`, `set` e `polyfill`
+  invariati, `dims` +0,16–0,23 µs, `dims` su un visual chiuso +0,6–0,9 µs. Scartati: il pin solo in `rotate` e
+  `with_region` (resta la finestra fra `to_ptr` e la chiamata C dei metodi brevi); «CODA», il rinvio da un trap con
+  la sonda `Mutex` (restano `Thread.new { v.close }.join` nel gestore e un `close` da un altro thread fuori da un
+  trap); un segno per thread o per Fiber in `Guard.run` (non vede il thread nuovo né il worker); il limite nello
+  YARD; l'opzione B, `own_runs: 1` nei pin nuovi (indeboliva 6 esempi di ICH-668). Limite nello YARD: un Fiber
+  sospeso dentro un metodo del visual tiene il visual e il close del contesto fino alla ripresa. Lo stesso difetto
+  per `Plane#close` è ICH-725.
 
 ## Review
 
