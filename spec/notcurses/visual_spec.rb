@@ -345,17 +345,21 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe "#close" do
+      # Le chiamate dei metodi d'istanza che usano il puntatore del visual v.
+      def pointer_calls(v, plane)
+        [-> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop }, -> { v.rotate(1.0) },
+          -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) }, -> { v.polyfill(0, 0, 0) },
+          -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
+          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }]
+      end
+
       it "è idempotente, ha l'alias destroy e rende il visual inutilizzabile" do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         expect(v.close).to be_nil
         expect(v.destroy).to be_nil
         expect(v).to be_closed
         expect(v.inspect).to include("chiuso")
-        plane = nc.stdplane
-        [-> { v.to_ptr }, -> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop },
-          -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
-          -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
-          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
+        [-> { v.to_ptr }, *pointer_calls(v, nc.stdplane)].each do |call|
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
@@ -367,14 +371,8 @@ RSpec.describe Notcurses::Visual do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         v.close
         expect(Notcurses::Guard).not_to receive(:defer)
-        plane = nc.stdplane
         Notcurses::Guard.run do
-          [-> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop }, -> { v.rotate(1.0) },
-            -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) }, -> { v.polyfill(0, 0, 0) },
-            -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
-            -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
-            expect(&call).to raise_error(Notcurses::ClosedError)
-          end
+          pointer_calls(v, nc.stdplane).each { |call| expect(&call).to raise_error(Notcurses::ClosedError) }
         end
       end
 
