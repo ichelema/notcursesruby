@@ -188,6 +188,25 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Notcurses::UI::App`: il rilascio del drag non sale più ai contenitori se il callback del componente catturato fa
+  cadere la cattura e la ripristina nella stessa consegna, per esempio aprendo e chiudendo un `Dialog` o nascondendo
+  e rimostrando il componente (ICH-659). Il rilascio controllava solo lo stato finale del componente, e un
+  contenitore che lo consumava lo riceveva al posto di `on_input`. Ora la cattura del rilascio resta visibile
+  all'apertura di un `Dialog` e al componente nascosto o chiuso anche durante la consegna. Una pressione mandata da
+  un callback del rilascio resta un clic nuovo.
+- `Notcurses::UI::App`: il ridisegno del cambio di focus di una pressione del mouse non dà più la cattura del drag a
+  un componente che non deve averla (ICH-658). La cattura si registrava dopo il cambio di focus senza guardare cosa
+  era successo nel frattempo: se il `draw` del componente apriva e chiudeva un `Dialog`, o lo nascondeva e lo
+  rimostrava, il componente riceveva comunque movimento e rilascio; se mandava un rilascio e un clic nuovo su un altro
+  componente, la cattura del clic nuovo veniva sovrascritta. Ora ogni pressione ha una cattura sua, che l'apertura di
+  un `Dialog` e il componente nascosto o chiuso fanno cadere anche durante il cambio di focus. In più, se alla fine
+  del cambio di focus il componente non è più visibile o nella radice attiva (per esempio un `Dialog` aperto dal suo
+  `draw` che resta aperto), la pressione e il resto del drag vanno solo a `on_input`: prima la pressione arrivava al
+  componente sotto la finestra modale. Se il ridisegno del componente che perde il focus chiude quello della
+  pressione, la pressione va solo a `on_input`; con Tab, `focus_next` e `focus_prev` il focus passa al componente
+  successivo, e i due metodi restituiscono il componente che ha il focus: prima `App` ridisegnava il componente già
+  chiuso e sollevava `ClosedError`, che dentro `run` usciva dal ciclo. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
+  componente: prima saliva ai contenitori.
 - `EventLoop#background` non blocca più il processo su Ruby 3.3 e 3.4 con molti job concorrenti che restituiscono
   molte String (ICH-619). Il thread che consegnava i risultati li riceveva con `Ractor.receive`, e quell'attesa si
   bloccava per un difetto di Ruby: con l'API vera, 8 job per 20 volte e 300 String per risultato, 2 esecuzioni su

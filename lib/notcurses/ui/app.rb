@@ -94,7 +94,22 @@ module Notcurses
     class App < EventLoop
       MOUSE_FOCUS = [Key::BUTTON1, Key::BUTTON2, Key::BUTTON3].freeze
       LINUX_CONSOLE = /\A(?:FBcon|VT)(?: |\z)/
-      private_constant :MOUSE_FOCUS, :LINUX_CONSOLE
+
+      # La cattura del drag di una pressione: il componente catturato, nil
+      # quando la cattura cade. È pronta alla fine del cambio di focus della
+      # pressione: un oggetto per pressione, così il codice che gira nel
+      # frattempo non può farla tornare dopo averla fatta cadere. Non uno
+      # Struct: l'elenco dei rilasci in consegna la toglie con Array#delete,
+      # che confronta con ==, e due catture uguali sono comunque diverse.
+      class Capture
+        attr_accessor :target, :ready
+
+        def initialize(target)
+          @target = target
+          @ready = false
+        end
+      end
+      private_constant :MOUSE_FOCUS, :LINUX_CONSOLE, :Capture
 
       # @return [Container] radice dei componenti: un Container verticale
       #   grande quanto l'area di rendering
@@ -120,7 +135,8 @@ module Notcurses
         @lost_focus = nil # componente nascosto senza un sostituto visibile
         @focus_off = false # focus(nil) esplicito nella radice attiva
         @cursor_at = nil
-        @held = {} # tasto BUTTON1..3 premuto e non ancora rilasciato => componente catturato (o nil)
+        @held = {} # tasto BUTTON1..3 premuto e non ancora rilasciato => la sua Capture
+        @releasing = [] # Capture dei rilasci in consegna, già tolte da held
         # sulla console Linux il mouse viene da gpm, che manda solo pressioni (gpm.c:31)
         @releases = !LINUX_CONSOLE.match?(context.detected_terminal.to_s.b) # la versione può non essere UTF-8
         @closed = false
@@ -217,13 +233,13 @@ module Notcurses
       #
       # @return [Component, nil] il componente con il focus; nil se nessun
       #   componente visibile può averlo
-      def focus_next = cycle_focus(1)
+      def focus_next = cycle_focus(1) && @focused # i ridisegni possono averlo spostato
 
       # Passa il focus al componente precedente (Shift+Tab), in modo circolare.
       #
       # @return [Component, nil] il componente con il focus; nil se nessun
       #   componente visibile può averlo
-      def focus_prev = cycle_focus(-1)
+      def focus_prev = cycle_focus(-1) && @focused
 
       # Componente sotto un punto: il primo piano dall'alto della pila dello
       # stdplane che contiene il punto e appartiene a un componente visibile
@@ -282,7 +298,8 @@ module Notcurses
           component.layout(*context.dims)
         else
           @modals << component
-          @held.transform_values! { nil } # ogni cattura del drag esce dalla radice attiva e cade
+          # ogni cattura del drag esce dalla radice attiva e cade, anche quella di una pressione che cambia il focus
+          (@held.values + @releasing).each { |capture| capture.target = nil }
           # anche il focus che un resize deve ridare, e un focus(nil) esplicito, che nel dialogo non vale
           @saved_focus << [@focused || @lost_focus, @focus_off]
           @focus_off = false
@@ -328,14 +345,18 @@ module Notcurses
 
       # Il componente si nasconde o si chiude: la cattura del drag nel
       # componente (o in un suo discendente) cade subito, anche se torna
-      # visibile prima del movimento dopo. Lo chiamano {#release_focus} e
-      # {Component#layout}, prima del resize del piano, che può sollevare.
+      # visibile prima del movimento dopo; anche la cattura di una pressione
+      # che sta cambiando il focus o di un rilascio in consegna. Lo chiamano
+      # {#release_focus} e {Component#layout}, prima del resize del piano,
+      # che può sollevare.
       #
       # @param component [Component]
       # @return [void]
       # @api private
       def release_capture(component)
-        @held.each { |id, captor| @held[id] = nil if captor && inside?(captor, component) }
+        (@held.values + @releasing).each do |capture|
+          capture.target = nil if capture.target && inside?(capture.target, component)
+        end
       end
 
       # @param component [Component] componente chiuso
@@ -499,7 +520,7 @@ module Notcurses
         old = @focused
         @focused = component
         old.redraw if old && !old.closed?
-        component&.redraw
+        component.redraw if component && !component.closed? # il ridisegno di old può averlo chiuso
       end
 
       def cycle_focus(step)
@@ -534,9 +555,15 @@ module Notcurses
 
           target = component_at(input.y, input.x)
           if MOUSE_FOCUS.include?(input.id) && input.press?
-            @held[input.id] = nil if @releases # premuto, ma senza cattura se il cambio di focus solleva
+            # il ridisegno del cambio di focus può far cadere la cattura (un Dialog, il componente nascosto) o
+            # aprirne un'altra (un rilascio e una pressione): la cattura di questa pressione non torna
+            capture = @held[input.id] = Capture.new(target) if @releases
             change_focus(target) if target&.focusable? && !target.equal?(@focused)
-            @held[input.id] = target if @releases
+            capture&.ready = true # dopo il cambio di focus: se solleva, il tasto resta premuto senza cattura
+            unless target.nil? || capturable?(target) # nascosto o sotto un Dialog: pressione e drag solo a on_input
+              capture&.target = nil
+              target = nil
+            end
           end
         else
           return false if input.release?
@@ -548,38 +575,47 @@ module Notcurses
 
       # Un movimento del drag va a offer_drag del componente catturato e dei
       # suoi contenitori, il rilascio a offer_input; senza cattura, a nessuno.
-      # Il movimento non sale più se un componente fa cadere la cattura
-      # durante la consegna; il rilascio, se il componente catturato non è
-      # più visibile o nella radice attiva.
+      # Il movimento e il rilascio non salgono più se un componente fa cadere
+      # la cattura durante la consegna, anche se poi la ripristina (un
+      # Dialog aperto e chiuso, il componente nascosto e rimostrato).
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer_captured(input)
         id = input.id
-        target = captor(id)
+        capture = @held[id]
+        target = captor(capture)
         unless input.release?
           return offer_up(target) do |component|
-            break false unless captor(id).equal?(target)
+            # anche una cattura nuova dello stesso componente (un rilascio e una pressione) ferma la risalita
+            break false unless @held[id].equal?(capture) && captor(capture)
 
             component.offer_drag(input)
           end
         end
 
         @held.delete(id) # prima dei callback: una pressione che mandano è un clic nuovo
-        offer_up(target) do |component|
-          break false unless capturable?(target)
+        @releasing << capture # ma la cattura può ancora cadere: release_capture e un Dialog la trovano qui
+        begin
+          offer_up(target) do |component|
+            break false unless captor(capture)
 
-          component.offer_input(input)
+            component.offer_input(input)
+          end
+        ensure
+          @releasing.delete(capture)
         end
       end
 
-      # Il componente catturato dal tasto, se è ancora visibile e nella radice
-      # attiva; altrimenti la cattura cade per il resto del drag, anche se il
-      # componente torna visibile o il dialogo si chiude.
+      # Il componente catturato, se la cattura è pronta e il componente è
+      # ancora visibile e nella radice attiva; altrimenti la cattura cade per
+      # il resto del drag, anche se il componente torna visibile o il dialogo
+      # si chiude.
       # @return [Component, nil]
-      def captor(id)
-        captor = @held[id]
-        return captor if captor.nil? || capturable?(captor)
+      def captor(capture)
+        target = capture.target
+        return nil unless capture.ready && target
+        return target if capturable?(target)
 
-        @held[id] = nil
+        capture.target = nil
       end
 
       def capturable?(component) = component.visible? && in_tree?(component)
@@ -603,7 +639,7 @@ module Notcurses
         mods = input.modifiers
         return false unless input.id == Key::TAB && !input.release? && mods.nobits?(MOD_CTRL | MOD_ALT | MOD_OTHER)
 
-        !(mods.anybits?(MOD_SHIFT) ? focus_prev : focus_next).nil?
+        !cycle_focus(mods.anybits?(MOD_SHIFT) ? -1 : 1).nil? # consumato se c'era un candidato
       end
 
       def resized(rows, cols)
