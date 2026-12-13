@@ -359,6 +359,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         Notcurses::FFI.singleton_class.prepend(Module.new do
           def ncvisual_destroy(v) = ($destroys[v.address] += 1; super)
           def ncvisual_decode(v) = ($close_inside&.call; $close_inside = nil; super)
+          def ncvisual_geom(*args) = ($close_inside_geom&.call; $close_inside_geom = nil; super)
         end)
         DESTROY_LINE = line_of(Notcurses::Visual, :release_native!, 'FFI.ncvisual_destroy(@ptr)')
         TARGET = lambda do |t|
@@ -375,7 +376,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         nc = Notcurses::Context.new(**CTX_OPTS)
         actions = {
           'close' => ->(v) { v.close },
-          'close dentro decode' => ->(v) { $close_inside = -> { v.close }; v.decode }
+          'close dentro decode' => ->(v) { $close_inside = -> { v.close }; v.decode },
+          # ICH-682: la distruzione rinviata dall'uscita del pin di un metodo che non è decode
+          'close dentro dims' => ->(v) { $close_inside_geom = -> { v.close }; v.dims }
         }
         bad = []
         total = 0
@@ -387,7 +390,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
             addr = v.to_ptr.address
             before = $destroys[addr]
             fired = interrupt_at(point) { action.call(v) }
-            $close_inside = nil
+            $close_inside = $close_inside_geom = nil
             v.close
             bad << "\#{label}: \#{point_name(point)}" unless fired && $destroys[addr] == before + 1
           end
@@ -602,7 +605,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    it "Visual#close durante un'operazione di un altro thread distrugge subito il visual" do
+    it "Visual#close durante un'operazione di un altro thread su un altro visual distrugge subito il visual" do
       expect_exit(<<~RUBY)
         #{prelude}
         nc = Notcurses::Context.new(**CTX_OPTS)
@@ -1455,6 +1458,118 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         warn "nel blocco=\#{seen.inspect} dopo lo stream=\#{after}"
         exit(seen == [true, false] && after ? 0 : 4)
       RUBY
+    end
+  end
+
+  # ICH-682: un close che arriva mentre un'operazione usa il visual, da un
+  # Fiber o da un thread creato dal gestore trap (la cui pila non ha la run
+  # interrotta) o dal gestore mentre un altro thread usa il visual, lascia la
+  # distruzione all'uscita dell'operazione. Il gestore gira dentro la chiamata
+  # C dell'operazione, prima dell'ultimo uso del puntatore; ncvisual_destroy
+  # del visual bersaglio con un'operazione in corso fa uscire il figlio con 6
+  # prima di liberarlo.
+  describe "gestore trap che chiude il visual da un Fiber o da un thread nuovo, o mentre un altro thread lo usa (ICH-682)" do
+    ops = {
+      "rotate" => ["def ncvisual_resize_noninterpolative(v, *rest) = super.tap { fire }",
+        "v.rotate(Math::PI / 2)", :write],
+      "blit" => ["def ncvisual_blit(nc, v, *rest) = (fire; $log << :blit; super)",
+        "v.blit(plane: nc.stdplane, blitter: :ascii)", :blit],
+      "at" => ["def ncvisual_at_yx(v, *rest) = (fire; $log << :at; super)", "v.at(0, 0)", :at]
+    }
+    calls = {"decode" => "v.decode", "decode_loop" => "v.decode_loop", "stream" => "v.stream(plane: nc.stdplane)"}
+    launchers = {
+      "Fiber.new { }.resume" => ->(body) { "Fiber.new { #{body} }.resume" },
+      "Thread.new { }.join" => ->(body) { "Thread.new { #{body} }.join" },
+      "Enumerator#next" => ->(body) { "Enumerator.new { |y| #{body}; y << nil }.next" }
+    }
+
+    # hook e action: la riga di ops; handler: corpo del gestore; worker:
+    # l'operazione gira in un thread non principale, che manda il segnale e
+    # aspetta la fine del gestore.
+    def script(hook, action, handler, worker: false)
+      <<~RUBY
+        #{prelude}
+        $log = []
+        $armed = false
+        $watch = false
+        $handled = Queue.new
+        def fire
+          return unless $armed
+
+          $armed = false
+          $watch = true
+          Process.kill('USR1', Process.pid) # il gestore gira nel thread principale
+          $handled.pop if #{worker} # il worker riprende dopo la fine del gestore
+        end
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          #{hook}
+          def ncvisual_destroy(v)
+            if v.address == $target
+              if Notcurses::Guard.busy.positive?
+                warn "ncvisual_destroy con un'operazione in corso: \#{$log.inspect}"
+                exit!(6)
+              end
+              $log << :destroy
+            end
+            super
+          end
+        end)
+        ::FFI::Pointer.prepend(Module.new { def put_bytes(*) = super.tap { $log << :write if $watch } })
+        nc = Notcurses::Context.new(**CTX_OPTS)
+        v = Notcurses::Visual.from_file(MKV)
+        $target = v.to_ptr.address
+        trap('USR1') do
+          #{handler}
+          $handled << true
+        end
+        $armed = true
+        #{worker ? "Thread.new { #{action} }.join" : action}
+        $watch = false
+        warn $log.inspect
+        exit(($log == EXPECTED) && v.closed? ? 0 : 4)
+      RUBY
+    end
+
+    # Chiamata nel gestore che registra se è riuscita o ha sollevato ClosedError.
+    def call_body(call)
+      "begin; #{call}; $log << :eseguita; rescue Notcurses::ClosedError; $log << :closed_error; end"
+    end
+
+    %w[rotate blit].each do |op|
+      calls.each do |name, call|
+        it "Visual##{op}: il gestore che chiude e chiama #{name} in un Fiber nuovo non anticipa ncvisual_destroy" do
+          hook, action, use = ops.fetch(op)
+          handler = "v.close\n#{launchers.fetch("Fiber.new { }.resume").call(call_body(call))}"
+          expect_exit("EXPECTED = #{[:closed_error, use, :destroy].inspect}\n#{script(hook, action, handler)}")
+        end
+      end
+    end
+
+    launchers.except("Fiber.new { }.resume").each do |launcher, wrap|
+      it "Visual#rotate: il gestore che chiude e chiama decode con #{launcher} non anticipa ncvisual_destroy" do
+        hook, action, = ops.fetch("rotate")
+        handler = "v.close\n#{wrap.call(call_body("v.decode"))}"
+        expect_exit("EXPECTED = [:closed_error, :write, :destroy]\n#{script(hook, action, handler)}")
+      end
+    end
+
+    it "Visual#rotate: il gestore che chiude in un Fiber nuovo non anticipa ncvisual_destroy" do
+      hook, action, = ops.fetch("rotate")
+      expect_exit("EXPECTED = [:write, :destroy]\n#{script(hook, action, "Fiber.new { v.close }.resume")}")
+    end
+
+    it "Visual#at: il gestore che chiude e chiama decode in un Fiber nuovo non anticipa ncvisual_destroy" do
+      hook, action, = ops.fetch("at")
+      handler = "v.close\n#{launchers.fetch("Fiber.new { }.resume").call(call_body("v.decode"))}"
+      expect_exit("EXPECTED = [:closed_error, :at, :destroy]\n#{script(hook, action, handler)}")
+    end
+
+    %w[rotate blit].each do |op|
+      it "Visual##{op} in un thread non principale: il close dal gestore aspetta la fine dell'operazione" do
+        hook, action, use = ops.fetch(op)
+        expect_exit("EXPECTED = #{[:closed, use, :destroy].inspect}\n" \
+                    "#{script(hook, action, "v.close\n$log << :closed", worker: true)}")
+      end
     end
   end
 end

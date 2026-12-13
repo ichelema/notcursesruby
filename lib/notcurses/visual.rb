@@ -154,7 +154,7 @@ module Notcurses
       @owner = context
       @closed = false
       @file = file
-      @in_use = [] # un oggetto per decode, decode_loop o stream in corso: rinviano ncvisual_destroy
+      @in_use = [] # un oggetto per operazione in corso sul visual (visual_guard): rinviano ncvisual_destroy
       @reshaping = false # true mentre rotate tiene il buffer dei pixel (reshaping)
       @claims = [] # richieste di ncvisual_destroy: la esegue solo la prima (release_native!)
       @destroyed = false
@@ -632,18 +632,23 @@ module Notcurses
     # Distrugge il visual (+ncvisual_destroy+). Idempotente. I piani su cui è
     # stato disegnato non cambiano.
     #
-    # Durante {#decode}, {#decode_loop} o {#stream} sul visual in un altro
-    # thread, il visual risulta subito chiuso, e +ncvisual_destroy+ avviene
-    # alla fine della chiamata, nel suo thread: le operazioni in corso in
-    # altri thread su altri oggetti non la rinviano. Durante un'operazione del
-    # wrapper che un gestore +trap+ ha interrotto nel thread corrente (per
-    # esempio {#dims} o {#blit}), e quando quella chiamata gira a sua volta
-    # dentro un'altra operazione del suo thread (per esempio {#decode} nel
-    # blocco di {#stream} di un altro visual), la distruzione va invece in
-    # coda: avviene all'uscita dell'ultima operazione del wrapper in corso nel
-    # processo, anche se quell'operazione non usa questo visual (ICH-668).
-    # Dopo un'eccezione asincrona arrivata prima della distruzione, un close
-    # successivo (o il close del contesto) la esegue.
+    # Durante un metodo che usa il visual (ogni metodo d'istanza, per esempio
+    # {#at}, {#rotate}, {#blit} o {#decode}), in un altro thread o interrotto
+    # da un gestore +trap+, il visual risulta subito chiuso, e
+    # +ncvisual_destroy+ avviene dopo la fine del metodo, anche se il close
+    # arriva da un Fiber o da un thread creato dal gestore (ICH-682). Dopo
+    # {#decode}, {#decode_loop} e {#stream} avviene al loro ritorno, nel loro
+    # thread: le operazioni in corso in altri thread su altri oggetti non la
+    # rinviano. Dopo gli altri metodi, e dopo una chiamata che gira dentro
+    # un'altra operazione del suo thread (per esempio {#decode} nel blocco di
+    # {#stream} di un altro visual), la distruzione va invece in coda: avviene
+    # all'uscita dell'ultima operazione del wrapper in corso nel processo,
+    # anche se quell'operazione non usa questo visual (ICH-668). Lo stesso
+    # vale per un close da un gestore +trap+ che ha interrotto un'operazione
+    # del thread corrente che non usa il visual. Un Fiber sospeso dentro un
+    # metodo del visual tiene il visual, e il close del contesto, fino alla
+    # sua ripresa. Dopo un'eccezione asincrona arrivata prima della
+    # distruzione, un close successivo (o il close del contesto) la esegue.
     #
     # @return [nil]
     # @raise [VisualError] dentro un callback chiamato da notcurses nel thread
@@ -664,8 +669,8 @@ module Notcurses
     alias_method :destroy, :close
 
     # +ncvisual_destroy+, una sola volta: da {#close}, all'uscita di
-    # visual_guard o dalla coda di {Guard}. Non fa niente durante {#decode},
-    # {#decode_loop} o {#stream}: lo ripete visual_guard alla loro uscita.
+    # visual_guard o dalla coda di {Guard}. Non fa niente mentre un metodo
+    # usa il visual (visual_guard): lo ripete visual_guard alla sua uscita.
     #
     # @api private
     # @return [nil]
@@ -698,9 +703,7 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def dims
       Guard.run do
-        geom = FFI::NcVgeom.new
-        Util.check!(FFI.ncvisual_geom(nil, to_ptr, nil, geom), VisualError, "ncvisual_geom")
-        [geom[:pixy], geom[:pixx]]
+        visual_guard { Internal.pixel_dims(to_ptr) }
       end
     end
 
@@ -723,17 +726,19 @@ module Notcurses
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi
     def geometry(plane: nil, child: false, begy: 0, begx: 0, leny: 0, lenx: 0, **options)
       Guard.run do
-        ctx = @context
-        vopts = Internal.options(ctx, plane, **options)
-        Internal.child!(vopts, plane, child)
-        geom = FFI::NcVgeom.new
-        rc = with_region(begy, begx, leny, lenx) do |src, original|
-          r = FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom)
-          geom[:pixy], geom[:pixx], geom[:begy], geom[:begx] = original if original
-          r
+        visual_guard do
+          ctx = @context
+          vopts = Internal.options(ctx, plane, **options)
+          Internal.child!(vopts, plane, child)
+          geom = FFI::NcVgeom.new
+          rc = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
+            r = FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom)
+            geom[:pixy], geom[:pixx], geom[:begy], geom[:begx] = original if original
+            r
+          end
+          Util.check!(rc, VisualError, "ncvisual_geom")
+          Geometry.new(geom)
         end
-        Util.check!(rc, VisualError, "ncvisual_geom")
-        Geometry.new(geom)
       end
     end
 
@@ -844,26 +849,28 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def rotate(radians)
       Guard.run do
-        ptr = to_ptr
-        rads = Util.float!(radians, "radians")
-        reshaping do
-          rows, cols = dims
-          bulk = Internal.buffer(ptr, rows, cols)
-          bytes = bulk ? Internal.read_buffer(bulk, rows, cols) : Internal.read_pixels(ptr, rows, cols)
-          rotated = Internal.rotate_pixels(bytes, rows, cols, rads)
-          raise VisualError, "ncvisual_rotate fallita (nessun pixel opaco?)" if rotated.nil?
+        visual_guard do
+          ptr = to_ptr
+          rads = Util.float!(radians, "radians")
+          reshaping do
+            rows, cols = Internal.pixel_dims(ptr)
+            bulk = Internal.buffer(ptr, rows, cols)
+            bytes = bulk ? Internal.read_buffer(bulk, rows, cols) : Internal.read_pixels(ptr, rows, cols)
+            rotated = Internal.rotate_pixels(bytes, rows, cols, rads)
+            raise VisualError, "ncvisual_rotate fallita (nessun pixel opaco?)" if rotated.nil?
 
-          data, new_rows, new_cols = rotated
-          Internal.dims!(new_rows, new_cols)
-          # resize e scrittura senza eccezioni asincrone in mezzo: il visual è tutto ruotato o tutto com'era
-          Thread.handle_interrupt(Object => :never) do
-            Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, new_rows, new_cols), VisualError,
-              "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
-            bulk &&= Internal.buffer(ptr, new_rows, new_cols)
-            bulk ? Internal.write_buffer(bulk, data, new_rows, new_cols) : Internal.write_pixels(ptr, data, new_cols)
+            data, new_rows, new_cols = rotated
+            Internal.dims!(new_rows, new_cols)
+            # resize e scrittura senza eccezioni asincrone in mezzo: il visual è tutto ruotato o tutto com'era
+            Thread.handle_interrupt(Object => :never) do
+              Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, new_rows, new_cols), VisualError,
+                "ncvisual_resize_noninterpolative(#{new_rows}, #{new_cols})")
+              bulk &&= Internal.buffer(ptr, new_rows, new_cols)
+              bulk ? Internal.write_buffer(bulk, data, new_rows, new_cols) : Internal.write_pixels(ptr, data, new_cols)
+            end
           end
+          self
         end
-        self
       end
     end
 
@@ -879,10 +886,12 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def resize(rows, cols)
       Guard.run do
-        reshape_free!("Visual#resize")
-        Internal.dims!(rows, cols)
-        Util.check!(FFI.ncvisual_resize(to_ptr, rows, cols), VisualError, "ncvisual_resize(#{rows}, #{cols})")
-        self
+        visual_guard do
+          reshape_free!("Visual#resize")
+          Internal.dims!(rows, cols)
+          Util.check!(FFI.ncvisual_resize(to_ptr, rows, cols), VisualError, "ncvisual_resize(#{rows}, #{cols})")
+          self
+        end
       end
     end
 
@@ -899,11 +908,13 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def resize_noninterpolative(rows, cols)
       Guard.run do
-        reshape_free!("Visual#resize_noninterpolative")
-        Internal.dims!(rows, cols)
-        rc = FFI.ncvisual_resize_noninterpolative(to_ptr, rows, cols)
-        Util.check!(rc, VisualError, "ncvisual_resize_noninterpolative(#{rows}, #{cols})")
-        self
+        visual_guard do
+          reshape_free!("Visual#resize_noninterpolative")
+          Internal.dims!(rows, cols)
+          rc = FFI.ncvisual_resize_noninterpolative(to_ptr, rows, cols)
+          Util.check!(rc, VisualError, "ncvisual_resize_noninterpolative(#{rows}, #{cols})")
+          self
+        end
       end
     end
 
@@ -921,9 +932,11 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def polyfill(y, x, pixel)
       Guard.run do
-        value = Internal.pixel_value(pixel)
-        point!(y, x)
-        Util.check!(FFI.ncvisual_polyfill_yx(to_ptr, y, x, value), VisualError, "ncvisual_polyfill_yx")
+        visual_guard do
+          value = Internal.pixel_value(pixel)
+          ptr = point!(y, x) { to_ptr }
+          Util.check!(FFI.ncvisual_polyfill_yx(ptr, y, x, value), VisualError, "ncvisual_polyfill_yx")
+        end
       end
     end
 
@@ -938,10 +951,12 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def at(y, x)
       Guard.run do
-        point!(y, x)
-        out = ::FFI::MemoryPointer.new(:uint32)
-        Util.check!(FFI.ncvisual_at_yx(to_ptr, y, x, out), VisualError, "ncvisual_at_yx")
-        Pixel.new(value: out.read_uint32)
+        visual_guard do
+          ptr = point!(y, x) { to_ptr }
+          out = ::FFI::MemoryPointer.new(:uint32)
+          Util.check!(FFI.ncvisual_at_yx(ptr, y, x, out), VisualError, "ncvisual_at_yx")
+          Pixel.new(value: out.read_uint32)
+        end
       end
     end
 
@@ -957,10 +972,12 @@ module Notcurses
     # @raise [ClosedError] se il visual è chiuso
     def set(y, x, pixel)
       Guard.run do
-        value = Internal.pixel_value(pixel)
-        point!(y, x)
-        Util.check!(FFI.ncvisual_set_yx(to_ptr, y, x, value), VisualError, "ncvisual_set_yx")
-        self
+        visual_guard do
+          value = Internal.pixel_value(pixel)
+          ptr = point!(y, x) { to_ptr }
+          Util.check!(FFI.ncvisual_set_yx(ptr, y, x, value), VisualError, "ncvisual_set_yx")
+          self
+        end
       end
     end
 
@@ -1031,23 +1048,25 @@ module Notcurses
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi
     def blit(plane: nil, child: false, begy: 0, begx: 0, leny: 0, lenx: 0, **options)
       Guard.run do
-        ctx = @context
-        vopts = Internal.options(ctx, plane, **options)
-        Internal.child!(vopts, plane, child)
-        created = plane.nil? || child
-        ptr = with_region(begy, begx, leny, lenx) do |src, _|
-          draw = -> { FFI.ncvisual_blit(ctx.to_ptr, src, vopts) }
-          created ? draw.call : Internal.keeping_glyphs_whole(ctx, plane, src, vopts, &draw)
-        end
-        if ptr.null?
-          ctx.planes_destroyed! if created # il C distrugge il piano che aveva creato
+        visual_guard do
+          ctx = @context
+          vopts = Internal.options(ctx, plane, **options)
+          Internal.child!(vopts, plane, child)
+          created = plane.nil? || child
+          ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, _|
+            draw = -> { FFI.ncvisual_blit(ctx.to_ptr, src, vopts) }
+            created ? draw.call : Internal.keeping_glyphs_whole(ctx, plane, src, vopts, &draw)
+          end
+          if ptr.null?
+            ctx.planes_destroyed! if created # il C distrugge il piano che aveva creato
+            ctx.raise_callback_errors!
+            raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? :pixel " \
+                               "sullo stdplane? pxoffy/pxoffx con un blitter di celle?)"
+          end
+          result = created ? Plane.new(ptr, owned: true, context: ctx) : plane
           ctx.raise_callback_errors!
-          raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? :pixel " \
-                             "sullo stdplane? pxoffy/pxoffx con un blitter di celle?)"
+          result
         end
-        result = created ? Plane.new(ptr, owned: true, context: ctx) : plane
-        ctx.raise_callback_errors!
-        result
       end
     end
 
@@ -1084,26 +1103,30 @@ module Notcurses
       autogrow: false, vscroll: false, resize: nil, begy: 0, begx: 0, leny: 0, lenx: 0,
       **options, &block)
       created = Guard.run do
-        ctx = @context
-        vopts = Internal.options(ctx, parent, **options)
-        if parent.nil? && (y.is_a?(Symbol) || x.is_a?(Symbol))
-          raise ArgumentError, "create_plane: y: e x: simbolici richiedono parent: (una pila non ha un genitore)"
-        end
+        visual_guard do
+          ctx = @context
+          vopts = Internal.options(ctx, parent, **options)
+          if parent.nil? && (y.is_a?(Symbol) || x.is_a?(Symbol))
+            raise ArgumentError, "create_plane: y: e x: simbolici richiedono parent: (una pila non ha un genitore)"
+          end
 
-        area = parent ? parent.dims : ctx.dims
-        opts, keep = Plane.build_options(context: ctx, parent_dims: area, rows: rows, cols: cols, y: y, x: x,
-          margins: margins, name: name, fixed: fixed, autogrow: autogrow,
-          vscroll: vscroll, resize: resize)
-        ptr = with_region(begy, begx, leny, lenx) { |src, _| FFI.ncvisualplane_create(ctx.to_ptr, opts, src, vopts) }
-        if ptr.null?
-          ctx.planes_destroyed!
+          area = parent ? parent.dims : ctx.dims
+          opts, keep = Plane.build_options(context: ctx, parent_dims: area, rows: rows, cols: cols, y: y, x: x,
+            margins: margins, name: name, fixed: fixed, autogrow: autogrow,
+            vscroll: vscroll, resize: resize)
+          ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, _|
+            FFI.ncvisualplane_create(ctx.to_ptr, opts, src, vopts)
+          end
+          if ptr.null?
+            ctx.planes_destroyed!
+            ctx.raise_callback_errors!
+            raise VisualError, "ncvisualplane_create ha restituito NULL (piano non creato o blit fallito)"
+          end
+          plane = Plane.new(ptr, owned: true, context: ctx)
+          plane.adopt_options!(keep)
           ctx.raise_callback_errors!
-          raise VisualError, "ncvisualplane_create ha restituito NULL (piano non creato o blit fallito)"
+          plane
         end
-        plane = Plane.new(ptr, owned: true, context: ctx)
-        plane.adopt_options!(keep)
-        ctx.raise_callback_errors!
-        plane
       end
       Util.with_resource(created, &block)
     end
@@ -1118,11 +1141,13 @@ module Notcurses
     # @raise [ClosedError] se il visual o parent sono chiusi
     def subtitle_plane(parent)
       Guard.run do
-        raise TypeError, "parent deve essere Notcurses::Plane, non #{parent.class}" unless parent.is_a?(Plane)
-        raise ArgumentError, "parent appartiene a un altro contesto" unless parent.context.equal?(@context)
+        visual_guard do
+          raise TypeError, "parent deve essere Notcurses::Plane, non #{parent.class}" unless parent.is_a?(Plane)
+          raise ArgumentError, "parent appartiene a un altro contesto" unless parent.context.equal?(@context)
 
-        ptr = FFI.ncvisual_subtitle_plane(parent.to_ptr, to_ptr)
-        ptr.null? ? nil : Plane.new(ptr, owned: true, context: @context)
+          ptr = FFI.ncvisual_subtitle_plane(parent.to_ptr, to_ptr)
+          ptr.null? ? nil : Plane.new(ptr, owned: true, context: @context)
+        end
       end
     end
 
@@ -1246,13 +1271,16 @@ module Notcurses
                          "il buffer dei pixel è in uso"
     end
 
-    # Esegue il blocco come operazione in corso sul visual: un {#close}
-    # arrivato durante il blocco (da un gestore trap o da un altro thread)
-    # distrugge il visual all'uscita. Se il blocco gira dentro un'altra
-    # operazione del thread (un gestore trap che ha interrotto {#rotate} o
-    # {#blit}, che usano ancora il puntatore), la distruzione va in coda a
-    # {Guard} come in {#close} (ICH-668). own_runs: le Guard.run del chiamante
-    # che non contano come operazione esterna ({Guard.running_here?}).
+    # Esegue il blocco come operazione in corso sul visual: ogni metodo
+    # d'istanza legge il puntatore solo dentro il blocco (ICH-682). Un
+    # {#close} arrivato durante il blocco (da un gestore trap, da un Fiber o da
+    # un thread creato dal gestore, o da un altro thread) trova il visual
+    # occupato, e il visual viene distrutto all'uscita dell'ultimo blocco in
+    # corso. Se il blocco gira dentro un'operazione del thread (la Guard.run
+    # del metodo stesso, o un'operazione interrotta da un gestore trap), la
+    # distruzione va in coda a {Guard} come in {#close} (ICH-668). own_runs:
+    # le Guard.run del chiamante che non contano come operazione esterna
+    # ({Guard.running_here?}).
     def visual_guard(own_runs: 0)
       op = Object.new
       begin
@@ -1302,38 +1330,43 @@ module Notcurses
 
     # Esegue il blocco con il ncvisual* da disegnare e, se la regione non è
     # l'immagine intera, [righe, colonne, begy, begx] del visual: il ncvisual*
-    # è allora una copia temporanea della regione.
-    def with_region(begy, begx, leny, lenx)
-      Guard.run do
-        ptr = to_ptr
-        rows, cols = dims
-        Util.uint!(begy, "begy")
-        Util.uint!(begx, "begx")
-        Util.uint!(leny, "leny")
-        Util.uint!(lenx, "lenx")
-        raise ArgumentError, "regione da (#{begy}, #{begx}) fuori dal visual #{rows}x#{cols}" if begy >= rows || begx >= cols
+    # è allora una copia temporanea della regione. ptr è il puntatore del
+    # visual, letto dal chiamante dentro la sua Guard.run e visual_guard
+    # (ICH-682).
+    def with_region(ptr, begy, begx, leny, lenx)
+      rows, cols = Internal.pixel_dims(ptr)
+      Util.uint!(begy, "begy")
+      Util.uint!(begx, "begx")
+      Util.uint!(leny, "leny")
+      Util.uint!(lenx, "lenx")
+      raise ArgumentError, "regione da (#{begy}, #{begx}) fuori dal visual #{rows}x#{cols}" if begy >= rows || begx >= cols
 
-        leny = rows - begy if leny.zero?
-        lenx = cols - begx if lenx.zero?
-        if begy + leny > rows || begx + lenx > cols
-          raise ArgumentError, "regione (#{begy}, #{begx}) #{leny}x#{lenx} fuori dal visual #{rows}x#{cols}"
-        end
-        return yield(ptr, nil) if leny == rows && lenx == cols
+      leny = rows - begy if leny.zero?
+      lenx = cols - begx if lenx.zero?
+      if begy + leny > rows || begx + lenx > cols
+        raise ArgumentError, "regione (#{begy}, #{begx}) #{leny}x#{lenx} fuori dal visual #{rows}x#{cols}"
+      end
+      return yield(ptr, nil) if leny == rows && lenx == cols
 
-        copy = Internal.crop(ptr, begy, begx, leny, lenx)
-        begin
-          yield copy, [rows, cols, begy, begx]
-        ensure
-          FFI.ncvisual_destroy(copy)
-        end
+      copy = Internal.crop(ptr, begy, begx, leny, lenx)
+      begin
+        yield copy, [rows, cols, begy, begx]
+      ensure
+        FFI.ncvisual_destroy(copy)
       end
     end
 
+    # Controlla (y, x) e restituisce il puntatore del visual, che il blocco
+    # legge dopo i controlli sugli interi: il chiamante lo esegue dentro
+    # visual_guard (ICH-682).
     def point!(y, x)
       Util.uint!(y, "y")
       Util.uint!(x, "x")
-      rows, cols = dims
+      ptr = yield
+      rows, cols = Internal.pixel_dims(ptr)
       raise ArgumentError, "(#{y}, #{x}) fuori dal visual #{rows}x#{cols}" unless y < rows && x < cols
+
+      ptr
     end
 
     # Funzioni interne condivise dai metodi di classe e di istanza.
@@ -1461,6 +1494,15 @@ module Notcurses
           Array.new(rows) { |row| data.byteslice(row * stride, line) }.join
         end
         ::FFI::MemoryPointer.new(:uint8, bytes.bytesize).put_bytes(0, bytes)
+      end
+
+      # [righe, colonne] in pixel del ncvisual* ptr (+ncvisual_geom+ senza
+      # contesto), per i metodi che occupano già il visual: {Visual#dims} lo
+      # occuperebbe una seconda volta (ICH-682).
+      def pixel_dims(ptr)
+        geom = FFI::NcVgeom.new
+        Util.check!(FFI.ncvisual_geom(nil, ptr, nil, geom), VisualError, "ncvisual_geom")
+        [geom[:pixy], geom[:pixx]]
       end
 
       # Nuovo ncvisual* con la regione di ptr, da distruggere dal chiamante.
