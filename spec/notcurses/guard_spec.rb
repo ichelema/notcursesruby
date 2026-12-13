@@ -617,6 +617,52 @@ RSpec.describe Notcurses::Guard do
       expect(pending_queue).to be_empty
     end
 
+    # Il rilascio dopo il lavoro è una sola chiamata C: un'eccezione
+    # asincrona, che arriva al ritorno di una chiamata C, non lascia il lavoro
+    # intestato a un'esecuzione finita (review della PR #78)
+    it "un'eccezione asincrona durante il rilascio dopo il lavoro non ferma la coda" do
+      calls = []
+      armed = false
+      first = described_class::IdleJob.new do
+        calls << :first
+        armed = true
+      end
+      second = described_class::IdleJob.new { calls << :second }
+      stop = Object.new
+      stop.define_singleton_method(:release_native!) { calls << :stop }
+      guard_file = described_class.method(:run).source_location.first
+      tp = TracePoint.new(:c_return) do |t|
+        next unless armed && t.path == guard_file
+
+        armed = false
+        raise Interrupt
+      end
+      expect do
+        tp.enable do
+          described_class.run do
+            described_class.defer_idle(first)
+            described_class.defer_idle(second)
+            described_class.defer(stop)
+          end
+        end
+      end.to raise_error(Interrupt)
+      3.times { described_class.run { nil } }
+      expect(calls).to include(:second, :stop)
+      expect(pending_queue).to be_empty
+    end
+
+    it "un lavoro chiesto prima di una chiamata di later non la aspetta" do
+      calls = []
+      job = described_class::IdleJob.new { calls << :job }
+      suspended = Fiber.new { Fiber.yield }
+      suspended.resume
+      described_class.run do
+        described_class.defer_idle(job)
+        later_queue << [suspended, -> { calls << :later }]
+      end
+      expect(calls).to eq([:job])
+    end
+
     it "con una chiamata di later in attesa il lavoro aspetta, e la chiusura di un Context no" do
       calls = []
       job = described_class::IdleJob.new { calls << :job }
