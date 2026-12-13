@@ -9,17 +9,12 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
   per ogni pressione del mouse in `Notcurses::UI::App` (`App::Capture`). ICH-658 e ICH-659 sono a Done.
 - Chiusura del lotto 40 fatta: memoria (`954bbcd`), commento con l'esito di verify e review sulla PR #76, commenti
   «Decisioni del piano» (ICH-658 e ICH-659) e «Decisioni dopo la review» (ICH-658), retain in Hindsight (operazione
-  `2733282b-27d0-49d2-89ed-01437af1228d`). Il record delle metriche della PR #76 lo scrive `5_remove-worktree` dopo
-  questo file.
+  `2733282b-27d0-49d2-89ed-01437af1228d`), record delle metriche della PR #76 (`19db7e4`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: CI di `master` su `136be47` verde (run `49069648660`), dopo `d96a886` (`bin/pspec` nella CI, verde,
   run `49068653372`). I commit dopo sono solo documenti, memoria e la skill `verify`, con `[skip ci]`.
-- Decisioni aperte di questo file chiuse tutte il 2026-12-13, con l'utente: le strade scelte sono nei commenti
-  delle issue su Linear e nelle righe dei gruppi di [memory/piano.md](memory/piano.md). Ordine dei lavori nuovo:
-  prima ICH-682 (gruppo AK, unico Medium), poi le Low per file toccato. ICH-711 e ICH-638 a Done, ICH-647 a Canceled;
-  aperte ICH-717 (costo di `Plane#putstr` su testi enormi), ICH-719 (storia pubblica) e ICH-720 (sospetto Latin-1
-  di `Menu`). Prima review dei lotti con una macchina a stati: `4_review-fix-loop` ([CLAUDE.md](CLAUDE.md)).
-  `ncvt` ha le opzioni `-i FILE` e `-p LxA` per tasti e mouse (skill `verify`).
+- Ordine dei lavori in [memory/piano.md](memory/piano.md): prima ICH-682 (gruppo AK, unico Medium), poi le Low per
+  file toccato. Le strade già scelte dall'utente sono nei commenti delle issue su Linear e nelle righe dei gruppi.
 - File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
   strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
   è solo pianificata, nel piano `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori
