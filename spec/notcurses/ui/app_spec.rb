@@ -498,6 +498,32 @@ RSpec.describe Notcurses::UI::App do
         expect(seen).to eq(%i[press press release])
       end
 
+      describe "il ridisegno di a, che perde il focus, chiude il candidato b di Tab" do
+        let!(:c) { probe(size: 2) }
+
+        before do
+          once = true
+          allow(a).to receive(:redraw).and_wrap_original do |original|
+            if once
+              once = false
+              b.close
+            end
+            original.call
+          end
+        end
+
+        it "focus_next restituisce il componente con il focus, non b chiuso" do
+          expect(app.focus_next).to equal(c)
+          expect(app.focused).to equal(c)
+          expect(b).to be_closed
+        end
+
+        it "Tab passa il focus e resta consumato" do
+          expect(app.dispatch(syn(Notcurses::Key::TAB))).to be(true)
+          expect(app.focused).to equal(c)
+        end
+      end
+
       it "manda un rilascio e un clic nuovo su a: la cattura nuova di a resta" do
         on_first_redraw do
           app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
