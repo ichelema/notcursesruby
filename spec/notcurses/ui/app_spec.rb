@@ -480,6 +480,24 @@ RSpec.describe Notcurses::UI::App do
         expect(seen).to eq(%i[press press release])
       end
 
+      it "il ridisegno di a, che perde il focus, chiude b: la pressione va solo a on_input" do
+        once = true
+        allow(a).to receive(:redraw).and_wrap_original do |original|
+          if once
+            once = false
+            b.close
+          end
+          original.call
+        end
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        expect(b).to be_closed
+        expect(b.log).to eq([])
+        expect(seen).to eq(%i[press])
+        app.dispatch(syn(b1, y: 2, x: 1))
+        app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
+        expect(seen).to eq(%i[press press release])
+      end
+
       it "manda un rilascio e un clic nuovo su a: la cattura nuova di a resta" do
         on_first_redraw do
           app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
