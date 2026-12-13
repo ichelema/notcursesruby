@@ -345,31 +345,57 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe "#close" do
+      # Le chiamate dei metodi d'istanza che usano il puntatore del visual v.
+      def pointer_calls(v, plane)
+        [-> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop }, -> { v.rotate(1.0) },
+          -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) }, -> { v.polyfill(0, 0, 0) },
+          -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
+          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }]
+      end
+
       it "è idempotente, ha l'alias destroy e rende il visual inutilizzabile" do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         expect(v.close).to be_nil
         expect(v.destroy).to be_nil
         expect(v).to be_closed
         expect(v.inspect).to include("chiuso")
-        plane = nc.stdplane
-        [-> { v.to_ptr }, -> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop },
-          -> { v.rotate(1.0) }, -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) },
-          -> { v.polyfill(0, 0, 0) }, -> { v.at(0, 0) }, -> { v.set(0, 0, 0) }, -> { v.blit(plane: plane) },
-          -> { v.create_plane(rows: 1, cols: 1) }, -> { v.subtitle_plane(plane) }, -> { v.stream }].each do |call|
+        [-> { v.to_ptr }, *pointer_calls(v, nc.stdplane)].each do |call|
           expect(&call).to raise_error(Notcurses::ClosedError)
         end
       end
 
       # Review di ICH-668 (finding 1): l'uscita di decode, decode_loop e stream su un visual già distrutto non
-      # mette in coda a Guard un'altra chiusura, anche dentro un'operazione del wrapper.
-      it "decode, decode_loop e stream su un visual già distrutto non lo mettono in coda a Guard" do
+      # mette in coda a Guard un'altra chiusura, anche dentro un'operazione del wrapper. Da ICH-682 ogni metodo
+      # occupa il visual con visual_guard.
+      it "ogni metodo su un visual già distrutto non lo mette in coda a Guard" do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         v.close
         expect(Notcurses::Guard).not_to receive(:defer)
         Notcurses::Guard.run do
-          [-> { v.decode }, -> { v.decode_loop }, -> { v.stream }].each do |call|
-            expect(&call).to raise_error(Notcurses::ClosedError)
-          end
+          pointer_calls(v, nc.stdplane).each { |call| expect(&call).to raise_error(Notcurses::ClosedError) }
+        end
+      end
+
+      # ICH-682: ogni metodo che usa il puntatore occupa il visual una volta sola, anche quando legge le
+      # dimensioni (point!, rotate e with_region non passano dal dims pubblico).
+      it "ogni metodo che usa il puntatore occupa il visual una volta sola per chiamata" do
+        pins = 0
+        allow(visual).to receive(:visual_guard).and_wrap_original do |original, **kwargs, &block|
+          pins += 1
+          original.call(**kwargs, &block)
+        end
+        plane = nc.stdplane
+        {
+          dims: -> { visual.dims }, geometry: -> { visual.geometry }, at: -> { visual.at(0, 0) },
+          set: -> { visual.set(0, 0, 0xff0000ff) }, polyfill: -> { visual.polyfill(0, 0, 0xff0000ff) },
+          resize: -> { visual.resize(4, 2) }, resize_noninterpolative: -> { visual.resize_noninterpolative(4, 2) },
+          rotate: -> { visual.rotate(0.0) }, blit: -> { visual.blit(plane: plane) },
+          create_plane: -> { visual.create_plane(rows: 1, cols: 1).close },
+          subtitle_plane: -> { visual.subtitle_plane(plane) }
+        }.each do |name, call|
+          pins = 0
+          call.call
+          expect(pins).to eq(1), "#{name}: #{pins} pin"
         end
       end
     end
