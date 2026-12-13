@@ -69,9 +69,10 @@ Aggiornato il 2026-12-13. Questo file dice solo cosa fare nella prossima session
 - Tempi del workflow (proposte del 2026-12-13): nel lotto 40 ogni giro di fix della review è costato circa 17
   minuti di attese in serie (gate locale circa 7:15, poi CI circa 9:40), per 3 giri. Deciso il 2026-12-13: dopo i
   fix della review niente gate locale, la CI fa da gate («Dopo un round di fix della review» in
-  [CLAUDE.md](CLAUDE.md), regola 11). Restano da decidere: una review più forte al primo giro
-  (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per i lotti con una macchina a stati; la review
-  lanciata insieme alla CI; la suite della CI divisa in due parti per job (serve unire la coverage); il commento in
+  [CLAUDE.md](CLAUDE.md), regola 11); la review parte insieme alla CI, senza aspettarla dopo un push (regola «CI»
+  in [CLAUDE.md](CLAUDE.md)). Restano da decidere: una review più forte al primo giro
+  (`model=fable-xhigh verify=gpt-sol-high` o `4_review-fix-loop`) per i lotti con una macchina a stati; la suite
+  della CI divisa in due parti per job (serve unire la coverage); il commento in
   testa a `bin/gate` («dopo ogni round di fix di una review») da allineare alla regola nuova, con un commit che fa
   partire la CI.
 - Riscrittura della storia pubblica per i file di Claude: il piano è pronto (`piano-riscrittura.md`, sopra); serve

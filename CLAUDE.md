@@ -160,8 +160,8 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   esegui le spec dei file del diff del round e quelle del codice che li usa (come la regola 24),
   `bin/mutate` sui mutanti dei fix con un confine (regola 28), `bin/spec31` se il round tocca grapheme
   o Unicode (regola 21) e `bundle exec rubocop`; poi fai il push. Il gate del round è la CI (suite con
-  la coverage e 5 ordini casuali): seguila con `gh pr checks <n> --watch` prima della review
-  successiva e prima del merge. Se la CI è rossa, vale «Fallimento inatteso».
+  la coverage e 5 ordini casuali): seguila come dice la regola «CI», insieme alla review successiva e
+  fino alla fine prima del merge. Se la CI è rossa, vale «Fallimento inatteso».
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non
   spiega, prima del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e
   difetti sospetti), la sezione «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un
@@ -176,18 +176,18 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   Per una issue del lotto che la PR non risolve usa `Refs ICH-<n>`. Non citare issue fuori dal
   lotto, neanche con `Refs`: l'automazione GitHub → Linear le sposta a In Progress. Dopo ogni evento
   della PR controlla lo stato delle issue in Linear.
-- **CI**: prima della review e prima di chiedere il merge, segui la CI dell'ultimo commit spinto con
-  `gh pr checks <n> --watch`: senza questo controllo un job rosso emerge solo nella review. Alla
-  fine di `2_work-issue` non aspettarla: scrivi all'utente che la CI è in corso e non verificata,
-  con il link della run, o che la run non c'è ancora. La run continua da sola: un push la cancella
-  solo se è ancora in corso (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di
-  `2_work-simplify` e prima del suo push guarda lo stato senza aspettare (`gh pr checks <n>`: exit 0
-  verde, 8 in corso, 1 se un check è rosso oppure se la run non è ancora partita): se un check è
-  rosso, fermati e mostralo; se la run non c'è ancora, prosegui. Segui la CI alla fine di
-  `2_work-simplify`, anche se simplify non spinge niente, e dopo ogni push successivo (fix di verify
-  o di review). Se l'utente salta `2_work-simplify`, seguila all'inizio della review
-  (`3_independent-review` o `4_review-fix-loop`) o quando chiede il merge; `2_work-verify` non la
-  aspetta.
+- **CI** (scelta dell'utente del 2026-12-13: la review parte insieme alla CI): dopo un push non aspettare
+  la CI per chiudere il comando, alla fine di `2_work-issue`, di `2_work-simplify` e dei fix di verify
+  o di review. Scrivi all'utente che la CI è in corso e non verificata, con il link della run, o che
+  la run non c'è ancora. La run continua da sola: un push la cancella solo se è ancora in corso
+  (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di `2_work-simplify` e prima del
+  suo push guarda lo stato senza aspettare (`gh pr checks <n>`: exit 0 verde, 8 in corso, 1 se un
+  check è rosso oppure se la run non è ancora partita): se un check è rosso, fermati e mostralo; se
+  la run non c'è ancora, prosegui. All'inizio della review (`3_independent-review` o
+  `4_review-fix-loop`) lancia subito il reviewer e intanto segui la CI in background con
+  `gh pr checks <n> --watch`. Prima di mostrare il report della review guarda l'esito: un check
+  rosso va nel report insieme ai finding, e il round di fix lo corregge (regola «Fallimento
+  inatteso»). Prima di chiedere il merge segui la CI fino alla fine. `2_work-verify` non la aspetta.
 - **Merge**: chiedi il merge all'utente (regola 13) solo quando valgono tre condizioni: CI verde
   sull'ultimo commit della PR (regola 17), nessun `FAIL` o `BLOCKED` aperto del verify, nessun
   finding BLOCKER o HIGH aperto della review. Se un fix arrivato dopo il verify cambia quello che si
