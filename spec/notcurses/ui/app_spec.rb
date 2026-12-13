@@ -406,6 +406,98 @@ RSpec.describe Notcurses::UI::App do
       expect(b.log).to eq([b1])
     end
 
+    describe "mouse: il ridisegno del cambio di focus della pressione (ICH-658)" do
+      let(:b1) { Notcurses::Key::BUTTON1 }
+      let!(:a) { probe(size: 2) } # ha il focus
+      let!(:b) { probe(size: 2) } # prende il focus con la pressione
+      let(:seen) { [] }
+
+      before { app.on_input { |input| seen << input.evtype } }
+
+      # Esegue il blocco al primo ridisegno di b: dentro change_focus della pressione.
+      def on_first_redraw
+        once = true
+        allow(b).to receive(:redraw).and_wrap_original do |original|
+          if once
+            once = false
+            yield
+          end
+          original.call
+        end
+      end
+
+      def drag_on_b
+        app.dispatch(syn(b1, y: 2, x: 1))
+        app.dispatch(syn(b1, y: 3, x: 1))
+        app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
+      end
+
+      it "apre e chiude un Dialog: la pressione arriva a b, il drag solo a on_input" do
+        on_first_redraw { Notcurses::UI::Dialog.new(app, text: "x").close }
+        drag_on_b
+        expect([b.log, b.drags]).to eq([[b1], []])
+        expect(seen).to eq(%i[press press release])
+      end
+
+      it "nasconde e rimostra b: la pressione arriva a b, il drag solo a on_input" do
+        on_first_redraw do
+          b.layout(0, 0)
+          app.root.layout(*nc.dims)
+        end
+        drag_on_b
+        expect(app.component_at(2, 1)).to equal(b)
+        expect([b.log, b.drags]).to eq([[b1], []])
+        expect(seen).to eq(%i[press press release])
+      end
+
+      it "apre un Dialog che resta aperto: la pressione non arriva a b sotto il dialogo, va solo a on_input" do
+        dialog = nil
+        on_first_redraw { dialog = Notcurses::UI::Dialog.new(app, text: "x") }
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        expect(dialog).not_to be_closed
+        expect(b.log).to eq([])
+        expect(seen).to eq(%i[press])
+        dialog.close
+        app.dispatch(syn(b1, y: 3, x: 1))
+        app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
+        expect([b.log, b.drags]).to eq([[], []])
+        expect(seen).to eq(%i[press press release])
+      end
+
+      it "manda un rilascio e un clic nuovo su a: la cattura nuova di a resta" do
+        on_first_redraw do
+          app.dispatch(syn(b1, y: 2, x: 1, evtype: :release))
+          app.dispatch(syn(b1, y: 0, x: 1))
+        end
+        drag_on_b
+        expect(app.focused).to equal(a)
+        expect(a.drags).to eq([[b1, 3]]) # movimento della cattura di a, anche sopra b
+        expect(a.log).to eq([b1, b1]) # la pressione e il rilascio
+        expect([b.log, b.drags]).to eq([[b1], []]) # b riceve solo la sua pressione
+      end
+    end
+
+    it "mouse: il movimento non sale ai contenitori se il suo callback manda un rilascio e una pressione nuova " \
+       "sullo stesso componente (ICH-658)" do
+      b1 = Notcurses::Key::BUTTON1
+      box = Notcurses::UI::Container.new(app.root, size: 2)
+      a = probe(box, size: 2)
+      app.dispatch(syn(b1, y: 0, x: 1))
+      allow(box).to receive(:offer_drag).and_return(true) # il contenitore consumerebbe il movimento
+      once = true
+      allow(a).to receive(:offer_drag) do
+        if once
+          once = false
+          app.dispatch(syn(b1, y: 1, x: 1, evtype: :release))
+          app.dispatch(syn(b1, y: 1, x: 1)) # una cattura nuova, dello stesso componente
+        end
+        false
+      end
+      expect(app.dispatch(syn(b1, y: 1, x: 1))).to be(false)
+      expect(box).not_to have_received(:offer_drag)
+      expect(app.dispatch(syn(b1, y: 1, x: 1))).to be(true) # il movimento della cattura nuova sale
+    end
+
     it "mouse: una pressione mandata da un callback del rilascio è un clic nuovo (ICH-457)" do
       b1 = Notcurses::Key::BUTTON1
       a = probe(size: 2)
