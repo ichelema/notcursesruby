@@ -452,12 +452,28 @@ RSpec.describe Notcurses::UI::App do
 
       it "apre un Dialog che resta aperto: la pressione non arriva a b sotto il dialogo, va solo a on_input" do
         dialog = nil
-        on_first_redraw { dialog = Notcurses::UI::Dialog.new(app, text: "x") }
+        on_first_redraw do
+          dialog = Notcurses::UI::Dialog.new(app, text: "x")
+          allow(dialog).to receive(:offer_input).and_call_original
+        end
         expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
         expect(dialog).not_to be_closed
+        expect(dialog).not_to have_received(:offer_input) # nemmeno alla radice attiva
         expect(b.log).to eq([])
         expect(seen).to eq(%i[press])
         dialog.close
+        app.dispatch(syn(b1, y: 3, x: 1))
+        app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
+        expect([b.log, b.drags]).to eq([[], []])
+        expect(seen).to eq(%i[press press release])
+      end
+
+      it "rende b invisibile senza layout e lo rimostra prima del movimento: pressione e drag solo a on_input" do
+        hidden = false
+        allow(b).to receive(:visible?).and_wrap_original { |original| !hidden && original.call } # visible? dell'utente
+        on_first_redraw { hidden = true }
+        expect(app.dispatch(syn(b1, y: 2, x: 1))).to be(false)
+        hidden = false
         app.dispatch(syn(b1, y: 3, x: 1))
         app.dispatch(syn(b1, y: 3, x: 1, evtype: :release))
         expect([b.log, b.drags]).to eq([[], []])

@@ -194,8 +194,8 @@ la trovano: ICH-659, lotto 40). Ogni pressione ha una cattura sua (`App::Capture
 focus della pressione, l'apertura di un `Dialog` e `release_capture` la fanno cadere anche durante il ridisegno, ed è
 pronta solo alla fine (se il ridisegno solleva, il tasto resta premuto senza cattura); un rilascio e una pressione
 mandati dal ridisegno ne creano un'altra, che resta. Il movimento sale solo finché il tasto ha la stessa cattura. Se
-alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione va solo a
-`on_input` (scelta dell'utente del 2026-12-13). Il rilascio libera il tasto prima dei callback (una pressione che
+alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione e il resto del drag
+vanno solo a `on_input` (scelta dell'utente del 2026-12-13; la cattura cade anche se il componente torna visibile). Il rilascio libera il tasto prima dei callback (una pressione che
 mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
 `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
 autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si

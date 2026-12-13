@@ -560,7 +560,10 @@ module Notcurses
             capture = @held[input.id] = Capture.new(target) if @releases
             change_focus(target) if target&.focusable? && !target.equal?(@focused)
             capture&.ready = true # dopo il cambio di focus: se solleva, il tasto resta premuto senza cattura
-            target = nil unless target.nil? || capturable?(target) # nascosto o sotto un Dialog: solo a on_input
+            unless target.nil? || capturable?(target) # nascosto o sotto un Dialog: pressione e drag solo a on_input
+              capture&.target = nil
+              target = nil
+            end
           end
         else
           return false if input.release?

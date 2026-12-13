@@ -201,8 +201,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   componente, la cattura del clic nuovo veniva sovrascritta. Ora ogni pressione ha una cattura sua, che l'apertura di
   un `Dialog` e il componente nascosto o chiuso fanno cadere anche durante il cambio di focus. In più, se alla fine
   del cambio di focus il componente non è più visibile o nella radice attiva (per esempio un `Dialog` aperto dal suo
-  `draw` che resta aperto), la pressione va solo a `on_input`: prima arrivava al componente sotto la finestra
-  modale. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
+  `draw` che resta aperto), la pressione e il resto del drag vanno solo a `on_input`: prima la pressione arrivava al
+  componente sotto la finestra modale. Anche il movimento si ferma se il suo callback manda un rilascio e una pressione nuova sullo stesso
   componente: prima saliva ai contenitori.
 - `EventLoop#background` non blocca più il processo su Ruby 3.3 e 3.4 con molti job concorrenti che restituiscono
   molte String (ICH-619). Il thread che consegnava i risultati li riceveva con `Ractor.receive`, e quell'attesa si
