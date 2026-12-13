@@ -21,16 +21,16 @@ ICH-681). Poi, scelta dell'utente del 2026-12-08, i bug Medium, un gruppo per lo
 (fatto: ICH-640 nel lotto 35, PR #71; il lotto ha aperto ICH-683 e ICH-684), gruppo N (fatto: ICH-619 nel lotto 36, PR #72), gruppo S (fatto: ICH-630 nel lotto 37, PR #73; il lotto ha aperto ICH-688), ICH-684 del gruppo Z (scelta dell'utente del 2026-12-10; fatto: nel lotto 38, PR #74; il lotto ha aperto ICH-689 e ICH-690), gruppo AQ (scelta dell'utente del 2026-12-11; fatto: ICH-694 nel lotto 39, PR #75; il lotto ha aperto ICH-711), gruppo AE (fatto: ICH-658 e ICH-659 nel lotto 40, PR #76). Gruppo AR (fatto fuori dai lotti: ICH-711, chiusa il
 2026-12-13 con la prova da tmux; il fix è il commit `d96a886`). Poi, scelta dell'utente del 2026-12-13: prima
 l'unico bug Medium, poi le issue Low per file toccato, un gruppo per lotto: gruppo AK (fatto: ICH-682 nel lotto 41,
-PR #77; il lotto ha aperto ICH-725 e ICH-726); `visual.rb`:
-AJ (ICH-681), V (ICH-636); `plane.rb`: AG (ICH-669), Y (ICH-639), AL (ICH-683), AS (ICH-717); `menu.rb`: AO
+PR #77; il lotto ha aperto ICH-725 e ICH-726); poi, scelta dell'utente del 2026-12-13 sul posto di ICH-725 e
+ICH-726: il bug Medium nuovo, gruppo AU (ICH-725), prima delle issue Low; `visual.rb`: AJ (ICH-681), V (ICH-636);
+`context.rb`: AV (ICH-726); `plane.rb`: AG (ICH-669), Y (ICH-639), AL (ICH-683), AS (ICH-717); `menu.rb`: AO
 (ICH-689), AP (ICH-690), Z (ICH-643), AT (ICH-720); widget: AA (ICH-642), AH (ICH-671); UI: AB (ICH-646), AD
 (ICH-651), AM (ICH-685), M (ICH-614); `direct.rb`: AN (ICH-688), U (ICH-635); GVL: O (ICH-620), P (ICH-621,
 ICH-624), Q (ICH-622); YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675). Il gruppo H e gli
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono (il prossimo è il 42); i numeri 10–15 restano quelli della storia in git. Fuori dall'ordine: ICH-603 (nata
 nel lotto 9c) aspetta una prova a mano su Ghostty e Kitty con un display (scelta dell'utente del 2026-12-13);
-ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente;
-ICH-725 e ICH-726 (aperte nel lotto 41) aspettano un posto nell'ordine, scelto dall'utente.
+ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente.
 ICH-647 (Canceled) e ICH-638 (Done) sono chiuse per scelta dell'utente del 2026-12-13. ICH-463 e ICH-542 sono in
 Blocked ([fase-backlog.md](fase-backlog.md)).
 
