@@ -744,10 +744,11 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   versioni di Ruby prima del commit, come il codice: nel lotto 35 il commento di una spec e il messaggio del suo
   commit dicevano «un grapheme solo» di una sequenza che per Ruby sono due.
 - Il gate completo esegue le due suite in parallelo: con la macchina carica (una sessione grafica, un'altra suite)
-  la gara di `getvec` di [punti-aperti.md](punti-aperti.md) fallisce nella suite con la coverage, anche due volte di
-  seguito. Nel lotto 35 la spec è passata 6 volte su 6 da sola; i tre controlli del gate sono risultati verdi sullo
-  stesso albero con `bin/gate --light` (coverage in serie e RuboCop) più la suite in ordine casuale già
-  verde. Scrivilo nel corpo della PR.
+  una spec che aspetta un evento con una scadenza breve può perdere la gara. Fino al 2026-12-13 succedeva a
+  `getvec` in `spec/integration/pty_spec.rb` («getvec legge più eventi»): i tasti partivano 0,3 s dopo la chiamata, e
+  `getvec` si svegliava dopo il primo. Ora i tasti sono già in coda quando `getvec` parte (15 esecuzioni su 15 verdi
+  mentre `bin/pspec` faceva girare la suite in 4 processi). Una spec nuova di questo tipo mette l'evento in coda
+  prima della lettura che deve leggerne più di uno.
 - Un `litellm-bridge:deep-reasoner` può consegnare un parere dopo un minuto, con le sole man page lette e nessuna
   sonda (lotto 35, parere sulla regola della scorciatoia). Il report lo dichiara: leggi l'elenco «controllato
   direttamente» prima di usare la raccomandazione, e controlla sul C i punti che il parere lascia aperti.

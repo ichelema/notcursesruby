@@ -396,7 +396,10 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       ev = nc.get(timeout: 5)
       puts "get #{ev.utf8} ticks #{ticks - before}"
       puts "get2 #{nc.get(timeout: 1).utf8}"
-      Thread.new { sleep 0.3; master.write("xyz\e[A") }
+      # i 4 tasti prima di getvec, già in coda: con la macchina carica getvec chiamato prima si svegliava dopo il primo
+      # tasto e leggeva solo "x" (l'attesa senza GVL la prova get, sopra)
+      master.write("xyz\e[A")
+      sleep 0.5
       events = nc.getvec(10, timeout: 5)
       puts "getvec #{events.map { |e| e.id == Notcurses::Key::UP ? 'UP' : e.utf8 }.join(',')}"
       puts "getvec_vuoto #{nc.getvec(3, timeout: 0.2).inspect}"
