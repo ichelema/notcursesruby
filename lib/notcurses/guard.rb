@@ -108,7 +108,7 @@ module Notcurses
     # rubocop:disable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable -- stato del
     # processo, aggiornato senza punti di interruzione
     @ops = [] # un elemento per operazione in corso
-    @pending = []
+    @pending = {}.compare_by_identity # chiusure in coda, in ordine di arrivo: oggetto => true
     @gate = Mutex.new
     @exclusive = nil
     @waiting = [] # un elemento per thread fermo all'ingresso
@@ -231,12 +231,13 @@ module Notcurses
       # chiamante ha già segnato obj chiuso per le chiamate nuove. Un oggetto
       # già in coda non entra una seconda volta: l'uscita di ogni metodo su un
       # visual chiuso e non ancora distrutto chiede di nuovo la chiusura
-      # (ICH-682).
+      # (ICH-682). Controllo e inserimento sono una sola chiamata C: un
+      # gestore +trap+ non gira fra i due.
       #
       # @param obj [Context, Direct, Visual]
       # @return [nil]
       def defer(obj)
-        @pending << obj unless @pending.any? { |queued| queued.equal?(obj) }
+        @pending[obj] = true
         nil
       end
 
@@ -371,7 +372,7 @@ module Notcurses
       # Con failed (un'eccezione già in volo dal blocco) l'errore di una
       # chiusura diventa un avviso: non sostituisce quella eccezione.
       def settle(failed)
-        while @ops.empty? && (obj = @pending.shift) # shift: una sola esecuzione per oggetto
+        while @ops.empty? && (obj = @pending.shift&.first) # shift: una sola esecuzione per oggetto
           begin
             obj.release_native!
           rescue Exception => e # rubocop:disable Lint/RescueException

@@ -75,6 +75,28 @@ RSpec.describe Notcurses::Guard do
     expect(root.releases).to eq(1)
   end
 
+  # Review della PR #77: un gestore trap gira all'inizio di una riga e al ritorno di un metodo C, anche fra il
+  # controllo e l'inserimento; un defer dello stesso oggetto dal gestore non lo fa entrare due volte.
+  it "un defer dello stesso oggetto che interrompe defer lo lascia in coda una volta" do
+    file, first = described_class.method(:defer).source_location
+    lines = (first + 1)..(first + 2)
+    defer_with = lambda do |fire_at|
+      obj = root_class.new
+      seen = 0
+      tp = TracePoint.new(:line, :c_return) do |t|
+        next unless t.path == file && lines.cover?(t.lineno)
+
+        seen += 1
+        described_class.defer(obj) if seen == fire_at # come un gestore trap in quel punto
+      end
+      described_class.run { tp.enable { described_class.defer(obj) } }
+      [seen, obj.releases]
+    end
+    points, = defer_with.call(0)
+    expect(points).to be >= 2
+    expect((1..points).map { |n| defer_with.call(n).last }).to all(eq(1))
+  end
+
   it "senza operazioni in corso settle_if_idle esegue subito la chiusura" do
     described_class.defer(root)
     described_class.settle_if_idle
