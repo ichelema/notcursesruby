@@ -3176,11 +3176,16 @@ module Notcurses
     # Marca il piano come distrutto dal C (senza chiamare il distruttore).
     # @api private
     def invalidate!
-      return if @closed
-
       @closed = true
       @callbacks.clear
       @context.untrack_plane(self) if @generation.nil?
+    end
+
+    # Marca il piano come chiuso prima del distruttore C di un suo antenato
+    # ({#family_destroy}); callback e registro li toglie poi {#invalidate!}.
+    # @api private
+    def mark_closed!
+      @closed = true
     end
 
     # Il piano passa a un nuovo proprietario (un widget): {#close} non lo
@@ -3287,11 +3292,14 @@ module Notcurses
 
         ctx = @context
         ctx.check_not_in_callback!("Plane#close", PlaneError)
+        # prima del C: i piani presi in prestito sono già invalidi se un'eccezione asincrona ferma la pulizia
+        ctx.planes_destroyed!
         begin
           rc = FFI.ncplane_destroy(@ptr)
         ensure
           # anche con un'eccezione asincrona al ritorno del C: il piano è già liberato, e un close rimasto in
-          # coda (Guard::IdleJob) non deve chiamare il distruttore una seconda volta
+          # coda (Guard::IdleJob) non deve chiamare il distruttore una seconda volta. @closed è la prima
+          # scrittura di invalidate!; il resto è pulizia che può mancare
           invalidate!
           ctx.planes_destroyed!
         end
@@ -3305,10 +3313,15 @@ module Notcurses
       Guard.run do
         ptr, victims = family_victims
         ctx = @context
+        # Prima del C i wrapper della famiglia sono chiusi e i piani presi in prestito invalidi: un'eccezione
+        # asincrona durante la pulizia dopo il C non lascia aperto un wrapper di un piano liberato. La radice
+        # per ultima, subito prima del C: con un'eccezione prima resta aperta, e la distruzione si può ripetere
+        ctx.planes_destroyed!
+        victims.each(&:mark_closed!)
         begin
+          @closed = true
           rc = FFI.ncplane_family_destroy(ptr)
         ensure
-          # come in close_now: anche con un'eccezione asincrona al ritorno del C
           victims.each(&:invalidate!)
           invalidate!
           ctx.planes_destroyed!

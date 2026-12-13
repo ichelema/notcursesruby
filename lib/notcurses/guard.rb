@@ -211,15 +211,7 @@ module Notcurses
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
           end
-          unless @later.empty?
-            begin
-              resume(failed)
-            ensure
-              # gli IdleJob che aspettavano le chiamate di later, anche se l'ultima ha sollevato: con
-              # un'eccezione in volo un loro errore è un avviso
-              settle(failed || $!) if @ops.empty? && !@pending.empty?
-            end
-          end
+          resume(failed) unless @later.empty?
         end
       end
 
@@ -381,7 +373,8 @@ module Notcurses
       # @raise [Exception] un'eccezione asincrona arrivata durante la
       #   chiusura, se nessuna operazione è in corso
       def defer_idle(job)
-        job.after = @later.last
+        # una richiesta ripetuta tiene il posto della prima, ancora in coda
+        job.after = @later.last unless @pending.key?(job)
         @pending[job] = true
         settle_if_idle
       end
@@ -530,7 +523,8 @@ module Notcurses
       # un suo errore. Un ClosedError vuol dire che l'oggetto è già chiuso.
       # Un errore non ferma le chiamate dopo: esce alla fine, e gli errori
       # successivi diventano avvisi, come tutti con failed (un'eccezione già
-      # in volo) e come in settle.
+      # in volo) e come in settle. Dopo ogni chiamata girano gli {IdleJob}
+      # che la aspettavano ({ready}), prima della chiamata successiva.
       def resume(failed)
         # prima della pila, che costa: la chiamata in testa di un Fiber sospeso può restarci a lungo
         return unless Thread.current.equal?(Thread.main) && runnable?(@later.first)
@@ -556,6 +550,10 @@ module Notcurses
             end
           end
           @later.shift
+          # gli IdleJob che aspettavano questa chiamata, prima della successiva e anche se la chiamata ha
+          # sollevato: l'errore è quello registrato qui, non $!, che dentro un rescue di chi chiama è
+          # un'eccezione già gestita
+          settle(failed || error) if @ops.empty? && !@pending.empty?
         end
         raise error if error
       end
