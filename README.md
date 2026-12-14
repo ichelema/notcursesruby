@@ -50,7 +50,7 @@ Oppure costruisci e installa la gem da un checkout:
 
 ```sh
 gem build notcursesruby.gemspec
-gem install ./notcursesruby-0.1.0.gem
+gem install ./notcursesruby-*.gem
 ```
 
 Il nome della gem è `notcursesruby`; il `require` è `notcurses`.
