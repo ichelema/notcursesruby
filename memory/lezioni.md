@@ -831,3 +831,11 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
 - Un `litellm-bridge:deep-reasoner` può consegnare un parere dopo un minuto, con le sole man page lette e nessuna
   sonda (lotto 35, parere sulla regola della scorciatoia). Il report lo dichiara: leggi l'elenco «controllato
   direttamente» prima di usare la raccomandazione, e controlla sul C i punti che il parere lascia aperti.
+- Ogni metodo che lo YARD o il `CHANGELOG` di un fix nominano ha la sua spec, anche se passa dallo stesso helper
+  degli altri (lotto 43, ICH-681): la voce elencava `Visual.blit_rgb_packed` fra i metodi che sollevano
+  `PlaneError`, con le spec solo su `blit` e `blit_rgba`; da un callback quel metodo solleva `VisualError`, perché
+  chiude il visual temporaneo con `Visual#close` (ICH-736). L'ha trovato la review.
+- Un crash trovato da un reviewer si ripete nella sessione principale prima di aprire la issue, con il suo script
+  per intero (lotto 43): il SIGSEGV del Fiber abbandonato in rotazione (ICH-737) non si ripeteva con
+  `output: '/dev/null'`, perché serve un pty come terminale. Dopo la rimozione del worktree di review lo script si
+  chiede al reviewer con `SendMessage`: il suo contesto lo conserva.

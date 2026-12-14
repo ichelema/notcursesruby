@@ -136,11 +136,18 @@ Windows.
   fix delle review; tre giri di `3_independent-review` con GPT high e verify Sonnet xhigh (5 finding, poi 4, poi 3,
   tutti corretti; l'ultimo commit di fix non ha avuto una review propria) e un `2_work-verify` PASS (9 prove con
   segnali mandati da fuori; con la lib di `master` 3 SIGSEGV e un blocco). Il lotto ha aperto ICH-733 (gruppo AW di
-  [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  [piano.md](piano.md)). Lotto 43 (gruppo AJ, ICH-681, PR #79, merge `edb571c`): un blit o uno stream `:pixel` sul
+  piano in rotazione solleva `PlaneError` prima del C (`Visual::Internal.keeping_glyphs_whole`, `Visual#stream`
+  all'ingresso e dopo ogni frame che continua); su `master` SIGSEGV 5 volte su 5 e «double free or corruption».
+  `Visual#stream` è entrato nel lotto per scelta dell'utente del 2026-12-14. 3 mutanti fermati su 3, poi 1 su 1 nel
+  fix della review; un `2_work-verify` PASS (16 prove sul terminale finto a pixel) e un giro di
+  `3_independent-review` con Fable high e verify DeepSeek Flash (3 finding LOW, tutti corretti; il commit di fix
+  non ha avuto una review propria). Il lotto ha aperto ICH-734, ICH-735, ICH-736 e ICH-737 (gruppi AX, AY, AZ e BA
+  di [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-14, dopo il lotto 42 (ICH-725 a Done; aperta ICH-733), restano 31 issue aperte: nessuna in un lotto,
-  29 in Backlog (27 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463
-  e ICH-542 in Blocked.
+- Al 2026-12-14, dopo il lotto 43 (ICH-681 a Done; aperte ICH-734, ICH-735, ICH-736 e ICH-737), restano 34 issue
+  aperte: nessuna in un lotto, 32 in Backlog (30 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine
+  ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
