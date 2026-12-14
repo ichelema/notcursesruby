@@ -1547,6 +1547,19 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         (y, x), (rows, cols) = pl.yx, pl.dims
         puts "riallarga: dentro #{y >= 6 && x >= 3 && y + rows <= 10 && x + cols <= 13} dims #{[rows, cols].inspect}"
         pl.family_destroy
+        # il callback di un figlio sposta il piano durante il blit: sugli assi simbolici vale l'area di prima
+        # (review della PR #80: l'offset si sommava alla posizione nuova, e il bitmap usciva dall'area)
+        pl = fresh.call
+        once = true
+        pl.create_child(rows: 1, cols: 1, resize: lambda do |_p|
+          next unless once
+
+          once = false
+          pl.move(7, 7)
+        end)
+        image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
+        puts "sposta nel callback: #{place.call(pl, {y: :bottom, x: :right})}"
+        pl.family_destroy
         # lo YARD: l'area è quella del momento del blit, e y: numerico diverso da 0 è rifiutato dal C
         pl = fresh.call
         again = 2.times.map do
@@ -1595,7 +1608,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       expect(out).to include("#{name}: come child #{rows}\n")
     end
     expect(out).to include("figlio: come child relativo [1, 2] assoluto true\n", "solleva: boom yx [6, 3]\n", "riallarga: dentro true",
-      "ancora: #{again} numerico VisualError\n",
+      "ancora: #{again} numerico VisualError\n", "sposta nel callback: come child\n",
       "half: yx [6, 3] dims [4, 10]\n", "stream top: [[3, 3], [3, 4], [3, 5], [3, 6]]\n",
       "stream center: #{kept}\n", "fine\n")
   end
