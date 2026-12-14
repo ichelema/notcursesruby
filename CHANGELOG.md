@@ -33,7 +33,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
   dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano
   il piano dov'è, `:center`, `:bottom` e `:right` lo spostano dentro la sua area, e i figli lo seguono. Con
-  `scale: :none` la posizione è quella del piano nuovo di `child: true`. Prima `:center`, `:bottom` e `:right`
+  `scale: :none`, se il bitmap ha le stesse dimensioni in celle, la posizione è quella del piano nuovo di
+  `child: true`; con sixel il bitmap di `child: true` può essere alto una riga in più del piano e uscirne in alto,
+  quello del blit sul piano no. Prima `:center`, `:bottom` e `:right`
   calcolavano la posizione nel genitore e la sommavano alla posizione del piano. Per allineare nel genitore usa
   `child: true` sul genitore. `Visual#stream` sposta il piano dopo ogni frame, relativo al frame precedente: un
   move del blocco fra due frame resta.
