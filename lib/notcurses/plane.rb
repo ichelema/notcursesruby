@@ -357,7 +357,11 @@ module Notcurses
     # distruzione alla fine dell'operazione interrotta, come in {#close}: il
     # controllo dei widget avviene con la distruzione, così conta un
     # {Widget#close} chiamato prima nello stesso gestore, rinviato anche lui
-    # (ICH-540).
+    # (ICH-540). Un limite: se il gestore chiama quel {Widget#close} da un
+    # Fiber o da un thread nuovo mentre un altro thread è dentro un'operazione
+    # del wrapper, il close del widget aspetta quel thread e la distruzione
+    # no. La distruzione solleva allora PlaneError (widget aperto) e la
+    # famiglia resta aperta: ripeti family_destroy quando il widget è chiuso.
     #
     # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
     # o un thread creato da un gestore +trap+, un thread non principale: i
@@ -3183,9 +3187,10 @@ module Notcurses
 
     # Marca il piano come chiuso prima del distruttore C di un suo antenato
     # ({#family_destroy}); callback e registro li toglie poi {#invalidate!}.
+    # Con false lo riapre: il distruttore C non è partito.
     # @api private
-    def mark_closed!
-      @closed = true
+    def mark_closed!(closed)
+      @closed = closed
     end
 
     # Il piano passa a un nuovo proprietario (un widget): {#close} non lo
@@ -3317,7 +3322,13 @@ module Notcurses
         # asincrona durante la pulizia dopo il C non lascia aperto un wrapper di un piano liberato. La radice
         # per ultima, subito prima del C: con un'eccezione prima resta aperta, e la distruzione si può ripetere
         ctx.planes_destroyed!
-        victims.each(&:mark_closed!)
+        begin
+          victims.each { |plane| plane.mark_closed!(true) }
+        rescue Exception # rubocop:disable Lint/RescueException
+          # il C non è partito: i discendenti sono vivi, e i loro wrapper tornano aperti
+          victims.each { |plane| plane.mark_closed!(false) }
+          raise
+        end
         begin
           @closed = true
           rc = FFI.ncplane_family_destroy(ptr)
