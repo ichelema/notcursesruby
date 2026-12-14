@@ -1016,9 +1016,12 @@ module Notcurses
     # simbolici il piano, ridotto al bitmap, si sposta dentro l'area che
     # occupava prima del blit, senza perdere righe: :top e :left lo lasciano
     # dov'è, :center, :bottom e :right lo spostano come in {Plane#move_rel},
-    # e i suoi figli lo seguono. Con scale: :none la posizione è quella del
-    # piano nuovo di child: true dentro p; per allineare nel genitore di p,
-    # usa child: true sul genitore. L'area è quella del momento del blit:
+    # e i suoi figli lo seguono. Con scale: :none, se il bitmap ha le stesse
+    # dimensioni in celle, la posizione è quella del piano nuovo di
+    # child: true dentro p; con sixel il bitmap di child: true si arrotonda a
+    # bande di 6 pixel e può essere alto una riga in più di p, e uscire da p
+    # in alto, quello del blit su p no (visual.c:187, 377). Per allineare nel
+    # genitore di p, usa child: true sul genitore. L'area è quella del momento del blit:
     # dopo un resize che riporta il piano alle dimensioni di prima, un nuovo
     # blit con y: :bottom lo sposta ancora, a partire dalla posizione nuova.
     # Il wrapper sposta il piano dopo la chiamata C: un render da un gestore

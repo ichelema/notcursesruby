@@ -1469,7 +1469,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # ICH-636. Con :pixel su un piano esistente il C usa l'enum di :top e :left (1) come spostamento, e calcola
   # :center, :bottom e :right sul genitore ma li applica dalla posizione del piano (visual.c:1098-1127,
   # notcurses.c:950); sull'asse y il resize scarta le prime righe. Il wrapper allinea l'immagine dentro l'area del
-  # piano di prima del blit: con scale: :none il piano finisce dove child: true mette il figlio. Ogni caso stampa
+  # piano di prima del blit: con scale: :none e lo stesso bitmap in celle il piano finisce dove child: true mette
+  # il figlio (il caso confine mostra dove con sixel non vale). Ogni caso stampa
   # «come child» se la posizione coincide, e le righe del piano tolto il bitmap. Prima del fix (sixel): "top: yx
   # [7, 3] figlio [0, 0] 1AB|2jk||", "center: yx [15, 3] figlio [0, 0] |||", "bottom: yx [24, 3] figlio [1, 0] |||",
   # "right: yx [6, 60] figlio [0, 7] 0ab|1AB|2jk|"; il figlio di un callback che solleva lasciava il piano in [24, 3].
@@ -1560,6 +1561,18 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
         puts "sposta nel callback: #{place.call(pl, {y: :bottom, x: :right})}"
         pl.family_destroy
+        # confine (review della PR #80): con sixel il bitmap di child: true si arrotonda alla banda di 6 pixel
+        # (visual.c:187) e può essere più alto del piano, quello sul piano esistente no (visual.c:377)
+        edge = lambda do |child|
+          pl = parent.create_child(rows: 2, cols: 10, y: 6, x: 3)
+          Notcurses::Visual.from_rgba("\xff".b * (31 * 24 * 4), rows: 31, cols: 24) do |v|
+            drawn = v.blit(plane: pl, blitter: :pixel, scale: :none, child: child, y: :bottom, x: :right)
+            [drawn.yx, drawn.dims]
+          end
+        ensure
+          pl&.family_destroy
+        end
+        puts "confine: piano #{edge.call(false).inspect} figlio #{edge.call(true).inspect}"
         # lo YARD: l'area è quella del momento del blit, e y: numerico diverso da 0 è rifiutato dal C
         pl = fresh.call
         again = 2.times.map do
@@ -1603,12 +1616,12 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     RUBY
   end
 
-  def expect_pixel_align(out, rows:, kept:, again:)
+  def expect_pixel_align(out, rows:, kept:, again:, edge:)
     ["base", "top", "left", "top left", "center", "bottom", "xcenter", "right", "bottom right", "blit_rgba"].each do |name|
       expect(out).to include("#{name}: come child #{rows}\n")
     end
     expect(out).to include("figlio: come child relativo [1, 2] assoluto true\n", "solleva: boom yx [6, 3]\n", "riallarga: dentro true",
-      "ancora: #{again} numerico VisualError\n", "sposta nel callback: come child\n",
+      "ancora: #{again} numerico VisualError\n", "sposta nel callback: come child\n", "confine: #{edge}\n",
       "half: yx [6, 3] dims [4, 10]\n", "stream top: [[3, 3], [3, 4], [3, 5], [3, 6]]\n",
       "stream center: #{kept}\n", "fine\n")
   end
@@ -1618,7 +1631,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel sixel")
     expect_pixel_align(out, rows: "0ab|1AB|2jk|", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
-      again: "[[7, 3], [8, 3]]")
+      again: "[[7, 3], [8, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[-1, 7], [3, 3]]")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1627,7 +1640,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel kitty_animated")
     expect_pixel_align(out, rows: "0ab|1AB||", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
-      again: "[[8, 3], [10, 3]]")
+      again: "[[8, 3], [10, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[0, 7], [2, 3]]")
     expect(status.exitstatus).to eq(0), out
   end
 
