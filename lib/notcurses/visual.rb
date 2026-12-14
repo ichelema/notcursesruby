@@ -1530,12 +1530,12 @@ module Notcurses
           if geom[:blitter] == FFI::NCBLIT_PIXEL
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
             aligns = unalign!(vopts)
-            area = plane.dims
-            origin = plane.yx
+            symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
+            area, origin = plane.dims, plane.yx if symbolic
             begin
               result = yield
               drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
-              if drawn && !plane.closed?
+              if symbolic && drawn && !plane.closed?
                 # un callback di resize può aver spostato il piano: sugli assi simbolici vale l'area di prima
                 moved = plane.yx.zip(origin, aligns).map do |now, before, align|
                   (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - before
