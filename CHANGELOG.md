@@ -32,10 +32,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   sollevava sempre `VisualError`, anche dopo aver disegnato, il temporaneo restava allocato fino alla chiusura del
   contesto, e un errore del blit, come il `PlaneError` del piano in rotazione, restava in `cause`. Ora il
   temporaneo nasce e muore nel C come quello di `blit_rgba`, e l'errore del blit arriva com'è. Un `Thread#raise`
-  arrivato al ritorno della creazione, o subito prima della distruzione, non lascia più allocato il temporaneo,
-  anche in `blit_rgba`, `blit_bgrx` e `blit_rgb_loose`. Con il contesto già chiuso `blit_rgb_packed` controlla
-  prima gli argomenti, come gli altri `blit_*`; se il C non crea il temporaneo il messaggio è
-  «ncvisual_blit: ncvisual_from_rgb_packed ha restituito NULL».
+  arrivato al ritorno della creazione non lascia più allocato il temporaneo di `blit_rgb_packed` (gli altri
+  `blit_*` lo creavano già al riparo, ICH-569); uno arrivato subito prima della distruzione non lo lascia più
+  allocato in nessuno dei quattro. Con il contesto già chiuso `blit_rgb_packed` dà gli errori degli altri
+  `blit_*`: `data`, `rows`, `cols`, `rowstride` e `alpha` non validi sollevano `ArgumentError` o `TypeError` prima
+  del `ClosedError` del piano, mentre i valori delle opzioni del blit (per esempio `blitter:`) si controllano dopo.
+  Se il C non crea il temporaneo il messaggio è «ncvisual_blit: ncvisual_from_rgb_packed ha restituito NULL».
 
 ### Changed
 
