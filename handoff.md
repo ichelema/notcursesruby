@@ -13,9 +13,13 @@ Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima session
   `bac109de-ba30-41e2-81c9-587d21473c5b`), record delle metriche della PR #78 (`4502176`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: la CI dell'ultimo commit della PR, `b45e4dc`, con lo stesso albero del merge, è verde su tutta la
-  matrice (run `49183268169`). La run di `master` su `8f8e90b` (`49185537565`) era in corso alla chiusura: non
-  serve aspettarla, ma controllala alla ripresa. I commit dopo sono solo memoria, metriche e questo file, con
-  `[skip ci]`.
+  matrice (run `49183268169`). Anche la run di `master` su `8f8e90b` è verde (`49185537565`). I commit dopo sono
+  documenti, memoria e metriche con `[skip ci]`, più il commit di bump della voce sotto.
+- Prima release: `v0.2.0` del 2026-12-14. Commit di bump `685480d` (`chore(release): 0.2.0`), tag `v0.2.0` e
+  GitHub Release pubblicati con le due conferme dell'utente (regola 13). CI di `master` su `685480d` verde su tutta
+  la matrice (run `49187216903`). `[Unreleased]` di `CHANGELOG.md` è vuoto: la prossima voce la scrive il lotto 43.
+  I titoli del changelog ora sono in inglese (`Added`, `Changed`, `Removed`, `Fixed`, `Known limitations`: regola
+  11). La procedura di rilascio è nella sezione «Rilascio» di [CLAUDE.md](CLAUDE.md).
 - L'ultimo commit di fix della PR #78 (`b45e4dc`, terzo giro di review) non ha avuto una review propria: l'utente
   ha scelto il merge dopo il verify `PASS` e la CI verde.
 - Il lotto 42 ha aperto, con la conferma dell'utente, ICH-733 (Bug Low, gruppo AW: la pulizia di `Widget#close_now`
@@ -51,14 +55,12 @@ Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Controlla la run di `master` su `8f8e90b`:
-
-   ```sh
-   gh run view 49185537565 -R ichelema/notcursesruby --json status,conclusion
-   ```
-
-   Se è rossa, vale la regola «Fallimento inatteso» di [CLAUDE.md](CLAUDE.md): il contenuto è lo stesso della CI
-   verde di `b45e4dc`.
+2. Fai il retain in Hindsight della prima release, con il formato di
+   `.claude/skills/hindsight-notcursesruby/SKILL.md`: la sessione che l'ha fatta lavorava dal repository di Trinity
+   e scriveva in un altro bank. Fatti da salvare: le scelte dell'utente del 2026-12-13 (le voci si scrivono nella
+   PR e non si generano dai commit; titoli del changelog in inglese; il tag nasce solo al rilascio; numero e
+   pubblicazione chiedono due conferme) e la release `v0.2.0` del 2026-12-14. Fonte: sezione «Rilascio» di
+   [CLAUDE.md](CLAUDE.md).
 3. Controlla la PR a monte #2958, senza cambiarla:
 
    ```sh
