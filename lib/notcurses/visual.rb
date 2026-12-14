@@ -1358,16 +1358,18 @@ module Notcurses
       -> { shift = Internal.align_in!(plane, area, aligns, shift) unless plane.closed? }
     end
 
-    # realign sposta il piano del frame prima di tutto il resto: anche il
-    # frame su cui lo stream si ferma, e quello che il render di
-    # default_stream_frame mostra, sono allineati.
+    # realign sposta il piano del frame prima del blocco: anche il frame su
+    # cui il blocco ferma lo stream, e quello che il render di
+    # default_stream_frame mostra, sono allineati. Un frame scartato per un
+    # close del visual non sposta il piano.
     def stream_function(ctx, block, realign)
       box = ctx.callback_errors
       ::FFI::Function.new(:int, %i[pointer pointer pointer pointer]) do |_ncv, vopts, tspec, _curry|
         Util.guard(box, -1) do
           ctx.callback_scope do
-            realign&.call
             next 1 if closed?
+
+            realign&.call
 
             deadline = FFI::Timespec.new(tspec)
             at = deadline[:tv_sec] + (deadline[:tv_nsec] / 1e9)

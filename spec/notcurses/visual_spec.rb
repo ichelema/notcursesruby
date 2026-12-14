@@ -1426,6 +1426,26 @@ RSpec.describe Notcurses::Visual do
           expect { realign.call }.not_to raise_error # piano chiuso: niente spostamento
         end
       end
+
+      # Review della PR #80: un frame scartato per un close del visual spostava comunque il piano.
+      it "lo stream allinea il frame prima del blocco, ma non quello scartato per un close del visual" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          frame = internal.options(nc, plane)
+          tspec = Notcurses::FFI::Timespec.new
+          calls = []
+          v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
+          fn = v.send(:stream_function, nc, lambda { |_p, _at|
+            calls << :blocco
+            :stop
+          }, -> { calls << :allinea })
+          expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
+          expect(calls).to eq(%i[allinea blocco])
+          calls.clear
+          v.close
+          expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
+          expect(calls).to be_empty
+        end
+      end
     end
   end
 
