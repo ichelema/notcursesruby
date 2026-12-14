@@ -8,9 +8,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 [Keep a Changelog](https://keepachangelog.com/it/1.1.0/); le versioni seguono
 [Semantic Versioning](https://semver.org/lang/it/).
 
-## [Non rilasciato]
+## [Unreleased]
 
-### Aggiunto
+### Added
 
 - Spec grafiche su un terminale vero (`spec/graphics/`), solo con `NC_GRAPHICS=1` in Kitty o Ghostty: rilevamento
   del terminale, capacità, blit con ogni blitter (anche `:pixel`), `Direct#render_image` e `Direct#stream` con
@@ -86,7 +86,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   Ghostty il testo dopo si sposta. Il virama si vede (niente legatura) e `Plane#contents` restituisce anche lo
   U+200C. Nessun metodo di scrittura lo chiama da solo (ICH-590).
 
-### Modificato
+### Changed
 
 - La scrittura del frame rilascia il GVL mentre aspetta il terminale (ICH-609): `Context#render`, `Context#refresh`,
   `Plane#render_pile`, e `Plane#scrollup` e `Plane#scrollup_child` sullo stdplane. Su un terminale lento (100 KB/s)
@@ -182,11 +182,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   con gli stessi pixel. I pixel si copiano una volta sola; il tempo di un blit resta quasi lo stesso. Un errore del
   blit nomina `ncvisual_blit`.
 
-### Rimosso
+### Removed
 
 - `Notcurses::Util.timespec` (`@api private`): non aveva chiamanti.
 
-### Corretto
+### Fixed
 
 - `Plane#close`, `Plane#family_destroy` e `Widget#close` non distruggono più l'oggetto mentre un'operazione del
   wrapper lo usa, quando la chiamata arriva da un Fiber o da un thread creato da un gestore `trap`
@@ -917,7 +917,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   un'istruzione al ritorno di `new`, a contesto già adottato: il contesto resta aperto e registrato, e lo chiude
   l'hook `at_exit`.
 
-### Limiti noti
+### Known limitations
 
 - notcurses 3.0.17 si blocca quando una lettura dell'input finisce a metà di un carattere UTF-8 di più byte:
   `Context#get`, `Direct#get` ed `EventLoop#run` non ricevono più input, e `Context#close` e `Direct#close` non
@@ -936,7 +936,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 Prima versione. Binding completo di notcurses 3.0.17.
 
-### Aggiunto
+### Added
 
 - **Layer FFI raw** (`Notcurses::FFI`): mappatura 1:1 dell'API C di `notcurses.h` e `direct.h`. 385
   `attach_function` (373 di notcurses, 12 della libc), 248 funzioni `static inline` e macro reimplementate in Ruby,
@@ -953,12 +953,12 @@ Prima versione. Binding completo di notcurses 3.0.17.
   (Ctrl+C, Ctrl+Z e Ctrl+\ arrivano come tasti).
 - `examples/demo.rb`: prova manuale di `Notcurses::UI` su un terminale vero.
 
-### Limiti noti
+### Known limitations
 
 - Diversi bug di notcurses 3.0.17 sono aggirati nel wrapper; alcune funzioni C non sono offerte perché non
   funzionano in 3.0.17 (per esempio `ncpile_render_to_buffer` e `ncpile_render_to_file`).
 - notcurses non è thread-safe: un contesto va usato da un solo thread alla volta.
 - Provato solo su Linux x86_64. macOS non è provato; Windows non è supportato.
 
-[Non rilasciato]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/ichelema/notcursesruby/commits/master
