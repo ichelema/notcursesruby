@@ -5,29 +5,24 @@ Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #79 (lotto 43, gruppo AJ, ICH-681), merge `edb571c`: un blit o uno stream `:pixel`
-  sul piano in rotazione solleva `PlaneError` prima della chiamata C (`Visual::Internal.keeping_glyphs_whole`,
-  `Visual#stream`). ICH-681 è a Done.
-- Chiusura del lotto 43 fatta: memoria (`bff0332`), commento con l'esito di verify e review sulla PR #79, commenti
-  «Decisioni del piano» e «Decisioni dopo la review» su ICH-681, retain in Hindsight (operazione
-  `35e2c6a9-afa2-4a62-aeaa-f87d306192d5`). Il retain della release `v0.2.0` è fatto (operazione
-  `ffa34a2a-6556-4258-9bde-5986f255760f`).
+- Ultimo merge su `master`: PR #80 (lotto 44, gruppo V, ICH-636), merge `e254d40`: un blit `:pixel` su un piano
+  esistente con `y:`/`x:` simbolici allinea il bitmap dentro l'area che il piano aveva prima del blit, senza perdere
+  righe (`Visual::Internal.unalign!`, `align_in!`, `moved_since`; `Visual#stream` dopo ogni frame). ICH-636 è a
+  Done.
+- Chiusura del lotto 44 fatta: memoria (`32df94a`), commento con l'esito di verify e review sulla PR #80, commenti
+  «Decisioni del piano», «Decisioni dopo la review» e «Decisioni dopo la seconda review» su ICH-636, retain in
+  Hindsight (operazione `62835891-fa50-4a58-90e3-be62f026bc52`).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` sul merge `edb571c` è verde su tutta la matrice (run `49208214334`); anche quella
-  dell'ultimo commit della PR, `2eb1102`, con lo stesso albero (run `49207133381`). I commit dopo sono memoria,
-  metriche e handoff con `[skip ci]`.
-- Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: una
-  in `Fixed` (ICH-681) e due in `Known limitations` (ICH-734 e ICH-735; ICH-736).
-- Il commit di fix della review della PR #79 (`2eb1102`) non ha avuto una review propria: l'utente ha fatto il merge
-  dopo i fix, con la CI verde.
-- Il lotto 43 ha aperto, con la conferma dell'utente, quattro issue Bug Low in Backlog, messe nell'ordine di
-  [memory/piano.md](memory/piano.md) con la regola «issue Low per file toccato»: ICH-734 (gruppo AX, `plane.rb`: il
-  piano temporaneo della rotazione è fuori dalla guardia), ICH-735 (gruppo AY, widget: `Tabbed#redraw` sul piano in
-  rotazione), ICH-736 (gruppo AZ, `visual.rb`: `Visual.blit_rgb_packed` nei callback), ICH-737 (gruppo BA,
-  `context.rb`: Fiber abbandonato nel callback di resize di una rotazione, SIGSEGV all'uscita con un pty).
-- Ordine dei lavori in [memory/piano.md](memory/piano.md): le issue Low per file toccato. `visual.rb`: V (ICH-636),
-  poi AZ (ICH-736); poi `context.rb`: AV (ICH-726), BA (ICH-737). Le strade già scelte dall'utente sono nei commenti
-  delle issue su Linear e nelle righe dei gruppi.
+- Ultima suite: la CI dell'ultimo commit della PR #80, `03d6472`, è verde su tutta la matrice (run `49242709304`);
+  il merge `e254d40` ha lo stesso albero. I commit dopo sono memoria, metriche e handoff con `[skip ci]`.
+- Il verify della PR #80 (PASS, 22 prove) è sul primo commit `67cfa3d`: dopo i fix delle due review non è stato
+  ripetuto, e l'utente ha fatto il merge con la CI verde.
+- Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: due
+  in `Fixed` (ICH-681, ICH-636), una in `Changed` (ICH-636) e due in `Known limitations` (ICH-734 e ICH-735;
+  ICH-736).
+- Ordine dei lavori in [memory/piano.md](memory/piano.md): le issue Low per file toccato. `visual.rb`: AZ (ICH-736);
+  poi `context.rb`: AV (ICH-726), BA (ICH-737). Le strade già scelte dall'utente sono nei commenti delle issue su
+  Linear e nelle righe dei gruppi. Il prossimo lotto è il 45.
 - File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
   strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
   è solo pianificata, nel piano `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori
@@ -42,14 +37,16 @@ Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima session
   Al 2026-12-14 la PR era aperta e non unita, con la CI verde, senza commenti e senza review.
 - Sulla VPS Kitty 0.51.1 parte su un display virtuale (`xvfb-run`): la ricetta è nella skill `verify`, sezione
   «Kitty su Xvfb». L'app Ghostty non è installata: per Ghostty vale `ncvt` con il modo 2027. Un blit `:pixel` si
-  prova sul terminale finto a pixel delle spec (`pixel_terminal_script` in `spec/integration/pty_spec.rb`).
+  prova sul terminale finto a pixel delle spec (`pixel_terminal_script` in `spec/integration/pty_spec.rb`); la
+  posizione del bitmap si legge dai byte ricevuti (CUP, anche seguito da HPA `\e[<col>G`, prima della sequenza sixel
+  o Kitty).
 - Le mutation di Linear passano dalla sessione principale con il comando che inizia esattamente con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza variabili prima e
   fuori da un ciclo; le variabili vanno in un file JSON (`--variables @<file>`) scritto con il tool Write
   ([memory/ambiente.md](memory/ambiente.md), «Linear»).
-- `3_independent-review` vuole `model=` e `verify=` (per esempio `model=fable-high verify=deepseek`, l'ex `soft`); la
-  tabella dei comandi di [CLAUDE.md](CLAUDE.md) lo descrive. Nel lotto 43 l'utente ha usato
-  `model=fable-high verify=deepseek`.
+- `3_independent-review` vuole `model=` e `verify=`. Nel lotto 44 l'utente ha usato `model=gpt-sol-xhigh
+  verify=sonnet-high`, poi `model=fable-high verify=sonnet-high`; il reviewer Fable ha esaurito il limite di uso
+  (si azzera il 18 dicembre alle 14:00) e la review è stata rifatta con `model=opus-high verify=sonnet-high`.
 - Nella shell degli strumenti le spec «input da stdin chiuso» di `spec/notcurses/context_spec.rb` falliscono senza
   `< /dev/null`: lancia rspec come dicono i comandi di [memory/comandi.md](memory/comandi.md).
 - Nei worktree il submodule `notcurses` non c'è: i sorgenti C si leggono dal checkout principale
@@ -58,26 +55,17 @@ Aggiornato il 2026-12-14. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Controlla la PR a monte #2958, senza cambiarla:
-
-   ```sh
-   gh pr view 2958 -R dankamongmen/notcurses --json state,mergedAt,comments,reviews
-   gh pr checks 2958 -R dankamongmen/notcurses
-   ```
-
-   Riporta all'utente lo stato in una riga. Se la CI è rossa, o il maintainer ha chiesto modifiche, riapri ICH-634
-   e proponi all'utente il lavoro nel fork (scelta del 2026-12-13, nota «ICH-542 in Blocked» di
-   [memory/fase-backlog.md](memory/fase-backlog.md)). Se la PR è nel ramo principale, aggiorna la
-   nota «ICH-542 in Blocked» di [memory/fase-backlog.md](memory/fase-backlog.md) e la riga di
-   [memory/bug-notcurses.md](memory/bug-notcurses.md), tabella «Piani».
-3. Esegui il passo 0 del lotto 44, gruppo V (ICH-636, `visual.rb`): `Visual#blit(plane:, blitter: :pixel, y: :top)`
-   su un piano esistente sposta il piano di una riga e ne perde la prima; `x: :left` è da misurare. Poi proponi:
+2. Esegui il passo 0 del lotto 45, gruppo AZ (ICH-736, `visual.rb`): `Visual.blit_rgb_packed` chiude il suo visual
+  temporaneo con `Visual#close`, che dentro un callback di notcurses solleva `VisualError`; la strada possibile è
+  `ncvisual_destroy` in un `ensure`, come `Visual.blit_buffer`. Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-636
+   /trinity:workflow:1_create-worktree master ICH-736
    ```
 
 ## Decisioni che servono all'utente
 
 - Il posto di ICH-737 nell'ordine: oggi è nel blocco `context.rb` (gruppo BA), ma la causa non è provata e il file
   toccato non è certo. Confermare il posto, o spostarla.
+- I due difetti fuori perimetro del lotto 44, in [memory/punti-aperti.md](memory/punti-aperti.md) («Blit `:pixel`
+  con scaling su un piano esistente»): aprire una issue Bug Low in Backlog per ciascuno, oppure lasciarli lì.
