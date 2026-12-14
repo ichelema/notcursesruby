@@ -10,6 +10,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - Spec grafiche su un terminale vero (`spec/graphics/`), solo con `NC_GRAPHICS=1` in Kitty o Ghostty: rilevamento
@@ -960,5 +962,6 @@ Prima versione. Binding completo di notcurses 3.0.17.
 - notcurses non è thread-safe: un contesto va usato da un solo thread alla volta.
 - Provato solo su Linux x86_64. macOS non è provato; Windows non è supportato.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ichelema/notcursesruby/commits/master
