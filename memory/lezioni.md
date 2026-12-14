@@ -385,6 +385,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Una finestra di un gestore `trap` dentro un metodo del wrapper si prova con una `TracePoint(:line, :c_return)`
   limitata alle righe del metodo, che in ogni punto rientra nel metodo come farebbe il gestore: lì Ruby consegna le
   interruzioni (`guard_spec.rb`, `defer` rientrante; review della PR #77).
+- Una regola sull'ordine dentro un `ensure` («nessuna chiamata di metodo prima del distruttore») si prova con un
+  controllo statico con Prism, non con una `TracePoint` che interrompe un solo metodo: nel lotto 45 (ICH-736) la spec
+  che fermava il thread al secondo `null?` sul temporaneo non vedeva `if src && !plane.closed?`. Il controllo di
+  `guard_coverage_spec.rb` («nell'ensure di Visual.blit_buffer nessuna chiamata precede ncvisual_destroy») chiede che
+  la prima chiamata valutata dall'`ensure` sia il distruttore, e ferma quella forma e `src.nil? || src.null?`
+  (review della PR #81).
 - `bin/mutate` accetta un mutante fermato da una spec solo se la spec carica il file mutato: per questo
   `guard_coverage_spec.rb`, che legge i sorgenti con Prism, fa `require "notcurses"` (lotto 41). Un mutante che
   sopravvive perché la struttura dei dati garantisce già la regola (un secondo `[]=` sulla stessa chiave) è
@@ -836,8 +842,8 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   direttamente» prima di usare la raccomandazione, e controlla sul C i punti che il parere lascia aperti.
 - Ogni metodo che lo YARD o il `CHANGELOG` di un fix nominano ha la sua spec, anche se passa dallo stesso helper
   degli altri (lotto 43, ICH-681): la voce elencava `Visual.blit_rgb_packed` fra i metodi che sollevano
-  `PlaneError`, con le spec solo su `blit` e `blit_rgba`; da un callback quel metodo solleva `VisualError`, perché
-  chiude il visual temporaneo con `Visual#close` (ICH-736). L'ha trovato la review.
+  `PlaneError`, con le spec solo su `blit` e `blit_rgba`; da un callback quel metodo sollevava `VisualError`, perché
+  chiudeva il visual temporaneo con `Visual#close` (ICH-736, corretta nel lotto 45). L'ha trovato la review.
 - Un crash trovato da un reviewer si ripete nella sessione principale prima di aprire la issue, con il suo script
   per intero (lotto 43): il SIGSEGV del Fiber abbandonato in rotazione (ICH-737) non si ripeteva con
   `output: '/dev/null'`, perché serve un pty come terminale. Dopo la rimozione del worktree di review lo script si

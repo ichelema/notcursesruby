@@ -153,11 +153,17 @@ Windows.
   pixel, sul primo commit) e due giri di `3_independent-review`: GPT-6.2 Sol xhigh con verify Sonnet high (4
   finding, tutti corretti) e Opus high con verify Sonnet high (1 finding, corretto; Fable aveva esaurito il limite).
   Il verify non è stato ripetuto dopo i fix delle review: l'utente ha fatto il merge con la CI verde. Nessuna issue
-  nuova. La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  nuova. Lotto 45 (gruppo AZ, ICH-736, PR #81, merge `adea621`): `Visual.blit_rgb_packed` passa da
+  `Visual.blit_buffer` come gli altri `blit_*` (temporaneo creato con `ncvisual_from_rgb_packed` dentro
+  `handle_interrupt` e distrutto nel C, senza `Visual#close`): da un callback disegna e restituisce il piano, e
+  l'errore del blit arriva senza `cause`. L'`ensure` di `blit_buffer` non chiama più metodi prima di
+  `ncvisual_destroy`. 3 mutanti fermati su 3, poi 2 su 2 nel fix della review; un `2_work-verify` PASS (10 prove su
+  ncvt e sul terminale finto a pixel) e un giro di `3_independent-review` con Fable xhigh e verify GPT-6.2 Sol high
+  (3 finding LOW, tutti corretti). Il lotto ha aperto ICH-745, nel gruppo AG di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-14, dopo il lotto 44 (ICH-636 a Done), restano 33 issue aperte: nessuna in un lotto, 31 in Backlog
-  (29 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in
-  Blocked.
+- Al 2026-12-14, dopo il lotto 45 (ICH-736 a Done, ICH-745 nuova), restano 33 issue aperte: nessuna in un lotto,
+  31 in Backlog (29 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e
+  ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
