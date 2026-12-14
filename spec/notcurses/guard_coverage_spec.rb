@@ -176,4 +176,24 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
     unused = visual_pin_exceptions.keys - reads.map(&:first)
     expect(unused).to be_empty, "eccezioni non più usate: #{unused.join(", ")}"
   end
+
+  # La prima chiamata di metodo che node valuta: prima i figli (ricevente e argomenti di una chiamata, condizione di
+  # un if), poi node stesso.
+  def first_call(node)
+    node.compact_child_nodes.each do |child|
+      found = first_call(child)
+      return found if found
+    end
+    node if node.is_a?(Prism::CallNode)
+  end
+
+  # ICH-736: Ruby consegna un'eccezione asincrona al ritorno di una chiamata di metodo, anche dentro un ensure. Una
+  # chiamata prima di ncvisual_destroy (per esempio src.null?) faceva saltare la distruzione del visual temporaneo
+  # dei blit_*.
+  it "nell'ensure di Visual.blit_buffer nessuna chiamata precede ncvisual_destroy (ICH-736)" do
+    tree = Prism.parse_file(File.join(lib_dir, "visual.rb")).value
+    method = tree.breadth_first_search { |node| node.is_a?(Prism::DefNode) && node.name == :blit_buffer }
+    ensure_clause = method.breadth_first_search { |node| node.is_a?(Prism::EnsureNode) }
+    expect(first_call(ensure_clause.statements)&.name).to eq(:ncvisual_destroy)
+  end
 end
