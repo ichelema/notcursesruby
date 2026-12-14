@@ -24,7 +24,7 @@ progetto sono in [memory/indice.md](memory/indice.md).
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
 | `handoff.md` | Cosa fare nella prossima sessione |
 | `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
-| `CHANGELOG.md` | Una voce per ogni fix in `[Non rilasciato]` (regola 11) |
+| `CHANGELOG.md` | Una voce per ogni fix in `[Unreleased]` (regola 11); al rilascio le voci passano sotto la versione (sezione «Rilascio») |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
 | `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
 | `.claude/rules/context7.md` | Quando usare Context7 |
@@ -83,6 +83,7 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5). Gli argomenti facoltativi cambiano reviewer e verify delle due review e il modello del round finale sul diff dei fix; senza, valgono quelli del comando |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
+| — | `/trinity:github-pr-release` | Rilascio: fuori dai lotti, solo quando l'utente lo chiede (sezione «Rilascio») |
 
 ### Regole
 
@@ -218,6 +219,30 @@ Dopo il merge della PR, `5_remove-worktree` esegue la procedura di chiusura di
 `.claude/skills/chiusura-lotto/SKILL.md`: leggi il file per intero ed eseguila in ordine, senza
 aspettare che l'utente la chieda. Leggi lo stesso file per riscrivere [handoff.md](handoff.md)
 quando l'utente chiude la sessione.
+
+## Rilascio
+
+Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo chiede, con
+«rilascia» o con `/trinity:github-pr-release`, da `master` e senza lotti aperti. Lo guida la skill
+`trinity:github-pr-release`, con lo script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di
+Trinity, collegato nel PATH come `git-bumpversion`).
+
+- **Voci**: le scrive ogni lotto in `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md) (regola 11), in
+  italiano, sotto `Added`, `Changed`, `Removed`, `Fixed` o `Known limitations`. Non si generano dai
+  commit.
+- **Numero**: `git bumpversion --dry-run` lo propone dai tipi dei commit dopo l'ultimo tag: un
+  `feat` porta al MINOR, il resto al PATCH, e in `0.x` anche un cambio incompatibile porta al
+  MINOR. Lo conferma l'utente (regola 13). La versione sta solo in `lib/notcurses/version.rb`.
+- **Prima del bump**: CI di `master` verde sull'ultimo commit con codice, `git status` vuoto.
+- **Bump**: `git bumpversion <X.Y.Z>` aggiorna versione e changelog, crea il commit
+  `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale. Poi esegui
+  `bundle exec rspec spec/gemspec_spec.rb`: controlla che la versione e la prima voce del
+  changelog coincidano.
+- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag e crea la GitHub
+  Release con le voci della versione. Serve una seconda conferma esplicita dell'utente (regola
+  13). Il commit di bump contiene codice: non ha `[skip ci]`, e dopo il push la CI di `master` si
+  segue fino alla fine. Se il classificatore dei permessi blocca il push, lo lancia l'utente.
+- La gem non è pubblicata su rubygems.org: il rilascio finisce con la GitHub Release.
 
 ## Memoria del progetto
 

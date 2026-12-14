@@ -31,6 +31,8 @@ committare: segnala all'utente che la chiusura resta da fare.
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
 6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`.
 7. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md» qui sotto).
+8. Se il lotto chiude una fase di `memory/piano.md`, proponi all'utente il rilascio in una riga
+   (`CLAUDE.md`, «Rilascio»). Non avviarlo: parte solo quando l'utente lo chiede.
 
 ## Come scrivere handoff.md
 
@@ -43,7 +45,9 @@ sessione nel checkout principale. Tre sezioni:
 
 - **Stato**: data, ultimo merge su `master` (PR e commit), lotto, branch, worktree e PR in corso,
   ultima suite: la CI di `master` sull'ultimo merge (run e esito), o quella dell'ultimo commit della
-  PR quando il merge ha lo stesso albero, o l'ultimo gate se un lotto è in corso.
+  PR quando il merge ha lo stesso albero, o l'ultimo gate se un lotto è in corso. Una riga dice
+  l'ultima versione rilasciata (l'ultimo tag `vX.Y.Z`) e se `[Unreleased]` di `CHANGELOG.md` ha voci
+  non ancora rilasciate.
 - **Prossimo passo**: passi numerati, con il comando da proporre all'utente. Il primo passo rimanda
   ai passi 1–5 di «Come riprendere il lavoro» in `CLAUDE.md` e comincia con «Se non li hai già
   fatti»: i passi 1–5 sono la preparazione, il passo 6 rimanda a questa lista.
