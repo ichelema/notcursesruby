@@ -43,8 +43,8 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
     round di fix della review»).
     Una spec di un crash (SIGSEGV, abort, double free) o di un blocco esegue il caso in un processo figlio con un
     timeout e controlla lo stato di uscita, così la suite sopravvive anche prima del fix. Un bug di notcurses nuovo
-    va in [bug-notcurses.md](bug-notcurses.md), nella tabella della sua area. Ogni fix ha una voce in "Corretto" di
-    `[Non rilasciato]` in `CHANGELOG.md`.
+    va in [bug-notcurses.md](bug-notcurses.md), nella tabella della sua area. Ogni fix ha una voce in `Fixed` di
+    `[Unreleased]` in `CHANGELOG.md`.
 12. Una dipendenza di sviluppo nuova richiede l'approvazione dell'utente e va in un gruppo del `Gemfile`. Elenca ogni
     cambio a `Gemfile` e `Gemfile.lock` nel corpo della PR. Dopo un cambio del lockfile controlla il job Ruby 3.2.11
     della CI (`parallel < 2`).

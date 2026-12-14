@@ -36,7 +36,7 @@ con «utente» sono state decise dall'utente con AskUserQuestion il 2026-11-15.
 | `spec/graphics/terminal_spec.rb` | le spec grafiche, gruppo con `if: ENV["NC_GRAPHICS"] == "1"` |
 | `spec/graphics/probe.rb` | script dei processi figli: modi `context`, `direct`, `stream`, `keys`; scrive l'esito in un file JSON |
 | `lib/notcurses/util.rb` | rimozione di `Util.timespec` |
-| `CHANGELOG.md` | `[Non rilasciato]`: sezione «Rimosso» per `Util.timespec`, sezione «Aggiunto» per le spec grafiche |
+| `CHANGELOG.md` | `[Unreleased]`: sezione `Removed` per `Util.timespec`, sezione `Added` per le spec grafiche |
 
 Regole per i file nuovi: intestazione di due righe (regola 20), stile di Standard con le virgolette doppie (regola 19),
 nessun cambio a `.rubocop_todo.yml`. Nessuna dipendenza nuova: niente cambi a `Gemfile` e `Gemfile.lock`.

@@ -44,7 +44,8 @@ Leggi questo indice, poi apri solo i file che servono. Le regole d'uso sono in [
   - `memory/fase3-ui.md`: la Fase 3, `Notcurses::UI`.
   - `memory/fase4-pacchetto-ci.md`: la Fase 4, pacchetto, YARD, coverage e CI.
   - `memory/fase5-terminali-macos.md`: la Fase 5, Kitty, Ghostty e macOS.
-- [CHANGELOG.md](../CHANGELOG.md): una voce per ogni fix in `[Non rilasciato]`.
+- [CHANGELOG.md](../CHANGELOG.md): una voce per ogni fix in `[Unreleased]`; al rilascio le voci passano sotto la
+  versione (`CLAUDE.md`, «Rilascio»).
 - [.claude/skills/verify/SKILL.md](../.claude/skills/verify/SKILL.md): ricetta del verify con `ncvt` e dello script
   `screen`.
 - Il bank Hindsight `notcursesruby`: vedi [CLAUDE.md](../CLAUDE.md), sezione «Hindsight».
