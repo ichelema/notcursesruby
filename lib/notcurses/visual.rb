@@ -484,6 +484,7 @@ module Notcurses
     #   no_degrade:, blend:, no_interpolate:, transcolor:, come in {#blit}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgba(data, plane:, rows:, cols:, rowstride: nil, **options)
@@ -509,6 +510,7 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se +ncblit_bgrx+ fallisce
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_bgrx(data, plane:, rows:, cols:, rowstride: nil, **options)
@@ -531,6 +533,7 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se +ncblit_rgb_loose+ fallisce
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgb_loose(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
@@ -560,6 +563,7 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgb_packed(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
@@ -1041,6 +1045,10 @@ module Notcurses
     # @raise [VisualError] se +ncvisual_blit+ restituisce NULL (blitter non
     #   disponibile con no_degrade: true, :pixel sullo stdplane senza child:,
     #   pxoffy/pxoffx con un blitter di celle, ...)
+    # @raise [PlaneError] se il blitter è :pixel e plane è in rotazione
+    #   ({Plane#rotate_cw}, da un callback di resize o da un gestore +trap+):
+    #   il blit ridurrebbe il piano durante la copia delle celle. Non vale con
+    #   child: true, che disegna in un piano nuovo (ICH-681)
     # @raise [Exception] l'eccezione di un callback Ruby di resize (il blitter
     #   :pixel ridimensiona il piano)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida (anche una
@@ -1212,6 +1220,9 @@ module Notcurses
     # @raise [VisualError] se il visual non viene da un file (in 3.0.17 il C
     #   andrebbe in crash) o se +ncvisual_stream+ fallisce, o durante
     #   {#rotate} dello stesso visual (da un gestore +trap+ o da un callback)
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
+    #   ({Plane#rotate_cw}): all'ingresso, oppure dopo un frame se la rotazione
+    #   è cominciata durante lo stream ed è ancora in corso (ICH-681)
     # @raise [Exception] l'eccezione sollevata dal blocco o da un callback di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi,
@@ -1228,6 +1239,10 @@ module Notcurses
 
           ctx = @context
           vopts = Internal.options(ctx, plane, **options)
+          geom = FFI::NcVgeom.new
+          # se ncvisual_geom fallisce, fallisce anche il primo ncvisual_blit, prima del resize (visual.c:1155-1160)
+          blitter = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom).negative? ? nil : geom[:blitter]
+          Internal.stream_not_rotating!(ctx, vopts, blitter)
           fn = stream_function(ctx, block)
           begin
             rc = FFI.ncvisual_stream(ctx.to_ptr, ptr, scale, fn, vopts, nil)
@@ -1306,9 +1321,17 @@ module Notcurses
 
             deadline = FFI::Timespec.new(tspec)
             at = deadline[:tv_sec] + (deadline[:tv_nsec] / 1e9)
-            next default_stream_frame(ctx, at) unless block
-
-            (block.call(ctx.plane_for(FFI::NcVisualOptions.new(vopts)[:n]), at) == :stop) ? 1 : 0
+            frame = FFI::NcVisualOptions.new(vopts)
+            rc = if block
+              (block.call(ctx.plane_for(frame[:n]), at) == :stop) ? 1 : 0
+            else
+              default_stream_frame(ctx, at)
+            end
+            # una rotazione cominciata durante il frame e ancora in corso (un Fiber sospeso nel callback di
+            # resize): il frame successivo ridurrebbe il piano. Il C ha già scritto in frame il blitter usato
+            # (ffmpeg.c:515-519)
+            Internal.stream_not_rotating!(ctx, frame, frame[:blitter])
+            rc
           end
         end
       end
@@ -1437,13 +1460,18 @@ module Notcurses
       # interi (ICH-550). Il blit però riduce il piano allo sprixel
       # (visual.c:1127) e può tagliare un glifo largo sul bordo destro: dopo il
       # blit, anche se solleva, {Plane#clear_cut_lefts!} svuota la metà sinistra
-      # rimasta (ICH-561). Prima del blit il piano non si tocca.
+      # rimasta (ICH-561). Prima del blit il piano non si tocca. Quel resize
+      # non passa dalle guardie di {Plane#resize}: sul piano in rotazione
+      # rotate_merge copierebbe poi le celle con le dimensioni vecchie
+      # (fill.c:446-451), quindi il blit :pixel viene rifiutato prima del C,
+      # che così non crea nessuno sprixel (visual.c:1076-1094) (ICH-681).
       def keeping_glyphs_whole(ctx, plane, src, vopts, &block)
         Guard.run do
           geom = FFI::NcVgeom.new
           next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
 
           if geom[:blitter] == FFI::NCBLIT_PIXEL
+            ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
             begin
               next yield
             ensure
@@ -1462,6 +1490,18 @@ module Notcurses
           braille = geom[:blitter] == FFI::NCBLIT_BRAILLE
           plane.keeping_glyphs_whole(y, x, geom[:rcelly], geom[:rcellx], all: braille, &block)
         end
+      end
+
+      # Solleva se il piano di vopts è in rotazione e blitter è :pixel:
+      # ncvisual_stream disegna ogni frame con ncvisual_blit (ffmpeg.c:513-521),
+      # che riduce il piano allo sprixel (visual.c:1127) come in
+      # {keeping_glyphs_whole} (ICH-681). Senza piano non c'è niente da
+      # controllare: il C ne crea uno nuovo.
+      # @raise [PlaneError] se il piano è in rotazione
+      def stream_not_rotating!(ctx, vopts, blitter)
+        return unless blitter == FFI::NCBLIT_PIXEL && !vopts[:n].null?
+
+        ctx.check_not_rotating!("lo stream :pixel", vopts[:n].address)
       end
 
       # Dimensioni in pixel tali che ogni dimensione in byte del C (righe di
