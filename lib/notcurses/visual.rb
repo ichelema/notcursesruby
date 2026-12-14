@@ -1002,13 +1002,29 @@ module Notcurses
     # blitter che diventa :pixel (ICH-550) il C non scrive celle: i glifi larghi
     # sotto il bitmap restano interi nel piano, e tornano visibili quando un
     # resize toglie il bitmap. Il C riduce però il piano alle dimensioni del
-    # bitmap, tenendo l'origine (visual.c:1127): un glifo largo a cavallo del
+    # bitmap, dall'origine (visual.c:1127): un glifo largo a cavallo del
     # nuovo bordo destro perde la metà destra, e il wrapper svuota la metà
     # sinistra rimasta (ICH-561), così tolto il bitmap restano due celle vuote
     # e non una metà orfana. Lo fa anche quando il blit solleva dopo aver
     # ridotto il piano (callback di resize di un piano figlio). Con una
     # libreria diversa dalla 3.0.17 il wrapper non legge le celle sotto il
     # bitmap, e la metà sinistra resta.
+    #
+    # Posizione con :pixel su plane: p, senza child: (ICH-636): il bitmap
+    # parte sempre dall'origine del piano, quindi y: e x: numerici devono
+    # essere 0 (il C rifiuta gli altri valori, VisualError). Con y: e x:
+    # simbolici il piano, ridotto al bitmap, si sposta dentro l'area che
+    # occupava prima del blit, senza perdere righe: :top e :left lo lasciano
+    # dov'è, :center, :bottom e :right lo spostano come in {Plane#move_rel},
+    # e i suoi figli lo seguono. Con scale: :none la posizione è quella del
+    # piano nuovo di child: true dentro p; per allineare nel genitore di p,
+    # usa child: true sul genitore. L'area è quella del momento del blit:
+    # dopo un resize che riporta il piano alle dimensioni di prima, un nuovo
+    # blit con y: :bottom lo sposta ancora, a partire dalla posizione nuova.
+    # Il wrapper sposta il piano dopo la chiamata C: un render da un gestore
+    # +trap+ arrivato in mezzo mostra il bitmap ancora nell'origine, e se il
+    # gestore solleva il piano resta lì. Con un blit fallito il piano non si
+    # sposta.
     #
     # Bug di 3.0.17 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
@@ -1024,9 +1040,11 @@ module Notcurses
     # @param lenx [Integer] colonne della regione, 0 = fino al bordo
     # @param options [Hash] le opzioni seguenti
     # @option options [Integer, Symbol] :y (0) riga, oppure :top, :center,
-    #   :bottom (NCVISUAL_OPTION_VERALIGNED; richiede plane:)
+    #   :bottom (NCVISUAL_OPTION_VERALIGNED; richiede plane:); con :pixel su
+    #   plane: p sposta il piano (vedi sopra)
     # @option options [Integer, Symbol] :x (0) colonna, oppure :left, :center,
-    #   :right (NCVISUAL_OPTION_HORALIGNED; richiede plane:)
+    #   :right (NCVISUAL_OPTION_HORALIGNED; richiede plane:); con :pixel su
+    #   plane: p sposta il piano (vedi sopra)
     # @option options [Symbol] :scale (:none) :none, :scale, :stretch,
     #   :none_hires, :scale_hires
     # @option options [Symbol] :blitter (:default) :default, :ascii, :half,
@@ -1209,6 +1227,11 @@ module Notcurses
     # del contesto, riprendere l'Enumerator (+next+) fa finire lo stream: lo
     # stop avviene, e +next+ solleva ClosedError (ICH-541).
     #
+    # Con :pixel su plane: e y: o x: simbolici il piano si sposta come in
+    # {#blit}, dopo ogni frame e prima del blocco, dentro l'area che occupava
+    # prima dello stream (ICH-636). Lo spostamento è relativo a quello del
+    # frame precedente: un move del blocco fra due frame resta.
+    #
     # @param plane [Plane, nil] piano di destinazione
     # @param timescale [Numeric] moltiplicatore delle durate dei frame, > 0
     #   (0.5 = velocità doppia)
@@ -1246,7 +1269,8 @@ module Notcurses
           # se ncvisual_geom fallisce, fallisce anche il primo ncvisual_blit, prima del resize (visual.c:1155-1160)
           blitter = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom).negative? ? nil : geom[:blitter]
           Internal.stream_not_rotating!(ctx, vopts, blitter)
-          fn = stream_function(ctx, block)
+          realign = stream_aligner(plane, vopts) if blitter == FFI::NCBLIT_PIXEL && plane
+          fn = stream_function(ctx, block, realign)
           begin
             rc = FFI.ncvisual_stream(ctx.to_ptr, ptr, scale, fn, vopts, nil)
           ensure
@@ -1315,11 +1339,29 @@ module Notcurses
     # eccezione (salvata nel contesto e rilanciata da {#stream}). Anche senza
     # blocco: a ogni frame controlla se il visual o il contesto sono stati
     # chiusi durante lo stream, e in quel caso lo ferma.
-    def stream_function(ctx, block)
+    # Con :pixel su un piano esistente il C riduce il piano al bitmap a ogni
+    # frame e tiene l'origine: dopo il frame la lambda sposta il piano dentro
+    # l'area di prima dello stream, come il blit ({Internal.align_in!},
+    # ICH-636). Lo spostamento è relativo all'ultimo applicato, così un move
+    # del blocco fra due frame resta. nil se y: e x: non sono simbolici.
+    def stream_aligner(plane, vopts)
+      aligns = Internal.unalign!(vopts)
+      return if aligns.all?(FFI::NCALIGN_UNALIGNED)
+
+      area = plane.dims
+      shift = [0, 0]
+      -> { shift = Internal.align_in!(plane, area, aligns, shift) unless plane.closed? }
+    end
+
+    # realign sposta il piano del frame prima di tutto il resto: anche il
+    # frame su cui lo stream si ferma, e quello che il render di
+    # default_stream_frame mostra, sono allineati.
+    def stream_function(ctx, block, realign)
       box = ctx.callback_errors
       ::FFI::Function.new(:int, %i[pointer pointer pointer pointer]) do |_ncv, vopts, tspec, _curry|
         Util.guard(box, -1) do
           ctx.callback_scope do
+            realign&.call
             next 1 if closed?
 
             deadline = FFI::Timespec.new(tspec)
@@ -1460,14 +1502,19 @@ module Notcurses
       # copre anche l'interno. Un blitter che il C risolve in :pixel non scrive
       # celle, e dopo il blit le celle del piano non si leggono più
       # (notcurses.c:279-283): nessun controllo, i glifi sotto il bitmap restano
-      # interi (ICH-550). Il blit però riduce il piano allo sprixel
-      # (visual.c:1127) e può tagliare un glifo largo sul bordo destro: dopo il
-      # blit, anche se solleva, {Plane#clear_cut_lefts!} svuota la metà sinistra
-      # rimasta (ICH-561). Prima del blit il piano non si tocca. Quel resize
-      # non passa dalle guardie di {Plane#resize}: sul piano in rotazione
-      # rotate_merge copierebbe poi le celle con le dimensioni vecchie
-      # (fill.c:446-451), quindi il blit :pixel viene rifiutato prima del C,
-      # che così non crea nessuno sprixel (visual.c:1076-1094) (ICH-681).
+      # interi (ICH-550). Il blit però riduce il piano allo sprixel, tenendo
+      # l'origine se y: e x: non sono simbolici (visual.c:1127), e può tagliare
+      # un glifo largo sul bordo destro: dopo il blit, anche se solleva,
+      # {Plane#clear_cut_lefts!} svuota la metà sinistra rimasta (ICH-561).
+      # Prima del blit il piano non si tocca. Gli allineamenti non arrivano al
+      # C, che li applicherebbe male ({unalign!}): dopo un blit riuscito il
+      # wrapper sposta il piano dentro l'area di prima ({align_in!}, ICH-636).
+      # Quel resize non passa dalle guardie di {Plane#resize}: sul piano in
+      # rotazione rotate_merge copierebbe poi le celle con le dimensioni
+      # vecchie (fill.c:446-451), quindi il blit :pixel viene rifiutato prima
+      # del C, che così non crea nessuno sprixel (visual.c:1076-1094) (ICH-681).
+      # Il blocco restituisce il piano (NULL se il blit fallisce) o un codice
+      # del C (negativo se fallisce).
       def keeping_glyphs_whole(ctx, plane, src, vopts, &block)
         Guard.run do
           geom = FFI::NcVgeom.new
@@ -1475,8 +1522,13 @@ module Notcurses
 
           if geom[:blitter] == FFI::NCBLIT_PIXEL
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
+            aligns = unalign!(vopts)
+            area = plane.dims
             begin
-              next yield
+              result = yield
+              drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
+              align_in!(plane, area, aligns, [0, 0]) if drawn && !plane.closed?
+              next result
             ensure
               plane.clear_cut_lefts! unless plane.closed?
             end
@@ -1505,6 +1557,45 @@ module Notcurses
         return unless blitter == FFI::NCBLIT_PIXEL && !vopts[:n].null?
 
         ctx.check_not_rotating!("lo stream :pixel", vopts[:n].address)
+      end
+
+      # Toglie da vopts gli allineamenti di y: e x:, per un blit :pixel su un
+      # piano esistente. Il C li applica male (ICH-636): con :top e :left usa
+      # l'enum (1) come spostamento, :center, :bottom e :right li calcola sul
+      # genitore (visual.c:1098-1117), e il resize che riduce il piano li
+      # applica dalla posizione del piano e scarta le prime righe
+      # (visual.c:1127, notcurses.c:950). Senza flag e con 0 il C tiene
+      # l'origine. Su un piano esistente i flag non cambiano la geometria del
+      # bitmap (visual.c:351-366).
+      # @return [Array(Integer, Integer)] gli allineamenti NCALIGN_* di y e x,
+      #   NCALIGN_UNALIGNED per un asse con una posizione numerica
+      def unalign!(vopts)
+        [[FFI::NCVISUAL_OPTION_VERALIGNED, :y], [FFI::NCVISUAL_OPTION_HORALIGNED, :x]].map do |flag, axis|
+          next FFI::NCALIGN_UNALIGNED if (vopts[:flags] & flag).zero?
+
+          align = vopts[axis]
+          vopts[:flags] &= ~flag
+          vopts[axis] = 0
+          align
+        end
+      end
+
+      # Sposta plane, appena ridotto al bitmap, dove gli allineamenti di
+      # {unalign!} mettono le sue dimensioni dentro area, le dimensioni di
+      # prima: come ncplane_create mette il piano di child: true nel genitore
+      # (visual.c:1166-1184). Un asse con un'eccedenza resta all'inizio.
+      # shift è lo spostamento già applicato da una chiamata precedente
+      # (stream): lo spostamento è relativo, e un move fatto da altri resta.
+      # @return [Array(Integer, Integer)] lo spostamento applicato in tutto
+      def align_in!(plane, area, aligns, shift)
+        return shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
+
+        offset = plane.dims.zip(area, aligns).map do |size, avail, align|
+          (align == FFI::NCALIGN_UNALIGNED) ? 0 : [FFI.notcurses_align(avail, align, size), 0].max
+        end
+        dy, dx = offset.zip(shift).map { |now, before| now - before }
+        plane.move_rel(dy, dx) unless dy.zero? && dx.zero?
+        offset
       end
 
       # Dimensioni in pixel tali che ogni dimensione in byte del C (righe di

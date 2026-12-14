@@ -1372,6 +1372,61 @@ RSpec.describe Notcurses::Visual do
         end
       end
     end
+
+    # ICH-636. Il percorso con il C (blit e stream :pixel sul terminale finto) è in spec/integration/pty_spec.rb; qui
+    # gli helper che tolgono gli allineamenti al C e spostano il piano dentro la sua area.
+    describe "allineamento di un blit :pixel su un piano esistente" do
+      let(:internal) { described_class.const_get(:Internal) }
+
+      it "unalign! toglie flag e posizione degli assi simbolici e lascia quelli numerici" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          vopts = internal.options(nc, plane, y: :bottom, x: 0, blend: true)
+          expect(internal.unalign!(vopts)).to eq([Notcurses::FFI::NCALIGN_BOTTOM, Notcurses::FFI::NCALIGN_UNALIGNED])
+          expect([vopts[:y], vopts[:x]]).to eq([0, 0])
+          expect(vopts[:flags]).to eq(Notcurses::FFI::NCVISUAL_OPTION_BLEND)
+          vopts = internal.options(nc, plane, y: 0, x: :left)
+          expect(internal.unalign!(vopts)).to eq([Notcurses::FFI::NCALIGN_UNALIGNED, Notcurses::FFI::NCALIGN_LEFT])
+          expect([vopts[:y], vopts[:x], vopts[:flags]]).to eq([0, 0, 0])
+        end
+      end
+
+      it "align_in! sposta il piano ridotto dentro l'area di prima, relativo allo spostamento già fatto" do
+        nc.stdplane.create_child(rows: 10, cols: 20, y: 1, x: 1) do |parent|
+          plane = parent.create_child(rows: 2, cols: 3, y: 1, x: 2)
+          kid = plane.create_child(rows: 1, cols: 1, y: 1, x: 1)
+          aligns = [Notcurses::FFI::NCALIGN_CENTER, Notcurses::FFI::NCALIGN_RIGHT]
+          expect(internal.align_in!(plane, [4, 10], aligns, [0, 0])).to eq([1, 7])
+          expect([plane.yx, kid.yx]).to eq([[2, 9], [1, 1]]) # i figli seguono
+          expect(internal.align_in!(plane, [4, 10], aligns, [1, 7])).to eq([1, 7])
+          expect(plane.yx).to eq([2, 9])
+          plane.move_rel(0, -5) # uno spostamento di altri resta
+          expect(internal.align_in!(plane, [6, 10], aligns, [1, 7])).to eq([2, 7])
+          expect(plane.yx).to eq([3, 4])
+          # un piano più grande dell'area resta all'inizio, e senza assi simbolici non si sposta
+          expect(internal.align_in!(plane, [1, 2], aligns, [0, 0])).to eq([0, 0])
+          expect(plane.yx).to eq([3, 4])
+          unaligned = [Notcurses::FFI::NCALIGN_UNALIGNED] * 2
+          expect(internal.align_in!(plane, [9, 9], unaligned, [4, 4])).to eq([4, 4])
+          expect(plane.yx).to eq([3, 4])
+        end
+      end
+
+      it "lo stream sposta il piano solo con y: o x: simbolici, relativo al frame prima" do
+        nc.stdplane.create_child(rows: 10, cols: 20) do |parent|
+          plane = parent.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          expect(visual.send(:stream_aligner, plane, internal.options(nc, plane))).to be_nil
+          realign = visual.send(:stream_aligner, plane, internal.options(nc, plane, y: :bottom))
+          plane.resize(1, 2) # il C riduce il piano al bitmap del frame
+          realign.call
+          expect(plane.yx).to eq([5, 3])
+          plane.move_rel(0, 4) # il blocco sposta il piano fra due frame
+          realign.call
+          expect(plane.yx).to eq([5, 7])
+          plane.close
+          expect { realign.call }.not_to raise_error # piano chiuso: niente spostamento
+        end
+      end
+    end
   end
 
   context "con i quadranti (rxvt-256color, come Kitty e Ghostty)" do

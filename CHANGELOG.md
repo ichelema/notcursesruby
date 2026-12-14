@@ -21,6 +21,22 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   e ancora in corso (un Fiber sospeso nel callback di resize) ferma lo stream con `PlaneError`; se il blocco ha
   restituito `:stop`, lo stream restituisce `false` come sempre. I blitter di celle e il blit `:pixel` con
   `child: true` restano permessi. Per `blit_rgb_packed` da un callback vale il limite qui sotto.
+- Un blit `:pixel` su un piano esistente con `y: :top` o `x: :left` non sposta più il piano di una cella, e con
+  `y:` simbolico il piano non perde più le prime righe (ICH-636). Il C usava il valore dell'enum come spostamento
+  e il resize che riduce il piano al bitmap scartava le righe sopra: con `y: :top` la riga 0 spariva, con
+  `y: :center` o `:bottom` su un piano lontano dall'origine del genitore sparivano tutte, e il piano finiva anche
+  fuori dal genitore. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`, `blit_rgb_loose`,
+  `blit_rgb_packed` e `Visual#stream`.
+
+### Changed
+
+- Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
+  dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano
+  il piano dov'è, `:center`, `:bottom` e `:right` lo spostano dentro la sua area, e i figli lo seguono. Con
+  `scale: :none` la posizione è quella del piano nuovo di `child: true`. Prima `:center`, `:bottom` e `:right`
+  calcolavano la posizione nel genitore e la sommavano alla posizione del piano. Per allineare nel genitore usa
+  `child: true` sul genitore. `Visual#stream` sposta il piano dopo ogni frame, relativo al frame precedente: un
+  move del blocco fra due frame resta.
 
 ### Known limitations
 
