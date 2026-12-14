@@ -502,7 +502,10 @@ module Notcurses
       # le chiamate di {later} chieste prima di lui e ancora in coda
       # ({IdleJob#after}): le due code rispettano l'ordine delle richieste
       # dello stesso gestore, per esempio il close di un widget e il
-      # family_destroy del suo antenato, in tutti e due i versi. +keys+ è una
+      # family_destroy del suo antenato, in tutti e due i versi. Vale se
+      # nessun altro thread è dentro un'operazione: altrimenti gli {IdleJob}
+      # aspettano quel thread e le chiamate di {later} no, anche quelle
+      # chieste dopo (limite nello YARD di {Plane#family_destroy}). +keys+ è una
       # copia: un gestore +trap+ può scrivere la coda durante la ricerca.
       def ready
         return @pending.first&.first if @later.empty?

@@ -1981,11 +1981,105 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           true
         end
         closed = [target, *kids].map(&:closed?)
-        nc.stdplane.dims
-        nc.stdplane.dims
         warn "interrupted=\#{interrupted} closed=\#{closed.inspect} calls=\#{$calls}"
+        # prima di un'altra operazione, e senza at_exit: con un wrapper rimasto aperto il lavoro in coda
+        # chiederebbe al C i discendenti di un piano liberato (regola 11)
+        exit!(4) unless interrupted && closed.all?
+        nc.stdplane.dims
+        nc.stdplane.dims
         nc.close
-        exit(interrupted && closed.all? && $calls == 1 ? 0 : 4)
+        exit($calls == 1 ? 0 : 4)
+      RUBY
+    end
+
+    # Un'eccezione asincrona prima del distruttore C, mentre family_destroy
+    # marca chiusi i discendenti: il C non è partito, nessun wrapper resta
+    # chiuso su un piano vivo, e la distruzione ripetuta chiude tutta la
+    # famiglia e pulisce il registro (terza review della PR #78)
+    {
+      "chiamato direttamente" => ["target.family_destroy", "target.family_destroy"],
+      "a riposo" => [<<~CALL.chomp, "nc.stdplane.dims"]
+        trap('USR1') { Fiber.new { target.family_destroy }.resume }
+        $armed = :dim
+        nc.stdplane.dims
+      CALL
+    }.each do |how, (first, again)|
+      it "Plane#family_destroy #{how}, interrotto prima del distruttore C: i discendenti restano aperti" do
+        expect_exit(<<~RUBY)
+          #{prelude}
+          #{plane_hooks}
+          $calls = 0
+          $cut = true
+          Notcurses::FFI.singleton_class.prepend(Module.new do
+            def ncplane_family_destroy(p)
+              $calls += 1
+              super
+            end
+          end)
+          Notcurses::Plane.prepend(Module.new do
+            def mark_closed!(*)
+              super
+              return unless $cut
+
+              $cut = false
+              raise Interrupt
+            end
+          end)
+          target = nc.stdplane.create_child(rows: 3, cols: 3)
+          kids = Array.new(3) { target.create_child(rows: 1, cols: 1) }
+          addrs = kids.map(&:address)
+          interrupted = begin
+            #{first.gsub("\n", "\n            ")}
+            false
+          rescue Interrupt
+            true
+          end
+          before = [[target, *kids].map(&:closed?), $calls]
+          #{again}
+          after = [[target, *kids].map(&:closed?), $calls]
+          left = addrs.count { |a| nc.instance_variable_get(:@planes).key?(a) }
+          warn "interrupted=\#{interrupted} before=\#{before.inspect} after=\#{after.inspect} left=\#{left}"
+          nc.close
+          ok = interrupted && before == [[false] * 4, 0] && after == [[true] * 4, 1] && left.zero?
+          exit(ok ? 0 : 4)
+        RUBY
+      end
+    end
+
+    # Limite scritto nello YARD di Plane#family_destroy: con un altro thread
+    # dentro un'operazione il close del widget chiesto prima da un Fiber nuovo
+    # aspetta quel thread, la distruzione chiesta dal gestore no (ICH-540)
+    it "gestore { Fiber nuovo con bar.close; parent.family_destroy } con un altro thread in un'operazione: PlaneError" do
+      expect_exit(<<~RUBY)
+        #{prelude}
+        #{plane_hooks}
+        parent = nc.stdplane.create_child(rows: 3, cols: 10)
+        bar = Notcurses::ProgBar.new(parent.create_child(rows: 1, cols: 10))
+        other = nc.stdplane.create_child(rows: 1, cols: 1)
+        release = Queue.new
+        entered = Queue.new
+        t = Thread.new { Notcurses::Guard.run { entered << 1; release.pop } }
+        entered.pop
+        trap('USR1') do
+          Fiber.new { bar.close }.resume
+          parent.family_destroy
+        end
+        $armed = :dim
+        err = begin
+          other.dims
+          nil
+        rescue Notcurses::PlaneError => e
+          e
+        end
+        during = [bar.closed?, parent.closed?]
+        release << 1
+        t.join
+        idle = [bar.closed?, parent.closed?]
+        parent.family_destroy # il consiglio dello YARD: ripetere la distruzione
+        warn "err=\#{err&.message} during=\#{during.inspect} idle=\#{idle.inspect}"
+        ok = err && during == [false, false] && idle == [true, false] && parent.closed?
+        nc.close
+        exit(ok ? 0 : 4)
       RUBY
     end
 
