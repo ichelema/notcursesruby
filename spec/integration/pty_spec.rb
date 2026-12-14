@@ -2093,6 +2093,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           blit_rgb_packed: -> { Notcurses::Visual.blit_rgb_packed(rgba[0, 16 * 8 * 3], plane: pl, rows: 16, cols: 8, blitter: :pixel) },
           stream: -> { film.stream(plane: pl, blitter: :pixel, scale: :none) { :stop } },
           half: -> { vis.blit(plane: pl, blitter: :half) },
+          packed_half: -> { Notcurses::Visual.blit_rgb_packed(rgba[0, 16 * 8 * 3], plane: pl, rows: 16, cols: 8, blitter: :half) },
           child: -> { vis.blit(plane: pl, blitter: :pixel, child: true) }
         }.fetch(HOW)
         calls = 0
@@ -2137,22 +2138,10 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     end
   end
 
-  %i[blit_rgba blit_bgrx blit_rgb_loose].each do |how|
+  %i[blit_rgba blit_bgrx blit_rgb_loose blit_rgb_packed].each do |how|
     it "Visual.#{how} con :pixel sul piano in rotazione solleva PlaneError (prima: SIGSEGV)" do
       expect_pixel_refused("il blit :pixel", call: "rotate_cw", how: how)
     end
-  end
-
-  # Review di ICH-681: blit_rgb_packed chiude il suo visual temporaneo con Visual#close, che dentro un callback di
-  # notcurses solleva VisualError (ICH-736): quell'errore copre il PlaneError della guardia, che resta in cause. Il
-  # blit è rifiutato lo stesso, prima del C.
-  it "Visual.blit_rgb_packed con :pixel sul piano in rotazione non disegna: da un callback il PlaneError resta in cause" do
-    out, status, timed_out = run_child(rotating_pixel_script(how: :blit_rgb_packed), timeout: 30)
-    expect(timed_out).to be(false), out
-    expect(out).to include("callback: VisualError Visual#close non è permesso dentro un callback",
-      "callback: causa PlaneError il blit :pixel durante Plane#rotate_cw dello stesso piano",
-      "callback: dims [20, 20]", "dopo la rotazione: dims [20, 20]", "di nuovo: ok", "fine")
-    expect(status.exitstatus).to eq(0), out
   end
 
   it "Visual#stream con :pixel sul piano in rotazione solleva PlaneError (prima: double free)" do
@@ -2160,7 +2149,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   end
 
   # I blitter di celle non ridimensionano il piano, e child: true disegna in un piano nuovo: restano permessi.
-  {half: "un blit di celle", child: "un blit :pixel con child: true"}.each do |how, name|
+  {half: "un blit di celle", child: "un blit :pixel con child: true",
+   packed_half: "Visual.blit_rgb_packed con un blitter di celle (ICH-736: prima VisualError)"}.each do |how, name|
     it "#{name} sul piano in rotazione resta permesso (ICH-681)" do
       out, status, timed_out = run_child(rotating_pixel_script(how: how), timeout: 30)
       expect(timed_out).to be(false), out

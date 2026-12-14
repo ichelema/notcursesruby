@@ -20,13 +20,22 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   riesce. `Visual#stream` controlla anche dopo ogni frame che continua: una rotazione cominciata a stream avviato
   e ancora in corso (un Fiber sospeso nel callback di resize) ferma lo stream con `PlaneError`; se il blocco ha
   restituito `:stop`, lo stream restituisce `false` come sempre. I blitter di celle e il blit `:pixel` con
-  `child: true` restano permessi. Per `blit_rgb_packed` da un callback vale il limite qui sotto.
+  `child: true` restano permessi.
 - Un blit `:pixel` su un piano esistente con `y: :top` o `x: :left` non sposta più il piano di una cella, e con
   `y:` simbolico il piano non perde più le prime righe (ICH-636). Il C usava il valore dell'enum come spostamento
   e il resize che riduce il piano al bitmap scartava le righe sopra: con `y: :top` la riga 0 spariva, con
   `y: :center` o `:bottom` su un piano lontano dall'origine del genitore sparivano tutte, e il piano finiva anche
   fuori dal genitore. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`, `blit_rgb_loose`,
   `blit_rgb_packed` e `Visual#stream`.
+- `Visual.blit_rgb_packed` chiamato da un callback di notcurses (per esempio un callback di resize) disegna e
+  restituisce il piano (ICH-736). Prima chiudeva il suo visual temporaneo con `Visual#close`, vietato nei callback:
+  sollevava sempre `VisualError`, anche dopo aver disegnato, il temporaneo restava allocato fino alla chiusura del
+  contesto, e un errore del blit, come il `PlaneError` del piano in rotazione, restava in `cause`. Ora il
+  temporaneo nasce e muore nel C come quello di `blit_rgba`, e l'errore del blit arriva com'è. Un `Thread#raise`
+  arrivato al ritorno della creazione, o subito prima della distruzione, non lascia più allocato il temporaneo,
+  anche in `blit_rgba`, `blit_bgrx` e `blit_rgb_loose`. Con il contesto già chiuso `blit_rgb_packed` controlla
+  prima gli argomenti, come gli altri `blit_*`; se il C non crea il temporaneo il messaggio è
+  «ncvisual_blit: ncvisual_from_rgb_packed ha restituito NULL».
 
 ### Changed
 
@@ -46,9 +55,6 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   o un blit `:pixel`, da un callback di resize, sul piano temporaneo della rotazione, che lì è il primo della pila
   (`Context#top`) (ICH-734); i widget che ridimensionano dal C il piano in rotazione, per esempio `Tabbed#redraw`
   sul piano del contenuto (ICH-735).
-- `Visual.blit_rgb_packed` chiamato da un callback di notcurses (per esempio un callback di resize) solleva sempre
-  `VisualError`, anche dopo aver disegnato, perché chiude il suo visual temporaneo con `Visual#close` (ICH-736). Un
-  errore del blit, come il `PlaneError` del piano in rotazione, resta in `cause`. Presente anche prima.
 
 ## [0.2.0] - 2026-12-14
 
