@@ -143,11 +143,21 @@ Windows.
   fix della review; un `2_work-verify` PASS (16 prove sul terminale finto a pixel) e un giro di
   `3_independent-review` con Fable high e verify DeepSeek Flash (3 finding LOW, tutti corretti; il commit di fix
   non ha avuto una review propria). Il lotto ha aperto ICH-734, ICH-735, ICH-736 e ICH-737 (gruppi AX, AY, AZ e BA
-  di [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  di [piano.md](piano.md)). Lotto 44 (gruppo V, ICH-636, PR #80, merge `e254d40`): un blit `:pixel` su un piano
+  esistente con `y:`/`x:` simbolici allinea il bitmap dentro l'area che il piano aveva prima del blit, come i
+  blitter di celle e `child: true`, senza perdere righe (`Visual::Internal.unalign!`, `align_in!`, `moved_since`;
+  `Visual#stream` dopo ogni frame); prima il C usava l'enum di `:top`/`:left` come spostamento e applicava
+  `:center`/`:bottom`/`:right` del genitore dalla posizione del piano. Perimetro «dentro il piano» scelto
+  dall'utente il 2026-12-14 dopo le misure ([bug-notcurses.md](bug-notcurses.md), tabella «Visual»). 3 mutanti
+  fermati su 3, poi 2 su 2 e 3 su 3 nei fix delle review; un `2_work-verify` PASS (22 prove sul terminale finto a
+  pixel, sul primo commit) e due giri di `3_independent-review`: GPT-6.2 Sol xhigh con verify Sonnet high (4
+  finding, tutti corretti) e Opus high con verify Sonnet high (1 finding, corretto; Fable aveva esaurito il limite).
+  Il verify non è stato ripetuto dopo i fix delle review: l'utente ha fatto il merge con la CI verde. Nessuna issue
+  nuova. La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-14, dopo il lotto 43 (ICH-681 a Done; aperte ICH-734, ICH-735, ICH-736 e ICH-737), restano 34 issue
-  aperte: nessuna in un lotto, 32 in Backlog (30 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine
-  ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
+- Al 2026-12-14, dopo il lotto 44 (ICH-636 a Done), restano 33 issue aperte: nessuna in un lotto, 31 in Backlog
+  (29 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in
+  Blocked.
 
 ## Criteri dei lotti
 

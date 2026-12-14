@@ -47,3 +47,9 @@ voce.
   branch del lotto e su `2831f61`). Dettagli nel commento di ICH-593 su Linear. `NcHelpers.run_child` ora ferma i
   blocchi nei processi figli; un blocco nel processo di rspec non ha un timeout per esempio e ferma la suite fino al
   `timeout -k 5 -s KILL 600`.
+- **Blit `:pixel` con scaling su un piano esistente** (parere di `trinity:deep-reasoner` sul piano di ICH-636, lotto
+  44, misurato solo dal parere sul terminale finto): con `scale: :stretch` o `:scale` e `pxoffx > 0` il blit
+  fallisce sempre («can't keep 11@0 cols from 10»), mentre `Visual#geometry` con le stesse opzioni riesce; con sixel
+  e scaling `child: true` crea un figlio più alto del genitore (con `scale: :none` il caso del bordo sixel è nella
+  riga di ICH-636 di [bug-notcurses.md](bug-notcurses.md), tabella «Visual»). Senza issue: decisione dell'utente da
+  prendere.

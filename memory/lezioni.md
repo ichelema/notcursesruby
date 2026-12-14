@@ -239,6 +239,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   20). La causa non è il `Gemfile`: non ha `gemspec`, e `bundle exec` da solo non mette `lib/` nel load path
   (controllato il 2026-12-08). Per provare che una spec nuova fallisce con la lib di `master` (regola 11) usa l'rspec di Ruby 3.4.12 senza bundle,
   con `-I <lib di master>`, da una directory senza `lib/` (lotto 20: con `bundle exec` la spec passava anche su master).
+- Con `-e` rspec filtra gli esempi di tutti i file passati, non solo di quello vicino: `rspec a_spec.rb -e "x"
+  b_spec.rb` esegue solo gli esempi con «x» anche in `b_spec.rb` (lotto 44, due volte, anche un reviewer). I file
+  senza filtro vanno in un comando a parte.
 - Coverage non conta il codice che gira in un Ractor diverso dal principale, come quello dei processi figli: il corpo
   del Ractor dei job lasciava `lib/notcurses/ui/job.rb` all'89,66%, sotto il 90% per file. La spec esegue lo stesso
   corpo (`RUNNER`) nel Ractor principale, con un pipe vero (lotto 20; dal lotto 36 il ripiego per le eccezioni che non
@@ -839,3 +842,10 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   per intero (lotto 43): il SIGSEGV del Fiber abbandonato in rotazione (ICH-737) non si ripeteva con
   `output: '/dev/null'`, perché serve un pty come terminale. Dopo la rimozione del worktree di review lo script si
   chiede al reviewer con `SendMessage`: il suo contesto lo conserva.
+- Un fix che corregge dopo la chiamata C la posizione o la geometria scelta dal C deve contare quello che i callback
+  di resize dei figli fanno dentro quella chiamata (move, resize), e in ogni percorso che chiama lo stesso C (lotto
+  44, ICH-636): due giri di review hanno trovato lo stesso move del callback, prima nel blit e poi in ogni frame
+  dello stream. Il riferimento è la posizione letta prima della chiamata C (`Visual::Internal.moved_since`), non
+  quella dopo. Lo stesso lotto: la promessa «come `child: true`» dello YARD era falsa al bordo sixel, dove il C
+  arrotonda il bitmap del figlio a bande di 6 pixel; un confronto con un altro percorso C si prova ai bordi della
+  sua geometria, non solo nel caso medio.
