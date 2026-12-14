@@ -1548,18 +1548,27 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         (y, x), (rows, cols) = pl.yx, pl.dims
         puts "riallarga: dentro #{y >= 6 && x >= 3 && y + rows <= 10 && x + cols <= 13} dims #{[rows, cols].inspect}"
         pl.family_destroy
-        # il callback di un figlio sposta il piano durante il blit: sugli assi simbolici vale l'area di prima
-        # (review della PR #80: l'offset si sommava alla posizione nuova, e il bitmap usciva dall'area)
-        pl = fresh.call
-        once = true
-        pl.create_child(rows: 1, cols: 1, resize: lambda do |_p|
-          next unless once
+        # il callback di un figlio sposta il piano durante il blit: sugli assi simbolici vale l'area di prima, su
+        # quelli numerici resta il move (review della PR #80: l'offset si sommava alla posizione nuova, e il
+        # bitmap usciva dall'area)
+        mover = lambda do |pl, y, x| # figlio il cui callback, una volta sola, sposta pl in (y, x)
+          once = true
+          pl.create_child(rows: 1, cols: 1, resize: lambda do |_p|
+            next unless once
 
-          once = false
-          pl.move(7, 7)
-        end)
+            once = false
+            pl.move(y, x)
+          end)
+        end
+        pl = fresh.call
+        mover.call(pl, 7, 7)
         image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
         puts "sposta nel callback: #{place.call(pl, {y: :bottom, x: :right})}"
+        pl.family_destroy
+        pl = fresh.call
+        mover.call(pl, 7, 7)
+        image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: 0) }
+        puts "sposta nel callback, x numerico: yx #{pl.yx.inspect}"
         pl.family_destroy
         # confine (review della PR #80): con sixel il bitmap di child: true si arrotonda alla banda di 6 pixel
         # (visual.c:187) e può essere più alto del piano, quello sul piano esistente no (visual.c:377)
@@ -1611,17 +1620,31 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         ensure
           pl&.family_destroy
         end
+        # seconda review della PR #80: anche nello stream un move del callback dentro il frame non conta sugli
+        # assi simbolici (il piano finiva in [16, 3], fuori dall'area 3..14)
+        pl = parent.create_child(rows: 12, cols: 10, y: 3, x: 3)
+        mover.call(pl, 5, 3)
+        seen = []
+        film = Notcurses::Visual.from_file(VIDEO)
+        film.stream(plane: pl, blitter: :pixel, scale: :none, timescale: 0.01, y: :bottom) do |p, _|
+          seen << p.yx
+          nil
+        end
+        film.close
+        puts "stream callback: #{seen.inspect}"
+        pl.family_destroy
       end
       puts 'fine'
     RUBY
   end
 
-  def expect_pixel_align(out, rows:, kept:, again:, edge:)
+  def expect_pixel_align(out, rows:, kept:, again:, edge:, numeric_x:)
     ["base", "top", "left", "top left", "center", "bottom", "xcenter", "right", "bottom right", "blit_rgba"].each do |name|
       expect(out).to include("#{name}: come child #{rows}\n")
     end
     expect(out).to include("figlio: come child relativo [1, 2] assoluto true\n", "solleva: boom yx [6, 3]\n", "riallarga: dentro true",
       "ancora: #{again} numerico VisualError\n", "sposta nel callback: come child\n", "confine: #{edge}\n",
+      "sposta nel callback, x numerico: yx #{numeric_x}\n", "stream callback: [[14, 3], [14, 3], [14, 3], [14, 3]]\n",
       "half: yx [6, 3] dims [4, 10]\n", "stream top: [[3, 3], [3, 4], [3, 5], [3, 6]]\n",
       "stream center: #{kept}\n", "fine\n")
   end
@@ -1631,7 +1654,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel sixel")
     expect_pixel_align(out, rows: "0ab|1AB|2jk|", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
-      again: "[[7, 3], [8, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[-1, 7], [3, 3]]")
+      again: "[[7, 3], [8, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[-1, 7], [3, 3]]",
+      numeric_x: "[7, 7]")
     expect(status.exitstatus).to eq(0), out
   end
 
@@ -1640,7 +1664,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel kitty_animated")
     expect_pixel_align(out, rows: "0ab|1AB||", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
-      again: "[[8, 3], [10, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[0, 7], [2, 3]]")
+      again: "[[8, 3], [10, 3]]", edge: "piano [[6, 10], [2, 3]] figlio [[0, 7], [2, 3]]",
+      numeric_x: "[8, 7]")
     expect(status.exitstatus).to eq(0), out
   end
 

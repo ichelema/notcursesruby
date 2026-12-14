@@ -1235,7 +1235,9 @@ module Notcurses
     # Con :pixel su plane: e y: o x: simbolici il piano si sposta come in
     # {#blit}, dopo ogni frame e prima del blocco, dentro l'area che occupava
     # prima dello stream (ICH-636). Lo spostamento è relativo a quello del
-    # frame precedente: un move del blocco fra due frame resta.
+    # frame precedente: un move del blocco fra due frame resta, mentre un
+    # move fatto durante il frame da un callback di resize di un figlio vale
+    # solo sugli assi non simbolici, come in {#blit}.
     #
     # @param plane [Plane, nil] piano di destinazione
     # @param timescale [Numeric] moltiplicatore delle durate dei frame, > 0
@@ -1345,17 +1347,25 @@ module Notcurses
     # blocco: a ogni frame controlla se il visual o il contesto sono stati
     # chiusi durante lo stream, e in quel caso lo ferma.
     # Con :pixel su un piano esistente il C riduce il piano al bitmap a ogni
-    # frame e tiene l'origine: dopo il frame la lambda sposta il piano dentro
-    # l'area di prima dello stream, come il blit ({Internal.align_in!},
-    # ICH-636). Lo spostamento è relativo all'ultimo applicato, così un move
-    # del blocco fra due frame resta. nil se y: e x: non sono simbolici.
+    # frame e tiene l'origine: dopo il frame (fase :frame) la lambda sposta il
+    # piano dentro l'area di prima dello stream, come il blit
+    # ({Internal.align_in!}, ICH-636). Dopo il blocco (fase :block_done)
+    # ricorda la posizione: un move del blocco fra due frame resta, mentre
+    # quello fatto dentro il C da un callback di resize non conta sugli assi
+    # simbolici, come nel blit. nil se y: e x: non sono simbolici.
     def stream_aligner(plane, vopts)
       aligns = Internal.unalign!(vopts)
       return if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
-      area = plane.dims
+      area, last = plane.dims, plane.yx
       shift = [0, 0]
-      -> { shift = Internal.align_in!(plane, area, aligns, shift) unless plane.closed? }
+      lambda do |phase|
+        next if plane.closed?
+        next last = plane.yx if phase == :block_done
+
+        moved = Internal.moved_since(plane, last, aligns)
+        shift = Internal.align_in!(plane, area, aligns, shift.zip(moved).map(&:sum))
+      end
     end
 
     # realign sposta il piano del frame prima del blocco: anche il frame su
@@ -1369,7 +1379,7 @@ module Notcurses
           ctx.callback_scope do
             next 1 if closed?
 
-            realign&.call
+            realign&.call(:frame)
 
             deadline = FFI::Timespec.new(tspec)
             at = deadline[:tv_sec] + (deadline[:tv_nsec] / 1e9)
@@ -1379,6 +1389,7 @@ module Notcurses
             else
               default_stream_frame(ctx, at)
             end
+            realign&.call(:block_done)
             # una rotazione cominciata durante il frame e ancora in corso (un Fiber sospeso nel callback di
             # resize): il frame successivo ridurrebbe il piano. Il C ha già scritto in frame il blitter usato
             # (ffmpeg.c:515-520). Se lo stream si ferma qui il C esce senza altri blit (ffmpeg.c:544-549)
@@ -1535,13 +1546,7 @@ module Notcurses
             begin
               result = yield
               drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
-              if symbolic && drawn && !plane.closed?
-                # un callback di resize può aver spostato il piano: sugli assi simbolici vale l'area di prima
-                moved = plane.yx.zip(origin, aligns).map do |now, before, align|
-                  (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - before
-                end
-                align_in!(plane, area, aligns, moved)
-              end
+              align_in!(plane, area, aligns, moved_since(plane, origin, aligns)) if symbolic && drawn && !plane.closed?
               next result
             ensure
               plane.clear_cut_lefts! unless plane.closed?
@@ -1594,14 +1599,22 @@ module Notcurses
         end
       end
 
+      # Quanto plane si è spostato da before sugli assi simbolici di aligns, 0
+      # su quelli numerici: il move di un callback di resize durante la
+      # chiamata C, che sugli assi simbolici non conta (vale l'area di prima).
+      # @return [Array(Integer, Integer)]
+      def moved_since(plane, before, aligns)
+        plane.yx.zip(before, aligns).map { |now, was, align| (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - was }
+      end
+
       # Sposta plane, appena ridotto al bitmap, dove gli allineamenti di
       # {unalign!} mettono le sue dimensioni dentro area, le dimensioni di
       # prima: come ncplane_create mette il piano di child: true nel genitore
       # (visual.c:1166-1184). Un asse con un'eccedenza resta all'inizio.
-      # shift è quanto il piano è già spostato dall'inizio dell'area: nello
-      # stream l'offset applicato al frame prima (un move del blocco resta),
-      # nel blit lo spostamento fatto da un callback di resize durante il C
-      # (sugli assi simbolici vale l'area di prima).
+      # shift è quanto il piano è già spostato dall'inizio dell'area: il
+      # move fatto da un callback di resize durante il C ({moved_since}) e,
+      # nello stream, l'offset applicato al frame prima (un move del blocco
+      # resta).
       # @return [Array(Integer, Integer)] lo spostamento dall'inizio dell'area
       def align_in!(plane, area, aligns, shift)
         return shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
