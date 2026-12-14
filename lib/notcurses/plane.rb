@@ -1512,8 +1512,14 @@ module Notcurses
     # :maximize (che passa da {#maximize_callback}); il C riceve -1 e salta la
     # copia, poi l'errore esce dal metodo e il piano resta ridimensionato e
     # vuoto. Se il callback cattura l'errore, il C riceve 0 e la rotazione
-    # completa normalmente. Un blit +:pixel+ sul piano in rotazione
-    # ({Visual#blit}) non passa da questo controllo: non è supportato (ICH-681).
+    # completa normalmente. Lo stesso vale per un blit o uno stream +:pixel+
+    # sul piano in rotazione ({Visual#blit}, {Visual.blit_rgba} e simili,
+    # {Visual#stream}), che ridurrebbe il piano allo sprixel (visual.c:1127):
+    # PlaneError prima del C (ICH-681). Non sono coperti, e possono corrompere
+    # la memoria: un resize o un blit +:pixel+ sul piano temporaneo della
+    # rotazione, che dentro il callback è il primo della pila
+    # ({Context#top}) (ICH-734), e i widget che ridimensionano il piano dal C,
+    # per esempio {Tabbed#redraw} sul piano del contenuto (ICH-735).
     #
     # @return [self]
     # @raise [PlaneError] se la rotazione non è possibile (anche sullo

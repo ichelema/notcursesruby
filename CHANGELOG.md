@@ -10,6 +10,24 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ## [Unreleased]
 
+### Fixed
+
+- Un blit o uno stream `:pixel` sul piano in rotazione non corrompe più la memoria (ICH-681). `Visual#blit`,
+  `Visual.blit_rgba`, `blit_bgrx`, `blit_rgb_loose`, `blit_rgb_packed` e `Visual#stream` con un blitter che il C
+  risolve in `:pixel` riducono il piano allo sprixel dentro il C, fuori dalle guardie di ICH-637: chiamati da un
+  callback di resize durante `Plane#rotate_cw` o `#rotate_ccw` dello stesso piano davano SIGSEGV, o «double free
+  or corruption» con lo stream. Ora sollevano `PlaneError` prima della chiamata C; dopo la rotazione lo stesso blit
+  riesce. `Visual#stream` controlla anche dopo ogni frame: una rotazione cominciata a stream avviato e ancora in
+  corso (un Fiber sospeso nel callback di resize) ferma lo stream con `PlaneError`. I blitter di celle e il blit
+  `:pixel` con `child: true` restano permessi.
+
+### Known limitations
+
+- Durante `Plane#rotate_cw` e `#rotate_ccw` restano fuori dalle guardie, e possono corrompere la memoria: un resize
+  o un blit `:pixel`, da un callback di resize, sul piano temporaneo della rotazione, che lì è il primo della pila
+  (`Context#top`) (ICH-734); i widget che ridimensionano dal C il piano in rotazione, per esempio `Tabbed#redraw`
+  sul piano del contenuto (ICH-735).
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

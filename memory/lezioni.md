@@ -482,7 +482,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   anche se `resize` e `resize_maximize` erano guardati (lotto 33, ICH-637). Dal lotto 33 `:maximize` passa dal
   trampolino Ruby `Plane#maximize_callback`, che esegue `Context#check_not_rotating!` e poi chiama la stessa
   funzione C; `:realign` resta nativo perché sposta soltanto. Una guardia nuova va accompagnata dalla caccia ai
-  percorsi C che la bypassano: resizecb nativi, blit `:pixel` (ICH-681), callback dei widget.
+  percorsi C che la bypassano: resizecb nativi, blit e stream `:pixel` (corretti nel lotto 43, ICH-681), widget
+  (ICH-735) e piani che il C crea durante la chiamata, come il piano temporaneo `copy` della rotazione (ICH-734).
+  Una spec con un callback di resize controlla che il callback sia partito: un piano R x 2R ruota nelle stesse
+  dimensioni e il C non chiama i callback (`notcurses.c:867-870`).
 - Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58, scelte dell'utente del 2026-12-03):
   - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
     wrapper non mette un callback di resize sul piano del chiamante.
