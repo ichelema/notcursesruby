@@ -128,11 +128,19 @@ Windows.
   ([lezioni.md](lezioni.md), «Scelte di design chiuse»). 3 mutanti fermati su 3; un `2_work-verify` PASS (36 prove
   con segnali mandati da fuori) e due giri di `3_independent-review` con GPT xhigh e verify Sonnet (2 finding LOW,
   poi 2 LOW di documentazione, tutti corretti). Il lotto ha aperto ICH-725 e ICH-726 (gruppi AU e AV di
+  [piano.md](piano.md)). Lotto 42 (gruppo AU, ICH-725, PR #78, merge `8f8e90b`): `Plane#close`,
+  `Plane#family_destroy` e `Widget#close` aspettano che nessuna operazione sia in corso se un'operazione in corso non
+  è del chiamante (strada «Rinvio, due code», scelta dell'utente del 2026-12-13 dopo i pareri di Fable e GPT;
+  `Guard.deferral`, `Guard::IdleJob`), e `Context#drop_planes` solleva solo nel thread principale dentro un trap
+  ([lezioni.md](lezioni.md), «Scelte di design chiuse»). 3 mutanti fermati su 3, poi 3 su 3, 3 su 3 e 1 su 1 nei
+  fix delle review; tre giri di `3_independent-review` con GPT high e verify Sonnet xhigh (5 finding, poi 4, poi 3,
+  tutti corretti; l'ultimo commit di fix non ha avuto una review propria) e un `2_work-verify` PASS (9 prove con
+  segnali mandati da fuori; con la lib di `master` 3 SIGSEGV e un blocco). Il lotto ha aperto ICH-733 (gruppo AW di
   [piano.md](piano.md)). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-13, dopo il lotto 41 (ICH-682 a Done; aperte ICH-725 e ICH-726), restano 31 issue aperte: nessuna in
-  un lotto, 29 in Backlog (25 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603, ICH-719,
-  ICH-725 e ICH-726), ICH-463 e ICH-542 in Blocked.
+- Al 2026-12-14, dopo il lotto 42 (ICH-725 a Done; aperta ICH-733), restano 31 issue aperte: nessuna in un lotto,
+  29 in Backlog (27 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463
+  e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 

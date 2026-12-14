@@ -148,6 +148,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   controllo e un inserimento in due chiamate (`any?`, poi `<<`) lasciano una finestra a un gestore `trap`, che gira
   al ritorno del metodo C: la coda di `Guard` è un Hash per identità, e `[]=` controlla e inserisce in una sola
   chiamata C (review della PR #77).
+- Attorno a un distruttore C lo stato «chiuso» dei wrapper si scrive prima della chiamata, e dopo resta solo la
+  pulizia che può mancare (callback, registro). Un'eccezione asincrona (un gestore `trap` che solleva,
+  `Thread#raise`) arriva al ritorno di una chiamata qualsiasi, anche dentro un `ensure`: con lo stato scritto dopo
+  il C restano wrapper aperti su piani liberati, e un lavoro rimasto in coda chiama di nuovo il distruttore. Se la
+  scrittura prima del C è un ciclo su più oggetti, il ciclo ha un `rescue` che li riapre, perché il C non è partito
+  (`Plane#family_destroy_now` con `Plane#mark_closed!`). La generazione del contesto avanza prima del C e di nuovo
+  dopo. `$!` non dice se un'eccezione è in volo: dentro un `rescue` di chi chiama è un'eccezione già gestita. Nelle
+  tre review della PR #78 ogni fix di una finestra ne ha aperta un'altra accanto: per un fix di questo tipo scrivi
+  la spec dell'interruzione sia prima sia dopo la chiamata C (lotto 42).
 
 ## Test e coverage
 
@@ -605,7 +614,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `focus_prev`), mentre Tab resta consumato se c'era un candidato (`focus_key` chiama `cycle_focus`).
 - Chiusure da un gestore `trap` e Fiber sospesi (ICH-540 e ICH-541, lotto 31, PR #66, scelte dell'utente del
   2026-12-07 dopo il parere di `trinity:deep-reasoner`). ICH-540, «Rinvio + errore»: da un gestore che ha interrotto
-  un'operazione del thread principale (`Guard.interrupting?`: sonda `Mutex.new.synchronize` più `running_here?`),
+  un'operazione del thread principale (`Guard.deferral` risponde `:fiber`, dal lotto 42; prima era
+  `Guard.interrupting?`: sonda `Mutex.new.synchronize` più `running_here?`),
   `Plane#close`, `Plane#family_destroy` e `Widget#close` vanno in coda (`Guard.later`) e girano nella forma immediata
   (`close_now`, `family_destroy_now`) all'uscita della `Guard.run` più esterna del Fiber interrotto; fino ad allora
   l'oggetto risulta aperto. `Context#drop_planes` dal gestore solleva `ContextError`. Ogni metodo di `Tabbed`, `Tree`
@@ -627,7 +637,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   conta le `own` `Guard.run` del chiamante: `Visual#stream` passa `own_runs: 1`, perché apre la sua `Guard.run`
   subito prima di `visual_guard`. Scartati: `running_here?` senza `own` (la proposta della issue: con `stream` rinvia
   sempre, e la coda di `Guard` si svuota solo con `@ops` vuoto in tutto il processo, quindi un `close` da un altro
-  thread durante `stream` aspettava le operazioni degli altri thread); `Guard.interrupting?` (vero solo in un trap:
+  thread durante `stream` aspettava le operazioni degli altri thread); `Guard.interrupting?` (dal lotto 42
+  `Guard.deferral`; vero solo in un trap:
   una consegna che non viene da un trap, come il `TracePoint` delle spec, lasciava il use-after-free); `visual_guard`
   fuori dalla `Guard.run` di `stream` (`ncvisual_destroy` dopo un `notcurses_stop` rinviato). Limite nello YARD di
   `Visual#close`: dentro un'altra operazione del thread la distruzione va in coda anche se quell'operazione non usa
@@ -649,7 +660,31 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   trap); un segno per thread o per Fiber in `Guard.run` (non vede il thread nuovo né il worker); il limite nello
   YARD; l'opzione B, `own_runs: 1` nei pin nuovi (indeboliva 6 esempi di ICH-668). Limite nello YARD: un Fiber
   sospeso dentro un metodo del visual tiene il visual e il close del contesto fino alla ripresa. Lo stesso difetto
-  per `Plane#close` è ICH-725.
+  per `Plane#close` lo chiude ICH-725 (voce sotto).
+- Chiusure di piani e widget con un'operazione di altri in corso (ICH-725, lotto 42, PR #78, scelte dell'utente del
+  2026-12-13 dopo i pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). Strada «Rinvio, due code»:
+  `Guard.deferral` risponde `nil` (chiusura subito), `:fiber` (gestore con la `run` interrotta sulla sua pila: va in
+  `Guard.later`, come ICH-540) o `:idle` (un'operazione in corso non è sulla pila del chiamante, e il chiamante è in
+  un trap o in un thread non principale: `Guard.defer_idle` mette un `Guard::IdleJob` nella coda `@pending`, eseguito
+  quando `@ops` è vuoto). Vale per `Plane#close`, `Plane#family_destroy` e `Widget#close`; `Context#drop_planes`
+  solleva `ContextError` solo nel thread principale dentro un trap, e da un altro thread aspetta come prima. Il ramo
+  `:idle` non entra in `Guard.run`: un Thread creato dal gestore durante una chiamata senza GVL aspetterebbe la
+  porta del principale, fermo nel `join` (blocco provato, anche su `master`); per questo `family_destroy` fa lì a
+  mano i controlli «chiuso, non posseduto, callback». Un `IdleJob` resta in coda finché non ha finito, ha un solo
+  esecutore (`@claims`, rilasciato con una sola chiamata C) e trasforma un errore del wrapper in un avviso su
+  stderr: chi svuota la coda è un'operazione estranea. Ordine fra le due code: un lavoro aspetta solo le chiamate di
+  `later` chieste prima di lui (`IdleJob#after`, non riscritto da una richiesta ripetuta), e `Guard.resume` esegue i
+  lavori pronti dopo ogni chiamata di `later`. Costo: `putegc("x")` invariato (36,3–36,7 ms sul branch, 35,1–36,5 ms
+  su `master` con `benchmark/plane_writes.rb`). Limiti nello YARD, accettati dall'utente: un Fiber o un Enumerator
+  creato fuori dal gestore e ripreso dentro chiude subito; un gestore diretto chiude alla fine della sua operazione
+  anche se un altro thread usa il piano (resta ICH-540); un thread può entrare in un'operazione fra il controllo e
+  la distruzione; con un altro thread dentro un'operazione un `Widget#close` chiesto prima da un Fiber nuovo aspetta
+  quel thread e il `family_destroy` del gestore no, e solleva `PlaneError`. Scartati: «PIN» come ICH-682 (+10–18%
+  su `putegc`, 135 `Guard.run` da cambiare, non copre i piani letti con `address_ptr`); una sola coda a riposo
+  (rinvia anche nel thread principale e cambia 2 esempi di ICH-540); un segno per thread o per Fiber; il solo YARD;
+  `drop_planes` che solleva per ogni operazione di altri (28 `ContextError` su 40 da un thread in un'app che
+  disegna); l'errore della distruzione a riposo che esce dall'operazione che svuota la coda. La stessa finestra
+  nella pulizia di `Widget#close_now` è ICH-733.
 
 ## Review
 
