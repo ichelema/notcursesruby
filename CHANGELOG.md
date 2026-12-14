@@ -17,9 +17,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   risolve in `:pixel` riducono il piano allo sprixel dentro il C, fuori dalle guardie di ICH-637: chiamati da un
   callback di resize durante `Plane#rotate_cw` o `#rotate_ccw` dello stesso piano davano SIGSEGV, o «double free
   or corruption» con lo stream. Ora sollevano `PlaneError` prima della chiamata C; dopo la rotazione lo stesso blit
-  riesce. `Visual#stream` controlla anche dopo ogni frame: una rotazione cominciata a stream avviato e ancora in
-  corso (un Fiber sospeso nel callback di resize) ferma lo stream con `PlaneError`. I blitter di celle e il blit
-  `:pixel` con `child: true` restano permessi.
+  riesce. `Visual#stream` controlla anche dopo ogni frame che continua: una rotazione cominciata a stream avviato
+  e ancora in corso (un Fiber sospeso nel callback di resize) ferma lo stream con `PlaneError`; se il blocco ha
+  restituito `:stop`, lo stream restituisce `false` come sempre. I blitter di celle e il blit `:pixel` con
+  `child: true` restano permessi. Per `blit_rgb_packed` da un callback vale il limite qui sotto.
 
 ### Known limitations
 
@@ -27,6 +28,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   o un blit `:pixel`, da un callback di resize, sul piano temporaneo della rotazione, che lì è il primo della pila
   (`Context#top`) (ICH-734); i widget che ridimensionano dal C il piano in rotazione, per esempio `Tabbed#redraw`
   sul piano del contenuto (ICH-735).
+- `Visual.blit_rgb_packed` chiamato da un callback di notcurses (per esempio un callback di resize) solleva sempre
+  `VisualError`, anche dopo aver disegnato, perché chiude il suo visual temporaneo con `Visual#close` (ICH-736). Un
+  errore del blit, come il `PlaneError` del piano in rotazione, resta in `cause`. Presente anche prima.
 
 ## [0.2.0] - 2026-12-14
 

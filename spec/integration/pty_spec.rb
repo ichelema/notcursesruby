@@ -1884,6 +1884,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         draw = {
           blit: -> { vis.blit(plane: pl, blitter: :pixel) },
           blit_rgba: -> { Notcurses::Visual.blit_rgba(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_bgrx: -> { Notcurses::Visual.blit_bgrx(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_rgb_loose: -> { Notcurses::Visual.blit_rgb_loose(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_rgb_packed: -> { Notcurses::Visual.blit_rgb_packed(rgba[0, 16 * 8 * 3], plane: pl, rows: 16, cols: 8, blitter: :pixel) },
           stream: -> { film.stream(plane: pl, blitter: :pixel, scale: :none) { :stop } },
           half: -> { vis.blit(plane: pl, blitter: :half) },
           child: -> { vis.blit(plane: pl, blitter: :pixel, child: true) }
@@ -1896,8 +1899,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           begin
             draw.call
             puts "callback: nessun errore, dims #{pl.dims.inspect}"
-          rescue Notcurses::PlaneError => e
-            puts "callback: PlaneError #{e.message}"
+          rescue Notcurses::Error => e
+            puts "callback: #{e.class.name[/\w+\z/]} #{e.message}"
+            puts "callback: causa #{e.cause.class.name[/\w+\z/]} #{e.cause.message}" if e.cause
             puts "callback: dims #{pl.dims.inspect}"
           end
         end
@@ -1929,8 +1933,22 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     end
   end
 
-  it "Visual.blit_rgba con :pixel sul piano in rotazione solleva PlaneError (prima: SIGSEGV)" do
-    expect_pixel_refused("il blit :pixel", call: "rotate_cw", how: :blit_rgba)
+  %i[blit_rgba blit_bgrx blit_rgb_loose].each do |how|
+    it "Visual.#{how} con :pixel sul piano in rotazione solleva PlaneError (prima: SIGSEGV)" do
+      expect_pixel_refused("il blit :pixel", call: "rotate_cw", how: how)
+    end
+  end
+
+  # Review di ICH-681: blit_rgb_packed chiude il suo visual temporaneo con Visual#close, che dentro un callback di
+  # notcurses solleva VisualError (ICH-736): quell'errore copre il PlaneError della guardia, che resta in cause. Il
+  # blit è rifiutato lo stesso, prima del C.
+  it "Visual.blit_rgb_packed con :pixel sul piano in rotazione non disegna: da un callback il PlaneError resta in cause" do
+    out, status, timed_out = run_child(rotating_pixel_script(how: :blit_rgb_packed), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("callback: VisualError Visual#close non è permesso dentro un callback",
+      "callback: causa PlaneError il blit :pixel durante Plane#rotate_cw dello stesso piano",
+      "callback: dims [20, 20]", "dopo la rotazione: dims [20, 20]", "di nuovo: ok", "fine")
+    expect(status.exitstatus).to eq(0), out
   end
 
   it "Visual#stream con :pixel sul piano in rotazione solleva PlaneError (prima: double free)" do
@@ -1951,9 +1969,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # ICH-681, parere sul piano: lo stream è già partito quando un Fiber comincia la rotazione e resta sospeso nel
   # callback di resize. Il controllo all'ingresso di stream è già passato: senza quello dopo ogni frame, il frame 2
   # riduceva il piano e alla ripresa del Fiber rotate_merge scriveva 400 celle («free(): corrupted unsorted chunks»).
-  def rotating_stream_fiber_script
+  def rotating_stream_fiber_script(stop: false)
     video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
-    "VIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: false) + <<~'RUBY'
+    "VIDEO = #{video.dump}\nSTOP = #{stop}\n" + pixel_terminal_script(kitty: false) + <<~'RUBY'
       Process.setrlimit(:CORE, 0)
       Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
         pl = nc.stdplane.create_child(rows: 10, cols: 40)
@@ -1973,7 +1991,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         end
         frames = 0
         begin
-          film.stream(plane: pl, blitter: :pixel, scale: :none) do
+          finished = film.stream(plane: pl, blitter: :pixel, scale: :none) do
             frames += 1
             if frames == 1
               pl.erase
@@ -1982,9 +2000,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
               fiber.resume
               puts "rotazione sospesa: #{suspended}"
             end
-            nil
+            STOP ? :stop : nil
           end
-          puts "stream: nessun errore dopo #{frames} frame"
+          puts "stream: #{finished ? "finito" : "fermato dal blocco"} dopo #{frames} frame"
         rescue Notcurses::PlaneError => e
           puts "stream: PlaneError dopo #{frames} frame: #{e.message}"
         end
@@ -2001,6 +2019,16 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("rotazione sospesa: true",
       "stream: PlaneError dopo 1 frame: lo stream :pixel durante Plane#rotate_cw dello stesso piano",
+      "fiber: rotate_cw ok, dims [20, 20]", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # Review di ICH-681: dopo :stop il C esce senza altri blit (ffmpeg.c:544-549), quindi il controllo dopo il frame
+  # non serve e stream restituisce false come dice il suo YARD (prima: PlaneError).
+  it "Visual#stream con :pixel fermato dal blocco restituisce false anche con il piano in rotazione (ICH-681)" do
+    out, status, timed_out = run_child(rotating_stream_fiber_script(stop: true), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("rotazione sospesa: true", "stream: fermato dal blocco dopo 1 frame",
       "fiber: rotate_cw ok, dims [20, 20]", "fine")
     expect(status.exitstatus).to eq(0), out
   end
