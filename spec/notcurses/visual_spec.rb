@@ -969,6 +969,29 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe ".blit_rgba, .blit_bgrx, .blit_rgb_loose, .blit_rgb_packed" do
+      # La funzione C che crea il visual temporaneo di ogni blit_*.
+      temporaries = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba,
+                     blit_rgb_loose: :ncvisual_from_rgba, blit_rgb_packed: :ncvisual_from_rgb_packed}
+
+      def one_pixel(blit) = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
+
+      # Gli indirizzi dei ncvisual* che Notcurses::FFI.create restituisce, nell'ordine delle chiamate.
+      def spy_created(create)
+        [].tap do |created|
+          allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
+        end
+      end
+
+      # Gli indirizzi passati a ncvisual_destroy; NULL è 0, e lì il C non fa niente (visual.c:1231-1232).
+      def spy_destroyed
+        [].tap do |destroyed|
+          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+            destroyed << ptr.address
+            m.call(ptr)
+          end
+        end
+      end
+
       it "disegnano pixel in memoria sul piano e lo restituiscono" do
         nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
           colors = -> { [cell(plane, 0, 0)[1], cell(plane, 0, 1)[1]] }
@@ -1021,17 +1044,10 @@ RSpec.describe Notcurses::Visual do
       # ICH-736: blit_rgb_packed creava il temporaneo con from_rgb_packed, fuori da handle_interrupt.
       it "un Thread#raise al ritorno della creazione distrugge una volta il visual temporaneo" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
-          blits = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba, blit_rgb_loose: :ncvisual_from_rgba,
-                   blit_rgb_packed: :ncvisual_from_rgb_packed}
-          blits.each do |blit, create|
-            px = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
-            destroyed = []
-            allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-              destroyed << ptr.address
-              m.call(ptr)
-            end
+          temporaries.each do |blit, create|
+            destroyed = spy_destroyed
             result, created = NcHelpers.raise_at_c_return(create) do
-              described_class.public_send(blit, px, plane: plane, rows: 1, cols: 1, blitter: :ascii)
+              described_class.public_send(blit, one_pixel(blit), plane: plane, rows: 1, cols: 1, blitter: :ascii)
               :finito
             end
             expect([blit, result, destroyed]).to eq([blit, "interrotto", created])
@@ -1045,21 +1061,13 @@ RSpec.describe Notcurses::Visual do
       # senza un null? nell'ensure il blocco finisce senza interruzioni.
       it "un Thread#raise nell'ensure prima della distruzione non lascia allocato il visual temporaneo (ICH-736)" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
-          blits = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba, blit_rgb_loose: :ncvisual_from_rgba,
-                   blit_rgb_packed: :ncvisual_from_rgb_packed}
-          blits.each do |blit, create|
-            px = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
-            created = []
-            destroyed = []
-            allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
-            allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-              destroyed << ptr.address
-              m.call(ptr)
-            end
+          temporaries.each do |blit, create|
+            created = spy_created(create)
+            destroyed = spy_destroyed
             checks = 0
             on_temporary = ->(tp) { tp.self.is_a?(::FFI::Pointer) && created.include?(tp.self.address) && (checks += 1) == 2 }
             NcHelpers.raise_at_c_return(:null?, filter: on_temporary) do
-              described_class.public_send(blit, px, plane: plane, rows: 1, cols: 1, blitter: :ascii)
+              described_class.public_send(blit, one_pixel(blit), plane: plane, rows: 1, cols: 1, blitter: :ascii)
             end
             expect([blit, created.size, destroyed]).to eq([blit, 1, created])
           end
@@ -1072,15 +1080,8 @@ RSpec.describe Notcurses::Visual do
         nc.stdplane.create_child(rows: 1, cols: 2) do |target|
           nc.stdplane.create_child(rows: 2, cols: 4, y: 2) do |parent|
             child = parent.create_child(rows: 1, cols: 1)
-            created = []
-            destroyed = []
-            allow(ffi).to receive(:ncvisual_from_rgb_packed).and_wrap_original do |m, *args|
-              m.call(*args).tap { |ptr| created << ptr.address }
-            end
-            allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-              destroyed << ptr.address
-              m.call(ptr)
-            end
+            created = spy_created(:ncvisual_from_rgb_packed)
+            destroyed = spy_destroyed
             results = []
             child.set_resize_callback do
               results << described_class.blit_rgb_packed(rgba([0x11, 0x22, 0x33], [0x44, 0x55, 0x66]), plane: target,
@@ -1100,15 +1101,8 @@ RSpec.describe Notcurses::Visual do
 
       it "distruggono il visual temporaneo anche se il blit fallisce o solleva" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
-          created = []
-          destroyed = []
-          allow(ffi).to receive(:ncvisual_from_rgb_packed).and_wrap_original do |m, *args|
-            m.call(*args).tap { |ptr| created << ptr.address }
-          end
-          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-            destroyed << ptr.address
-            m.call(ptr)
-          end
+          created = spy_created(:ncvisual_from_rgb_packed)
+          destroyed = spy_destroyed
           blit = -> { described_class.blit_rgb_packed(rgba([1, 2, 3]), plane: plane, rows: 1, cols: 1, blitter: :ascii) }
           blit.call
           allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
@@ -1122,11 +1116,7 @@ RSpec.describe Notcurses::Visual do
 
       it "se il C non crea il visual temporaneo sollevano VisualError con il nome della funzione e non distruggono niente" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
-          destroyed = []
-          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-            destroyed << ptr.address
-            m.call(ptr) # con NULL il C non fa niente (visual.c:1231-1232)
-          end
+          destroyed = spy_destroyed
           allow(ffi).to receive(:ncvisual_from_rgba).and_return(::FFI::Pointer::NULL)
           allow(ffi).to receive(:ncvisual_from_rgb_packed).and_return(::FFI::Pointer::NULL)
           px = rgba([1, 2, 3, 255])
