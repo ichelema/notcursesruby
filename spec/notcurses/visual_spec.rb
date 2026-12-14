@@ -43,6 +43,15 @@ RSpec.describe Notcurses::Visual do
       expect { described_class.from_sixel("#0~", rows: 6, cols: 1) }.to raise_error(Notcurses::ClosedError)
       expect { described_class.media_default_blitter }.to raise_error(Notcurses::ClosedError)
     end
+
+    # ICH-736: blit_rgb_packed controllava il contesto prima degli argomenti; ora fa come gli altri blit_*.
+    it "blit_rgb_packed su un piano del contesto chiuso valida gli argomenti, poi solleva ClosedError" do
+      plane = NcHelpers.open_context { |ctx| ctx.stdplane.create_child(rows: 1, cols: 1) }
+      args = {plane: plane, rows: 1, cols: 1, blitter: :ascii}
+      expect { described_class.blit_rgb_packed("\1\2\3", alpha: 300, **args) }.to raise_error(ArgumentError, /alpha/)
+      expect { described_class.blit_rgb_packed("\1\2", **args) }.to raise_error(ArgumentError, /byte/)
+      expect { described_class.blit_rgb_packed("\1\2\3", **args) }.to raise_error(Notcurses::ClosedError, /Plane/)
+    end
   end
 
   context "con un contesto" do
@@ -1009,22 +1018,129 @@ RSpec.describe Notcurses::Visual do
 
       # ICH-569: un'eccezione asincrona al ritorno di ncvisual_from_rgba, prima dell'ensure, lasciava allocato il
       # visual temporaneo della geometria.
-      it "un Thread#raise al ritorno di ncvisual_from_rgba distrugge una volta il visual temporaneo" do
+      # ICH-736: blit_rgb_packed creava il temporaneo con from_rgb_packed, fuori da handle_interrupt.
+      it "un Thread#raise al ritorno della creazione distrugge una volta il visual temporaneo" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
-          px = rgba([1, 2, 3, 255])
-          %i[blit_rgba blit_bgrx blit_rgb_loose].each do |blit|
+          blits = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba, blit_rgb_loose: :ncvisual_from_rgba,
+                   blit_rgb_packed: :ncvisual_from_rgb_packed}
+          blits.each do |blit, create|
+            px = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
             destroyed = []
             allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
               destroyed << ptr.address
               m.call(ptr)
             end
-            result, created = NcHelpers.raise_at_c_return(:ncvisual_from_rgba) do
+            result, created = NcHelpers.raise_at_c_return(create) do
               described_class.public_send(blit, px, plane: plane, rows: 1, cols: 1, blitter: :ascii)
               :finito
             end
             expect([blit, result, destroyed]).to eq([blit, "interrotto", created])
             expect(created.first).not_to eq(0)
           end
+        end
+      end
+
+      # ICH-736: l'ensure di blit_buffer chiamava src.null? prima di ncvisual_destroy, e un'eccezione asincrona al
+      # ritorno di null? saltava la distruzione. Il thread si ferma al secondo null? sul puntatore del temporaneo:
+      # senza un null? nell'ensure il blocco finisce senza interruzioni.
+      it "un Thread#raise nell'ensure prima della distruzione non lascia allocato il visual temporaneo (ICH-736)" do
+        nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
+          blits = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba, blit_rgb_loose: :ncvisual_from_rgba,
+                   blit_rgb_packed: :ncvisual_from_rgb_packed}
+          blits.each do |blit, create|
+            px = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
+            created = []
+            destroyed = []
+            allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
+            allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+              destroyed << ptr.address
+              m.call(ptr)
+            end
+            checks = 0
+            on_temporary = ->(tp) { tp.self.is_a?(::FFI::Pointer) && created.include?(tp.self.address) && (checks += 1) == 2 }
+            NcHelpers.raise_at_c_return(:null?, filter: on_temporary) do
+              described_class.public_send(blit, px, plane: plane, rows: 1, cols: 1, blitter: :ascii)
+            end
+            expect([blit, created.size, destroyed]).to eq([blit, 1, created])
+          end
+        end
+      end
+
+      # ICH-736: da un callback blit_rgb_packed chiudeva il temporaneo con Visual#close, che lì solleva VisualError:
+      # disegnava, sollevava e lasciava il temporaneo allocato fino alla chiusura del contesto.
+      it "blit_rgb_packed da un callback di resize disegna, restituisce il piano e distrugge il temporaneo (ICH-736)" do
+        nc.stdplane.create_child(rows: 1, cols: 2) do |target|
+          nc.stdplane.create_child(rows: 2, cols: 4, y: 2) do |parent|
+            child = parent.create_child(rows: 1, cols: 1)
+            created = []
+            destroyed = []
+            allow(ffi).to receive(:ncvisual_from_rgb_packed).and_wrap_original do |m, *args|
+              m.call(*args).tap { |ptr| created << ptr.address }
+            end
+            allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+              destroyed << ptr.address
+              m.call(ptr)
+            end
+            results = []
+            child.set_resize_callback do
+              results << described_class.blit_rgb_packed(rgba([0x11, 0x22, 0x33], [0x44, 0x55, 0x66]), plane: target,
+                rows: 1, cols: 2, blitter: :ascii)
+            rescue Notcurses::Error => e
+              results << e
+            end
+            parent.resize(3, 5)
+            expect(results.size).to eq(1)
+            expect(results.first).to equal(target)
+            expect([cell(target, 0, 0)[1], cell(target, 0, 1)[1]]).to eq([0x112233, 0x445566])
+            expect(created.size).to eq(1)
+            expect(destroyed).to eq(created)
+          end
+        end
+      end
+
+      it "distruggono il visual temporaneo anche se il blit fallisce o solleva" do
+        nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
+          created = []
+          destroyed = []
+          allow(ffi).to receive(:ncvisual_from_rgb_packed).and_wrap_original do |m, *args|
+            m.call(*args).tap { |ptr| created << ptr.address }
+          end
+          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+            destroyed << ptr.address
+            m.call(ptr)
+          end
+          blit = -> { described_class.blit_rgb_packed(rgba([1, 2, 3]), plane: plane, rows: 1, cols: 1, blitter: :ascii) }
+          blit.call
+          allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
+          expect { blit.call }.to raise_error(Notcurses::VisualError, /ncvisual_blit/)
+          allow(ffi).to receive(:ncvisual_blit).and_raise(RuntimeError, "dal blit")
+          expect { blit.call }.to raise_error(RuntimeError, "dal blit")
+          expect(created.size).to eq(3)
+          expect(destroyed).to eq(created)
+        end
+      end
+
+      it "se il C non crea il visual temporaneo sollevano VisualError con il nome della funzione e non distruggono niente" do
+        nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
+          destroyed = []
+          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+            destroyed << ptr.address
+            m.call(ptr) # con NULL il C non fa niente (visual.c:1231-1232)
+          end
+          allow(ffi).to receive(:ncvisual_from_rgba).and_return(::FFI::Pointer::NULL)
+          allow(ffi).to receive(:ncvisual_from_rgb_packed).and_return(::FFI::Pointer::NULL)
+          px = rgba([1, 2, 3, 255])
+          {
+            -> { described_class.blit_rgba(px, plane: plane, rows: 1, cols: 1) } => "ncvisual_blit: ncvisual_from_rgba",
+            -> { described_class.blit_bgrx(px, plane: plane, rows: 1, cols: 1) } => "ncblit_bgrx: ncvisual_from_rgba",
+            -> { described_class.blit_rgb_loose(px, plane: plane, rows: 1, cols: 1) } => "ncblit_rgb_loose: ncvisual_from_rgba",
+            -> { described_class.blit_rgb_packed(px[0, 3], plane: plane, rows: 1, cols: 1) } =>
+              "ncvisual_blit: ncvisual_from_rgb_packed"
+          }.each do |blit, what|
+            expect(&blit).to raise_error(Notcurses::VisualError, "#{what} ha restituito NULL")
+          end
+          expect(destroyed.uniq).to eq([0])
+          allow(ffi).to receive(:ncvisual_from_rgba).and_call_original # l'after del gruppo crea il let visual
         end
       end
 
