@@ -1863,4 +1863,173 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(out.lines.grep(/^cursor: false/)).to eq(%w[write backspace move_left].map { |op| "cursor: false #{op} \"\\e[?25l\"\n" })
     expect(out).to include('cursor: true write "\e[?25h"', "fine")
   end
+
+  # ICH-681. Un blit :pixel riduce il piano allo sprixel dentro il C (visual.c:1127), fuori dalle guardie di
+  # ICH-637. Sul piano in rotazione rotate_merge copiava poi le celle con le dimensioni vecchie (fill.c:448-451):
+  # SIGSEGV, o «double free or corruption» con stream. Il callback di resize del figlio esegue HOW una volta sola,
+  # durante CALL; dopo la rotazione lo script ripete HOW, che deve riuscire. Il piano è 10x40: un piano 10x20 ruota
+  # nelle stesse dimensioni e il C non chiama i callback (notcurses.c:867-870).
+  def rotating_pixel_script(how:, call: "rotate_cw", kitty: false)
+    video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+    "HOW = #{how.inspect}\nCALL = #{call.inspect}\nVIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+      Process.setrlimit(:CORE, 0)
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        puts "pixel #{nc.pixel_support}"
+        pl = nc.stdplane.create_child(rows: 10, cols: 40)
+        10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+        child = pl.create_child(rows: 1, cols: 1)
+        rgba = "\xff".b * (16 * 8 * 4) # 16x8 pixel: una cella
+        vis = Notcurses::Visual.from_rgba(rgba, rows: 16, cols: 8)
+        film = Notcurses::Visual.from_file(VIDEO) if HOW == :stream
+        draw = {
+          blit: -> { vis.blit(plane: pl, blitter: :pixel) },
+          blit_rgba: -> { Notcurses::Visual.blit_rgba(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_bgrx: -> { Notcurses::Visual.blit_bgrx(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_rgb_loose: -> { Notcurses::Visual.blit_rgb_loose(rgba, plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          blit_rgb_packed: -> { Notcurses::Visual.blit_rgb_packed(rgba[0, 16 * 8 * 3], plane: pl, rows: 16, cols: 8, blitter: :pixel) },
+          stream: -> { film.stream(plane: pl, blitter: :pixel, scale: :none) { :stop } },
+          half: -> { vis.blit(plane: pl, blitter: :half) },
+          child: -> { vis.blit(plane: pl, blitter: :pixel, child: true) }
+        }.fetch(HOW)
+        calls = 0
+        child.set_resize_callback do
+          calls += 1
+          next unless calls == 1
+
+          begin
+            draw.call
+            puts "callback: nessun errore, dims #{pl.dims.inspect}"
+          rescue Notcurses::Error => e
+            puts "callback: #{e.class.name[/\w+\z/]} #{e.message}"
+            puts "callback: causa #{e.cause.class.name[/\w+\z/]} #{e.cause.message}" if e.cause
+            puts "callback: dims #{pl.dims.inspect}"
+          end
+        end
+        pl.public_send(CALL)
+        puts "callback chiamato: #{calls.positive?}"
+        puts "dopo la rotazione: dims #{pl.dims.inspect}"
+        child.set_resize_callback(callback: nil)
+        draw.call # a rotazione finita la guardia è spenta: il consiglio del messaggio è vero
+        puts "di nuovo: ok, dims #{pl.dims.inspect}"
+        GC.start
+        pl.close
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  def expect_pixel_refused(what, call:, **opts)
+    out, status, timed_out = run_child(rotating_pixel_script(call: call, **opts), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("callback: PlaneError #{what} durante Plane##{call} dello stesso piano",
+      "riprova dopo la rotazione", "callback: dims [20, 20]", "callback chiamato: true",
+      "dopo la rotazione: dims [20, 20]", "di nuovo: ok", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  %w[rotate_cw rotate_ccw].product([false, true]).each do |call, kitty|
+    it "Visual#blit con :pixel sul piano in #{call} solleva PlaneError (#{kitty ? "kitty" : "sixel"}; prima: SIGSEGV)" do
+      expect_pixel_refused("il blit :pixel", call: call, how: :blit, kitty: kitty)
+    end
+  end
+
+  %i[blit_rgba blit_bgrx blit_rgb_loose].each do |how|
+    it "Visual.#{how} con :pixel sul piano in rotazione solleva PlaneError (prima: SIGSEGV)" do
+      expect_pixel_refused("il blit :pixel", call: "rotate_cw", how: how)
+    end
+  end
+
+  # Review di ICH-681: blit_rgb_packed chiude il suo visual temporaneo con Visual#close, che dentro un callback di
+  # notcurses solleva VisualError (ICH-736): quell'errore copre il PlaneError della guardia, che resta in cause. Il
+  # blit è rifiutato lo stesso, prima del C.
+  it "Visual.blit_rgb_packed con :pixel sul piano in rotazione non disegna: da un callback il PlaneError resta in cause" do
+    out, status, timed_out = run_child(rotating_pixel_script(how: :blit_rgb_packed), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("callback: VisualError Visual#close non è permesso dentro un callback",
+      "callback: causa PlaneError il blit :pixel durante Plane#rotate_cw dello stesso piano",
+      "callback: dims [20, 20]", "dopo la rotazione: dims [20, 20]", "di nuovo: ok", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it "Visual#stream con :pixel sul piano in rotazione solleva PlaneError (prima: double free)" do
+    expect_pixel_refused("lo stream :pixel", call: "rotate_cw", how: :stream)
+  end
+
+  # I blitter di celle non ridimensionano il piano, e child: true disegna in un piano nuovo: restano permessi.
+  {half: "un blit di celle", child: "un blit :pixel con child: true"}.each do |how, name|
+    it "#{name} sul piano in rotazione resta permesso (ICH-681)" do
+      out, status, timed_out = run_child(rotating_pixel_script(how: how), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(out).to include("callback: nessun errore, dims [20, 20]", "dopo la rotazione: dims [20, 20]",
+        "di nuovo: ok", "fine")
+      expect(status.exitstatus).to eq(0), out
+    end
+  end
+
+  # ICH-681, parere sul piano: lo stream è già partito quando un Fiber comincia la rotazione e resta sospeso nel
+  # callback di resize. Il controllo all'ingresso di stream è già passato: senza quello dopo ogni frame, il frame 2
+  # riduceva il piano e alla ripresa del Fiber rotate_merge scriveva 400 celle («free(): corrupted unsorted chunks»).
+  def rotating_stream_fiber_script(stop: false)
+    video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+    "VIDEO = #{video.dump}\nSTOP = #{stop}\n" + pixel_terminal_script(kitty: false) + <<~'RUBY'
+      Process.setrlimit(:CORE, 0)
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        pl = nc.stdplane.create_child(rows: 10, cols: 40)
+        child = pl.create_child(rows: 1, cols: 1)
+        film = Notcurses::Visual.from_file(VIDEO)
+        fiber = nil
+        suspended = false
+        child.set_resize_callback do
+          if Fiber.current.equal?(fiber) && !suspended
+            suspended = true
+            Fiber.yield
+          end
+        end
+        fiber = Fiber.new do
+          pl.rotate_cw
+          puts "fiber: rotate_cw ok, dims #{pl.dims.inspect}"
+        end
+        frames = 0
+        begin
+          finished = film.stream(plane: pl, blitter: :pixel, scale: :none) do
+            frames += 1
+            if frames == 1
+              pl.erase
+              pl.resize(10, 40)
+              10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+              fiber.resume
+              puts "rotazione sospesa: #{suspended}"
+            end
+            STOP ? :stop : nil
+          end
+          puts "stream: #{finished ? "finito" : "fermato dal blocco"} dopo #{frames} frame"
+        rescue Notcurses::PlaneError => e
+          puts "stream: PlaneError dopo #{frames} frame: #{e.message}"
+        end
+        fiber.resume
+        GC.start
+        pl.close
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  it "Visual#stream con :pixel si ferma con PlaneError se la rotazione del piano comincia a stream avviato (ICH-681)" do
+    out, status, timed_out = run_child(rotating_stream_fiber_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("rotazione sospesa: true",
+      "stream: PlaneError dopo 1 frame: lo stream :pixel durante Plane#rotate_cw dello stesso piano",
+      "fiber: rotate_cw ok, dims [20, 20]", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # Review di ICH-681: dopo :stop il C esce senza altri blit (ffmpeg.c:544-549), quindi il controllo dopo il frame
+  # non serve e stream restituisce false come dice il suo YARD (prima: PlaneError).
+  it "Visual#stream con :pixel fermato dal blocco restituisce false anche con il piano in rotazione (ICH-681)" do
+    out, status, timed_out = run_child(rotating_stream_fiber_script(stop: true), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("rotazione sospesa: true", "stream: fermato dal blocco dopo 1 frame",
+      "fiber: rotate_cw ok, dims [20, 20]", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
 end
