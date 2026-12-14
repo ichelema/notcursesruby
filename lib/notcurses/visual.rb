@@ -1024,7 +1024,9 @@ module Notcurses
     # Il wrapper sposta il piano dopo la chiamata C: un render da un gestore
     # +trap+ arrivato in mezzo mostra il bitmap ancora nell'origine, e se il
     # gestore solleva il piano resta lì. Con un blit fallito il piano non si
-    # sposta.
+    # sposta. Un move del piano fatto durante il blit da un callback di
+    # resize di un figlio vale solo sugli assi non simbolici: sugli altri
+    # vale l'area di prima del blit.
     #
     # Bug di 3.0.17 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
@@ -1524,10 +1526,17 @@ module Notcurses
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
             aligns = unalign!(vopts)
             area = plane.dims
+            origin = plane.yx
             begin
               result = yield
               drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
-              align_in!(plane, area, aligns, [0, 0]) if drawn && !plane.closed?
+              if drawn && !plane.closed?
+                # un callback di resize può aver spostato il piano: sugli assi simbolici vale l'area di prima
+                moved = plane.yx.zip(origin, aligns).map do |now, before, align|
+                  (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - before
+                end
+                align_in!(plane, area, aligns, moved)
+              end
               next result
             ensure
               plane.clear_cut_lefts! unless plane.closed?
@@ -1584,9 +1593,11 @@ module Notcurses
       # {unalign!} mettono le sue dimensioni dentro area, le dimensioni di
       # prima: come ncplane_create mette il piano di child: true nel genitore
       # (visual.c:1166-1184). Un asse con un'eccedenza resta all'inizio.
-      # shift è lo spostamento già applicato da una chiamata precedente
-      # (stream): lo spostamento è relativo, e un move fatto da altri resta.
-      # @return [Array(Integer, Integer)] lo spostamento applicato in tutto
+      # shift è quanto il piano è già spostato dall'inizio dell'area: nello
+      # stream l'offset applicato al frame prima (un move del blocco resta),
+      # nel blit lo spostamento fatto da un callback di resize durante il C
+      # (sugli assi simbolici vale l'area di prima).
+      # @return [Array(Integer, Integer)] lo spostamento dall'inizio dell'area
       def align_in!(plane, area, aligns, shift)
         return shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
