@@ -563,20 +563,17 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
-    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
-    #   ({Plane#rotate_cw}). Da un callback di notcurses questo metodo solleva
-    #   sempre VisualError, anche dopo un blit riuscito, perché chiude il visual
-    #   temporaneo con {#close} (ICH-736): il PlaneError resta in +cause+
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgb_packed(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
       Guard.run do
         raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
-        from_rgb_packed(data, rows: rows, cols: cols, rowstride: rowstride, alpha: alpha) do |visual|
-          blit_buffer(plane, rows, cols, "ncvisual_blit", options, visual: visual.to_ptr) do |vopts|
-            FFI.ncvisual_blit(plane.context.to_ptr, visual.to_ptr, vopts).null? ? -1 : 0
-          end
+        Util.uint8!(alpha, "alpha")
+        buf = Internal.pixel_buffer(data, rows, cols, 3, rowstride)
+        blit_buffer(plane, rows, cols, "ncvisual_blit", options, pixels: buf, packed_alpha: alpha) do |vopts, src|
+          FFI.ncvisual_blit(plane.context.to_ptr, src, vopts).null? ? -1 : 0
         end
       end
     end
@@ -593,22 +590,25 @@ module Notcurses
     end
 
     # Esegue una ncblit_* sul piano: leny/lenx = l'immagine intera. Il
-    # rettangolo del blit si calcola su visual, o senza visual su un ncvisual
-    # temporaneo con i byte di pixels: conta solo la sua dimensione, uguale a
-    # quella del ncvisual che la ncblit_* crea nel C (blit.c:1463). Il blocco
-    # riceve vopts e il ncvisual* (visual o quello temporaneo): {.blit_rgba} lo
-    # disegna, senza un secondo ncvisual nel C.
+    # rettangolo del blit si calcola su un ncvisual temporaneo con i byte di
+    # pixels: conta solo la sua dimensione, uguale a quella del ncvisual che la
+    # ncblit_* crea nel C (blit.c:1463). Il blocco riceve vopts e il ncvisual*
+    # temporaneo: {.blit_rgba} e {.blit_rgb_packed} lo disegnano, senza un
+    # secondo ncvisual nel C. Il temporaneo non ha un wrapper {Visual}: la sua
+    # distruzione non passa da {#close}, vietato nei callback (ICH-736).
     # @param plane [Plane] piano su cui disegnare
     # @param rows [Integer] righe dell'immagine
     # @param cols [Integer] colonne dell'immagine
     # @param what [String] nome della funzione C, per il messaggio d'errore
     # @param options [Hash] come in {.blit_rgba}
-    # @param pixels [::FFI::Pointer, nil] rows * cols pixel di 4 byte
-    # @param visual [::FFI::Pointer, nil] ncvisual* che il blocco disegna
+    # @param pixels [::FFI::Pointer] rows * cols pixel di 4 byte, R, G, B, A;
+    #   di 3 byte, R, G, B, con packed_alpha
+    # @param packed_alpha [Integer, nil] alpha dei pixel di 3 byte: il
+    #   temporaneo viene da +ncvisual_from_rgb_packed+
     # @return [Plane] plane
     # @raise [TypeError] se plane non è un Plane
     # @raise [VisualError] se la funzione C fallisce
-    def self.blit_buffer(plane, rows, cols, what, options, pixels: nil, visual: nil)
+    def self.blit_buffer(plane, rows, cols, what, options, pixels:, packed_alpha: nil)
       raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
 
       Guard.run do
@@ -620,12 +620,22 @@ module Notcurses
         rc = begin
           # un'eccezione asincrona al ritorno della chiamata C arriva dopo l'assegnazione, dentro il begin: solo la
           # creazione è protetta, il blit resta interrompibile
-          Thread.handle_interrupt(Object => :never) { src = visual || FFI.ncvisual_from_rgba(pixels, rows, cols * 4, cols) }
-          raise VisualError, "#{what}: ncvisual_from_rgba ha restituito NULL" if src.null?
+          Thread.handle_interrupt(Object => :never) do
+            src = if packed_alpha
+              FFI.ncvisual_from_rgb_packed(pixels, rows, cols * 3, cols, packed_alpha)
+            else
+              FFI.ncvisual_from_rgba(pixels, rows, cols * 4, cols)
+            end
+          end
+          if src.null?
+            raise VisualError, "#{what}: ncvisual_from_#{packed_alpha ? "rgb_packed" : "rgba"} ha restituito NULL"
+          end
 
           Internal.keeping_glyphs_whole(ctx, plane, src, vopts) { yield vopts, src }
         ensure
-          FFI.ncvisual_destroy(src) unless visual || src.nil? || src.null?
+          # nessun metodo C prima della distruzione: un'eccezione asincrona al suo ritorno la salterebbe (ICH-736);
+          # ncvisual_destroy(NULL) non fa niente (visual.c:1231-1232)
+          FFI.ncvisual_destroy(src) if src
         end
         ctx.raise_callback_errors!
         Util.check!(rc, VisualError, what)

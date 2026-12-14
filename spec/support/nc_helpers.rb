@@ -241,15 +241,18 @@ module NcHelpers
   # @param method_id [Symbol] metodo, per esempio :ncvisual_from_file
   # @param event [Symbol] :c_return per un metodo C, :return per un metodo Ruby
   # @param error [Class] classe dell'eccezione, per esempio Interrupt
+  # @param filter [Proc, nil] riceve il TracePoint di ogni ritorno di
+  #   method_id; il thread si ferma al primo per cui restituisce vero
   # @return [Array(Object, Array)] il valore del blocco (il messaggio
   #   dell'eccezione di classe error, se la solleva) e il valore restituito dal
   #   metodo (l'indirizzo, per un ::FFI::Pointer)
-  def raise_at_c_return(method_id, event: :c_return, error: RuntimeError)
+  def raise_at_c_return(method_id, event: :c_return, error: RuntimeError, filter: nil)
     returned = []
     paused = Queue.new
     resume = Queue.new
     trace = TracePoint.new(event) do |tp|
       next unless tp.method_id == method_id && Thread.current[:raise_at_c_return] && returned.empty?
+      next if filter && !filter.call(tp)
 
       value = tp.return_value
       returned << (value.is_a?(::FFI::Pointer) ? value.address : value)
