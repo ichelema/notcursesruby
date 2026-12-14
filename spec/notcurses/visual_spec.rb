@@ -1417,13 +1417,19 @@ RSpec.describe Notcurses::Visual do
           expect(visual.send(:stream_aligner, plane, internal.options(nc, plane))).to be_nil
           realign = visual.send(:stream_aligner, plane, internal.options(nc, plane, y: :bottom))
           plane.resize(1, 2) # il C riduce il piano al bitmap del frame
-          realign.call
+          realign.call(:frame)
           expect(plane.yx).to eq([5, 3])
           plane.move_rel(0, 4) # il blocco sposta il piano fra due frame
-          realign.call
+          realign.call(:block_done)
+          realign.call(:frame)
           expect(plane.yx).to eq([5, 7])
+          realign.call(:block_done)
+          # seconda review della PR #80: un callback di resize sposta il piano dentro il C del frame dopo
+          plane.move_rel(1, 1)
+          realign.call(:frame)
+          expect(plane.yx).to eq([5, 8]) # y simbolico: torna nell'area; x numerico: il move resta
           plane.close
-          expect { realign.call }.not_to raise_error # piano chiuso: niente spostamento
+          expect { realign.call(:frame) }.not_to raise_error # piano chiuso: niente spostamento
         end
       end
 
@@ -1437,9 +1443,9 @@ RSpec.describe Notcurses::Visual do
           fn = v.send(:stream_function, nc, lambda { |_p, _at|
             calls << :blocco
             :stop
-          }, -> { calls << :allinea })
+          }, ->(phase) { calls << phase })
           expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
-          expect(calls).to eq(%i[allinea blocco])
+          expect(calls).to eq(%i[frame blocco block_done])
           calls.clear
           v.close
           expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
