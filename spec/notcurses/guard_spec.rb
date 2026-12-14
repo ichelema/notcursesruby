@@ -425,9 +425,9 @@ RSpec.describe Notcurses::Guard do
 
     after { later_queue.clear }
 
-    it "fuori da un gestore interrupting? è falso, anche dentro un'operazione" do
-      expect(described_class.interrupting?).to be(false)
-      described_class.run { expect(described_class.interrupting?).to be(false) }
+    it "fuori da un gestore deferral è nil, anche dentro un'operazione" do
+      expect(described_class.deferral).to be_nil
+      described_class.run { expect(described_class.deferral).to be_nil }
     end
 
     it "esegue la chiamata all'uscita dell'operazione più esterna del thread principale" do
@@ -534,19 +534,181 @@ RSpec.describe Notcurses::Guard do
 
     # La sonda (Mutex#synchronize solleva ThreadError in un gestore trap) è un
     # comportamento di Ruby, non una promessa: questa spec segnala se cambia.
-    it "interrupting? è vero solo in un gestore che ha interrotto un'operazione del thread principale" do
+    it "deferral è :fiber solo in un gestore che ha interrotto un'operazione del thread principale" do
       output, status, timed_out = NcHelpers.run_child(<<~RUBY, timeout: 20)
         require 'notcurses'
         seen = []
-        trap('USR1') { seen << Notcurses::Guard.interrupting? }
+        trap('USR1') { seen << Notcurses::Guard.deferral }
         Process.kill('USR1', Process.pid) # a riposo
         Notcurses::Guard.run { Process.kill('USR1', Process.pid) } # dentro un'operazione
-        Notcurses::Guard.run { seen << Notcurses::Guard.interrupting? } # dentro un'operazione, fuori da un gestore
+        Notcurses::Guard.run { seen << Notcurses::Guard.deferral } # dentro un'operazione, fuori da un gestore
         puts "seen=\#{seen.inspect}"
       RUBY
       expect(timed_out).to be(false), output
       expect(status.success?).to be(true), output
-      expect(output).to include("seen=[false, true, false]")
+      expect(output).to include("seen=[nil, :fiber, nil]")
+    end
+  end
+
+  describe "chiusure rinviate a quando nessuna operazione è in corso (ICH-725)" do
+    def later_queue = described_class.instance_variable_get(:@later)
+
+    def pending_queue = described_class.instance_variable_get(:@pending)
+
+    after do
+      later_queue.clear
+      pending_queue.clear
+    end
+
+    it "deferral è :idle in un Fiber o in un thread creato dal gestore e in un thread con un'operazione altrui" do
+      output, status, timed_out = NcHelpers.run_child(<<~RUBY, timeout: 20)
+        require 'notcurses'
+        G = Notcurses::Guard
+        seen = []
+        trap('USR1') do
+          seen << Fiber.new { G.deferral }.resume
+          seen << Thread.new { G.deferral }.value
+        end
+        G.run { Process.kill('USR1', Process.pid) } # dentro un'operazione
+        Process.kill('USR1', Process.pid) # a riposo
+        G.run { seen << Thread.new { G.deferral }.value } # thread non principale, operazione del principale
+        seen << Thread.new { G.run { G.deferral } }.value # thread non principale, solo la sua operazione
+        puts "seen=\#{seen.inspect}"
+      RUBY
+      expect(timed_out).to be(false), output
+      expect(status.success?).to be(true), output
+      expect(output).to include("seen=[:idle, :idle, nil, nil, :idle, nil]")
+    end
+
+    it "defer_idle esegue il lavoro all'uscita dell'ultima operazione, una volta, anche se richiesto due volte" do
+      calls = []
+      job = described_class::IdleJob.new { calls << :job }
+      described_class.run do
+        described_class.defer_idle(job)
+        described_class.defer_idle(job)
+        expect(calls).to eq([])
+      end
+      expect(calls).to eq([:job])
+      expect(pending_queue).to be_empty
+    end
+
+    it "un errore del wrapper nel lavoro è un avviso e non esce dall'operazione; un ClosedError è muto" do
+      failing = described_class::IdleJob.new { raise Notcurses::PlaneError, "boom" }
+      closed = described_class::IdleJob.new { raise Notcurses::ClosedError, "chiuso" }
+      expect do
+        described_class.run do
+          described_class.defer_idle(failing)
+          described_class.defer_idle(closed)
+        end
+      end.to output("notcurses: chiusura rinviata fallita: boom (Notcurses::PlaneError)\n").to_stderr
+      expect(pending_queue).to be_empty
+    end
+
+    it "un lavoro interrotto da un'eccezione asincrona resta in coda e gira all'uscita dell'operazione dopo" do
+      calls = []
+      job = described_class::IdleJob.new do
+        calls << :job
+        raise Interrupt if calls.size == 1
+      end
+      expect { described_class.run { described_class.defer_idle(job) } }.to raise_error(Interrupt)
+      expect(pending_queue.key?(job)).to be(true)
+      described_class.run { nil }
+      expect(calls).to eq(%i[job job])
+      expect(pending_queue).to be_empty
+    end
+
+    # Il rilascio dopo il lavoro è una sola chiamata C: un'eccezione
+    # asincrona, che arriva al ritorno di una chiamata C, non lascia il lavoro
+    # intestato a un'esecuzione finita (review della PR #78)
+    it "un'eccezione asincrona durante il rilascio dopo il lavoro non ferma la coda" do
+      calls = []
+      armed = false
+      first = described_class::IdleJob.new do
+        calls << :first
+        armed = true
+      end
+      second = described_class::IdleJob.new { calls << :second }
+      stop = Object.new
+      stop.define_singleton_method(:release_native!) { calls << :stop }
+      guard_file = described_class.method(:run).source_location.first
+      tp = TracePoint.new(:c_return) do |t|
+        next unless armed && t.path == guard_file
+
+        armed = false
+        raise Interrupt
+      end
+      expect do
+        tp.enable do
+          described_class.run do
+            described_class.defer_idle(first)
+            described_class.defer_idle(second)
+            described_class.defer(stop)
+          end
+        end
+      end.to raise_error(Interrupt)
+      3.times { described_class.run { nil } }
+      expect(calls).to include(:second, :stop)
+      expect(pending_queue).to be_empty
+    end
+
+    it "un lavoro chiesto prima di una chiamata di later non la aspetta" do
+      calls = []
+      job = described_class::IdleJob.new { calls << :job }
+      suspended = Fiber.new { Fiber.yield }
+      suspended.resume
+      described_class.run do
+        described_class.defer_idle(job)
+        later_queue << [suspended, -> { calls << :later }]
+      end
+      expect(calls).to eq([:job])
+    end
+
+    # Dentro il rescue di chi chiama, $! è un'eccezione già gestita: non è
+    # un'eccezione in volo, e non trasforma in avviso l'Interrupt di un lavoro
+    # (seconda review della PR #78)
+    it "dentro il rescue di chi chiama, l'Interrupt di un lavoro dopo una chiamata di later esce" do
+      job = described_class::IdleJob.new { raise Interrupt }
+      expect do
+        raise "già gestita"
+      rescue RuntimeError
+        described_class.run do
+          later_queue << [Fiber.current, -> {}]
+          described_class.defer_idle(job)
+        end
+      end.to raise_error(Interrupt)
+    ensure
+      described_class.forget(job)
+    end
+
+    it "una richiesta ripetuta non cambia la chiamata di later che il lavoro aspetta" do
+      job = described_class::IdleJob.new { nil }
+      first = [Fiber.current, -> {}]
+      later_queue << first
+      described_class.run do
+        described_class.defer_idle(job)
+        later_queue << [Fiber.current, -> {}]
+        described_class.defer_idle(job)
+        expect(job.after).to equal(first)
+      end
+      expect(pending_queue).to be_empty
+    end
+
+    it "con una chiamata di later in attesa il lavoro aspetta, e la chiusura di un Context no" do
+      calls = []
+      job = described_class::IdleJob.new { calls << :job }
+      stop = Object.new
+      stop.define_singleton_method(:release_native!) { calls << :stop }
+      suspended = Fiber.new { Fiber.yield }
+      suspended.resume
+      later_queue << [suspended, -> { calls << :later }]
+      described_class.run do
+        described_class.defer_idle(job)
+        described_class.defer(stop)
+      end
+      expect(calls).to eq([:stop])
+      suspended.resume # il Fiber finisce: la sua chiamata può girare
+      described_class.run { nil }
+      expect(calls).to eq(%i[stop later job])
     end
   end
   # rubocop:enable ThreadSafety/NewThread
