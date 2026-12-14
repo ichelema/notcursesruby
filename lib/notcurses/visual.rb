@@ -563,7 +563,10 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
-    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
+    # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
+    #   ({Plane#rotate_cw}). Da un callback di notcurses questo metodo solleva
+    #   sempre VisualError, anche dopo un blit riuscito, perché chiude il visual
+    #   temporaneo con {#close} (ICH-736): il PlaneError resta in +cause+
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgb_packed(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
@@ -1329,8 +1332,8 @@ module Notcurses
             end
             # una rotazione cominciata durante il frame e ancora in corso (un Fiber sospeso nel callback di
             # resize): il frame successivo ridurrebbe il piano. Il C ha già scritto in frame il blitter usato
-            # (ffmpeg.c:515-519)
-            Internal.stream_not_rotating!(ctx, frame, frame[:blitter])
+            # (ffmpeg.c:515-520). Se lo stream si ferma qui il C esce senza altri blit (ffmpeg.c:544-549)
+            Internal.stream_not_rotating!(ctx, frame, frame[:blitter]) if rc.zero?
             rc
           end
         end
