@@ -1302,7 +1302,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # ncvisual_render_pixels, visual.c:1127): un glifo largo a cavallo del bordo nuovo perde la metà destra, e la metà
   # sinistra resta orfana nell'ultima colonna. Ogni caso disegna tre righe di glifi larghi su un piano 4x10, fa il
   # blit, toglie il bitmap (resize e due render) e stampa le metà di ogni riga: L sinistra, R destra, . altro.
-  # Con y: :top e su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); il secondo blit
+  # Su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); con y: :top lo faceva anche
+  # il C, che usava l'enum come spostamento: dal fix di ICH-636 il caso top è uguale a base; il secondo blit
   # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
   # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
   def pixel_cut_glyphs_script(kitty: false) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
@@ -1440,7 +1441,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # Il bitmap di 32 pixel è alto 3 righe con sixel (36 pixel: multipli di 6) e 2 con Kitty: cambiano le righe che
   # restano nei casi scroll, callback e «riallarga e solleva».
   def expect_no_cut_glyphs(out, scroll:, callback:, widened:)
-    expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: .LR.. ..... .....\n",
+    expect(out).to include("base: LR... .LR.. ..... scrittura \"漢中\" \"A漢\"\n", "top: LR... .LR.. .....\n",
       "scroll: #{scroll}\n", "secondo: LR... .LR.. .....\n",
       "uno: bitmap true ...\n", "blit_rgba: bitmap true LR... .LR.. .....\n",
       "callback: boom #{callback}\n", "riallarga: LR.... .LR... ......\n",
@@ -1462,6 +1463,158 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("pixel kitty_animated")
     expect_no_cut_glyphs(out, scroll: "..... LR... .LR..", callback: "[2, 3] LR. .LR", widened: "[2, 5] LR... .LR..")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # ICH-636. Con :pixel su un piano esistente il C usa l'enum di :top e :left (1) come spostamento, e calcola
+  # :center, :bottom e :right sul genitore ma li applica dalla posizione del piano (visual.c:1098-1127,
+  # notcurses.c:950); sull'asse y il resize scarta le prime righe. Il wrapper allinea l'immagine dentro l'area del
+  # piano di prima del blit: con scale: :none il piano finisce dove child: true mette il figlio. Ogni caso stampa
+  # «come child» se la posizione coincide, e le righe del piano tolto il bitmap. Prima del fix (sixel): "top: yx
+  # [7, 3] figlio [0, 0] 1AB|2jk||", "center: yx [15, 3] figlio [0, 0] |||", "bottom: yx [24, 3] figlio [1, 0] |||",
+  # "right: yx [6, 60] figlio [0, 7] 0ab|1AB|2jk|"; il figlio di un callback che solleva lasciava il piano in [24, 3].
+  def pixel_align_script(kitty: false)
+    video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+    "VIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true,
+                              loglevel: :error) do |nc|
+        puts "pixel #{nc.pixel_support}"
+        parent = nc.stdplane.create_child(rows: 20, cols: 60, y: 2, x: 4)
+        image = ->(&blk) { Notcurses::Visual.from_rgba("\xff".b * (32 * 24 * 4), rows: 32, cols: 24, &blk) }
+        fresh = lambda do
+          pl = parent.create_child(rows: 4, cols: 10, y: 6, x: 3)
+          %w[0abcdefghi 1ABCDEFGHI 2jklmnopqr 3JKLMNOPQR].each_with_index { |s, i| pl.putstr(s, y: i, x: 0) }
+          pl
+        end
+        unveil = lambda do |pl| # toglie il bitmap e legge le righe
+          nc.render
+          pl.resize(4, 10)
+          2.times { nc.render }
+          (0...4).map { |y| pl.contents(y: y, rows: 1) }.join('|')
+        end
+        child_yx = lambda do |opts| # dove child: true mette il figlio dentro un piano come quello del caso
+          host = fresh.call
+          image.call { |v| v.blit(plane: host, blitter: :pixel, scale: :none, child: true, **opts).yx }
+        ensure
+          host&.family_destroy
+        end
+        place = lambda do |pl, opts| # «come child», oppure le due posizioni
+          want = child_yx.call(opts)
+          yx = pl.yx
+          yx == [6 + want[0], 3 + want[1]] ? 'come child' : "yx #{yx.inspect} figlio #{want.inspect}"
+        end
+        { 'base' => {}, 'top' => {y: :top}, 'left' => {x: :left}, 'top left' => {y: :top, x: :left},
+          'center' => {y: :center}, 'bottom' => {y: :bottom}, 'xcenter' => {x: :center}, 'right' => {x: :right},
+          'bottom right' => {y: :bottom, x: :right} }.each do |name, opts|
+          pl = fresh.call
+          image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, **opts) }
+          puts "#{name}: #{place.call(pl, opts)} #{unveil.call(pl)}"
+        ensure
+          pl&.family_destroy
+        end
+        pl = fresh.call
+        Notcurses::Visual.blit_rgba("\xff".b * (32 * 24 * 4), plane: pl, rows: 32, cols: 24, blitter: :pixel,
+                                    y: :bottom, x: :center)
+        puts "blit_rgba: #{place.call(pl, {y: :bottom, x: :center})} #{unveil.call(pl)}"
+        pl.family_destroy
+        pl = fresh.call
+        kid = pl.create_child(rows: 1, cols: 1, y: 1, x: 2)
+        image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
+        puts "figlio: #{place.call(pl, {y: :bottom, x: :right})} relativo #{kid.yx.inspect} " \
+             "assoluto #{kid.abs_yx == pl.abs_yx.zip([1, 2]).map(&:sum)}"
+        pl.family_destroy
+        # il callback di resize di un figlio solleva: il C ha già ridotto il piano e restituisce NULL
+        pl = fresh.call
+        pl.create_child(rows: 1, cols: 1, resize: ->(_p) { raise 'boom' })
+        error = begin
+          image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
+          'nessun errore'
+        rescue RuntimeError => e
+          e.message
+        end
+        puts "solleva: #{error} yx #{pl.yx.inspect}"
+        pl.family_destroy
+        # il callback di un figlio riallarga il piano durante il blit: il piano resta dentro la sua area
+        pl = fresh.call
+        once = true
+        pl.create_child(rows: 1, cols: 1, resize: lambda do |_p|
+          next unless once
+
+          once = false
+          pl.resize(pl.dim_y, 5)
+        end)
+        image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom, x: :right) }
+        (y, x), (rows, cols) = pl.yx, pl.dims
+        puts "riallarga: dentro #{y >= 6 && x >= 3 && y + rows <= 10 && x + cols <= 13} dims #{[rows, cols].inspect}"
+        pl.family_destroy
+        # lo YARD: l'area è quella del momento del blit, e y: numerico diverso da 0 è rifiutato dal C
+        pl = fresh.call
+        again = 2.times.map do
+          image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: :bottom) }
+          yx = pl.yx
+          nc.render
+          pl.resize(4, 10)
+          yx
+        end
+        numeric = begin
+          image.call { |v| v.blit(plane: pl, blitter: :pixel, scale: :none, y: 1) }
+          'nessun errore'
+        rescue Notcurses::VisualError
+          'VisualError'
+        end
+        puts "ancora: #{again.inspect} numerico #{numeric}"
+        pl.family_destroy
+        pl = fresh.call
+        Notcurses::Visual.from_rgba("\xff".b * (4 * 4 * 4), rows: 4, cols: 4) do |v|
+          v.blit(plane: pl, blitter: :half, scale: :none, y: :bottom, x: :right)
+        end
+        puts "half: yx #{pl.yx.inspect} dims #{pl.dims.inspect}"
+        pl.family_destroy
+        # stream: ogni frame allineato, e lo spostamento che il blocco fa fra due frame resta
+        { 'stream top' => {y: :top}, 'stream center' => {y: :center} }.each do |name, opts|
+          pl = parent.create_child(rows: 12, cols: 10, y: 3, x: 3)
+          seen = []
+          film = Notcurses::Visual.from_file(VIDEO)
+          film.stream(plane: pl, blitter: :pixel, scale: :none, timescale: 0.01, **opts) do |p, _|
+            seen << p.yx
+            p.move_rel(0, 1)
+            nil
+          end
+          film.close
+          puts "#{name}: #{seen.inspect}"
+        ensure
+          pl&.family_destroy
+        end
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  def expect_pixel_align(out, rows:, kept:, again:)
+    ["base", "top", "left", "top left", "center", "bottom", "xcenter", "right", "bottom right", "blit_rgba"].each do |name|
+      expect(out).to include("#{name}: come child #{rows}\n")
+    end
+    expect(out).to include("figlio: come child relativo [1, 2] assoluto true\n", "solleva: boom yx [6, 3]\n", "riallarga: dentro true",
+      "ancora: #{again} numerico VisualError\n",
+      "half: yx [6, 3] dims [4, 10]\n", "stream top: [[3, 3], [3, 4], [3, 5], [3, 6]]\n",
+      "stream center: #{kept}\n", "fine\n")
+  end
+
+  it "un blit :pixel con y: e x: simbolici allinea l'immagine dentro l'area del piano (sixel)" do
+    out, status, timed_out = run_child(pixel_align_script, timeout: 40)
+    expect(timed_out).to be(false), out
+    expect(out).to include("pixel sixel")
+    expect_pixel_align(out, rows: "0ab|1AB|2jk|", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
+      again: "[[7, 3], [8, 3]]")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it "un blit :pixel con y: e x: simbolici allinea l'immagine dentro l'area del piano (kitty)" do
+    out, status, timed_out = run_child(pixel_align_script(kitty: true), timeout: 40)
+    expect(timed_out).to be(false), out
+    expect(out).to include("pixel kitty_animated")
+    expect_pixel_align(out, rows: "0ab|1AB||", kept: "[[8, 3], [8, 4], [8, 5], [8, 6]]",
+      again: "[[8, 3], [10, 3]]")
     expect(status.exitstatus).to eq(0), out
   end
 

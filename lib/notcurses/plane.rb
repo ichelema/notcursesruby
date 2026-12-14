@@ -3267,8 +3267,8 @@ module Notcurses
     # ncvisual_render_pixels, visual.c:1127) e taglia il glifo a cavallo del
     # bordo nuovo (ICH-561). Legge e scrive le celle nei campi privati, in
     # ordine fisico: dopo il blit ncplane_at_yx_cell fallisce su ogni cella
-    # (notcurses.c:279-283), il resize sposta le righe con y: simbolico e su
-    # un piano che ha fatto scroll (notcurses.c:973-991), e
+    # (notcurses.c:279-283), il resize sposta le righe su un piano che ha
+    # fatto scroll (notcurses.c:973-991), e
     # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
     # (ncplane_erase). La cella si svuota come nel ciclo di
     # ncplane_erase_region: nccell_release, poi nccell_init. Senza internals
