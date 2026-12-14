@@ -188,6 +188,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ### Corretto
 
+- `Plane#close`, `Plane#family_destroy` e `Widget#close` non distruggono più l'oggetto mentre un'operazione del
+  wrapper lo usa, quando la chiamata arriva da un Fiber o da un thread creato da un gestore `trap`
+  (`Thread.new { plane.close }.join`), da un gestore a riposo mentre un altro thread è in un'operazione, o da un
+  thread non principale (ICH-725). Il rinvio di ICH-540 riconosceva solo il gestore che gira sull'operazione
+  interrotta: negli altri casi il distruttore C partiva subito e l'operazione riprendeva su memoria liberata. Ora
+  la distruzione aspetta che nessuna operazione sia in corso nel processo; fino ad allora l'oggetto resta aperto
+  (`closed?` è false al ritorno di `close`), e un errore della distruzione diventa un avviso su stderr.
+  `Context#drop_planes` solleva `ContextError` anche da un Fiber creato dal gestore. Restano come limiti, nello
+  YARD: il thread principale fuori dai gestori, un Fiber creato fuori dal gestore e ripreso dentro, e
+  `Thread.new { nc.drop_planes }.join` nel gestore.
 - `Visual` non usa più un visual già distrutto quando un gestore `trap` lo chiude da un Fiber o da un thread
   nuovo, o lo chiude mentre un altro thread lo usa (ICH-682). Solo `decode`, `decode_loop` e `stream` occupavano
   il visual: un `close` durante gli altri metodi, o un `decode` chiamato dal gestore in un Fiber o in un thread

@@ -313,16 +313,39 @@ module Notcurses
     # un render nel gestore lo disegna ancora. Un errore della distruzione
     # esce dall'operazione interrotta (ICH-540).
     #
+    # Con un'operazione del wrapper in corso che non è del chiamante, la
+    # distruzione aspetta che nessuna operazione sia in corso nel processo, e
+    # fino ad allora il piano resta aperto ({#closed?} è false al ritorno).
+    # Vale dentro un gestore +trap+ per un Fiber o un thread creato dal
+    # gestore (<tt>Thread.new { plane.close }.join</tt>) e per il gestore a
+    # riposo mentre un altro thread è in un'operazione, e fuori dai gestori
+    # per un thread non principale. Un'operazione lunga di un altro thread
+    # (per esempio {Visual#stream}) tiene quindi aperto il piano fino alla sua
+    # uscita. La distruzione gira nel thread che esce per ultimo dalle
+    # operazioni: un suo errore diventa un avviso su stderr (ICH-725).
+    #
+    # Limiti: il thread principale fuori dai gestori distrugge subito, anche
+    # se un altro thread sta usando il piano (un contesto si usa da un thread
+    # alla volta); lo stesso vale per un Fiber o un Enumerator creato fuori
+    # dal gestore e ripreso dentro il gestore, e per un gestore che chiude,
+    # dall'operazione che ha interrotto nel thread principale, un piano in
+    # uso in un altro thread. Il rinvio non riserva il piano: un thread che
+    # entra in un'operazione fra il controllo «nessuna operazione in corso» e
+    # la distruzione usa un piano che sta per essere distrutto.
+    #
     # @return [nil]
     # @raise [PlaneError] dentro un callback chiamato da notcurses, o se
     #   notcurses segnala un errore nel riaggancio dei figli (in questo caso il
     #   piano risulta comunque distrutto)
     def close
-      return close_now unless Guard.interrupting?
+      mode = Guard.deferral
+      return close_now unless mode
       return nil if closed? || !@owned
 
       @context.check_not_in_callback!("Plane#close", PlaneError)
-      Guard.later { close_now }
+      return Guard.later { close_now } if mode == :fiber
+
+      Guard.defer_idle(@idle_close ||= Guard::IdleJob.new { close_now })
     end
     alias_method :destroy, :close
 
@@ -334,7 +357,19 @@ module Notcurses
     # distruzione alla fine dell'operazione interrotta, come in {#close}: il
     # controllo dei widget avviene con la distruzione, così conta un
     # {Widget#close} chiamato prima nello stesso gestore, rinviato anche lui
-    # (ICH-540).
+    # (ICH-540). Un limite: se il gestore chiama quel {Widget#close} da un
+    # Fiber o da un thread nuovo mentre un altro thread è dentro un'operazione
+    # del wrapper, il close del widget aspetta quel thread e la distruzione
+    # no. La distruzione solleva allora PlaneError (widget aperto) e la
+    # famiglia resta aperta: ripeti family_destroy quando il widget è chiuso.
+    #
+    # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
+    # o un thread creato da un gestore +trap+, un thread non principale: i
+    # casi e i limiti di {#close}), la distruzione aspetta che nessuna
+    # operazione sia in corso nel processo. Subito avvengono solo i controlli
+    # sul piano chiuso, non posseduto o dentro un callback; un errore degli
+    # altri controlli o della distruzione diventa un avviso su stderr, e la
+    # famiglia resta aperta (ICH-725).
     #
     # @return [nil]
     # @raise [PlaneError] se un discendente è il piano di un widget aperto
@@ -342,10 +377,19 @@ module Notcurses
     #   callback chiamato da notcurses, o se notcurses segnala un errore
     # @raise [ClosedError] se il piano è chiuso
     def family_destroy
-      return family_destroy_now unless Guard.interrupting?
+      mode = Guard.deferral
+      return family_destroy_now unless mode
 
-      family_victims(widgets: false)
-      Guard.later { family_destroy_now }
+      if mode == :fiber
+        family_victims(widgets: false)
+        return Guard.later { family_destroy_now }
+      end
+      # a riposo: solo i controlli che non entrano in Guard.run (vedi Guard.defer_idle)
+      raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
+      raise PlaneError, "family_destroy: il piano non è posseduto dal wrapper" unless @owned
+
+      @context.check_not_in_callback!("Plane#family_destroy", PlaneError)
+      Guard.defer_idle(@idle_family ||= Guard::IdleJob.new { family_destroy_now })
     end
 
     # --- creazione ---
@@ -3136,11 +3180,17 @@ module Notcurses
     # Marca il piano come distrutto dal C (senza chiamare il distruttore).
     # @api private
     def invalidate!
-      return if @closed
-
       @closed = true
       @callbacks.clear
       @context.untrack_plane(self) if @generation.nil?
+    end
+
+    # Marca il piano come chiuso prima del distruttore C di un suo antenato
+    # ({#family_destroy}); callback e registro li toglie poi {#invalidate!}.
+    # Con false lo riapre: il distruttore C non è partito.
+    # @api private
+    def mark_closed!(closed)
+      @closed = closed
     end
 
     # Il piano passa a un nuovo proprietario (un widget): {#close} non lo
@@ -3247,9 +3297,17 @@ module Notcurses
 
         ctx = @context
         ctx.check_not_in_callback!("Plane#close", PlaneError)
-        rc = FFI.ncplane_destroy(@ptr)
-        invalidate!
+        # prima del C: i piani presi in prestito sono già invalidi se un'eccezione asincrona ferma la pulizia
         ctx.planes_destroyed!
+        begin
+          rc = FFI.ncplane_destroy(@ptr)
+        ensure
+          # anche con un'eccezione asincrona al ritorno del C: il piano è già liberato, e un close rimasto in
+          # coda (Guard::IdleJob) non deve chiamare il distruttore una seconda volta. @closed è la prima
+          # scrittura di invalidate!; il resto è pulizia che può mancare
+          invalidate!
+          ctx.planes_destroyed!
+        end
         Util.check!(rc, PlaneError, "ncplane_destroy")
         nil
       end
@@ -3260,10 +3318,25 @@ module Notcurses
       Guard.run do
         ptr, victims = family_victims
         ctx = @context
-        rc = FFI.ncplane_family_destroy(ptr)
-        victims.each(&:invalidate!)
-        invalidate!
+        # Prima del C i wrapper della famiglia sono chiusi e i piani presi in prestito invalidi: un'eccezione
+        # asincrona durante la pulizia dopo il C non lascia aperto un wrapper di un piano liberato. La radice
+        # per ultima, subito prima del C: con un'eccezione prima resta aperta, e la distruzione si può ripetere
         ctx.planes_destroyed!
+        begin
+          victims.each { |plane| plane.mark_closed!(true) }
+        rescue Exception # rubocop:disable Lint/RescueException
+          # il C non è partito: i discendenti sono vivi, e i loro wrapper tornano aperti
+          victims.each { |plane| plane.mark_closed!(false) }
+          raise
+        end
+        begin
+          @closed = true
+          rc = FFI.ncplane_family_destroy(ptr)
+        ensure
+          victims.each(&:invalidate!)
+          invalidate!
+          ctx.planes_destroyed!
+        end
         Util.check!(rc, PlaneError, "ncplane_family_destroy")
         nil
       end
