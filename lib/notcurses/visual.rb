@@ -812,8 +812,7 @@ module Notcurses
         rc = FFI.ncvisual_decode(to_ptr)
         raise VisualError, "ncvisual_decode fallita (il visual non viene da un file?)" if rc.negative?
 
-        # solo se il segno è ancora questo: un gestore trap può aver portato il visual alla fine dopo il C
-        @frame_spent = false if rc.zero? && @frame_spent.equal?(mark)
+        frame_restored(mark) if rc.zero?
         rc.zero?
       end
     end
@@ -845,7 +844,7 @@ module Notcurses
 
         # dopo il riavvolgimento (1) il C controlla solo l'errore della seconda decodifica, non la fine
         # (ffmpeg.c:568-572): il segno resta
-        @frame_spent = false if rc.zero? && @frame_spent.equal?(mark)
+        frame_restored(mark) if rc.zero?
         rc.zero?
       end
     end
@@ -1354,7 +1353,7 @@ module Notcurses
           end
           # fermato dal blocco: il C esce senza decodificare (ffmpeg.c:544-549), e il frame resta valido. Una copia
           # in più cambierebbe i tempi: ffmpeg_details_seed azzera la durata del frame (ffmpeg.c:531, 673-680)
-          @frame_spent = false if rc.positive? && @frame_spent.equal?(mark)
+          frame_restored(mark) if rc.positive?
           ctx.raise_callback_errors!
           to_ptr # un close arrivato durante lo stream lo ha fermato al frame successivo: ClosedError
           raise VisualError, "ncvisual_stream fallita (#{rc})" if rc.negative?
@@ -1413,7 +1412,14 @@ module Notcurses
       rows, cols = Internal.pixel_dims(ptr)
       Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, rows, cols), VisualError,
         "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per l'ultimo frame del media")
-      # un gestore trap che ha portato il visual alla fine dopo la copia ha messo un segno suo
+      frame_restored(mark)
+    end
+
+    # Toglie il segno di {#refresh_frame!} se è ancora mark, quello messo (o
+    # letto) dal chiamante prima della chiamata C che ha lasciato il frame
+    # valido. Un gestore trap che dopo quella chiamata ha portato il visual
+    # alla fine ha messo un segno suo, che resta.
+    def frame_restored(mark)
       @frame_spent = false if @frame_spent.equal?(mark)
     end
 
