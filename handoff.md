@@ -23,8 +23,9 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
    Con una libreria diversa dalla 3.0.17 il wrapper spegne i workaround dei campi privati (tre controlli di
    `Notcurses.lib_version_components`). Niente è provato con la 3.0.18: il primo passo è eseguire la suite con la
    libreria nuova. Un `pacman -Syu` la installa su tutta la macchina: prima di aggiornare chiedi all'utente. Le scelte
-   aperte sono nella riga BD di [memory/piano.md](memory/piano.md) e vengono in `2_work-issue` (regola 14). Poi
-   proponi:
+   aperte sono nella riga BD di [memory/piano.md](memory/piano.md) e vengono in `2_work-issue` (regola 14). I tre
+   workaround Ruby che la 3.0.18 rende superflui restano invariati in questo lotto: sono ICH-756 (lotto 48) e ICH-757
+   con ICH-758 (lotto 49). Poi proponi:
 
    ```text
    /trinity:workflow:1_create-worktree master ICH-755
@@ -33,3 +34,5 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 ## Decisioni che servono all'utente
 
 - ICH-755 non ha una priorità in Linear: l'utente ha scelto il posto nell'ordine (lotto 47), non la priorità.
+- ICH-756, ICH-757 e ICH-758 hanno la priorità Low, messa dalla sessione che le ha create: l'utente ha scelto il
+  posto nell'ordine (lotti 48 e 49), non la priorità.
