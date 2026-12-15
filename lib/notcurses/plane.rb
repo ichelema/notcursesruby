@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -34,7 +34,7 @@ module Notcurses
   # ridimensionare o ruotare di nuovo il piano che è in rotazione (vedi
   # {#rotate_cw}): il C copierebbe oltre il framebuffer.
   #
-  # Righe dopo uno scroll. Dopo il primo scroll notcurses 3.0.17 sbaglia
+  # Righe dopo uno scroll. Dopo il primo scroll notcurses 3.0.18 sbaglia
   # l'ordine delle righe quando duplica, ridimensiona, ruota, fonde o sfuma un
   # piano. Il wrapper lo corregge in {#duplicate}, {#resize},
   # {#resize_region}, {#resize_maximize}, {#resize_marginalized},
@@ -50,7 +50,7 @@ module Notcurses
   # Se il secondo dei due resize fallisce (memoria esaurita) il piano resta
   # con una colonna in più e il metodo solleva PlaneError.
   #
-  # Bug noto di 3.0.17 non aggirato: su un piano che ha fatto scroll i resize
+  # Bug noto di 3.0.18 non aggirato: su un piano che ha fatto scroll i resize
   # che il C fa da solo permutano o perdono righe. Sono il resize dello
   # stdplane quando il terminale cambia dimensione, quello di un figlio con
   # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
@@ -60,7 +60,7 @@ module Notcurses
   # {#contents}, {#resize_region}, il controllo dei glifi larghi tagliati,
   # l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
-  # libreria 3.0.17 e se quei campi coincidono con i valori dell'API pubblica;
+  # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
   # altrimenti non fanno nulla e il bug resta.
   class Plane
     include Resource
@@ -69,7 +69,10 @@ module Notcurses
     # funzione C; :maximize passa dal trampolino Ruby di {#maximize_callback},
     # così la guardia di rotazione vale anche nel callback; :marginalized e
     # :placewithin usano {#resize_marginalized} e {#resize_placewithin}, scritti
-    # in Ruby perché le versioni C di 3.0.17 spostano il piano fuori dal genitore.
+    # in Ruby: fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano
+    # fuori dal genitore (corretto nella 3.0.18; il workaround resta fino a
+    # ICH-758), e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
+    # assolute con le dimensioni del genitore.
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
     # Funzioni C dei callback nativi.
@@ -131,7 +134,7 @@ module Notcurses
     # autogrow si leggono la prima volta che servono, e poi si ricordano finché
     # il C non può averli cambiati. Una scrittura C sposta il cursore di una
     # larghezza nota; su un piano che scorre o cresce cambia anche le
-    # dimensioni e il cursore in modo non noto (notcurses.c:1873-1904:
+    # dimensioni e il cursore in modo non noto (notcurses.c:1876-1907:
     # scroll_down o ncplane_resize_simple a fine riga; 1978-1981: render dello
     # stdplane che scorre). {#advance!} calcola il cursore sul primo caso e
     # dimentica lo stato nel secondo: la lettura dopo lo rilegge. Lo crea un
@@ -218,7 +221,7 @@ module Notcurses
     CORNERS = %w[ul ur ll lr].freeze
     private_constant :CORNERS
 
-    # Campi privati di +struct ncplane+ fino ad autogrow (notcurses 3.0.17,
+    # Campi privati di +struct ncplane+ fino ad autogrow (notcurses 3.0.18,
     # src/lib/internal.h:76-125): l'API pubblica non lascia leggere o scrivere
     # fb, egcpool, cella base, sprite, valign e fixedbound. I workaround li
     # usano solo attraverso internals, che controlla la versione della libreria
@@ -407,8 +410,9 @@ module Notcurses
     #   [alto, destra, basso, sinistra] rispetto al genitore: il piano occupa lo
     #   spazio rimanente (almeno 1x1); esclude rows, cols, y e x. Il wrapper
     #   calcola posizione e dimensioni in Ruby invece di usare
-    #   NCPLANE_OPTION_MARGINALIZED, che in 3.0.17 ignora i margini alto e
-    #   sinistro
+    #   NCPLANE_OPTION_MARGINALIZED, che fino alla 3.0.17 ignorava i margini
+    #   alto e sinistro (corretto nella 3.0.18; il calcolo in Ruby resta fino a
+    #   ICH-757)
     # @param name [String, nil] nome (per il debug)
     # @param fixed [Boolean] NCPLANE_OPTION_FIXED: non scorre con un genitore che scorre
     # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW: cresce per contenere l'output
@@ -581,7 +585,7 @@ module Notcurses
     # all'originale, se questo è una radice). Non si chiama +dup+ per non
     # ridefinire Object#dup.
     #
-    # Bug di 3.0.17 aggirati: il C posiziona la copia usando le coordinate
+    # Bug di 3.0.18 aggirati: il C posiziona la copia usando le coordinate
     # assolute come relative, la mette in cima alla pila e azzera scrolling e
     # autogrow; il wrapper sposta la copia e ripristina i due flag. Il C non
     # copia nemmeno il flag fixed e l'allineamento verticale (per
@@ -602,7 +606,7 @@ module Notcurses
         top = (from = internals(src)) && from[:logrow]
         ptr = FFI.ncplane_dup(src, ::FFI::Pointer::NULL)
         Util.check_ptr!(ptr, PlaneError, "ncplane_dup")
-        # ncplane_dup copia il framebuffer in ordine fisico e lascia logrow a 0 (notcurses.c:783-788) (ICH-214):
+        # ncplane_dup copia il framebuffer in ordine fisico e lascia logrow a 0 (notcurses.c:786-791) (ICH-214):
         # prima di ogni altra chiamata sulla copia, che la leggerebbe con le righe ruotate
         if top && (to = internals(ptr))
           to[:logrow] = top % to[:leny]
@@ -616,7 +620,7 @@ module Notcurses
         copy.move_above(self)
         copy.scrolling = true if scrolling?
         copy.autogrow = true if autogrow?
-        # ncplane_dup crea la copia con flags = 0 e copia solo halign (notcurses.c:776, 793) (ICH-216)
+        # ncplane_dup crea la copia con flags = 0 e copia solo halign (notcurses.c:779, 796) (ICH-216)
         if (from = internals(src)) && (to = internals(ptr))
           to[:fixedbound] = from[:fixedbound]
           to[:valign] = from[:valign]
@@ -632,7 +636,7 @@ module Notcurses
     # (+ncplane_resize_simple+). Chiama i callback di resize dei figli.
     #
     # Un glifo largo tagliato dal nuovo bordo destro diventa una cella vuota:
-    # notcurses 3.0.17 ne lascia la metà sinistra nell'ultima colonna, e la
+    # notcurses 3.0.18 ne lascia la metà sinistra nell'ultima colonna, e la
     # scrittura successiva su quella cella andrebbe oltre la riga (oltre il
     # framebuffer, sull'ultima riga). Lo stesso vale per i resize che fa il C:
     # lo stdplane quando il terminale si restringe e i figli con
@@ -687,13 +691,13 @@ module Notcurses
     # e nel nuovo piano finisce in (-y_off, -x_off): l'origine del piano si
     # sposta di (keep_y + y_off, keep_x + x_off). Il resto del piano è vuoto.
     #
-    # Il wrapper rifiuta i casi in cui notcurses 3.0.17 sbaglia: offset
+    # Il wrapper rifiuta i casi in cui notcurses 3.0.18 sbaglia: offset
     # positivi, una regione che non entra nel nuovo piano (con x_off < 0 il C
     # scrive oltre il buffer), un resize che il C ignora (stesse dimensioni e
     # regione da (0, 0)) e y_off diverso da 0 con la larghezza intera
     # conservata (il C sposta l'origine ma non il contenuto).
     #
-    # Bug di 3.0.17 aggirato: con keep_x > 0 il C rilascia per errore gli EGC
+    # Bug di 3.0.18 aggirato: con keep_x > 0 il C rilascia per errore gli EGC
     # di più di 4 byte di una parte della regione conservata, e quelle celle
     # restano vuote o mostrano l'EGC di un'altra cella. Il wrapper fa allora il
     # resize in due passi: prima con qualche riga vuota in più in alto, poi le
@@ -708,7 +712,7 @@ module Notcurses
     # Il resize in due passi costa di più: circa 2 ms invece di 0,2 su un
     # piano 50x200.
     #
-    # Bug di 3.0.17 aggirato: un resize che non conserva niente (keep_rows 0)
+    # Bug di 3.0.18 aggirato: un resize che non conserva niente (keep_rows 0)
     # svuota l'egcpool, e la cella base con un EGC di più di 4 byte finiva su
     # un pool liberato (SIGSEGV in {#base}). Il wrapper rimette la cella base
     # dopo il resize, o prima del primo callback Ruby di resize di un figlio:
@@ -759,28 +763,28 @@ module Notcurses
                                "e keep_cols - x_off <= cols)"
         end
         if keep_y.zero? && keep_x.zero? && [rows, cols] == [cur_rows, cur_cols] && [keep_rows, keep_cols] != [rows, cols]
-          raise ArgumentError, "notcurses 3.0.17 ignora un resize con le stesse dimensioni e la regione in (0, 0)"
+          raise ArgumentError, "notcurses 3.0.18 ignora un resize con le stesse dimensioni e la regione in (0, 0)"
         end
         if keep_rows.positive? && keep_y.zero? && keep_cols == cur_cols && cols == cur_cols && !y_off.zero?
-          raise ArgumentError, "con la larghezza intera conservata da (0, 0) notcurses 3.0.17 non sposta il contenuto: " \
+          raise ArgumentError, "con la larghezza intera conservata da (0, 0) notcurses 3.0.18 non sposta il contenuto: " \
                                "y_off deve essere 0"
         end
 
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize_region", ptr.address)
-        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:842-849): prima
+        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima
         # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
         straight = inside ? straighten_rows!(ptr) : 0
         settle_cut_glyphs!(ptr)
-        # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:995-997) parte dall'indice nel
+        # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:998-1000) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
         # vecchio: finché è minore di keep_x + keep_cols rilascia EGC della regione conservata (ICH-215).
         # extra righe vuote in più in alto portano la prima riga copiata oltre quel punto; il secondo resize
         # le toglie (con keep_x == 0 il ciclo non tocca la regione).
         extra = keep_rows.zero? ? 0 : [((keep_x + x_off + cols - 1) / cols) + y_off, 0].max
-        # il C rifiuta senza toccare il piano lo stdplane e una regione fuori dal piano (notcurses.c:842-849,
-        # 1013), controllati qui, e una malloc fallita (notcurses.c:918), controllata dopo il primo passo: negli
+        # il C rifiuta senza toccare il piano lo stdplane e una regione fuori dal piano (notcurses.c:845-852,
+        # 1016), controllati qui, e una malloc fallita (notcurses.c:921), controllata dopo il primo passo: negli
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
         # un figlio (che può anche aver spostato il piano)
         two_steps = extra.positive? && address != @context.stdplane.address && inside
@@ -791,7 +795,7 @@ module Notcurses
           FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
         end
         st = two_steps && internals(ptr)
-        # con la malloc fallita (notcurses.c:918) il primo passo non ha toccato il piano (fb uguale): niente secondo
+        # con la malloc fallita (notcurses.c:921) il primo passo non ha toccato il piano (fb uguale): niente secondo
         if two_steps && !(fb && st && st[:fb].address == fb)
           # il C scrive il framebuffer nuovo in ordine logico ma lascia logrow (bug di ICH-214): su un piano che
           # ha già fatto scroll il secondo passo leggerebbe le righe sbagliate e ne perderebbe una
@@ -846,7 +850,9 @@ module Notcurses
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
     # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o il
     # terminale, per una radice) meno i margini, almeno 1x1. Scritto in Ruby:
-    # +ncplane_resize_marginalized+ di 3.0.17 sposta il piano fuori dal genitore.
+    # fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano fuori dal
+    # genitore. Nella 3.0.18 il C non lo sposta più, ma usa la posizione
+    # corrente come margine alto e sinistro: il workaround resta fino a ICH-758.
     #
     # @return [self]
     # @raise [PlaneError] se il piano non è stato creato con margins:, o se il
@@ -884,7 +890,7 @@ module Notcurses
     # Sposta il piano, senza ridimensionarlo, in modo che stia dentro il
     # genitore; se è più grande del genitore preferisce l'angolo in alto a
     # sinistra. No-op per una radice. Scritto in Ruby:
-    # +ncplane_resize_placewithin+ di 3.0.17 confronta coordinate assolute con
+    # +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate assolute con
     # le dimensioni del genitore.
     #
     # @return [self]
@@ -1070,7 +1076,7 @@ module Notcurses
     # mostra una pila alla volta. La scrittura rilascia il GVL come
     # {Context#render} (release_gvl: di {Context#initialize}).
     #
-    # Il wrapper non offre il solo rasterize: in 3.0.17 +ncpile_rasterize+ su
+    # Il wrapper non offre il solo rasterize: in 3.0.18 +ncpile_rasterize+ su
     # una pila mai renderizzata va in crash (SIGSEGV).
     #
     # @param rasterize [Boolean] false = calcola il frame senza scriverlo
@@ -1428,7 +1434,7 @@ module Notcurses
         value = Util.c_bool(enabled, "enabled")
         raise PlaneError, "l'autogrow dello stdplane non si può cambiare" if stdplane?
 
-        # la crescita è un realloc dentro il C, che tratta il framebuffer in ordine fisico (notcurses.c:899-914)
+        # la crescita è un realloc dentro il C, che tratta il framebuffer in ordine fisico (notcurses.c:902-917)
         rc = enabled ? straighten_rows!(ptr) : 0
         FFI.ncplane_set_autogrow(ptr, value)
         @context.raise_callback_errors!
@@ -1447,7 +1453,7 @@ module Notcurses
     # dell'ultima riga. Sullo stdplane notcurses esegue anche un render, che
     # rilascia il GVL come {Context#render}.
     #
-    # Il C di 3.0.17 tratta ogni riga come un "a capo" dal cursore (con il
+    # Il C di 3.0.18 tratta ogni riga come un "a capo" dal cursore (con il
     # cursore sopra l'ultima riga sposta solo il cursore): il wrapper porta
     # prima il cursore sull'ultima riga.
     #
@@ -1484,7 +1490,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         cptr = same_context_plane!(child, "child")
-        # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1832)
+        # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
           @context.raise_callback_errors!
@@ -1504,7 +1510,7 @@ module Notcurses
     # nell'ordine che si vede (vedi "Righe dopo uno scroll" nella classe).
     #
     # Durante la rotazione il piano non si può ridimensionare né ruotare di
-    # nuovo: il resize invoca i callback dei figli (notcurses.c:804-812, 1006) e
+    # nuovo: il resize invoca i callback dei figli (notcurses.c:807-815, 1009) e
     # rotate_merge copia le celle con le dimensioni del piano temporaneo
     # (fill.c:446-451), scrivendo oltre il framebuffer. Un
     # callback di resize che chiama {#resize}, {#resize_region} o
@@ -1561,7 +1567,7 @@ module Notcurses
     # --- cursore ---
 
     # Sposta il cursore del piano (+ncplane_cursor_move_yx+). Il wrapper
-    # controlla la posizione prima della chiamata: il C di 3.0.17 cambia x anche
+    # controlla la posizione prima della chiamata: il C di 3.0.18 cambia x anche
     # quando poi rifiuta y.
     #
     # @param y [Integer, nil] riga; nil = non cambiarla
@@ -1631,11 +1637,11 @@ module Notcurses
     # Contenuto della cella (y, x) (+ncplane_at_yx+). Sulla metà destra di un
     # glifo largo restituisce il glifo (con stili e canali della metà
     # sinistra); su una cella vuota l'EGC e gli stili della cella base, con i
-    # canali della cella. Sulla cella "\n" che notcurses 3.0.17 lascia sotto il
+    # canali della cella. Sulla cella "\n" che notcurses 3.0.18 lascia sotto il
     # cursore dopo un a capo (putstr su un piano che scorre) restituisce l'EGC
     # "": il C la disegna come uno spazio, non come la cella base.
     #
-    # Bug di 3.0.17 aggirato: con la metà destra di un glifo largo rimasta da
+    # Bug di 3.0.18 aggirato: con la metà destra di un glifo largo rimasta da
     # sola in colonna 0 (dopo un resize o una cancellazione parziale)
     # +ncplane_at_yx+ può non tornare più; il wrapper cerca da sé la metà
     # sinistra e, in quel caso, restituisce la cella base.
@@ -1674,12 +1680,12 @@ module Notcurses
 
     # Cella base (+ncplane_base+): il contenuto mostrato dove il piano non ha
     # scritto nulla. ncplane_base copia l'EGC della base nell'egcpool: se il
-    # pool è pieno, con notcurses 3.0.17 il wrapper legge la base dai campi
+    # pool è pieno, con notcurses 3.0.18 il wrapper legge la base dai campi
     # privati del piano, senza copia, e la lettura riesce lo stesso.
     #
     # @return [Cell]
     # @raise [PlaneError] solo con una versione di notcurses diversa dalla
-    #   3.0.17, se l'egcpool del piano (16 MiB) non ha spazio per una copia
+    #   3.0.18, se l'egcpool del piano (16 MiB) non ha spazio per una copia
     #   dell'EGC della base
     # @raise [ClosedError] se il piano è chiuso
     def base
@@ -1691,7 +1697,7 @@ module Notcurses
         ensure
           FFI.nccell_release(ptr, cell)
         end
-        # ncplane_base fallisce solo se la copia nel pool non entra (nccell_duplicate, notcurses.c:1572-1574,
+        # ncplane_base fallisce solo se la copia nel pool non entra (nccell_duplicate, notcurses.c:1575-1577,
         # render.c:133-139, internal.h:909-926): i 16 byte della base, letti in una volta dai campi privati, e l'EGC
         # dove sta (ICH-592)
         st = internals(ptr)
@@ -1736,10 +1742,10 @@ module Notcurses
 
     # Testo del piano in una regione, riga dopo riga, senza separatori di riga
     # e senza le celle vuote; un glifo largo compare una volta (come
-    # +ncplane_contents+). Salta anche la cella "\n" che notcurses 3.0.17
+    # +ncplane_contents+). Salta anche la cella "\n" che notcurses 3.0.18
     # lascia sotto il cursore dopo un a capo (vedi {#at}).
     #
-    # Bug di 3.0.17 aggirato: +ncplane_contents+ lascia nell'egcpool del piano
+    # Bug di 3.0.18 aggirato: +ncplane_contents+ lascia nell'egcpool del piano
     # una copia di ogni EGC di più di 4 byte a ogni chiamata (il pool cresce
     # fino al limite di 16 MiB): il wrapper legge le celle una per una con
     # +ncplane_at_yx_cell+ e le rilascia. Con il pool pieno quella lettura
@@ -1830,7 +1836,7 @@ module Notcurses
     # risultato del render dei due piani nelle loro posizioni (alpha, cella
     # base, ...); questo piano non cambia.
     #
-    # Bug di 3.0.17: +ncplane_mergedown+ ignora la regione che riceve, quindi
+    # Bug di 3.0.18: +ncplane_mergedown+ ignora la regione che riceve, quindi
     # il wrapper offre solo la fusione completa; lascia anche la metà destra
     # dei glifi larghi di dst con larghezza 0, e il wrapper riscrive quei glifi
     # (il cursore di dst non cambia). Per trovarli legge ogni cella di dst: su
@@ -1994,7 +2000,7 @@ module Notcurses
     # cella vuota, come {Visual.blit_rgba}. Il controllo legge i glifi larghi
     # nelle rows x cols celle da (0, 0): il costo è proporzionale a quell'area.
     #
-    # Cursore (ICH-542): il C di 3.0.17 usa la posizione del cursore come
+    # Cursore (ICH-542): il C di 3.0.18 usa la posizione del cursore come
     # indice del proprio buffer di pixel (fill.c:612-616). Con il cursore fuori
     # da (0, 0) scrive oltre il buffer e corrompe la heap, e disegna comunque
     # il codice da (0, 0) del piano (fill.c:625-629). Il wrapper solleva
@@ -2070,7 +2076,7 @@ module Notcurses
     # - su un piano che non scorre e non cresce il testo deve entrare nella
     #   riga, dalla colonna di partenza;
     # - con x: o align: il primo carattere deve entrare nella riga (su un piano
-    #   che scorre il C di 3.0.17 scriverebbe fuori dalla riga);
+    #   che scorre il C di 3.0.18 scriverebbe fuori dalla riga);
     # - TAB rifiutati: con un TAB nell'ultima colonna il C scrive fuori dalla
     #   riga (espandili prima, per esempio con String#gsub);
     # - caratteri rifiutati se notcurses li scrive come un EGC di larghezza zero
@@ -2089,12 +2095,12 @@ module Notcurses
     # a sinistra e una scrittura successiva lascia residui. Il wrapper non
     # cambia il testo: su Kitty scrivi il testo di {Notcurses.break_conjuncts}.
     #
-    # Bug di 3.0.17 aggirati:
+    # Bug di 3.0.18 aggirati:
     # - dopo uno ZWJ (U+200D) il C unisce tutto il resto del testo allo stesso
     #   carattere; il wrapper spezza il testo dopo ogni grapheme cluster con
     #   uno ZWJ;
     # - dopo una riga piena il cursore resta oltre l'ultima colonna, e lì il C
-    #   esegue "\n" con due a capo (notcurses.c:1888 e 1903), lasciando una
+    #   esegue "\n" con due a capo (notcurses.c:1891 e 1906), lasciando una
     #   riga vuota; il wrapper porta prima il cursore sull'ultima colonna, così
     #   "\n" passa sempre alla riga successiva.
     #
@@ -2253,7 +2259,7 @@ module Notcurses
     # di quella larghezza è rifiutata anche se un callback di resize
     # allargherebbe il piano durante la scrittura.
     #
-    # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.17 può andare
+    # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
     # restituisce errore anche dopo una scrittura completa, allinea a destra
     # lasciando vuota l'ultima colonna e parte dalla colonna del cursore.
@@ -2321,7 +2327,7 @@ module Notcurses
     # Controlla un testo con le regole di {#putstr}, senza scriverlo.
     # Notcurses::UI lo usa per rifiutare il testo di un componente alla
     # creazione: le regole che dipendono da notcurses (per esempio il keycap
-    # "1️⃣", che notcurses 3.0.17 divide con un pezzo largo 0) Ruby non le vede
+    # "1️⃣", che notcurses 3.0.18 divide con un pezzo largo 0) Ruby non le vede
     # da solo (ICH-232).
     # @api private
     # @param text [String] testo
@@ -2337,11 +2343,11 @@ module Notcurses
     # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
     # cambiano con la versione di Ruby e non contengono, per esempio, il
     # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
-    # notcurses (egcpool.h:130): se un codepoint ha +wcwidth+ zero o negativo,
+    # notcurses (egcpool.h:134): se un codepoint ha +wcwidth+ zero o negativo,
     # notcurses divide in pezzi il testo intero (+nccell_load+), non un
     # grapheme di Ruby per volta, perché decide dove finisce un pezzo dal suo
     # primo carattere
-    # (egcpool.h:119) e può staccare un jamo finale da una sillaba che per
+    # (egcpool.h:123) e può staccare un jamo finale da una sillaba che per
     # Ruby è un grapheme solo. I widget lo usano per un testo che il C scrive
     # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
     # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint. Se un
@@ -2356,7 +2362,7 @@ module Notcurses
     # lettere ASCII (1.048.574 pezzi; 1,3 s a 512 KiB, 0,4 s a 256 KiB). Un
     # testo di 6 byte con un accento costa 0,1 ms. Con l'egcpool del piano
     # quasi pieno il costo è un altro: ogni pezzo di più di 4 byte cerca il
-    # suo posto nel pool un byte per volta (egcpool.c:57-91). Con 8 byte
+    # suo posto nel pool un byte per volta (egcpool.c:56-90). Con 8 byte
     # liberi su 16 MiB, 2.000 pezzi da 5 byte (10 KB) costano 15,9 s, cioè
     # 8 ms per pezzo; con 64 byte liberi 0,8 ms per pezzo; con 2 MB liberi
     # 0,01 s in tutto.
@@ -2376,7 +2382,7 @@ module Notcurses
           next unless width.zero?
 
           codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
-          raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.17 scrive #{codes} come un " \
+          raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 scrive #{codes} come un " \
                                "carattere di larghezza zero, in una cella propria"
         end
         raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
@@ -2387,7 +2393,7 @@ module Notcurses
 
     # Colonna, dall'inizio di +text+, del pezzo che notcurses scrive per il
     # carattere al byte +byte+. I pezzi sono quelli di una scrittura di tutto
-    # il testo (egcpool.h:104-150), e ognuno occupa le colonne del suo primo
+    # il testo (egcpool.h:104-154), e ognuno occupa le colonne del suo primo
     # carattere largo: un carattere dentro un pezzo sta nella colonna del
     # pezzo. Serve a {Menu.new} per sapere in quale cella notcurses scrive la
     # lettera di una scorciatoia. Divide il testo come {#check_zero_width!},
@@ -2786,7 +2792,7 @@ module Notcurses
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
           # una linea che va a capo: il render è dentro il ciclo di ncplane_putc di ncplane_hline_interp
-          # (notcurses.c:2207), una chiamata C sola per tutta la linea (ICH-611)
+          # (notcurses.c:2210), una chiamata C sola per tutta la linea (ICH-611)
           breaks ? line_break_call { |free| draw.call(ptr, free) } : draw.call(ptr)
         end
         @context.raise_callback_errors!
@@ -3071,7 +3077,7 @@ module Notcurses
     # e dorme fino al passo successivo; se è in ritardo salta passi, ma esegue
     # sempre l'ultimo. I colori di palette diventano RGB.
     #
-    # Scritto in Ruby sopra {FadeContext}: +ncplane_fadeout+ di 3.0.17
+    # Scritto in Ruby sopra {FadeContext}: +ncplane_fadeout+ di 3.0.18
     # renderizza la pila standard invece di quella del piano, dorme tenendo il
     # GVL e con un callback lento non arriva al nero.
     #
@@ -3110,7 +3116,7 @@ module Notcurses
     # Pulsa: dissolvenza dal nero ai colori attuali e ritorno al nero, ogni
     # fase in seconds secondi, finché il blocco non restituisce :stop.
     #
-    # Scritto in Ruby: +ncplane_pulse+ di 3.0.17 resta nero dopo il primo
+    # Scritto in Ruby: +ncplane_pulse+ di 3.0.18 resta nero dopo il primo
     # ciclo e senza callback non ritorna mai.
     #
     # @param seconds [Numeric] durata di ogni fase, > 0
@@ -3233,7 +3239,7 @@ module Notcurses
     # controllo legge solo i glifi a cavallo dei lati del rettangolo (ICH-549):
     # il costo è proporzionale alle sue righe. Con all: true legge anche quelli
     # dentro, per un blit che non scrive ogni cella del rettangolo: con
-    # notcurses 3.0.17 il wrapper copia dal framebuffer, una riga alla volta,
+    # notcurses 3.0.18 il wrapper copia dal framebuffer, una riga alla volta,
     # le celle del rettangolo e chiede al C solo le celle larghe (ICH-556); con
     # un'altra versione o su un piano con un bitmap legge ogni cella, e il costo
     # è proporzionale all'area. La parte del rettangolo fuori dal piano
@@ -3268,11 +3274,11 @@ module Notcurses
     # bordo nuovo (ICH-561). Legge e scrive le celle nei campi privati, in
     # ordine fisico: dopo il blit ncplane_at_yx_cell fallisce su ogni cella
     # (notcurses.c:279-283), il resize sposta le righe su un piano che ha
-    # fatto scroll (notcurses.c:973-991), e
+    # fatto scroll (notcurses.c:976-994), e
     # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
     # (ncplane_erase). La cella si svuota come nel ciclo di
     # ncplane_erase_region: nccell_release, poi nccell_init. Senza internals
-    # (libreria diversa dalla 3.0.17) non cambia niente.
+    # (libreria diversa dalla 3.0.18) non cambia niente.
     # @api private
     # @return [nil]
     # @raise [ClosedError] se il piano è chiuso
@@ -3409,9 +3415,9 @@ module Notcurses
       [y, x]
     end
 
-    # Campi privati di ptr; nil (niente workaround) se la libreria non è la 3.0.17 o i campi non coincidono con i getter.
+    # Campi privati di ptr; nil (niente workaround) se la libreria non è la 3.0.18 o i campi non coincidono con i getter.
     def internals(ptr)
-      return nil unless Notcurses.lib_version_components.first(3) == [3, 0, 17]
+      return nil unless Notcurses.lib_version_components.first(3) == [3, 0, 18]
 
       st = Internals.new(ptr)
       st if st[:leny] == FFI.ncplane_dim_y(ptr) && st[:lenx] == FFI.ncplane_dim_x(ptr) &&
@@ -3420,12 +3426,12 @@ module Notcurses
 
     # Esegue il blocco, una chiamata C che riscrive il framebuffer di ptr dalla riga fisica 0 nell'ordine che si
     # vede, ma lascia logrow com'era dopo l'ultimo scroll (ICH-214): il resize che copia le celle
-    # (notcurses.c:972-1002) e la rotazione (fill.c:446-451). Dopo, porta logrow a 0. Il C ha riscritto il
+    # (notcurses.c:975-1005) e la rotazione (fill.c:446-451). Dopo, porta logrow a 0. Il C ha riscritto il
     # framebuffer se è riuscito, o se il framebuffer è cambiato (un callback nativo di un figlio ha restituito -1
-    # dopo il resize, notcurses.c:1002-1005); con una rotazione rifiutata o una malloc fallita non lo tocca.
+    # dopo il resize, notcurses.c:1005-1008); con una rotazione rifiutata o una malloc fallita non lo tocca.
     # Il wrapper scrive solo l'intero logrow, che il C riduce modulo le righe (internal.h:486-489): un gestore
     # trap che scrive sul piano prima di questa scrittura trova le righe ruotate. Con early (un resize, che
-    # chiama i callback dei figli dopo aver riscritto il framebuffer, notcurses.c:1002-1005) logrow va a 0
+    # chiama i callback dei figli dopo aver riscritto il framebuffer, notcurses.c:1005-1008) logrow va a 0
     # prima del primo callback Ruby di resize (ruby_resize_function): il callback vede le righe dritte, un suo
     # resize del piano non rientra in straighten_rows! e un suo scroll resta (review della PR #57). Senza early
     # (la rotazione, che scrive le celle dopo i callback del suo resize) logrow va a 0 solo dopo la chiamata.
@@ -3450,17 +3456,17 @@ module Notcurses
 
     # Rimette le righe di ptr nell'ordine fisico dopo uno scroll (logrow diverso da 0), prima di un resize o
     # della crescita per autogrow: a colonne invariate il C riusa il framebuffer com'è (realloc,
-    # notcurses.c:899-914), rilascia gli EGC per riga logica (904-909) e aggiunge o toglie le righe in fondo
+    # notcurses.c:902-917), rilascia gli EGC per riga logica (907-912) e aggiunge o toglie le righe in fondo
     # alla memoria, quindi perde o sposta righe (ICH-214). Due resize del C a contenuto invariato, il primo con
-    # una colonna in più, passano dal percorso che copia le righe nell'ordine che si vede (notcurses.c:915-918,
-    # 967-1000): con keepx e xoff a 0 il ciclo di rilascio di notcurses.c:995-997 tocca solo la colonna in più.
+    # una colonna in più, passano dal percorso che copia le righe nell'ordine che si vede (notcurses.c:918-921,
+    # 970-1003): con keepx e xoff a 0 il ciclo di rilascio di notcurses.c:998-1000 tocca solo la colonna in più.
     # I callback di resize dei figli girano due volte; un glifo largo che uno di loro scrive sulla colonna in più
     # resta tagliato dal secondo resize, e il controllo dei bordi lo svuota. Se un callback ha ridimensionato il
     # piano durante il primo resize, il secondo non serve. Se un callback fa scorrere il piano nel secondo
     # resize, logrow torna diverso da 0 e il resize del chiamante sbaglierebbe ancora: il wrapper ripete i due
     # resize una volta sola (again), perché un callback che fa scorrere il piano a ogni resize non finirebbe mai.
     # Non tocca lo stdplane (ncplane_resize lo rifiuta,
-    # notcurses.c:1013) né un piano con un bitmap (il resize lo staccherebbe, notcurses.c:872-874, 920-934).
+    # notcurses.c:1016) né un piano con un bitmap (il resize lo staccherebbe, notcurses.c:875-877, 923-937).
     # @return [Integer] 0, o il valore negativo di un callback nativo di un figlio (i resize restano applicati)
     def straighten_rows!(ptr, again: true)
       st = internals(ptr)
@@ -3476,7 +3482,7 @@ module Notcurses
       if dims == wider
         cursor = [st[:y], st[:x]]
         # il resize che toglie la colonna in più rilascia gli EGC delle celle perse solo sulla riga 0
-        # (notcurses.c:995-997: parte dall'indice nel framebuffer nuovo): quelli che un callback ha scritto
+        # (notcurses.c:998-1000: parte dall'indice nel framebuffer nuovo): quelli che un callback ha scritto
         # sulle altre righe resterebbero nell'egcpool. Li rilascia prima il C, svuotando la colonna
         Util.check!(FFI.ncplane_erase_region(ptr, 0, cols, rows, 1), PlaneError, "ncplane_erase_region")
         back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
@@ -3488,9 +3494,9 @@ module Notcurses
           raise PlaneError, "ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più " \
                             "(#{wider.join("x")})"
         end
-        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:937-939), e
+        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:940-942), e
         # la scrittura dopo coprirebbe l'ultimo carattere. ncplane_cursor_move_yx rifiuta x == colonne
-        # (notcurses.c:729): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
+        # (notcurses.c:732): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
         st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
       end
       clear_cut_glyphs!(ptr, force: true)
@@ -3499,7 +3505,7 @@ module Notcurses
     end
 
     # Esegue il blocco, che fa un resize del C senza conservare niente (anche la rotazione, che ridimensiona il
-    # piano a vuoto): notcurses.c:953-957 svuota l'egcpool, ma la cella base tiene il suo offset e Plane#base va
+    # piano a vuoto): notcurses.c:956-960 svuota l'egcpool, ma la cella base tiene il suo offset e Plane#base va
     # in SIGSEGV (ICH-489). Con un EGC di più di 4 byte, che sta nel pool, la cella base diventa uno spazio
     # durante la chiamata. Il wrapper scrive lo spazio nel campo privato senza rilasciare l'EGC: il C non può
     # usarne lo spazio nel pool, e senza spazio la base non tornerebbe più (ICH-531). Se il C non ha fatto il
@@ -3588,7 +3594,7 @@ module Notcurses
     def fb_bytes(st) = st[:fb].read_bytes(st[:leny] * st[:lenx] * CELL_BYTES)
 
     # gcluster delle celle in bytes che tengono l'EGC nell'egcpool (byte alto 0x01, cell_extended_p di
-    # egcpool.h:195).
+    # egcpool.h:199).
     def pooled(bytes)
       bytes.unpack("Lx#{FFI::NcCell.size - 4}" * (bytes.bytesize / FFI::NcCell.size)).select { |g| g >> 24 == 1 }
     end
@@ -3606,7 +3612,7 @@ module Notcurses
 
     # Rilascia gli EGC dei gcluster dati (copie vecchie di merge_down, celle scartate dal resize in due passi
     # di resize_region) che nessuna cella usa più. Salta quelli ancora nel framebuffer e quelli che il C ha
-    # già rilasciato (primo byte 0: egcpool_release, egcpool.h:168-176, toglierebbe comunque un byte da
+    # già rilasciato (primo byte 0: egcpool_release, egcpool.h:172-180, toglierebbe comunque un byte da
     # poolused); rilascia solo da un inizio di EGC (byte prima 0). I callback di resize dei figli e i gestori
     # trap possono svuotare o riscrivere il pool (Plane#erase, set_base): salta un pool vuoto, gli offset
     # oltre il pool di adesso e la cella base, che non sta nel framebuffer.
@@ -3693,7 +3699,7 @@ module Notcurses
     end
 
     # Rimette il cursore di ptr in (y, x). ncplane_cursor_move_yx rifiuta
-    # x == colonne (notcurses.c:729-731), dove resta il cursore dopo una
+    # x == colonne (notcurses.c:732-734), dove resta il cursore dopo una
     # scrittura che riempie la riga: lì il wrapper riscrive con il suo stesso
     # contenuto l'ultima cella della riga (la metà sinistra, se è una metà
     # destra), e ncplane_putc_yx lascia il cursore subito dopo. Se notcurses
@@ -3732,7 +3738,7 @@ module Notcurses
     end
 
     # Scrive egc in (y, x) con ncplane_putegc_yx, che mette nel pool solo la copia della cella, con gli stili e i
-    # canali dati al posto di quelli del piano (notcurses.c:2001-2012), che rimette subito dopo. I canali del piano
+    # canali dati al posto di quelli del piano (notcurses.c:2004-2015), che rimette subito dopo. I canali del piano
     # vengono dai campi privati, se ci sono: ncplane_channels scarta i bit di NC_NOBACKGROUND_MASK,
     # ncplane_set_channels li scrive (notcurses.h:340-362).
     # @return [Integer] il ritorno di ncplane_putegc_yx
@@ -3797,8 +3803,8 @@ module Notcurses
     # Cancella le metà orfane che un resize lascia sul bordo tagliando un glifo
     # largo: la metà sinistra (larga 2) nell'ultima colonna, la metà destra in
     # colonna 0 o, senza la sua metà sinistra (resize_region con x_off < 0),
-    # nell'ultima colonna. Su quelle celle ncplane_put di 3.0.17 scrive fuori
-    # dalla riga (notcurses.c:1917-1927, 1956-1962). Senza force legge le righe
+    # nell'ultima colonna. Su quelle celle ncplane_put di 3.0.18 scrive fuori
+    # dalla riga (notcurses.c:1920-1930, 1959-1965). Senza force legge le righe
     # solo se le colonne sono cambiate dall'ultima volta: così copre anche i
     # resize fatti dal C (stdplane nel render, callback :maximize). Un cambio di
     # sole righe non sposta le celle di bordo (le righe nuove sono vuote), e
@@ -3832,8 +3838,8 @@ module Notcurses
     def cut_glyphs_owner = @generation.nil? ? self : @context.tracked_plane(address)
 
     # Svuota le metà orfane dei glifi larghi nelle colonne xs delle righe ys
-    # (colonne fuori dal piano ignorate). ncplane_put di 3.0.17 scrive fuori
-    # dalla riga partendo da una metà destra orfana (notcurses.c:1956-1962).
+    # (colonne fuori dal piano ignorate). ncplane_put di 3.0.18 scrive fuori
+    # dalla riga partendo da una metà destra orfana (notcurses.c:1959-1965).
     def clear_orphan_halves!(ptr, ys, xs, cols = dim_x)
       xs = xs.select { |x| x >= 0 && x < cols }.uniq
       ys.each do |y|
@@ -3934,7 +3940,7 @@ module Notcurses
     end
 
     # Su uno stdplane che scorre ogni a capo ("\n" o a capo automatico) fa un
-    # render dentro ncplane_put (notcurses.c:1978-1981), che lo restringe se il
+    # render dentro ncplane_put (notcurses.c:1981-1984), che lo restringe se il
     # terminale si è ristretto: il resto della stessa chiamata C scriverebbe su
     # una metà orfana. Se il blocco dà true (la scrittura può andare a capo)
     # ncpile_render porta prima lo stdplane alle dimensioni del terminale
@@ -3952,7 +3958,7 @@ module Notcurses
 
     # true su uno stdplane che scorre: ogni a capo, anche automatico e fuori
     # dall'ultima riga, fa notcurses_render dentro ncplane_put
-    # (notcurses.c:1978-1981), cioè scrive un frame sul terminale. putegc e
+    # (notcurses.c:1981-1984), cioè scrive un frame sul terminale. putegc e
     # putc lo chiedono a ogni chiamata: se il piano è lo stdplane non cambia
     # mai, e si chiede al contesto una volta sola (benchmark/plane_writes.rb).
     def scrolling_stdplane?(state) = on_stdplane? && state.scrolling?
@@ -3966,7 +3972,7 @@ module Notcurses
     # Corpo di {#scrollup}, dentro la Guard.run del chiamante: {#puttext} lo
     # chiama dalla sua, perché uno scrollup annidato conta due operazioni e
     # terrebbe sempre il GVL. Sullo stdplane il C fa anche notcurses_render
-    # (notcurses.c:1807-1808): la scrittura del frame, e i callback di resize
+    # (notcurses.c:1810-1811): la scrittura del frame, e i callback di resize
     # (veto). release dice se la chiamata può rilasciare il GVL.
     def scroll_lines!(ptr, lines, release)
       FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
@@ -3986,9 +3992,9 @@ module Notcurses
 
     # true se text, scritto dalla colonna col di un piano largo cols, va a
     # capo prima del suo primo EGC: "\n", oppure l'EGC non entra nella riga
-    # (ncplane_put, notcurses.c:1873-1905). width è la larghezza dell'EGC;
+    # (ncplane_put, notcurses.c:1876-1908). width è la larghezza dell'EGC;
     # senza, serve solo nell'ultima colonna, e come il C la prende dal primo
-    # codepoint (utf8_egc_len, egcpool.h:140-142). Una previsione sbagliata
+    # codepoint (utf8_egc_len, egcpool.h:144-146). Una previsione sbagliata
     # costa solo tempo: la gemella è la stessa funzione C.
     def line_break?(text, col, cols, width: nil)
       return true if text.start_with?("\n") || col >= cols
@@ -4081,7 +4087,7 @@ module Notcurses
 
     # --- helper dell'output ---
 
-    # Testo da scrivere: String UTF-8 senza i caratteri che notcurses 3.0.17
+    # Testo da scrivere: String UTF-8 senza i caratteri che notcurses 3.0.18
     # scrive male (vedi {#putstr}). Il testo si segmenta in grapheme al massimo
     # una volta, solo se serve (indicatori regionali, caratteri di larghezza
     # zero): chi scrive riusa i grapheme (ICH-594). Una sola scansione cerca i
@@ -4116,7 +4122,7 @@ module Notcurses
     # nella chiamata non si ricarica (ICH-594).
     # @return [Hash{String => Integer}] le colonne di ogni grapheme controllato,
     #   cioè la somma dei suoi pezzi: ncstrwidth le somma allo stesso modo
-    #   (notcurses.c:3311-3333), e chi scrive non rimisura il grapheme
+    #   (notcurses.c:3304-3326), e chi scrive non rimisura il grapheme
     def zero_width_egc!(ptr, graphemes, name)
       columns = {}
       graphemes.each do |g|
@@ -4126,7 +4132,7 @@ module Notcurses
         cols = 0
         read = nc_pieces(ptr, g) do |piece, width|
           if width.zero?
-            raise ArgumentError, "#{name}: notcurses 3.0.17 scrive #{Util.egc_label(piece)} (in #{Util.egc_label(g)}) " \
+            raise ArgumentError, "#{name}: notcurses 3.0.18 scrive #{Util.egc_label(piece)} (in #{Util.egc_label(g)}) " \
                                  "come un carattere di larghezza zero, in una cella propria"
           end
 
@@ -4221,7 +4227,7 @@ module Notcurses
     # {#text_plan} di str. state è lo stato letto del piano: {#puttext} lo
     # passa a ogni riga, e il piano si legge una volta sola (ICH-594). Sui
     # piani che non scorrono e non crescono i segmenti non rileggono niente:
-    # il C sposta il cursore della larghezza scritta (notcurses.c:1953-1975) e
+    # il C sposta il cursore della larghezza scritta (notcurses.c:1956-1978) e
     # non cambia le dimensioni. Sugli altri, dopo ogni segmento si rilegge.
     def write_text!(ptr, str, plan, state, y:, x:, align:, stained:)
       graphemes, segments, widths, planned_cols = plan
@@ -4269,7 +4275,7 @@ module Notcurses
     end
 
     # Pezzi in cui putstr divide str per il C: dopo ogni grapheme con uno ZWJ
-    # (notcurses 3.0.17 unisce a quel carattere tutto il resto), prima di ogni
+    # (notcurses 3.0.18 unisce a quel carattere tutto il resto), prima di ogni
     # "\n" e intorno a ogni EGC di più di 4 byte, che passa dal pool e si
     # scrive a parte (vedi {#with_glyph_kept}). Senza grapheme (un testo senza
     # caratteri che si legano) ogni codepoint è un grapheme cluster: si
@@ -4305,7 +4311,7 @@ module Notcurses
     # Esegue il blocco, la scrittura C di text in (y, x) (-1 = cursore), e ne
     # restituisce il valore. Con l'egcpool pieno ncplane_put svuota il glifo di
     # arrivo e gli dà gli stili e i colori del piano prima di fallire
-    # (notcurses.c:1911-1950): per un solo EGC di più di 4 byte, l'unico che
+    # (notcurses.c:1914-1953): per un solo EGC di più di 4 byte, l'unico che
     # passa dal pool, il wrapper legge prima quel glifo e, se la scrittura
     # fallisce, lo riscrive e rimette il cursore (review di ICH-533). Una
     # scrittura che andrà a capo non tocca la riga di arrivo. single dice se
@@ -4323,8 +4329,8 @@ module Notcurses
       if kept && rc != width
         # pool_blit_direct scrive la larghezza prima di egcpool_stash (internal.h:1446-1466): dopo un EGC largo la
         # cella di arrivo resta con gcluster 0 e larghezza 2, una metà destra, e ncplane_put del ripristino andrebbe a
-        # svuotare la cella a sinistra, in (0, 0) fuori dal framebuffer (notcurses.c:1917-1923). Con width > 1 il
-        # piano ha almeno due colonne: la regione 1x1 non è mai il piano intero (notcurses.c:2526-2534).
+        # svuotare la cella a sinistra, in (0, 0) fuori dal framebuffer (notcurses.c:1920-1926). Con width > 1 il
+        # piano ha almeno due colonne: la regione 1x1 non è mai il piano intero (notcurses.c:2529-2537).
         FFI.ncplane_erase_region(ptr, ty, tx, 1, 1) if width > 1
         restore_glyph!(ptr, kept, cy, cx, state.cols)
       end
@@ -4357,7 +4363,7 @@ module Notcurses
 
     # Riscrive il glifo di kept_glyph e porta il cursore in (cy, cx), su un
     # piano di cols colonne. Il C ha già rilasciato la copia vecchia
-    # (notcurses.c:1922-1926, egcpool.h:168-178): nel pool entra una copia del
+    # (notcurses.c:1925-1929, egcpool.h:172-182): nel pool entra una copia del
     # glifo, non due. Un EGC di più di 4 byte passa da put_egc_colored, con
     # una copia sola; nccell_prime e ncplane_putc_yx ne terrebbero due, la
     # nccell e la cella (ICH-591). Un EGC più corto, fuori dal pool, resta su
@@ -4472,7 +4478,7 @@ module Notcurses
 
     # Controlla che notcurses legga text come un solo EGC (+nccell_load+), e ne
     # restituisce le colonne: sono quelle che +ncstrwidth+ somma sui pezzi
-    # (notcurses.c:3311-3333), senza una seconda chiamata (ICH-594).
+    # (notcurses.c:3304-3326), senza una seconda chiamata (ICH-594).
     def single_egc!(ptr, text)
       pieces = 0
       cols = 0
@@ -4520,19 +4526,19 @@ module Notcurses
     # Prova la scrittura del blocco su una copia del piano e solleva
     # PlaneError se lì fallisce: con un EGC di più di 4 byte una scrittura
     # fallita cambia il piano. Il C rilascia e ricolora la cella di arrivo
-    # prima di copiare l'EGC nell'egcpool (notcurses.c:1911-1950), le linee e
+    # prima di copiare l'EGC nell'egcpool (notcurses.c:1914-1953), le linee e
     # i box si fermano dopo le prime celle e lasciano nel pool la loro copia
-    # di lavoro (notcurses.c:2207-2211, 2268-2272), polyfill e gradient si
+    # di lavoro (notcurses.c:2210-2214, 2271-2275), polyfill e gradient si
     # fermano dopo le prime celle (fill.c:40-42, 259-263), set_base perde la
     # base vecchia (internal.h:1449-1464). Con argomenti già controllati, una
     # scrittura con un EGC lungo fallisce solo in egcpool_stash
-    # (egcpool.c:27-99). ncplane_dup copia framebuffer, cursore, cella base e
-    # pool byte per byte (notcurses.c:784-798, egcpool.h:215-229), quindi le
+    # (egcpool.c:27-98). ncplane_dup copia framebuffer, cursore, cella base e
+    # pool byte per byte (notcurses.c:787-801, egcpool.h:219-233), quindi le
     # nccell caricate su ptr valgono anche sulla copia; non copia scrolling,
-    # autogrow (flags 0, notcurses.c:776) e logrow, che il wrapper ripristina.
+    # autogrow (flags 0, notcurses.c:779) e logrow, che il wrapper ripristina.
     # Limiti: un callback Ruby di resize che cambia il pool durante la
     # scrittura vera, e lo sprite di un piano con un bitmap (la copia non lo
-    # ha, ma il C rifiuta comunque prima di cambiare celle, notcurses.c:1850).
+    # ha, ma il C rifiuta comunque prima di cambiare celle, notcurses.c:1853).
     #
     # @param egcs [Array<String>] EGC della scrittura: senza EGC lunghi niente prova
     # @param state [WriteState, nil] stato già letto del piano: scrolling e

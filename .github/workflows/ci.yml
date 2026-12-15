@@ -1,8 +1,8 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 #
 # CI in un container Arch Linux con i pacchetti di uno snapshot fisso dell'Arch
-# Linux Archive: notcurses 3.0.17-3 e ffmpeg 9.0.2-2, come sulla macchina di
+# Linux Archive: notcurses 3.0.18-1 e ffmpeg 9.1-2, come sulla macchina di
 # sviluppo (con libnotcurses-ffi.so.3 e gli assert attivi). Ruby da mise.
 name: CI
 
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ARCH_SNAPSHOT: 2026/10/26
+  ARCH_SNAPSHOT: 2026/12/14
   MISE_DATA_DIR: /opt/mise
   BUNDLE_PATH: /opt/bundle
   TERM: xterm-256color
@@ -37,7 +37,7 @@ jobs:
     name: Ruby ${{ matrix.ruby }}, ordine ${{ matrix.suite == 'normal' && 'normale' || 'casuale' }}${{ matrix.full && ' (coverage, gem, YARD)' || '' }}
     runs-on: ubuntu-24.04
     container:
-      image: archlinux:base@sha256:52dfbd5afb23a220d5ee92dafcb4c788d96c026ed04179890c23adef4c897fa0
+      image: archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
     timeout-minutes: 30
     strategy:
       fail-fast: false

@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -41,7 +41,7 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    it "selected restituisce anche lo stato della voce 0, che il C non scrive" do
+    it "selected restituisce anche lo stato della voce 0, che il C non scriveva fino alla 3.0.17" do
       described_class.open(new_plane, items: [["a", "", true], ["b", "", true]]) do |ms|
         expect(ms.selected).to eq([true, true])
         expect(ms.offer_input(space)).to be true

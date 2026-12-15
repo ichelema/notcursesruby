@@ -12,6 +12,6 @@ Version 2.0:
   Copyright 2021 Łukasz Drukała
 
 The FFI layer in lib/notcurses/ffi.rb and lib/notcurses/ffi/ is generated from
-the notcurses 3.0.17 public headers. lib/notcurses/ffi/inline_reimpl.rb
+the notcurses 3.0.18 public headers. lib/notcurses/ffi/inline_reimpl.rb
 reimplements the static inline functions of those headers and quotes their C
 source in comments.

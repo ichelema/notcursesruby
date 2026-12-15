@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -137,6 +137,15 @@ RSpec.describe Notcurses::Reader do
         expect([reader.contents, reader.plane.cursor]).to eq(["c", [1, 0]])
         reader.write("e")
         expect(reader.contents).to eq("ce")
+      end
+    end
+
+    it "con una libreria diversa dalla 3.0.18 Backspace sulla colonna 0 non legge i campi privati" do
+      allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
+      expect(described_class.const_get(:Internals)).not_to receive(:new)
+      new_reader(rows: 2, cols: 6) do |reader|
+        reader.write("ab")
+        2.times { expect(reader.offer_input(ev(key::BACKSPACE))).to be true }
       end
     end
 
@@ -404,7 +413,7 @@ RSpec.describe Notcurses::Reader do
           expect([reader.write(text).contents, reader.plane.cursor]).to eq([text, cursor]), text.inspect
         end
       end
-      # U+2028 dipende da wcwidth della libc (egcpool.h:130-137). glibc: -1, nccell_load legge 1 byte e
+      # U+2028 dipende da wcwidth della libc (egcpool.h:134-141). glibc: -1, nccell_load legge 1 byte e
       # il C riceve il carattere intero, che rifiuta. macOS: 0, U+2028 è un EGC intero e il C lo scrive.
       new_reader(rows: 1, cols: 10) do |reader|
         if ::FFI::Platform.mac?
@@ -487,7 +496,7 @@ RSpec.describe Notcurses::Reader do
         expect(reader.offer_input(ctrl("W"))).to be true
         expect(reader.contents).to eq("uno ")
         expect(reader.offer_input(ctrl("U"))).to be true
-        expect(reader.contents).to eq(" ") # anche la colonna 0 (3.0.17 la lasciava: 'u ')
+        expect(reader.contents).to eq(" ") # anche la colonna 0 (3.0.18 la lasciava: 'u ')
         expect(reader.plane.cursor).to eq([0, 0])
         expect(reader.offer_input(ctrl("a"))).to be false # le lettere con Ctrl arrivano maiuscole
         expect(reader.offer_input(ctrl("Z"))).to be false
@@ -706,7 +715,7 @@ RSpec.describe Notcurses::Reader do
     end
   end
 
-  describe "chiusura da parte del contesto (notcurses_stop con un reader vivo: double free in 3.0.17)" do
+  describe "chiusura da parte del contesto (notcurses_stop con un reader vivo: double free in 3.0.18)" do
     it "Context#close chiude i reader aperti" do
       readers = []
       planes = []

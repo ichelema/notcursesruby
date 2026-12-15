@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -30,7 +30,7 @@ module Notcurses
   # l'intestazione alla nuova larghezza e il contenuto alle righe restanti.
   # Il piano deve tenere almeno 2 righe.
   #
-  # Bug di 3.0.17 aggirati: l'intestazione non segue la larghezza del piano
+  # Bug di 3.0.18 aggirati: l'intestazione non segue la larghezza del piano
   # (+nctabbed_redraw+ le chiede un resize a -1 righe, che fallisce:
   # tabbed.c:35,39) e con bottom: true sta sulla penultima riga, sopra
   # l'ultima riga del contenuto (tabbed.c:37,191); senza tab il C non
@@ -492,7 +492,7 @@ module Notcurses
     private
 
     # Porta l'intestazione alla larghezza del piano del widget e, con
-    # bottom: true, sulla sua ultima riga: in 3.0.17 nctabbed_redraw le chiede
+    # bottom: true, sulla sua ultima riga: in 3.0.18 nctabbed_redraw le chiede
     # un resize a -1 righe, che fallisce senza un errore (tabbed.c:35, 39), e
     # la mette sulla penultima riga (tabbed.c:37). Plane#resize svuota un
     # glifo largo tagliato dal nuovo bordo.

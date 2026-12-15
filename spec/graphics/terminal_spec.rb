@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -18,7 +18,7 @@ require "tmpdir"
 # resta nel process group in primo piano: in background (per esempio sotto
 # timeout senza --foreground) il kernel lo fermerebbe con SIGTTOU.
 RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV["NC_GRAPHICS"] == "1" do
-  # Attese per notcurses 3.0.17: euristiche di termdesc.c:735-765 (Kitty) e
+  # Attese per notcurses 3.0.18: euristiche di termdesc.c:735-765 (Kitty) e
   # termdesc.c:930-934 (Ghostty); Ghostty ha i pixel dalla query della grafica
   # kitty (termdesc.c:1527-1535). Gli ottanti ci sono solo in foot >= 1.20.
   def expected

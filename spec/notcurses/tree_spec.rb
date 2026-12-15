@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -173,7 +173,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "goto sposta il fuoco in Ruby (nctree_goto di 3.0.17 è uno stub)" do
+    it "goto sposta il fuoco in Ruby (nctree_goto di 3.0.18 è uno stub)" do
       tree = new_tree
       expect(tree.goto([1, 1, 0])).to eq("b10")
       expect(tree.focused_path).to eq([1, 1, 0])
@@ -279,7 +279,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "delete rifiuta il percorso vuoto (double free in 3.0.17) e quelli inesistenti" do
+    it "delete rifiuta il percorso vuoto (double free in 3.0.18) e quelli inesistenti" do
       tree = new_tree
       expect { tree.delete([]) }.to raise_error(ArgumentError, /vuoto/)
       expect { tree.delete([3]) }.to raise_error(ArgumentError)

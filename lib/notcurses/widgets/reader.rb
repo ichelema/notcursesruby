@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -33,7 +33,7 @@ module Notcurses
   # cursor: false aperti insieme decide l'ultima operazione: il cursore resta
   # come l'ha lasciato il reader che ha ridisegnato per ultimo.
   #
-  # Bug di 3.0.17 da conoscere:
+  # Bug di 3.0.18 da conoscere:
   # - NCREADER_OPTION_HORSCROLL non è offerto: con lo scorrimento orizzontale
   #   due glifi larghi bastano a far terminare il processo (asserzione
   #   +xproject >= 0+, reader.c:90) e {#contents} perde il testo uscito dalla
@@ -53,7 +53,7 @@ module Notcurses
     include Widget
     extend Resource::ClassMethods
 
-    # Campi privati di +struct ncreader+ fino a textarea (notcurses 3.0.17,
+    # Campi privati di +struct ncreader+ fino a textarea (notcurses 3.0.18,
     # src/lib/internal.h:213-222): l'API pubblica non dà il piano nascosto del
     # testo. Il workaround della colonna 0 li usa solo attraverso text_area,
     # che controlla la versione della libreria e i campi.
@@ -64,7 +64,7 @@ module Notcurses
     end
     private_constant :Internals
 
-    # Bit dello stylemask che notcurses 3.0.17 non usa (gli stili NCSTYLE_*
+    # Bit dello stylemask che notcurses 3.0.18 non usa (gli stili NCSTYLE_*
     # arrivano a 0x0010): segna le celle della copia nascosta durante
     # Backspace, Ctrl+U e Ctrl+W (vedi {#offer_input}).
     RECOPY_STYLE = 0x8000
@@ -139,9 +139,9 @@ module Notcurses
     # testo vanno a +ncreader_offer_input+.
     #
     # Il testo lo scrive il wrapper, come farebbe il C (reader.c:404-410),
-    # per evitare due bug di 3.0.17: con 4 codepoint il C legge oltre l'array
+    # per evitare due bug di 3.0.18: con 4 codepoint il C legge oltre l'array
     # eff_text, e un TAB nell'ultima colonna fa scrivere una cella oltre la
-    # riga (oltre il piano sull'ultima riga, notcurses.c:1936, 1956-1957): lì il
+    # riga (oltre il piano sull'ultima riga, notcurses.c:1939, 1959-1960): lì il
     # wrapper scrive uno spazio, il risultato che il C intende. Un carattere
     # di larghezza zero nell'ultima colonna (per esempio U+FE0F di "❤️", che
     # arriva da solo) viene scartato e conta come scritto: il C porterebbe il
@@ -153,7 +153,7 @@ module Notcurses
     # termina il processo, e il cursore del terminale. Ancora: Backspace, Ctrl+U
     # e Ctrl+W su un glifo largo lasciavano nella vista la sua metà destra, e il
     # glifo largo successivo in fondo alla riga scriveva oltre il piano
-    # (notcurses.c:1957-1961): il wrapper svuota la vista prima di questi tasti
+    # (notcurses.c:1960-1964): il wrapper svuota la vista prima di questi tasti
     # e il ridisegno del C la ricopia dalla copia nascosta. Il ridisegno però
     # non copiava la larghezza delle metà destre dei glifi larghi rimasti
     # (+cellcmp_and_dupfar+ non la confronta, internal.h:1510-1523), e
@@ -162,7 +162,7 @@ module Notcurses
     # ogni cella cambiata con la sua larghezza. Infine Backspace,
     # Ctrl+U e Ctrl+W non cancellavano il carattere della colonna 0: il C
     # cancella scrivendo "" con +ncplane_putegc_yx+, che in colonna 0 fallisce
-    # ((unsigned)x + cols - 1 con cols 0, notcurses.c:1883). Il wrapper svuota
+    # ((unsigned)x + cols - 1 con cols 0, notcurses.c:1886). Il wrapper svuota
     # quella cella nella vista e nella copia nascosta, con le due metà di un
     # glifo largo; Ctrl+W si ferma prima, come nel C, su un separatore (per
     # esempio uno spazio) in colonna 0. Backspace dopo un glifo largo portava i
@@ -285,7 +285,7 @@ module Notcurses
     # le celle vuote; un glifo largo compare una volta (come
     # +ncreader_contents+).
     #
-    # Bug di 3.0.17 aggirato: +ncreader_contents+ è +ncplane_contents+ sulla
+    # Bug di 3.0.18 aggirato: +ncreader_contents+ è +ncplane_contents+ sulla
     # vista, che lascia nell'egcpool della vista una copia di ogni EGC di più
     # di 4 byte a ogni chiamata (il pool cresce fino al limite di 16 MiB, poi
     # la lettura fallisce): il wrapper legge la vista con {Plane#contents}.
@@ -433,7 +433,7 @@ module Notcurses
     # inizia il glifo largo la cui metà destra è nella colonna x - 1 della copia
     # nascosta, nil se la colonna x - 1 non è una metà destra. Il C cancella
     # scrivendo "" sulla colonna x - 1 (reader.c:263), e +ncplane_put+ toglie
-    # le due metà del glifo (notcurses.c:1917-1923), ma porta i cursori a x - 1,
+    # le due metà del glifo (notcurses.c:1920-1926), ma porta i cursori a x - 1,
     # la colonna della vecchia metà destra (reader.c:264-265).
     def wide_glyph_start(text, y, x)
       Guard.run do
@@ -472,10 +472,10 @@ module Notcurses
     # Dopo Backspace, Ctrl+U o Ctrl+W (deletion :backspace, :line o :word, dal
     # cursore in (y, x)) svuota la colonna 0 della riga y dove il C ha provato
     # a cancellarla senza riuscirci (+ncplane_putegc_yx+ di "" fallisce in
-    # colonna 0, notcurses.c:1883): Backspace dalla colonna 1, Ctrl+U sempre,
+    # colonna 0, notcurses.c:1886): Backspace dalla colonna 1, Ctrl+U sempre,
     # Ctrl+W se è arrivato alla colonna 0. Una cella vuota scritta con
     # +ncplane_putc_yx+ ha una colonna e passa il controllo; +ncplane_put+
-    # toglie anche le due metà di un glifo largo (notcurses.c:1915-1927). Il
+    # toglie anche le due metà di un glifo largo (notcurses.c:1918-1930). Il
     # wrapper scrive nella copia nascosta e nella vista, poi riporta in colonna
     # 0 i loro cursori.
     def clear_column_zero!(text, deletion, y, x)
@@ -511,11 +511,11 @@ module Notcurses
     end
 
     # Piano nascosto del testo, dal campo privato textarea (vedi Internals);
-    # nil, e niente workaround, se la libreria non è la 3.0.17 o i campi non
+    # nil, e niente workaround, se la libreria non è la 3.0.18 o i campi non
     # coincidono con l'API pubblica (ncreader_plane, dimensioni della vista).
     def text_area(ptr)
       Guard.run do
-        next unless Notcurses.lib_version_components.first(3) == [3, 0, 17]
+        next unless Notcurses.lib_version_components.first(3) == [3, 0, 18]
 
         st = Internals.new(ptr)
         text = st[:textarea]

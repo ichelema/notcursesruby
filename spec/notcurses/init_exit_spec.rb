@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/termdesc.c
 # frozen_string_literal: true
 

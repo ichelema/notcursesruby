@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -25,11 +25,11 @@ RSpec.describe "Notcurses versione" do
   end
 
   it "HEADER_VERSION è quella del layer FFI" do
-    expect(Notcurses::HEADER_VERSION).to eq("3.0.17")
+    expect(Notcurses::HEADER_VERSION).to eq("3.0.18")
   end
 
   it "version_comparable valida e calcola il numero ordinato" do
-    expect(Notcurses.version_comparable(3, 0, 17)).to eq(Notcurses::FFI::NOTCURSES_VERNUM_ORDERED)
+    expect(Notcurses.version_comparable(3, 0, 18)).to eq(Notcurses::FFI::NOTCURSES_VERNUM_ORDERED)
     expect { Notcurses.version_comparable(256, 0, 0) }.to raise_error(ArgumentError)
     expect { Notcurses.version_comparable("3", 0, 0) }.to raise_error(TypeError)
   end

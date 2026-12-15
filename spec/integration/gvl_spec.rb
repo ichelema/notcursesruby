@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
@@ -168,7 +168,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   end
 
   # ICH-611, criteri 2 e 3: su uno stdplane che scorre l'a capo di una
-  # scrittura fa il render dentro ncplane_put (notcurses.c:1978-1981). fill
+  # scrittura fa il render dentro ncplane_put (notcurses.c:1981-1984). fill
   # lascia il cursore a x == cols nell'ultima riga, così il primo EGC va a
   # capo e il render riscrive tutto lo schermo (circa 12 KB). Solo quella
   # chiamata C usa una gemella: NOGVL ne conta una per ripetizione. Nel figlio

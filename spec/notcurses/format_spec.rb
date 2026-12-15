@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -35,7 +35,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect { Notcurses.metric("1") }.to raise_error(TypeError)
     end
 
-    it "rifiuta le coppie value/decimal che mandano ncnmetric in overflow (bug di 3.0.17)" do
+    it "rifiuta le coppie value/decimal che mandano ncnmetric in overflow (bug di 3.0.18)" do
       expect { Notcurses.metric(10**17, decimal: 10**18) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(1, decimal: (2**64 - 1) / 10) }.to raise_error(ArgumentError)
       expect { Notcurses.metric(2**58, decimal: 2**60, base: 1024) }.to raise_error(ArgumentError)
@@ -66,7 +66,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect { Notcurses.binary_prefix(1, decimal: 0) }.to raise_error(ArgumentError)
     end
 
-    it "rifiutano le coppie value/decimal che vanno in overflow (bug di 3.0.17)" do
+    it "rifiutano le coppie value/decimal che vanno in overflow (bug di 3.0.18)" do
       expect { Notcurses.si_prefix(10**17, decimal: 10**18) }.to raise_error(ArgumentError)
       expect { Notcurses.binary_prefix(2**58, decimal: 2**60) }.to raise_error(ArgumentError)
       expect { Notcurses.byte_prefix(2**58, decimal: 2**60) }.to raise_error(ArgumentError)

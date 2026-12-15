@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -172,7 +172,7 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      it "dopo un salto della finestra legge i valori giusti (bug F9.9 di 3.0.17)" do
+      it "dopo un salto della finestra legge i valori giusti (bug F9.9 di 3.0.18)" do
         plot = described_class.new(new_plane, range_x: 10)
         expect(plot.add_sample(13, 7)).to be(true) # il C da solo leggerebbe 0
         expect(plot.sample(13)).to eq(7)
@@ -241,9 +241,9 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      # Limite di 3.0.17 documentato, non aggirato (plot.c:298-306): fallisce se un notcurses nuovo lo cambia.
+      # Limite di 3.0.18 documentato, non aggirato (plot.c:298-306): fallisce se un notcurses nuovo lo cambia.
       # Sopra il limite la conversione C è indefinita: "184.47P" su x86-64-v4, "0.00" su x86-64 generico (CI).
-      it "con label_ticks le etichette sono sbagliate sopra circa 1.8e17 (limite di 3.0.17)" do
+      it "con label_ticks le etichette sono sbagliate sopra circa 1.8e17 (limite di 3.0.18)" do
         {10**17 => [%w[100.00P]], 2 * 10**17 => [%w[184.47P], %w[0.00]]}.each do |value, labels|
           plot = described_class.new(new_plane, label_ticks: true, blitter: :ascii) # add_sample somma: un grafico nuovo
           plot.add_sample(0, value)

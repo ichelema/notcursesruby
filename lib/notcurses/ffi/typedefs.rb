@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -51,7 +51,7 @@ module Notcurses
     # typedef int(*ncfdplane_done_cb)(struct ncfdplane* n, int fderrno, void* curry);
     typedef :pointer, :ncfdplane_done_cb
 
-    # --- Alias semantici (NON presenti nell'header C 3.0.17) ---
+    # --- Alias semantici (NON presenti nell'header C 3.0.18) ---
     # L'header usa uint32_t/uint64_t diretti; libnotcurses-sys li chiama
     # NcChannel/NcChannels. Le firme FFI usano i tipi C reali.
     typedef :uint32, :ncchannel

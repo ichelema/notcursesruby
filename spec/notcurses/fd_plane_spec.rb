@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -445,9 +445,9 @@ RSpec.describe Notcurses::FdPlane do
 
       # Review della PR #60, finding 1: limite documentato (scelta dell'utente del 2026-12-05). Su un piano con
       # l'autogrow il C chiama i callback di resize dei figli dentro la scrittura, a ogni crescita (scroll_down,
-      # notcurses.c:1766-1767; ncplane_resize_internal, notcurses.c:1006; resize_callbacks_children,
-      # notcurses.c:804-812). Un callback Ruby che aspetta è un'attesa del blocco: lì arriva il kill di close, che
-      # salta il resto di scroll_down (il cursore resta sulla riga vecchia, notcurses.c:1763 e 1768).
+      # notcurses.c:1769-1770; ncplane_resize_internal, notcurses.c:1009; resize_callbacks_children,
+      # notcurses.c:807-815). Un callback Ruby che aspetta è un'attesa del blocco: lì arriva il kill di close, che
+      # salta il resto di scroll_down (il cursore resta sulla riga vecchia, notcurses.c:1766 e 1771).
       describe "su un piano con l'autogrow, mentre il callback di resize di un figlio aspetta" do
         # Il caso gira in un processo figlio con una scadenza (regola 11): close aspetta un thread fermo in un
         # callback, e una regressione che la blocca non deve fermare la suite né toccare gli esempi dopo. Nel
@@ -528,7 +528,7 @@ RSpec.describe Notcurses::FdPlane do
           end
         end
 
-        # Review mirata, finding N3: senza scrolling l'autogrow allarga il piano (ncplane_put, notcurses.c:1892-1893)
+        # Review mirata, finding N3: senza scrolling l'autogrow allarga il piano (ncplane_put, notcurses.c:1895-1896)
         # e non riporta il cursore a inizio riga.
         it "con lo scrolling spento dal blocco il piano cresce in larghezza e il cursore resta dopo il testo" do
           state = callback_case(:putstr, "orizzontale")

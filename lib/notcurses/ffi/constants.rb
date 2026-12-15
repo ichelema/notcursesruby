@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -14,15 +14,15 @@ module Notcurses
     # ═══════════════════════════════════════
     NOTCURSES_VERNUM_MAJOR = 3
     NOTCURSES_VERNUM_MINOR = 0
-    NOTCURSES_VERNUM_PATCH = 17
-    # NOTCURSES_VERNUM_TWEAK: macro vuota in version.h 3.0.17, non mappata.
+    NOTCURSES_VERNUM_PATCH = 18
+    # NOTCURSES_VERNUM_TWEAK: macro vuota in version.h 3.0.18, non mappata.
     # NOTCURSES_VERSION_COMPARABLE(major, minor, patch)
     NOTCURSES_VERNUM_ORDERED = (NOTCURSES_VERNUM_MAJOR << 16) +
       (NOTCURSES_VERNUM_MINOR << 8) +
       NOTCURSES_VERNUM_PATCH
     NOTCURSES_VERSION_MAJOR = "3"
     NOTCURSES_VERSION_MINOR = "0"
-    NOTCURSES_VERSION_PATCH = "17"
+    NOTCURSES_VERSION_PATCH = "18"
     NOTCURSES_VERSION_TWEAK = ""
 
     # ═══════════════════════════════════════

@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -654,7 +654,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(sixel_frames(**mixed, scroll: true)).to eq([[5, 0, 1], [0, 4, 24], [0, 5, 1], [0, 5, 1]])
   end
 
-  # Bug di 3.0.17, non aggirato: dalla riga 2 il C chiede lo scorrimento di y - 1 = 1 riga con ind, un "\n"
+  # Bug di 3.0.18, non aggirato: dalla riga 2 il C chiede lo scorrimento di y - 1 = 1 riga con ind, un "\n"
   # (internal.h:1853-1862), dopo aver già portato il cursore alla riga 0 (direct.c:452-455). Il "\n" sposta il
   # cursore e lo schermo non scorre: il frame alto parte dalla riga 1. I frame dopo partono comunque dalla riga 0.
   it "stream con :pixel: dalla riga 2 il frame alto quanto lo schermo parte dalla riga 1, i frame dopo dalla riga 0" do
@@ -1003,7 +1003,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   end
 
   # Su uno stdplane che scorre ogni a capo ("\n" o a capo automatico) fa un
-  # render dentro ncplane_put (notcurses.c:1978-1981), e il render restringe lo
+  # render dentro ncplane_put (notcurses.c:1981-1984), e il render restringe lo
   # stdplane se il terminale si è ristretto: prima del fix il resto della stessa
   # chiamata C scriveva sulla metà orfana. Il glifo di riga 2 sta nelle colonne
   # 10-11; la riga ROW è quella in cui il testo va a capo.
@@ -1209,7 +1209,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   # ICH-214. Su un piano che ha fatto scroll il wrapper raddrizza le righe con due resize del C prima di un resize
   # e quando si accende l'autogrow. Un piano con un bitmap resta com'è: il primo resize staccherebbe il bitmap
-  # (notcurses.c:872-874), e il figlio vedrebbe due resize.
+  # (notcurses.c:875-877), e il figlio vedrebbe due resize.
   def scrolled_bitmap_script = pixel_terminal_script(kitty: false) + <<~'RUBY'
     Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
       puts "pixel #{nc.pixel_support}"
@@ -1284,7 +1284,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         half
       end
       puts "riga 0 #{halves.join(' ')}"
-      # sopra una metà destra orfana in colonna 3 il C cancellerebbe anche la cella 4 (notcurses.c:1956-1962)
+      # sopra una metà destra orfana in colonna 3 il C cancellerebbe anche la cella 4 (notcurses.c:1959-1965)
       pl.putstr('中', y: 0, x: 2)
       puts "scrittura larga #{pl.contents(y: 0, rows: 1) == '漢中ab'} #{pl.contents(y: 1, rows: 1) == 'VWXYZ'}"
     end
@@ -1302,7 +1302,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # ncvisual_render_pixels, visual.c:1127): un glifo largo a cavallo del bordo nuovo perde la metà destra, e la metà
   # sinistra resta orfana nell'ultima colonna. Ogni caso disegna tre righe di glifi larghi su un piano 4x10, fa il
   # blit, toglie il bitmap (resize e due render) e stampa le metà di ogni riga: L sinistra, R destra, . altro.
-  # Su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:973-991); con y: :top lo faceva anche
+  # Su un piano che ha fatto scroll il resize sposta le righe (notcurses.c:976-994); con y: :top lo faceva anche
   # il C, che usava l'enum come spostamento: dal fix di ICH-636 il caso top è uguale a base; il secondo blit
   # trova le celle illeggibili (notcurses.c:279-283); su un piano 1x1 ncplane_erase_region toglierebbe il bitmap
   # (notcurses.c, ncplane_erase); il callback di un figlio che solleva lascia il piano ridotto e senza bitmap.
@@ -1468,7 +1468,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   # ICH-636. Con :pixel su un piano esistente il C usa l'enum di :top e :left (1) come spostamento, e calcola
   # :center, :bottom e :right sul genitore ma li applica dalla posizione del piano (visual.c:1098-1127,
-  # notcurses.c:950); sull'asse y il resize scarta le prime righe. Il wrapper allinea l'immagine dentro l'area del
+  # notcurses.c:953); sull'asse y il resize scarta le prime righe. Il wrapper allinea l'immagine dentro l'area del
   # piano di prima del blit: con scale: :none e lo stesso bitmap in celle il piano finisce dove child: true mette
   # il figlio (il caso confine mostra dove con sixel non vale). Ogni caso stampa
   # «come child» se la posizione coincide, e le righe del piano tolto il bitmap. Prima del fix (sixel): "top: yx
@@ -2072,7 +2072,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
   # ICH-637. Sul piano in rotazione rotate_merge copiava poi le celle con le dimensioni vecchie (fill.c:448-451):
   # SIGSEGV, o «double free or corruption» con stream. Il callback di resize del figlio esegue HOW una volta sola,
   # durante CALL; dopo la rotazione lo script ripete HOW, che deve riuscire. Il piano è 10x40: un piano 10x20 ruota
-  # nelle stesse dimensioni e il C non chiama i callback (notcurses.c:867-870).
+  # nelle stesse dimensioni e il C non chiama i callback (notcurses.c:870-873).
   def rotating_pixel_script(how:, call: "rotate_cw", kitty: false)
     video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
     "HOW = #{how.inspect}\nCALL = #{call.inspect}\nVIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'

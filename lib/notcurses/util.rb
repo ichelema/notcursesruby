@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -299,7 +299,7 @@ module Notcurses
     end
 
     # Il testo spezzato dopo ogni grapheme cluster con uno ZWJ (U+200D):
-    # notcurses 3.0.17 unisce al carattere con lo ZWJ tutto quello che segue.
+    # notcurses 3.0.18 unisce al carattere con lo ZWJ tutto quello che segue.
     # @param str [String] testo UTF-8 valido
     # @return [Array<String>] [str] se str non contiene ZWJ
     def zwj_segments(str)
@@ -348,7 +348,7 @@ module Notcurses
     REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/
 
     # Rifiuta un indicatore regionale da solo (un grapheme cluster con un solo
-    # indicatore): notcurses 3.0.17 lo conta largo 1 colonna (+wcwidth+),
+    # indicatore): notcurses 3.0.18 lo conta largo 1 colonna (+wcwidth+),
     # Ghostty 1.4 e Kitty 0.51 lo disegnano largo 2 (misurato il 2026-11-23),
     # e il testo dopo si sposta sullo schermo (ICH-586). Una bandiera è larga
     # 2 per notcurses e per i due terminali.
@@ -373,7 +373,7 @@ module Notcurses
     # Virama che uniscono la consonante dopo in un coniugato (Indic_Conjunct_Break=Linker di Unicode 17):
     # devanagari, bengali, gujarati, oriya, telugu, malayalam, birmano, khmer, tai tham, balinese, sundanese,
     # giavanese, meetei mayek, kharoshthi, chakma, tulu-tigalari, dives akuru, zanabazar, soyombo, kawi. Kitty 0.51
-    # disegna il coniugato largo 1 colonna, notcurses 3.0.17 e Ghostty 1.4 largo 2 (ICH-590).
+    # disegna il coniugato largo 1 colonna, notcurses 3.0.18 e Ghostty 1.4 largo 2 (ICH-590).
     CONJUNCT_LINKERS = [0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0,
       0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack("U*").freeze
     # Cerca sui byte: un testo senza i byte con cui cominciano i virama (0xE0, 0xE1, 0xEA, 0xF0: ASCII, CJK) esce in

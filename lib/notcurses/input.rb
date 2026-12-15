@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/nckeys.h
 # frozen_string_literal: true
 
@@ -375,7 +375,7 @@ module Notcurses
     # @return [Symbol] :unknown, :press, :repeat o :release
     attr_reader :evtype
     # @return [Integer] maschera dei modificatori (+NCKEY_MOD_*+). Il wrapper
-    #   aggiunge NCKEY_MOD_ALT quando notcurses 3.0.17 segnala Alt (prefisso
+    #   aggiunge NCKEY_MOD_ALT quando notcurses 3.0.18 segnala Alt (prefisso
     #   ESC) solo nel campo deprecato +alt+
     attr_reader :modifiers
     # @return [Integer] offset in pixel della riga, per gli eventi del mouse (-1 se ignoto)
@@ -407,7 +407,7 @@ module Notcurses
     end
 
     # Evento costruito in Ruby, per esempio da passare a +offer_input+ di un
-    # widget. I campi seguono quelli degli eventi reali di notcurses 3.0.17:
+    # widget. I campi seguono quelli degli eventi reali di notcurses 3.0.18:
     # per la tastiera y, x, ypx e xpx valgono 0 (non -1 come dice l'header) e
     # il testo effettivo è il codepoint id (alcuni widget, come il reader,
     # leggono solo quello).
@@ -466,7 +466,7 @@ module Notcurses
     # @return [Boolean] (+ncinput_ctrl_p+)
     def ctrl? = FFI.ncinput_ctrl_p(to_ffi)
 
-    # Campo deprecato +ctrl+ della struct: notcurses 3.0.17 lo scrive solo
+    # Campo deprecato +ctrl+ della struct: notcurses 3.0.18 lo scrive solo
     # per le sequenze con Ctrl (kitty, xterm, terminfo), mai per un byte di
     # controllo come 0x03, che diventa 'C' con Ctrl solo in {#modifiers}.
     # @return [Boolean]
