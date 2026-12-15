@@ -55,10 +55,13 @@
 - notcurses 3.0.18 è uscita il 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13. Al 2026-12-15
   il progetto usa ancora la 3.0.17: la VPS ha `3.0.17-3` (`checkupdates` propone l'aggiornamento) e la CI resta alla
   3.0.17 per lo snapshot (sezione «CI»). Un `pacman -Syu` porta la 3.0.18: il wrapper non è provato con quella
-  versione, e il passaggio del progetto è la issue ICH-755. Fra il commit del submodule (`b26048eeb`) e `v3.0.18` la
-  libreria cambia in `in.c`, `notcurses.c`, `selector.c`, `egcpool.c`, `egcpool.h`, `compat.c` e `ncport.h`: nessuna
-  definizione di struct cambia, e i numeri di riga di `notcurses.c` si spostano dopo la riga 545. I cambi che toccano
-  il registro dei bug sono in [bug-notcurses.md](bug-notcurses.md).
+  versione, e il passaggio del progetto è la issue ICH-755. Con una libreria diversa dalla 3.0.17 il wrapper non usa i
+  layout privati: `Plane#internals`, `Visual::Internal.buffer` e `Reader#text_area` confrontano
+  `Notcurses.lib_version_components` con `[3, 0, 17]` e restituiscono `nil`, quindi i workaround che leggono i campi
+  privati si spengono e `Visual#rotate` passa al percorso pixel per pixel. Fra il commit del submodule (`b26048eeb`) e
+  `v3.0.18` la libreria cambia in `in.c`, `notcurses.c`, `selector.c`, `egcpool.c`, `egcpool.h`, `compat.c` e
+  `ncport.h`: nessuna definizione di struct cambia, e i numeri di riga di `notcurses.c` si spostano dopo la riga 545.
+  I cambi che toccano il registro dei bug sono in [bug-notcurses.md](bug-notcurses.md).
 - `libnotcurses-sys`: binding Rust di notcurses, riferimento della Fase 1. Il checkout dichiara la compatibilità con
   notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.17, e helper come `ncchannel_set_r`
   non hanno una controparte pubblica, quindi non sono metodi Ruby mancanti.

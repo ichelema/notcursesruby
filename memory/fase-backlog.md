@@ -170,8 +170,8 @@ Windows.
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
 - Al 2026-12-15, dopo il lotto 46 (ICH-726 a Done, ICH-748 nuova) e le issue ICH-750 e ICH-751 aperte dai punti
   aperti del lotto 44, e dopo ICH-755 (passaggio a notcurses 3.0.18, aperta dall'assessment di `memory/`), restano 36
-  issue aperte: nessuna in un lotto, 34 in Backlog (31 con un posto nell'ordine di [piano.md](piano.md); fuori
-  dall'ordine ICH-603, ICH-719 e ICH-755), ICH-463 e ICH-542 in Blocked.
+  issue aperte: nessuna in un lotto, 34 in Backlog (32 con un posto nell'ordine di [piano.md](piano.md), con ICH-755
+  per prima; fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -195,7 +195,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto solo su `ncvt`: prima del fix serve una prova su Ghostty e Kitty con un display (utente) |
 | ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606. Politica scelta dall'utente il 2026-12-13: ogni render rispetta `max_fps`. Il render rimandato deve partire anche senza eventi nuovi |
 | ICH-719 | Low | Improvement | Togliere i file di Claude dalla storia pubblica del repository quando lo strumento `wt` è operativo | Scelta dell'utente del 2026-12-12: il repository resta pubblico; con `wt` operativo i 33 file di Claude diventano solo locali. La riscrittura della storia è solo pianificata, in `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13). Fuori dall'ordine |
-| ICH-755 | da scegliere | Improvement | Portare il progetto a notcurses 3.0.18 (uscita il 2026-12-05, in Arch `extra` dal 2026-12-13): prova del wrapper, snapshot della CI, submodule, ripresa di ICH-463 | Assessment di `memory/` del 2026-12-15. In Linear blocca ICH-463. Scelte aperte nella issue: versione supportata (solo la 3.0.18, oppure anche la 3.0.17), sorte dei quattro workaround che la 3.0.18 rende superflui ([bug-notcurses.md](bug-notcurses.md), in testa al file), uno o più lotti. Fuori dall'ordine finché l'utente non sceglie priorità e posto |
 
 ## Studi di design
 
