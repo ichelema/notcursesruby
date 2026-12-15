@@ -29,7 +29,8 @@ nel lotto 45, PR #81; il lotto ha aperto ICH-745, messa nel gruppo AG per scelta
 `context.rb`: AV (fatto: ICH-726 nel lotto 46, PR #82; il lotto ha aperto ICH-748); poi, scelte dell'utente del
 2026-12-15: prima BD (fatto: ICH-755 nel lotto 47, PR #83; passaggio a notcurses 3.0.18, che ha chiuso anche ICH-463); subito dopo i workaround che la 3.0.18
 rende superflui, BE (fatto: ICH-756 nel lotto 48, PR #84) e BF (fatto: ICH-757 e ICH-758 nel lotto 49, PR #85; il
-lotto ha aperto ICH-759, ICH-760 e ICH-762, messe nell'ordine con il criterio «issue Low per file toccato»); poi BB
+lotto ha aperto ICH-759, ICH-760 e ICH-762, messe nell'ordine con il criterio «issue Low per file toccato», posto
+confermato dall'utente il 2026-12-15); poi BB
 (ICH-748, `visual.rb`) come lotto 50 e BC (ICH-750, ICH-751, `visual.rb`) come lotto 51, poi BI (ICH-762, `visual.rb`); BA
 (ICH-737, posto confermato dall'utente il 2026-12-15); `plane.rb`: AG (ICH-669, ICH-745), Y (ICH-639), AL (ICH-683), AS (ICH-717), AX
 (ICH-734), BG (ICH-759), BH (ICH-760); `menu.rb`: AO

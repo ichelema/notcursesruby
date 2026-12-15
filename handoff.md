@@ -30,8 +30,5 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il posto nell'ordine delle tre issue nuove, scelto con il criterio «issue Low per file toccato»
-  ([memory/piano.md](memory/piano.md)): BG (ICH-759) e BH (ICH-760) in fondo al blocco di `plane.rb`, BI (ICH-762) dopo
-  BC, nel blocco di `visual.rb`. Da confermare o cambiare.
 - Da fare a mano, quando conviene: il riavvio della VPS per il kernel 7.3.8 installato con il `pacman -Syu` del
   2026-12-15, e l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la suite è rossa.
