@@ -447,6 +447,31 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-758: su un piano senza NCPLANE_OPTION_MARGINALIZED (creato senza margins:, o copia di duplicate:
+    # ncplane_dup la crea con flags = 0, notcurses.c:766-781) la funzione C legge margin_b e margin_r non
+    # inizializzati, e il risultato cambia con la memoria. Si fissa solo quello che non dipende da quei valori:
+    # niente crash, e dimensioni fra 1 e quelle del genitore meno la posizione (notcurses.c:551-554).
+    it "ncplane_resize_marginalized di 3.0.18 su un piano senza il flag non va in crash e resta nel genitore" do
+      skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          parent = nc.stdplane.create_child(rows: 10, cols: 20)
+          plain = parent.create_child(rows: 6, cols: 14, y: 1, x: 4)
+          copy = parent.create_child(margins: [1, 2, 3, 4]).duplicate
+          [plain, copy].each do |pl|
+            rc = Notcurses::FFI.ncplane_resize_marginalized(pl.to_ptr)
+            rows, cols = pl.dims
+            abort "rc=#{rc} dims=#{pl.dims.inspect}" unless rc.zero? && (1..9).cover?(rows) && (1..16).cover?(cols)
+          end
+        end
+        puts 'ok'
+      RUBY
+      expect(NcHelpers.heap_check(script, timeout: 15)).to eq([0, "ok\n"])
+    end
+
     it "resize: :placewithin tiene il figlio dentro il genitore (relativo, non assoluto)" do
       with_parent do |p|
         c = p.create_child(rows: 3, cols: 5, y: 8, x: 26, resize: :placewithin)
