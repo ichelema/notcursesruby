@@ -115,7 +115,8 @@ di copertura.
 
 | Bug | Workaround |
 | --- | --- |
-| Un `ncvisual` creato senza un contesto attivo va in crash alla distruzione (`details` NULL, `ffmpeg.c:735`) | serve un contesto aperto; `Context#close` e `#drop_planes` chiudono i visual adottati |
+| Un `ncvisual` creato senza un contesto attivo va in crash alla distruzione (`details` NULL, `ffmpeg.c:735`) | serve un contesto aperto; `Context#close` chiude i visual adottati prima di `notcurses_stop`. Dal lotto 46 (ICH-726) `#drop_planes` li lascia aperti: un `ncvisual` non tiene piani (`visual-details.h:22-29`) |
+| `ncvisual_blit` su un visual da file dopo la fine del media (`decode` che restituisce `false`, o uno `stream` arrivato alla fine) fa abortire il processo: «Assertion desc failed at libswscale/swscale_internal.h:777», in `ffmpeg_resize_internal` (`ffmpeg.c:595`, `sws_getCachedContext` con `inframe->format`). Sonde del 2026-12-15 su `frames.mkv` e `rgbw.png`; `dims`, `at` e `geometry` funzionano, e dopo `decode_loop` anche il blit. Causa non provata | nessuno: ICH-748 (Backlog, lotto 46) |
 | `ncvisual_from_rgba` accetta `rowstride < cols * 4` lasciando pixel non inizializzati (`visual.c:784`); senza ffmpeg, con `rowstride > cols * 4` scrive oltre il buffer (`visual.c:768`, `801`) | `rowstride` controllato, al C passano righe compatte |
 | `ncvisual_from_rgb_loose` con `rowstride` maggiore dello stride interno copia righe oltre il buffer (`visual.c:884`) | al C passano righe compatte |
 | `ncblit_rgb_packed` legge i pixel con passo di 1 byte invece di 3 (`visual.c:494`) | `Visual.blit_rgb_packed` usa `ncvisual_from_rgb_packed` e `ncvisual_blit` |
