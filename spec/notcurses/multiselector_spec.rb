@@ -41,7 +41,7 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    it "selected restituisce anche lo stato della voce 0, che il C non scriveva fino alla 3.0.17" do
+    it "selected restituisce anche lo stato della voce 0" do
       described_class.open(new_plane, items: [["a", "", true], ["b", "", true]]) do |ms|
         expect(ms.selected).to eq([true, true])
         expect(ms.offer_input(space)).to be true
@@ -59,6 +59,48 @@ RSpec.describe Notcurses::MultiSelector do
         expect(ms.selected).to eq([true])
         ms.offer_input(ev(" ".ord, modifiers: [:shift])) # il C commuta con qualunque modificatore
         expect(ms.selected).to eq([false])
+      end
+    end
+
+    # Lettura diretta del C su un buffer riempito con 0xAA: un byte che il C non
+    # scrive resta 0xAA (con un buffer azzerato un false non distingue i due casi).
+    def c_selected(ms, count)
+      buf = ::FFI::MemoryPointer.new(:bool, count)
+      buf.put_array_of_uint8(0, [0xAA] * count)
+      expect(Notcurses::FFI.ncmultiselector_selected(ms.to_ptr, buf, count)).to eq(0)
+      buf.get_array_of_uint8(0, count)
+    end
+
+    it "il C della 3.0.18 scrive anche la voce 0, e selected coincide con il C" do
+      described_class.open(new_plane, items: [["a", "", true], ["b"], ["c"]]) do |ms|
+        expect(c_selected(ms, 3)).to eq([1, 0, 0])
+        expect(ms.selected).to eq([true, false, false])
+        expect(ms.offer_input(space)).to be true # spazio sulla voce 0
+        expect(c_selected(ms, 3)).to eq([0, 0, 0])
+        expect(ms.selected).to eq([false, false, false])
+        expect(ms.offer_input(ev(key::DOWN))).to be true
+        expect(ms.offer_input(space)).to be true # spazio sulla voce 1
+        expect(c_selected(ms, 3)).to eq([0, 1, 0])
+        expect(ms.selected).to eq([false, true, false])
+      end
+      described_class.open(new_plane, items: ["solo"]) do |ms|
+        expect(c_selected(ms, 1)).to eq([0])
+        expect(ms.selected).to eq([false])
+        expect(ms.offer_input(space)).to be true
+        expect(c_selected(ms, 1)).to eq([1])
+        expect(ms.selected).to eq([true])
+      end
+    end
+
+    it "offer_input non legge lo stato delle voci, selected lo legge una volta" do
+      described_class.open(new_plane, items: [["a", "", true], ["b"]]) do |ms|
+        allow(Notcurses::FFI).to receive(:ncmultiselector_selected).and_call_original
+        expect(ms.offer_input(space)).to be true
+        expect(ms.offer_input(ev(key::DOWN))).to be true
+        expect(ms.offer_input(space)).to be true
+        expect(Notcurses::FFI).not_to have_received(:ncmultiselector_selected)
+        expect(ms.selected).to eq([false, true])
+        expect(Notcurses::FFI).to have_received(:ncmultiselector_selected).once
       end
     end
 
