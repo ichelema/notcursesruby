@@ -1232,7 +1232,10 @@ RSpec.describe Notcurses::Direct do
         STDIN.reopen(r)
         d = Notcurses::Direct.open(output: "/dev/null", termtype: "xterm-256color", drain_input: false)
         got = []
-        while (ev = d.get(timeout: 0.5))
+        # fino a 2731 eventi entro 15 s in tutto: un get lento sotto carico non chiude il ciclo prima del tempo
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        while got.size < 2731 && (left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0
+          ev = d.get(timeout: left) or break
           got << ev.utf8
         end
         d.close

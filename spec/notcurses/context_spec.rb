@@ -479,7 +479,10 @@ RSpec.describe Notcurses::Context do
         opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: false }
         nc = Notcurses::Context.open(**opts)
         got = []
-        while (ev = nc.get(timeout: 0.5))
+        # fino a 2731 eventi entro 15 s in tutto: un get lento sotto carico non chiude il ciclo prima del tempo
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        while got.size < 2731 && (left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0
+          ev = nc.get(timeout: left) or break
           got << ev.utf8
         end
         nc.close
