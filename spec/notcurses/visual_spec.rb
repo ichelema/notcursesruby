@@ -52,6 +52,15 @@ RSpec.describe Notcurses::Visual do
       expect { described_class.blit_rgb_packed("\1\2", **args) }.to raise_error(ArgumentError, /byte/)
       expect { described_class.blit_rgb_packed("\1\2\3", **args) }.to raise_error(Notcurses::ClosedError, /Plane/)
     end
+
+    # ICH-757: create_plane non legge più le dimensioni del contesto prima di build_options, che con margins:
+    # passa il calcolo al C; la lettura del puntatore del contesto resta prima delle opzioni
+    it "create_plane senza parent: su un contesto chiuso dà ClosedError prima degli errori sulle opzioni" do
+      visual = NcHelpers.open_context { described_class.from_rgba(rgbw, rows: 4, cols: 2) }
+      expect { visual.create_plane(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { visual.create_plane(rows: 0, cols: 1) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { visual.create_plane(rows: 1, cols: 1, name: 3) }.to raise_error(Notcurses::ClosedError, /Context/)
+    end
   end
 
   context "con un contesto" do

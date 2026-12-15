@@ -1155,8 +1155,8 @@ module Notcurses
             raise ArgumentError, "create_plane: y: e x: simbolici richiedono parent: (una pila non ha un genitore)"
           end
 
-          area = parent ? parent.dims : ctx.dims
-          opts, keep = Plane.build_options(context: ctx, parent_dims: area, rows: rows, cols: cols, y: y, x: x,
+          ctx.to_ptr # un contesto chiuso dà ClosedError prima degli errori sulle opzioni
+          opts, keep = Plane.build_options(context: ctx, rows: rows, cols: cols, y: y, x: x,
             margins: margins, name: name, fixed: fixed, autogrow: autogrow,
             vscroll: vscroll, resize: resize)
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, _|

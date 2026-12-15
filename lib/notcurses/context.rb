@@ -860,9 +860,11 @@ module Notcurses
           raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
         end
 
-        opts, keep = Plane.build_options(context: self, parent_dims: dims, rows: rows, cols: cols, y: y, x: x,
+        to_ptr # un contesto chiuso dà ClosedError prima degli errori sulle opzioni
+        opts, keep = Plane.build_options(context: self, rows: rows, cols: cols, y: y, x: x,
           margins: margins, name: name, fixed: fixed, autogrow: autogrow,
           vscroll: vscroll, resize: resize)
+        # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il contesto
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
         plane = Plane.new(ptr, owned: true, context: self)

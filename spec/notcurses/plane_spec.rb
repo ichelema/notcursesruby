@@ -69,16 +69,60 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "margins: calcola dimensioni e posizione in Ruby (MARGINALIZED ignorava alto e sinistra fino alla 3.0.17)" do
+    # ICH-757: senza il flag il C lascia margin_b e margin_r non inizializzati (ncplane_resize_marginalized li legge)
+    it "margins: passa NCPLANE_OPTION_MARGINALIZED: il C calcola dimensioni e posizione e ricorda basso e destra" do
       with_parent do |parent|
         m = parent.create_child(margins: [1, 2, 3, 4])
-        expect(m.dims).to eq([6, 14])
-        expect(m.yx).to eq([1, 4])
+        fields = m.send(:internals, m.to_ptr)
+        expect([m.dims, m.yx, fields[:margin_b], fields[:margin_r]]).to eq([[6, 14], [1, 4], 3, 2])
         tiny = parent.create_child(margins: [9, 19, 9, 19])
         expect(tiny.dims).to eq([1, 1])
         expect { parent.create_child(margins: [1, 2, 3]) }.to raise_error(TypeError)
         expect { parent.create_child(margins: [1, 2, 3, -4]) }.to raise_error(ArgumentError)
         expect { parent.create_child(margins: [0, 0, 0, 0], rows: 2) }.to raise_error(ArgumentError)
+      end
+    end
+
+    # ICH-757: con il flag il C fa il calcolo che il wrapper faceva in Ruby (Plane.marginalized_dims), anche per
+    # una radice di pila (notcurses_term_dim_yx, come Context#dims) e per Visual#create_plane
+    it "margins: dà le dimensioni e la posizione di Plane.marginalized_dims (figlio, radice di pila, visual)" do
+      big = 0x7fff_ffff
+      all = [[0, 0, 0, 0], [1, 2, 3, 4], [4, 3, 2, 1], [5, 10, 5, 10], [9, 19, 9, 19], [10, 20, 10, 20],
+        [20, 30, 40, 50], [big, 0, 0, 0], [0, big, 0, 0], [0, 0, big, 0], [0, 0, 0, big], [big, big, big, big]]
+      geometry = ->(plane) { [plane.dims, plane.yx] }
+      visual = Notcurses::Visual.from_rgba("\xff".b * 16, rows: 2, cols: 2)
+      with_parent do |parent|
+        all.each do |m|
+          inside = [Notcurses::Plane.marginalized_dims(parent.dims, m), [m[0], m[3]]]
+          alone = [Notcurses::Plane.marginalized_dims(nc.dims, m), [m[0], m[3]]]
+          expect(geometry.call(parent.create_child(margins: m))).to eq(inside), m.inspect
+          expect(visual.create_plane(margins: m, parent: parent, blitter: :ascii, &geometry)).to eq(inside), m.inspect
+          expect(nc.create_pile(margins: m, &geometry)).to eq(alone), m.inspect
+          expect(visual.create_plane(margins: m, blitter: :ascii, &geometry)).to eq(alone), m.inspect
+        end
+      end
+    ensure
+      visual&.close
+    end
+
+    it "margins: su un piano chiuso dà ClosedError prima degli errori sulle opzioni" do
+      closed = std.create_child(rows: 2, cols: 2)
+      closed.close
+      expect { closed.create_child(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Plane/)
+      expect { closed.create_child(margins: [1, 2, 3, 4], rows: 1) }.to raise_error(Notcurses::ClosedError, /Plane/)
+    end
+
+    # ICH-757: ncplane_dup crea la copia senza NCPLANE_OPTION_MARGINALIZED (notcurses.c:766-781), quindi senza
+    # i margini nel C: resize_marginalized della copia usa i margini Ruby (i margini C della copia non si leggono)
+    it "la copia di duplicate di un piano con margins: torna ai margini con resize_marginalized" do
+      with_parent do |parent|
+        copy = parent.create_child(margins: [1, 2, 3, 4]).duplicate
+        parent.resize(12, 30)
+        copy.resize_marginalized
+        expect([copy.dims, copy.yx]).to eq([[8, 24], [1, 4]])
+        copy.move(5, 5)
+        copy.resize_marginalized
+        expect([copy.dims, copy.yx]).to eq([[8, 24], [1, 4]])
       end
     end
 
