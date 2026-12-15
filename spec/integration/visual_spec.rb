@@ -182,14 +182,38 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(visual.close).to be_nil
     end
 
-    it "Context#drop_planes chiude anche i visual (sono figli adottati dal contesto)" do
+    # ICH-726: un ncvisual non usa piani (visual-details.h:22-29), e drop_planes chiude solo i figli con un piano
+    it "Context#drop_planes lascia aperti i visual, e Context#close li chiude" do
+      # closed? è vero anche solo perché il contesto è chiuso: conta le distruzioni nel C
+      destroyed = []
+      allow(Notcurses::FFI).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+        destroyed << ptr.address
+        m.call(ptr)
+      end
+      pixel = nil
+      video = nil
+      addresses = nil
       NcHelpers.open_context do |nc|
-        visual = Notcurses::Visual.from_rgba("\xff".b * 4, rows: 1, cols: 1)
-        child = visual.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+        pixel = Notcurses::Visual.from_rgba("\xff".b * 4, rows: 1, cols: 1)
+        video = Notcurses::Visual.from_file(mkv)
+        addresses = [pixel, video].map { |v| v.to_ptr.address }
+        child = pixel.blit(plane: nc.stdplane, child: true, blitter: :ascii)
         nc.drop_planes
         expect(child).to be_closed
-        expect(visual).to be_closed
+        expect([pixel, video]).to all(satisfy { |v| !v.closed? })
+        nc.drop_planes
+        expect(pixel.blit(plane: nc.stdplane, child: true, blitter: :ascii)).not_to be_closed
+        # un decode solo: alla fine del video il blit abortisce anche su master (libswscale)
+        expect(video.decode).to be(true)
+        expect(video.blit(plane: nc.stdplane, child: true, blitter: :ascii)).not_to be_closed
+        pixel.close
+        expect(pixel).to be_closed
+        expect(video).not_to be_closed
+        expect(destroyed).to eq(addresses.take(1))
       end
+      expect(destroyed).to eq(addresses)
+      expect(video).to be_closed
+      expect { video.blit }.to raise_error(Notcurses::ClosedError)
     end
 
     it "un visual sopravvive ai piani su cui è stato disegnato" do

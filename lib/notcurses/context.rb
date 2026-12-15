@@ -776,9 +776,16 @@ module Notcurses
     end
 
     # Distrugge tutti i piani tranne lo stdplane, in tutte le pile
-    # (+notcurses_drop_planes+). I widget ancora aperti vengono chiusi prima,
-    # perché i loro piani non esisterebbero più (con un ncreader aperto il C
-    # farebbe un double free).
+    # (+notcurses_drop_planes+). I widget e la {UI::App} ancora aperti vengono
+    # chiusi prima, perché i loro piani non esisterebbero più (con un
+    # ncreader aperto il C farebbe un double free).
+    #
+    # I {Visual} restano aperti e usabili: un visual non usa piani
+    # (visual-details.h:22-29). Li chiude {#close}, oppure prima
+    # {Visual#close}. Come ogni metodo del contesto, drop_planes non va
+    # chiamato da un altro thread mentre un metodo di un visual è in corso
+    # (per esempio {Visual#stream} con +plane:+): il visual resta aperto e il
+    # C userebbe un piano già distrutto.
     #
     # Bug di 3.0.17 aggirato: +notcurses_drop_planes+ lascia una pila non
     # standard con 2 o più piani collegata a puntatori pendenti (double free
@@ -1594,7 +1601,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         check_not_in_callback!("drop_planes", ContextError)
-        first_error = close_children
+        first_error = close_children(except: Visual)
         std = @stdplane.address
         tops = {}
         tracked_planes.each do |plane|
@@ -1633,13 +1640,17 @@ module Notcurses
     # o nel drop. Anche SystemExit e Interrupt, che il blocco di un FdPlane può
     # aver salvato. Con kind solo i figli di quella classe: {#close} chiude
     # prima i figli con un thread Ruby ({FdPlane}, {Subprocess}), perché il
-    # loro close attende il thread, che può usare il contesto.
+    # loro close attende il thread, che può usare il contesto. Con except i
+    # figli di quella classe restano aperti: {#drop_planes} non chiude i
+    # {Visual}, che non usano piani.
     # @param kind [Module] classe dei figli da chiudere
+    # @param except [Module, nil] classe dei figli da lasciare aperti
     # @return [Exception, nil] la prima eccezione
-    def close_children(kind = Object)
+    def close_children(kind = Object, except: nil)
       first_error = nil
       @children.keys.reverse_each do |child|
         next unless child.is_a?(kind)
+        next if except && child.is_a?(except)
 
         # subito anche in un gestore trap (Widget#close_now): drop_planes distrugge poi i piani dei widget
         child.respond_to?(:close_now) ? child.close_now : child.close
