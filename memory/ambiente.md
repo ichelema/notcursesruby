@@ -50,7 +50,8 @@
   `ln -s <repo>/notcurses/data <worktree>/notcurses/data` prima delle suite e non inizializzare il submodule. Git non
   vede il link, perché sta dentro il gitlink del submodule: `git status` resta vuoto, il link non entra nei commit e
   `git worktree remove` lo toglie senza `--force`, senza toccare la cartella di destinazione (prova del 2026-11-23).
-  Per controllare il link usa `test -L <worktree>/notcurses/data`.
+  Per controllare il link usa `test -L <worktree>/notcurses/data`. Nei worktree i sorgenti C non ci sono: si
+  leggono dal checkout principale (`<repo>/notcurses/src/`), in sola lettura.
 - `libnotcurses-sys`: binding Rust di notcurses, riferimento della Fase 1. Il checkout dichiara la compatibilità con
   notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.17, e helper come `ncchannel_set_r`
   non hanno una controparte pubblica, quindi non sono metodi Ruby mancanti.
@@ -180,3 +181,7 @@
   anche su una variabile, se la variabile riceve un percorso letterale nella stessa riga di comando, all'inizio o
   dopo `;` (modifica dell'utente del 2026-12-12; `V=$(mktemp …)`, `&&`, `|` e subshell restano in attesa). Un
   comando in attesa che l'utente conferma più tardi parte quando lui preme Yes, anche a lavoro andato avanti.
+- La finestra di AskUserQuestion copre il testo della risposta sopra: l'utente non vede una tabella scritta prima
+  della domanda (lotto 46: due volte la risposta è stata «mostrami la tabella dei finding»). Una domanda che rimanda
+  a una tabella va fatta in chat, con la tabella nello stesso messaggio; una domanda con AskUserQuestion contiene
+  già tutti i fatti che servono.
