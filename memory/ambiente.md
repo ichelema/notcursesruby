@@ -55,7 +55,7 @@
 - notcurses 3.0.18 è uscita il 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13. Al 2026-12-15
   il progetto usa ancora la 3.0.17: la VPS ha `3.0.17-3` (`checkupdates` propone l'aggiornamento) e la CI resta alla
   3.0.17 per lo snapshot (sezione «CI»). Un `pacman -Syu` porta la 3.0.18: il wrapper non è provato con quella
-  versione, e il passaggio del progetto non è deciso. Fra il commit del submodule (`b26048eeb`) e `v3.0.18` la
+  versione, e il passaggio del progetto è la issue ICH-755. Fra il commit del submodule (`b26048eeb`) e `v3.0.18` la
   libreria cambia in `in.c`, `notcurses.c`, `selector.c`, `egcpool.c`, `egcpool.h`, `compat.c` e `ncport.h`: nessuna
   definizione di struct cambia, e i numeri di riga di `notcurses.c` si spostano dopo la riga 545. I cambi che toccano
   il registro dei bug sono in [bug-notcurses.md](bug-notcurses.md).

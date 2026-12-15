@@ -37,7 +37,7 @@ ICH-624), Q (ICH-622); YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675). Il gru
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono (il prossimo è il 47); i numeri 10–15 restano quelli della storia in git. Fuori dall'ordine: ICH-603 (nata
 nel lotto 9c) aspetta una prova a mano su Ghostty e Kitty con un display (scelta dell'utente del 2026-12-13);
-ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente. ICH-647 (gruppo AC, Canceled) e ICH-638 (gruppo X, Done) sono chiuse per scelta dell'utente del 2026-12-13. ICH-463 e ICH-542 sono in
+ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente; ICH-755 (passaggio a notcurses 3.0.18, aperta il 2026-12-15, blocca ICH-463) aspetta la scelta dell'utente su priorità e posto nell'ordine. ICH-647 (gruppo AC, Canceled) e ICH-638 (gruppo X, Done) sono chiuse per scelta dell'utente del 2026-12-13. ICH-463 e ICH-542 sono in
 Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti

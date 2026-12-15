@@ -7,14 +7,22 @@ nel wrapper. Un bug nuovo va nella tabella della sua area, con il lotto e la iss
 I numeri di riga C sono quelli del checkout del submodule `notcurses/` (`v3.0.17-22-gb26048eeb`). Rispetto al tag
 `v3.0.17` cambiano di una riga solo `fill.c` dopo la riga 203 e `direct.c` dopo la riga 875.
 
-notcurses 3.0.18 (2026-12-05) cambia tre gruppi di voci di questo registro. Il progetto usa ancora la 3.0.17
-([ambiente.md](ambiente.md), «Submodule e build di notcurses»), e nessuna voce è stata riprovata con la 3.0.18:
+notcurses 3.0.18 (2026-12-05) corregge quattro voci di questo registro: letto nel diff a monte, non provato. Il
+progetto usa ancora la 3.0.17 ([ambiente.md](ambiente.md), «Submodule e build di notcurses»), e i workaround del
+wrapper per queste voci non chiamano il codice C cambiato (il passaggio alla 3.0.18 è la issue ICH-755):
 
-- `ncmultiselector_selected` scrive anche la voce 0 (commit a monte `8d04fbc81`, `selector.c`): tabella «Widget A»;
 - `process_melange` esce dal ciclo anche quando `consumed` è 0 (commit a monte `2cb71b8c6`, PR #2954): la voce di
-  ICH-463 in «Input, eventi e segnali»;
-- la geometria dei piani marginalizzati cambia alla creazione e in `ncplane_resize_marginalized` (commit a monte
-  `910042c5a`, `notcurses.c`): le due voci sui margini della tabella «Piani» e la voce 7 di «Layer FFI».
+  ICH-463 in «Input, eventi e segnali», che non ha un workaround;
+- `ncmultiselector_selected` scrive anche la voce 0 (`8d04fbc81`, PR #2951): tabella «Widget A»;
+- `NCPLANE_OPTION_MARGINALIZED` toglie dalle dimensioni anche `y` e `x`, cioè i margini alto e sinistro (`910042c5a`,
+  PR #2955): tabella «Piani»;
+- `ncplane_resize_marginalized` non sposta più il piano (stesso commit): tabella «Piani». `ncplane_resize_placewithin`
+  non cambia, e la voce 7 di «Layer FFI» resta: il C scrive `margin_b` e `margin_r` solo con il flag.
+
+La 3.0.18 corregge anche un difetto che il registro non ha, e che vale solo fuori da Linux: `set_fd_cloexec` usava
+`O_CLOEXEC` con `F_SETFD` al posto di `FD_CLOEXEC` (`compat.c:120-142`, commit a monte `2623aa169`, PR #2952). Su
+macOS la 3.0.17 lascia quindi senza close-on-exec i pipe del thread di input (`in.c:1932`, `1937`) e di `ncsubproc`
+(`fd.c:162`); su Linux il C li crea con `pipe2(O_CLOEXEC)`. Letto nel C, non provato.
 
 ## Regola
 

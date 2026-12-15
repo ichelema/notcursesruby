@@ -30,4 +30,6 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Nessuna.
+- ICH-755 (passaggio a notcurses 3.0.18, aperta il 2026-12-15): priorità e posto nell'ordine dei lotti
+  ([memory/piano.md](memory/piano.md), «Ordine dei lavori»). Fino alla scelta resta fuori dall'ordine, e il prossimo
+  passo è il lotto 47.
