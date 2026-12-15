@@ -53,7 +53,7 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   frame vuoto a libswscale: «Assertion desc failed at libswscale/swscale_internal.h:777». Ora il wrapper rimette
   valido il frame con una copia dei pixel subito prima della prima di queste chiamate: circa 6 ms per un frame
   1920x1080 e 25 ms per un 3840x2160 (Ruby 4.0.7). Uno `stream` dopo la fine disegna l'ultimo frame una volta,
-  chiama il blocco una volta e restituisce `true`. Durante `Visual#rotate` dello stesso visual, da un gestore
+  chiama il blocco una volta e restituisce `true`, o `false` se il blocco restituisce `:stop`. Durante `Visual#rotate` dello stesso visual, da un gestore
   `trap`, quelle chiamate dopo la fine sollevano `VisualError`. Dopo il riavvolgimento di `Visual#decode_loop` il
   primo disegno rifà la copia, e uno `stream` subito dopo mostra il primo frame senza attesa.
 
