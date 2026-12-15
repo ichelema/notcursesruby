@@ -35,6 +35,15 @@ voce.
   sono falliti con `InitError` («un Notcurses::Context è già attivo»). In locale lo stesso seme e lo stesso ordine
   (albero esportato senza `+`, vedi [lezioni.md](lezioni.md), «Test e coverage») con Ruby 3.4.12 danno 1653/0, e la
   spec da sola passa 40 volte su 40. Causa non trovata; il rilancio del job (`gh run rerun <id> --failed`) è verde.
+- **Tre esempi instabili nella CI della PR #84** (2026-12-15, commit `ea29d28`, run 49593925535, tentativo 1), in file
+  che il lotto 48 non tocca. Job «Ruby 3.1.7, ordine normale»: `spec/notcurses/subprocess_spec.rb:176` («close dal
+  blocco restituisce lo stato senza aspettare se stesso», `Timeout::Error` nell'helper `pop` da 5 s) e `:259`
+  («Context#close uccide e raccoglie un figlio vivo prima di notcurses_stop», `open_fds` 6 al posto di 7). Job «Ruby
+  4.0.9, ordine casuale», seme 1004: `spec/notcurses/ui/background_spec.rb:95` («controlla gli argomenti prima di
+  avviare un Ractor», `Ractor.count` 2 al posto di 1). In locale `subprocess_spec.rb` con `bin/spec31` e
+  `background_spec.rb` con `--order rand:1004` passano; il rilancio dei job falliti è verde. Causa non trovata;
+  ipotesi non provate: il carico della CI (timeout di 5 s), un fd chiuso dal GC durante la spec, un Ractor di una
+  spec precedente ancora vivo.
 - **Blocco non riprodotto in `spec/notcurses/ui/event_loop_spec.rb`**, nell'esempio «un Thread#kill del thread di run
   mentre la pulizia aspetta il thread di input arriva a pulizia finita» (lotto 3). Alla chiusura del lotto 7 la prima
   suite su `master` si è fermata lì una volta, con un `F` iniziale in

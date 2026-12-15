@@ -173,10 +173,13 @@ Windows.
   righe). ICH-463 è chiusa con le spec del carattere spezzato, rosse con la 3.0.17 vera e verdi con la 3.0.18. 3
   mutanti fermati su 3 (rieseguiti dopo il simplify); un `2_work-verify` PASS (5 prove su ncvt e su una pipe) e un
   giro di `3_independent-review` con Fable high e verify DeepSeek Flash (5 finding LOW, 4 corretti, 1 chiuso dalla
-  conferma dell'utente). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
+  conferma dell'utente). Lotto 48 (gruppo BE, ICH-756, PR #84, merge `b25e886`): `MultiSelector#selected` legge
+  dal C tutte le voci, e il workaround della voce 0 è tolto (scelta dell'utente del 2026-12-15; con la 3.0.17 la voce 0
+  risulta sempre `false`). Nessun mutante (nessun confine); un `2_work-verify` PASS (9 prove su ncvt) e un giro di
+  `3_independent-review` con DeepSeek Flash e verify Sonnet high (nessun finding). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
-- Al 2026-12-15, dopo il lotto 47 (ICH-755 e ICH-463 a Done), restano 37 issue aperte: nessuna in un lotto, 36 in
-  Backlog (34 con un posto nell'ordine di [piano.md](piano.md), con ICH-756 per prima; fuori dall'ordine ICH-603 e
+- Al 2026-12-15, dopo il lotto 48 (ICH-756 a Done), restano 36 issue aperte: nessuna in un lotto, 35 in Backlog (33
+  con un posto nell'ordine di [piano.md](piano.md), con ICH-757 e ICH-758 per prime; fuori dall'ordine ICH-603 e
   ICH-719), ICH-542 in Blocked.
 
 ## Criteri dei lotti
