@@ -184,10 +184,15 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
 
     # ICH-726: un ncvisual non usa piani (visual-details.h:22-29), e drop_planes chiude solo i figli con un piano
     it "Context#drop_planes lascia aperti i visual, e Context#close li chiude" do
-      # closed? è vero anche solo perché il contesto è chiuso: conta le distruzioni nel C
-      destroyed = []
+      # closed? è vero anche solo perché il contesto è chiuso: conta le distruzioni nel C, e lo stop che deve
+      # seguirle (un ncvisual distrutto dopo notcurses_stop va in crash, ffmpeg.c:735)
+      events = []
       allow(Notcurses::FFI).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-        destroyed << ptr.address
+        events << [:destroy, ptr.address]
+        m.call(ptr)
+      end
+      allow(Notcurses::FFI).to receive(:notcurses_stop).and_wrap_original do |m, ptr|
+        events << [:stop]
         m.call(ptr)
       end
       pixel = nil
@@ -209,9 +214,9 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
         pixel.close
         expect(pixel).to be_closed
         expect(video).not_to be_closed
-        expect(destroyed).to eq(addresses.take(1))
+        expect(events).to eq([[:destroy, addresses[0]]])
       end
-      expect(destroyed).to eq(addresses)
+      expect(events).to eq([[:destroy, addresses[0]], [:destroy, addresses[1]], [:stop]])
       expect(video).to be_closed
       expect { video.blit }.to raise_error(Notcurses::ClosedError)
     end
