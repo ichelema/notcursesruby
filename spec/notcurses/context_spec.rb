@@ -417,6 +417,13 @@ RSpec.describe Notcurses::Context do
       nc.render
     end
 
+    # i componenti dell'app disegnano su piani che drop_planes distrugge (ICH-726)
+    it "drop_planes chiude una Notcurses::UI::App" do
+      app = Notcurses::UI::App.new(nc)
+      nc.drop_planes
+      expect(app).to be_closed
+    end
+
     # un close nel callback invece è rinviato alla fine dell'operazione (spec/integration/close_guard_spec.rb)
     it "un callback di resize non può distruggere piani" do
       parent = nc.stdplane.create_child(rows: 4, cols: 4)

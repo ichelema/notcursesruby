@@ -38,6 +38,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   `blit_*`: `data`, `rows`, `cols`, `rowstride` e `alpha` non validi sollevano `ArgumentError` o `TypeError` prima
   del `ClosedError` del piano, mentre i valori delle opzioni del blit (per esempio `blitter:`) si controllano dopo.
   Se il C non crea il temporaneo il messaggio è «ncvisual_blit: ncvisual_from_rgb_packed ha restituito NULL».
+- `Context#drop_planes` non chiude più i `Visual` aperti (ICH-726). Lo YARD di `drop_planes` parlava solo dei widget,
+  ma il metodo chiudeva tutti i figli del contesto: dopo il drop ogni metodo del visual sollevava `ClosedError`. Un
+  visual non usa piani: dopo `drop_planes` resta aperto e usabile, e lo chiude `Context#close`. Per liberarlo prima
+  serve `Visual#close`. I widget e `Notcurses::UI::App` vengono ancora chiusi, perché i loro piani spariscono.
 
 ### Changed
 
