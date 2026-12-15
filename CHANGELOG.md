@@ -53,12 +53,23 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - La gem richiede notcurses 3.0.18 (ICH-755): `Notcurses::HEADER_VERSION` è `"3.0.18"`, e i workaround che leggono
   i campi privati delle struct C (`Plane`, `Visual`, `Reader`) si accendono solo con la libreria 3.0.18. Con
   un'altra versione, per esempio la 3.0.17, il wrapper funziona ma senza avviso lascia spenti quei workaround, e i
-  bug che aggirano restano. I workaround dei bug che la 3.0.18 corregge (`Plane#create_child(margins:)`,
-  `Plane#resize_marginalized`) per ora restano.
+  bug che aggirano restano. `Plane#resize_marginalized` resta scritto in Ruby (ICH-758): la funzione C della 3.0.18
+  non sposta più il piano fuori dal genitore, ma usa la posizione corrente come margine alto e sinistro, mentre il
+  wrapper riporta il piano ai margini di creazione.
 - `MultiSelector#selected` legge dal C lo stato di tutte le voci, anche della voce 0 (ICH-756). notcurses 3.0.18
   scrive la voce 0, che la 3.0.17 non restituiva: il wrapper non la ricava più in Ruby, e uno spazio passato a
   `MultiSelector#offer_input` non legge più lo stato delle voci. Con notcurses 3.0.17 la voce 0 risulta sempre
   `false`.
+- `Plane#create_child`, `Context#create_pile` e `Visual#create_plane` con `margins:` passano i margini a notcurses
+  con `NCPLANE_OPTION_MARGINALIZED`, che la 3.0.18 corregge (ICH-757). Dimensioni e posizione restano quelle di
+  prima, ma le calcola il C con le dimensioni del genitore al momento della creazione, e il piano C ricorda i
+  margini basso e destro (prima quei due campi non erano inizializzati). Con notcurses 3.0.17 un piano con
+  `margins:` ha tante righe in più quanto il margine alto e tante colonne in più quanto il margine sinistro, perché
+  il flag della 3.0.17 toglie dal genitore solo i margini basso e destro: il piano copre quei due margini, ed esce
+  dal genitore solo se il margine alto supera il basso (di `alto - basso` righe) o il sinistro supera il destro (di
+  `sinistra - destra` colonne). Con un margine basso più alto del genitore, o un margine destro più largo, la
+  3.0.17 sbaglia anche il conto (una sottrazione senza segno): chiede al C un piano di circa 4 miliardi di righe o
+  di colonne, e la creazione fallisce o occupa molta memoria (letto nel C della 3.0.17, non provato).
 
 - Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
   dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano

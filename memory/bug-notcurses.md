@@ -37,12 +37,14 @@ ad allora i workaround restano e danno con la 3.0.18 lo stesso risultato:
 - `ncmultiselector_selected` scrive anche la voce 0 (`8d04fbc81`, PR #2951): tabella «Widget A». Il workaround è
   tolto in ICH-756 (lotto 48): `MultiSelector#selected` legge tutte le voci dal C;
 - `NCPLANE_OPTION_MARGINALIZED` toglie dalle dimensioni anche `y` e `x`, cioè i margini alto e sinistro (`910042c5a`,
-  PR #2955): tabella «Piani», issue ICH-757. `ncplane_dup` crea ancora la copia senza il flag;
+  PR #2955): tabella «Piani». Dal lotto 49 (ICH-757) il wrapper passa il flag e non calcola più il piano in Ruby;
+  `ncplane_dup` crea ancora la copia senza il flag;
 - `ncplane_resize_marginalized` non sposta più il piano (stesso commit): tabella «Piani», issue ICH-758. La funzione
   C nuova non è uguale a `Plane#resize_marginalized`: usa la posizione corrente del piano come margine alto e
   sinistro, mentre la versione Ruby riporta il piano ai margini di creazione; come callback nativo salta la guardia di
-  rotazione (ICH-637) e l'ordine delle righe dopo uno scroll (ICH-214). `ncplane_resize_placewithin` non cambia, e la
-  voce 7 di «Layer FFI» resta: il C scrive `margin_b` e `margin_r` solo con il flag.
+  rotazione (ICH-637) e l'ordine delle righe dopo uno scroll (ICH-214). Per scelta dell'utente (lotto 49, ICH-758)
+  `Plane#resize_marginalized` resta in Ruby. `ncplane_resize_placewithin` non cambia, e la voce 7 di «Layer FFI» vale
+  ancora per le copie di `ncplane_dup`.
 
 La 3.0.18 corregge anche un difetto che il registro non ha, e che vale solo fuori da Linux: `set_fd_cloexec` usava
 `O_CLOEXEC` con `F_SETFD` al posto di `FD_CLOEXEC` (`compat.c:120-142`, commit a monte `2623aa169`, PR #2952). Su
@@ -83,8 +85,8 @@ di copertura.
 
 | Bug | Workaround |
 | --- | --- |
-| `ncplane_resize_marginalized` spostava il piano fuori dal genitore fino alla 3.0.17 (corretto nella 3.0.18, che però usa la posizione corrente come margine alto e sinistro); `ncplane_resize_placewithin` confronta coordinate assolute con le dimensioni del genitore anche nella 3.0.18 | scritte in Ruby; il workaround di `resize_marginalized` resta fino a ICH-758 |
-| `NCPLANE_OPTION_MARGINALIZED` ignorava i margini alto e sinistro fino alla 3.0.17 (corretto nella 3.0.18) | `create_child(margins:)` calcola posizione e dimensioni in Ruby, fino a ICH-757 |
+| `ncplane_resize_marginalized` spostava il piano fuori dal genitore fino alla 3.0.17. La 3.0.18 non lo sposta, ma usa la posizione corrente come margine alto e sinistro (`notcurses.c:2742-2743`): dopo `move(5, 5)` dà 4x23 in (5, 5), dove il wrapper dà 8x24 in (1, 4), e con una posizione negativa un piano più grande del genitore. Per una radice usa le dimensioni della pila, che nascono da quelle del terminale intero (`notcurses.c:525-526`) e tolgono i margini del contesto solo al primo render (`render.c:84-103`): in un contesto con margini, prima del render, 20x74 invece di 16x68. `ncplane_resize_placewithin` confronta coordinate assolute con le dimensioni del genitore anche nella 3.0.18 | scritte in Ruby; `resize_marginalized` resta in Ruby per scelta dell'utente (lotto 49, ICH-758). Le spec «ncplane_resize_marginalized di 3.0.18 …» di `plane_spec.rb` e `context_spec.rb` fissano il comportamento del C |
+| `NCPLANE_OPTION_MARGINALIZED` ignorava i margini alto e sinistro fino alla 3.0.17 (corretto nella 3.0.18) | dal lotto 49 (ICH-757) `create_child`, `create_pile` e `Visual#create_plane` passano il flag: il C calcola il piano e scrive `margin_b` e `margin_r` (`notcurses.c:595-605`). Con la 3.0.17 il piano ha `alto` righe e `sinistra` colonne in più, ed esce dal genitore solo di `alto - basso` righe o `sinistra - destra` colonne, se positivi; con un margine basso o destro più grande del genitore la sottrazione senza segno dà circa 4 miliardi di righe o colonne (`notcurses.c:596-601` della 3.0.17, letto, scritto nel `CHANGELOG`) |
 | `ncplane_dup` posiziona la copia con le coordinate assolute come relative, la mette in cima e azzera scrolling e autogrow; crea la copia con `flags = 0` e copia solo `halign`, quindi perde il flag fixed e `valign` (`notcurses.c:779`, `796`) | `Plane#duplicate` sposta la copia e ripristina i flag; scrive `fixedbound` e `valign` nei campi privati della copia (`Plane::Internals`, solo con la libreria 3.0.18 e se i campi coincidono con l'API pubblica) (ICH-216); non copia il callback di resize interno di un widget (crash al primo resize) |
 | `ncplane_resize`: offset positivi, regione che non entra (con `x_off < 0` scrive oltre il buffer), resize ignorato, `y_off` con larghezza intera | casi rifiutati con `ArgumentError` |
 | `ncplane_resize` con `keep_x > 0`: il ciclo che rilascia gli EGC delle celle perse (`notcurses.c:998-1000`) parte dall'indice nel framebuffer nuovo (`itery * xlen - xoff + keeplenx`) e lo usa come colonna di quello vecchio. Nelle righe di destinazione in cui quell'indice è minore di `keepx + keeplenx` (di solito la sola riga 0) rilascia dall'egcpool EGC di più di 4 byte che restano nella regione conservata: quelle celle risultano vuote (`ncplane_at_yx_cell` fallisce) o, dopo un'altra scrittura, mostrano l'EGC di un'altra cella. Solo il contenuto, non la memoria del processo (ICH-215) | `Plane#resize_region` fa il resize in due passi quando `keep_x + x_off > -y_off * cols`: il primo con `extra = ceil((keep_x + x_off) / cols) + y_off` righe vuote in più in alto (`y_off - extra`, `rows + extra`), che portano la prima riga copiata oltre quell'indice; il secondo (`keep_y: extra`, `keep_x: 0`, dove il ciclo non tocca la regione) le toglie. I callback di resize dei figli girano due volte, la prima con il piano più alto. Il secondo passo si fa sempre quando il C accetta il primo (non è lo stdplane, la regione sta nel piano, `notcurses.c:845-852`, `1016`, e la malloc riesce: il framebuffer cambia), anche quando ha restituito il -1 di un callback o un callback ha spostato il piano (review). Con le righe in più il ciclo del C non rilascia nemmeno gli EGC delle celle scartate: dopo i due passi il wrapper rilascia quelli del framebuffer vecchio che non sono nel nuovo e che hanno ancora il primo byte nel pool (`release_unused!`, review del round 2). Fra i due passi il wrapper azzera `logrow`: il C scrive il framebuffer nuovo in ordine logico ma lo lascia, e su un piano che ha fatto scroll il secondo passo perdeva una riga |
@@ -399,7 +401,9 @@ Colpiscono anche il C nativo (e l'oracolo). Non sono bug del binding.
      circa 2^32 iterazioni.
 5. `ncplane_putegc_stained`: con il cursore a `x == lenx` sull'ultima riga legge fuori dal framebuffer.
 6. `ncplane_vline_interp`: con `len == UINT_MAX` va in SIGFPE (divisione per `(int)len + 1`).
-7. `ncplane_resize_marginalized` su un piano non marginalizzato legge `margin_b`/`margin_r` non inizializzati.
+7. `ncplane_resize_marginalized` su un piano non marginalizzato legge `margin_b`/`margin_r` non inizializzati, che
+   possono contenere i valori di un piano liberato. Dal lotto 49 (ICH-757) i piani creati con `margins:` hanno il
+   flag; la voce vale ancora per gli altri piani e per le copie di `ncplane_dup` (`notcurses.c:766-781`).
 8. `nctree_goto` è uno stub che restituisce sempre NULL. `nctree_del` non aggiorna fuoco e percorso corrente.
 9. `ncplane_scrollup` restituisce 0 invece del numero di righe scorse.
 10. `ncplane_mergedown` controlla la regione ma dipinge tutto il piano sorgente.

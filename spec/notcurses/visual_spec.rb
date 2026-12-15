@@ -52,6 +52,15 @@ RSpec.describe Notcurses::Visual do
       expect { described_class.blit_rgb_packed("\1\2", **args) }.to raise_error(ArgumentError, /byte/)
       expect { described_class.blit_rgb_packed("\1\2\3", **args) }.to raise_error(Notcurses::ClosedError, /Plane/)
     end
+
+    # ICH-757: create_plane non legge più le dimensioni del contesto prima di build_options, che con margins:
+    # passa il calcolo al C; la lettura del puntatore del contesto resta prima delle opzioni
+    it "create_plane senza parent: su un contesto chiuso dà ClosedError prima degli errori sulle opzioni" do
+      visual = NcHelpers.open_context { described_class.from_rgba(rgbw, rows: 4, cols: 2) }
+      expect { visual.create_plane(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { visual.create_plane(rows: 0, cols: 1) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { visual.create_plane(rows: 1, cols: 1, name: 3) }.to raise_error(Notcurses::ClosedError, /Context/)
+    end
   end
 
   context "con un contesto" do
@@ -880,6 +889,20 @@ RSpec.describe Notcurses::Visual do
         expect([plane.dims, plane.yx, plane.name]).to eq([[4, 3], [2, 1], "img"])
         expect(cell(plane, 3, 1)[1]).to eq(0xffffff)
         plane.close
+      end
+
+      # Review della PR #85: Internal.options legge il puntatore di parent; create_plane lo ricontrolla prima
+      # delle opzioni del piano (fino al lotto 49 lo faceva parent.dims). Un parent chiuso in mezzo non arriva al C.
+      it "con parent chiuso dopo le opzioni del visual dà ClosedError e non chiama il C" do
+        parents = Array.new(2) { nc.stdplane.create_child(rows: 4, cols: 4) }
+        allow(described_class.const_get(:Internal)).to receive(:options).and_wrap_original do |m, ctx, plane, **kw|
+          m.call(ctx, plane, **kw).tap { plane.close }
+        end
+        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        expect { visual.create_plane(parent: parents[0], margins: [1, 2, 3]) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
+        expect { visual.create_plane(parent: parents[1], rows: 1, cols: 1, blitter: :ascii) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
       end
 
       it "senza parent crea una pila; con un blocco distrugge il piano alla fine" do

@@ -69,16 +69,67 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "margins: calcola dimensioni e posizione in Ruby (MARGINALIZED ignorava alto e sinistra fino alla 3.0.17)" do
+    # ICH-757: senza il flag il C lascia margin_b e margin_r non inizializzati (ncplane_resize_marginalized li legge)
+    it "margins: passa NCPLANE_OPTION_MARGINALIZED: il C calcola dimensioni e posizione e ricorda basso e destra" do
       with_parent do |parent|
+        sent = nil
+        allow(Notcurses::FFI).to receive(:ncplane_create).and_wrap_original do |m, ptr, opts|
+          sent = %i[y x rows cols margin_b margin_r].map { |k| opts[k] } << (opts[:flags] & Notcurses::FFI::NCPLANE_OPTION_MARGINALIZED)
+          m.call(ptr, opts)
+        end
         m = parent.create_child(margins: [1, 2, 3, 4])
-        expect(m.dims).to eq([6, 14])
-        expect(m.yx).to eq([1, 4])
+        # la struct, non solo il piano: un piano C nuovo può avere 3 e 2 lasciati da un piano liberato
+        expect(sent).to eq([1, 4, 0, 0, 3, 2, Notcurses::FFI::NCPLANE_OPTION_MARGINALIZED])
+        fields = m.send(:internals, m.to_ptr)
+        expect([m.dims, m.yx, fields[:margin_b], fields[:margin_r]]).to eq([[6, 14], [1, 4], 3, 2])
         tiny = parent.create_child(margins: [9, 19, 9, 19])
         expect(tiny.dims).to eq([1, 1])
         expect { parent.create_child(margins: [1, 2, 3]) }.to raise_error(TypeError)
         expect { parent.create_child(margins: [1, 2, 3, -4]) }.to raise_error(ArgumentError)
         expect { parent.create_child(margins: [0, 0, 0, 0], rows: 2) }.to raise_error(ArgumentError)
+      end
+    end
+
+    # ICH-757: con il flag il C fa il calcolo che il wrapper faceva in Ruby (Plane.marginalized_dims), anche per
+    # una radice di pila (notcurses_term_dim_yx, come Context#dims) e per Visual#create_plane
+    it "margins: dà le dimensioni e la posizione di Plane.marginalized_dims (figlio, radice di pila, visual)" do
+      big = 0x7fff_ffff
+      all = [[0, 0, 0, 0], [1, 2, 3, 4], [4, 3, 2, 1], [5, 10, 5, 10], [9, 19, 9, 19], [10, 20, 10, 20],
+        [20, 30, 40, 50], [big, 0, 0, 0], [0, big, 0, 0], [0, 0, big, 0], [0, 0, 0, big], [big, big, big, big]]
+      geometry = ->(plane) { [plane.dims, plane.yx] }
+      visual = Notcurses::Visual.from_rgba("\xff".b * 16, rows: 2, cols: 2)
+      with_parent do |parent|
+        all.each do |m|
+          inside = [Notcurses::Plane.marginalized_dims(parent.dims, m), [m[0], m[3]]]
+          alone = [Notcurses::Plane.marginalized_dims(nc.dims, m), [m[0], m[3]]]
+          expect(geometry.call(parent.create_child(margins: m))).to eq(inside), m.inspect
+          expect(visual.create_plane(margins: m, parent: parent, blitter: :ascii, &geometry)).to eq(inside), m.inspect
+          expect(nc.create_pile(margins: m, &geometry)).to eq(alone), m.inspect
+          expect(visual.create_plane(margins: m, blitter: :ascii, &geometry)).to eq(alone), m.inspect
+        end
+      end
+    ensure
+      visual&.close
+    end
+
+    it "margins: su un piano chiuso dà ClosedError prima degli errori sulle opzioni" do
+      closed = std.create_child(rows: 2, cols: 2)
+      closed.close
+      expect { closed.create_child(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Plane/)
+      expect { closed.create_child(margins: [1, 2, 3, 4], rows: 1) }.to raise_error(Notcurses::ClosedError, /Plane/)
+    end
+
+    # ICH-757: ncplane_dup crea la copia senza NCPLANE_OPTION_MARGINALIZED (notcurses.c:766-781), quindi senza
+    # i margini nel C: resize_marginalized della copia usa i margini Ruby (i margini C della copia non si leggono)
+    it "la copia di duplicate di un piano con margins: torna ai margini con resize_marginalized" do
+      with_parent do |parent|
+        copy = parent.create_child(margins: [1, 2, 3, 4]).duplicate
+        parent.resize(12, 30)
+        copy.resize_marginalized
+        expect([copy.dims, copy.yx]).to eq([[8, 24], [1, 4]])
+        copy.move(5, 5)
+        copy.resize_marginalized
+        expect([copy.dims, copy.yx]).to eq([[8, 24], [1, 4]])
       end
     end
 
@@ -380,6 +431,45 @@ RSpec.describe Notcurses::Plane do
         expect { other.resize_marginalized }.to raise_error(Notcurses::PlaneError)
         expect { other.set_resize_callback(callback: :marginalized) }.to raise_error(Notcurses::PlaneError)
       end
+    end
+
+    # ICH-758: perché resize_marginalized resta in Ruby. La funzione C di 3.0.18 usa la posizione corrente come
+    # margine alto e sinistro (notcurses.c:2742-2743): su un piano spostato non torna ai margini di creazione.
+    it "ncplane_resize_marginalized di 3.0.18 lascia il piano spostato dov'è (resize_marginalized lo riporta ai margini)" do
+      with_parent do |p|
+        m = p.create_child(margins: [1, 2, 3, 4])
+        p.resize(12, 30)
+        m.move(5, 5)
+        expect(Notcurses::FFI.ncplane_resize_marginalized(m.to_ptr)).to eq(0)
+        expect([m.dims, m.yx]).to eq([[4, 23], [5, 5]])
+        m.resize_marginalized
+        expect([m.dims, m.yx]).to eq([[8, 24], [1, 4]])
+      end
+    end
+
+    # ICH-758: su un piano senza NCPLANE_OPTION_MARGINALIZED (creato senza margins:, o copia di duplicate:
+    # ncplane_dup la crea con flags = 0, notcurses.c:766-781) la funzione C legge margin_b e margin_r non
+    # inizializzati, e il risultato cambia con la memoria. Si fissa solo quello che non dipende da quei valori:
+    # niente crash, e dimensioni fra 1 e quelle del genitore meno la posizione (notcurses.c:551-554).
+    it "ncplane_resize_marginalized di 3.0.18 su un piano senza il flag non va in crash e resta nel genitore" do
+      skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          parent = nc.stdplane.create_child(rows: 10, cols: 20)
+          plain = parent.create_child(rows: 6, cols: 14, y: 1, x: 4)
+          copy = parent.create_child(margins: [1, 2, 3, 4]).duplicate
+          [plain, copy].each do |pl|
+            rc = Notcurses::FFI.ncplane_resize_marginalized(pl.to_ptr)
+            rows, cols = pl.dims
+            abort "rc=#{rc} dims=#{pl.dims.inspect}" unless rc.zero? && (1..9).cover?(rows) && (1..16).cover?(cols)
+          end
+        end
+        puts 'ok'
+      RUBY
+      expect(NcHelpers.heap_check(script, timeout: 15)).to eq([0, "ok\n"])
     end
 
     it "resize: :placewithin tiene il figlio dentro il genitore (relativo, non assoluto)" do
@@ -1264,6 +1354,41 @@ RSpec.describe Notcurses::Plane do
               c.rotate_cw
             rescue Notcurses::PlaneError => e
               abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
+                                                      e.message.include?("Plane#rotate_cw")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
+            GC.start
+            c.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      # ICH-758: :marginalized resta un trampolino Ruby; il C nativo qui va in SIGSEGV (misurato il 2026-12-15)
+      it "il callback :marginalized non ridimensiona il piano in rotazione" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            p = nc.stdplane.create_child(rows: 60, cols: 60)
+            c = p.create_child(margins: [5, 5, 5, 5], resize: :marginalized)
+            10.times { |y| c.putstr('█' * 50, y: y, x: 0) }
+            x = c.create_child(rows: 1, cols: 1)
+            done = false
+            x.set_resize_callback do
+              unless done
+                done = true
+                p.resize(3, 3)
+              end
+            end
+            begin
+              c.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize ") &&
                                                       e.message.include?("Plane#rotate_cw")
             else
               abort 'nessun errore'

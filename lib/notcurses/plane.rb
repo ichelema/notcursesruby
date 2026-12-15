@@ -69,9 +69,9 @@ module Notcurses
     # funzione C; :maximize passa dal trampolino Ruby di {#maximize_callback},
     # così la guardia di rotazione vale anche nel callback; :marginalized e
     # :placewithin usano {#resize_marginalized} e {#resize_placewithin}, scritti
-    # in Ruby: fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano
-    # fuori dal genitore (corretto nella 3.0.18; il workaround resta fino a
-    # ICH-758), e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
+    # in Ruby: +ncplane_resize_marginalized+ di 3.0.18 usa la posizione corrente
+    # come margine alto e sinistro, quindi non riporta il piano ai margini di
+    # creazione, e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
     # assolute con le dimensioni del genitore.
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
@@ -409,10 +409,9 @@ module Notcurses
     # @param margins [Array(Integer, Integer, Integer, Integer), nil] margini
     #   [alto, destra, basso, sinistra] rispetto al genitore: il piano occupa lo
     #   spazio rimanente (almeno 1x1); esclude rows, cols, y e x. Il wrapper
-    #   calcola posizione e dimensioni in Ruby invece di usare
-    #   NCPLANE_OPTION_MARGINALIZED, che fino alla 3.0.17 ignorava i margini
-    #   alto e sinistro (corretto nella 3.0.18; il calcolo in Ruby resta fino a
-    #   ICH-757)
+    #   passa i margini con NCPLANE_OPTION_MARGINALIZED: il C calcola posizione
+    #   e dimensioni dalle dimensioni del genitore al momento della creazione,
+    #   e il piano C ricorda i margini basso e destro
     # @param name [String, nil] nome (per il debug)
     # @param fixed [Boolean] NCPLANE_OPTION_FIXED: non scorre con un genitore che scorre
     # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW: cresce per contenere l'output
@@ -430,9 +429,11 @@ module Notcurses
     def create_child(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
-        opts, keep = Plane.build_options(context: @context, parent_dims: dims, rows: rows, cols: cols, y: y, x: x,
+        to_ptr # un piano chiuso dà ClosedError prima degli errori sulle opzioni
+        opts, keep = Plane.build_options(context: @context, rows: rows, cols: cols, y: y, x: x,
           margins: margins, name: name, fixed: fixed, autogrow: autogrow,
           vscroll: vscroll, resize: resize)
+        # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il piano
         ptr = FFI.ncplane_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncplane_create")
         child = Plane.new(ptr, owned: true, context: @context)
@@ -445,10 +446,8 @@ module Notcurses
     # Opzioni C di un nuovo piano (+ncplane_options+).
     #
     # @api private
-    # @param parent_dims [Array(Integer, Integer)] dimensioni del genitore (o
-    #   del terminale, per una pila), per margins:
     # @return [Array(FFI::NcPlaneOptions, Hash)] la struct e gli oggetti da tenere vivi
-    def self.build_options(context:, parent_dims:, rows:, cols:, y:, x:, margins: nil, name: nil, fixed: false,
+    def self.build_options(context:, rows:, cols:, y:, x:, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil)
       opts = FFI::NcPlaneOptions.new
       opts[:flags] = Util.flag(fixed, FFI::NCPLANE_OPTION_FIXED, "fixed") |
@@ -468,9 +467,15 @@ module Notcurses
         end
 
         margins = margins!(margins)
-        opts[:rows], opts[:cols] = marginalized_dims(parent_dims, margins)
+        # il C calcola le dimensioni dal genitore (o dalla pila) e rifiuta rows e cols diversi da 0
+        # (notcurses.c:579-585, 595-605)
+        opts[:flags] |= FFI::NCPLANE_OPTION_MARGINALIZED
         opts[:y] = margins[0]
         opts[:x] = margins[3]
+        opts[:rows] = 0
+        opts[:cols] = 0
+        opts[:margin_b] = margins[2]
+        opts[:margin_r] = margins[1]
       end
       keep = {margins: margins}
       keep[:name] = Util.c_string(name, "name")
@@ -848,11 +853,16 @@ module Notcurses
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
-    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o il
-    # terminale, per una radice) meno i margini, almeno 1x1. Scritto in Ruby:
-    # fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano fuori dal
-    # genitore. Nella 3.0.18 il C non lo sposta più, ma usa la posizione
-    # corrente come margine alto e sinistro: il workaround resta fino a ICH-758.
+    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o,
+    # per una radice, l'area di {Context#dims}) meno i margini, almeno 1x1.
+    # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
+    # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
+    # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
+    # destro dal piano C, che le copie di {#duplicate} non hanno
+    # (notcurses.c:766-781), e per una radice usa le dimensioni della pila, che
+    # prima del primo render non tolgono i margini del contesto
+    # (notcurses.c:525-526). Come callback nativo salterebbe anche la guardia di
+    # rotazione e l'ordine delle righe dopo uno scroll.
     #
     # @return [self]
     # @raise [PlaneError] se il piano non è stato creato con margins:, o se il

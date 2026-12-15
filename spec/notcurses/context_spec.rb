@@ -176,6 +176,29 @@ RSpec.describe Notcurses::Context do
       end
     end
 
+    # ICH-757: create_pile non legge più le dimensioni (dims) prima di build_options, che con margins: passa il
+    # calcolo al C; la lettura del puntatore resta prima delle opzioni, dopo il controllo dei simboli
+    it "create_pile su un contesto chiuso dà ClosedError prima degli errori sulle opzioni" do
+      closed = NcHelpers.open_context { |nc| nc }
+      expect { closed.create_pile(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { closed.create_pile(rows: 0, cols: 1) }.to raise_error(Notcurses::ClosedError, /Context/)
+      expect { closed.create_pile(rows: 1, cols: 1, x: :center) }.to raise_error(ArgumentError, /Integer/)
+    end
+
+    # ICH-758: perché resize_marginalized resta in Ruby. Per una radice la funzione C di 3.0.18 usa le dimensioni
+    # della pila, che nascono da quelle del terminale intero (notcurses.c:525-526) e tolgono i margini del contesto
+    # solo al primo render (render.c:84-103)
+    it "ncplane_resize_marginalized di 3.0.18 su una radice ignora i margini del contesto prima del primo render" do
+      NcHelpers.open_context(margins: [1, 2, 3, 4]) do |nc|
+        root = nc.create_pile(margins: [1, 2, 3, 4])
+        expect(root.dims).to eq([16, 68])
+        expect(Notcurses::FFI.ncplane_resize_marginalized(root.to_ptr)).to eq(0)
+        expect(root.dims).to eq([20, 74])
+        expect(root.resize_marginalized.dims).to eq([16, 68])
+        root.close
+      end
+    end
+
     it "core: true avvia notcurses senza multimedia" do
       NcHelpers.open_context(core: true) { |nc| expect(nc.stdplane.dims).to eq([24, 80]) }
     end
