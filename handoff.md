@@ -33,6 +33,5 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- ICH-755 non ha una priorità in Linear: l'utente ha scelto il posto nell'ordine (lotto 47), non la priorità.
-- ICH-756, ICH-757 e ICH-758 hanno la priorità Low, messa dalla sessione che le ha create: l'utente ha scelto il
-  posto nell'ordine (lotti 48 e 49), non la priorità.
+Nessuna. Le priorità in Linear sono confermate dall'utente il 2026-12-15: ICH-755 senza priorità; ICH-756, ICH-757 e
+ICH-758 Low.
