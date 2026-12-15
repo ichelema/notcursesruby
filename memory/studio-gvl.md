@@ -68,8 +68,8 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
 | Percorso | Scrittura C | Funzioni FFI senza `blocking: true` (esempi) | Aspetta il terminale |
 | --- | --- | --- | --- |
 | A1 frame intero | buffer `nc->rstate.f`, poi una `blocking_write` (`render.c:1361`, `fbuf.h:271-297`: `write` più `poll` senza timeout, ripete su `EINTR` e `EAGAIN`) | `ncpile_rasterize`, `notcurses_refresh`, `ncpile_render_to_file` | sì |
-| A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1807-1808`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato nello studio; misurato nella PR #50) |
-| A3 frame dentro una scrittura | ogni a capo sullo stdplane che scorre chiama `notcurses_render` dentro `ncplane_put` (`notcurses.c:1978-1981`) | le 14 `ncplane_put*` e le 36 inline di `inline_reimpl.rb` | sì |
+| A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1810-1811`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato nello studio; misurato nella PR #50) |
+| A3 frame dentro una scrittura | ogni a capo sullo stdplane che scorre chiama `notcurses_render` dentro `ncplane_put` (`notcurses.c:1981-1984`) | le 14 `ncplane_put*` e le 36 inline di `inline_reimpl.rb` | sì |
 | B escape breve | `fbuf_finalize`/`fbuf_flush` (`fbuf.h:302-329`) | `notcurses_cursor_enable`, `ncdirect_set_fg_rgb`, `ncdirect_set_styles` | solo con il buffer del pty pieno (fatto 15) |
 | C escape breve | `tty_emit` (`internal.h:1087-1096`) | `notcurses_cursor_disable`, `notcurses_mice_enable`, schermo alternativo | solo con il buffer del pty pieno (fatto 15) |
 | D stdio di `Direct` | `fputs` sul `ttyfp`, buffer 1024 byte a righe (`termdesc.h:258-275`) | `ncdirect_putstr`, `ncdirect_putegc`, box e linee | sì, oltre il buffer del kernel |
@@ -211,7 +211,7 @@ Il prototipo era `benchmark/gvl/gate.rb`; dal lotto 21 il protocollo e gli invar
    - Il prototipo sostituisce `Guard.run` con una copia più l'attesa. La issue scrive le stesse righe in `guard.rb`.
 2. **Le chiamate che passano dalla porta (D4):** `Context#render` (le due metà chiamate dal wrapper e non più da
    `FFI.notcurses_render`), `Plane#render_pile` (quindi anche fade, pulse ed `EventLoop`), `Context#refresh` e
-   `Plane#scrollup` sullo stdplane (una chiamata C con un render dentro: `notcurses.c:1795-1811`). Funzioni gemelle
+   `Plane#scrollup` sullo stdplane (una chiamata C con un render dentro: `notcurses.c:1798-1814`). Funzioni gemelle
    nella Fase 1, con lo stesso simbolo C: `attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, ...,
    blocking: true`, `notcurses_refresh_nogvl` e `ncplane_scrollup_nogvl` (regola 1). `FFI.notcurses_render` di
    `inline_reimpl.rb` resta com'è. Il prototipo faceva passare dalla porta solo `Context#render` e `Context#refresh`.

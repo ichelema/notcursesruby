@@ -14,7 +14,7 @@ Leggi questo indice, poi apri solo i file che servono. Le regole d'uso sono in [
 | [ambiente.md](ambiente.md) | Progetto, macchine, versioni, submodule, caricamento delle librerie, terminale headless `ncvt`, CI, GitHub, Linear, trappole della shell |
 | [comandi.md](comandi.md) | Suite, coverage, mutanti, script di prova, benchmark delle scritture, Kitty e macOS, RuboCop, YARD, gem, CI e Linear, con le note per eseguirli |
 | [lezioni.md](lezioni.md) | Insidie emerse dai lotti, scelte di design chiuse, test e coverage, review |
-| [bug-notcurses.md](bug-notcurses.md) | Registro dei bug e dei limiti di notcurses 3.0.17: file C, riga e gestione nel wrapper, per area; un bug nuovo va qui (regola 11) |
+| [bug-notcurses.md](bug-notcurses.md) | Registro dei bug e dei limiti di notcurses 3.0.18: file C, riga e gestione nel wrapper, per area; un bug nuovo va qui (regola 11) |
 | [punti-aperti.md](punti-aperti.md) | Difetti sospetti e spec instabili che non sono issue |
 | [prestazioni.md](prestazioni.md) | Costi misurati del wrapper, del render e dei modelli di concorrenza (Thread, Fiber, Ractor, Async), con il metodo di misura |
 

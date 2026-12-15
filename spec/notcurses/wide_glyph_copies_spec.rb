@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
@@ -156,7 +156,7 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
     expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
   end
 
-  # notcurses.c:1807-1809 (ncplane_scrollup) e 1978-1981 (ncplane_put)
+  # notcurses.c:1810-1812 (ncplane_scrollup) e 1981-1984 (ncplane_put)
   it "Plane: scritture sullo stdplane che scorre con glifi larghi non corrompono l'heap" do
     script = common + <<~'RUBY'
       Notcurses::Context.open(**OPTS) do |nc|

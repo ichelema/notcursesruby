@@ -156,7 +156,7 @@ TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout -k 5
   non esce (lotto 6).
 - Non cambiare `lib/` mentre gira una suite in background: i figli avviati da `heap_check` caricano i sorgenti quando
   partono, e una sola corsa può provare due versioni (lotto 2c).
-- Per provare l'input di notcurses 3.0.17 usa l'eseguibile `notcurses-input` alimentato da una pipe, con il timeout di
+- Per provare l'input di notcurses 3.0.18 usa l'eseguibile `notcurses-input` alimentato da una pipe, con il timeout di
   CTest: i simboli interni di `in.c` non sono esportati a `notcurses-tester`. Con doctest in un prefisso privato
   aggiungi `-isystem <prefisso>/include` a `CMAKE_CXX_FLAGS`, perché `CMAKE_PREFIX_PATH` copre il pacchetto ma non
   l'header.

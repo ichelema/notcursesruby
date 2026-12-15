@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -36,7 +36,7 @@ RSpec.describe Notcurses::Visual do
   def rgba(*pixels) = pixels.flatten.pack("C*")
 
   context "senza un contesto attivo" do
-    it "i costruttori sollevano ClosedError (in 3.0.17 il visual andrebbe in crash alla distruzione)" do
+    it "i costruttori sollevano ClosedError (in 3.0.18 il visual andrebbe in crash alla distruzione)" do
       expect(Notcurses.active_context).to be_nil
       expect { described_class.from_rgba(rgbw, rows: 4, cols: 2) }.to raise_error(Notcurses::ClosedError, /Context/)
       expect { described_class.from_file(png) }.to raise_error(Notcurses::ClosedError)
@@ -151,7 +151,7 @@ RSpec.describe Notcurses::Visual do
     describe ".from_palidx" do
       let(:palette) { [Notcurses::Channel.default, Notcurses::Channel.rgb(1, 2, 3)] }
 
-      # Prima (bug di 3.0.17, il C ignorava la palette): una voce di default diventava il colore sintetico
+      # Prima (bug di 3.0.18, il C ignorava la palette): una voce di default diventava il colore sintetico
       # [i, 220 - i / 2, i, 255 - i] e qualsiasi altra voce un pixel trasparente (0).
       # (la quarta voce è un default reso trasparente: per il C non è più di default, ma nero trasparente)
       it "i pixel hanno i colori della palette: RGB, trasparente, default = bianco" do
@@ -284,7 +284,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it "rifiuta prima del C le sequenze che il decoder di 3.0.17 leggerebbe o scriverebbe fuori dai buffer" do
+      it "rifiuta prima del C le sequenze che il decoder di 3.0.18 leggerebbe o scriverebbe fuori dai buffer" do
         ["\ePq#70000;2;100;0;0#0~\e\\", "\ePq#0;2;100;0;0#65535~\e\\", "\ePq#0~!\e\\", "\ePq#0;2;100;", "abc"].each do |seq|
           expect { described_class.from_sixel(seq, rows: 6, cols: 2) }.to raise_error(ArgumentError), seq.inspect
         end
@@ -524,7 +524,7 @@ RSpec.describe Notcurses::Visual do
         (0...rows).map { |y| (0...cols).map { |x| visual.at(y, x).value } }
       end
 
-      # Prima (bug di 3.0.17, visual.c:746): la rotazione perdeva la prima riga e la prima colonna di pixel.
+      # Prima (bug di 3.0.18, visual.c:746): la rotazione perdeva la prima riga e la prima colonna di pixel.
       it "quattro rotazioni di π/2 riportano un 4x4 all'originale, pixel per pixel" do
         v = distinct_visual(4, 4)
         original = pixels_of(v)
@@ -589,7 +589,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Prima (bug di 3.0.17, visual.c:658-705): il C ruota il riquadro dei pixel opachi attorno al suo centro e i
+      # Prima (bug di 3.0.18, visual.c:658-705): il C ruota il riquadro dei pixel opachi attorno al suo centro e i
       # pixel attorno al centro dell'immagine; con bordi trasparenti diversi sui lati i pixel finivano fuori.
       it "con bordi trasparenti diversi sui lati ruota il blocco opaco senza perdere pixel (prima: 0 pixel su 4)" do
         data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| (y >= 2 && x >= 2) ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
@@ -660,7 +660,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-554: con i campi privati di struct ncvisual (libreria 3.0.17) i pixel si leggono e si scrivono in
+      # ICH-554: con i campi privati di struct ncvisual (libreria 3.0.18) i pixel si leggono e si scrivono in
       # blocco, non con una chiamata C per pixel.
       it "legge e scrive i pixel in blocco, senza ncvisual_at_yx e ncvisual_set_yx (ICH-554)" do
         v, pixels = big_visual
@@ -689,7 +689,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it "senza i campi privati (libreria diversa dalla 3.0.17) ruota pixel per pixel con lo stesso risultato" do
+      it "senza i campi privati (libreria diversa dalla 3.0.18) ruota pixel per pixel con lo stesso risultato" do
         allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
         allow(ffi).to receive(:ncvisual_set_yx).and_call_original
         v, pixels = big_visual
@@ -837,7 +837,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it "una regione con begy > 0 disegna i pixel giusti (bug di 3.0.17 aggirato)" do
+      it "una regione con begy > 0 disegna i pixel giusti (bug di 3.0.18 aggirato)" do
         nc.stdplane.create_child(rows: 2, cols: 1) do |plane|
           visual.blit(plane: plane, blitter: :ascii, begy: 2, leny: 2, begx: 1)
           expect([cell(plane, 0, 0)[1], cell(plane, 1, 0)[1]]).to eq([0x0000ff, 0xffffff])
@@ -954,7 +954,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      it "rifiuta i visual non da file, che in 3.0.17 manderebbero in crash il C" do
+      it "rifiuta i visual non da file, che in 3.0.18 manderebbero in crash il C" do
         expect { visual.stream }.to raise_error(Notcurses::VisualError, /file/)
       end
 
@@ -1266,7 +1266,7 @@ RSpec.describe Notcurses::Visual do
           end
         end
 
-        it "con una libreria diversa dalla 3.0.17 non legge i campi privati: la metà resta" do
+        it "con una libreria diversa dalla 3.0.18 non legge i campi privati: la metà resta" do
           with_cut_plane do |plane, blit|
             allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
             blit.call

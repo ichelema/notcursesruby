@@ -64,7 +64,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
     con le virgolette doppie); `.rubocop_todo.yml` non va rigenerato per far passare codice nuovo: dal lotto 15 (ICH-469)
     elenca solo cop che RuboCop non corregge in sicurezza.
 19. Ogni file Ruby nuovo in `lib/`, `spec/` ed `examples/` ha l'intestazione di due righe
-    (`# Generated from notcurses 3.0.17` e `# Source: ...`).
+    (`# Generated from notcurses 3.0.18` e `# Source: ...`).
 20. Un controllo prima della chiamata C, o un workaround, che prevede il comportamento del C si scrive dopo aver letto
     per intero la funzione C che **scrive** (non solo quella che carica o legge), compreso il percorso d'errore e
     quello che cambia nel framebuffer prima del fallimento. Il commento del wrapper cita quelle righe (`file.c:riga`).

@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -338,7 +338,7 @@ RSpec.describe Notcurses::Tabbed do
       end
     end
 
-    it "move rifiuta after: e before: insieme (adiacenza invertita in 3.0.17), nessuno dei due e tab estranei" do
+    it "move rifiuta after: e before: insieme (adiacenza invertita in 3.0.18), nessuno dei due e tab estranei" do
       tabbed = abc
       a, b, c = tabbed.tabs
       other = described_class.new(new_plane)

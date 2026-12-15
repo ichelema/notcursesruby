@@ -19,7 +19,7 @@ voce.
   the ncpile's sprixellist if anything below fails!»): se `ncvisual_blit_internal` o i passi dopo falliscono, il C
   esce senza togliere lo sprixel appena creato. Letto nel C nel lotto 27 (ICH-561), mai riprodotto e senza issue.
 - **Una scrittura con autogrow sul piano in rotazione lascia dimensioni sbagliate**: dal callback di resize di un
-  figlio, durante `rotate_cw` di un piano 10x40, una scrittura che allarga il piano (`notcurses.c:1893`) non passa
+  figlio, durante `rotate_cw` di un piano 10x40, una scrittura che allarga il piano (`notcurses.c:1896`) non passa
   da `Context#check_not_rotating!`. Misurato nel lotto 43 (ICH-681): nessuna corruzione con `MALLOC_CHECK_=3`, ma il
   piano resta 20x24 al posto di 20x20. `Plane#autogrow=` su un piano che ha fatto scroll fa due resize dal C: solo
   dedotto. Senza issue.

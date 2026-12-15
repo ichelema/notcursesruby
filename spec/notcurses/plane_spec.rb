@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -69,7 +69,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "margins: calcola dimensioni e posizione in Ruby (MARGINALIZED di 3.0.17 ignora alto e sinistra)" do
+    it "margins: calcola dimensioni e posizione in Ruby (MARGINALIZED ignorava alto e sinistra fino alla 3.0.17)" do
       with_parent do |parent|
         m = parent.create_child(margins: [1, 2, 3, 4])
         expect(m.dims).to eq([6, 14])
@@ -130,7 +130,7 @@ RSpec.describe Notcurses::Plane do
       expect { std.family_destroy }.to raise_error(Notcurses::PlaneError)
     end
 
-    it "duplicate copia contenuto e posizione (bug di posizione e z-order di 3.0.17 aggirati)" do
+    it "duplicate copia contenuto e posizione (bug di posizione e z-order di 3.0.18 aggirati)" do
       with_parent do |parent|
         c = parent.create_child(rows: 2, cols: 3, y: 2, x: 1, vscroll: true, name: "orig")
         raw_put(c, 0, 0, "abc")
@@ -154,7 +154,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ncplane_dup di 3.0.17 crea la copia con flags = 0 e copia solo halign (notcurses.c:776, 788-793) (ICH-216).
+    # ncplane_dup di 3.0.18 crea la copia con flags = 0 e copia solo halign (notcurses.c:779, 791-796) (ICH-216).
     it "duplicate copia il flag fixed e l'allineamento verticale (prima: la copia scorreva e non si riallineava)" do
       with_parent(rows: 4, cols: 4, vscroll: true) do |p|
         fixed = p.create_child(rows: 1, cols: 1, y: 3, fixed: true)
@@ -189,7 +189,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "resize_region conserva una regione e rifiuta i casi rotti di 3.0.17" do
+    it "resize_region conserva una regione e rifiuta i casi rotti di 3.0.18" do
       with_parent(rows: 3, cols: 4) do |p|
         raw_put(p, 0, 0, "abcd")
         p.resize_region(rows: 4, cols: 6, keep_y: 0, keep_x: 1, keep_rows: 1, keep_cols: 2, y_off: -1, x_off: -1)
@@ -206,8 +206,8 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # Con keep_x > 0 il C di 3.0.17 rilascia dall'egcpool gli EGC di una parte della regione conservata
-    # (notcurses.c:995-997): prima del fix quelle celle restavano vuote (ICH-215).
+    # Con keep_x > 0 il C di 3.0.18 rilascia dall'egcpool gli EGC di una parte della regione conservata
+    # (notcurses.c:998-1000): prima del fix quelle celle restavano vuote (ICH-215).
     context "resize_region con keep_x > 0 e EGC di più di 4 byte nella regione conservata" do
       # Riga di 8 celle strette, ognuna con un EGC di 5 byte: una lettera da first in poi e due segni combinanti.
       def marked(first) = Array.new(8) { |i| "#{(first.ord + i).chr}\u0301\u0302" }
@@ -249,7 +249,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      # con la malloc fallita (notcurses.c:918) il primo passo non tocca il piano
+      # con la malloc fallita (notcurses.c:921) il primo passo non tocca il piano
       it "lascia com'era un piano che ha già fatto scroll quando il primo passo fallisce (prima: righe permutate)" do
         skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~RUBY
@@ -294,7 +294,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      # Con le righe in più del primo passo il ciclo di rilascio del C (notcurses.c:995-997) parte oltre la fine
+      # Con le righe in più del primo passo il ciclo di rilascio del C (notcurses.c:998-1000) parte oltre la fine
       # della riga e non rilascia nemmeno gli EGC delle celle scartate: restavano nel pool (review del round 2).
       it "rilascia gli EGC delle celle scartate: ritagli ripetuti non riempiono l'egcpool (prima: ArgumentError al terzo)" do
         with_parent(rows: 1, cols: 4) do |p|
@@ -709,7 +709,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ICH-489: ncplane_resize_internal svuota l'egcpool quando non conserva niente (notcurses.c:953-957), ma la
+    # ICH-489: ncplane_resize_internal svuota l'egcpool quando non conserva niente (notcurses.c:956-960), ma la
     # cella base teneva il suo offset: con un EGC di più di 4 byte Plane#base andava in SIGSEGV.
     context "con un resize che non conserva niente e una cella base con un EGC lungo" do
       before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
@@ -1008,7 +1008,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "move_top, move_bottom e le varianti family (ordine esatto di 3.0.17)" do
+    it "move_top, move_bottom e le varianti family (ordine esatto di 3.0.18)" do
       with_parent do |p|
         a = p.create_child(rows: 1, cols: 1)
         b = p.create_child(rows: 1, cols: 1)
@@ -1095,7 +1095,7 @@ RSpec.describe Notcurses::Plane do
     end
 
     # ICH-637: rotate_merge ridimensiona il piano (fill.c:446), il resize invoca i callback dei figli
-    # (notcurses.c:804-812, 1006) e poi copia le celle con le dimensioni del piano temporaneo (fill.c:448-451).
+    # (notcurses.c:807-815, 1009) e poi copia le celle con le dimensioni del piano temporaneo (fill.c:448-451).
     # Un callback di resize che restringe il genitore faceva scrivere il C oltre il framebuffer. Il resize del
     # piano in rotazione ora solleva PlaneError: il C riceve -1 e salta la copia.
     context "con un callback di resize che tocca il piano in rotazione (ICH-637)" do
@@ -1278,10 +1278,10 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ICH-214. Dopo uno scroll logrow non è 0 (notcurses.c:1777), e il C di 3.0.17 sbaglia l'ordine delle righe:
-    # ncplane_dup copia il framebuffer in ordine fisico (notcurses.c:788), il resize a colonne invariate lo
-    # riusa in ordine fisico (notcurses.c:899-914), quello che cambia le colonne, la rotazione e la fusione lo
-    # riscrivono dalla riga 0 senza azzerare logrow (notcurses.c:972-1002, fill.c:448-451, render.c:602-603).
+    # ICH-214. Dopo uno scroll logrow non è 0 (notcurses.c:1780), e il C di 3.0.18 sbaglia l'ordine delle righe:
+    # ncplane_dup copia il framebuffer in ordine fisico (notcurses.c:791), il resize a colonne invariate lo
+    # riusa in ordine fisico (notcurses.c:902-917), quello che cambia le colonne, la rotazione e la fusione lo
+    # riscrivono dalla riga 0 senza azzerare logrow (notcurses.c:975-1005, fill.c:448-451, render.c:602-603).
     describe "ordine delle righe dopo uno scroll (ICH-214)" do
       let(:texts) { %w[aaaaaa bbbbbb cccccc dddddd eeeeee] }
       let(:visible) { texts.last(4) }
@@ -1389,7 +1389,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review della PR #57: il secondo dei due resize porta il cursore da x == colonne all'ultima colonna
-      # (notcurses.c:937-939), e la scrittura dopo copriva l'ultimo carattere
+      # (notcurses.c:940-942), e la scrittura dopo copriva l'ultimo carattere
       it "i due resize lasciano il cursore a fine riga: la scrittura dopo non copre l'ultimo carattere" do
         scrolled do |p|
           expect(p.cursor).to eq([3, 6])
@@ -1544,7 +1544,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review della PR #57: il resize che toglie la colonna in più rilascia gli EGC della sola riga 0
-      # (notcurses.c:995-997), e quelli delle altre righe restavano nell'egcpool (16 MiB)
+      # (notcurses.c:998-1000), e quelli delle altre righe restavano nell'egcpool (16 MiB)
       it "gli EGC lunghi scritti da un callback sulla colonna in più non restano nell'egcpool" do
         scrolled do |p|
           big = ->(base) { "#{base}#{"\u0301" * 3_000_000}" } # 6 MB
@@ -1578,7 +1578,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "senza i campi privati (libreria diversa dalla 3.0.17) non corregge e non solleva" do
+      it "senza i campi privati (libreria diversa dalla 3.0.18) non corregge e non solleva" do
         scrolled do |p|
           allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
           expect(p.duplicate(&:dims)).to eq([4, 6])
@@ -1887,7 +1887,7 @@ RSpec.describe Notcurses::Plane do
     end
 
     # Review mirata di ICH-533: con l'egcpool pieno ncplane_put svuota il glifo di arrivo e gli dà i colori del piano
-    # prima di fallire (notcurses.c:1911-1950); il wrapper lo rimette, con il cursore, così il piano non cambia.
+    # prima di fallire (notcurses.c:1914-1953); il wrapper lo rimette, con il cursore, così il piano non cambia.
     it "una scrittura che non entra nell'egcpool lascia com'erano il glifo di arrivo e il cursore, anche largo" do
       with_parent(rows: 3, cols: 8) do |p|
         NcHelpers.fill_egcpool(p)
@@ -2037,7 +2037,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr non unisce il testo dopo una sequenza ZWJ (bug di 3.0.17)" do
+    it "putstr non unisce il testo dopo una sequenza ZWJ (bug di 3.0.18)" do
       with_parent(rows: 1, cols: 10) do |p|
         astronaut = "\u{1F469}\u200D\u{1F680}"
         expect(p.putstr("x#{astronaut}z", y: 0, x: 0)).to eq(4)
@@ -2466,7 +2466,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ncplane_mergedown di 3.0.17 copia ogni EGC di più di 4 byte nell'egcpool di dst e libera il framebuffer
+    # ncplane_mergedown di 3.0.18 copia ogni EGC di più di 4 byte nell'egcpool di dst e libera il framebuffer
     # vecchio senza rilasciarli (render.c:602-603): il pool cresceva a ogni merge fino al limite di 16 MiB,
     # poi le celle restavano vuote senza errore (ICH-482).
     it "merge_down ripetuto lascia invariato dst con EGC lunghi (prima: vuoto dopo una quindicina di merge da 1 MB)" do
@@ -3190,7 +3190,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-488: il QR (versione 1: 11 righe x 21 colonne con il blitter :half, dal cursore in (0, 0)) copre la
     # colonna 20, la metà sinistra di 漢 nelle ultime due colonne del piano. Il cursore resta in (0, 0): da
-    # un'altra posizione ncplane_qrcode di 3.0.17 scrive fuori dal proprio buffer (fill.c:612-616).
+    # un'altra posizione ncplane_qrcode di 3.0.18 scrive fuori dal proprio buffer (fill.c:612-616).
     it "qrcode sulla metà sinistra di un glifo largo lascia vuota l'altra metà (prima: \"XYZ\" nella riga sotto)" do
       with_parent(rows: 12, cols: 22) do |c|
         # la prova chiama il C, non il wrapper: un errore del wrapper fa fallire la spec, non la salta
@@ -3210,7 +3210,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ICH-542: con il cursore fuori da (0, 0) ncplane_qrcode di 3.0.17 scrive oltre il proprio buffer di pixel
+    # ICH-542: con il cursore fuori da (0, 0) ncplane_qrcode di 3.0.18 scrive oltre il proprio buffer di pixel
     # (fill.c:612-616) e corrompe la heap. Il wrapper rifiuta prima del C: le due spec valgono anche sulla build
     # con il solo stub di ncplane_qrcode.
     it "qrcode con il cursore fuori da (0, 0) solleva ArgumentError e lascia il piano invariato" do
@@ -3368,7 +3368,7 @@ RSpec.describe Notcurses::Plane do
             expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), name.to_s
             expect(NcHelpers.plane_snapshot(p)).to eq(before), name.to_s
           end
-          # 6 + 6 MB entrano solo se le copie dupc (notcurses.c:2207-2209, 2268-2270) non sono rimaste nel pool
+          # 6 + 6 MB entrano solo se le copie dupc (notcurses.c:2210-2212, 2271-2273) non sono rimaste nel pool
           expect(p.putstr(NcHelpers.big_egc("d"), y: 1, x: 0)).to eq(1)
         end
       end
@@ -3440,7 +3440,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      # ICH-592: ncplane_base copia l'EGC della base nel pool (notcurses.c:1572-1574): con il pool pieno la lettura
+      # ICH-592: ncplane_base copia l'EGC della base nel pool (notcurses.c:1575-1577): con il pool pieno la lettura
       # falliva, e la base era corretta.
       it "base legge una cella base lunga anche con l'egcpool pieno (prima: PlaneError)" do
         with_parent(rows: 2, cols: 4) do |p|

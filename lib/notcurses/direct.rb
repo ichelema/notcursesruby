@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/direct.h
 # frozen_string_literal: true
 
@@ -379,7 +379,7 @@ module Notcurses
     # inutilizzabili (la loro memoria C resta allocata). Le {Image} restano
     # valide.
     #
-    # Bug di 3.0.17 aggirato (direct.c:841, ICH-222): +ncdirect_stop+ scrive
+    # Bug di 3.0.18 aggirato (direct.c:841, ICH-222): +ncdirect_stop+ scrive
     # il proprio reset (+\e[39;49m\e(B\e[m+) sullo stdout del processo anche
     # quando output è un file. Con output diverso da nil, e con output: nil
     # quando al close il fd 1 non è più il terminale riaperto (per esempio
@@ -756,7 +756,7 @@ module Notcurses
     # con i colori di channels (+ncdirect_putegc+); il resto di text è
     # ignorato.
     #
-    # Bug di 3.0.17 aggirato: dopo uno ZWJ (U+200D) il C unisce tutto il resto
+    # Bug di 3.0.18 aggirato: dopo uno ZWJ (U+200D) il C unisce tutto il resto
     # del testo allo stesso EGC e lo scrive; il wrapper passa al C il testo
     # solo fino al primo grapheme cluster con uno ZWJ.
     #
@@ -789,7 +789,7 @@ module Notcurses
     end
 
     # Scrive text sulla riga y, allineato rispetto alla larghezza del
-    # terminale. Sostituisce +ncdirect_printf_aligned+, che in 3.0.17 scrive
+    # terminale. Sostituisce +ncdirect_printf_aligned+, che in 3.0.18 scrive
     # il testo su stdout invece che sull'output e aggiunge un "\n"
     # (direct.c:818): il wrapper calcola la colonna come +ncdirect_align+,
     # sposta il cursore e chiama +ncdirect_putstr+. Non va a capo. Un testo
@@ -798,7 +798,7 @@ module Notcurses
     # dei segnali descritto in output: di {#initialize}.
     #
     # Misura text con {Notcurses.strwidth}, che aggira il bug dello ZWJ
-    # (U+200D) di 3.0.17: +ncstrwidth+ conterebbe 0 colonne per tutto il testo
+    # (U+200D) di 3.0.18: +ncstrwidth+ conterebbe 0 colonne per tutto il testo
     # dopo uno ZWJ.
     #
     # @param text [String] testo UTF-8 senza caratteri di controllo (salvo
@@ -882,7 +882,7 @@ module Notcurses
     # Sposta il cursore (+ncdirect_cursor_move_yx+). Un asse nil resta dov'è;
     # con entrambi nil non succede nulla.
     #
-    # Bug di 3.0.17 (direct.c:233, condizione invertita): per conservare la
+    # Bug di 3.0.18 (direct.c:233, condizione invertita): per conservare la
     # colonna (x: nil) il C legge la posizione dal terminale, quindi serve
     # {#can_get_cursor?} (senza, il wrapper solleva invece di andare alla
     # colonna 0 come il C) e la chiamata attende la risposta del terminale
@@ -1158,10 +1158,6 @@ module Notcurses
     # L'attesa non avviene dentro il C: il wrapper attende con +IO#wait_readable+
     # sul descrittore di +ncdirect_inputready_fd+, che rilascia il GVL.
     #
-    # Limite di notcurses 3.0.17 (ICH-463), come in {Context#get}: un carattere
-    # UTF-8 di più byte spezzato fra due letture dell'input blocca il thread di
-    # input di notcurses. get non riceve più eventi e {#close} non ritorna.
-    #
     # @param timeout [Numeric, nil] secondi di attesa massima, 0..2147483647
     #   (2^31 - 1, circa 68 anni); nil = senza limite; 0 = non attende
     # @return [Input, nil] l'evento, o nil se il timeout scade. A fine input
@@ -1279,7 +1275,7 @@ module Notcurses
     # restituito risulta già chiuso. Un'eccezione asincrona (Ctrl-C,
     # Thread#raise, Timeout) sveglia la chiamata C e arriva al suo ritorno:
     # render_frame abbandona il frame eventualmente creato, come {Frame#close}
-    # (la memoria C resta allocata: in 3.0.17 non esiste un free sicuro).
+    # (la memoria C resta allocata: in 3.0.18 non esiste un free sicuro).
     #
     # @param path [String] file immagine
     # @param blitter [Symbol, Integer] come in {#render_image}
@@ -1333,7 +1329,7 @@ module Notcurses
 
     # Disegna tutti i frame di un video (o di una GIF animata) uno sopra
     # l'altro, alla velocità della decodifica: per rallentare, attendi nel
-    # blocco. Reimplementa +ncdirect_stream+, che in 3.0.17 ignora il ritorno
+    # blocco. Reimplementa +ncdirect_stream+, che in 3.0.18 ignora il ritorno
     # del callback (direct.c:1588) e non si può fermare: qui basta +break+ nel
     # blocco. Prima di ogni frame il cursore sale di tutta l'altezza del frame
     # precedente: con i frame più stretti del terminale +ncdirect_stream+ sale
@@ -1359,7 +1355,7 @@ module Notcurses
     # senza altre query al terminale. Un frame alto quanto lo schermo non
     # lascia una riga libera: il C lo porta alla riga 0 (direct.c:444), e
     # sui terminali che scorrono dopo un bitmap sull'ultima riga lo schermo
-    # scorre di una riga a ogni frame. Bug di 3.0.17, non aggirato: se il
+    # scorre di una riga a ogni frame. Bug di 3.0.18, non aggirato: se il
     # cursore è sulla riga 2 (la terza) il frame alto quanto lo schermo parte
     # dalla riga 1, perché il C chiede lo scorrimento di una riga con un a capo
     # dopo aver già portato il cursore alla riga 0 (direct.c:452-455,
@@ -1461,7 +1457,7 @@ module Notcurses
     def can_open_videos? = Guard.run { FFI.ncdirect_canopen_videos(to_ptr) }
 
     # @return [Boolean] semiblocchi disponibili (+ncdirect_canhalfblock+:
-    #   in 3.0.17 equivale a {#can_utf8?})
+    #   in 3.0.18 equivale a {#can_utf8?})
     # @raise [ClosedError] se il contesto è chiuso
     def can_halfblock? = Guard.run { FFI.ncdirect_canhalfblock(to_ptr) }
 
@@ -1602,7 +1598,7 @@ module Notcurses
     #
     # Si libera solo disegnandola con {#raster}: {#close} la abbandona senza
     # liberarla, e lo stesso succede ai frame non disegnati quando il contesto
-    # si chiude (ICH-222, won't fix). In 3.0.17 non esiste un free sicuro:
+    # si chiude (ICH-222, won't fix). In 3.0.18 non esiste un free sicuro:
     # +ncdirect_raster_frame+ la libera con +free_plane+, che la libreria non
     # esporta; +ncplane_destroy+ legge il contesto notcurses del piano, che un
     # ncdirectv non ha, e va in crash; +ncdirectf_free+ libera un'altra
@@ -1659,7 +1655,7 @@ module Notcurses
       end
 
       # Abbandona il frame senza disegnarlo. La memoria C resta allocata: in
-      # 3.0.17 non esiste un free sicuro (vedi la descrizione della classe).
+      # 3.0.18 non esiste un free sicuro (vedi la descrizione della classe).
       # Idempotente.
       # @return [nil]
       def close

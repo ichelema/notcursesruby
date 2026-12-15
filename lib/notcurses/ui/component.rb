@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -24,7 +24,7 @@ module Notcurses
 
       # Controlla il testo di un componente con le regole di {Plane#putstr},
       # così un errore esce alla creazione e non a un layout successivo. Le
-      # regole che dipendono da notcurses (i grapheme che notcurses 3.0.17
+      # regole che dipendono da notcurses (i grapheme che notcurses 3.0.18
       # divide con un pezzo largo 0, come il keycap "1️⃣") le controlla
       # {Plane#check_text!} su plane.
       #
@@ -498,7 +498,7 @@ module Notcurses
       rescue ArgumentError, PlaneError
         raise if line.nil? || line.ascii_only?
 
-        # i grapheme che notcurses 3.0.17 divide con un pezzo largo 0 (il keycap "1️⃣"), e gli EGC lunghi senza
+        # i grapheme che notcurses 3.0.18 divide con un pezzo largo 0 (il keycap "1️⃣"), e gli EGC lunghi senza
         # spazio nell'egcpool (PlaneError), diventano "?": serve al testo di LogView (byte grezzi); il testo degli
         # altri componenti lo rifiuta già Text.check! (ICH-232)
         @plane.move_cursor(y, x)

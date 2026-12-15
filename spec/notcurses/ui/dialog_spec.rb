@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -28,7 +28,7 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(buttons_of(dialog).map(&:label)).to eq(%w[Sì No])
   end
 
-  it "un keycap, che notcurses 3.0.17 divide con un pezzo largo 0, è ArgumentError nel testo, nel titolo e nei pulsanti" do
+  it "un keycap, che notcurses 3.0.18 divide con un pezzo largo 0, è ArgumentError nel testo, nel titolo e nei pulsanti" do
     keycap = Regexp.escape("1\uFE0F\u20E3".inspect)
     expect { described_class.new(app, text: "1\uFE0F\u20E3") }.to raise_error(ArgumentError, /text.*#{keycap}/)
     expect { described_class.new(app, text: "ok", title: "1\uFE0F\u20E3") }.to raise_error(ArgumentError, /title.*#{keycap}/)

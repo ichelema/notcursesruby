@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -488,7 +488,7 @@ RSpec.describe Notcurses::Menu do
         "un nome con il riempitivo hangul U+3164" => '[sec.("File"), :right, sec.("A" + ("\u{3164}" * 3))]',
         "un nome con un segno che Ruby 3.4 non conosce" => '[sec.("File"), :right, sec.(("\u{AD}\u{897}" * 3) + "Z")]',
         # per Ruby la sillaba U+AC00 U+11A8 è un grapheme solo, largo 2; notcurses parte da U+115F, unisce
-        # U+0E33 e U+AC00 e stacca il jamo finale U+11A8 in una cella larga zero (egcpool.h:119): lo trova
+        # U+0E33 e U+AC00 e stacca il jamo finale U+11A8 in una cella larga zero (egcpool.h:123): lo trova
         # solo la misura sul nome intero, non quella per grapheme di Ruby
         "un nome che notcurses divide diversamente da Ruby" =>
           '[sec.("File"), :right, sec.("\u{115F}\u{E33}\u{AC00}\u{11A8}" * 3)]',
@@ -759,7 +759,7 @@ RSpec.describe Notcurses::Menu do
           expect(out).not_to include("creato")
         end
 
-        # Criterio 4: notcurses 3.0.17 parte solo con un locale UTF-8 o ASCII (notcurses.c:1205-1217), e nel
+        # Criterio 4: notcurses 3.0.18 parte solo con un locale UTF-8 o ASCII (notcurses.c:1208-1220), e nel
         # locale ASCII Widget#text! rifiuta ogni nome non ASCII, con o senza la scorciatoia.
         it "nel locale ASCII una sezione con una scorciatoia ha un nome ASCII, come ogni sezione" do
           script = <<~'RUBY'

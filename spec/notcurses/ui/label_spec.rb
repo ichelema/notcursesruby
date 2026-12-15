@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -69,7 +69,7 @@ RSpec.describe Notcurses::UI::Label do
   end
 
   # ICH-232: Text.check! applicava solo le regole che Ruby vede; il keycap passava e al disegno diventava "?".
-  it 'un grapheme che notcurses 3.0.17 divide con un pezzo largo 0 (keycap) è ArgumentError (prima: "?")' do
+  it 'un grapheme che notcurses 3.0.18 divide con un pezzo largo 0 (keycap) è ArgumentError (prima: "?")' do
     keycap = "1\uFE0F\u20E3"
     expect { described_class.new(row(1), text: "#{keycap} ok", size: 6) }
       .to raise_error(ArgumentError, /#{Regexp.escape(keycap.inspect)}/)

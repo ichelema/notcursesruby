@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
@@ -8,7 +8,7 @@
 #   ruby -Ilib benchmark/gvl/scroll_app.rb FORMA MODO TTY
 #
 # Su uno stdplane che scorre ogni a capo fa notcurses_render dentro
-# ncplane_put (notcurses.c:1978-1981), anche fuori dall'ultima riga. Lo
+# ncplane_put (notcurses.c:1981-1984), anche fuori dall'ultima riga. Lo
 # studio misura dove rilasciare il GVL per quel render.
 #
 # FORMA: frame (riempie lo stdplane senza render, poi una riga con "\n":

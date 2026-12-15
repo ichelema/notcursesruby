@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -7,7 +7,7 @@ module Notcurses
     # Ultime righe di un testo che cresce, per esempio l'uscita di un
     # {Subprocess} o di un {FdPlane}. Le righe stanno in Ruby (al massimo
     # max_lines): il piano non scorre mai, quindi un resize ridisegna tutto
-    # senza il bug delle righe permutate di notcurses 3.0.17.
+    # senza il bug delle righe permutate di notcurses 3.0.18.
     #
     # {#append} accetta anche i byte grezzi del thread di lettura: la riga
     # non finita (anche un carattere UTF-8 spezzato fra due blocchi) resta da

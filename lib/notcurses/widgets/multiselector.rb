@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -15,7 +15,7 @@ module Notcurses
   # Il piano deve mantenere almeno 2 righe: con una sola riga il disegno del
   # C non finisce (vedi {#offer_input}).
   # Caselle, frecce e bordi sono disegnati in UTF-8 anche su un terminale che
-  # non lo supporta (3.0.17).
+  # non lo supporta (3.0.18).
   #
   # @example
   #   plane = nc.stdplane.create_child(rows: 1, cols: 1, y: 1, x: 1)
@@ -95,7 +95,7 @@ module Notcurses
         end
         attach!(ptr, plane)
         @count = entries.size
-        @first = entries[0][2] # stato della voce 0: il C non lo restituisce (vedi #selected)
+        @first = entries[0][2] # stato della voce 0: fino alla 3.0.17 il C non lo restituiva (vedi #selected)
       end
     end
 
@@ -108,8 +108,9 @@ module Notcurses
 
     # Stato delle caselle (+ncmultiselector_selected+), nell'ordine delle voci.
     #
-    # Bug di 3.0.17 aggirato: il C non scrive mai lo stato della voce 0
-    # (+while(--count)+, selector.c:1006). Il wrapper lo ricava da
+    # Bug di 3.0.17 aggirato: il C non scriveva mai lo stato della voce 0
+    # (+while(--count)+ in selector.c:1006 della 3.0.17; corretto nella 3.0.18,
+    # il workaround resta fino a ICH-756). Il wrapper lo ricava da
     # {#offer_input}: lo spazio commuta solo la voce corrente, quindi se le
     # altre voci non cambiano ha commutato la voce 0.
     #
@@ -130,7 +131,7 @@ module Notcurses
     #   per un evento vuoto (id 0 o 0xffffffff)
     # @raise [TypeError] se input non è un Input
     # @raise [WidgetError] se il piano del widget ha una sola riga, prima
-    #   della chiamata C: in 3.0.17 il ciclo del disegno confronta un unsigned
+    #   della chiamata C: in 3.0.18 il ciclo del disegno confronta un unsigned
     #   con righe - 2 e gira circa 2^32 volte (selector.c:696); se la lettura
     #   dello stato fallisce
     # @raise [ClosedError] se il widget è chiuso
@@ -154,7 +155,7 @@ module Notcurses
 
     def destroy_native = Guard.run { FFI.ncmultiselector_destroy(to_ptr) }
 
-    # Stato delle voci 1..n-1 (l'unico che il C scrive).
+    # Stato delle voci 1..n-1 (le sole che il C scrive fino alla 3.0.17).
     def rest_flags(ptr)
       buf = ::FFI::MemoryPointer.new(:bool, @count)
       Util.check!(FFI.ncmultiselector_selected(ptr, buf, @count), WidgetError, "ncmultiselector_selected")
@@ -167,7 +168,7 @@ module Notcurses
     def item_entries(items)
       items = items.to_a if items.is_a?(Hash)
       raise TypeError, "items deve essere un Array o un Hash, non #{items.class}" unless items.is_a?(Array)
-      raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.17)" if items.empty?
+      raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.18)" if items.empty?
 
       items.each_with_index.map do |item, i|
         item = [item] if item.is_a?(String)

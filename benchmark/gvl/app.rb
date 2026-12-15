@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
@@ -125,7 +125,7 @@ OPS = {
     end
   },
   # Percorso A2: sullo stdplane ncplane_scrollup fa notcurses_render dentro
-  # il C (notcurses.c:1807-1808). prep riempie senza render, così il render
+  # il C (notcurses.c:1810-1811). prep riempie senza render, così il render
   # dello scroll riscrive tutte le righe.
   "scrollup" => {
     blocking: %i[ncplane_scrollup],
@@ -137,7 +137,7 @@ OPS = {
     end
   },
   # Percorso A2: ncplane_scrollup_child chiama ncplane_scrollup nel C
-  # (notcurses.c:1832), quindi anche il render. Il figlio sporge sotto lo
+  # (notcurses.c:1835), quindi anche il render. Il figlio sporge sotto lo
   # stdplane e sale con lo scroll: prep lo riporta giù, riempie lo stdplane e
   # riscrive il figlio con un carattere nuovo. Con il figlio che non cambia il
   # frame scende a circa 12 KB e a volte entra tutto nel buffer del pty
@@ -176,7 +176,7 @@ OPS = {
     run: ->(d, text) { direct_write(d, text) }
   },
   # Percorso A3: su uno stdplane che scorre, l'a capo fa notcurses_render
-  # dentro ncplane_put (notcurses.c:1978-1981). Plane#putstr scrive con
+  # dentro ncplane_put (notcurses.c:1981-1984). Plane#putstr scrive con
   # FFI.ncplane_putstr_yx, reimplementata in Ruby (inline_reimpl.rb), che
   # chiama la funzione C ncplane_putegc_yx per ogni EGC: il frame lo scrive
   # la ncplane_putegc_yx dell'"\n", ed è lei da ridichiarare. Prima

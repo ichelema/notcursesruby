@@ -220,13 +220,14 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/melange-split-utf8`).
 - La PR #2954 è nel ramo principale di notcurses dal 2026-11-19 (merge `2cb71b8c`) e la issue #2947 è chiusa. Il fix
   è nel rilascio v3.0.18 del 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13
-  ([ambiente.md](ambiente.md), «Submodule e build di notcurses»). Al 2026-12-15 il progetto usa ancora la 3.0.17: il
-  pacchetto della VPS e della CI è `3.0.17-3`, e il submodule (`b26048eeb`) ha ancora `consumed < 0`.
-- Nessun workaround nel wrapper e nessun aggiornamento del submodule.
-- Riprendi la issue quando una versione di notcurses con il fix è usabile dalla gem. La versione esiste dalla 3.0.18,
-  ma il wrapper non è provato con quella versione: il passaggio del progetto è la issue ICH-755, che in Linear blocca
-  ICH-463. Dopo il passaggio: ripeti il repro, aggiungi la spec (processo figlio con timeout), togli il limite da YARD, README e
-  CHANGELOG, chiudi la issue. Le alternative a una versione upstream sono nella PR #27.
+  ([ambiente.md](ambiente.md), «Submodule e build di notcurses»).
+- Nessun workaround nel wrapper. Il lotto 47 (ICH-755) ha portato il progetto alla 3.0.18 e ha fatto il lavoro della
+  issue: repro ripetuto il 2026-12-15 (2731 caratteri su 2731, `close` ritorna, exit 0), spec in un processo figlio
+  in `context_spec.rb` e `direct_spec.rb`, limite tolto da YARD e README, voce `Fixed` in `[Unreleased]` del
+  CHANGELOG. La spec non si può vedere rossa con la 3.0.18: la prova del rosso è il repro della issue con la 3.0.17
+  (exit 137), eccezione alla regola 11 dichiarata nella PR del lotto 47. La PR non cita ICH-463, che è fuori dal
+  lotto: alla chiusura del lotto 47 la issue va a Done su Linear con un commento, e questa sezione esce dal file. Le
+  alternative a una versione upstream sono nella PR #27.
 - L'automazione di Linear ha portato la issue a In Progress e a Done anche con `Refs` (il nome del branch contiene
   l'ID): dopo ogni evento della PR controlla lo stato.
 
