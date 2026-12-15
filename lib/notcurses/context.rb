@@ -783,9 +783,11 @@ module Notcurses
     # I {Visual} restano aperti e usabili: un visual non usa piani
     # (visual-details.h:22-29). Li chiude {#close}, oppure prima
     # {Visual#close}. Come ogni metodo del contesto, drop_planes non va
-    # chiamato da un altro thread mentre un metodo di un visual è in corso
-    # (per esempio {Visual#stream} con +plane:+): il visual resta aperto e il
-    # C userebbe un piano già distrutto.
+    # chiamato da un altro thread mentre un metodo di un visual disegna su un
+    # piano diverso dallo stdplane (per esempio {Visual#blit}, o
+    # {Visual#stream} con +plane:+ fra due frame): il visual resta aperto e il
+    # C disegnerebbe sul piano già distrutto. Dal blocco di {Visual#stream}
+    # drop_planes solleva ContextError.
     #
     # Bug di 3.0.17 aggirato: +notcurses_drop_planes+ lascia una pila non
     # standard con 2 o più piani collegata a puntatori pendenti (double free
