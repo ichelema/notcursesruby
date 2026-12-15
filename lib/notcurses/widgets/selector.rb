@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -13,7 +13,7 @@ module Notcurses
   # genitore). I metodi ridisegnano senza fare render: chiama {Context#render}.
   # Lo scorrimento è circolare: dopo l'ultima voce viene la prima.
   #
-  # Non c'è un metodo per cancellare voci: +ncselector_delitem+ di 3.0.17
+  # Non c'è un metodo per cancellare voci: +ncselector_delitem+ di 3.0.18
   # lascia la selezione e la finestra visibile fuori dal vettore delle voci
   # (letture fuori limite, crash, double free alla distruzione). Per cambiare
   # l'elenco chiudi il selettore e creane un altro.

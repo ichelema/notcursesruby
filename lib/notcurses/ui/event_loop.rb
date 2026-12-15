@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -108,7 +108,7 @@ module Notcurses
     # ({Context#no_winch_sighandler?}, il default), {#run} installa
     # +trap('WINCH')+ e lo toglie alla fine: il gestore sveglia il ciclo, che
     # chiama {Context#refresh} e gli handler di {#on_resize}. Con il gestore
-    # di notcurses il ciclo reagisce invece a {Key::RESIZE}, che notcurses 3.0.17
+    # di notcurses il ciclo reagisce invece a {Key::RESIZE}, che notcurses 3.0.18
     # mette in coda solo quando arriva altro input. In entrambi i casi, se dopo
     # un render le dimensioni sono cambiate (resize perso), il giro successivo
     # le applica. Gli handler partono solo se le dimensioni cambiano.
@@ -120,7 +120,7 @@ module Notcurses
     # shell; gli handler di {#on_resize} partono solo se le dimensioni sono
     # cambiate. Con il gestore di notcurses arriva invece {Key::SIGNAL} a
     # {#on_input}. Mentre il processo è fermo il terminale resta nel modo di
-    # notcurses (schermo alternativo, tracciamento del mouse): notcurses 3.0.17
+    # notcurses (schermo alternativo, tracciamento del mouse): notcurses 3.0.18
     # non gestisce SIGTSTP.
     #
     # Un contesto che scarta l'input ({Context#drain_input?}) non viene
@@ -299,17 +299,14 @@ module Notcurses
       # con le ripetizioni e i rilasci. Con un contesto che scarta l'input
       # ({Context#drain_input?}) run non legge i tasti e lascia il compito a
       # notcurses, che scarta il tasto e alza il segnale. Limiti di notcurses
-      # 3.0.17: senza un terminale (input da una pipe, niente /dev/tty)
+      # 3.0.18: senza un terminale (input da una pipe, niente /dev/tty)
       # linesigs_disable non spegne il flag; con input e output su due
       # terminali diversi notcurses cambia ISIG su quello di output, run su
       # quello di input; un Ctrl+C arrivato prima della presa in carico (al
       # primo run, o dopo {Context#linesigs_enable}) lo alza notcurses, e il
       # tasto resta in coda: il thread di input lo alza di nuovo, e con
       # no_linesigs lo consegna a {#on_key}; all'avvio di run un byte 0x03
-      # arrivato nell'istante in cui ISIG è spento è un tasto; un carattere
-      # UTF-8 di più byte spezzato fra due letture dell'input blocca il thread
-      # di input di notcurses: run non riceve più tasti e {Context#close} non
-      # ritorna ({Context#get}, ICH-463).
+      # arrivato nell'istante in cui ISIG è spento è un tasto.
       #
       # Fiber scheduler. run installa lo scheduler dei task (vedi la classe)
       # e lo toglie alla fine. Con un task ancora pronto (che ha ceduto il
@@ -748,7 +745,7 @@ module Notcurses
       # (Alt+Shift+1 è "\e[49;4u", con eff_text "1"), quindi
       # on_key('!', alt: true) corrisponde solo sui terminali classici.
       #
-      # Tasti di controllo: notcurses 3.0.17 toglie al terminale solo ECHO,
+      # Tasti di controllo: notcurses 3.0.18 toglie al terminale solo ECHO,
       # ICANON e ICRNL, quindi di default Ctrl+C, Ctrl+Z e Ctrl+\ restano
       # segnali (ISIG) e Ctrl+S e Ctrl+Q restano il controllo di flusso (IXON):
       # non arrivano qui. Arrivano con {#run}(no_flow_control: true) per
@@ -1157,7 +1154,7 @@ module Notcurses
       # quel thread per gli eventi con un id di SignalIds: alza il segnale
       # appena il tasto arriva, una volta per pressione, anche con CapsLock o
       # NumLock (protocollo kitty) e con il ciclo occupato. run ha tolto il
-      # compito a notcurses 3.0.17, che lo alzerebbe solo con Ctrl da solo e
+      # compito a notcurses 3.0.18, che lo alzerebbe solo con Ctrl da solo e
       # anche per ripetizioni e rilasci (in.c:506). Con ISIG attivo questi
       # tasti non vengono consegnati.
       # Un byte classico non è un segnale: notcurses controlla Ctrl prima di

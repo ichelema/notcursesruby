@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -10,7 +10,7 @@ module Notcurses
   # alto quanto la sezione più lunga più tre righe, con lo sfondo trasparente;
   # parent resta del chiamante. Il piano del menu segue la larghezza di parent
   # quando parent cambia dimensione (con bottom: true non torna in basso,
-  # 3.0.17) e viene distrutto alla chiusura (vedi {Widget}). I metodi
+  # 3.0.18) e viene distrutto alla chiusura (vedi {Widget}). I metodi
   # ridisegnano senza fare render: chiama {Context#render}.
   #
   # Le voci si possono disabilitare ({#set_item_enabled}): una voce
@@ -31,7 +31,7 @@ module Notcurses
   # notcurses sposta a sinistra perché non entrano nel piano; un clic su un
   # separatore non cambia la selezione.
   #
-  # NCMENU_OPTION_HIDING non è offerto: in 3.0.17 non è implementato.
+  # NCMENU_OPTION_HIDING non è offerto: in 3.0.18 non è implementato.
   #
   # @example
   #   quit = Notcurses::Input.synthesize('Q'.ord, modifiers: [:ctrl]) # Ctrl+q
@@ -57,7 +57,7 @@ module Notcurses
     # limite il pool tiene i nomi e una copia di un loro grapheme, per la
     # sottolineatura della scorciatoia (menu.c:337-346, internal.h:909-926;
     # +ncplane_put+ rilascia la cella prima di ricaricarla,
-    # notcurses.c:1923, 1948), e non supera gli 8 MiB.
+    # notcurses.c:1926, 1951), e non supera gli 8 MiB.
     SECTION_NAMES_MAX_BYTES = 1 << 20
 
     # Voce di un menu, come la restituiscono {Menu#selected},
@@ -97,7 +97,7 @@ module Notcurses
     #   scorciatoia di una voce deve essere un carattere stampabile sotto
     #   U+0800: da U+0800 il C scrive oltre il buffer della descrizione, da
     #   U+10000 (e per ogni {Key}) il processo termina (menu.c:103-124).
-    #   Se notcurses 3.0.17 non riesce a scrivere la barra, +ncmenu_create+
+    #   Se notcurses 3.0.18 non riesce a scrivere la barra, +ncmenu_create+
     #   libera due volte il menu e il processo termina (menu.c:428-436,
     #   825-833): per questo il nome di una sezione segue le regole di
     #   {Plane#putstr} (per esempio niente indicatore regionale da solo) e
@@ -105,7 +105,7 @@ module Notcurses
     #   riempitivo hangul U+3164), i nomi occupano in tutto al massimo
     #   {SECTION_NAMES_MAX_BYTES} byte, e in una sezione con una scorciatoia
     #   la lettera, se è nel nome, sta nella colonna del suo grapheme.
-    #   notcurses 3.0.17 cerca la lettera come +towlower+ di libc (anche
+    #   notcurses 3.0.18 cerca la lettera come +towlower+ di libc (anche
     #   maiuscola o minuscola) e ne conta la colonna per codepoint, con
     #   +wcwidth+ (menu.c:43-61): dopo un'emoji con ZWJ o con il tono della
     #   pelle, o dopo una consonante indiana con un segno vocalico, la colonna
@@ -272,7 +272,7 @@ module Notcurses
     #
     # @return [Item, nil] nil se nessuna sezione è aperta, se la sezione non
     #   ha una voce selezionata, o se la voce selezionata è disabilitata (in
-    #   3.0.17 disabilitare una voce non sposta la selezione)
+    #   3.0.18 disabilitare una voce non sposta la selezione)
     # @raise [ClosedError] se il menu è chiuso
     def selected
       Guard.run do
@@ -284,7 +284,7 @@ module Notcurses
     # Voce sotto un clic, senza cambiare la selezione. Serve per decidere da
     # sé, prima di {#offer_input}, cosa fare di un clic.
     #
-    # Scritto in Ruby: +ncmenu_mouse_selected+ di 3.0.17 cerca le voci in
+    # Scritto in Ruby: +ncmenu_mouse_selected+ di 3.0.18 cerca le voci in
     # colonne diverse da quelle in cui +ncmenu_unroll+ le disegna, per le
     # sezioni allineate a destra con il nome più lungo delle voci e per le
     # sezioni spostate a sinistra perché non entravano (menu.c:471-475,
@@ -313,7 +313,7 @@ module Notcurses
     #   clic, o la chiude se è già aperta; altrove sull'intestazione chiude la
     #   sezione aperta;
     # - il rilascio del tasto 1 su una voce abilitata della sezione aperta: la
-    #   seleziona (il C di 3.0.17 restituisce false, il wrapper true);
+    #   seleziona (il C di 3.0.18 restituisce false, il wrapper true);
     # - la scorciatoia di una sezione che si può aprire: la srotola;
     # - con una sezione aperta: sinistra e destra cambiano sezione, su, giù e
     #   la rotella cambiano voce, Esc chiude la sezione.
@@ -322,7 +322,7 @@ module Notcurses
     # disabilitata o fuori dalle voci non cambia nulla. Ridisegna il piano,
     # senza render.
     #
-    # Bug di 3.0.17 aggirati nei clic sulle voci: il C legge il flag non
+    # Bug di 3.0.18 aggirati nei clic sulle voci: il C legge il flag non
     # inizializzato dei separatori (menu.c:172-175, 722), e un clic su un
     # separatore poteva togliere la selezione; cerca le voci in colonne
     # diverse da quelle disegnate (vedi {#mouse_selected}), che dopo un resize
@@ -365,7 +365,7 @@ module Notcurses
 
     # Abilita o disabilita una voce (+ncmenu_item_set_status+) e ridisegna.
     #
-    # Bug di 3.0.17 aggirati. La logica del C è invertita: una chiamata che
+    # Bug di 3.0.18 aggirati. La logica del C è invertita: una chiamata che
     # cambia lo stato aggiorna solo il flag della voce, una seconda con lo
     # stesso valore aggiorna contatore, intestazione e disegno; il wrapper
     # tiene lo stato e chiama il C due volte, solo quando lo stato cambia. Il
@@ -392,12 +392,12 @@ module Notcurses
         divider = @sections.index(nil)
         if divider && si > divider
           raise WidgetError, "set_item_enabled: la sezione #{section.inspect} viene dopo il divisore " \
-                             "(notcurses 3.0.17 andrebbe in segfault)"
+                             "(notcurses 3.0.18 andrebbe in segfault)"
         end
         sec = @sections[si]
         if sec[:items].first(ii).include?(nil)
           raise WidgetError, "set_item_enabled: la voce #{item.inspect} viene dopo un separatore " \
-                             "(notcurses 3.0.17 andrebbe in segfault)"
+                             "(notcurses 3.0.18 andrebbe in segfault)"
         end
         return self if sec[:enabled][ii] == enabled
 
@@ -450,7 +450,7 @@ module Notcurses
       divider = sections.index(:right)
       if divider && sections.size - divider > 2
         raise ArgumentError, "sections ammette una sola sezione dopo il divisore :right, non " \
-                             "#{sections.size - divider - 1}: notcurses 3.0.17 scrive le altre sopra il bordo " \
+                             "#{sections.size - divider - 1}: notcurses 3.0.18 scrive le altre sopra il bordo " \
                              "destro della barra"
       end
 
@@ -476,7 +476,7 @@ module Notcurses
           raise ArgumentError, "sections: i nomi delle sezioni occupano più di #{SECTION_NAMES_MAX_BYTES} byte in " \
                                "tutto (#{name_at} porta il totale a #{bytes})"
         end
-        # un pezzo di larghezza zero occupa una cella (notcurses.c:1954) che ncstrwidth non conta: il nome
+        # un pezzo di larghezza zero occupa una cella (notcurses.c:1957) che ncstrwidth non conta: il nome
         # di una sezione a destra esce dal bordo. check_text! sceglie i caratteri da misurare con le categorie
         # Unicode di Ruby e non vede, per esempio, U+3164: check_zero_width! li sceglie con wcwidth
         parent.check_zero_width!(name, name_at)
@@ -504,7 +504,7 @@ module Notcurses
     # colonna il C sottolinea un'altra cella o, fuori dal piano, fallisce e
     # libera due volte il menu (ICH-640). Il C decodifica il nome con mbrtowc
     # secondo il locale (menu.c:50): con un contesto aperto il locale è UTF-8,
-    # dove i caratteri sono quelli di each_char, o ASCII (notcurses.c:1205-1217),
+    # dove i caratteri sono quelli di each_char, o ASCII (notcurses.c:1208-1220),
     # dove Widget#text! rifiuta già ogni nome non ASCII.
     def underline_in_name!(parent, name, cols, letter, where)
       return if name.ascii_only?
@@ -514,7 +514,7 @@ module Notcurses
       # (menu.c:230-233) e write_header non sottolinea niente (menu.c:337)
       return if char.nil? || by_codepoint.negative?
 
-      # Un pezzo è largo quanto il suo primo carattere largo (egcpool.h:126-140): con i wcwidth non negativi e
+      # Un pezzo è largo quanto il suo primo carattere largo (egcpool.h:130-144): con i wcwidth non negativi e
       # la loro somma uguale a ncstrwidth ogni pezzo ha al più un carattere largo, e una lettera larga sta
       # nella colonna del suo pezzo. Così il nome si divide solo quando le due misure sono diverse.
       widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
@@ -523,7 +523,7 @@ module Notcurses
       col = parent.piece_column(name, byte, where)
       return if col == by_codepoint
 
-      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.17 cerca la scorciatoia nel nome per " \
+      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 cerca la scorciatoia nel nome per " \
                            "codepoint e sottolineerebbe la colonna #{by_codepoint} del nome, ma #{char.inspect} è " \
                            "nella colonna #{col}: togli la scorciatoia della sezione (shortcut: nil) o scegli una " \
                            "lettera che il nome non contiene, né maiuscola né minuscola"
@@ -613,7 +613,7 @@ module Notcurses
       raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
       if item && !(id.between?(0x20, 0x7ff) && !id.between?(0x7f, 0x9f))
         raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
-                             "(notcurses 3.0.17 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
+                             "(notcurses 3.0.18 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
       end
       upcase = input.modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
       id -= 0x20 if upcase && id.between?(0x61, 0x7a)

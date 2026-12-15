@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/nckeys.h
 # frozen_string_literal: true
 
@@ -33,7 +33,7 @@ RSpec.describe Notcurses::Input do
     expect(input.eff_text).to be_frozen
   end
 
-  # ESC + tasto: notcurses 3.0.17 imposta solo il campo deprecato alt, modifiers resta 0 (automaton.c:578-582)
+  # ESC + tasto: notcurses 3.0.18 imposta solo il campo deprecato alt, modifiers resta 0 (automaton.c:578-582)
   it "Alt segnalato solo nel campo deprecato alt (ESC + tasto) diventa NCKEY_MOD_ALT" do
     ni = Notcurses::FFI::NcInput.new
     ni[:id] = "x".ord

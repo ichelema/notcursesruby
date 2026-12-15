@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -6,7 +6,7 @@ module Notcurses
   # Reel: una colonna di tablet di altezza variabile fra cui ci si sposta con
   # il fuoco, come +struct ncreel*+ di notcurses.
   #
-  # Scritto in Ruby sopra {Plane}: in 3.0.17 ncreel corrompe l'heap durante la
+  # Scritto in Ruby sopra {Plane}: in 3.0.18 ncreel corrompe l'heap durante la
   # navigazione normale (+trim_reel_overhang+ distrugge il piano di un tablet
   # ancora legato al widget e poi lo legge, reel.c:494-544), quindi il wrapper
   # non chiama nessuna funzione +ncreel_*+ o +nctablet_*+. Ogni tablet visibile
@@ -43,7 +43,7 @@ module Notcurses
   # basso; un tablet al bordo che non entra viene tagliato e il suo bordo dal
   # lato del taglio non viene disegnato.
   #
-  # Differenze da ncreel di 3.0.17:
+  # Differenze da ncreel di 3.0.18:
   # - infinite_scroll: e circular: funzionano come promette l'header; il C li
   #   valida e poi li ignora (reel.c:774-781): la sua lista è sempre circolare,
   #   nella navigazione e nel disegno (come infinite_scroll: true,
@@ -57,7 +57,7 @@ module Notcurses
   # - un tablet sopra il fuoco può essere tagliato in alto e uno sotto in basso,
   #   ma il blocco viene chiamato una volta sola per ridisegno anche per i
   #   tablet che poi non entrano;
-  # - PgUp, PgDn e i clic, come in 3.0.17, non sono gestiti da {#offer_input}.
+  # - PgUp, PgDn e i clic, come in 3.0.18, non sono gestiti da {#offer_input}.
   #
   # Ciclo di vita: come gli altri widget (vedi {Widget}): il reel prende
   # possesso del piano e lo distrugge con {#close} (i figli creati

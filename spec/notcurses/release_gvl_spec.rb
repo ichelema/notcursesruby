@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
@@ -111,7 +111,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
   end
 
   # ICH-611: su uno stdplane che scorre ogni a capo fa notcurses_render dentro
-  # ncplane_put (notcurses.c:1978-1981). Solo la chiamata C dell'EGC che va a
+  # ncplane_put (notcurses.c:1981-1984). Solo la chiamata C dell'EGC che va a
   # capo usa la gemella, e solo se nessun altro thread Ruby calcola. Qui
   # Plane.computing_elsewhere? è uno stub: il processo di rspec può avere
   # thread di altre spec in stato "run". La regola ha le sue spec più sotto.

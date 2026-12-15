@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -61,7 +61,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(input.text).to eq("漢")
   end
 
-  it "un keycap, che notcurses 3.0.17 divide con un pezzo largo 0, è rifiutato; un emoji no (ICH-232)" do
+  it "un keycap, che notcurses 3.0.18 divide con un pezzo largo 0, è rifiutato; un emoji no (ICH-232)" do
     keycap = "1\uFE0F\u20E3"
     expect { field(20, text: keycap) }.to raise_error(ArgumentError, /#{Regexp.escape(keycap.inspect)}/)
     input = field(20, text: "\u{1F44D}")

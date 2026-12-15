@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -187,7 +187,7 @@ module NcHelpers
   # "漢" nelle colonne 2-3, stili e colori del piano non di default e il cursore
   # in cursor. Una scrittura che fallisce su quella riga deve lasciarla così:
   # una riga vuota con i colori di default nasconde le celle che il C svuota o
-  # ricolora prima di fallire (notcurses.c:1911-1950).
+  # ricolora prima di fallire (notcurses.c:1914-1953).
   #
   # @param plane [Notcurses::Plane] piano largo almeno 4 colonne
   # @param y [Integer] riga

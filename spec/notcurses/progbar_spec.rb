@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -118,7 +118,7 @@ RSpec.describe Notcurses::ProgBar do
       end
     end
 
-    # Regola di 3.0.17 documentata, non aggirata (fill.c:192-197): fallisce se un notcurses nuovo la cambia.
+    # Regola di 3.0.18 documentata, non aggirata (fill.c:192-197): fallisce se un notcurses nuovo la cambia.
     it "su un piano largo una colonna sinistra e destra devono avere gli stessi colori" do
       dark = Notcurses::Channel.rgb(0, 80, 0)
       light = Notcurses::Channel.rgb(0, 255, 0)

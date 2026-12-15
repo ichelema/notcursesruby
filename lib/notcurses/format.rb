@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -19,7 +19,7 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ArgumentError] se 0 < value < decimal e value * base**k supera
     #   2**64-1 prima di raggiungere decimal (possibile solo con decimal oltre
-    #   (2**64-1)/base). Bug di notcurses 3.0.17: +ncnmetric+ non controlla
+    #   (2**64-1)/base). Bug di notcurses 3.0.18: +ncnmetric+ non controlla
     #   l'overflow e restituirebbe cifre e prefisso sbagliati
     # @raise [Error] se la formattazione fallisce
     def metric(value, decimal: 1, base: 1000, omit_decimal: false, suffix: nil)
@@ -53,7 +53,7 @@ module Notcurses
     # @return [String]
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1000 (bug di notcurses 3.0.17, come in {.metric})
+    #   base 1000 (bug di notcurses 3.0.18, come in {.metric})
     # @raise [Error] se la formattazione fallisce
     def si_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1000)
@@ -69,7 +69,7 @@ module Notcurses
     # @return [String]
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1024 (bug di notcurses 3.0.17, come in {.metric})
+    #   base 1024 (bug di notcurses 3.0.18, come in {.metric})
     # @raise [Error] se la formattazione fallisce
     def binary_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
@@ -85,7 +85,7 @@ module Notcurses
     # @return [String]
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1024 (bug di notcurses 3.0.17, come in {.metric})
+    #   base 1024 (bug di notcurses 3.0.18, come in {.metric})
     # @raise [Error] se la formattazione fallisce
     def byte_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
@@ -177,7 +177,7 @@ module Notcurses
     # dipende dalla locale (LC_CTYPE): prima di aprire un contesto è quella del
     # processo.
     #
-    # Bug di 3.0.17 aggirato: dopo uno ZWJ (U+200D) +ncstrwidth+ unisce tutto
+    # Bug di 3.0.18 aggirato: dopo uno ZWJ (U+200D) +ncstrwidth+ unisce tutto
     # il resto del testo allo stesso EGC e lo conta 0 colonne. Il wrapper
     # misura il testo spezzato dopo ogni grapheme cluster con uno ZWJ, come
     # lo scrive {Plane#putstr}: "👩‍🚀abc" vale 5 colonne, non 2. I grapheme
@@ -203,7 +203,7 @@ module Notcurses
     # dopo in un coniugato ("क्ष" → "क्\u200Cष"), solo per scrivere su
     # Kitty (vedi sotto).
     #
-    # notcurses 3.0.17 divide un coniugato in due caratteri larghi 1 colonna e
+    # notcurses 3.0.18 divide un coniugato in due caratteri larghi 1 colonna e
     # lo conta largo 2, come Ghostty 1.4; Kitty 0.51 lo disegna largo 1, anche
     # quando la consonante arriva con una scrittura successiva nella cella
     # dopo. Su Kitty il testo dopo il coniugato si sposta di una colonna a
@@ -270,7 +270,7 @@ module Notcurses
       ::FFI::MemoryPointer.new(:char, 64)
     end
 
-    # Bug di 3.0.17: con 0 < value < decimal ncnmetric moltiplica value per base
+    # Bug di 3.0.18: con 0 < value < decimal ncnmetric moltiplica value per base
     # fino a decimal senza un controllo di overflow funzionante (metric.c:53-59).
     # Il ciclo qui ripete quello del C con gli Integer di Ruby.
     def check_metric_overflow!(value, decimal, base)
@@ -280,7 +280,7 @@ module Notcurses
 
       raise ArgumentError,
         "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
-        "(bug di notcurses 3.0.17)"
+        "(bug di notcurses 3.0.18)"
     end
 
     def metric_result(str, what)

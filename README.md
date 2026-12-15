@@ -1,10 +1,10 @@
 <!--
-Generated from notcurses 3.0.17
+Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
 # notcursesruby
 
-Binding Ruby completo per [notcurses](https://github.com/dankamongmen/notcurses) 3.0.17, la libreria per
+Binding Ruby completo per [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, la libreria per
 interfacce testuali moderne nel terminale (colori a 24 bit, Unicode, immagini e video, widget).
 
 La gem ha tre livelli:
@@ -20,8 +20,10 @@ La gem è scritta in Ruby puro sopra la gem [ffi](https://github.com/ffi/ffi): n
 ## Requisiti
 
 - Ruby >= 3.1 (provato su 3.1, 3.2, 3.3, 3.4 e 4.0).
-- notcurses **3.0.17** di sistema, con `libnotcurses.so.3` e `libnotcurses-core.so.3`. Il layer FFI collega le
-  funzioni al caricamento: con una versione più vecchia può mancare un simbolo e `require 'notcurses'` fallisce.
+- notcurses **3.0.18** di sistema, con `libnotcurses.so.3` e `libnotcurses-core.so.3`. Il layer FFI collega le
+  funzioni al caricamento: con una versione più vecchia può mancare un simbolo e `require 'notcurses'` fallisce. Con
+  un'altra versione 3.0.x (per esempio la 3.0.17) il wrapper funziona, ma senza avviso spegne i workaround che leggono
+  i campi privati delle struct C, e i bug che quei workaround aggirano restano.
 - Un database terminfo (ncurses) con la voce del terminale, per esempio `xterm-256color`.
 - Una locale UTF-8.
 
@@ -29,10 +31,10 @@ La gem è scritta in Ruby puro sopra la gem [ffi](https://github.com/ffi/ffi): n
 
 | Sistema | Comando | Note |
 | --- | --- | --- |
-| Arch Linux | `pacman -S notcurses` | provato con 3.0.17-3 |
-| Ubuntu 26.04 LTS | `apt install libnotcurses3 libnotcurses-core3` | non provato; Ubuntu 24.04 ha 3.0.7, non supportata |
-| Fedora 44 | `dnf install notcurses` | non provato; Fedora 43 ha 3.0.16 |
-| macOS (Homebrew) | `brew install notcurses` | provato con 3.0.17_1 su macOS 26.5 (Apple Silicon) |
+| Arch Linux | `pacman -S notcurses` | provato con 3.0.18-1 |
+| Ubuntu 27.04 | `apt install libnotcurses3 libnotcurses-core3` | non provato; Ubuntu 26.04 LTS e 26.10 hanno 3.0.17, non supportata |
+| Fedora rawhide | `dnf install notcurses` | non provato; Fedora 44 e 45 hanno 3.0.17, non supportata |
+| macOS (Homebrew) | `brew install notcurses` | Homebrew ha 3.0.18, non provata; la versione precedente del wrapper è provata con 3.0.17_1 su macOS 26.5 (Apple Silicon) |
 | Windows | — | non supportato |
 
 Per le immagini e i video notcurses deve essere compilato con ffmpeg (è così nei pacchetti sopra).
@@ -102,16 +104,11 @@ ruby "$(gem contents notcursesruby | grep examples/demo.rb)"
 
 - notcurses non è thread-safe: un contesto va usato da un solo thread alla volta (l'eccezione è il thread di input
   con cui `EventLoop#run` legge i tasti). In `Notcurses::UI` gli altri thread passano il lavoro al ciclo con `post`.
-- Alcuni bug di notcurses 3.0.17 sono aggirati nel wrapper; alcune funzioni C non sono offerte perché in 3.0.17 non
+- Alcuni bug di notcurses 3.0.18 sono aggirati nel wrapper; alcune funzioni C non sono offerte perché in 3.0.18 non
   funzionano (render su buffer o su file, cancellazione delle voci di un `Selector`).
 - Ctrl+S, Ctrl+Q e i tasti dei segnali non arrivano all'applicazione senza le opzioni di `run` descritte sopra.
-- Con notcurses 3.0.17 un carattere UTF-8 di più byte spezzato fra due letture dell'input blocca il thread di input
-  di notcurses: `get` ed `EventLoop#run` non ricevono più tasti, e `Context#close` e `Direct#close` non ritornano.
-  Succede quando notcurses legge stdin senza un terminale separato: stdin sul terminale (per esempio un incolla lungo
-  di testo non ASCII) o rediretto senza `/dev/tty`. Il wrapper non lo può evitare; la correzione è proposta a
-  notcurses ([PR #2954](https://github.com/dankamongmen/notcurses/pull/2954)).
-- Provata su Linux x86_64 e su macOS arm64 (Homebrew). La CI gira solo su Linux: su macOS la suite va eseguita a
-  mano.
+- Provata con notcurses 3.0.18 su Linux x86_64. Su macOS arm64 (Homebrew) è provata solo la versione precedente del
+  wrapper, con notcurses 3.0.17. La CI gira solo su Linux: su macOS la suite va eseguita a mano.
 - I blitter a pixel sono provati su un terminale vero solo con la grafica kitty (Kitty e Ghostty, spec in
   `spec/graphics/`). Sixel non è provato.
 

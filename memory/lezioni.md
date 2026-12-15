@@ -32,7 +32,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   stessa ricerca sui byte di `str.b` 5 ms (`TEXT_SUSPECTS` in `plane.rb`, lotto 9c).
 - Per svuotare un glifo tagliato da un resize che fa il C dentro un'altra chiamata (il blit `:pixel`, ICH-561) non
   leggere le celle prima e svuotare «le stesse» dopo: il resize sposta le righe con `y:` simbolico e su un piano che
-  ha fatto scroll (`notcurses.c:973-991`), e su un piano 1x1 `ncplane_erase_region` copre tutto il piano e toglie il
+  ha fatto scroll (`notcurses.c:976-994`), e su un piano 1x1 `ncplane_erase_region` copre tutto il piano e toglie il
   bitmap. Dopo il blit le celle non si leggono con `ncplane_at_yx_cell`: il wrapper scorre l'ultima colonna del
   framebuffer dai campi privati (`Plane#clear_cut_lefts!`). Design scartato dalla revisione del piano con
   `trinity:deep-reasoner` (lotto 27).
@@ -42,16 +42,16 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `ncplane_at_yx_cell` fallisce e scrive «invoked on a sprixel plane» nel log del C (review della PR #56, lotto 27).
 - Per sapere se notcurses scrive un pezzo di larghezza zero non scegliere i caratteri con le categorie Unicode di
   Ruby e non misurare un grapheme di Ruby per volta (lotto 35, review della PR #71). notcurses sceglie con `wcwidth`
-  di libc (`egcpool.h:130`): U+3164 e U+FFA0 sono lettere (`Lo`) con `wcwidth` 0, e un segno di Unicode 14-16 non è
+  di libc (`egcpool.h:134`): U+3164 e U+FFA0 sono lettere (`Lo`) con `wcwidth` 0, e un segno di Unicode 14-16 non è
   `Mn` per Ruby 3.1-3.4. notcurses decide dove finisce un pezzo confrontando ogni carattere con il primo del pezzo
-  (`egcpool.h:119`): in `U+115F U+0E33 U+AC00 U+11A8` unisce i primi tre e stacca il jamo finale, mentre Ruby divide
+  (`egcpool.h:123`): in `U+115F U+0E33 U+AC00 U+11A8` unisce i primi tre e stacca il jamo finale, mentre Ruby divide
   in `U+115F U+0E33` e `U+AC00 U+11A8`, con Unicode 13.0, 15.0 e 17.0. `Plane#check_zero_width!` sceglie con
   `wcwidth` e fa dividere a notcurses il testo intero. Un confronto con la segmentazione di notcurses su 260.879 nomi
   ha trovato 4 falsi negativi nella versione per grapheme: per un controllo che deve prevedere il C, scrivi prima
   l'oracolo (lo stesso C sul testo intero) e confrontalo su nomi casuali.
 - `nc_pieces` passa a ogni `nccell_load` il resto del testo (`str.byteslice(off..)`): il costo cresce con il quadrato
   del numero dei pezzi (5,2 s per 1.048.574 pezzi da 1 byte, Ruby 4.0.7). Con l'egcpool del piano quasi pieno ogni
-  pezzo di più di 4 byte cerca il posto nel pool un byte per volta (`egcpool.c:57-91`): 8 ms per pezzo con 8 byte
+  pezzo di più di 4 byte cerca il posto nel pool un byte per volta (`egcpool.c:56-90`): 8 ms per pezzo con 8 byte
   liberi su 16 MiB, 0,8 ms con 64 byte liberi (lotto 35). Per `Menu` l'utente ha scelto di scrivere il costo nello
   YARD e di non cambiare il codice.
 
@@ -82,7 +82,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   Il registro dei bug descrive `logrow`; questa è la ragione per cui il rimedio è scartato. Il lotto 28 (ICH-214) ha
   corretto l'ordine senza copie, con resize del C e la scrittura di due interi privati («Scelte di design chiuse»).
 - Il C chiama i callback di resize dei figli dentro `ncplane_resize`, dopo aver riscritto il framebuffer
-  (`notcurses.c:1002-1005`). Una correzione di stato che il callback deve vedere (la cella base di ICH-531, `logrow`
+  (`notcurses.c:1005-1008`). Una correzione di stato che il callback deve vedere (la cella base di ICH-531, `logrow`
   di ICH-214) va fatta prima del primo callback Ruby, nella lista `Context#base_restores` che
   `Plane.ruby_resize_function` esegue; fatta dopo la chiamata C, il callback vede lo stato vecchio. Nel lotto 28 un
   callback che ridimensionava il genitore rientrava nei due resize senza fine, e uno scroll fatto dal callback andava
@@ -116,7 +116,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   calcolati o `each_char` (`Plane#narrow_plane_text!`, finding N1 della review della PR #60).
 - Un'interruzione che arriva in un callback Ruby chiamato dal C salta i frame C sopra di lui: dopo un `kill` nel
   callback di resize chiamato da `scroll_down` il piano è già cresciuto ma il cursore è rimasto sulla riga vecchia
-  (`notcurses.c:1763` eseguita, `1768` saltata; lotto 12).
+  (`notcurses.c:1766` eseguita, `1771` saltata; lotto 12).
 - Dentro un gestore `trap` `SizedQueue#push(x, true)` solleva subito `ThreadError` con la coda piena, e
   `SizedQueue#max=` funziona; la `push` bloccante non solleva ma attende, e lì Ruby rinvia gli altri segnali: Ctrl+C
   non la interrompe. Abbassare `max` sotto la dimensione non solleva, e un `kill` di un produttore in attesa non
@@ -216,7 +216,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   palette modificabile oppure `rgb` (`notcurses.h:1725-1727`), e la variabile accende `rgb` (`termdesc.c:191-192`).
   `bin/gate`, `bin/spec31`, `bin/mutate` e la CI la impostano: le spec di `fade_context_spec.rb` e dei fade di
   `plane_spec.rb` girano nel processo di rspec e non vanno in skip. Nel gate la suite ha un solo pending (PR #82):
-  la spec di `qrcode` di `plane_spec.rb`, perché notcurses 3.0.17-3 di Arch è compilato senza qrcodegen.
+  la spec di `qrcode` di `plane_spec.rb`, perché notcurses 3.0.18-1 di Arch è compilato senza qrcodegen.
 - `component_at(y, x)` trova sempre `root` sotto ogni punto: confronta con `equal` sul componente atteso oppure usa
   `not_to equal(root)` (lotto 12).
 - Le spec dell'egcpool di `plane_spec.rb` costano per le scritture sotto prova (più EGC da 6 MB con `Plane#putstr`,
@@ -481,7 +481,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - `FFI.free` è `ncpalette_free` di libnotcurses-core (`attach_function :free, :ncpalette_free, [:pointer], :void`;
   ICH-483, scelta dell'utente del 2026-12-06: cambio della Fase 1 approvato, dopo i pareri di
   `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). `ncpalette_free` è solo `free(p)`
-  (`notcurses.c:2591-2593`; nel binario è `jmp *free@GOT`), quindi arriva all'allocatore del processo anche con
+  (`notcurses.c:2594-2596`; nel binario è `jmp *free@GOT`), quindi arriva all'allocatore del processo anche con
   `LD_PRELOAD`; la `free` cercata con `dlsym()` nell'handle di libc è sempre quella di glibc. Così le note `ALLOC` del
   layer FFI («liberare con free()») e la convenzione «`char*` del chiamato da liberare con `FFI.free`» sono vere.
   `Util.free` resta (ICH-449), ora equivalente. Scartati: `ncpalette_free` nel solo `ncplane_putwegc` (una ventina di
@@ -530,7 +530,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   percorsi C che la bypassano: resizecb nativi, blit e stream `:pixel` (corretti nel lotto 43, ICH-681), widget
   (ICH-735) e piani che il C crea durante la chiamata, come il piano temporaneo `copy` della rotazione (ICH-734).
   Una spec con un callback di resize controlla che il callback sia partito: un piano R x 2R ruota nelle stesse
-  dimensioni e il C non chiama i callback (`notcurses.c:867-870`).
+  dimensioni e il C non chiama i callback (`notcurses.c:870-873`).
 - Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58, scelte dell'utente del 2026-12-03):
   - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
     wrapper non mette un callback di resize sul piano del chiamante.

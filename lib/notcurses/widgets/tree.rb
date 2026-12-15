@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -63,7 +63,7 @@ module Notcurses
   # al piano: il {Context} lo chiude prima di +notcurses_stop+ e di
   # {Context#drop_planes}.
   #
-  # Bug di 3.0.17 aggirati dal wrapper:
+  # Bug di 3.0.18 aggirati dal wrapper:
   # - +nctree_del+ legge +spec[-1]+ come ultimo indice (tree.c:253): il
   #   wrapper mette l'ultimo indice davanti al vettore;
   # - dopo +nctree_add+ (realloc, tree.c:182-186) e +nctree_del+ il fuoco del
@@ -282,7 +282,7 @@ module Notcurses
     end
 
     # Sposta il fuoco sulla voce del percorso. Scritto in Ruby: +nctree_goto+
-    # di 3.0.17 è uno stub che non sposta il fuoco (tree.c:610-616). Il
+    # di 3.0.18 è uno stub che non sposta il fuoco (tree.c:610-616). Il
     # wrapper porta il fuoco sulla prima voce e poi lo avanza con
     # +nctree_next+. Non ridisegna.
     #
@@ -344,7 +344,7 @@ module Notcurses
     # @param path [Array<Integer>] percorso di una voce esistente, non vuoto
     # @return [self]
     # @raise [ArgumentError, TypeError] se il percorso non è valido (anche
-    #   vuoto: in 3.0.17 porta a un double free)
+    #   vuoto: in 3.0.18 porta a un double free)
     # @raise [WidgetError] se +nctree_del+ fallisce, o dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def delete(path)

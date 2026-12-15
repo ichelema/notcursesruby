@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -18,7 +18,7 @@ module Notcurses
   # Cell.new controlla l'EGC con le regole di Ruby (un solo grapheme cluster,
   # nessun carattere di controllo). Non può usare quelle di notcurses: una Cell
   # non ha un piano, e notcurses divide un grapheme solo con un piano
-  # (+nccell_load+). notcurses 3.0.17 divide in più caratteri alcuni grapheme
+  # (+nccell_load+). notcurses 3.0.18 divide in più caratteri alcuni grapheme
   # che per Ruby sono uno solo, e le scritture di quelle celle ({Plane#putc},
   # {Plane#set_base}; {Plane#polyfill}, {Plane#hline}, {Plane#vline},
   # {Plane#box} e {Plane#gradient} per quelli larghi 1 colonna) sollevano
@@ -76,7 +76,7 @@ module Notcurses
     end
 
     # Cell con i dati letti dal C, senza controlli (il C può restituire anche
-    # EGC che Cell.new rifiuta). La cella "\n", che ncplane_put di 3.0.17
+    # EGC che Cell.new rifiuta). La cella "\n", che ncplane_put di 3.0.18
     # lascia sotto il cursore dopo un a capo e che il C disegna come uno
     # spazio, diventa la cella vuota "".
     # @api private
@@ -119,7 +119,7 @@ module Notcurses
       [text.frozen? ? text : text.dup.freeze, graphemes]
     end
 
-    # CellError per un EGC che notcurses 3.0.17 divide in più caratteri: il
+    # CellError per un EGC che notcurses 3.0.18 divide in più caratteri: il
     # messaggio dice in quali pezzi e che cosa usare (vedi {Cell}).
     # @api private
     # @param plane_ptr [::FFI::Pointer] ncplane* per +nccell_load+
@@ -139,7 +139,7 @@ module Notcurses
       end
       return nil if pieces.size < 2
 
-      head = "notcurses 3.0.17 divide #{Util.egc_label(egc)} in #{pieces.size} caratteri " \
+      head = "notcurses 3.0.18 divide #{Util.egc_label(egc)} in #{pieces.size} caratteri " \
              "(#{pieces.map { |s, _| Util.egc_label(s) }.join(", ")})"
       zero, = pieces.find { |_, width| width.zero? }
       return CellError.new("#{head} e una cella ne tiene uno solo: usa Plane#putstr, che li scrive in celle vicine") unless zero

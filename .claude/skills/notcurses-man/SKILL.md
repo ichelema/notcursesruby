@@ -43,7 +43,7 @@ famiglia («`ncplane_putc_yx()`, etc.») senza nominare ogni membro.
 ## Conciliare man page e header
 
 Le man page e gli header a volte non concordano. Vengono dalla stessa release
-(3.0.17), quindi la discordanza è in notcurses stesso, non in una differenza di
+(3.0.18), quindi la discordanza è in notcurses stesso, non in una differenza di
 versione. Decidi in base a ciò che riguarda la domanda:
 
 - **Linkage e firma → header.** Una funzione definita `static inline` nell'header
@@ -80,7 +80,7 @@ colmare il vuoto a memoria. I simboli che non sono affatto negli header di notcu
 ## Sorgenti grezzi
 
 - `notcurses/doc/man/man3/*.md`: sorgenti pandoc delle stesse pagine, identici a
-  quelli installati al tag `v3.0.17`. Comodi per cercare con Grep tra le pagine.
+  quelli installati al tag `v3.0.18`. Comodi per cercare con Grep tra le pagine.
 - `notcurses/include/notcurses/`: gli stessi header di `/usr/include/notcurses`,
   tranne `version.h`, che genera CMake.
 - `notcurses/src/lib/`: l'implementazione, per il comportamento che la

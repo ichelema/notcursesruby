@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -23,7 +23,7 @@ module Notcurses
     # gemella con lo stesso simbolo C, il suffisso _nogvl e blocking: true
     # (ICH-609). Anche le scritture che vanno a capo sullo stdplane che scorre
     # (ncplane_putegc_yx, ncplane_putc_yx, ncplane_hline_interp) scrivono un
-    # frame: il render è dentro ncplane_put (notcurses.c:1978-1981, ICH-611).
+    # frame: il render è dentro ncplane_put (notcurses.c:1981-1984, ICH-611).
     # Il wrapper chiama la gemella solo da Guard.exclusive, cioè
     # quando nessun altro thread è dentro un'operazione del wrapper: ogni
     # funzione nuova con blocking: true che tocca lo stato del contesto passa
@@ -64,9 +64,9 @@ module Notcurses
     attach_function :ncpile_render, [:pointer], :int
     attach_function :ncpile_rasterize, [:pointer], :int
     attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, [:pointer], :int, blocking: true
-    # REVIEW: bug di 3.0.17 (src/lib/render.c): senza postpaint il testo non viene emesso (*buflen 0); *buf è il buffer interno di notcurses (mmap su Linux, malloc altrove): non chiamare free() benché l'header lo chieda
+    # REVIEW: bug di 3.0.18 (src/lib/render.c): senza postpaint il testo non viene emesso (*buflen 0); *buf è il buffer interno di notcurses (mmap su Linux, malloc altrove): non chiamare free() benché l'header lo chieda
     attach_function :ncpile_render_to_buffer, [:pointer, :pointer, :pointer], :int
-    # REVIEW: bug di 3.0.17 (src/lib/render.c): non scrive nulla su fp (raster_and_write usa nc->rstate.f) e libera pile->crender senza azzerarlo (double free in notcurses_stop)
+    # REVIEW: bug di 3.0.18 (src/lib/render.c): non scrive nulla su fp (raster_and_write usa nc->rstate.f) e libera pile->crender senza azzerarlo (double free in notcurses_stop)
     attach_function :ncpile_render_to_file, [:pointer, :pointer], :int
     # ALLOC: restituisce memoria da liberare con free()
     attach_function :notcurses_at_yx, [:pointer, :uint, :uint, :pointer, :pointer], :pointer
@@ -590,7 +590,7 @@ module Notcurses
     attach_function :ncdirect_putstr, [:pointer, :uint64, :string], :int
     attach_function :ncdirect_putegc, [:pointer, :uint64, :string, :pointer], :int
     # varargs ruby-ffi: coppie tipo/valore dopo fmt (es. :int, 5, :string, 'x')
-    # NOTE: bug di 3.0.17 (src/lib/direct.c:818): scrive con puts() su stdout, non sul FILE* di ncdirect_init, e aggiunge "\n"; restituisce il valore di puts(), non le colonne
+    # NOTE: bug di 3.0.18 (src/lib/direct.c:818): scrive con puts() su stdout, non sul FILE* di ncdirect_init, e aggiunge "\n"; restituisce il valore di puts(), non le colonne
     attach_function :ncdirect_printf_aligned, [:pointer, :int, :ncalign_e, :string, :varargs], :int
     attach_function :ncdirect_flush, [:pointer], :int
 
@@ -678,7 +678,7 @@ module Notcurses
 
     # --- memoria ---
     # free è ncpalette_free di libnotcurses-core, che esegue solo free(p)
-    # (notcurses.c:2591-2593): la chiamata passa dal linker dinamico e arriva
+    # (notcurses.c:2594-2596): la chiamata passa dal linker dinamico e arriva
     # all'allocatore del processo, anche a quello di LD_PRELOAD (jemalloc,
     # tcmalloc, libc_malloc_debug), con cui hanno allocato strdup e notcurses.
     # La free cercata con dlsym() nell'handle di libc sarebbe sempre quella di

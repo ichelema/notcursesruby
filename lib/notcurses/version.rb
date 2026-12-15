@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -12,7 +12,7 @@ module Notcurses
 
   # Versione della libreria notcurses caricata a runtime (+notcurses_version+).
   #
-  # @return [String] per esempio "3.0.17", in UTF-8
+  # @return [String] per esempio "3.0.18", in UTF-8
   def self.lib_version
     FFI.notcurses_version.force_encoding(Encoding::UTF_8)
   end

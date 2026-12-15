@@ -2,7 +2,7 @@
 
 ## Progetto e repository
 
-- notcursesruby è il binding Ruby completo di notcurses 3.0.17, in Ruby puro sulla gem `ffi`. Gem `notcursesruby`
+- notcursesruby è il binding Ruby completo di notcurses 3.0.18, in Ruby puro sulla gem `ffi`. Gem `notcursesruby`
   (Apache-2.0; la versione sta in `lib/notcurses/version.rb`), `require 'notcurses'`; non pubblicata su rubygems.org.
 - Repository https://github.com/ichelema/notcursesruby, branch `master`. Il 2026-11-23 `gh api` lo dà pubblico; i
   documenti di prima lo dicevano privato.
@@ -17,7 +17,9 @@
 - L'utente può indicare un percorso della VPS con il prefisso `/Infomaniak`, come lo vede da un'altra macchina: sulla
   VPS `/Infomaniak/Dati/AI/Claude/hindsight-mod` è `/Dati/AI/Claude/hindsight-mod` (correzione dell'utente del
   2026-11-23).
-- notcurses 3.0.17 di sistema, con `/usr/lib/libnotcurses-ffi.so.3`. Ruby 4.0.7 da mise.
+- notcurses 3.0.18 di sistema, con `/usr/lib/libnotcurses-ffi.so.3` (sulla VPS dal `pacman -Syu` del 2026-12-15). Ruby
+  4.0.7 da mise. Una macchina ancora alla 3.0.17 (per esempio la CachyOS locale prima dell'aggiornamento) ha la suite
+  rossa: i workaround dei campi privati si spengono.
 - Ruby 3.1.7 locale non ha `rspec` né `ffi`, e con Bundler 4 del lockfile `bundle` non parte: usa
   `bin/spec31 spec/...` dalla radice del checkout o del worktree. Lo script installa la prima volta
   `rspec` 3.13.2 e `ffi` 1.17.4 in `~/.claude/tmp/gems31`, che resta tra le sessioni, ed esegue rspec senza `bundle`.
@@ -44,7 +46,10 @@
 
 ## Submodule e build di notcurses
 
-- `notcurses`: sorgenti C di notcurses 3.0.17 (`v3.0.17-22-gb26048eeb`), da leggere per i percorsi C (regola 20).
+- `notcurses`: sorgenti C di notcurses 3.0.18 (tag `v3.0.18`, commit `9a508f418cd4`; fino al lotto 46
+  `v3.0.17-22-gb26048eeb`), da leggere per i percorsi C (regola 20). Dopo il merge del lotto 47 il checkout principale
+  va allineato una volta con `git submodule update --init --depth 1 notcurses`, altrimenti `git status` mostra
+  `M notcurses`.
   `notcurses/data` contiene le immagini delle spec. Nel checkout principale il submodule è inizializzato; se manca
   `notcurses/data`, esegui `git submodule update --init --depth 1 notcurses`. In un worktree crea il link temporaneo
   `ln -s <repo>/notcurses/data <worktree>/notcurses/data` prima delle suite e non inizializzare il submodule. Git non
@@ -52,18 +57,20 @@
   `git worktree remove` lo toglie senza `--force`, senza toccare la cartella di destinazione (prova del 2026-11-23).
   Per controllare il link usa `test -L <worktree>/notcurses/data`. Nei worktree i sorgenti C non ci sono: si
   leggono dal checkout principale (`<repo>/notcurses/src/`), in sola lettura.
-- notcurses 3.0.18 è uscita il 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13. Al 2026-12-15
-  il progetto usa ancora la 3.0.17: la VPS ha `3.0.17-3` (`checkupdates` propone l'aggiornamento) e la CI resta alla
-  3.0.17 per lo snapshot (sezione «CI»). Un `pacman -Syu` porta la 3.0.18: il wrapper non è provato con quella
-  versione, e il passaggio del progetto è la issue ICH-755. Con una libreria diversa dalla 3.0.17 il wrapper non usa i
-  layout privati: `Plane#internals`, `Visual::Internal.buffer` e `Reader#text_area` confrontano
-  `Notcurses.lib_version_components` con `[3, 0, 17]` e restituiscono `nil`, quindi i workaround che leggono i campi
-  privati si spengono e `Visual#rotate` passa al percorso pixel per pixel. Fra il commit del submodule (`b26048eeb`) e
-  `v3.0.18` la libreria cambia in `in.c`, `notcurses.c`, `selector.c`, `egcpool.c`, `egcpool.h`, `compat.c` e
-  `ncport.h`: nessuna definizione di struct cambia, e i numeri di riga di `notcurses.c` si spostano dopo la riga 545.
-  I cambi che toccano il registro dei bug sono in [bug-notcurses.md](bug-notcurses.md).
+- notcurses 3.0.18 (uscita il 2026-12-05, pacchetto Arch `3.0.18-1` in `extra` dal 2026-12-13) è la sola versione
+  supportata dal lotto 47 (ICH-755, scelta dell'utente del 2026-12-15). `Plane#internals`, `Visual::Internal.buffer`
+  e `Reader#text_area` confrontano `Notcurses.lib_version_components` con `[3, 0, 18]`: con un'altra versione
+  restituiscono `nil`, i workaround che leggono i campi privati si spengono senza avviso e `Visual#rotate` passa al
+  percorso pixel per pixel. Le struct private (`internal.h`, `visual-details.h`, `reader.c`) sono uguali da `v3.0.17`
+  a `v3.0.18`. `spec/ffi_layout_spec.rb` vede solo gli header pubblici, perché `internal.h` dipende da file generati
+  dalla build (`builddef.h`, `version.h`). Per una versione nuova: diff a monte di quei tre file, poi le spec dei
+  workaround dei campi privati con i controlli accesi sulla libreria nuova. Nel lotto 47 la prova è stata
+  `RUBYOPT="-I<wt>/lib -r<file>"` con un file che fa restituire `[3, 0, 17, 0]` a `lib_version_components`: 633 esempi
+  su 634; l'unico rosso, «l'hook at_exit ferma notcurses» di `close_guard_spec.rb`, viene dal precaricamento, che nel
+  figlio registra l'hook del wrapper prima di quello della spec. I cambi della 3.0.18 che toccano il registro dei bug,
+  con la mappa delle righe, sono in [bug-notcurses.md](bug-notcurses.md).
 - `libnotcurses-sys`: binding Rust di notcurses, riferimento della Fase 1. Il checkout dichiara la compatibilità con
-  notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.17, e helper come `ncchannel_set_r`
+  notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.18, e helper come `ncchannel_set_r`
   non hanno una controparte pubblica, quindi non sono metodi Ruby mancanti.
 - Le macro `wcwidth` e `wcswidth` di `ncport.h` sono sostituti per Hurd e MinGW: sulle piattaforme POSIX del progetto
   si collega la libc. `_Static_assert`, `RESTRICT`, `API` e `ALLOC` non sono entry point Ruby.
@@ -82,7 +89,7 @@
   -DBUILD_EXECUTABLES=off -DUSE_CXX=off -DUSE_DOCTEST=off`, poi `cmake --build <build> -j3`. `LD_LIBRARY_PATH` non
   basta: il `DT_RPATH=/./lib` del Ruby di mise è `/usr/lib`, e il processo carica lo stub di sistema. Uno script
   lanciato con `unshare --map-root-user --mount bash <script> <comando>` fa il `mount --bind` dei tre file
-  `libnotcurses.so.3.0.17`, `libnotcurses-core.so.3.0.17` e `libnotcurses-ffi.so.3.0.17` della build sopra quelli di
+  `libnotcurses.so.3.0.18`, `libnotcurses-core.so.3.0.18` e `libnotcurses-ffi.so.3.0.18` della build sopra quelli di
   `/usr/lib`, poi `exec` del comando. La build giusta è caricata se `/proc/self/maps` contiene `libqrcodegen`.
 - Test C del fork di notcurses (ICH-634, 2026-12-02): `ctest` vuole `doctest`, che non è installato. Basta un
   prefisso locale, senza root: clone di `doctest/doctest` al tag `v2.4.12`, `cmake --install` con
@@ -120,7 +127,8 @@
 
 ## CI
 
-- Container `archlinux:base` fissato per digest, snapshot `2026/10/26` dell'Arch Linux Archive, Ruby da mise, matrice
+- Container `archlinux:base` fissato per digest, snapshot `2026/12/14` dell'Arch Linux Archive (notcurses 3.0.18-1,
+  ffmpeg 9.1-2; fino al lotto 46 `2026/10/26`, con la 3.0.17-3), Ruby da mise, matrice
   3.1.7, 3.2.11, 3.3.13, 3.4.12, 4.0.9 per due suite (`suite: [normal, random]`): 10 job, ognuno con una sola suite,
   in parallelo (scelta dell'utente del 2026-11-28: una run dura quanto il job più lento con una suite, al posto di
   circa 10 minuti con le due suite in fila). Coverage, gem, YARD e RuboCop solo nel job «4.0.9, ordine normale».

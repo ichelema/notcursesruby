@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -97,7 +97,7 @@ RSpec.describe Notcurses::Cell do
       end
     end
 
-    # ICH-217: notcurses 3.0.17 divide in più caratteri alcuni grapheme che per Ruby sono uno solo. Cell.new non ha un
+    # ICH-217: notcurses 3.0.18 divide in più caratteri alcuni grapheme che per Ruby sono uno solo. Cell.new non ha un
     # piano e li accetta; le scritture con una Cell sollevano CellError con il motivo e con che cosa usare (prima:
     # "notcurses non accetta ... come un solo carattere", senza alternative).
     describe "grapheme che notcurses divide (ICH-217)" do

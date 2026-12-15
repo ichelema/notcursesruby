@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -754,7 +754,7 @@ module Notcurses
     # Contenuto dell'ultimo frame scritto sul terminale alla posizione (y, x)
     # (+notcurses_at_yx+), in coordinate dell'area di rendering (margini
     # esclusi). La metà destra di un glifo largo risulta vuota (""), come la
-    # cella "\n" che notcurses 3.0.17 lascia dopo un a capo (vedi {Plane#at}).
+    # cella "\n" che notcurses 3.0.18 lascia dopo un a capo (vedi {Plane#at}).
     #
     # @param y [Integer] riga, >= 0
     # @param x [Integer] colonna, >= 0
@@ -789,7 +789,7 @@ module Notcurses
     # C disegnerebbe sul piano già distrutto. Dal blocco di {Visual#stream}
     # drop_planes solleva ContextError.
     #
-    # Bug di 3.0.17 aggirato: +notcurses_drop_planes+ lascia una pila non
+    # Bug di 3.0.18 aggirato: +notcurses_drop_planes+ lascia una pila non
     # standard con 2 o più piani collegata a puntatori pendenti (double free
     # alla chiamata successiva o a {#close}). Il wrapper distrugge prima, piano
     # per piano, le pile che contengono un piano conosciuto; la funzione C
@@ -1013,14 +1013,6 @@ module Notcurses
     # thread ha già letto, e attende sul suo pipe. Gli eventi letti dal thread
     # e non consegnati da run arrivano ai get successivi, prima della coda di
     # notcurses.
-    #
-    # Limite di notcurses 3.0.17 (ICH-463): se una lettura dell'input finisce a
-    # metà di un carattere UTF-8 di più byte, il thread di input di notcurses
-    # gira per sempre su quei byte (process_melange, in.c:2402-2434). get non
-    # riceve più eventi e {#close} non ritorna. Succede quando notcurses legge
-    # stdin senza un terminale separato: stdin sul terminale (per esempio un
-    # incolla lungo di testo non ASCII) o rediretto senza /dev/tty. Il wrapper
-    # non lo può evitare: la correzione è proposta a notcurses (PR #2954).
     #
     # @param timeout [Numeric, nil] secondi di attesa massima, 0..2147483647
     #   (2^31 - 1, circa 68 anni); nil = attende senza limite; 0 = non attende
@@ -1486,7 +1478,7 @@ module Notcurses
 
     # Solleva se il piano è in rotazione: un resize o una seconda rotazione
     # dallo stesso piano corromperebbe il framebuffer. Il resize invoca i
-    # callback dei figli (notcurses.c:804-812, 1006) e rotate_merge copia con le
+    # callback dei figli (notcurses.c:807-815, 1009) e rotate_merge copia con le
     # dimensioni del piano temporaneo (fill.c:446-451).
     # @api private
     # @param what [String] metodo che chiede l'operazione

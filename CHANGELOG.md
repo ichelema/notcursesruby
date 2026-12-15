@@ -1,5 +1,5 @@
 <!--
-Generated from notcurses 3.0.17
+Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
 # Changelog
@@ -42,8 +42,19 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   ma il metodo chiudeva tutti i figli del contesto: dopo il drop ogni metodo del visual sollevava `ClosedError`. Un
   visual non usa piani: dopo `drop_planes` resta aperto e usabile, e lo chiude `Context#close`. Per liberarlo prima
   serve `Visual#close`. I widget e `Notcurses::UI::App` vengono ancora chiusi, perché i loro piani spariscono.
+- Con notcurses 3.0.18 un carattere UTF-8 di più byte spezzato fra due letture dell'input non blocca più il thread di
+  input (ICH-463): `Context#get`, `Direct#get` ed `EventLoop#run` ricevono tutti i caratteri, e `Context#close` e
+  `Direct#close` ritornano. Con la 3.0.17, quando notcurses leggeva stdin senza un terminale separato, `get` si
+  fermava prima del carattere spezzato e `close` non ritornava. La correzione è in notcurses
+  ([PR #2954](https://github.com/dankamongmen/notcurses/pull/2954)); il limite esce dallo YARD e dal README.
 
 ### Changed
+
+- La gem richiede notcurses 3.0.18 (ICH-755): `Notcurses::HEADER_VERSION` è `"3.0.18"`, e i workaround che leggono
+  i campi privati delle struct C (`Plane`, `Visual`, `Reader`) si accendono solo con la libreria 3.0.18. Con
+  un'altra versione, per esempio la 3.0.17, il wrapper funziona ma senza avviso lascia spenti quei workaround, e i
+  bug che aggirano restano. I workaround dei bug che la 3.0.18 corregge (`MultiSelector#selected`,
+  `Plane#create_child(margins:)`, `Plane#resize_marginalized`) per ora restano.
 
 - Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
   dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano
