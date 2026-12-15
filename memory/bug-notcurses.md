@@ -34,7 +34,8 @@ ad allora i workaround restano e danno con la 3.0.18 lo stesso risultato:
 - `process_melange` esce dal ciclo anche quando `consumed` è 0 (commit a monte `2cb71b8c6`, PR #2954): la voce di
   ICH-463 in «Input, eventi e segnali», che non aveva un workaround; con la 3.0.18 il repro passa e una spec lo
   fissa (lotto 47);
-- `ncmultiselector_selected` scrive anche la voce 0 (`8d04fbc81`, PR #2951): tabella «Widget A», issue ICH-756;
+- `ncmultiselector_selected` scrive anche la voce 0 (`8d04fbc81`, PR #2951): tabella «Widget A». Il workaround è
+  tolto in ICH-756 (lotto 48): `MultiSelector#selected` legge tutte le voci dal C;
 - `NCPLANE_OPTION_MARGINALIZED` toglie dalle dimensioni anche `y` e `x`, cioè i margini alto e sinistro (`910042c5a`,
   PR #2955): tabella «Piani», issue ICH-757. `ncplane_dup` crea ancora la copia senza il flag;
 - `ncplane_resize_marginalized` non sposta più il piano (stesso commit): tabella «Piani», issue ICH-758. La funzione
@@ -192,7 +193,7 @@ di copertura.
 | `ncselector_delitem`: selezione fuori limite, `startdisp` mai aggiornato, segfault nel ridisegno, double free nel destroy (`selector.c:436-441`) | non esposta: `Selector` non cancella voci |
 | `ncselector_destroy(&item)` su un selettore vuoto legge da NULL (`selector.c:273`) | il wrapper passa sempre NULL; la voce si legge con `selected` |
 | Testi con caratteri di controllo (`ncstrwidth` = -1) rompono il layout (`selector.c:308`, `413`, `909-913`) | rifiutati |
-| `ncmultiselector_selected` non scriveva mai la voce 0 fino alla 3.0.17 (`while(--count)`; nella 3.0.18 `selector.c:1006` è `while(count--)`) | stato ricavato in Ruby, fino a ICH-756 |
+| `ncmultiselector_selected` non scriveva mai la voce 0 fino alla 3.0.17 (`while(--count)`; nella 3.0.18 `selector.c:1006` è `while(count--)`) | nessuno dal lotto 48 (ICH-756): `selected` legge tutte le voci dal C; con la 3.0.17 la voce 0 risulta sempre `false` |
 | `desc` NULL nel multiselector: segfault (`selector.c:942`, `951`) | `nil` diventa `""` |
 | Multiselector con 0 voci: segfault sullo spazio (`selector.c:818`) | `ArgumentError` |
 | Genitore troppo piccolo: il C distrugge il piano del selettore (`selector.c:865-880`) | controllo prima, `WidgetError`, piano intatto |
