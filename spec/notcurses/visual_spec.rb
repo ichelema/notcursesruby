@@ -891,6 +891,20 @@ RSpec.describe Notcurses::Visual do
         plane.close
       end
 
+      # Review della PR #85: Internal.options legge il puntatore di parent; create_plane lo ricontrolla prima
+      # delle opzioni del piano (fino al lotto 49 lo faceva parent.dims). Un parent chiuso in mezzo non arriva al C.
+      it "con parent chiuso dopo le opzioni del visual dà ClosedError e non chiama il C" do
+        parents = Array.new(2) { nc.stdplane.create_child(rows: 4, cols: 4) }
+        allow(described_class.const_get(:Internal)).to receive(:options).and_wrap_original do |m, ctx, plane, **kw|
+          m.call(ctx, plane, **kw).tap { plane.close }
+        end
+        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        expect { visual.create_plane(parent: parents[0], margins: [1, 2, 3]) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
+        expect { visual.create_plane(parent: parents[1], rows: 1, cols: 1, blitter: :ascii) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
+      end
+
       it "senza parent crea una pila; con un blocco distrugge il piano alla fine" do
         kept = nil
         expect(visual.create_plane(rows: 2, cols: 2, blitter: :half) { |p| (kept = p).root? }).to be(true)
