@@ -69,6 +69,14 @@
   su 634; l'unico rosso, «l'hook at_exit ferma notcurses» di `close_guard_spec.rb`, viene dal precaricamento, che nel
   figlio registra l'hook del wrapper prima di quello della spec. I cambi della 3.0.18 che toccano il registro dei bug,
   con la mappa delle righe, sono in [bug-notcurses.md](bug-notcurses.md).
+- Lezioni del passaggio alla 3.0.18 (lotto 47), per la prossima versione. Le citazioni di riga C si ricalcolano con
+  gli hunk di `git diff -U0 <vecchio> <nuovo>`, ma uno script che segue solo i numeri dopo `file.c:` perde le
+  continuazioni dopo una parola, a capo o fra parentesi (11 casi, più 1 trovato in review): controlla ogni numero
+  confrontando la riga vecchia e quella nuova del file citante, e leggi a campione il C citato. La libreria vecchia si
+  prova senza installarla: il pacchetto dell'Arch Linux Archive montato sopra i tre file di `/usr/lib` in un mount
+  namespace (`unshare --map-root-user --mount`, come la ricetta della build con libqrcodegen qui sotto); così la
+  review ha visto rosse con la 3.0.17 le spec del carattere spezzato. `LD_LIBRARY_PATH` non basta (`DT_RPATH` del
+  Ruby di mise).
 - `libnotcurses-sys`: binding Rust di notcurses, riferimento della Fase 1. Il checkout dichiara la compatibilità con
   notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.18, e helper come `ncchannel_set_r`
   non hanno una controparte pubblica, quindi non sono metodi Ruby mancanti.

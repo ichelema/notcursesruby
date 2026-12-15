@@ -166,13 +166,18 @@ Windows.
   3 mutanti fermati su 3, poi 1 su 1 nel fix della review; un `2_work-verify` PASS (9 prove su ncvt) e un giro di
   `3_independent-review` con GPT-6.2 Sol high e verify Sonnet high (2 finding LOW, tutti corretti). Il verify non è
   stato ripetuto dopo i fix della review, e il merge è avvenuto con la CI della PR ancora in corso (poi verde). Il
-  lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
+  lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). Lotto 47 (gruppo BD, ICH-755, PR #83, merge
+  `017b34e`): il progetto passa a notcurses 3.0.18, la sola versione supportata (scelta dell'utente del 2026-12-15);
+  i tre controlli dei layout privati chiamano `Util.private_layouts?`, la CI usa lo snapshot `2026/12/14`, il
+  submodule è a `v3.0.18` e le citazioni di riga C lo seguono ([bug-notcurses.md](bug-notcurses.md), mappa delle
+  righe). ICH-463 è chiusa con le spec del carattere spezzato, rosse con la 3.0.17 vera e verdi con la 3.0.18. 3
+  mutanti fermati su 3 (rieseguiti dopo il simplify); un `2_work-verify` PASS (5 prove su ncvt e su una pipe) e un
+  giro di `3_independent-review` con Fable high e verify DeepSeek Flash (5 finding LOW, 4 corretti, 1 chiuso dalla
+  conferma dell'utente). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
-- Al 2026-12-15, dopo il lotto 46 (ICH-726 a Done, ICH-748 nuova) e le issue ICH-750 e ICH-751 aperte dai punti
-  aperti del lotto 44, dopo ICH-755 (passaggio a notcurses 3.0.18, aperta dall'assessment di `memory/`) e dopo
-  ICH-756, ICH-757 e ICH-758 (workaround che la 3.0.18 rende superflui, aperte su richiesta dell'utente), restano 39
-  issue aperte: nessuna in un lotto, 37 in Backlog (35 con un posto nell'ordine di [piano.md](piano.md), con ICH-755
-  per prima; fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
+- Al 2026-12-15, dopo il lotto 47 (ICH-755 e ICH-463 a Done), restano 37 issue aperte: nessuna in un lotto, 36 in
+  Backlog (34 con un posto nell'ordine di [piano.md](piano.md), con ICH-756 per prima; fuori dall'ordine ICH-603 e
+  ICH-719), ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
@@ -211,25 +216,6 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   `Guard` e scelte D1–D5 in [studio-gvl.md](studio-gvl.md). Issue di implementazione: ICH-609, ICH-611 e ICH-612
   (gruppo K, fatte nei lotti 21, 22 e 25) e il difetto ICH-610 (gruppo L, fatto nel lotto 23). Lezione della review: i costi di una scelta si
   misurano nella configurazione del design, e i fatti anche nel caso sfavorevole ([lezioni.md](lezioni.md)).
-
-## ICH-463 in Blocked
-
-- Stato del team ICH «Waiting on something outside this repo», scelta dell'utente.
-- La correzione è in notcurses (`process_melange`, `in.c:2427`: `consumed < 0` → `<= 0`), proposta con la PR
-  [#2954](https://github.com/dankamongmen/notcurses/pull/2954) (issue #2947) dal fork
-  `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/melange-split-utf8`).
-- La PR #2954 è nel ramo principale di notcurses dal 2026-11-19 (merge `2cb71b8c`) e la issue #2947 è chiusa. Il fix
-  è nel rilascio v3.0.18 del 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13
-  ([ambiente.md](ambiente.md), «Submodule e build di notcurses»).
-- Nessun workaround nel wrapper. Il lotto 47 (ICH-755) ha portato il progetto alla 3.0.18 e ha fatto il lavoro della
-  issue: repro ripetuto il 2026-12-15 (2731 caratteri su 2731, `close` ritorna, exit 0), spec in un processo figlio
-  in `context_spec.rb` e `direct_spec.rb`, limite tolto da YARD e README, voce `Fixed` in `[Unreleased]` del
-  CHANGELOG. La spec non si può vedere rossa con la 3.0.18: la prova del rosso è il repro della issue con la 3.0.17
-  (exit 137), eccezione alla regola 11 dichiarata nella PR del lotto 47. La PR non cita ICH-463, che è fuori dal
-  lotto: alla chiusura del lotto 47 la issue va a Done su Linear con un commento, e questa sezione esce dal file. Le
-  alternative a una versione upstream sono nella PR #27.
-- L'automazione di Linear ha portato la issue a In Progress e a Done anche con `Refs` (il nome del branch contiene
-  l'ID): dopo ogni evento della PR controlla lo stato.
 
 ## ICH-542 in Blocked
 
