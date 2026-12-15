@@ -3,7 +3,7 @@
 ## Progetto e repository
 
 - notcursesruby è il binding Ruby completo di notcurses 3.0.17, in Ruby puro sulla gem `ffi`. Gem `notcursesruby`
-  0.1.0 (Apache-2.0), `require 'notcurses'`; non pubblicata su rubygems.org.
+  (Apache-2.0; la versione sta in `lib/notcurses/version.rb`), `require 'notcurses'`; non pubblicata su rubygems.org.
 - Repository https://github.com/ichelema/notcursesruby, branch `master`. Il 2026-11-23 `gh api` lo dà pubblico; i
   documenti di prima lo dicevano privato.
 - GitHub cancella il branch remoto al merge (`delete_branch_on_merge`, attivo dal 2026-11-22). `5_remove-worktree` lo
@@ -52,6 +52,13 @@
   `git worktree remove` lo toglie senza `--force`, senza toccare la cartella di destinazione (prova del 2026-11-23).
   Per controllare il link usa `test -L <worktree>/notcurses/data`. Nei worktree i sorgenti C non ci sono: si
   leggono dal checkout principale (`<repo>/notcurses/src/`), in sola lettura.
+- notcurses 3.0.18 è uscita il 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13. Al 2026-12-15
+  il progetto usa ancora la 3.0.17: la VPS ha `3.0.17-3` (`checkupdates` propone l'aggiornamento) e la CI resta alla
+  3.0.17 per lo snapshot (sezione «CI»). Un `pacman -Syu` porta la 3.0.18: il wrapper non è provato con quella
+  versione, e il passaggio del progetto non è deciso. Fra il commit del submodule (`b26048eeb`) e `v3.0.18` la
+  libreria cambia in `in.c`, `notcurses.c`, `selector.c`, `egcpool.c`, `egcpool.h`, `compat.c` e `ncport.h`: nessuna
+  definizione di struct cambia, e i numeri di riga di `notcurses.c` si spostano dopo la riga 545. I cambi che toccano
+  il registro dei bug sono in [bug-notcurses.md](bug-notcurses.md).
 - `libnotcurses-sys`: binding Rust di notcurses, riferimento della Fase 1. Il checkout dichiara la compatibilità con
   notcurses 3.0.11: i suoi `reimplemented.rs` non sono una checklist per la 3.0.17, e helper come `ncchannel_set_r`
   non hanno una controparte pubblica, quindi non sono metodi Ruby mancanti.
@@ -95,18 +102,18 @@
   e dopo il testo, su una macchina con un display; Kitty anche con Xvfb (sezione «Macchine»).
 - La libreria compilata e `ncvt` sono in `~/.claude/tmp/libghostty-vt/` (`prefix` e `harness/ncvt`); se mancano, la
   ricetta li ricostruisce.
-- `ncvt -m` simula un terminale muto (ICH-576). `verify_reader.rb` chiede `ncvt -r 24`: lo scenario 7 usa
-  `cursor_enable(y: 10, x: 5)`.
+- `ncvt -m` simula un terminale muto (ICH-576). `verify_reader.rb` gira con le 24 righe di default di `ncvt`:
+  lo scenario 7 usa `cursor_enable(y: 10, x: 5)`.
 - Il file di controllo di `ncvt -s` si crea con un rename, come fanno `snap.rb` e `verify_reader.rb`. Con
   `File.write` a volte `ncvt` lo legge ancora vuoto e stampa "punto di controllo" al posto dell'etichetta.
-- Mouse (verify di ICH-457, 2026-12-06): `ncvt` non ha un canale per l'input dell'utente, e il kernel ha
-  `dev.tty.legacy_tiocsti = 0` (niente `TIOCSTI` senza `CAP_SYS_ADMIN`). libghostty-vt risponde che supporta il modo
-  1016 (mouse in pixel), quindi notcurses legge i report SGR come pixel; il pty di `ncvt` ha `ws_xpixel` e `ws_ypixel`
-  a 0, e `pixelmouse_click` scarta ogni clic (`in.c:559-562`), mentre i tasti arrivano. Dal 2026-12-13 (scelta
-  dell'utente) `ncvt` ha le opzioni `-i FILE` (quando lo script crea FILE, i byte vanno sul master del pty e FILE si
-  cancella) e `-p LxA` (pixel di una cella nella `winsize`); con `-p 10x20` lo script manda le coordinate in pixel,
-  1-based, al centro della cella (`x*10+6`, `y*20+11`). Esempio provato: `verify_input.rb` della skill `verify`. Uno snapshot di `ncvt -s` aspetta 200 ms senza output: un
-  timer che fa un render a ogni giro lo blocca fino alla fine del processo.
+- Mouse e input (ICH-457): il kernel ha `dev.tty.legacy_tiocsti = 0` (niente `TIOCSTI` senza `CAP_SYS_ADMIN`), quindi
+  l'input arriva a `ncvt` con `-i FILE` (quando lo script crea FILE, i byte vanno sul master del pty e FILE si
+  cancella). libghostty-vt risponde che supporta il modo 1016 (mouse in pixel), quindi notcurses legge i report SGR
+  come pixel; senza `-p LxA` il pty di `ncvt` ha `ws_xpixel` e `ws_ypixel` a 0, e `pixelmouse_click` scarta ogni clic
+  (`in.c:559-562`), mentre i tasti arrivano. `-p LxA` imposta i pixel di una cella nella `winsize`: con `-p 10x20` lo
+  script manda le coordinate in pixel, 1-based, al centro della cella (`x*10+6`, `y*20+11`). Esempio provato:
+  `verify_input.rb` della skill `verify`. Uno snapshot di `ncvt -s` aspetta 200 ms senza output: un timer che fa un
+  render a ogni giro lo blocca fino alla fine del processo.
 
 ## CI
 
@@ -120,9 +127,9 @@
   log della CI che `spec/ffi_layout_spec.rb` non abbia esempi `pending`: senza `gcc` o senza gli header di notcurses
   la spec va in skip e la CI resta verde (ICH-309). La spec confronta `sizeof` e offset: un campo C nuovo nel padding
   finale di una struct non cambia né l'uno né gli altri, e la spec non lo vede.
-- Il minimo `ffi ~> 1.16` di gemspec e `Gemfile` non gira mai: suite, CI e `Gemfile.lock` usano ffi 1.17.4. La review
-  del lotto 15 delle correzioni del 2026-11-06 ha letto il changelog di ffi dalla 1.16.0 alla 1.17.4 senza trovare API
-  più recenti in uso.
+- Il minimo `ffi ~> 1.16` di gemspec e `Gemfile` non gira mai: la suite locale, la CI con Ruby 3.2–4.0 e
+  `Gemfile.lock` usano ffi 1.17.4; il job Ruby 3.1 non ha lockfile. La review del lotto 15 delle correzioni del
+  2026-11-06 ha letto il changelog di ffi dalla 1.16.0 alla 1.17.4 senza trovare API più recenti in uso.
 - Podman riproduce in locale il container della CI: l'immagine `archlinux:base` con il digest di `ci.yml`, il mirror
   dello snapshot, poi `pacman -Syuu` con i pacchetti di `ci.yml` (senza la cache della CI). Sulla VPS c'è Podman 6.2.0 (2026-11-23).
 - Soglie di coverage: 98 % totale, 90 % per file, layer FFI escluso.

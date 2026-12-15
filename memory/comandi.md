@@ -12,7 +12,8 @@ scritto nel prompt di sistema: assegnalo a mano. Non esiste una variabile `$SCRA
 # (default ~/.claude/tmp/gate.*). Exit 0 verde, 1 rosso, 2 uso sbagliato o un'altra suite in corso. Lancialo in
 # background: dura ~4 minuti (3:52 il 2026-12-13, 1901 esempi, 4 CPU)
 bin/gate
-# Gate leggero (fine di 2_work-simplify, fix di review senza cambio di comportamento): coverage e RuboCop
+# Gate leggero (fine di 2_work-simplify): coverage e RuboCop. Con un cambio in spec/ serve il gate completo. Dopo un
+# round di fix della review non c'è gate locale (CLAUDE.md, «Dopo un round di fix della review»)
 bin/gate --light
 # una suite casuale rossa: ripetila da sola, in serie, con lo stesso seme (lo script stampa il comando)
 bin/gate --rand N
@@ -21,7 +22,10 @@ bin/gate --rand N
 # la CI (4 processi), bin/gate (2 per suite) e la suite intera di bin/mutate (4). Stampa il log di ogni processo,
 # poi il totale degli esempi (l'ultima riga "N examples, ..."). Con --order rand sceglie un solo seme per tutti i
 # processi: --order rand:N ripete la corsa con gli stessi gruppi. Per un processo rosso stampa il comando rspec che lo
-# ripete da solo. Exit 0 verde, 1 spec rosse, 2 coverage sotto la soglia o uso sbagliato, 137 timeout di un processo
+# ripete da solo. Exit 0 verde, 1 spec rosse, 2 coverage sotto la soglia o uso sbagliato, 137 timeout di un processo.
+# Altre opzioni: -j N (processi), --timeout S (per processo, default 600), --json FILE (report unito), --seed N.
+# bin/spec31 legge SPEC31_GEM_HOME (default ~/.claude/tmp/gems31) e SPEC31_TIMEOUT (secondi, default 600); le
+# opzioni di .claude/skills/verify/screen sono nella sua intestazione
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 bin/pspec --coverage < /dev/null
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 bin/pspec --order rand < /dev/null
 # riscrive spec/support/spec_times.tsv con i tempi della corsa, solo se è verde: dopo un lotto che aggiunge o
@@ -60,8 +64,8 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   LC_ALL=C.UTF-8 timeout -k 5 -s KILL 300 $G/bin/rspec -I lib spec/... < /dev/null
 ```
 
-- Il gate esegue la suite con la coverage e la suite casuale **in parallelo** (scelta dell'utente del 2026-11-24):
-  ~5 minuti invece di ~10. Dal 2026-12-13 (scelta dell'utente) `bin/pspec` divide ogni suite in processi: con 4
+- Il gate esegue la suite con la coverage e la suite casuale **in parallelo** (scelta dell'utente del 2026-11-24).
+  Dal 2026-12-13 (scelta dell'utente) `bin/pspec` divide ogni suite in processi: con 4
   processi la suite passa da 408 s a 107–113 s (5 corse su 5 verdi in ordine casuale, 4 CPU), perché molte spec
   aspettano pty, processi figli e terminali lenti con la CPU libera; il limite è `plane_spec.rb` (108 s da solo). La
   coverage dei processi si unisce con `SimpleCov.collate` (profilo `notcurses` di
@@ -201,8 +205,8 @@ bundle exec yard doc --fail-on-warning
 bundle exec yard stats --list-undoc
 ruby -w -Ilib -e 'require "notcurses"'
 RUBYOPT=-W0 gem build notcursesruby.gemspec --output "$S/notcursesruby.gem"
-# layer FFI invariato dalla base della fase (regola 1)
-git diff ad0315b -- lib/notcurses/ffi lib/notcurses/ffi.rb
+# layer FFI invariato nel lotto (regola 1): il diff del branch è vuoto, salvo un cambio approvato dall'utente
+git diff origin/master...HEAD -- lib/notcurses/ffi lib/notcurses/ffi.rb
 ```
 
 - `gem build` può stampare warning di rdoc dell'installazione locale, non del gemspec: conta che la gem si costruisca
@@ -218,8 +222,8 @@ git diff ad0315b -- lib/notcurses/ffi lib/notcurses/ffi.rb
 ```sh
 # workflow: controllo prima del push
 mise x aqua:rhysd/actionlint@1.7.12 -- actionlint -ignore SC2016 .github/workflows/ci.yml
-# prima della review o del merge (regola «CI» di CLAUDE.md): aspetta la run dell'ultimo commit spinto, al massimo
-# 10 minuti, poi seguila
+# la review non aspetta la CI (CLAUDE.md, regola «CI»). Questo ciclo serve solo quando `gh pr checks <n> --watch`
+# esce con 1 perché la run non c'è ancora: aspetta la run dell'ultimo commit spinto, al massimo 10 minuti, poi seguila
 sha=$(git -C <checkout> rev-parse HEAD)
 timeout 600 bash -c "until gh run list --commit $sha --limit 1 | grep -q .; do sleep 15; done" || echo "nessuna run per $sha"
 gh pr checks <n> --watch

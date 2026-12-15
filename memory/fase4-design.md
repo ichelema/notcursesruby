@@ -32,7 +32,7 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 | `authors`, `email` | Boscolo Michele, miboscol@gmail.com | come in Switchyard |
 | `license` | `Apache-2.0` | utente; `inline_reimpl.rb` contiene il C di notcurses nei commenti |
 | `required_ruby_version` | `>= 3.1` | regola 10 |
-| dipendenze runtime | solo `ffi`, `~> 1.15` | regola 10, stessa versione del `Gemfile` |
+| dipendenze runtime | solo `ffi`, `~> 1.16` | regola 10, stessa versione del `Gemfile` |
 | `requirements` | `notcurses 3.0.17 (libnotcurses.so.3, libnotcurses-core.so.3)` | il layer FFI chiama `attach_function` al caricamento: con una 3.0.x più vecchia un simbolo può mancare e il `require` fallisce |
 | `metadata` | `source_code_uri`, `changelog_uri`, `rubygems_mfa_required = 'true'` | `homepage_uri` coincide con `source_code_uri` e RubyGems avvisa che mostrerà solo il primo, quindi è omesso e `spec.homepage` copre il campo; niente `documentation_uri` (nessuna pubblicazione) |
 | `files` | `Dir.glob` con `base: __dir__`: `lib/**/*.rb`, `examples/*.rb`, `README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `.yardopts` | vedi sotto |
@@ -41,14 +41,14 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 `git ls-files` includerebbe anche file tracciati che non servono. Un pattern esplicito esclude per costruzione i
 submodule, `spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.md`.
 
-**`examples/demo.rb` (58 righe):** incluso (utente). Il README lo cita con `gem contents notcursesruby`.
+**`examples/demo.rb`:** incluso (utente). Il README lo cita con `gem contents notcursesruby`.
 
 **`.yardopts` nella gem:** incluso, così `yard doc` e `yard server --gems` sulla gem installata usano la stessa
 configurazione del repository.
 
 **`Notcurses::VERSION`:** cambia da `'0.2.0'` a `'0.1.0'` in `lib/notcurses/version.rb`. È l'unico cambio di
 comportamento in `lib/`, approvato dall'utente con la scelta della versione. Nessuna spec confronta la stringa
-`0.2.0`; `handoff.md` e `RICONSEGNA.md` la citano e vanno aggiornati.
+`0.2.0`; `handoff.md` la cita e va aggiornato.
 
 ### Controllo automatico del pacchetto
 
@@ -56,7 +56,7 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
 
 1. `files` contiene ogni `lib/**/*.rb` e nessun file sotto `spec/`, `memory/`, `notcurses/`, `libnotcurses-sys/`, né
    `RICONSEGNA.md` o `handoff.md`;
-2. le dipendenze runtime sono solo `ffi ~> 1.15`, uguale al `Gemfile`, e `required_ruby_version` è `>= 3.1`;
+2. le dipendenze runtime sono solo `ffi ~> 1.16`, uguale al `Gemfile`, e `required_ruby_version` è `>= 3.1`;
 3. `version` è uguale a `Notcurses::VERSION` e alla prima versione di `CHANGELOG.md`.
 
 ## 2. File del pacchetto
@@ -76,9 +76,10 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
   - Debian e Ubuntu: `libnotcurses3` e `libnotcurses-core3` solo dove la versione è 3.0.17 (Ubuntu 26.04 LTS); Ubuntu
     24.04 ha 3.0.7, non supportata; il pacchetto Debian non contiene `libnotcurses-ffi.so.3`, che serve solo alla
     spec differenziale;
-  - Fedora e macOS (Homebrew): nomi dei pacchetti da controllare nella Parte 2, segnati come non provati;
+  - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in [ambiente.md](ambiente.md);
   - Windows: non supportato (nomi `.dll` assenti in `ffi_lib`).
-- `RICONSEGNA.md` resta la documentazione interna; il README non la sostituisce.
+- `RICONSEGNA.md` era la documentazione interna; è stato rimosso il 2026-11-23 (`git show 50e9edb:RICONSEGNA.md`,
+  [indice.md](indice.md), «Fuori da `memory/`»).
 
 ## 3. YARD generato
 
@@ -100,9 +101,9 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
   ```
 
 - **Uscita:** `doc/` e `.yardoc/` in `.gitignore`.
-- **Layer FFI:** i file `lib/notcurses/ffi/` restano fuori dalla documentazione (`--exclude`). YARD non vede i 385
-  `attach_function`, e le 251 costanti generate non hanno commento; la regola 1 vieta di aggiungerlo. Il modulo
-  `Notcurses::FFI` resta documentato da `lib/notcurses/ffi.rb` come «layer raw, mappatura 1:1 dell'API C»: per la
+- **Layer FFI:** i file `lib/notcurses/ffi/` restano fuori dalla documentazione (`--exclude`). YARD non vede gli
+  `attach_function` (385 il 2026-10-27), e le costanti generate non hanno commento; la regola 1 vieta di aggiungerlo.
+  Il modulo `Notcurses::FFI` resta documentato da `lib/notcurses/ffi.rb` come «layer raw, mappatura 1:1 dell'API C»: per la
   semantica valgono le man page di notcurses.
 - **`@api private`:** nascosti con `--hide-api private` (78 tag in 17 file, tra cui `Util` e i metodi interni di
   `Context`). Così spariscono anche 5 dei 6 metodi oggi senza commento.
@@ -121,10 +122,13 @@ Richiesta dell'utente, sul modello di Switchyard (`simplecov` 0.22, `simplecov-c
 
 - **Dipendenze:** `simplecov ~> 0.22` e `simplecov-cobertura ~> 3.0` nel gruppo `:test` del `Gemfile` (regola 12).
 - **Avvio:** file nuovo `spec/support/coverage.rb`, caricato solo con `bundle exec rspec --require
-  ./spec/support/coverage.rb`. Il progetto non ha `spec_helper.rb` né `.rspec`: le altre spec non cambiano.
-- **Configurazione:** branch coverage attiva; filtri per `spec/`, `notcurses/`, `libnotcurses-sys/`, `lib/notcurses/ffi/`
-  e `lib/notcurses/ffi.rb` (`spec/support/coverage.rb`); gruppi «Wrapper (Fase 2)» e «UI (Fase 3)»; formatter HTML e Cobertura
-  (`coverage/coverage.xml` per Codecov).
+  ./spec/support/coverage.rb`. Il progetto non ha `spec_helper.rb` né `.rspec`: le altre spec non cambiano. La suite
+  intera in CI e nel gate passa da `bin/pspec --coverage` (processi paralleli, risultati uniti con
+  `SimpleCov.collate`, soglie controllate sul risultato unito).
+- **Configurazione:** il profilo SimpleCov `notcurses` di `spec/support/coverage_profile.rb`, usato da `coverage.rb` e da
+  `bin/pspec`: branch coverage attiva; filtri per `spec/`, `notcurses/`, `libnotcurses-sys/`, `lib/notcurses/ffi/` e
+  `lib/notcurses/ffi.rb`; gruppi «Wrapper (Fase 2)» e «UI (Fase 3)»; formatter HTML e Cobertura (`coverage/coverage.xml`
+  per Codecov).
 - **Soglie (utente):** `minimum_coverage 98` sulle righe e `minimum_coverage_by_file 90`. I branch sono solo nel
   report.
 - **Misura del 2026-10-27** (914 esempi, Ruby 4.0.7, configurazione provata nello scratchpad):
@@ -166,83 +170,51 @@ File `.github/workflows/ci.yml`.
 | Runner | `ubuntu-24.04` con `container: archlinux:base` fissato per digest | setup-ruby non gira su Arch; il container dà lo stesso ambiente della macchina di sviluppo |
 | Pacchetti | `pacman.conf` sullo snapshot `https://archive.archlinux.org/repos/2026/10/26/`, poi `pacman -Syuu` | lo snapshot contiene `notcurses 3.0.17-3` e `ffmpeg 2:9.0.2-2`, gli stessi della macchina di sviluppo; `-Syuu` porta l'immagine alla data dello snapshot |
 | notcurses | `pacman -S notcurses` | contiene `libnotcurses-ffi.so.3`; assert attivi (`CMAKE_BUILD_TYPE=None`) come in locale |
-| Altri pacchetti | `git`, `mise`, `base-devel` (per Ruby 3.1), `libyaml`, `ncurses` (terminfo `xterm-256color`), `coreutils` (`timeout`, `echo`) | elenco esatto da fissare nella Parte 4 |
+| Altri pacchetti | `git`, `mise`, `base-devel` (per Ruby 3.1), `libyaml`, `openssl`, `zlib`, `libffi` | elenco esatto nello step «Pacchetti dello snapshot» di `ci.yml` |
 | Ruby 3.2–4.0 | `mise install ruby@X` con i binari precompilati `jdx/ruby`: 3.2.11, 3.3.13, 3.4.12, 4.0.9 | versioni esatte per chiavi di cache stabili; in locale c'è 4.0.7 |
-| Ruby 3.1 | `mise install ruby@3.1.7` compilato con `RUBY_CFLAGS='-std=gnu17'` | `jdx/ruby` non ha 3.1; stesso build della macchina di sviluppo |
+| Ruby 3.1 | `mise install ruby@3.1.7` compilato con `CFLAGS` e `RUBY_CFLAGS` `-std=gnu17` | `jdx/ruby` non ha 3.1; stesso build della macchina di sviluppo |
 | `notcurses/data` | `git submodule update --init --depth 1 notcurses` | servono `notcurses/data/*.png` a `direct_spec.rb` e `pty_spec.rb`; `libnotcurses-sys` non serve |
 
 **Strada scartata (Ubuntu):** su Ubuntu 26.04 il pacchetto ha 3.0.17 ma `-DBUILD_FFI_LIBRARY=off` (la spec
 differenziale andrebbe in skip) e setup-ruby non ha Ruby 3.1; su Ubuntu 24.04 serve il build di notcurses da sorgente.
 
-### Cache
+### Cache, job e minuti
 
-| Cache | Percorso | Chiave |
-| --- | --- | --- |
-| pacchetti | `/var/cache/pacman/pkg` | data dello snapshot |
-| Ruby | `~/.local/share/mise/installs/ruby/<versione>` | versione di Ruby e data dello snapshot (soprattutto per 3.1.7, circa 3–4 min di build) |
-| gem | `vendor/bundle` (`BUNDLE_PATH`) | versione di Ruby e hash di `Gemfile.lock` (per 3.1 hash del `Gemfile`) |
+Le chiavi di cache, i passi dei job, i timeout e il numero di job cambiano con `.github/workflows/ci.yml`: lo stato di
+oggi è nel file e nella sezione «CI» di [ambiente.md](ambiente.md). Le scelte che restano:
 
-### Job
-
-1. **`test`**, matrice Ruby 3.1.7, 3.2.11, 3.3.13, 3.4.12, 4.0.9:
-   - `ruby -w -Ilib -e 'require "notcurses"'` senza output su stderr;
-   - suite in ordine normale;
-   - suite con `--order rand`: rspec stampa «Randomized with seed N» nel log, per riprodurre con `--order rand:N`;
-   - sulla voce 4.0.9 la suite in ordine normale gira con la coverage (`--require ./spec/support/coverage.rb`):
-     soglie, artifact HTML, riepilogo nel job summary da `coverage/.last_run.json`, upload su Codecov se il secret
-     esiste. Un job in meno rispetto a un job di coverage separato.
-   - Ruby 3.1.7: `BUNDLE_GEMFILE` su una copia del `Gemfile` in `$RUNNER_TEMP`, come in locale.
-2. **`package`**, nella voce Ruby 4.0.9 della matrice e non in un job separato, che ripeterebbe il setup di pacchetti,
-   Ruby e gem (`ci.yml` crea cinque job):
-   - `gem build notcursesruby.gemspec` senza warning;
-   - `gem install` in un `GEM_HOME` temporaneo e prova di caricamento da fuori del repository con
-     `Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true) { }`;
-   - `bundle exec yard doc --fail-on-warning` e `yard stats --list-undoc` con 100 %;
-   - artifact `doc/` (utente).
-
-Ogni esecuzione di rspec: `TERM=xterm-256color`, `LANG=C.UTF-8`, `timeout -k 5 -s KILL 600`, stdin da `/dev/null`.
-Il pty di `ui_pty_spec.rb` (`setsid`, `TIOCSCTTY`) funziona in un container Docker; il container gira come root, e
-nessuna spec dipende dall'utente non root (controllato con una ricerca nelle spec).
-
-### Minuti di GitHub Actions
-
-Il repository è privato: i minuti sono limitati dal piano (2000 al mese con GitHub Free). Il token di `gh` non ha lo
-scope `user`, quindi il piano non è controllato. Stima con le cache piene: circa 2–3 minuti per job, 6 job, quindi
-circa 15 minuti per push. Il primo run costa di più (download dei pacchetti, build di Ruby 3.1.7).
+- Le cache (pacchetti, Ruby, gem) servono soprattutto al build di Ruby 3.1.7 (circa 3–4 min) e allo snapshot di Arch,
+  che spesso non risponde.
+- La matrice ha ogni versione di Ruby con la suite in ordine normale e in ordine casuale, in job separati e in
+  parallelo. Coverage, `gem build` con la prova della gem installata fuori dal repository, YARD (`--fail-on-warning` e
+  100 %) e RuboCop stanno solo nel job della voce 4.0.9 in ordine normale: un job separato ripeterebbe il setup di
+  pacchetti, Ruby e gem.
+- Ruby 3.1.7 usa `BUNDLE_GEMFILE` su una copia del `Gemfile` in `$RUNNER_TEMP`, come in locale (Bundler 4 del lockfile
+  non gira su 3.1).
+- La suite gira con `bin/pspec`, `stdin` da `/dev/null` e `TERM`, `COLORTERM` e `LANG` fissati dall'ambiente del
+  workflow. Il pty di `ui_pty_spec.rb` (`setsid`, `TIOCSCTTY`) funziona in un container Docker; il container gira come
+  root, e nessuna spec dipende dall'utente non root (controllato con una ricerca nelle spec).
+- Quando il design è stato scritto il repository era privato, e la stima dei minuti (2000 al mese con GitHub Free)
+  valeva per quel caso; oggi il repository è pubblico ([ambiente.md](ambiente.md), «Progetto e repository»).
+  `concurrency` ferma i run vecchi dello stesso ref.
 
 ## 6. Test grafici su un terminale vero
 
-Rimandati a una fase successiva (utente). Analisi per quella fase: xterm su Xvfb con `-ti vt340` annuncia sixel nella
-risposta DA1; uno script Ruby dentro xterm può controllare `pixel_impl` e un blit `:pixel`. kitty richiede OpenGL
-(con Xvfb serve Mesa llvmpipe), esito incerto. Quadranti, sestanti e ottanti si controllano già come celle, senza
-emulatore. Va in "Cosa serve alla fase successiva" di `RICONSEGNA.md`.
+Rimandati a una fase successiva (utente): fatti nella Fase 5, vedi [fase5-design.md](fase5-design.md). Analisi di
+allora: xterm su Xvfb con `-ti vt340` annuncia sixel nella risposta DA1; uno script Ruby dentro xterm può controllare
+`pixel_impl` e un blit `:pixel`. kitty richiede OpenGL (con Xvfb serve Mesa llvmpipe), esito incerto. Quadranti,
+sestanti e ottanti si controllano già come celle, senza emulatore.
 
 ## 7. Cambi a `Gemfile` e `Gemfile.lock`
 
-`Gemfile` dopo la Fase 4:
-
-```ruby
-# Generated from notcurses 3.0.17
-# Source: notcurses/include/notcurses/notcurses.h
-source 'https://rubygems.org'
-gem 'ffi', '~> 1.15'
-
-group :development do
-  gem 'yard', '~> 0.9'
-end
-
-group :test do
-  gem 'rspec', '~> 3.12'
-  gem 'simplecov', '~> 0.22'
-  gem 'simplecov-cobertura', '~> 3.0'
-end
-```
+Il `Gemfile` di oggi è nel file (`ffi ~> 1.16`; i gruppi `:development` e `:test` hanno `yard`, `simplecov`,
+`simplecov-cobertura`, `rspec` e gli strumenti di RuboCop).
 
 - Il `Gemfile` non usa `gemspec`: la copia per Ruby 3.1 in una cartella temporanea non troverebbe il gemspec, e il
   lockfile non cambia a ogni versione della gem. `spec/gemspec_spec.rb` controlla che il vincolo di `ffi` sia uguale
   nei due file.
 - `Gemfile.lock`: entrano `yard`, `simplecov`, `simplecov-html`, `simplecov_json_formatter`, `simplecov-cobertura` e
-  le loro dipendenze; `ffi`, `rspec` e `BUNDLED WITH 4.0.22` non cambiano. L'elenco esatto va in `RICONSEGNA.md`.
+  le loro dipendenze; `ffi`, `rspec` e `BUNDLED WITH 4.0.22` non cambiano.
 - `.gitignore`: più `/doc/`, `/.yardoc/`, `/coverage/`, `/*.gem`.
 
 ## 8. Ordine di lavoro e commit
@@ -253,12 +225,12 @@ end
 | 3 | `.yardopts`, `yard` nel `Gemfile`, commenti di `format.rb`, `Key`, `Visual::Internal` | `docs(yard): ...` |
 | 3b | `simplecov` nel `Gemfile`, `spec/support/coverage.rb`, spec nuove per la soglia 98 | `test(coverage): ...` |
 | 4 | `.github/workflows/ci.yml`, run fino a una matrice verde | `ci(actions): ...` |
-| 5 | controlli finali, `RICONSEGNA.md`, Hindsight | `docs(riconsegna): ...` |
+| 5 | controlli finali, `RICONSEGNA.md` (rimosso il 2026-11-23, [indice.md](indice.md)), Hindsight | `docs(riconsegna): ...` |
 
 ## 9. Controlli di accettazione
 
 - Suite completa in locale su Ruby 4.0.7 e 3.1.7: 0 fallimenti, anche con `--order rand:1234`, `rand:4242` e `rand:7`.
-- CI verde su tutta la matrice, con un link a un run verde in `RICONSEGNA.md`.
+- CI verde su tutta la matrice, con un link a un run verde (in `RICONSEGNA.md`, oggi rimosso).
 - `ruby -w -Ilib -e 'require "notcurses"'` senza warning su Ruby 4.0.7 e 3.1.7.
 - `spec/coverage_spec.rb`, `spec/notcurses/api_spec.rb` e `spec/gemspec_spec.rb` passano.
 - `gem build` senza warning; la gem installata si carica da fuori del repository.

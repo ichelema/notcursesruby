@@ -2,7 +2,7 @@
 
 Insidie del codice, dei test e delle review emerse dai lotti, da applicare ai lotti futuri. La storia di ogni lotto è
 in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). Le lezioni diventate regole sono in
-[regole.md](regole.md) (regole 20–22).
+[regole.md](regole.md) (regole 20–22 e 26–28).
 
 ## Glifi larghi, egcpool e celle
 
@@ -68,7 +68,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   spec di `guard_spec.rb` solleva dopo ogni scrittura di `hand_off`, una per giro (sottoclasse di `Array`).
 - `Notcurses::Guard` (`lib/notcurses/guard.rb`) conta le operazioni del wrapper in corso. Ogni metodo nuovo che legge
   un puntatore C (`to_ptr`, `@ptr`, `Util.ptr_of`) inizia con `Guard.run`, altrimenti falliscono
-  `spec/notcurses/guard_coverage_spec.rb` (statico) e l'audit `spec/support/guard_audit.rb` (lotto 5).
+  `spec/notcurses/guard_coverage_spec.rb` (statico) e l'audit `spec/support/guard_audit.rb` (lotto 5). La spec
+  statica accetta come inizio anche `visual_guard` e `created = Guard.run`. Un suo secondo esempio chiede che in
+  `visual.rb` ogni lettura del puntatore del visual stia dentro il blocco di `visual_guard` (ICH-682).
 - Prima di Ruby 3.4 `Thread.handle_interrupt` non rinvia l'`Interrupt` di SIGINT, e Ruby consegna le interruzioni al
   ritorno dei metodi C. Per un'operazione che deve sopravvivere a un secondo Ctrl+C serve uno stato condiviso
   recuperabile, non una variabile locale (schema `@claims` di `release_native!`) (lotto 5).
@@ -144,7 +146,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `EventLoop`, fuori dalle operazioni, usa `Util.blocking`. Le due review della PR #66 hanno trovato il caso prima in
   `exclusive`, poi nei callback; le spec falliscono senza il fix solo con `bin/spec31` (lotto 31).
 - Un rinvio che legge la pila (`Guard.running_here?`) non vede un Fiber o un thread creato dal gestore `trap`, né un
-  altro thread che usa l'oggetto: chi usa un puntatore lo segna sull'oggetto (il pin di `Visual`, ICH-682). Un
+  altro thread che usa l'oggetto. I rimedi sono due, secondo l'oggetto. Su `Visual` chi usa il puntatore lo segna
+  sull'oggetto (il pin di `visual_guard`, ICH-682). Su piani e widget non c'è un pin: `Plane#close`,
+  `Plane#family_destroy` e `Widget#close` chiedono a `Guard.deferral` come chiudere, e con `:idle` la chiusura
+  aspetta in coda che nessuna operazione sia in corso nel processo (`Guard.defer_idle`, ICH-725). Un
   controllo e un inserimento in due chiamate (`any?`, poi `<<`) lasciano una finestra a un gestore `trap`, che gira
   al ritorno del metodo C: la coda di `Guard` è un Hash per identità, e `[]=` controlla e inserisce in una sola
   chiamata C (review della PR #77).
@@ -164,7 +169,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   processo di rspec (stub di `Process.exit!`, `Process.kill`, `Signal.trap`), come
   `spec/notcurses/init_exit_spec.rb` (lotto 8c).
 - La coverage varia di qualche centesimo fra una corsa e l'altra (da 98,33 a 98,41 % nel lotto 3): alcune righe
-  dipendono dai tempi dei thread.
+  dipendono dai tempi dei thread. Al 2026-12-15 il margine sulla soglia del 98 % delle righe (`minimum_coverage` in
+  `spec/support/coverage_profile.rb`) è dello stesso ordine: 98,08 % nel gate della PR #78, 98,11 % nella #79,
+  98,06 % nelle #80, #81 e #82.
 - Lo strumento Edit di Claude Code e il testo dei comandi Bash (anche un heredoc) trasformano `\u0301` e gli altri escape `\uXXXX` del testo nuovo nei caratteri veri;
   la forma con le graffe (`\u{1F1EE}`) resta. `spec/source_chars_spec.rb` lo trova: riscrivi gli escape con uno script
   che costruisce i caratteri dai codici, senza scriverli nel testo (lotto 8d). Vale anche per Write e per il testo da
@@ -185,9 +192,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (`gh run list --branch`). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un commit
   vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti dello
   snapshot» per un timeout di `archive.archlinux.org` non dipende dal codice: `gh run rerun <id> --failed`. Nel
-  lotto 27 la run è comparsa più di 10 minuti dopo il push: uno script aspetta la run dello SHA completo
-  (`gh run list --branch <branch> --json databaseId,headSha`; con lo SHA breve il confronto non trova niente) e poi
-  la segue con `gh run watch <id> --exit-status`.
+  lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè oltre il limite dell'attesa di
+  [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un confronto con `headSha` di
+  `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
 
 - Un processo nipote che eredita la pipe dell'output di un figlio tiene la pipe aperta finché vive: chi legge fino
   alla fine della pipe resta fermo anche dopo la morte del figlio. Prima di ICH-593 (lotto 9b) questo fermava
@@ -205,8 +212,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - `TracePoint` crea il punto d'interruzione che la prova vuole osservare: con il tracing `Array#<<` appare come
   chiamata C, senza il tracing la VM usa `opt_ltlt`. Un'eccezione iniettata a un `:c_return` non dimostra una finestra
   per un SIGINT reale (lotto 5).
-- `can_fade?` è false con l'output su `/dev/null`: le spec dei fade vanno in skip, quindi `FadeContext` si prova su un
-  terminale vero o si legge soltanto.
+- Con `COLORTERM=truecolor` `can_fade?` è vero anche con l'output su `/dev/null`: `notcurses_canfade` chiede la
+  palette modificabile oppure `rgb` (`notcurses.h:1725-1727`), e la variabile accende `rgb` (`termdesc.c:191-192`).
+  `bin/gate`, `bin/spec31`, `bin/mutate` e la CI la impostano: le spec di `fade_context_spec.rb` e dei fade di
+  `plane_spec.rb` girano nel processo di rspec e non vanno in skip. Nel gate la suite ha un solo pending (PR #82):
+  la spec di `qrcode` di `plane_spec.rb`, perché notcurses 3.0.17-3 di Arch è compilato senza qrcodegen.
 - `component_at(y, x)` trova sempre `root` sotto ogni punto: confronta con `equal` sul componente atteso oppure usa
   `not_to equal(root)` (lotto 12).
 - Le spec dell'egcpool di `plane_spec.rb` costano per le scritture sotto prova (più EGC da 6 MB con `Plane#putstr`,
@@ -214,7 +224,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   pool con la FFI diretta in `NcHelpers.fill_egcpool` (12 usi) ha tolto 2,4 s su 106,7 s, ed è stato scartato
   (2026-12-13).
 - Il mouse di `Notcurses::UI` si verifica dall'API pubblica con il terminale finto di `spec/integration/ui_pty_spec.rb`
-  (ncvt non ha un canale di input): un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
+  (su `ncvt` l'input arriva con `-i FILE`, e il mouse vuole anche `-p LxA`: [ambiente.md](ambiente.md), «Terminale
+  headless `ncvt`»). Sul terminale finto un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
   pressione, `ESC[<32;x;yM` movimento, `ESC[<0;x;ym` rilascio) e poi un tasto marcatore legato con `on_key`, che
   dice quando gli eventi prima sono stati consegnati; la preparazione di ogni scenario va in `app.post`, nel thread
   del ciclo (verify del lotto 40).
@@ -222,8 +233,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   sono già scaduti e svegliano il ciclo (lotto 13).
 - YARD: un `@` in un commento apre un tag sconosciuto (`@held`) e `--fail-on-warning` fallisce; il link a una classe
   annidata si scrive `{Direct::Image#initialize}`.
-- Nei prompt dei reviewer vieta i segnali al process group (`Process.kill(signal, 0)`) e tieni i comandi con `rm`
-  separati e brevi: gli hook li mettono in coda (lotto 7).
+- Nei prompt dei reviewer vieta i segnali al process group (`Process.kill(signal, 0)`); per `rm` vale la regola 24
+  (lotto 7).
 - La geometria di `scale: :scale` si legge da `ncvisual_geom`: un secondo calcolo con i `Float` di Ruby non dà lo
   stesso rettangolo del C, che lavora in `float` (lotto 6).
 - L'`open()` di una risorsa in un thread interno non dà la semantica di un'apertura bloccante: Ctrl+C interrompe
@@ -284,7 +295,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   prova.
 - Il `TracePoint` `:c_return` vede il ritorno di una funzione attaccata con ruby-ffi, con `method_id` uguale al nome
   dato ad `attach_function` (Ruby 3.1.7–4.0.7, ffi 1.17.4): una spec si può fermare su una chiamata C, come su
-  `dup2` in `direct_spec.rb` (lotto 37).
+  `dup2` in `direct_spec.rb` (lotto 37). Gli helper condivisi sono in `spec/support/nc_helpers.rb`:
+  `NcHelpers.raise_at_c_return` ferma un thread al primo ritorno di un metodo e gli manda `Thread#raise`,
+  `NcHelpers.with_other_thread_inside` esegue il blocco mentre un altro thread è dentro una `Guard.run`.
 - Per far fallire una funzione FFI in un processo figlio: `prepend` di un modulo sulla `singleton_class` di
   `Notcurses::FFI`. Il finto chiama la funzione vera con un argomento non valido (per `dup2`, `super(-1, to)`: `EBADF`
   senza toccare il fd 1) e non restituisce -1 da solo: `::FFI.errno` resterebbe quello di un'altra chiamata
@@ -329,9 +342,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   escape (`Metadata.relative_path_regex`). In un worktree con `+` nel nome (`bug+…`, `review+…`) il percorso non
   corrisponde, gli id restano assoluti e `--order rand:N` dà un ordine diverso da quello della CI. Per ripetere
   l'ordine della CI esporta l'albero in una directory senza `+` (`git archive <sha> | tar -x -C <dir>`, più il link
-  `notcurses/data`) e lancia rspec da lì: con il seme 55347 l'ordine è risultato uguale a quello della CI (PR #59,
-  lotto 11). Nel log della CI lo stderr arriva prima dei punti di rspec, che passano da uno stdout bufferizzato: la
-  posizione di un messaggio su stderr non dice in quale esempio è nato.
+  `notcurses/data`) e lancia da lì `bin/pspec --order rand:N`, come la CI, che divide la suite in 4 processi con un
+  solo seme; per un solo processo rosso basta il comando rspec che `bin/pspec` stampa nel log («ripeti il
+  processo»). Con un rspec solo e il seme 55347 l'ordine era risultato uguale a quello della CI della PR #59 (lotto
+  11), che non usava ancora `bin/pspec`. In quel log lo stderr arrivava prima dei punti di rspec, e la posizione di
+  un messaggio su stderr non diceva in quale esempio era nato; oggi `bin/pspec` scrive stdout e stderr di ogni
+  rspec nello stesso file di log, e l'osservazione non è stata ripetuta.
 - Con `queue_limit:` una spec che chiama `post` dal thread principale con la coda piena, prima del primo `run`, si
   blocca: il thread principale non è ancora il thread del ciclo, e attende un `run` che lui stesso dovrebbe avviare.
   Il blocco che ferma il ciclo va accodato da un altro thread o da un blocco già in coda (lotto 13). Una spec che
@@ -354,10 +370,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   differenza va letta. `Style/TrivialAccessors` cambia anche YARD: un `attr_reader` passa dai metodi agli attributi.
 - `.git-blame-ignore-revs` elenca i due commit di formattazione del lotto 15 per SHA: vale solo con il merge
   `--merge`, che li conserva. Un rebase, uno squash o un amend di quei commit lo svuota senza errori.
-- `spec/notcurses/guard_coverage_spec.rb` vuole `Guard.run` come prima istruzione di ogni metodo che legge `@ptr`,
-  anche un `@api private` chiamato da un trampolino (per esempio `Plane#maximize_callback`): senza, il gate
-  fallisce anche se il metodo gira già dentro `Util.guard` (lotto 33, ICH-637). Le eccezioni motivate stanno
-  nella lista `exceptions` della spec.
+- `spec/notcurses/guard_coverage_spec.rb` vuole `Guard.run` (oppure `visual_guard` o `created = Guard.run`) come
+  prima istruzione di ogni metodo che legge un puntatore (`to_ptr`, `@ptr`, `Util.ptr_of`), anche un `@api private`
+  chiamato da un trampolino (per esempio `Plane#maximize_callback`): senza, il gate fallisce anche se il metodo gira
+  già dentro `Util.guard` (lotto 33, ICH-637). Le eccezioni motivate stanno nella lista `exceptions` della spec;
+  quelle dell'esempio su `visual.rb` (letture del puntatore fuori da `visual_guard`) nella lista
+  `visual_pin_exceptions`.
+- Con `bin/spec31` gli esempi statici di `guard_coverage_spec.rb` vanno in pending: la spec salta il gruppo se
+  `require "prism"` fallisce, e `bin/spec31` installa solo rspec e ffi (con il suo `GEM_HOME` Ruby 3.1.7 non carica
+  `prism`, provato il 2026-12-15). Con bundle la gem c'è (`Gemfile.lock`, da `rubocop-ast`).
 - Ogni guard di un controllo che evita un crash (e ogni confine di una condizione, `< 0` contro `<= 0`) si prova
   prima della PR con un mutante che la toglie o la sposta: una spec deve diventare rossa. Una spec casuale non basta:
   nel lotto 38 senza la guard sui `wcwidth` negativi la suite restava verde (il `double free` di ICH-640 tornava),
@@ -383,8 +404,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   provare un `BUNDLE_GEMFILE` diverso nel `bundle exec` dello script, togli tutte e due le variabili all'avvio dello
   script, altrimenti lo script stesso si ferma sul Gemfile (lotto 39).
 - Una finestra di un gestore `trap` dentro un metodo del wrapper si prova con una `TracePoint(:line, :c_return)`
-  limitata alle righe del metodo, che in ogni punto rientra nel metodo come farebbe il gestore: lì Ruby consegna le
-  interruzioni (`guard_spec.rb`, `defer` rientrante; review della PR #77).
+  limitata alle righe del metodo, che in ogni punto rientra nel metodo come farebbe il gestore (`guard_spec.rb`,
+  `defer` rientrante; review della PR #77). La `TracePoint` prova più punti di quelli in cui il gestore gira
+  davvero, come dice la voce sulla `TracePoint` del lotto 5: in 200.000 righe di codice lineare sotto una raffica di
+  `USR1` (prova del 2026-12-15) il gestore non è mai girato dopo `h[k] = true` (Ruby 3.1.7, 3.4.12 e 4.0.7) né dopo
+  `a << 1` (3.4.12 e 4.0.7; su 3.1.7 nessuna consegna registrata), è girato dopo `a.push(1)` e, con una
+  `TracePoint(:c_return)` accesa, anche dopo `a << 1`. Una spec verde così prova che il metodo regge; una spec
+  rossa solo al ritorno di `<<` o di `[]=` non prova una finestra reale.
 - Una regola sull'ordine dentro un `ensure` («nessuna chiamata di metodo prima del distruttore») si prova con un
   controllo statico con Prism, non con una `TracePoint` che interrompe un solo metodo: nel lotto 45 (ICH-736) la spec
   che fermava il thread al secondo `null?` sul temporaneo non vedeva `if src && !plane.closed?`. Il controllo di
@@ -398,12 +424,17 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Un uso dopo la distruzione si prova dalla superficie agganciando le funzioni C che usano il puntatore
   (`Notcurses::FFI`) e contando le chiamate dopo `ncvisual_destroy`, stampate prima di eseguirle. Non conta una
   distruzione «durante la chiamata dell'utente»: rinviata all'uscita della `Guard.run` del metodo, avviene ancora
-  dentro la chiamata, dopo l'ultimo uso (verify del lotto 41, segnali mandati con `kill -USR1` dalla shell).
+  dentro la chiamata, dopo l'ultimo uso (verify del lotto 41, segnali mandati con `kill -USR1` dalla shell). Nella
+  suite lo fa `use!` di `spec/integration/close_guard_spec.rb`: il figlio esce con 6 prima di passare al C un
+  puntatore già liberato.
 - `closed?` di un oggetto con un proprietario (`Resource#closed?`: `@closed` oppure `@owner.closed?`) è vero anche
   solo perché il contesto è chiuso: dopo `Context#close` non prova che il wrapper abbia distrutto l'oggetto nel C.
   Una spec di distruzione aggancia il distruttore C (`ncvisual_destroy`) e, se conta l'ordine, anche
   `notcurses_stop`, nella stessa lista di eventi (lotto 46: con il solo `closed?` il mutante che saltava i visual in
   `Context#close` sopravviveva alle spec indicate).
+- Un rspec lanciato a mano vuole `< /dev/null`, come i comandi di [comandi.md](comandi.md): il thread di input di
+  notcurses legge il fd 0 (`spec/support/nc_helpers.rb`), e le spec «input da stdin chiuso» di
+  `spec/notcurses/context_spec.rb` si aspettano l'evento EOF, che da `/dev/null` arriva subito.
 
 ## Scelte di design chiuse
 
@@ -663,7 +694,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   sotto).
 - Ogni metodo di `Visual` occupa il visual (ICH-682, lotto 41, PR #77, scelta dell'utente del 2026-12-13 dopo i
   pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). Strada «PIN completo»: ogni metodo d'istanza
-  che usa il puntatore lo legge solo dentro `visual_guard`, dentro la sua `Guard.run`; un `close` da un altro thread,
+  che usa il puntatore lo legge solo dentro `visual_guard`, dentro la sua `Guard.run` (`decode` e `decode_loop` usano
+  solo `visual_guard`, senza `Guard.run`); un `close` da un altro thread,
   da un gestore `trap`, o da un Fiber o un thread creato dal gestore, trova `@in_use` non vuoto e lascia la
   distruzione all'uscita del pin. Un solo pin per chiamata: `point!`, `rotate` e `with_region` leggono le dimensioni
   con `Internal.pixel_dims(ptr)`, e `point!` prende il puntatore da un blocco dopo i controlli sugli interi. Opzione
@@ -684,7 +716,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `Guard.later`, come ICH-540) o `:idle` (un'operazione in corso non è sulla pila del chiamante, e il chiamante è in
   un trap o in un thread non principale: `Guard.defer_idle` mette un `Guard::IdleJob` nella coda `@pending`, eseguito
   quando `@ops` è vuoto). Vale per `Plane#close`, `Plane#family_destroy` e `Widget#close`; `Context#drop_planes`
-  solleva `ContextError` solo nel thread principale dentro un trap, e da un altro thread aspetta come prima. Il ramo
+  solleva `ContextError` solo nel thread principale dentro un trap. Da un altro thread entra in `Guard.run` come
+  prima: aspetta solo la fine di una chiamata senza GVL di un altro thread, non le operazioni in corso. Limite nello
+  YARD: un thread creato dal gestore (`Thread.new { nc.drop_planes }.join`) distrugge i piani mentre l'operazione
+  interrotta li usa. Il ramo
   `:idle` non entra in `Guard.run`: un Thread creato dal gestore durante una chiamata senza GVL aspetterebbe la
   porta del principale, fermo nel `join` (blocco provato, anche su `master`); per questo `family_destroy` fa lì a
   mano i controlli «chiuso, non posseduto, callback». Un `IdleJob` resta in coda finché non ha finito, ha un solo
@@ -710,6 +745,36 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   distrutto; prima la chiusura del visual lo trasformava in `ClosedError`, per caso. Scartati: il solo YARD che dice
   che `drop_planes` chiude anche i visual; un `ContextError` di `drop_planes` con un visual in uso (copre solo i
   visual e lascia aperta la corsa).
+- Glifo di arrivo dopo una scrittura fallita con l'egcpool pieno (ICH-591, lotto 29, PR #64, scelta dell'utente del
+  2026-12-06). Strada B: `Plane#restore_glyph!` riscrive un EGC di più di 4 byte con una sola copia nel pool
+  (`Plane#put_egc_colored`; [bug-notcurses.md](bug-notcurses.md), tabella «Piani»), e non costa niente quando la
+  scrittura riesce. Scartata la prova su una copia del piano con `Plane#rehearse!`: +20% su un EGC da 6 MB e circa
+  3 volte su 50 emoji ZWJ in un piano 60x200 (misure su `master` del 2026-12-06).
+- Coniugati indiani su Kitty e limite in byte delle righe di `LogView` (ICH-590 e ICH-596, lotto 32, PR #67, scelte
+  dell'utente del 2026-12-07):
+  - ICH-590: limite documentato più un metodo esplicito, `Notcurses.break_conjuncts(text)`, che l'applicazione
+    chiama solo su Kitty (su Ghostty peggiora il testo: lo YARD lo dice); nessuna scrittura del wrapper cambia il
+    testo da sola ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»). Scartati: ZWNJ automatico solo su Kitty,
+    ZWNJ automatico ovunque, la sola documentazione, il rifiuto del testo su Kitty.
+  - ICH-596: una sola keyword, `max_line_bytes:` di `LogView.new` (default 65 536, minimo 4, nessun alias), al posto
+    di `max_partial_bytes:`, mai uscita in una release. Vale per ogni riga, finita o no: due limiti diversi non hanno
+    una configurazione coerente, perché la riga non finita è già tagliata a ogni `append` (parere di
+    `trinity:deep-reasoner`). Oltre il limite restano gli ultimi byte del testo dopo l'ultimo `"\r"`; scartato
+    tenere l'inizio della riga.
+- Blit e stream `:pixel` su un piano esistente (lotti 43 e 44, PR #79 e #80):
+  - ICH-681 (scelte dell'utente del 2026-12-13 e del 2026-12-14): sul piano in rotazione il blit `:pixel` è
+    rifiutato prima del C con il `PlaneError` di `Context#check_not_rotating!`
+    (`Visual::Internal.keeping_glyphs_whole`); scartato documentare il limite come non supportato. `Visual#stream`
+    è nel fix, anche se la issue nominava solo `Visual#blit`, con la sua guardia
+    (`Visual::Internal.stream_not_rotating!`). Restano permessi i blitter di celle e il blit `:pixel` con
+    `child: true` ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
+  - ICH-636 (scelte dell'utente del 2026-12-14): perimetro «dentro il piano». `y:` e `x:` simbolici allineano il
+    bitmap dentro l'area che il piano aveva prima del blit, come i blitter di celle e `child: true`
+    ([bug-notcurses.md](bug-notcurses.md), tabella «Visual»); per allineare nel genitore serve `child: true` sul
+    genitore. Scartati: correggere solo `:top` e `:left`; l'allineamento nel genitore, come dice il commento del C
+    (`visual.c:1044-1047`). Se un callback di resize di un figlio sposta il piano durante il blit o un frame dello
+    stream, sugli assi simbolici vale l'area di prima (`Visual::Internal.moved_since`); scartato: il move del
+    callback ridefinisce l'origine.
 
 ## Review
 
@@ -763,11 +828,17 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   `[gpt-model: ...]`.
 - Un reviewer GPT può finire senza report. Cause viste nel 2026-11: il tunnel SSH verso LiteLLM (porta 4000, host
   `litellm-vps`) cadeva dopo pochi minuti, con `ssh` uscito con 144 e nessun errore; il modello rispondeva
-  `usage_limit_reached` (si vede con una richiesta diretta al proxy); il subagente non chiamava l'hand-back. Prima di
-  rilanciare manda all'agente `SendMessage` con la richiesta del report: dopo una caduta del tunnel ha recuperato il
-  report. Se l'agente risponde con il solo testo, il secondo messaggio chiede la chiamata al tool `SubagentHandback`
-  e dice che il testo della risposta non arriva a nessuno. Se l'agente si ferma ancora, ripiega su
-  `trinity:reviewer`, oppure lancia un agente nuovo con l'istruzione esplicita di consegnare il report.
+  `usage_limit_reached`; il subagente non chiamava l'hand-back. Il tunnel esiste solo sulle macchine con la variabile
+  `LITELLM_SSH_TUNNEL` (hook `hooks/litellm/litellm-ensure-up.sh` di Trinity). Sulla macchina dove gira il proxy la
+  causa non vale (controllato il 2026-12-15: unit utente `litellm.service` attiva, `127.0.0.1:4000` in ascolto,
+  variabile non impostata, nessuna unit `litellm-tunnel.service`): lì il proxy si controlla con
+  `systemctl --user status litellm.service` e `curl http://127.0.0.1:4000/health/liveliness`. Per prima cosa cerca
+  `usage_limit_reached` in fondo al file di output dell'agente: se c'è, non mandargli messaggi e riporta all'utente
+  l'ora di `resets_at` (comandi `3_independent-review` e `4_review-fix-loop` di Trinity). Solo se quell'errore non
+  c'è, prima di rilanciare manda all'agente `SendMessage` con la richiesta del report: dopo una caduta del tunnel ha
+  recuperato il report. Se l'agente risponde con il solo testo, il secondo messaggio chiede la chiamata al tool
+  `SubagentHandback` e dice che il testo della risposta non arriva a nessuno. Se l'agente si ferma ancora, ripiega
+  su `trinity:reviewer`, oppure lancia un agente nuovo con l'istruzione esplicita di consegnare il report.
 - Il subagente di verify di un reviewer può lasciare un file non tracciato nel checkout principale (lotto 24: `e`,
   una riga di grep): dopo una review controlla anche `git status` del checkout principale, non solo il worktree di
   review.

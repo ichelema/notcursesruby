@@ -35,8 +35,9 @@ voce.
   sono falliti con `InitError` («un Notcurses::Context è già attivo»). In locale lo stesso seme e lo stesso ordine
   (albero esportato senza `+`, vedi [lezioni.md](lezioni.md), «Test e coverage») con Ruby 3.4.12 danno 1653/0, e la
   spec da sola passa 40 volte su 40. Causa non trovata; il rilancio del job (`gh run rerun <id> --failed`) è verde.
-- **Blocco non riprodotto in `spec/notcurses/ui/event_loop_spec.rb:716`** (lotto 3, `Thread#kill` durante la pulizia
-  di `run`). Alla chiusura del lotto 7 la prima suite su `master` si è fermata lì una volta, con un `F` iniziale in
+- **Blocco non riprodotto in `spec/notcurses/ui/event_loop_spec.rb`**, nell'esempio «un Thread#kill del thread di run
+  mentre la pulizia aspetta il thread di input arriva a pulizia finita» (lotto 3). Alla chiusura del lotto 7 la prima
+  suite su `master` si è fermata lì una volta, con un `F` iniziale in
   `spec/ci_workflow_spec.rb:8` senza messaggio (rspec fermato prima del riepilogo). L'esempio passa da solo 5 volte su
   5 e la suite in ordine definito passa. Lo script di verifica ora ha un timeout per suite.
 - **Blocco non spiegato della suite locale del 2026-11-23** (`--order rand:4242`, Ruby 4.0.7, 886 esempi finiti).

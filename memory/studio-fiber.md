@@ -1,8 +1,8 @@
 # Studio ICH-600 — Fiber al posto dei thread in `Notcurses::UI`
 
 - Data: 2026-11-24. Base: `master` `6923f2c`. Branch: `improvments/ICH-600-opus`.
-- Stato: **approvato dall'utente il 2026-11-24**, con le scelte D1–D6 (sezione 6). Il codice finale lo scrivono le
-  issue di implementazione (sezione 7).
+- Stato: **approvato dall'utente il 2026-11-24**, con le scelte D1–D6; D7 è del 2026-11-27 (ICH-606), D8 e D9
+  sono di ICH-607 (sezione 6). Il codice finale lo scrivono le issue di implementazione (sezione 7).
 - Prototipo e misure: `benchmark/fiber/` (`run.rb`, `app.rb`, `scheduler.rb`, `hook.rb`). ICH-606 ha tolto
   `fiber_app.rb` (si legge con `git show b855f39:benchmark/fiber/fiber_app.rb`), e da allora `run.rb` misura lo
   scheduler finale (`Notcurses::UI::Scheduler`); `scheduler.rb` resta per `hook.rb`.
@@ -109,7 +109,7 @@ Causa: Ruby passa dall'hook solo `rb_nogvl` con il flag `RB_NOGVL_OFFLOAD_SAFE` 
 
 ## 3. Fatti trovati
 
-1. `Context#get` attende con `IO#wait_readable` (`context.rb:1742`): sotto uno scheduler è già cooperativo, senza
+1. `Context#get` attende con `IO#wait_readable`: sotto uno scheduler è già cooperativo, senza
    cambi al wrapper.
 2. Gli hook obbligatori sono quattro (`block`, `unblock`, `kernel_sleep`, `io_wait`); `fiber` serve a
    `Fiber.schedule`. Ruby 4.0 scrive «Scheduler should implement #fiber_interrupt» su stderr a
@@ -134,7 +134,7 @@ Causa: Ruby passa dall'hook solo `rb_nogvl` con il flag `RB_NOGVL_OFFLOAD_SAFE` 
 8. Con uno scheduler già attivo (per esempio dentro `Async { }`), `Fiber.set_scheduler` chiude quello vecchio
    (`scheduler.c`, `rb_fiber_scheduler_set`). Dentro async la chiusura termina anche il task che chiama `run`
    (inferenza da async 2.46.0, `scheduler.rb:129-173`, non eseguito). `IO.select` di oggi
-   (`event_loop.rb:332`) sotto uno scheduler senza l'hook `io_select` (3.1) ferma tutto il reactor.
+   (`EventLoop#cycle`) sotto uno scheduler senza l'hook `io_select` (3.1) ferma tutto il reactor.
 
 Fatti provati nel lotto 17 (ICH-606, 2026-11-27), su Ruby 3.1.7, 3.4.12 e 4.0.7:
 
@@ -212,16 +212,17 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
    ricevono `Stop` e i loro `ensure` girano. Un'eccezione non gestita di un task esce da `run` dopo la pulizia, come
    quella di un handler (D3). Un task che legge un flusso sempre pronto deve cedere il ciclo (`task.pass`).
    Dentro `run` funziona anche `Fiber.schedule`.
-5. **Callback C.** Fatto in ICH-604 (PR #39, merge `185cb82`): `Util.guard` esegue il blocco con `Util.blocking`.
-   L'helper esegue il blocco e basta se `Fiber.current_scheduler` è `nil` (nessuno scheduler, oppure Fiber già
+5. **Callback C.** Fatto in ICH-604 (PR #39, merge `185cb82`): `Util.guard` esegue il blocco con `Guard.blocking`,
+   che usa `Util.blocking` e su Ruby 3.1 segna il Fiber dell'operazione in `OP_FIBER` (ICH-541). `Util.blocking`
+   esegue il blocco e basta se `Fiber.current_scheduler` è `nil` (nessuno scheduler, oppure Fiber già
    bloccante); altrimenti usa `Fiber.blocking` da 3.2 e un Fiber bloccante nuovo su 3.1. `Fiber.current.blocking?` non
    basta: è falso in ogni `Fiber.new` anche senza scheduler (finding 1 della review di ICH-604). I cinque
-   `::FFI::Function.new` sono `visual.rb:1164`, `plane.rb:481`, `plane.rb:4009` (`NOOP_FADER`, restituisce solo 0),
-   `widgets/tree.rb:123`, `widgets/tabbed.rb:462`. Quattro su cinque passano già da `Util.guard`, che può ospitare
-   la guardia: `visual.rb:1165`, `plane.rb:482`, `widgets/tabbed.rb:463` e `widgets/tree.rb:365` (in `draw_item`,
-   chiamato dal trampolino); fa eccezione solo `NOOP_FADER`. `Util.guard` ha anche un quinto chiamante,
-   `fd_plane.rb:204`, nel thread di lettura di `FdPlane`: lì il Fiber è già bloccante e la guardia non fa niente. Il
-   Fiber di ripiego su 3.1 cambia `Fiber.current` e i valori locali al Fiber dentro il callback.
+   `::FFI::Function.new` sono in `Visual#stream_function`, `Plane.ruby_resize_function`, `NOOP_FADER` di `plane.rb`
+   (restituisce solo 0), nel costruttore di `Tree` (`widgets/tree.rb`) e in `Tab#initialize` (`widgets/tabbed.rb`).
+   Quattro su cinque passano già da `Util.guard`, che può ospitare la guardia: `Visual#stream_function`,
+   `Plane.ruby_resize_function`, `Tab#initialize` e `Tree#draw_item` (chiamato dal trampolino); fa eccezione solo
+   `NOOP_FADER`. `Util.guard` ha anche un quinto chiamante, `FdPlane#run`, nel thread di lettura di `FdPlane`: lì il
+   Fiber è già bloccante e la guardia non fa niente. Il Fiber di ripiego su 3.1 cambia `Fiber.current` e i valori locali al Fiber dentro il callback.
 6. **`FdPlane` e `Subprocess`.** Restano come sono: si usano anche senza `Notcurses::UI`, e cambiarli rompe l'API
    della Fase 2. Nella UI un pipe o un socket si legge in un task.
 7. **Warning di Ruby 4.0.** Lo scheduler consuma il warning di `IO::Buffer` all'avvio (D6): dopo, Ruby non lo
@@ -253,6 +254,8 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
 | D5 | Scheduler già attivo (Async) | `run` solleva `Error`; la cooperazione diventa una issue a parte se serve | `run` coopera con lo scheduler presente |
 | D6 | Warning di `IO::Buffer` (Ruby 4.0) | lo scheduler lo consuma all'avvio | solo documentato nello YARD |
 | D7 | `run` annidato in un handler (ICH-606, 2026-11-27) | permesso: `Error` solo con lo scheduler di un'altra libreria; i task del run esterno restano fermi fino alla fine del run annidato | `Error` anche per un `run` annidato (D5 alla lettera) |
+| D8 | `Task#wait` e `Task#stop` (ICH-607, PR #41) | `wait` su un task non finito, da un handler o fuori da `run`, solleva `Error` e consiglia `app.async { task.wait }` (attenderebbe nel ciclo che lo fa avanzare); dà `nil` per un task fermato o uscito con un'eccezione. `stop` consegna `Task::Stop` subito, l'`ensure` gira prima del ritorno; da un altro thread solleva `Error` e consiglia `post { task.stop }` | non riportata nella PR #41 |
+| D9 | `Task::Stop` e `async` (ICH-607, PR #41) | `Task::Stop < Exception` è pubblica e sostituisce la `Scheduler::Stop` privata, anche per `Fiber.schedule`; `async` durante `run` da un altro thread solleva `Error` e consiglia `post { async { ... } }`; `examples/demo.rb` legge il figlio con `IO.popen` in un task, al posto di `Subprocess` e `post`, e l'`ensure` del task manda TERM al figlio | non riportata nella PR #41 |
 
 ## 7. Issue di implementazione
 
@@ -262,7 +265,7 @@ Create in Linear il 2026-11-24 con la conferma dell'utente, in Backlog, priorit�
 | --- | --- | --- | --- |
 | ICH-604 | Improvement | Guardia «blocking» dei callback C sincroni (punto 5). Fatta: PR #39, merge `185cb82` | blocca ICH-606 |
 | ICH-606 | Improvement | Scheduler di `EventLoop` (punti 1, 2, 7; D1, D4–D6), con `benchmark/fiber/run.rb` adattato al codice finale. Fatta: PR #40, merge `e524c00` | bloccata da ICH-604, blocca ICH-607 |
-| ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte dell'utente sono nel commento della issue | bloccata da ICH-606 |
+| ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte dell'utente sono D8 e D9 (sezione 6) | bloccata da ICH-606 |
 | ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio. Fatta: lotto 19, PR #48, merge `41a9e16` ([prestazioni.md](prestazioni.md)) | — |
 
 Su ICH-602 un commento riporta la misura dell'hook `blocking_operation_wait` (sezione 2).

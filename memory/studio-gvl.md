@@ -1,10 +1,14 @@
 # Studio ICH-602 — rilascio del GVL nelle scritture sul terminale
 
 - Data: 2026-11-28. Base: `master` `386b237`. Branch: `improvments/ICH-602-opus`.
+- Stato: implementato da ICH-609 (lotto 21, PR #50), ICH-611 (lotto 22, PR #51), ICH-610 (lotto 23, PR #52) e
+  ICH-612 (lotto 25, PR #54). Le sezioni 1–7 sono lo studio e il design di partenza; il codice finale è descritto nelle
+  sezioni 8–10, che prevalgono dove si contraddicono.
 - Perimetro (scelta dell'utente del 2026-11-28): tutte le scritture sul terminale, anche quelle di `Direct`.
-- Prototipo e misure: `benchmark/gvl/` (`term.rb`, `run.rb`, `app.rb`, `facts.rb`, `facts_app.rb`; uso
-  nell'intestazione di ogni file). Nessun cambio in `lib/`: il modo `blocking` ridichiara le funzioni C con
-  `blocking: true` solo nel processo figlio del prototipo.
+- Prototipo e misure: `benchmark/gvl/` (`term.rb`, `run.rb`, `app.rb`, `facts.rb`, `facts_app.rb`, `scroll.rb`,
+  `scroll_app.rb`; uso nell'intestazione di ogni file). `gate.rb` ha solo i contatori della porta di
+  `lib/notcurses/guard.rb` (sezione 8). Nello studio nessun cambio in `lib/`: il modo `blocking` ridichiara le funzioni
+  C con `blocking: true` solo nel processo figlio del prototipo.
 - Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](comandi.md)). Terminale
   finto in un processo separato, schermo 200x60, che legge a velocità fissa dopo l'init
   ([prestazioni.md](prestazioni.md), «Metodo»).
@@ -64,7 +68,7 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
 | Percorso | Scrittura C | Funzioni FFI senza `blocking: true` (esempi) | Aspetta il terminale |
 | --- | --- | --- | --- |
 | A1 frame intero | buffer `nc->rstate.f`, poi una `blocking_write` (`render.c:1361`, `fbuf.h:271-297`: `write` più `poll` senza timeout, ripete su `EINTR` e `EAGAIN`) | `ncpile_rasterize`, `notcurses_refresh`, `ncpile_render_to_file` | sì |
-| A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1807-1808`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato) |
+| A2 frame dal C | `notcurses_render` chiamata dal C (`notcurses.c:1807-1808`, `fade.c:142-148`) | `ncplane_scrollup` sullo stdplane, le fade senza fader | sì (non misurato nello studio; misurato nella PR #50) |
 | A3 frame dentro una scrittura | ogni a capo sullo stdplane che scorre chiama `notcurses_render` dentro `ncplane_put` (`notcurses.c:1978-1981`) | le 14 `ncplane_put*` e le 36 inline di `inline_reimpl.rb` | sì |
 | B escape breve | `fbuf_finalize`/`fbuf_flush` (`fbuf.h:302-329`) | `notcurses_cursor_enable`, `ncdirect_set_fg_rgb`, `ncdirect_set_styles` | solo con il buffer del pty pieno (fatto 15) |
 | C escape breve | `tty_emit` (`internal.h:1087-1096`) | `notcurses_cursor_disable`, `notcurses_mice_enable`, schermo alternativo | solo con il buffer del pty pieno (fatto 15) |
@@ -87,7 +91,7 @@ intervalli sono quelli osservati nelle corse dello studio e della review, non li
 
 1. **Con `blocking: true` il blocco di un `FdPlane` scrive sulla pila mentre il render è nel C**: 1995–2147 `putstr`
    del blocco iniziano dentro 20 render (con 2 ms di margine dalla chiamata C), su 2062–2221; oggi 0. Nessun crash
-   in queste prove, ma la man page lo vieta, e lo YARD di `FdPlane` (`fd_plane.rb:22-31`) promette oggi che il blocco
+   in queste prove, ma la man page lo vieta, e lo YARD di `FdPlane` promette oggi che il blocco
    e le chiamate C del thread principale non si sovrappongono.
 2. **I task di `app.async` restano fermi per tutto il render anche con `blocking: true`; i thread no**: con un ciclo
    che fa un render a ogni giro, la pausa massima di un task è 147–150 ms con `blocking: true`, quella di un thread
@@ -148,7 +152,7 @@ intervalli sono quelli osservati nelle corse dello studio e della review, non li
 13. In un gestore `trap` funzionano `Mutex#try_lock`, `owned?`, `locked?`, `unlock`, `Monitor#enter` di un monitor già
     posseduto, `Monitor#try_enter`, `sleep`, `Thread.pass` e `Queue#push`. Solleva solo `Mutex#lock` (e
     `synchronize`, fatto 5).
-14. **La porta esclusiva (sezione 4, prototipo `gate.rb`) regge sul wrapper vero**, sulle tre versioni:
+14. **La porta esclusiva (sezione 4, nel prototipo `gate.rb` di allora) regge sul wrapper vero**, sulle tre versioni:
     - nessuna chiamata `ncplane_*`, `ncpile_*`, `nccell_*` o `notcurses_*` di un altro thread inizia durante un
       rasterize senza GVL (la sonda, `WATCHED` in `facts_app.rb`, osserva solo questi prefissi; le altre funzioni passano da
       `Guard.run` come queste, ma non sono osservate), nello scenario del fatto 1 e in una
@@ -166,7 +170,7 @@ intervalli sono quelli osservati nelle corse dello studio e della review, non li
       anche da un task di `EventLoop` su Ruby 3.1.7;
     - un `trap` che chiama il wrapper mentre un altro thread fa il render aspetta alla porta (114–239 ms) e riesce;
     - il thread di input aspetta alla porta come oggi aspetta il GVL: una lettura per render. `InputReader#pump`
-      (`input_reader.rb:242`) passa da `Context#getvec_into` (`context.rb:1714-1721`), che apre una `Guard.run`.
+      passa da `Context#getvec_into`, che apre una `Guard.run`.
 15. **Con il buffer del pty pieno anche le escape brevi aspettano il terminale, e tengono il GVL.** Con il lettore fermo
     per 1,5 s, `cursor_enable` e `cursor_disable` alternate tornano subito per 2193 chiamate, circa 19,7 KB nel buffer
     del kernel. La 2194ª resta ferma 1671–1678 ms, finché il lettore riprende e libera spazio. Con `mice_enable` e
@@ -184,7 +188,12 @@ Context#render, Plane#render_pile(rasterize: true), Context#refresh
 altri thread e gestori trap: Guard.run → aspettano all'ingresso (sleep a passi di 0,2 ms) finché la porta è di un altro thread
 ```
 
-Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel commento. Fatti in parentesi.
+Nel codice finale `ncpile_render` gira fuori da `Guard.exclusive` (sezione 8), e `Context#render` e
+`Plane#render_pile` chiamano `raise_callback_errors!` dopo la sezione esclusiva; `Context#refresh` e lo scroll dello
+stdplane lo chiamano dentro.
+
+Il prototipo era `benchmark/gvl/gate.rb`; dal lotto 21 il protocollo e gli invarianti sono nel commento di
+`lib/notcurses/guard.rb`, e `gate.rb` ha solo i contatori. Fatti in parentesi.
 
 1. **Porta esclusiva in `Guard`.** Accanto a `@ops` e `@pending`, tre campi: `@gate` (un `Mutex` preso solo con
    `try_lock`), `@exclusive` (il thread dentro la chiamata senza GVL) e `@waiting` (chi aspetta all'ingresso).
@@ -195,22 +204,24 @@ Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel 
    - Il proprietario è il thread, non il Fiber: i callback dentro la chiamata passano la porta anche su Ruby 3.1
      (fatti 12, 14).
    - L'attesa usa `sleep`, che funziona in un `trap` (fatto 13); un `Mutex` o un `Monitor` no (fatto 5).
-   - Alla fine della chiamata, se qualcuno ha aspettato, il thread cede il GVL al più 2 ms, fuori dal conteggio delle
-     operazioni. Senza la cessione, in un ciclo di render stretto chi aspetta non entra mai. Dentro il conteggio, il
-     render del blocco di `FdPlane` tiene sempre il GVL.
+   - Alla fine della chiamata, se qualcuno ha aspettato, il thread cede il GVL al più 2 ms, senza che la sua operazione
+     conti per l'esclusiva (resta in `@ops`, ma `Guard.exclusive` sottrae `@handing`: sezione 9). Senza la cessione, in
+     un ciclo di render stretto chi aspetta non entra mai. Se la cessione contasse, il render del blocco di `FdPlane`
+     terrebbe sempre il GVL.
    - Il prototipo sostituisce `Guard.run` con una copia più l'attesa. La issue scrive le stesse righe in `guard.rb`.
-2. **Le chiamate che passano dalla porta (D4):** `Context#render` (`context.rb:649-656`, le due metà chiamate dal
-   wrapper e non più da `FFI.notcurses_render`), `Plane#render_pile` (`plane.rb:963-977`, quindi anche fade, pulse ed
-   `EventLoop`), `Context#refresh` (`context.rb:664-673`) e `Plane#scrollup` sullo stdplane (una chiamata C con un
-   render dentro: `notcurses.c:1795-1811`). Funzioni gemelle nella Fase 1, con lo stesso simbolo C:
-   `attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, ..., blocking: true`, `notcurses_refresh_nogvl` e
-   `ncplane_scrollup_nogvl` (regola 1). `inline_reimpl.rb:95-99` resta com'è. Il prototipo fa passare dalla porta solo
-   `Context#render` e `Context#refresh`: `Plane#render_pile` e `Plane#scrollup` non sono provati, e li prova ICH-609
-   (sezione 5).
+2. **Le chiamate che passano dalla porta (D4):** `Context#render` (le due metà chiamate dal wrapper e non più da
+   `FFI.notcurses_render`), `Plane#render_pile` (quindi anche fade, pulse ed `EventLoop`), `Context#refresh` e
+   `Plane#scrollup` sullo stdplane (una chiamata C con un render dentro: `notcurses.c:1795-1811`). Funzioni gemelle
+   nella Fase 1, con lo stesso simbolo C: `attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, ...,
+   blocking: true`, `notcurses_refresh_nogvl` e `ncplane_scrollup_nogvl` (regola 1). `FFI.notcurses_render` di
+   `inline_reimpl.rb` resta com'è. Il prototipo faceva passare dalla porta solo `Context#render` e `Context#refresh`.
+   Nel codice finale le gemelle `_nogvl` sono sette: le tre sopra, `ncplane_scrollup_child_nogvl` (PR #50) e, dal
+   lotto 22, `ncplane_putc_yx_nogvl`, `ncplane_putegc_yx_nogvl` e `ncplane_hline_interp_nogvl` (sezione 9).
 3. **Eccezioni asincrone:** la sezione esclusiva gira in `Thread.handle_interrupt(Object => :never)`, compreso
-   `raise_callback_errors!`. Un `Thread#raise`, un `Timeout` o un `Interrupt` arrivano all'uscita della sezione, dopo
-   il valore di ritorno e `raise_callback_errors!` (per costruzione: il fatto 3 misura i tempi e il frame); senza,
-   arrivano dentro ruby-ffi al ritorno del C e il valore di ritorno si perde. Il SIGVTALRM con cui Ruby sveglia il
+   `raise_callback_errors!` (nel codice finale solo in `Context#refresh` e nello scroll dello stdplane, non in
+   `Context#render` e `Plane#render_pile`). Un `Thread#raise`, un `Timeout` o un `Interrupt` arrivano all'uscita della
+   sezione, dopo il valore di ritorno (per costruzione: il fatto 3 misura i tempi e il frame); senza, arrivano dentro
+   ruby-ffi al ritorno del C e il valore di ritorno si perde. Il SIGVTALRM con cui Ruby sveglia il
    thread fa tornare prima la `write`: la chiamata esce quando il kernel ha preso il frame, che arriva intero al
    terminale dal buffer del pty (fatto 3, anche nel modo `gate`). Su Ruby 3.1–3.3 l'`Interrupt`
    di un segnale non si rinvia (ICH-539): resta il comportamento del fatto 3, che non tocca lo stato C. Nessuna
@@ -219,17 +230,12 @@ Il prototipo è `benchmark/gvl/gate.rb`, con il protocollo e gli invarianti nel 
    durante il render (fatto 2): lo YARD di `EventLoop` lo scrive.
 5. **Thread di input:** aspetta alla porta come oggi aspetta il GVL (fatto 14). notcurses permetterebbe la lettura
    durante il render (`notcurses_input(3)`), ma il vantaggio è piccolo: una lettura per render, oggi come domani.
-6. **Regola 3**, testo nuovo: «notcurses non è thread-safe e il wrapper non serializza i metodi: un contesto e i suoi
-   oggetti si usano da un thread alla volta, e le sequenze (scrittura più render) le sincronizza chi usa più thread.
-   Il wrapper garantisce solo che il rilascio del GVL non faccia sovrapporre due chiamate C: una chiamata che aspetta
-   il terminale rilascia il GVL solo da `Guard.exclusive`, cioè se nessun altro thread è dentro un'operazione del
-   wrapper, e intanto le operazioni degli altri thread aspettano all'ingresso di `Guard.run`. Le scritture brevi
-   tengono il GVL: aspettano il terminale solo con il buffer del pty già pieno. Ogni funzione nuova con
-   `blocking: true` che tocca lo stato del contesto passa da
-   `Guard.exclusive`.» La scelta chiusa della Fase 2 in [lezioni.md](lezioni.md) («le scritture brevi e il render non
-   rilasciano il GVL») cambia allo stesso modo.
-7. **Documentazione:** `lib/notcurses.rb:11-17`, lo YARD di `FdPlane` (`fd_plane.rb:22-31`: la promessa resta vera,
-   con la porta) e di `Subprocess`, `input_reader.rb:20-26`, `ui/event_loop.rb:88-99`, `CHANGELOG.md`.
+6. **Regola 3**: il testo nuovo è nella regola 3 di [regole.md](regole.md), che oggi ha in più il veto dei callback di
+   resize, la condizione «nessun altro thread in `"run"`» e le scritture lunghe di `Direct`. La scelta chiusa della
+   Fase 2 in [lezioni.md](lezioni.md) («le scritture brevi e il render non rilasciano il GVL») cambia allo stesso modo.
+7. **Documentazione:** il commento «Thread safety» di `lib/notcurses.rb`, lo YARD di `FdPlane` (la promessa resta
+   vera, con la porta) e di `Subprocess`, il commento di classe di `InputReader`, lo YARD di `UI::EventLoop`,
+   `CHANGELOG.md`.
 8. **Fuori dalla prima issue (D4):** il frame di `Visual#stream` (annidato, tiene il GVL), le scritture che fanno
    scorrere lo stdplane (A3: servirebbe
    `blocking: true` su `ncplane_putegc_yx`, cioè un rilascio per ogni EGC; con un thread che calcola una chiamata senza
@@ -240,7 +246,7 @@ Opzioni scartate:
 
 | Opzione | Perché no |
 | --- | --- |
-| Solo `blocking: true`, con una regola scritta (P3) | Il blocco di `FdPlane` e `Subprocess` scrive sulla pila durante il render (fatto 1): l'esempio di `fd_plane.rb:54-61` diventa una corsa nel C |
+| Solo `blocking: true`, con una regola scritta (P3) | Il blocco di `FdPlane` e `Subprocess` scrive sulla pila durante il render (fatto 1): l'esempio dello YARD di `FdPlane` diventa una corsa nel C |
 | Opzione del contesto con la regola: con l'opzione accesa `FdPlane` e `Subprocess` passano i dati con `post` (parere di `gpt-bridge:deep-reasoner`) | Sicura solo se l'applicazione cambia il suo codice; la porta dà la stessa sicurezza senza cambi |
 | Un `Monitor` per contesto in ogni `Guard.run` (P1) | È di un Fiber: un callback su Ruby 3.1 o un task sospeso dentro un'operazione riceve `ThreadError` (fatto 12); non si prende in un `trap` (fatto 5); costa +19–22% su `move_cursor` (fatto 7) |
 | Un `Monitor` attorno al render e al blocco di `FdPlane` (P2) | Gli stessi limiti del Fiber e del `trap`; il render aspetta tutto il blocco dell'utente; i thread dell'applicazione restano scoperti |
@@ -252,8 +258,8 @@ Opzioni scartate:
 - Ctrl-C (SIGINT) durante un render con `blocking: true`: SIGINT è bloccato nel thread durante la `write`
   (`unixsig.c:273-275`) e Ruby sveglia il thread con SIGVTALRM come per `Thread#raise`, quindi il comportamento
   dovrebbe essere quello del fatto 3. È un'inferenza dal codice.
-- La misura del percorso A2 (`Plane#scrollup` sullo stdplane, ICH-609) e i frame più grandi: colori RGB diversi in ogni cella (circa 40
-  byte per cella, circa 480 KB a 200x60, stima dal codice) e sprixel.
+- I frame più grandi: colori RGB diversi in ogni cella (circa 40 byte per cella, circa 480 KB a 200x60, stima dal
+  codice) e sprixel.
 - Un crash o un frame sbagliato causati dalla sovrapposizione del fatto 1: lo studio non li cerca, la man page basta.
 - Perché `Direct#putstr` di 12 KB non aspetta mentre il frame di 12 KB di `Context` sì (sezione 2). Una sonda fuori
   dal prototipo indica il modo cooked del tty di `Direct`: una `write` di 12 KB torna in 0,1 ms con il tty in modo
@@ -262,17 +268,18 @@ Opzioni scartate:
 - Perché su Ruby 3.1.7 6 render su 20 tengono il GVL quando il blocco di `FdPlane` scrive (fatto 14): l'altro thread è
   quasi sempre all'inizio di un'operazione (`Widget#plane`). Un'attesa di 2 ms della fine dell'operazione in corso non
   cambia il risultato (14–19 su 20) ed è tolta dal prototipo.
-- `Plane#render_pile` e `Plane#scrollup` con la porta: `gate.rb` non li cambia (fa passare dalla porta solo
-  `Context#render` e `Context#refresh`). `render_pile` chiama `raise_callback_errors!` fra le due metà (`plane.rb:963-977`),
-  `scrollup` cambia il piano e poi fa il render nello stesso C. Li prova ICH-609.
-- Il ramo `settle` dell'attesa all'ingresso di `Guard.run`: c'è nel codice di `gate.rb`, ma nessuna prova lo fa
-  scattare.
-- Un `fork` da un altro thread durante una chiamata esclusiva: dal codice di `gate.rb` il figlio eredita `@exclusive`
-  di un thread che non esiste e `@gate` chiuso, e ogni `Guard.run` del figlio aspetta per sempre (review della PR #47,
-  non riprodotto). ICH-609 azzera la porta nell'hook di `_fork`, o smette di aspettare se il thread proprietario non è
-  vivo.
+- Il ramo `settle` dell'attesa all'ingresso di `Guard.run` (toglie la propria operazione e chiude gli oggetti in
+  coda prima di aspettare): lo studio non lo fa scattare.
 - Un `Interrupt` di un segnale su Ruby 3.1–3.3 dentro la sezione esclusiva o durante la cessione del GVL: la pulizia
-  della porta guarda lo stato (`@gate.owned?`), ma la finestra non è provata.
+  della porta guarda lo stato (`@gate.owned?`). `hand_off` è provato con eccezioni sollevate dagli spec
+  (`spec/notcurses/guard_spec.rb`, «un'eccezione che interrompe hand_off non perde le chiusure...»), non con
+  l'`Interrupt` vero di un segnale.
+
+Provati dopo lo studio: `Plane#render_pile` con la porta (`spec/notcurses/release_gvl_spec.rb`, «render_pile scrive con
+ncpile_rasterize_nogvl...»), `Plane#scrollup` sullo stdplane (`spec/integration/gvl_spec.rb`, «Plane#scrollup sullo
+stdplane che scorre lascia girare un altro thread Ruby...») e il `fork` da un altro thread durante una chiamata
+esclusiva (`gvl_spec.rb`, «un fork mentre un altro thread scrive il frame senza GVL lascia usare il wrapper nel
+figlio»; `Guard.reset_gate_after_fork`).
 - Kitty, Ghostty, ssh e macOS: le misure girano su un pty finto su Linux.
 
 ## 6. Decisioni dell'utente (2026-11-28)

@@ -34,11 +34,11 @@ con «utente» sono state decise dall'utente con AskUserQuestion il 2026-11-15.
 | File | Contenuto |
 | --- | --- |
 | `spec/graphics/terminal_spec.rb` | le spec grafiche, gruppo con `if: ENV["NC_GRAPHICS"] == "1"` |
-| `spec/graphics/probe.rb` | script dei processi figli: modi `context`, `direct`, `stream`, `keys`; scrive l'esito in un file JSON |
+| `spec/graphics/probe.rb` | script dei processi figli: modi `context`, `direct`, `stream`, `signals`, `wide`; scrive l'esito in un file JSON |
 | `lib/notcurses/util.rb` | rimozione di `Util.timespec` |
 | `CHANGELOG.md` | `[Unreleased]`: sezione `Removed` per `Util.timespec`, sezione `Added` per le spec grafiche |
 
-Regole per i file nuovi: intestazione di due righe (regola 20), stile di Standard con le virgolette doppie (regola 19),
+Regole per i file nuovi: intestazione di due righe (regola 19), stile di Standard con le virgolette doppie (regola 18),
 nessun cambio a `.rubocop_todo.yml`. Nessuna dipendenza nuova: niente cambi a `Gemfile` e `Gemfile.lock`.
 
 ### 2.1 Gating
@@ -47,7 +47,8 @@ nessun cambio a `.rubocop_todo.yml`. Nessuna dipendenza nuova: niente cambi a `G
 2. Con `NC_GRAPHICS=1`, ogni esempio va in skip con il motivo se stdin o stdout non sono un tty, oppure se il
    terminale atteso non è Kitty né Ghostty. Il terminale atteso viene dall'ambiente: `TERM=xterm-kitty` → Kitty;
    `TERM=xterm-ghostty` o `TERM_PROGRAM=ghostty` → Ghostty.
-3. Gli esempi dei tasti vanno in skip fuori da Kitty, o se `kitty @ ls` non risponde (remote control spento).
+3. Gli esempi dei tasti vanno in skip fuori da Kitty, o se mancano `KITTY_LISTEN_ON` o `KITTY_WINDOW_ID`, o se
+   `kitty @ ls` non risponde (remote control spento).
 4. `TERM` sceglie l'atteso della spec, non è il rilevamento di notcurses: per Kitty e Ghostty notcurses legge le
    risposte XTVERSION o XTGETTCAP `TN`, non `KITTY_WINDOW_ID`. In Ghostty 1.4 la risposta `EINVAL: dimensions
    required` alla query della grafica kitty conta come risposta, perché `kittygraph_cb` imposta il flag senza esaminare
@@ -61,7 +62,7 @@ nessun cambio a `.rubocop_todo.yml`. Nessuna dipendenza nuova: niente cambi a `G
   fermato da SIGTTOU (problema trovato nella Parte 1). Il timeout è nel padre, come `run_child` di
   `spec/integration/pty_spec.rb`: dopo la scadenza `Process.kill(:KILL, pid)` e un fallimento con il log.
 - Dopo un figlio ucciso il terminale può restare nel modo di notcurses: il padre esegue `stty sane` e scrive
-  `\e[?1049l\e[?25h` (schermo normale, cursore visibile) prima di fallire (regola 16).
+  `\e[?1049l\e[?25h` (schermo normale, cursore visibile) prima di fallire (regola 25).
 
 ### 2.3 Esempi
 
@@ -70,7 +71,7 @@ nessun cambio a `.rubocop_todo.yml`. Nessuna dipendenza nuova: niente cambi a `G
 | capacità e rilevamento | `detected_terminal` inizia con `Kitty ` o `ghostty `; `pixel_support` `:kitty_animated` (Kitty) o `:kitty_static` (Ghostty); quadranti, sestanti, braille e semiblocchi sì; ottanti no; `pixel_geom` con celle e area > 0 |
 | blit con ogni blitter | `:pixel`, `:quad`, `:sextant`, `:braille`, `:half`, `:ascii` riusciti con `no_degrade: true`; `:octant` solleva `VisualError` |
 | `Direct` | `can_pixel?` true; `render_image(..., blitter: :pixel)` riuscito |
-| `Direct#stream` (ICH-284) | `frames.mkv` (8×8 px, 4 frame) con `scale: :none`: per ogni blitter il cursore è alla stessa riga dopo tutti e quattro i frame, sotto la riga iniziale. La spec controlla +4 righe per `:half` e `:quad`; per `:pixel` controlla solo che il cursore scenda (misurato: +1 riga) (`spec/graphics/terminal_spec.rb:126-138`) |
+| `Direct#stream` (ICH-284) | `frames.mkv` (8×8 px, 4 frame) con `scale: :none`: per ogni blitter il cursore è alla stessa riga dopo tutti e quattro i frame, sotto la riga iniziale. La spec controlla +4 righe per `:half` e `:quad`; per `:pixel` controlla solo che il cursore scenda (misurato: +1 riga) (esempio «Direct#stream disegna ogni frame sopra il precedente…» di `spec/graphics/terminal_spec.rb`) |
 | tasti (solo Kitty, ICH-280) | `send-key` di Ctrl+C con CapsLock, con NumLock e da solo durante `EventLoop#run`: ogni run restituisce `:interrupt` e `on_key` non riceve niente |
 | glifo largo (solo Kitty, ICH-281) | `TextInput` con `cols - 1` lettere più `漢`, `send-key left`: `kitty @ get-text` mostra la prima riga che finisce con `漢` |
 
@@ -87,16 +88,8 @@ La tabella delle attese vale per notcurses 3.0.17. Un aggiornamento di notcurses
 
 ### 2.4 Come si avvia
 
-Da Kitty o Ghostty, dalla radice del progetto, con il `TERM` del terminale (non `xterm-256color`):
-
-```sh
-NC_GRAPHICS=1 bundle exec rspec spec/graphics
-NC_GRAPHICS=1 NC_GRAPHICS_HOLD=3 bundle exec rspec spec/graphics   # con il controllo a vista
-```
-
-Da una sessione senza terminale (per esempio il tool Bash di Claude Code) la spec si avvia in una finestra nuova:
-`kitty @ launch --type=os-window --cwd="$PWD" -- <comando>`, oppure `ghostty -e <comando>`, con il percorso assoluto
-del Ruby di mise e l'output di RSpec in un file.
+I comandi e le note per aprire la finestra di Kitty o Ghostty sono in [comandi.md](comandi.md), «Terminale vero
+(Kitty)».
 
 ## 3. Rimozione di `Util.timespec`
 
@@ -116,8 +109,8 @@ rimozione: suite completa, coverage, `yard stats --list-undoc` al 100 %.
    arrivano a `on_key`, `stty -g` torna quello di prima).
 5. Prove grafiche: `NC_GRAPHICS=1 bundle exec rspec spec/graphics` in Kitty e Ghostty; controllo a vista con
    `NC_GRAPHICS_HOLD`; i controlli manuali del lotto 7 (Shift+1) con gli script della Parte 1.
-6. Suite completa con `gtimeout` (o il `PATH` di coreutils); le spec legate a Linux (tabella della Parte 3 di
-   `handoff.md`) vanno in skip con il motivo o diventano portabili (regola 17).
+6. Suite completa con `gtimeout` (o il `PATH` di coreutils); le spec legate a Linux vanno in skip con il motivo o
+   diventano portabili (regola 17 della Fase 5).
 
 Rischio noto per macOS: notcurses spegne sestanti e ottanti se `wcwidth` della libc non conosce i glifi
 (`termdesc.c:1065-1075`). Se la libc di macOS non conosce U+1FB38, i sestanti risultano assenti anche in Kitty e

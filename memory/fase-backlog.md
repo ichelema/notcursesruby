@@ -166,8 +166,8 @@ Windows.
   3 mutanti fermati su 3, poi 1 su 1 nel fix della review; un `2_work-verify` PASS (9 prove su ncvt) e un giro di
   `3_independent-review` con GPT-6.2 Sol high e verify Sonnet high (2 finding LOW, tutti corretti). Il verify non è
   stato ripetuto dopo i fix della review, e il merge è avvenuto con la CI della PR ancora in corso (poi verde). Il
-  lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
-  lotto 25 (ICH-612).
+  lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
+  (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
 - Al 2026-12-15, dopo il lotto 46 (ICH-726 a Done, ICH-748 nuova) e le issue ICH-750 e ICH-751 aperte dai punti
   aperti del lotto 44, restano 35 issue aperte: nessuna in un lotto, 33 in Backlog (31 con un posto nell'ordine di
   [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
@@ -192,9 +192,6 @@ Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto solo su `ncvt`: prima del fix serve una prova su Ghostty e Kitty con un display (utente) |
-| ICH-604 | Low | Improvement | Eseguire i callback Ruby chiamati da notcurses in un contesto bloccante sotto un Fiber scheduler (`Util.blocking`) | Studio ICH-600, gruppo H. Commento su Linear: i trampolini con `Util.guard` sono quattro, non tre |
-| ICH-606 | Low | Improvement | Fiber scheduler di `EventLoop` (hook, `transfer`, `timeout_after`, `max_fps:`, `Error` con uno scheduler già attivo, warning di `IO::Buffer`) | Studio ICH-600, gruppo H. Bloccata da ICH-604 |
-| ICH-607 | Low | Improvement | `app.async` e `Task` (`wait`, `stop`, `alive?`, `pass`) | Studio ICH-600, gruppo H. Bloccata da ICH-606 |
 | ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606. Politica scelta dall'utente il 2026-12-13: ogni render rispetta `max_fps`. Il render rimandato deve partire anche senza eventi nuovi |
 | ICH-719 | Low | Improvement | Togliere i file di Claude dalla storia pubblica del repository quando lo strumento `wt` è operativo | Scelta dell'utente del 2026-12-12: il repository resta pubblico; con `wt` operativo i 33 file di Claude diventano solo locali. La riscrittura della storia è solo pianificata, in `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13). Fuori dall'ordine |
 
@@ -219,12 +216,15 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
 - La correzione è in notcurses (`process_melange`, `in.c:2427`: `consumed < 0` → `<= 0`), proposta con la PR
   [#2954](https://github.com/dankamongmen/notcurses/pull/2954) (issue #2947) dal fork
   `/mnt/data/Sviluppo/Progetti/Fork/20261118_notcurses` (branch `fix/melange-split-utf8`).
-- La PR #2954 è nel ramo principale di notcurses dal 2026-11-19 (merge `2cb71b8c`) e la issue #2947 è chiusa. Al
-  2026-11-23 l'ultimo rilascio è ancora v3.0.17, e il submodule (`b26048eeb`) ha ancora `consumed < 0`.
+- La PR #2954 è nel ramo principale di notcurses dal 2026-11-19 (merge `2cb71b8c`) e la issue #2947 è chiusa. Il fix
+  è nel rilascio v3.0.18 del 2026-12-05, e il pacchetto Arch `3.0.18-1` è in `extra` dal 2026-12-13
+  ([ambiente.md](ambiente.md), «Submodule e build di notcurses»). Al 2026-12-15 il progetto usa ancora la 3.0.17: il
+  pacchetto della VPS e della CI è `3.0.17-3`, e il submodule (`b26048eeb`) ha ancora `consumed < 0`.
 - Nessun workaround nel wrapper e nessun aggiornamento del submodule.
-- Riprendi la issue quando una versione di notcurses con il fix è usabile dalla gem: ripeti il repro, aggiungi la
-  spec (processo figlio con timeout), togli il limite da YARD, README e CHANGELOG, chiudi la issue. Le alternative a
-  una versione upstream sono nella PR #27.
+- Riprendi la issue quando una versione di notcurses con il fix è usabile dalla gem. La versione esiste dalla 3.0.18,
+  ma il passaggio del progetto alla 3.0.18 non è deciso e il wrapper non è provato con quella versione. Dopo il
+  passaggio: ripeti il repro, aggiungi la spec (processo figlio con timeout), togli il limite da YARD, README e
+  CHANGELOG, chiudi la issue. Le alternative a una versione upstream sono nella PR #27.
 - L'automazione di Linear ha portato la issue a In Progress e a Done anche con `Refs` (il nome del branch contiene
   l'ID): dopo ogni evento della PR controlla lo stato.
 
@@ -276,6 +276,8 @@ Valgono alla chiusura di ogni lotto e alla fine della fase. I comandi sono in [c
   la coverage (soglie: 98 % totale, 90 % per file, con `spec/coverage_spec.rb` e `spec/notcurses/api_spec.rb`), e lo
   stesso job esegue `gem build`, `yard doc --fail-on-warning` con il 100 % documentato e `rubocop`. Un job saltato o
   rosso per l'infrastruttura va rilanciato prima della chiusura.
-- `git diff ad0315b -- lib/notcurses/ffi lib/notcurses/ffi.rb` vuoto, salvo cambi approvati dall'utente.
+- Fase 1 (regola 1): il diff del lotto su `lib/notcurses/ffi` e `lib/notcurses/ffi.rb` è vuoto, salvo un cambio
+  approvato dall'utente (comando in [comandi.md](comandi.md), «RuboCop, YARD e gem»). Dalla base della fase `ad0315b`
+  il diff non è più vuoto: contiene i cambi approvati nei lotti.
 - Se un lotto cambia codice usato solo su macOS (per esempio `Context#stop_notcurses`), scrivilo nella PR: la CI gira
   solo su Linux.

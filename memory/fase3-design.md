@@ -8,9 +8,10 @@
 
 ## Principi
 
-1. Le classi nuove usano l'API pubblica della Fase 2 (regola 11). Il design non prevede chiamate FFI dirette.
-2. Un solo thread chiama notcurses: quello che esegue `run` (regola 13). Gli altri thread e i `trap` passano dal
-   ciclo con `post`.
+1. Le classi nuove usano l'API pubblica della Fase 2 (regola 11 della Fase 3). Il design non prevede chiamate FFI
+   dirette.
+2. Un solo thread chiama notcurses: quello che esegue `run` (regola 13 della Fase 3), più il thread di input del
+   contesto, che durante `run` legge i tasti (sezione 1). Gli altri thread e i `trap` passano dal ciclo con `post`.
 3. I widget composti sono Ruby puro sopra `Plane`, come `Reel`. A ogni layout ridisegnano tutto dal proprio stato:
    non dipendono dal contenuto di un piano dopo un resize (bug `logrow`) e non copiano celle fra piani (causa di
    A4-01).
@@ -25,8 +26,9 @@ Tutto sta in `Notcurses::UI` (D1): il modulo separa il framework Ruby dai wrappe
 | --- | --- |
 | `lib/notcurses/ui.rb` | modulo `Notcurses::UI`, `require` dei file sotto |
 | `lib/notcurses/ui/event_loop.rb` | `EventLoop`, `Timer` |
+| `lib/notcurses/ui/scheduler.rb`, `task.rb`, `job.rb` | `Scheduler` (Fiber scheduler di `run`), `Task` (`EventLoop#async`), `Job` (`EventLoop#background`): sezione 5 |
 | `lib/notcurses/ui/app.rb` | `App` |
-| `lib/notcurses/ui/component.rb` | modulo `Component`, helper privato `Text` (controllo, taglio e a capo del testo) |
+| `lib/notcurses/ui/component.rb` | modulo `Component`, costanti `FOCUSED_CHANNELS` e `FIELD_CHANNELS`, helper privato `Text` (controllo, taglio e a capo del testo) |
 | `lib/notcurses/ui/container.rb` | `Container` |
 | `lib/notcurses/ui/label.rb`, `button.rb`, `text_input.rb`, `list_view.rb`, `log_view.rb`, `dialog.rb` | i widget |
 | `examples/demo.rb` | prova manuale su un terminale vero (D4) |
@@ -53,10 +55,12 @@ end
 | Metodo | Thread | Effetto |
 | --- | --- | --- |
 | `new(context, queue_limit: nil)` | ciclo | nessuna risorsa: il pipe di risveglio nasce in `run`; `queue_limit:` limita la coda di `post` (ICH-231) |
-| `run` → Symbol | ciclo | esegue il ciclo fino a `stop`, `Key::EOF` o `Interrupt` |
+| `run(no_flow_control: false, no_linesigs: false, max_fps: 60)` → Symbol | ciclo | esegue il ciclo fino a `stop`, `Key::EOF` o `Interrupt`; le keyword (IXON, ISIG, render al secondo con un task pronto) sono nello YARD di `EventLoop#run` |
 | `stop` → self | qualsiasi, anche un `trap` | `run` esce alla fine del giro, senza leggere altri eventi |
 | `post(&block)` → self | qualsiasi, anche un `trap` | il blocco gira nel thread del ciclo, nell'ordine di arrivo |
 | `try_post(&block)` → Boolean | qualsiasi, anche un `trap` | come `post`, ma con `queue_limit` e la coda piena non accoda e restituisce false (ICH-231) |
+| `async(&block)` → Task | ciclo | un Fiber dello scheduler di `run`: attende I/O, `sleep`, Queue senza fermare il ciclo (sezione 5) |
+| `background(job, *args, on_error: nil, &block)` → Job | ciclo | `job.call(*args)` in un Ractor; il blocco riceve il risultato nel thread del ciclo (sezione 5) |
 | `after(seconds, &block)` → Timer | ciclo | blocco una volta, dopo `seconds` |
 | `every(seconds, &block)` → Timer | ciclo | blocco ogni `seconds` |
 | `on_key(key, ctrl:, alt:, shift:, &block)` → self | ciclo | tasto globale (D5); il blocco riceve l'`Input` |
@@ -76,18 +80,21 @@ con `drain_input`. Lo studio ICH-600 tiene questo percorso: lo scheduler dei Fib
 
 ```text
 run
-  ├─ prepara: pipe di risveglio (IO.pipe), IO del fd di Context#inputready_fd,
-  │           trap('WINCH') se il contesto non ha il gestore di notcurses
-  └─ finché non c'è uno stop:
-       1. IO.select([input, risveglio], timeout = scadenza del prossimo timer)
+  ├─ prepara: pipe di risveglio (IO.pipe), trap('WINCH') e trap('CONT') se il contesto non ha il gestore di
+  │           notcurses, thread di input (Context#input_reader_start, salvo drain_input), render iniziale,
+  │           Scheduler come Fiber scheduler (se non c'è già quello di un run esterno)
+  └─ cycle, finché non c'è uno stop (il primo giro non attende):
+       1. IO.select([input, risveglio] + gli IO dei task, timeout = select_timeout: 0 con un resize da
+          applicare, blocchi in coda o un task pronto, altrimenti la scadenza del prossimo timer)
        2. svuota il pipe di risveglio
-       3. resize segnalato dal trap  → Context#refresh → handler di resize
-       4. input: Context#get(timeout: 0) fino a nil
+       3. step: resize segnalato dal trap → handle_resize → Context#refresh → handler di resize
+       4. read_input: Context#get(timeout: 0) fino a nil
             Key::EOF → stop (:eof);  Key::RESIZE → passo 3;  altro → dispatch
-       5. blocchi di post presenti all'inizio del passo
-       6. timer scaduti, per scadenza
-       7. Context#render, se il giro ha consegnato almeno un evento
-  ensure: ripristina il trap, chiude il pipe
+       5. run_posted: blocchi di post presenti all'inizio del passo
+       6. run_timers: timer scaduti, per scadenza
+       7. Scheduler#resume_ready: riprende i task la cui attesa è finita
+       8. render_frame, se il giro ha consegnato qualcosa e, con un task ancora pronto, se è passato 1/max_fps
+  ensure: toglie lo scheduler, ripristina i trap, ferma il thread di input, chiude il pipe
 ```
 
 Fatti del C che il ciclo rispetta (verificati in `notcurses/src/lib/in.c` e con esperimenti):
@@ -107,8 +114,9 @@ Uscita e errori:
   principale: con il default `no_quit_sighandlers: true`, Ctrl-C diventa `Interrupt` nel thread principale.
 - Un'eccezione in un blocco esce da `run` dopo la pulizia (pipe chiuso, trap ripristinato); il contesto lo chiude
   `Context.open` come sempre.
-- `run` dentro `run` solleva `Notcurses::Error`; `run` con il contesto chiuso solleva `ClosedError`. Se un blocco
-  chiude il contesto, il ciclo esce alla fine del giro senza render.
+- `run` dentro `run` dello stesso ciclo solleva `Notcurses::Error` (un `run` di un altro `EventLoop` in un handler è
+  permesso e usa lo scheduler del run esterno: [studio-fiber.md](studio-fiber.md), D7); `run` con il contesto chiuso
+  solleva `ClosedError`. Se un blocco chiude il contesto, il ciclo esce alla fine del giro senza render.
 
 Timer: orologio `CLOCK_MONOTONIC`. Per `every` la scadenza successiva è la precedente più l'intervallo; se il ciclo è
 in ritardo di più di un intervallo, i giri persi saltano (nessuna raffica). A pari scadenza vale l'ordine di creazione.
@@ -138,7 +146,8 @@ end
 
 | Metodo | Effetto |
 | --- | --- |
-| `new(context)` | crea `root`: un `Container` verticale grande quanto lo stdplane |
+| `new(context, queue_limit: nil)` | crea `root`: un `Container` verticale grande quanto lo stdplane; `queue_limit:` come in `EventLoop.new` |
+| `closed?` → Boolean | true dopo `close`, o se il contesto è chiuso |
 | `root` → Container | radice dei componenti |
 | `focused` → Component, nil | componente con il focus |
 | `focus(component)` → self | dà il focus (nil = nessuno); `ArgumentError` se il componente non è focusabile, non è visibile o sta fuori dalla finestra modale aperta |
@@ -149,7 +158,10 @@ end
 
 **Chi ha il focus.** Un solo componente alla volta, o nessuno. Il primo componente focusabile che nasce prende il
 focus se nessuno lo ha. Quando il componente con il focus si chiude o diventa invisibile (spazio esaurito, sezione 4),
-il focus passa al successivo.
+il focus passa al successivo. Se nessun candidato è visibile, il focus resta a nessuno e `App` lo ridà dopo un resize o
+una chiusura al componente che lo aveva perso (se è aperto, visibile e nella radice attiva), altrimenti al primo
+candidato visibile. Un `App#focus(nil)` esplicito resta dopo layout e resize finché un componente non prende il focus;
+dentro un `Dialog` aperto non vale e torna alla sua chiusura (`App#restore_focus`, YARD di `App`).
 
 **Ordine di Tab e Shift+Tab.** L'ordine dell'albero dei componenti, in profondità (pre-order), dalla radice attiva:
 la finestra modale in cima, se c'è, altrimenti `root`. Dentro un contenitore conta l'ordine di creazione. Contano
@@ -165,7 +177,7 @@ mouse   → component_at(y, x) nella radice attiva
             offer_input al componente, poi ai contenitori sopra di lui
 drag    → (pressione con lo stesso tasto già premuto, o rilascio) componente della prima pressione
             movimento: offer_drag, rilascio: offer_input, poi ai contenitori sopra di lui; focus invariato
-tastiera → offer_input al componente con il focus, poi ai contenitori sopra di lui
+tastiera → offer_input al componente con il focus (alla radice attiva se nessuno lo ha), poi ai contenitori sopra
 non consumato → on_key (il primo che corrisponde) → Tab / Shift+Tab → on_input
 ```
 
@@ -223,13 +235,19 @@ In entrambe le modalità il ciclo chiama gli handler solo se `refresh` restituis
 precedenti. `App` esegue prima `root.layout(rows, cols)` e il layout delle finestre modali (che si ricentrano), poi
 gli handler `on_resize`.
 
-Limiti noti del C:
+Ctrl+Z e fg: nella modalità A `run` installa anche `trap('CONT')`, con le stesse regole di WINCH (notcurses senza il
+proprio gestore non ridisegna dopo la ripresa): il ciclo chiama `Context#refresh` e gli handler di resize partono solo
+se le dimensioni sono cambiate. Nella modalità B arriva `Key::SIGNAL` a `on_input`. notcurses 3.0.17 non gestisce
+SIGTSTP (YARD di `EventLoop`, «Ctrl+Z e fg»).
 
-- l'intestazione di `Tabbed` non segue il resize e un `Reader` ridimensionato solleva `WidgetError`: i widget C della
-  Fase 2 dentro un'applicazione vanno ricreati in `on_resize`. I widget composti non li usano;
-- dopo uno scroll, resize e `duplicate` permutano le righe del piano (`logrow`): i componenti ridisegnano tutto a ogni
-  layout e non fanno mai scorrere i propri piani. Un piano che scorre (per esempio quello di un `FdPlane`) non va
-  ridimensionato dopo uno scroll: va ricreato, oppure il testo va tenuto in Ruby e ridisegnato.
+Limiti del C, nello stato di oggi:
+
+- un `Reader` ridimensionato solleva `WidgetError`: dentro un'applicazione va ricreato in `on_resize`. L'intestazione di
+  `Tabbed` segue il resize dopo `Tabbed#redraw` (ICH-220). I widget composti non usano i widget C;
+- dopo uno scroll `Plane#resize` e `Plane#duplicate` tengono l'ordine delle righe (`logrow`, ICH-214); i casi che
+  restano, per esempio il resize dello stdplane o di un figlio `resize: :maximize`, sono in
+  [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati». I componenti ridisegnano comunque tutto a ogni layout
+  e non fanno mai scorrere i propri piani, e `LogView` tiene il testo in Ruby.
 
 ## 4. Widget composti
 
@@ -283,10 +301,10 @@ fine di `initialize` e implementa il disegno privato `draw`. Il design lo docume
 | --- | --- | --- |
 | `Container` | figli in righe (`direction: :vertical`) o colonne (`:horizontal`), con `size:` o `weight:`; bordo e titolo facoltativi (`border:`, `title:`) | piani figli |
 | `Label` | testo statico, una riga per `"\n"`, tagliato alla larghezza; `align:`, `styles:`, `channels:`; non focusabile | `putstr` |
-| `Button` | etichetta con bordo (3 righe o più) o `[ etichetta ]` (meno di 3 righe); Invio, Spazio o clic chiamano il blocco | `box`, `putstr` |
+| `Button` | etichetta con bordo (almeno 3 righe e 4 colonne) o `[ etichetta ]` (altrimenti); Invio, Spazio o clic chiamano il blocco | `perimeter`, `putstr` |
 | `TextInput` | campo di testo a una riga: inserimento, Backspace, Canc, frecce, Home, Fine, scorrimento orizzontale, glifi larghi; Invio chiama il blocco | Ruby (non `Reader`) |
 | `ListView` | elenco con selezione e scorrimento: frecce, PgUp, PgDn, Home, Fine, rotella, clic; Invio chiama il blocco | Ruby (non `Selector`) |
-| `LogView` | ultime righe di un testo che cresce (`append`), tenute in Ruby (`max_lines:`, default 1000) e tagliate alla larghezza; accetta byte grezzi; non focusabile | Ruby |
+| `LogView` | ultime righe di un testo che cresce (`append`), tenute in Ruby (`max_lines:`, default 1000; `max_line_bytes:`, default 65 536, con «\r» che sostituisce la riga) e tagliate alla larghezza; accetta byte grezzi; durante `run` ridisegna una volta per render; non focusabile | Ruby |
 | `Dialog` | finestra modale centrata: titolo, testo (a capo sulle parole), pulsanti; Esc chiude con nil | `Container` + `Button` |
 
 `LogView` è la destinazione dei dati di `FdPlane` e `Subprocess` dentro un layout (D3). `append` accetta anche i byte
@@ -310,11 +328,19 @@ subito e non durante un layout successivo.
 
 ## 5. Thread
 
-- Solo il thread che esegue `run` chiama notcurses. `App`, i componenti, `on_*`, `after` ed `every` si usano da quel
-  thread (o prima di `run`). Il wrapper non aggiunge lock (regola 3): lo dice il YARD.
+- Solo il thread che esegue `run` chiama notcurses, tranne il thread di input del contesto, che durante `run` legge i
+  tasti con `notcurses_getvec` e alza i segnali di Ctrl+C, Ctrl+Z e Ctrl+\ anche con un handler impegnato (D1 di
+  [studio-fiber.md](studio-fiber.md)). `App`, i componenti, `on_*`, `after` ed `every` si usano dal thread del ciclo (o
+  prima di `run`). Il wrapper non aggiunge lock (regola 3): lo dice il YARD.
 - `post`, `try_post` e `stop` sono gli unici metodi per gli altri thread e per i `trap`.
 - Un timer è una scadenza controllata a ogni giro: il timeout di `IO.select` è il tempo che manca al primo timer.
-- `trap('WINCH')` imposta un flag e scrive sul pipe; non chiama notcurses.
+- `trap('WINCH')` e `trap('CONT')` impostano un flag e scrivono sul pipe; non chiamano notcurses.
+- Task e job: durante `run` il ciclo è anche il Fiber scheduler del thread. `EventLoop#async` crea un `Task` (un Fiber
+  che attende I/O, `sleep`, Queue senza fermare il ciclo) e `EventLoop#background` esegue un calcolo in un Ractor
+  (`Job`) e consegna il risultato con la coda di `post`. Il design e le misure sono in
+  [studio-fiber.md](studio-fiber.md) e [studio-ractor.md](studio-ractor.md); i limiti e gli esempi nello YARD di
+  `EventLoop`. Il render rilascia il GVL mentre scrive il frame, e i task restano fermi fino alla fine del render:
+  [studio-gvl.md](studio-gvl.md).
 - `FdPlane` e `Subprocess` restano come nella Fase 2; il loro blocco gira nel thread di lettura e passa i dati al
   ciclo con `post`, di solito verso un `LogView`:
 
@@ -330,8 +356,9 @@ subito e non durante un layout successivo.
   ```
 
   `FdPlane` e `Subprocess` attivano lo scrolling del piano ricevuto e non ci scrivono: `LogView` scrive ogni riga in
-  una posizione esplicita, quindi il piano non scorre. Un blocco già in coda dopo `LogView#close` trova `closed?`. La
-  `Queue` non ha limite: un produttore più veloce del ciclo la fa crescere (documentato).
+  una posizione esplicita, quindi il piano non scorre. Un blocco già in coda dopo `LogView#close` trova `closed?`. Senza
+  `queue_limit:` la `Queue` non ha limite: un produttore più veloce del ciclo la fa crescere (documentato); con il
+  limite il thread di lettura attende quando la coda è piena.
 
 ## 6. Test
 
@@ -339,10 +366,11 @@ subito e non durante un layout successivo.
 | --- | --- |
 | `spec/notcurses/ui/event_loop_spec.rb` | contesto di test su `/dev/null` (input scartato: il ciclo non ascolta l'input): `post` da un altro thread sveglia il ciclo, `stop` da un thread e da un `trap`, `after`/`every`/`cancel` e il loro ordine, un render per giro (`Context#stats.renders`), eccezioni dei blocchi, `run` annidato, `on_key` (Ctrl con le maiuscole di notcurses, Shift+Tab, rilasci ignorati), `trap('WINCH')` installato e ripristinato |
 | `spec/notcurses/ui/app_spec.rb` | `dispatch` con `Input.synthesize`: focus iniziale, Tab e Shift+Tab, risalita ai contenitori, precedenza di `on_key`, mouse (`component_at` con piani sovrapposti), finestra modale, chiusura del componente con il focus, cursore |
+| `spec/notcurses/ui/scheduler_spec.rb`, `task_spec.rb`, `background_spec.rb` | lo scheduler dei Fiber di `run`, `EventLoop#async` e `Task`, `EventLoop#background` e `Job` |
 | `spec/notcurses/ui/container_spec.rb`, `label_spec.rb`, `button_spec.rb`, `text_input_spec.rb`, `list_view_spec.rb`, `log_view_spec.rb`, `dialog_spec.rb` | layout (dimensioni e posizioni dei piani), disegno (`Plane#contents`, `Context#at` dopo un render), input, ciclo di vita, glifi larghi, byte grezzi e UTF-8 spezzato (`LogView`) |
-| `spec/integration/ui_pty_spec.rb` | ciclo completo in un processo figlio con un pty, come `pty_spec.rb`: tasti veri (testo, Tab, Invio), clic SGR, resize con `winsize` e SIGWINCH, dati di un `FdPlane` e di un `Subprocess` passati con `post`, Ctrl-C (`:interrupt`), EOF (`:eof`) |
+| `spec/integration/ui_pty_spec.rb` | ciclo completo in un processo figlio con un pty, come `pty_spec.rb`: tasti veri (testo, Tab, Invio), clic SGR, resize con `winsize` e SIGWINCH, dati di un `FdPlane` e di un `Subprocess` passati con `post`, Ctrl-C (`:interrupt`), EOF (`:eof`), `no_flow_control` e `no_linesigs`, protocollo kitty (testo con Shift, Ctrl+C come segnale), resize con il gestore SIGWINCH di notcurses |
 
-## 7. Cambi all'API della Fase 2 (regola 12)
+## 7. Cambi all'API della Fase 2 (regola 12 della Fase 3)
 
 | Cambio | Perché |
 | --- | --- |
@@ -363,7 +391,7 @@ scelta dell'utente riguardava le regioni lette da un piano.
 - Esclusi: i widget C della Fase 2 come componenti (si ospitano in un componente dell'utente), `TextArea` a più righe,
   temi globali, scorciatoie per contenitore, incolla con bracketed paste. Il drag del mouse non è più escluso: dal
   lotto 13b (ICH-457) un componente lo riceve con `offer_drag` (paragrafo «Drag del mouse», sezione 2).
-- `post` senza limite di coda (sezione 5).
+- `post` senza limite di coda, salvo `queue_limit:` (sezione 5).
 
 ## 9. Decisioni dell'utente (2026-10-26)
 

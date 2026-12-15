@@ -5,7 +5,7 @@
   merge `4519af5`) in `lib/notcurses/ui/job.rb` e `EventLoop#background`, con due cambi del 2026-11-29: la
   cancellazione usa un byte di memoria nativa (punto 4) e il risultato passa per copia, non con `move: true` (punto 5).
   ICH-619 (lotto 36, PR #72, merge `c532d4f`) ha cambiato il canale e il risultato: pipe e valore finale del Ractor,
-  senza copia (punto 5, D5, D7 e D9).
+  senza copia; cambiano anche la lettura per versione (punto 2) e gli errori (punto 3), oltre a punto 5, D5, D7 e D9.
 - Misure: `benchmark/ractor/` (`jobs.rb`, `compute.rb`, `app.rb`, `run.rb`, `facts.rb`; uso nell'intestazione di ogni
   file), che dopo ICH-608 usano il codice finale. Il prototipo `background.rb` è uscito dal repository con la PR #49:
   i fatti 14–17 sul «corpo di `RUNNER`» descrivono il suo secondo thread, e `facts.rb` li prova senza il prototipo.
@@ -90,8 +90,9 @@ fra le tre versioni):
 ### UI su un pty finto (`run.rb`)
 
 4 job, 3 ripetizioni, un tasto ogni 10 ms durante il calcolo. `inline`: i job girano nell'handler, come oggi;
-`thread`: un `Thread` per job e `post`; `ractor`: il prototipo, con il canale finale (D5: `Port` su 4.0.7).
-Latenza: dal byte del tasto sul pty all'handler.
+`thread`: un `Thread` per job e `post`; `ractor`: il prototipo, con il canale scelto il 2026-11-28 (D5 di allora:
+`Port` su 4.0.7). La tabella è di prima di ICH-619, che ha cambiato il canale. Latenza: dal byte del tasto sul pty
+all'handler.
 
 | Ruby | Carico | Tempo fino all'ultimo risultato, inline / thread / ractor ms | Latenza mediana, inline / thread / ractor ms | Latenza max ractor ms | Render nel calcolo, ractor |
 | --- | --- | --- | --- | --- | --- |
@@ -109,7 +110,8 @@ Latenza: dal byte del tasto sul pty all'handler.
   10 ms circa.
 - La latenza massima più alta di Pixels (89–129 ms) viene dal calcolo dei 4 Ractor, non dalla consegna: senza
   UI la pausa del thread principale con Pixels è 31–128 ms (tabella del calcolo), mentre un `Visual.blit_rgba` del
-  risultato costa 1,8–4 ms (review della PR #45, che ha tolto il blit da `app.rb` senza cambiare la latenza).
+  risultato costa 1,8–4 ms (review della PR #45; `benchmark/ractor/app.rb` con Pixels disegna ancora il risultato
+  con `Visual.blit_rgba`).
 - Nessun modello ha scritto byte su stderr: il prototipo spegne il warning e tiene le eccezioni fuori da stderr.
 - I `Thread` fermano la UI quasi come `inline`: i 4 thread di calcolo prendono il GVL, e il thread di input e il
   ciclo aspettano il loro turno.
@@ -156,7 +158,11 @@ Uguali su Ruby 3.1.7, 3.4.12 e 4.0.7, salvo dove è scritto.
     `Kernel::RUBYGEMS_ACTIVATION_MONITOR`); funziona su 3.4.12 e 4.0.7. Una libreria caricata prima nel Ractor
     principale funziona in tutte le versioni. Una costante non frozen letta da un Ractor solleva
     `Ractor::IsolationError`.
-11. `Notcurses::FFI.ncstrwidth` e `Notcurses.strwidth` funzionano in un Ractor non principale.
+11. `Notcurses::FFI.ncstrwidth` e `Notcurses.strwidth` funzionano in un Ractor non principale. Vale anche per
+    `Notcurses.break_conjuncts`, a una condizione: le costanti che le funzioni di formattazione leggono sono frozen
+    (`CONJUNCT_LINKER_BYTES` in `lib/notcurses/util.rb` ha `.freeze`, perché `Regexp.union` non lo è). Una costante
+    nuova non frozen le rompe in un job (fatto 10); lo prova `spec/notcurses/format_spec.rb` (`break_conjuncts` in un
+    job di `EventLoop#background`, review della PR #67).
 12. `ncvisual_from_file` restituisce NULL senza contesto, anche nel Ractor principale: il motore delle immagini lo
     installa `notcurses_init` (`src/media/shim.c:12`). Con un `Context` aperto nel Ractor principale,
     `Notcurses::FFI.ncvisual_from_file` in un altro Ractor restituisce un ncvisual. La decodifica con notcurses in un
@@ -188,7 +194,7 @@ thread principale (Ractor principale)
   ciclo di EventLoop
     ├─ handler: app.background(Job, *args, on_error:) { |r| ... } → Ractor.new (argomenti frozen)
     └─ blocchi di post: il blocco del risultato o on_error, nel thread del ciclo
-  thread di consegna (uno per processo) ◄── Port (4.0) / coda di Ractor.main (3.x) ◄── Ractor dei job
+  thread di consegna (uno per processo) ◄── pipe con l'id ◄── Ractor dei job (valore finale: take 3.x / value 4.0)
 thread di input (InputReader, invariato)
 ```
 
@@ -197,22 +203,21 @@ thread di input (InputReader, invariato)
    altro valore solleva `ArgumentError` subito. Il blocco riceve il valore di `job.call(*args)` nel thread del ciclo,
    tramite `post`. Gli argomenti non condivisibili si copiano nel thread del chiamante: lo YARD dice di passare frozen
    un input grande. Un argomento che non si copia solleva subito.
-2. **Versioni (D2).** Un solo codice per Ruby 3.1–4.0. Le differenze stanno in due costanti: il canale (D5) e la
-   lettura del canale. Lo YARD dice che su Ruby 3.x il tempo totale può peggiorare con i carichi che creano molti
-   oggetti (sezione 2), mentre la reattività migliora su tutte le versioni.
-3. **Errori (D3).** Il corpo del Ractor fa `rescue Exception` e manda l'eccezione, il suo backtrace e la sua classe
-   (`StandardError` o no), decisa sull'eccezione originale. Un'eccezione che non si copia diventa
-   `RuntimeError("Classe: messaggio")`, con lo stesso backtrace. Uno `StandardError` va a `on_error:`, se c'è; senza
+2. **Versioni (D2).** Un solo codice per Ruby 3.1–4.0. La differenza sta nella lettura del valore finale
+   (`Job.ready?` e `Job.final_value`: `take` su 3.x, `value` su 4.0, scelti con `respond_to?(:value)`). Lo YARD dice
+   che su Ruby 3.x il tempo totale può peggiorare con i carichi che creano molti oggetti (sezione 2), mentre la reattività migliora su tutte le versioni.
+3. **Errori (D3).** Il corpo del Ractor (`Job::RUNNER`) fa `rescue Exception` e restituisce `[:error, eccezione]` come
+   valore finale. L'eccezione arriva intera, con la sua classe e il suo backtrace, anche su 3.x (D7): `Job#deliver`
+   decide se è uno `StandardError` sull'eccezione originale. Uno `StandardError` va a `on_error:`, se c'è; senza
    `on_error:`, e per le altre eccezioni, esce da `run`, come quella di un handler (D3 di ICH-600). Un'eccezione
    dentro il blocco del risultato o dentro `on_error:` esce da `run`. `on_error:` che non risponde a `call` solleva
-   `TypeError`, come `on_done:` di `Subprocess` (`subprocess.rb:77`). Lo YARD dice che il confronto per classe vale
-   solo per le eccezioni che si copiano (su 3.x `NoMethodError` arriva come `RuntimeError`).
+   `TypeError`, come `on_done:` di `Subprocess` (`FdPlane#callbacks!`).
 4. **Cancellazione e chiusura (D4).** `Job#cancel` manda un messaggio al Ractor, che alza un flag; il job lo controlla
    con un metodo di classe (nome da scegliere nella issue, per esempio `Notcurses::UI::Job.cancelled?`). Dopo
    `cancel` non arrivano né il blocco né `on_error:`. Il controllo sta nel blocco di `post`, non nel thread di
    consegna: un `cancel` fra l'arrivo del messaggio e il giro del ciclo deve valere, e la coda di `post` sopravvive a
-   `run` (`event_loop.rb:188`). All'uscita di `run` ogni job non ancora consegnato riceve `cancel`, anche se il suo
-   risultato è già nella coda di `post`; `run` non attende i Ractor. Nel prototipo il messaggio di cancellazione lo
+   `run` (`@queue` di `EventLoop`, creata da `EventLoop#initialize`). All'uscita di `run` ogni job non ancora
+   consegnato riceve `cancel`, anche se il suo risultato è già nella coda di `post`; `run` non attende i Ractor. Nel prototipo il messaggio di cancellazione lo
    riceveva un secondo thread nel Ractor del job, e quel thread costa (fatti 13–17): il flag si alza entro un quanto
    (fino a 100 ms), l'`exit` del processo con un job al lavoro dura circa 1 s, ogni Ractor resta vivo circa 1 s dopo
    la consegna, e su Ruby 3.x il job non può attendere un suo Ractor annidato; `kill` e `join` del thread si bloccano
