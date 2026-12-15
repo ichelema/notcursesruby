@@ -9,8 +9,8 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
   3.0.18, la sola versione supportata. ICH-755 e ICH-463 sono a Done, e la chiusura del lotto è fatta.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: la CI dell'ultimo commit della PR #83, `cea5d2f`, è verde su tutta la matrice (run `49486395464`);
-  il merge `017b34e` ha lo stesso albero. La run di `master` sul merge (`49487851485`) era in corso alla chiusura.
-  I commit dopo sono memoria e handoff con `[skip ci]`.
+  il merge `017b34e` ha lo stesso albero, e anche la run di `master` sul merge (`49487851485`) è verde. I commit
+  dopo sono memoria, metriche e handoff con `[skip ci]`.
 - Il submodule `notcurses` del checkout principale è a `v3.0.18` (`9a508f418cd4`).
 - Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate:
   cinque in `Fixed` (ICH-681, ICH-636, ICH-736, ICH-726, ICH-463), due in `Changed` (ICH-636; ICH-755, cambio
@@ -18,8 +18,7 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Prossimo passo
 
-1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md). Controlla
-   che la run `49487851485` di `master` sia finita verde.
+1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
 2. Esegui il passo 0 del lotto 48, gruppo BE (ICH-756, `widgets/multiselector.rb`): con la 3.0.18
    `ncmultiselector_selected` scrive anche la voce 0, e lo stato `@first` di `MultiSelector` diventa superfluo
    (riga BE di [memory/piano.md](memory/piano.md)). Il primo passo è la prova con una chiamata diretta al C; la
