@@ -1389,7 +1389,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review della PR #57: il secondo dei due resize porta il cursore da x == colonne all'ultima colonna
-      # (notcurses.c:940-942), e la scrittura dopo copriva l'ultimo carattere
+      # (notcurses.c:942-944), e la scrittura dopo copriva l'ultimo carattere
       it "i due resize lasciano il cursore a fine riga: la scrittura dopo non copre l'ultimo carattere" do
         scrolled do |p|
           expect(p.cursor).to eq([3, 6])
