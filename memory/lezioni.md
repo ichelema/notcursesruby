@@ -399,6 +399,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (`Notcurses::FFI`) e contando le chiamate dopo `ncvisual_destroy`, stampate prima di eseguirle. Non conta una
   distruzione «durante la chiamata dell'utente»: rinviata all'uscita della `Guard.run` del metodo, avviene ancora
   dentro la chiamata, dopo l'ultimo uso (verify del lotto 41, segnali mandati con `kill -USR1` dalla shell).
+- `closed?` di un oggetto con un proprietario (`Resource#closed?`: `@closed` oppure `@owner.closed?`) è vero anche
+  solo perché il contesto è chiuso: dopo `Context#close` non prova che il wrapper abbia distrutto l'oggetto nel C.
+  Una spec di distruzione aggancia il distruttore C (`ncvisual_destroy`) e, se conta l'ordine, anche
+  `notcurses_stop`, nella stessa lista di eventi (lotto 46: con il solo `closed?` il mutante che saltava i visual in
+  `Context#close` sopravviveva alle spec indicate).
 
 ## Scelte di design chiuse
 
@@ -697,6 +702,14 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `drop_planes` che solleva per ogni operazione di altri (28 `ContextError` su 40 da un thread in un'app che
   disegna); l'errore della distruzione a riposo che esce dall'operazione che svuota la coda. La stessa finestra
   nella pulizia di `Widget#close_now` è ICH-733.
+- `Context#drop_planes` lascia aperti i `Visual` (ICH-726, lotto 46, PR #82, scelta dell'utente del 2026-12-15):
+  `close_children(except: Visual)` chiude solo i figli con un piano (widget e `UI::App`); un `ncvisual` non tiene
+  piani (`visual-details.h:22-29`), e `Context#close` lo distrugge ancora prima di `notcurses_stop`. Limite nello
+  YARD, accettato dall'utente: un altro thread che chiama `drop_planes` mentre un visual disegna su un piano diverso
+  dallo stdplane (`Visual#blit`, o `Visual#stream` con `plane:` fra due frame) fa disegnare il C su un piano
+  distrutto; prima la chiusura del visual lo trasformava in `ClosedError`, per caso. Scartati: il solo YARD che dice
+  che `drop_planes` chiude anche i visual; un `ContextError` di `drop_planes` con un visual in uso (copre solo i
+  visual e lascia aperta la corsa).
 
 ## Review
 

@@ -159,11 +159,18 @@ Windows.
   l'errore del blit arriva senza `cause`. L'`ensure` di `blit_buffer` non chiama più metodi prima di
   `ncvisual_destroy`. 3 mutanti fermati su 3, poi 2 su 2 nel fix della review; un `2_work-verify` PASS (10 prove su
   ncvt e sul terminale finto a pixel) e un giro di `3_independent-review` con Fable xhigh e verify GPT-6.2 Sol high
-  (3 finding LOW, tutti corretti). Il lotto ha aperto ICH-745, nel gruppo AG di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
+  (3 finding LOW, tutti corretti). Il lotto ha aperto ICH-745, nel gruppo AG di [piano.md](piano.md). Lotto 46
+  (gruppo AV, ICH-726, PR #82, merge `844127b`): `Context#drop_planes` lascia aperti i `Visual`
+  (`close_children(except: Visual)`), chiude ancora widget e `UI::App`, e `Context#close` distrugge i visual prima di
+  `notcurses_stop`; strada scelta dall'utente il 2026-12-15 ([lezioni.md](lezioni.md), «Scelte di design chiuse»).
+  3 mutanti fermati su 3, poi 1 su 1 nel fix della review; un `2_work-verify` PASS (9 prove su ncvt) e un giro di
+  `3_independent-review` con GPT-6.2 Sol high e verify Sonnet high (2 finding LOW, tutti corretti). Il verify non è
+  stato ripetuto dopo i fix della review, e il merge è avvenuto con la CI della PR ancora in corso (poi verde). Il
+  lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Modello passato ai comandi del workflow: `fable` dal lotto 26; `opus` fino al
   lotto 25 (ICH-612).
-- Al 2026-12-14, dopo il lotto 45 (ICH-736 a Done, ICH-745 nuova), restano 33 issue aperte: nessuna in un lotto,
-  31 in Backlog (29 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603 e ICH-719), ICH-463 e
-  ICH-542 in Blocked.
+- Al 2026-12-15, dopo il lotto 46 (ICH-726 a Done, ICH-748 nuova), restano 33 issue aperte: nessuna in un lotto,
+  31 in Backlog (28 con un posto nell'ordine di [piano.md](piano.md); fuori dall'ordine ICH-603, ICH-719 e ICH-748),
+  ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
