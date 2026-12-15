@@ -515,7 +515,7 @@ module Notcurses
     # coincidono con l'API pubblica (ncreader_plane, dimensioni della vista).
     def text_area(ptr)
       Guard.run do
-        next unless Notcurses.lib_version_components.first(3) == [3, 0, 18]
+        next unless Util.private_layouts?
 
         st = Internals.new(ptr)
         text = st[:textarea]

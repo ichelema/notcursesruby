@@ -3417,7 +3417,7 @@ module Notcurses
 
     # Campi privati di ptr; nil (niente workaround) se la libreria non è la 3.0.18 o i campi non coincidono con i getter.
     def internals(ptr)
-      return nil unless Notcurses.lib_version_components.first(3) == [3, 0, 18]
+      return nil unless Util.private_layouts?
 
       st = Internals.new(ptr)
       st if st[:leny] == FFI.ncplane_dim_y(ptr) && st[:lenx] == FFI.ncplane_dim_x(ptr) &&

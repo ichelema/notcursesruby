@@ -1699,7 +1699,7 @@ module Notcurses
       # 998-1011). nil altrimenti: i pixel si leggono e si scrivono uno per uno.
       # @return [Internals, nil]
       def buffer(ptr, rows, cols)
-        return unless Notcurses.lib_version_components.first(3) == [3, 0, 18]
+        return unless Util.private_layouts?
 
         st = Internals.new(ptr)
         stride = st[:rowstride]
