@@ -72,7 +72,14 @@ RSpec.describe Notcurses::Plane do
     # ICH-757: senza il flag il C lascia margin_b e margin_r non inizializzati (ncplane_resize_marginalized li legge)
     it "margins: passa NCPLANE_OPTION_MARGINALIZED: il C calcola dimensioni e posizione e ricorda basso e destra" do
       with_parent do |parent|
+        sent = nil
+        allow(Notcurses::FFI).to receive(:ncplane_create).and_wrap_original do |m, ptr, opts|
+          sent = %i[y x rows cols margin_b margin_r].map { |k| opts[k] } << (opts[:flags] & Notcurses::FFI::NCPLANE_OPTION_MARGINALIZED)
+          m.call(ptr, opts)
+        end
         m = parent.create_child(margins: [1, 2, 3, 4])
+        # la struct, non solo il piano: un piano C nuovo può avere 3 e 2 lasciati da un piano liberato
+        expect(sent).to eq([1, 4, 0, 0, 3, 2, Notcurses::FFI::NCPLANE_OPTION_MARGINALIZED])
         fields = m.send(:internals, m.to_ptr)
         expect([m.dims, m.yx, fields[:margin_b], fields[:margin_r]]).to eq([[6, 14], [1, 4], 3, 2])
         tiny = parent.create_child(margins: [9, 19, 9, 19])
