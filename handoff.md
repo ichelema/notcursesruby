@@ -18,18 +18,18 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 47, gruppo BB (ICH-748, `visual.rb`): `Visual#blit` su un visual da file dopo la
-   fine del media fa abortire il processo in libswscale (`ffmpeg.c:595`). Il primo passo è riprodurre e leggere la
-   causa nel C; la strada è da scegliere (regola 14) fra un errore prima della chiamata C e il disegno dell'ultimo
-   frame valido. Attenzione: una prova che porta un visual alla fine e poi fa un blit abortisce tutto il processo,
-   quindi va in un processo figlio. Poi proponi:
+2. Esegui il passo 0 del lotto 47, gruppo BD (ICH-755): portare il progetto a notcurses 3.0.18, che è in Arch `extra`
+   dal 2026-12-13 e corregge quattro voci di [memory/bug-notcurses.md](memory/bug-notcurses.md), fra cui ICH-463.
+   Con una libreria diversa dalla 3.0.17 il wrapper spegne i workaround dei campi privati (tre controlli di
+   `Notcurses.lib_version_components`). Niente è provato con la 3.0.18: il primo passo è eseguire la suite con la
+   libreria nuova. Un `pacman -Syu` la installa su tutta la macchina: prima di aggiornare chiedi all'utente. Le scelte
+   aperte sono nella riga BD di [memory/piano.md](memory/piano.md) e vengono in `2_work-issue` (regola 14). Poi
+   proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-748
+   /trinity:workflow:1_create-worktree master ICH-755
    ```
 
 ## Decisioni che servono all'utente
 
-- ICH-755 (passaggio a notcurses 3.0.18, aperta il 2026-12-15): priorità e posto nell'ordine dei lotti
-  ([memory/piano.md](memory/piano.md), «Ordine dei lavori»). Fino alla scelta resta fuori dall'ordine, e il prossimo
-  passo è il lotto 47.
+- ICH-755 non ha una priorità in Linear: l'utente ha scelto il posto nell'ordine (lotto 47), non la priorità.
