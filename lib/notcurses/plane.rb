@@ -69,9 +69,9 @@ module Notcurses
     # funzione C; :maximize passa dal trampolino Ruby di {#maximize_callback},
     # così la guardia di rotazione vale anche nel callback; :marginalized e
     # :placewithin usano {#resize_marginalized} e {#resize_placewithin}, scritti
-    # in Ruby: fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano
-    # fuori dal genitore (corretto nella 3.0.18; il workaround resta fino a
-    # ICH-758), e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
+    # in Ruby: +ncplane_resize_marginalized+ di 3.0.18 usa la posizione corrente
+    # come margine alto e sinistro, quindi non riporta il piano ai margini di
+    # creazione, e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
     # assolute con le dimensioni del genitore.
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
@@ -853,11 +853,16 @@ module Notcurses
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
-    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o il
-    # terminale, per una radice) meno i margini, almeno 1x1. Scritto in Ruby:
-    # fino alla 3.0.17 +ncplane_resize_marginalized+ spostava il piano fuori dal
-    # genitore. Nella 3.0.18 il C non lo sposta più, ma usa la posizione
-    # corrente come margine alto e sinistro: il workaround resta fino a ICH-758.
+    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o,
+    # per una radice, l'area di {Context#dims}) meno i margini, almeno 1x1.
+    # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
+    # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
+    # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
+    # destro dal piano C, che le copie di {#duplicate} non hanno
+    # (notcurses.c:766-781), e per una radice usa le dimensioni della pila, che
+    # prima del primo render non tolgono i margini del contesto
+    # (notcurses.c:525-526). Come callback nativo salterebbe anche la guardia di
+    # rotazione e l'ordine delle righe dopo uno scroll.
     #
     # @return [self]
     # @raise [PlaneError] se il piano non è stato creato con margins:, o se il

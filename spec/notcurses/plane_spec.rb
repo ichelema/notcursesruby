@@ -426,6 +426,20 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-758: perché resize_marginalized resta in Ruby. La funzione C di 3.0.18 usa la posizione corrente come
+    # margine alto e sinistro (notcurses.c:2742-2743): su un piano spostato non torna ai margini di creazione.
+    it "ncplane_resize_marginalized di 3.0.18 lascia il piano spostato dov'è (resize_marginalized lo riporta ai margini)" do
+      with_parent do |p|
+        m = p.create_child(margins: [1, 2, 3, 4])
+        p.resize(12, 30)
+        m.move(5, 5)
+        expect(Notcurses::FFI.ncplane_resize_marginalized(m.to_ptr)).to eq(0)
+        expect([m.dims, m.yx]).to eq([[4, 23], [5, 5]])
+        m.resize_marginalized
+        expect([m.dims, m.yx]).to eq([[8, 24], [1, 4]])
+      end
+    end
+
     it "resize: :placewithin tiene il figlio dentro il genitore (relativo, non assoluto)" do
       with_parent do |p|
         c = p.create_child(rows: 3, cols: 5, y: 8, x: 26, resize: :placewithin)
@@ -1308,6 +1322,41 @@ RSpec.describe Notcurses::Plane do
               c.rotate_cw
             rescue Notcurses::PlaneError => e
               abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
+                                                      e.message.include?("Plane#rotate_cw")
+            else
+              abort 'nessun errore'
+            end
+            abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
+            GC.start
+            c.close
+          end
+          puts 'ok'
+        RUBY
+        expect_clean_exit(script)
+      end
+
+      # ICH-758: :marginalized resta un trampolino Ruby; il C nativo qui va in SIGSEGV (misurato il 2026-12-15)
+      it "il callback :marginalized non ridimensiona il piano in rotazione" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            p = nc.stdplane.create_child(rows: 60, cols: 60)
+            c = p.create_child(margins: [5, 5, 5, 5], resize: :marginalized)
+            10.times { |y| c.putstr('█' * 50, y: y, x: 0) }
+            x = c.create_child(rows: 1, cols: 1)
+            done = false
+            x.set_resize_callback do
+              unless done
+                done = true
+                p.resize(3, 3)
+              end
+            end
+            begin
+              c.rotate_cw
+            rescue Notcurses::PlaneError => e
+              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize ") &&
                                                       e.message.include?("Plane#rotate_cw")
             else
               abort 'nessun errore'
