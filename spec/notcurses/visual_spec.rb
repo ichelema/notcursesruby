@@ -471,24 +471,6 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-748: a fine media il C svuota il frame di ffmpeg, e il wrapper lo rimette valido con una copia dei pixel
-      # prima del blit (su master il blit abortiva: le spec in processo figlio sono in spec/integration/visual_spec.rb).
-      # La copia è esatta: pixel e misure non cambiano, anche con il padding delle righe (8 pixel, 32 byte).
-      it "dopo la fine del media blit disegna l'ultimo frame, con gli stessi pixel (ICH-748)" do
-        [[png, [[0, 0, 0xff0000], [3, 1, 0xffffff]]], [mkv, [[0, 0, 0xffffff], [7, 7, 0xffffff]]]].each do |path, cells|
-          described_class.open(path) do |v|
-            nil while v.decode
-            pixels = ->(vis) { (0...vis.dims[0]).map { |y| (0...vis.dims[1]).map { |x| vis.at(y, x).value } } }
-            before = pixels.call(v)
-            plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
-            expect(cells.map { |y, x, _| cell(plane, y, x)[1] }).to eq(cells.map(&:last)), path
-            expect(pixels.call(v)).to eq(before)
-            expect(v.blit(plane: plane, blitter: :ascii)).to equal(plane) # il frame resta valido
-            plane.close
-          end
-        end
-      end
-
       it "un visual che non viene da un file solleva VisualError" do
         expect { visual.decode }.to raise_error(Notcurses::VisualError)
         expect { visual.decode_loop }.to raise_error(Notcurses::VisualError)

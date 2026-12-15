@@ -248,6 +248,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
           c[:channels] & 0xffffff
         end
         def colors(plane, *cells) = cells.map { |y, x| format("%06x", bg(plane, y, x)) }.join(" ")
+        def pixels(visual) = (0...visual.dims[0]).flat_map { |y| (0...visual.dims[1]).map { |x| visual.at(y, x).value } }
         def to_end(visual)
           frames = 0
           frames += 1 while visual.decode
@@ -268,22 +269,31 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       out
     end
 
+    # La copia è esatta (pixel uguali, anche con il padding delle righe di frames.mkv: 8 pixel, 32 byte) e lascia il
+    # frame valido per il blit successivo.
     it "blit su un'immagine dopo decode false disegna l'unico frame" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(PNG)
         puts "decode \#{v.decode}"
-        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [1, 1], [2, 0], [3, 1])}"
+        before = pixels(v)
+        plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+        puts "blit \#{colors(plane, [0, 0], [1, 1], [2, 0], [3, 1])} pixel uguali \#{pixels(v) == before}"
+        puts "di nuovo \#{colors(v.blit(plane: plane, blitter: :ascii), [0, 0], [3, 1])}"
       RUBY
-      expect(out).to include("decode false", "blit ff0000 00ff00 0000ff ffffff")
+      expect(out).to include("decode false", "blit ff0000 00ff00 0000ff ffffff pixel uguali true",
+        "di nuovo ff0000 ffffff")
     end
 
     it "blit su un video portato alla fine con decode disegna l'ultimo frame" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)
         puts "frame \#{to_end(v)}"
-        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
+        before = pixels(v)
+        plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+        puts "blit \#{colors(plane, [0, 0], [7, 7])} pixel uguali \#{pixels(v) == before}"
+        puts "di nuovo \#{colors(v.blit(plane: plane, blitter: :ascii), [0, 0], [7, 7])}"
       RUBY
-      expect(out).to include("frame 3", "blit ffffff ffffff")
+      expect(out).to include("frame 3", "blit ffffff ffffff pixel uguali true", "di nuovo ffffff ffffff")
     end
 
     it "blit dopo uno stream arrivato alla fine disegna l'ultimo frame" do
