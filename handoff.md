@@ -14,8 +14,8 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 - Il lotto ha aperto ICH-748 (Bug Low, Backlog, gruppo BB): `Visual#blit` dopo un `decode` che restituisce `false`
   fa abortire il processo in libswscale, anche su `master`. Strada «solo YARD» esclusa dall'utente.
 - Decisioni dell'utente del 2026-12-15 (commenti «Posto nell'ordine» su Linear): ICH-748 è il lotto 47; ICH-737
-  resta nel blocco `context.rb`, dopo ICH-748. I due punti aperti del lotto 44 sono diventati ICH-750 (gruppo BC) e
-  ICH-751 (gruppo BD), Bug Low in Backlog senza un posto nell'ordine.
+  resta nel blocco `context.rb`, dopo il lotto 48. I due punti aperti del lotto 44 sono diventati ICH-750 e ICH-751
+  (Bug Low, gruppo BC), insieme nel lotto 48.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
 - Ultima suite: la CI dell'ultimo commit della PR #82, `ccb4c01`, è verde su tutta la matrice (run `49449872590`); il
   merge `844127b` ha lo stesso albero, e anche la run di `master` (`49450249226`) è verde. I commit dopo sono
@@ -24,7 +24,8 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
   quattro in `Fixed` (ICH-681, ICH-636, ICH-736, ICH-726), una in `Changed` (ICH-636) e una in `Known limitations`
   (ICH-734 e ICH-735).
 - Ordine dei lavori in [memory/piano.md](memory/piano.md): le issue Low per file toccato. Ora BB (ICH-748,
-  `visual.rb`), poi `context.rb`: BA (ICH-737); poi `plane.rb`: AG (ICH-669, ICH-745), Y, AL, AS, AX. Le strade già scelte dall'utente sono nei
+  `visual.rb`, lotto 47), BC (ICH-750, ICH-751, `visual.rb`, lotto 48), poi `context.rb`: BA (ICH-737); poi
+  `plane.rb`: AG (ICH-669, ICH-745), Y, AL, AS, AX. Le strade già scelte dall'utente sono nei
   commenti delle issue su Linear e nelle righe dei gruppi. Il prossimo lotto è il 47.
 - File di Claude nel repository pubblico, scelta dell'utente del 2026-12-12: il repository resta pubblico; quando lo
   strumento `wt` sarà operativo, i 33 file di Claude diventeranno solo locali. La riscrittura della storia pubblica
@@ -69,5 +70,4 @@ Aggiornato il 2026-12-15. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il posto di ICH-750 (gruppo BC) e di ICH-751 (gruppo BD) nell'ordine: tutte e due toccano `visual.rb`, il cui
-  blocco è finito; si può decidere anche dopo il lotto 47.
+- Nessuna.
