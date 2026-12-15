@@ -26,7 +26,7 @@ RSpec.describe "Copertura delle funzioni FFI" do
     cell_load: "Cell.new accetta una String o un codepoint e si carica con nccell_prime",
     load_box: "Plane#box carica le 6 celle una per una, controllando che notcurses legga ogni glifo come un solo EGC",
     render_buffer: "bug di 3.0.18: render_to_file fa un double free, il buffer di render_to_buffer è memoria interna",
-    ruby_resize: "resize_marginalized spostava il piano fuori dal genitore fino alla 3.0.17 (workaround fino a ICH-758); " \
+    ruby_resize: "resize_marginalized di 3.0.18 usa la posizione corrente come margine alto e sinistro (ICH-758); " \
                  "resize_placewithin di 3.0.18 confronta coordinate assolute: reimplementate in Ruby, " \
                  "Plane#resize_marginalized/#resize_placewithin",
     context: "Plane#context restituisce il Context Ruby",

@@ -53,8 +53,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - La gem richiede notcurses 3.0.18 (ICH-755): `Notcurses::HEADER_VERSION` è `"3.0.18"`, e i workaround che leggono
   i campi privati delle struct C (`Plane`, `Visual`, `Reader`) si accendono solo con la libreria 3.0.18. Con
   un'altra versione, per esempio la 3.0.17, il wrapper funziona ma senza avviso lascia spenti quei workaround, e i
-  bug che aggirano restano. Il workaround di `Plane#resize_marginalized`, un bug che la 3.0.18 corregge, per ora
-  resta.
+  bug che aggirano restano. `Plane#resize_marginalized` resta scritto in Ruby (ICH-758): la funzione C della 3.0.18
+  non sposta più il piano fuori dal genitore, ma usa la posizione corrente come margine alto e sinistro, mentre il
+  wrapper riporta il piano ai margini di creazione.
 - `MultiSelector#selected` legge dal C lo stato di tutte le voci, anche della voce 0 (ICH-756). notcurses 3.0.18
   scrive la voce 0, che la 3.0.17 non restituiva: il wrapper non la ricava più in Ruby, e uno spazio passato a
   `MultiSelector#offer_input` non legge più lo stato delle voci. Con notcurses 3.0.17 la voce 0 risulta sempre
