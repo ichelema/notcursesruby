@@ -983,17 +983,37 @@ RSpec.describe Notcurses::Visual do
       # ICH-748: fermato dal blocco, il C esce senza decodificare e il frame resta valido. Il wrapper non lo copia:
       # la copia (ffmpeg_details_seed, ffmpeg.c:673-680) azzera la durata del frame, e lo stream nuovo mostrerebbe
       # il primo frame subito invece che dopo i suoi 0,1 s (ffmpeg.c:531-535).
+      # Review della PR #86: anche un blit dello stesso visual nel blocco prima di :stop, o un'eccezione del blocco,
+      # lasciano il frame valido senza copia. Al secondo frame: il blocco del primo, che continua, ha già rimesso il
+      # segno della fine (la decodifica dopo un blocco che continua può arrivare alla fine del media).
       it "dopo uno stream fermato dal blocco, uno stream nuovo ha gli stessi tempi (ICH-748)" do
-        described_class.open(mkv) do |v|
-          expect(v.stream(blitter: :ascii) { :stop }).to be(false)
-          first = nil
-          start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          stopped = v.stream(blitter: :ascii) do |_, deadline|
-            first = deadline
-            :stop
+        nc.stdplane.create_child(rows: 8, cols: 8) do |other|
+          stops = {
+            stop: ->(_v) { :stop },
+            blit_e_stop: lambda do |v|
+              v.blit(plane: other, blitter: :ascii)
+              :stop
+            end,
+            eccezione: ->(_v) { raise IOError, "blocco" }
+          }
+          stops.each do |name, stop|
+            described_class.open(mkv) do |v|
+              calls = 0
+              begin
+                expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? stop.call(v) : nil }).to be(false)
+              rescue IOError
+                expect(name).to eq(:eccezione)
+              end
+              expect(calls).to eq(2), name.to_s
+              first = nil
+              start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              v.stream(blitter: :ascii) do |_, deadline|
+                first = deadline
+                :stop
+              end
+              expect(first - start).to be >= 0.09, name.to_s
+            end
           end
-          expect(stopped).to be(false)
-          expect(first - start).to be >= 0.09
         end
       end
 

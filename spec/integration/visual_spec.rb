@@ -305,6 +305,21 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("stream true", "blit ffffff ffffff")
     end
 
+    # Review della PR #86: dentro il blocco il frame che il C ha appena disegnato è valido, ma dopo il blocco il C
+    # decodifica ancora fino alla fine. Un blit dello stesso visual nel blocco non deve togliere il segno della fine.
+    it "blit dopo uno stream che ha disegnato lo stesso visual nel blocco" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        other = nc.stdplane.create_child(rows: 8, cols: 8, y: 0, x: 10)
+        done = v.stream(plane: nc.stdplane, blitter: :ascii) do
+          v.blit(plane: other, blitter: :ascii)
+          nil
+        end
+        puts "stream \#{done} blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("stream true blit ffffff ffffff")
+    end
+
     it "uno stream dopo la fine disegna l'ultimo frame una volta e restituisce true" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)

@@ -1249,9 +1249,11 @@ module Notcurses
     #
     # Dopo la fine del media (anche dopo uno stream arrivato alla fine)
     # disegna l'ultimo frame una volta, chiama il blocco una volta, con
-    # l'istante d'inizio dello stream, e restituisce true (vedi {#decode}, ICH-748). Dopo
-    # uno stream fermato dal blocco, uno stream nuovo riparte dal frame
-    # corrente con i suoi tempi.
+    # l'istante d'inizio dello stream, e restituisce true, o false se il
+    # blocco restituisce :stop (vedi {#decode}, ICH-748). Dentro il blocco il
+    # frame appena disegnato è valido: {#blit} dello stesso visual non ne fa
+    # una copia. Dopo uno stream fermato dal blocco, anche con un'eccezione,
+    # uno stream nuovo riparte dal frame corrente con i suoi tempi.
     #
     # Senza blocco fa il lavoro dello streamer di notcurses
     # (+ncvisual_simple_streamer+): render del contesto dopo ogni frame e
@@ -1344,16 +1346,12 @@ module Notcurses
           Internal.stream_not_rotating!(ctx, vopts, blitter)
           realign = stream_aligner(plane, vopts) if blitter == FFI::NCBLIT_PIXEL && plane
           fn = stream_function(ctx, block, realign)
-          refresh_frame!(ptr, "Visual#stream")
-          mark = @frame_spent = Object.new # prima del C: lo stream decodifica fino alla fine del media
+          refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
           begin
             rc = FFI.ncvisual_stream(ctx.to_ptr, ptr, scale, fn, vopts, nil)
           ensure
             ctx.planes_destroyed! # il piano creato da notcurses non esiste più
           end
-          # fermato dal blocco: il C esce senza decodificare (ffmpeg.c:544-549), e il frame resta valido. Una copia
-          # in più cambierebbe i tempi: ffmpeg_details_seed azzera la durata del frame (ffmpeg.c:531, 673-680)
-          frame_restored(mark) if rc.positive?
           ctx.raise_callback_errors!
           to_ptr # un close arrivato durante lo stream lo ha fermato al frame successivo: ClosedError
           raise VisualError, "ncvisual_stream fallita (#{rc})" if rc.negative?
@@ -1482,6 +1480,11 @@ module Notcurses
           ctx.callback_scope do
             next 1 if closed?
 
+            # il C ha appena disegnato questo frame (ffmpeg.c:519-540): fino alla fine del blocco è valido, e un blit
+            # del blocco non lo copia. Lo stream fermato qui, anche da un'eccezione, esce senza decodificare
+            # (ffmpeg.c:544-549) e lascia il frame valido: una copia cambierebbe i tempi dello stream successivo,
+            # perché ffmpeg_details_seed azzera la durata del frame (ffmpeg.c:531, 673-680)
+            @frame_spent = false
             realign&.call(:frame)
 
             deadline = FFI::Timespec.new(tspec)
@@ -1497,6 +1500,8 @@ module Notcurses
             # resize): il frame successivo ridurrebbe il piano. Il C ha già scritto in frame il blitter usato
             # (ffmpeg.c:515-520). Se lo stream si ferma qui il C esce senza altri blit (ffmpeg.c:544-549)
             Internal.stream_not_rotating!(ctx, frame, frame[:blitter]) if rc.zero?
+            # lo stream continua: la decodifica dopo il blocco può arrivare alla fine del media (ffmpeg.c:550)
+            @frame_spent = Object.new if rc.zero?
             rc
           end
         end
