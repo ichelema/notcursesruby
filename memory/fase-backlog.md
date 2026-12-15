@@ -169,8 +169,9 @@ Windows.
   lotto ha aperto ICH-748, nel gruppo BB di [piano.md](piano.md). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
 - Al 2026-12-15, dopo il lotto 46 (ICH-726 a Done, ICH-748 nuova) e le issue ICH-750 e ICH-751 aperte dai punti
-  aperti del lotto 44, e dopo ICH-755 (passaggio a notcurses 3.0.18, aperta dall'assessment di `memory/`), restano 36
-  issue aperte: nessuna in un lotto, 34 in Backlog (32 con un posto nell'ordine di [piano.md](piano.md), con ICH-755
+  aperti del lotto 44, dopo ICH-755 (passaggio a notcurses 3.0.18, aperta dall'assessment di `memory/`) e dopo
+  ICH-756, ICH-757 e ICH-758 (workaround che la 3.0.18 rende superflui, aperte su richiesta dell'utente), restano 39
+  issue aperte: nessuna in un lotto, 37 in Backlog (35 con un posto nell'ordine di [piano.md](piano.md), con ICH-755
   per prima; fuori dall'ordine ICH-603 e ICH-719), ICH-463 e ICH-542 in Blocked.
 
 ## Criteri dei lotti
