@@ -105,6 +105,17 @@ module Notcurses
       kitty_selfref: FFI::NCPIXEL_KITTY_SELFREF
     }.freeze
 
+    # Versione di notcurses dei layout privati che il wrapper legge
+    # (Plane::Internals, Visual::Internals, Reader::Internals): internal.h,
+    # visual-details.h e reader.c di quella versione.
+    PRIVATE_LAYOUT_VERSION = [3, 0, 18].freeze
+
+    # true se la libreria caricata ha i layout privati del wrapper
+    # (PRIVATE_LAYOUT_VERSION): solo allora i workaround leggono i campi privati.
+    #
+    # @return [Boolean]
+    def private_layouts? = Notcurses.lib_version_components.first(3) == PRIVATE_LAYOUT_VERSION
+
     # --- validazione ---
 
     # @param value [Object] valore da controllare
