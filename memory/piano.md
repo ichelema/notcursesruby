@@ -27,7 +27,8 @@ delle issue Low; `visual.rb`: AJ (fatto: ICH-681 nel lotto 43, PR #79; il lotto 
 ICH-736 e ICH-737, messe nell'ordine con la regola «issue Low per file toccato»), V (fatto: ICH-636 nel lotto 44, PR #80), AZ (fatto: ICH-736
 nel lotto 45, PR #81; il lotto ha aperto ICH-745, messa nel gruppo AG per scelta dell'utente del 2026-12-14);
 `context.rb`: AV (fatto: ICH-726 nel lotto 46, PR #82; il lotto ha aperto ICH-748); poi, scelta dell'utente del
-2026-12-15, BB (ICH-748, `visual.rb`) come lotto 47; BA (ICH-737, posto confermato dall'utente il 2026-12-15); `plane.rb`: AG (ICH-669, ICH-745), Y (ICH-639), AL (ICH-683), AS (ICH-717), AX
+2026-12-15, BB (ICH-748, `visual.rb`) come lotto 47 e BC (ICH-750, ICH-751, `visual.rb`) come lotto 48; BA
+(ICH-737, posto confermato dall'utente il 2026-12-15); `plane.rb`: AG (ICH-669, ICH-745), Y (ICH-639), AL (ICH-683), AS (ICH-717), AX
 (ICH-734); `menu.rb`: AO
 (ICH-689), AP (ICH-690), Z (ICH-643), AT (ICH-720); widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY
 (ICH-735); UI: AB (ICH-646), AD
@@ -36,10 +37,7 @@ ICH-624), Q (ICH-622); YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675). Il gru
 studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
 partono (il prossimo è il 47); i numeri 10–15 restano quelli della storia in git. Fuori dall'ordine: ICH-603 (nata
 nel lotto 9c) aspetta una prova a mano su Ghostty e Kitty con un display (scelta dell'utente del 2026-12-13);
-ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente.
-ICH-750 e ICH-751 (gruppi BC e BD, dai punti aperti del lotto 44, aperte il 2026-12-15) aspettano la scelta del
-loro posto da parte dell'utente.
-ICH-647 (Canceled) e ICH-638 (Done) sono chiuse per scelta dell'utente del 2026-12-13. ICH-463 e ICH-542 sono in
+ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente.ICH-647 (Canceled) e ICH-638 (Done) sono chiuse per scelta dell'utente del 2026-12-13. ICH-463 e ICH-542 sono in
 Blocked ([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
@@ -75,8 +73,7 @@ Nessun lotto numerato in coda: i gruppi dell'ordine prendono il numero quando pa
 | AY | ICH-735 | Bug Low del lotto 43 (parere di `trinity:deep-reasoner` sul piano di ICH-681), presente anche prima: i widget ridimensionano dal C un piano in rotazione, fuori da `Context#check_not_rotating!`. Provato: `Tabbed#redraw` sul piano del contenuto in rotazione, dopo `base.resize(3, 10)` nel callback, lo riduce a 2x10 (`tabbed.c:35-40`): SIGSEGV 3 volte su 3. Dedotti: `Tree#resize_item`, `Selector#add_item` (`selector.c:422`), il callback nativo `resize_menu` (`menu.c:361-365`), `Plot` con `:pixel` (`plot.c:251`, non letto a fondo). Tocca gli stessi file di ICH-642 (gruppo AA) e di ICH-689 (gruppo AO) |
 | BA | ICH-737 | Bug Low del lotto 43 (review della PR #79), presente anche prima: un Fiber sospeso nel callback di resize di `Plane#rotate_cw` e mai ripreso manda il processo in SIGSEGV durante l'uscita (exit 139, dopo l'ultima riga dello script), solo con un pty come terminale: con `output: '/dev/null'` esce con 0. Provato il 2026-12-14 su `master` e sul branch; con il Fiber ripreso esce con 0. Causa non provata: l'ipotesi è il `close` rinviato per il Fiber sospeso (scelta chiusa di ICH-541), con il thread di input di notcurses ancora vivo quando Ruby scarica la libreria. Il primo passo è il backtrace C; da controllare gli altri callback C (`Visual#stream`, tablet di `Reel`). Il file toccato non è certo: posto nel blocco `context.rb`, dopo BB, confermato dall'utente il 2026-12-15 (commento su Linear); se il backtrace indica un altro file, lo si dice al passo 0 |
 | BB | ICH-748 | Bug Low del lotto 46 (controllo degli invarianti del piano di ICH-726), presente anche prima: `Visual#blit` su un visual da file dopo la fine del media (`decode` che restituisce `false`, o uno `stream` arrivato alla fine) fa abortire il processo in libswscale (`ffmpeg.c:595`; [bug-notcurses.md](bug-notcurses.md), tabella «Visual»). Sonde del 2026-12-15 su `frames.mkv` e `rgbw.png`; causa non provata. Scelta dell'utente del 2026-12-15: esclusa la strada del solo YARD; resta da scegliere (regola 14) fra un errore prima della chiamata C e il disegno dell'ultimo frame valido. Lotto 47 per scelta dell'utente del 2026-12-15 (commento su Linear). Da sola; tocca `visual.rb` |
-| BC | ICH-750 | Bug Low del lotto 44 (parere di `trinity:deep-reasoner` sul piano di ICH-636, misurato solo sul terminale finto a pixel), issue aperta dall'utente il 2026-12-15: un blit `:pixel` su un piano esistente con `scale: :stretch` o `:scale` e `pxoffx > 0` fallisce sempre («can't keep 11@0 cols from 10»), mentre `Visual#geometry` con le stesse opzioni riesce. Il primo passo è riprodurre; strada da scegliere (regola 14). Posto nell'ordine da scegliere. Da sola; tocca `visual.rb` |
-| BD | ICH-751 | Bug Low del lotto 44 (stessa origine di BC), issue aperta dall'utente il 2026-12-15: con sixel un blit `:pixel` con scaling e `child: true` crea un figlio più alto del genitore (con `scale: :none` il caso vicino è nella riga di ICH-636 di [bug-notcurses.md](bug-notcurses.md), tabella «Visual»). Il primo passo è riprodurre sul terminale finto sixel; strada da scegliere (regola 14). Posto nell'ordine da scegliere. Da sola; tocca `visual.rb` |
+| BC | ICH-750, ICH-751 | Bug Low del lotto 44 (parere di `trinity:deep-reasoner` sul piano di ICH-636, misurati solo sul terminale finto), issue aperte dall'utente il 2026-12-15 dai punti aperti. ICH-750: un blit `:pixel` su un piano esistente con `scale: :stretch` o `:scale` e `pxoffx > 0` fallisce sempre («can't keep 11@0 cols from 10»), mentre `Visual#geometry` con le stesse opzioni riesce. ICH-751: con sixel un blit `:pixel` con scaling e `child: true` crea un figlio più alto del genitore (con `scale: :none` il caso vicino è nella riga di ICH-636 di [bug-notcurses.md](bug-notcurses.md), tabella «Visual»). Il primo passo di tutte e due è riprodurre; strade da scegliere (regola 14). Insieme nel lotto 48 per scelta dell'utente del 2026-12-15 (criterio 2: stesso codice, il blit `:pixel` con scaling di `Visual#blit`). Tocca `visual.rb` |
 
 ## Studi di design
 
