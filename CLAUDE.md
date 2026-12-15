@@ -116,6 +116,21 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   oppure «niente in memoria».
 - **Un lotto alla volta**: ogni lotto parte da `master` aggiornato, dopo il merge del lotto
   precedente.
+- **Implementazione con `implementer`** (prevale sulla sezione «Implementazione» di `2_work-issue`):
+  in `2_work-issue`, nel piano dichiara una riga «Chi implementa: `litellm-bridge:implementer`»
+  oppure «Chi implementa: sessione (<motivo>)», così l'utente può cambiarla dando l'ok. Resta nella
+  sessione principale per modifiche molto complesse, ad alto impatto o su codice delicato
+  (FFI/lifetime, concorrenza/GVL/Ractor, macchine a stati, segnali/lifecycle, sicurezza, refactor
+  architetturali, cambi d'API non meccanici) e per modifiche minime dove l'handoff costa quanto
+  farle. In tutti gli altri casi, dopo l'ok sul piano, delega unità coerenti (codice e relativi
+  test — un agente per issue o parte indipendente, in parallelo se non toccano gli stessi file) a
+  `litellm-bridge:implementer` senza `model` (usa il `litellm-model` di `agents/implementer.md`,
+  oggi DeepSeek Max via LiteLLM). Nel prompt copia le regole di [memory/regole.md](memory/regole.md)
+  che toccano la issue e i comandi di [memory/comandi.md](memory/comandi.md). Riserva
+  `trinity:fast-worker` a piccoli edit meccanici o puntuali. Il codice scritto dal subagente non è
+  nel tuo contesto, quindi rileggi sempre il suo diff contro il piano (eccezione a «Diff prima del
+  commit»): per difetti grandi continua lo stesso subagente con `SendMessage` (conserva contesto e
+  cache); per difetti piccoli correggi tu.
 - **Commit**: un commit per issue, Conventional Commits in inglese con scope (regola 15). Per ogni
   issue la spec che fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix
   (ultima issue del lotto), la suite della regola 11 è la suite con la coverage del gate: non eseguire
