@@ -158,6 +158,7 @@ module Notcurses
       @in_use = [] # un oggetto per operazione in corso sul visual (visual_guard): rinviano ncvisual_destroy
       @reshaping = false # true mentre rotate tiene il buffer dei pixel (reshaping)
       @frame_spent = false # il segno della chiamata che può aver svuotato il frame di ffmpeg (refresh_frame!)
+      @stream_mark = nil # il segno di stream finché la chiamata C dello stream è in corso (stream_function)
       @claims = [] # richieste di ncvisual_destroy: la esegue solo la prima (release_native!)
       @destroyed = false
       context.adopt(self)
@@ -1250,9 +1251,10 @@ module Notcurses
     # Dopo la fine del media (anche dopo uno stream arrivato alla fine)
     # disegna l'ultimo frame una volta, chiama il blocco una volta, con
     # l'istante d'inizio dello stream, e restituisce true, o false se il
-    # blocco restituisce :stop (vedi {#decode}, ICH-748). Dentro il blocco il
-    # frame appena disegnato è valido: {#blit} dello stesso visual non ne fa
-    # una copia. Dopo uno stream fermato dal blocco, anche con un'eccezione,
+    # blocco restituisce :stop (vedi {#decode}, ICH-748). Nel blocco, e nei
+    # callback di resize che il C chiama mentre disegna il frame, il frame è
+    # valido: {#blit} e {#create_plane} dello stesso visual non ne fanno una
+    # copia. Dopo uno stream fermato dal blocco, anche con un'eccezione,
     # uno stream nuovo riparte dal frame corrente con i suoi tempi.
     #
     # Senza blocco fa il lavoro dello streamer di notcurses
@@ -1351,6 +1353,7 @@ module Notcurses
             rc = FFI.ncvisual_stream(ctx.to_ptr, ptr, scale, fn, vopts, nil)
           ensure
             ctx.planes_destroyed! # il piano creato da notcurses non esiste più
+            @stream_mark = nil # il segno dello stream resta in @frame_spent; fuori dal C vale come gli altri
           end
           ctx.raise_callback_errors!
           to_ptr # un close arrivato durante lo stream lo ha fermato al frame successivo: ClosedError
@@ -1398,13 +1401,17 @@ module Notcurses
     # +ncvisual_resize_noninterpolative+ alle stesse misure copia i pixel in un
     # buffer del visual (visual.c:998-1011; resize_bitmap copia pixel per pixel,
     # internal.h:1728) e rimette il frame in RGBA con le misure del visual
-    # (ffmpeg_details_seed, ffmpeg.c:673-680). decode, decode_loop e stream
-    # mettono il segno prima del C; il chiamante esegue questo metodo come
+    # (ffmpeg_details_seed, ffmpeg.c:673-680). decode e decode_loop mettono
+    # il segno prima del C, stream all'uscita di ogni blocco che continua
+    # (stream_function); il chiamante esegue questo metodo come
     # ultima cosa prima della chiamata C che legge il frame. ptr è il
     # puntatore del visual, letto dal chiamante dentro visual_guard (ICH-682).
     def refresh_frame!(ptr, name)
       mark = @frame_spent
       return unless mark
+      # il segno dello stream in corso, dentro un callback chiamato dal C (callback di resize del blit, ffmpeg.c:519):
+      # il C ha appena decodificato il frame che disegna, e il segno vale solo per la decodifica dopo il blocco
+      return if mark.equal?(@stream_mark) && @context.in_callback?
 
       reshape_free!(name) # la copia rialloca il buffer che rotate sta scrivendo
       rows, cols = Internal.pixel_dims(ptr)
@@ -1483,8 +1490,9 @@ module Notcurses
             # il C ha appena disegnato questo frame (ffmpeg.c:519-540): fino alla fine del blocco è valido, e un blit
             # del blocco non lo copia. Lo stream fermato qui, anche da un'eccezione, esce senza decodificare
             # (ffmpeg.c:544-549) e lascia il frame valido: una copia cambierebbe i tempi dello stream successivo,
-            # perché ffmpeg_details_seed azzera la durata del frame (ffmpeg.c:531, 673-680)
-            @frame_spent = false
+            # perché ffmpeg_details_seed azzera la durata del frame (ffmpeg.c:531, 673-680). Solo il segno dello
+            # stream: quello di un decode arrivato alla fine da un callback di resize del blit resta
+            frame_restored(@stream_mark)
             realign&.call(:frame)
 
             deadline = FFI::Timespec.new(tspec)
@@ -1501,7 +1509,7 @@ module Notcurses
             # (ffmpeg.c:515-520). Se lo stream si ferma qui il C esce senza altri blit (ffmpeg.c:544-549)
             Internal.stream_not_rotating!(ctx, frame, frame[:blitter]) if rc.zero?
             # lo stream continua: la decodifica dopo il blocco può arrivare alla fine del media (ffmpeg.c:550)
-            @frame_spent = Object.new if rc.zero?
+            @frame_spent = @stream_mark = Object.new if rc.zero?
             rc
           end
         end
