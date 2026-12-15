@@ -107,8 +107,8 @@ ruby "$(gem contents notcursesruby | grep examples/demo.rb)"
 - Alcuni bug di notcurses 3.0.18 sono aggirati nel wrapper; alcune funzioni C non sono offerte perché in 3.0.18 non
   funzionano (render su buffer o su file, cancellazione delle voci di un `Selector`).
 - Ctrl+S, Ctrl+Q e i tasti dei segnali non arrivano all'applicazione senza le opzioni di `run` descritte sopra.
-- Provata su Linux x86_64 e su macOS arm64 (Homebrew). La CI gira solo su Linux: su macOS la suite va eseguita a
-  mano.
+- Provata con notcurses 3.0.18 su Linux x86_64. Su macOS arm64 (Homebrew) è provata solo la versione precedente del
+  wrapper, con notcurses 3.0.17. La CI gira solo su Linux: su macOS la suite va eseguita a mano.
 - I blitter a pixel sono provati su un terminale vero solo con la grafica kitty (Kitty e Ghostty, spec in
   `spec/graphics/`). Sixel non è provato.
 
