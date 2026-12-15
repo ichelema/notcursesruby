@@ -230,4 +230,137 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       end
     end
   end
+
+  # ICH-748: a fine media avcodec_receive_frame svuota il frame di ffmpeg (av_frame_unref, ffmpeg.c:350;
+  # avcodec.h:2411-2414) e ffmpeg_decode restituisce 1 (ffmpeg.c:325). Ogni chiamata C che legge il frame passa
+  # il suo formato (-1) a sws_getCachedContext (ffmpeg.c:595), e libswscale fa abortire il processo: un caso per
+  # processo figlio, con l'uscita e i colori delle celle disegnate (Visual#at legge i pixel del visual, che
+  # restano, e passa anche senza il fix).
+  context "dopo la fine del media (ICH-748)" do
+    # Esegue body in un processo figlio con un contesto nc e restituisce l'output.
+    def after_end(body)
+      script = <<~RUBY
+        require "notcurses"
+        def bg(plane, y, x)
+          c = Notcurses::FFI::NcCell.new
+          Notcurses::FFI.ncplane_at_yx_cell(plane.to_ptr, y, x, c)
+          Notcurses::FFI.nccell_release(plane.to_ptr, c)
+          c[:channels] & 0xffffff
+        end
+        def colors(plane, *cells) = cells.map { |y, x| format("%06x", bg(plane, y, x)) }.join(" ")
+        def to_end(visual)
+          frames = 0
+          frames += 1 while visual.decode
+          frames
+        end
+        PNG = #{png.inspect}
+        MKV = #{mkv.inspect}
+        Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true,
+          drain_input: true) do |nc|
+          #{body}
+        end
+        puts "uscita pulita"
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out # un abort esce con SIGABRT: exitstatus nil
+      expect(out).to include("uscita pulita")
+      out
+    end
+
+    it "blit su un'immagine dopo decode false disegna l'unico frame" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(PNG)
+        puts "decode \#{v.decode}"
+        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [1, 1], [2, 0], [3, 1])}"
+      RUBY
+      expect(out).to include("decode false", "blit ff0000 00ff00 0000ff ffffff")
+    end
+
+    it "blit su un video portato alla fine con decode disegna l'ultimo frame" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        puts "frame \#{to_end(v)}"
+        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("frame 3", "blit ffffff ffffff")
+    end
+
+    it "blit dopo uno stream arrivato alla fine disegna l'ultimo frame" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        puts "stream \#{v.stream(plane: nc.stdplane, blitter: :ascii) { nil }}"
+        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("stream true", "blit ffffff ffffff")
+    end
+
+    it "uno stream dopo la fine disegna l'ultimo frame una volta e restituisce true" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        to_end(v)
+        plane = nc.stdplane.create_child(rows: 8, cols: 8)
+        calls = 0
+        done = v.stream(plane: plane, blitter: :ascii) { calls += 1; nil }
+        puts "stream \#{done} \#{calls} \#{colors(plane, [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("stream true 1 ffffff ffffff")
+    end
+
+    it "create_plane dopo la fine disegna l'ultimo frame" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        to_end(v)
+        plane = v.create_plane(rows: 8, cols: 8, parent: nc.stdplane, blitter: :ascii)
+        puts "create_plane \#{colors(plane, [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("create_plane ffffff ffffff")
+    end
+
+    it "resize dopo la fine ridimensiona l'ultimo frame" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        to_end(v)
+        v.resize(4, 4)
+        puts "resize \#{v.dims.inspect} \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [3, 3])}"
+      RUBY
+      expect(out).to include("resize [4, 4] ffffff ffffff")
+    end
+
+    # Un gestore trap consegnato al ritorno di ncvisual_stream, prima che il wrapper esca dal metodo: il C ha già
+    # svuotato il frame con l'ultima decodifica. Il segnale parte da un thread creato nel blocco dell'ultimo frame,
+    # che gira quando il thread principale torna nel C senza il GVL.
+    it "un gestore trap che fa blit al ritorno di uno stream arrivato alla fine" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        drawn = nil
+        trap("USR1") { drawn = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) }
+        killer = nil
+        calls = 0
+        v.stream(plane: nc.stdplane, blitter: :ascii) do
+          killer = Thread.new { Process.kill("USR1", Process.pid) } if (calls += 1) == 4
+          nil
+        end
+        killer.join
+        sleep 0.01 until drawn
+        puts "gestore \#{colors(drawn, [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("gestore ffffff ffffff")
+    end
+
+    # Un gestore trap che porta il video alla fine, consegnato al ritorno della decodifica del thread principale:
+    # lo stato che il decode principale lascia non deve nascondere il frame svuotato dal gestore.
+    it "un gestore trap che decodifica fino alla fine durante decode, poi blit" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        2.times { v.decode }
+        trap("USR1") { to_end(v) }
+        killer = Thread.new { Process.kill("USR1", Process.pid) } # gira quando decode lascia il GVL
+        v.decode
+        killer.join
+        puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("blit ffffff ffffff")
+    end
+  end
 end
