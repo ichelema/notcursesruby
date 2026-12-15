@@ -64,11 +64,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   con `NCPLANE_OPTION_MARGINALIZED`, che la 3.0.18 corregge (ICH-757). Dimensioni e posizione restano quelle di
   prima, ma le calcola il C con le dimensioni del genitore al momento della creazione, e il piano C ricorda i
   margini basso e destro (prima quei due campi non erano inizializzati). Con notcurses 3.0.17 un piano con
-  `margins:` esce dal genitore di tante righe quanto il margine alto e di tante colonne quanto il margine sinistro,
-  perché il flag della 3.0.17 ignora quei due margini. Con un margine basso più alto del genitore, o un margine
-  destro più largo, la 3.0.17 sbaglia anche il conto (una sottrazione senza segno): chiede al C un piano di circa 4
-  miliardi di righe o di colonne, e la creazione fallisce o occupa molta memoria (letto nel C della 3.0.17, non
-  provato).
+  `margins:` ha tante righe in più quanto il margine alto e tante colonne in più quanto il margine sinistro, perché
+  il flag della 3.0.17 toglie dal genitore solo i margini basso e destro: il piano copre quei due margini, ed esce
+  dal genitore solo se il margine alto supera il basso (di `alto - basso` righe) o il sinistro supera il destro (di
+  `sinistra - destra` colonne). Con un margine basso più alto del genitore, o un margine destro più largo, la
+  3.0.17 sbaglia anche il conto (una sottrazione senza segno): chiede al C un piano di circa 4 miliardi di righe o
+  di colonne, e la creazione fallisce o occupa molta memoria (letto nel C della 3.0.17, non provato).
 
 - Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
   dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano
