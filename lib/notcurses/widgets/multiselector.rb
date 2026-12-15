@@ -95,7 +95,6 @@ module Notcurses
         end
         attach!(ptr, plane)
         @count = entries.size
-        @first = entries[0][2] # stato della voce 0: fino alla 3.0.17 il C non lo restituiva (vedi #selected)
       end
     end
 
@@ -107,17 +106,19 @@ module Notcurses
     def plane = Guard.run { @context.plane_for(FFI.ncmultiselector_plane(to_ptr)) }
 
     # Stato delle caselle (+ncmultiselector_selected+), nell'ordine delle voci.
-    #
-    # Bug di 3.0.17 aggirato: il C non scriveva mai lo stato della voce 0
-    # (+while(--count)+ in selector.c:1006 della 3.0.17; corretto nella 3.0.18,
-    # il workaround resta fino a ICH-756). Il wrapper lo ricava da
-    # {#offer_input}: lo spazio commuta solo la voce corrente, quindi se le
-    # altre voci non cambiano ha commutato la voce 0.
+    # Con notcurses 3.0.17 la voce 0 risulta sempre false: quella versione non
+    # la scrive (+while(--count)+, corretto nella 3.0.18 in selector.c:1006).
     #
     # @return [Array<Boolean>] un elemento per voce
     # @raise [WidgetError] se +ncmultiselector_selected+ fallisce
     # @raise [ClosedError] se il widget è chiuso
-    def selected = Guard.run { [@first, *rest_flags(to_ptr)] }
+    def selected
+      Guard.run do
+        buf = ::FFI::MemoryPointer.new(:bool, @count)
+        Util.check!(FFI.ncmultiselector_selected(to_ptr, buf, @count), WidgetError, "ncmultiselector_selected")
+        buf.get_array_of_uint8(0, @count).map { |b| b != 0 }
+      end
+    end
 
     # Passa un evento al widget (+ncmultiselector_offer_input+): lo spazio
     # commuta la voce corrente; frecce su e giù e rotella spostano la voce
@@ -132,8 +133,7 @@ module Notcurses
     # @raise [TypeError] se input non è un Input
     # @raise [WidgetError] se il piano del widget ha una sola riga, prima
     #   della chiamata C: in 3.0.18 il ciclo del disegno confronta un unsigned
-    #   con righe - 2 e gira circa 2^32 volte (selector.c:696); se la lettura
-    #   dello stato fallisce
+    #   con righe - 2 e gira circa 2^32 volte (selector.c:696)
     # @raise [ClosedError] se il widget è chiuso
     def offer_input(input)
       Guard.run do
@@ -143,24 +143,13 @@ module Notcurses
         raise WidgetError, "il piano del MultiSelector deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
         return false if ni.nil?
 
-        toggle = input.id == 0x20 && !input.release? # il C commuta con ' ', qualunque modificatore
-        before = rest_flags(ptr) if toggle
-        consumed = FFI.ncmultiselector_offer_input(ptr, ni)
-        @first = !@first if toggle && consumed && rest_flags(ptr) == before
-        consumed
+        FFI.ncmultiselector_offer_input(ptr, ni)
       end
     end
 
     private
 
     def destroy_native = Guard.run { FFI.ncmultiselector_destroy(to_ptr) }
-
-    # Stato delle voci 1..n-1 (le sole che il C scrive fino alla 3.0.17).
-    def rest_flags(ptr)
-      buf = ::FFI::MemoryPointer.new(:bool, @count)
-      Util.check!(FFI.ncmultiselector_selected(ptr, buf, @count), WidgetError, "ncmultiselector_selected")
-      buf.get_array_of_uint8(0, @count).drop(1).map { |b| b != 0 }
-    end
 
     # @return [Array<Array(String, String, Boolean)>] terne validate [opzione,
     #   descrizione, selezionata]; la descrizione nil diventa "" (con NULL il

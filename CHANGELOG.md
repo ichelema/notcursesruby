@@ -53,8 +53,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - La gem richiede notcurses 3.0.18 (ICH-755): `Notcurses::HEADER_VERSION` è `"3.0.18"`, e i workaround che leggono
   i campi privati delle struct C (`Plane`, `Visual`, `Reader`) si accendono solo con la libreria 3.0.18. Con
   un'altra versione, per esempio la 3.0.17, il wrapper funziona ma senza avviso lascia spenti quei workaround, e i
-  bug che aggirano restano. I workaround dei bug che la 3.0.18 corregge (`MultiSelector#selected`,
-  `Plane#create_child(margins:)`, `Plane#resize_marginalized`) per ora restano.
+  bug che aggirano restano. I workaround dei bug che la 3.0.18 corregge (`Plane#create_child(margins:)`,
+  `Plane#resize_marginalized`) per ora restano.
+- `MultiSelector#selected` legge dal C lo stato di tutte le voci, anche della voce 0 (ICH-756). notcurses 3.0.18
+  scrive la voce 0, che la 3.0.17 non restituiva: il wrapper non la ricava più in Ruby, e uno spazio passato a
+  `MultiSelector#offer_input` non legge più lo stato delle voci. Con notcurses 3.0.17 la voce 0 risulta sempre
+  `false`.
 
 - Con un blit `:pixel` su un piano esistente (`plane:` senza `child:`), `y:` e `x:` simbolici allineano il bitmap
   dentro l'area che il piano occupava prima del blit, come i blitter di celle (ICH-636): `:top` e `:left` lasciano
