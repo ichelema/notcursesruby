@@ -176,10 +176,10 @@ Windows.
   conferma dell'utente). Lotto 48 (gruppo BE, ICH-756, PR #84, merge `b25e886`): `MultiSelector#selected` legge
   dal C tutte le voci, e il workaround della voce 0 è tolto (scelta dell'utente del 2026-12-15; con la 3.0.17 la voce 0
   risulta sempre `false`). Nessun mutante (nessun confine); un `2_work-verify` PASS (9 prove su ncvt) e un giro di
-  `3_independent-review` con DeepSeek Flash e verify Sonnet high (nessun finding). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
+  `3_independent-review` con DeepSeek Flash e verify Sonnet high (nessun finding). Lotto 49 (gruppo BF, ICH-757 e ICH-758, PR #85, merge `5918ceb`): i piani con `margins:` passano `NCPLANE_OPTION_MARGINALIZED` al C, e `Plane#resize_marginalized` resta in Ruby (scelte dell'utente del 2026-12-15, la seconda dopo i pareri di `trinity:deep-reasoner` e GPT). 5 mutanti fermati su 5; un `2_work-verify` PASS (26 prove su ncvt e sull'API) e due giri di `3_independent-review`: GPT-6.2 Sol high con verify DeepSeek Flash (4 finding, uno HIGH, tutti corretti) e DeepSeek Flash con verify Sonnet high (1 finding LOW, corretto). Il lotto ha aperto ICH-759, ICH-760 e ICH-762 (difetti presenti anche prima). La storia dei lotti sta in git, nelle PR e in Linear. Fino alla PR #58 il nome del branch porta il modello usato
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
-- Al 2026-12-15, dopo il lotto 48 (ICH-756 a Done), restano 36 issue aperte: nessuna in un lotto, 35 in Backlog (33
-  con un posto nell'ordine di [piano.md](piano.md), con ICH-757 e ICH-758 per prime; fuori dall'ordine ICH-603 e
+- Al 2026-12-15, dopo il lotto 49 (ICH-757 e ICH-758 a Done), restano 37 issue aperte: nessuna in un lotto, 36 in
+  Backlog (34 con un posto nell'ordine di [piano.md](piano.md), con ICH-748 per prima; fuori dall'ordine ICH-603 e
   ICH-719), ICH-542 in Blocked.
 
 ## Criteri dei lotti

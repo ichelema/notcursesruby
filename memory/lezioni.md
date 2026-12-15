@@ -162,6 +162,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   dopo. `$!` non dice se un'eccezione è in volo: dentro un `rescue` di chi chiama è un'eccezione già gestita. Nelle
   tre review della PR #78 ogni fix di una finestra ne ha aperta un'altra accanto: per un fix di questo tipo scrivi
   la spec dell'interruzione sia prima sia dopo la chiamata C (lotto 42).
+- Una lettura che il codice nuovo non usa più può fare anche da controllo di chiusura: `parent.dims` in
+  `Visual#create_plane` rileggeva il puntatore del genitore e dava `ClosedError` se era stato chiuso dopo
+  `Visual::Internal.options`, che ne aveva già salvato l'indirizzo. Nel lotto 49 il commit di ICH-757 l'ha tolta con
+  `parent_dims:` e ha lasciato solo `ctx.to_ptr`: un genitore chiuso in quel punto arrivava al C come puntatore liberato
+  (finding HIGH della prima review della PR #85, `f90a4a8`). Al posto di una lettura tolta resta la lettura del
+  puntatore dello stesso oggetto, nello stesso punto.
 
 ## Test e coverage
 
@@ -435,6 +441,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Un rspec lanciato a mano vuole `< /dev/null`, come i comandi di [comandi.md](comandi.md): il thread di input di
   notcurses legge il fd 0 (`spec/support/nc_helpers.rb`), e le spec «input da stdin chiuso» di
   `spec/notcurses/context_spec.rb` si aspettano l'evento EOF, che da `/dev/null` arriva subito.
+- Una spec che legge un campo di una struct C appena allocata (per esempio `margin_b` di un piano nuovo, con
+  `Plane::Internals`) può passare anche senza il fix: `malloc` ridà la memoria di un oggetto appena liberato, con i suoi
+  valori (prova del 2026-12-15: 20 copie di `duplicate` avevano i margini C del piano liberato prima). La spec
+  controlla anche la struct che il wrapper passa al C, con `and_wrap_original` sulla funzione FFI (lotto 49, review
+  della PR #85, `3435089`).
 
 ## Scelte di design chiuse
 
@@ -775,6 +786,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
     (`visual.c:1044-1047`). Se un callback di resize di un figlio sposta il piano durante il blit o un frame dello
     stream, sugli assi simbolici vale l'area di prima (`Visual::Internal.moved_since`); scartato: il move del
     callback ridefinisce l'origine.
+- Margini dei piani con notcurses 3.0.18 (lotto 49, PR #85, scelte dell'utente del 2026-12-15):
+  - ICH-757: `Plane.build_options` passa `NCPLANE_OPTION_MARGINALIZED` al C, che calcola dimensioni e posizione e
+    scrive `margin_b` e `margin_r` nel piano; scartato tenere il calcolo in Ruby. `@margins` resta per
+    `Plane#resize_marginalized` e `Plane#duplicate` (`ncplane_dup` crea la copia senza il flag). Con la 3.0.17 il piano
+    ha la misura sbagliata: lo scrive solo il `CHANGELOG`, come per ICH-756.
+  - ICH-758: `Plane#resize_marginalized` e `resize: :marginalized` restano in Ruby (strada 1, dopo i pareri di
+    `trinity:deep-reasoner` e di GPT). Scartati: la funzione C dentro le guardie, un cambio incompatibile (la
+    posizione corrente fa da margine alto e sinistro: un piano spostato fuori dal genitore si riduce a una riga, il
+    figlio non `fixed` di un genitore che scorre cresce a ogni ciclo); la funzione C come motore con la semantica di
+    oggi (scambia il difetto della radice di ICH-759 con un altro, prima del primo render); il callback nativo
+    (SIGSEGV durante la rotazione, scelta di ICH-637). Chi vuole la semantica del C la ottiene con un callback suo
+    ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
 
 ## Review
 
