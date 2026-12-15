@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
@@ -739,7 +739,7 @@ end
 
 # Cambia le dimensioni del pty e subito dopo fa Context#refresh:
 # notcurses_refresh ridimensiona lo stdplane e chiama i callback di resize
-# dei suoi figli (notcurses.c:1006) da dentro la chiamata C.
+# dei suoi figli (notcurses.c:1009) da dentro la chiamata C.
 def resized_refresh(nc, ticker, seen, rows, cols)
   seen.clear
   GvlGate.reset!

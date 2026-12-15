@@ -1,9 +1,9 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # Suite differenziale delle reimplementazioni Ruby delle 236 static inline e delle
-# 12 macro funzione di notcurses 3.0.17 (lib/notcurses/ffi/inline_reimpl.rb).
+# 12 macro funzione di notcurses 3.0.18 (lib/notcurses/ffi/inline_reimpl.rb).
 #
 # Ogni inline è confrontata con la stessa funzione C compilata in libnotcurses-ffi.so
 # (NcOracle, spec/support/nc_oracle.rb). Il blocco di ogni caso gira due volte, con
@@ -11,7 +11,9 @@
 # costruiti allo stesso modo; si confrontano il valore restituito (con il tipo Ruby),
 # la classe dell'eventuale eccezione, la memoria scritta e lo stato completo dei piani.
 # Le macro non hanno oracolo: i valori attesi vengono da un programma C compilato con
-# gcc sugli header di notcurses 3.0.17 (locale it_IT.UTF-8) e sono copiati qui.
+# gcc sugli header di notcurses 3.0.17 (locale it_IT.UTF-8) e sono copiati qui;
+# notcurses.h, direct.h e nckeys.h della 3.0.18 sono uguali, e cambia solo la
+# versione (NOTCURSES_VERSION_COMPARABLE della versione corrente, 196_626).
 #
 # Uso: bundle exec rspec < /dev/null      (seme dei casi casuali: NC_SPEC_SEED)
 
@@ -100,7 +102,7 @@ module InlineReimplSpec
 
   COVERED = {} # nome => gruppi che lo confrontano; lo riempie DSL#diff al caricamento del file
 
-  # Bug di notcurses 3.0.17 che colpiscono allo stesso modo oracolo e reimplementazione
+  # Bug di notcurses 3.0.18 che colpiscono allo stesso modo oracolo e reimplementazione
   # (crash o UB): i generatori dei casi non li esercitano.
   # - glifo largo o TAB scritto all'ultima colonna (x == lenx-1): ncplane_put scrive la
   #   cella successiva fuori riga (sull'ultima riga fuori dal framebuffer, heap corrotto).
@@ -1899,7 +1901,7 @@ module InlineReimplSpec
           const_case(name, args, F.NOTCURSES_VERSION_COMPARABLE(*args), exp)
         end
         vers = [F::NOTCURSES_VERNUM_MAJOR, F::NOTCURSES_VERNUM_MINOR, F::NOTCURSES_VERNUM_PATCH]
-        const_case(name, vers, F.NOTCURSES_VERSION_COMPARABLE(*vers), 196_625)
+        const_case(name, vers, F.NOTCURSES_VERSION_COMPARABLE(*vers), 196_626)
       end
     end
   end

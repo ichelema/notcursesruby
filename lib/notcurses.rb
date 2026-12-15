@@ -1,8 +1,8 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Binding Ruby di notcurses 3.0.17.
+# Binding Ruby di notcurses 3.0.18.
 #
 # - Notcurses::FFI (lib/notcurses/ffi): layer FFI raw, mappatura 1:1 dell'API C (Fase 1).
 # - Il resto del modulo: wrapper idiomatico (Fase 2) con classi, blocchi,

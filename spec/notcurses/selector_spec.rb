@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -84,7 +84,7 @@ RSpec.describe Notcurses::Selector do
         expect([sel.selected, sel.next_item, sel.prev_item]).to eq([nil, nil, nil])
         expect(sel.add_item("primo").selected).to eq("primo")
       end
-      # la chiusura di un selettore vuoto non passa il char** al C (segfault in 3.0.17)
+      # la chiusura di un selettore vuoto non passa il char** al C (segfault in 3.0.18)
       empty = described_class.new(new_plane)
       expect { empty.close }.not_to raise_error
     end

@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -8,7 +8,7 @@ module Notcurses
   # scritto in Ruby puro con +Process.spawn+ e il thread di lettura di
   # {FdPlane}.
   #
-  # Perché non il C: in 3.0.17 +ncsubproc_destroy+ con il figlio ancora vivo
+  # Perché non il C: in 3.0.18 +ncsubproc_destroy+ con il figlio ancora vivo
   # va in deadlock con Ruby (aspetta un thread C che aspetta il GVL), lascia
   # aperti 3 fd per processo, il figlio eredita lo stdin di notcurses, un exec
   # fallito non viene segnalato, il SIGKILL del destroy può colpire un PID

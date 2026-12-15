@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -12,7 +12,7 @@ module Notcurses
   # {.from_palidx}, {.from_sixel}, {.from_plane}). I costruttori copiano i
   # dati: la String sorgente si può riusare subito.
   #
-  # Ciclo di vita. Serve un {Context} attivo: in notcurses 3.0.17 un ncvisual
+  # Ciclo di vita. Serve un {Context} attivo: in notcurses 3.0.18 un ncvisual
   # creato senza contesto va in crash alla distruzione. Il visual appartiene al
   # contesto: {#close} lo distrugge, e {Context#close} chiude i visual ancora
   # aperti; da quel momento ogni metodo solleva ClosedError. Il GC non
@@ -36,11 +36,11 @@ module Notcurses
     ROW_ALIGN = 64
     # Registri di colore del decoder sixel di notcurses (MAXCOLORS di sixel.h).
     SIXEL_COLORS = 65_535
-    # Corpo di un sixel che il decoder di 3.0.17 legge senza uscire dai buffer.
+    # Corpo di un sixel che il decoder di 3.0.18 legge senza uscire dai buffer.
     SIXEL_BODY = /\A(?>[?-~$-]|#\d{1,5}(?>;2;\d{1,3};\d{1,3};\d{1,3})?|!\d{1,9}[?-~])*\z/
     private_constant :ROW_ALIGN, :SIXEL_COLORS, :SIXEL_BODY
 
-    # Campi di +struct ncvisual+ (notcurses 3.0.17, src/lib/visual-details.h:22-29):
+    # Campi di +struct ncvisual+ (notcurses 3.0.18, src/lib/visual-details.h:22-29):
     # l'API pubblica legge e scrive un pixel alla volta. {#rotate} li usa solo
     # attraverso Internal.buffer, che controlla la versione della libreria e i
     # campi; +details+ non si tocca.
@@ -228,7 +228,7 @@ module Notcurses
     # Visual da pixel RGBA (+ncvisual_from_rgba+): 4 byte per pixel, R, G, B,
     # A in quest'ordine (il formato di {Pixel}).
     #
-    # Bug di 3.0.17 aggirati: il C accetta rowstride < cols * 4 lasciando pixel
+    # Bug di 3.0.18 aggirati: il C accetta rowstride < cols * 4 lasciando pixel
     # non inizializzati (visual.c:784) e, senza ffmpeg, con rowstride >
     # cols * 4 scrive oltre il buffer (visual.c:768, 801). Il wrapper valida
     # rowstride e passa al C righe compatte.
@@ -274,7 +274,7 @@ module Notcurses
     # Visual da pixel RGBx (+ncvisual_from_rgb_loose+): 4 byte per pixel, R, G,
     # B e un byte ignorato, sostituito da alpha.
     #
-    # Bug di 3.0.17 aggirato: con rowstride maggiore dello stride interno il C
+    # Bug di 3.0.18 aggirato: con rowstride maggiore dello stride interno il C
     # copia righe intere oltre il buffer (heap overflow, visual.c:884). Il
     # wrapper passa al C righe compatte.
     #
@@ -318,7 +318,7 @@ module Notcurses
     # Visual da pixel indicizzati in una palette: ogni pixel occupa pstride byte
     # e il primo è l'indice.
     #
-    # Bug di 3.0.17 aggirato: +ncvisual_from_palidx+ ignora i colori della
+    # Bug di 3.0.18 aggirato: +ncvisual_from_palidx+ ignora i colori della
     # palette (visual.c:969): una voce con il colore di default diventa un
     # colore ricavato dall'indice e qualsiasi altra voce un pixel trasparente.
     # Il wrapper non lo chiama: costruisce in Ruby i pixel RGBA dalla palette e
@@ -403,7 +403,7 @@ module Notcurses
     # Visual da una sequenza sixel (+ncvisual_from_sixel+), per esempio
     # "\ePq#0;2;100;0;0#0~~\e\\".
     #
-    # Il decoder di 3.0.17 scrive o legge fuori dai buffer con indici di colore
+    # Il decoder di 3.0.18 scrive o legge fuori dai buffer con indici di colore
     # >= 65535, definizioni di colore troncate, "!" senza cifre e, se rows non è
     # un multiplo di 6, con le righe dell'ultima banda oltre rows (sixel.h:131,
     # 167, 180). Il wrapper controlla la sequenza prima della chiamata e accetta
@@ -469,7 +469,7 @@ module Notcurses
     # controllo legge solo i glifi a cavallo dei lati del rettangolo del blit
     # (ICH-549): il costo è proporzionale alle righe del blit. Con :braille,
     # che non tocca le celle con soli pixel trasparenti, cerca anche i glifi
-    # dentro il rettangolo: con notcurses 3.0.17 in una copia del framebuffer
+    # dentro il rettangolo: con notcurses 3.0.18 in una copia del framebuffer
     # del piano, circa 1 ms su un piano 60x200 senza glifi larghi (ICH-556),
     # più le letture di celle di ogni glifo largo nel rettangolo; con
     # un'altra versione, o su un piano con un bitmap, cella per cella, con un
@@ -547,7 +547,7 @@ module Notcurses
 
     # Disegna pixel RGB compatti su un piano: 3 byte per pixel, R, G, B.
     #
-    # Bug di 3.0.17 aggirato: +ncblit_rgb_packed+ legge i pixel con passo di 1
+    # Bug di 3.0.18 aggirato: +ncblit_rgb_packed+ legge i pixel con passo di 1
     # byte invece di 3 (visual.c:494) e disegna colori sbagliati. Il wrapper non
     # la usa: crea un visual temporaneo con +ncvisual_from_rgb_packed+, che è
     # corretta, e lo disegna con +ncvisual_blit+.
@@ -829,7 +829,7 @@ module Notcurses
     # se non ha bordi di pixel a 0: la prima rotazione li taglia, e le
     # successive ruotano l'immagine ritagliata.
     #
-    # Bug di 3.0.17 aggirati: +ncvisual_rotate+ perde la prima riga e la prima
+    # Bug di 3.0.18 aggirati: +ncvisual_rotate+ perde la prima riga e la prima
     # colonna di pixel a qualsiasi angolo, anche 0 (visual.c:746 confronta con
     # +>+ invece di +>=+), e le immagini di una sola riga o colonna diventano
     # trasparenti. Con bordi trasparenti diversi sui lati perde anche pixel
@@ -846,7 +846,7 @@ module Notcurses
     # del C. Il wrapper porta il visual alle dimensioni nuove con
     # +ncvisual_resize_noninterpolative+ e scrive i pixel ruotati.
     #
-    # Con notcurses 3.0.17 il wrapper legge e scrive i pixel in blocco, dai campi
+    # Con notcurses 3.0.18 il wrapper legge e scrive i pixel in blocco, dai campi
     # privati del visual: circa 0,2 s per un'immagine 1024x1024 (0,9 s con una
     # chiamata C per pixel). Durante la rotazione {#resize},
     # {#resize_noninterpolative}, {#rotate}, {#decode}, {#decode_loop} e
@@ -915,7 +915,7 @@ module Notcurses
 
     # Ridimensiona l'immagine senza interpolazione, senza colori nuovi
     # (+ncvisual_resize_noninterpolative+). Il wrapper rifiuta 0 righe o
-    # colonne, che il C di 3.0.17 accetta producendo un visual vuoto.
+    # colonne, che il C di 3.0.18 accetta producendo un visual vuoto.
     #
     # @param rows [Integer] nuove righe in pixel, >= 1
     # @param cols [Integer] nuove colonne in pixel, >= 1
@@ -1018,7 +1018,7 @@ module Notcurses
     # sinistra rimasta (ICH-561), così tolto il bitmap restano due celle vuote
     # e non una metà orfana. Lo fa anche quando il blit solleva dopo aver
     # ridotto il piano (callback di resize di un piano figlio). Con una
-    # libreria diversa dalla 3.0.17 il wrapper non legge le celle sotto il
+    # libreria diversa dalla 3.0.18 il wrapper non legge le celle sotto il
     # bitmap, e la metà sinistra resta.
     #
     # Posizione con :pixel su plane: p, senza child: (ICH-636): il bitmap
@@ -1042,7 +1042,7 @@ module Notcurses
     # resize di un figlio vale solo sugli assi non simbolici: sugli altri
     # vale l'area di prima del blit.
     #
-    # Bug di 3.0.17 aggirato: con una regione diversa dall'immagine intera il C
+    # Bug di 3.0.18 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
     # buffer ridimensionato (ffmpeg.c:586); con no_interpolate o senza ffmpeg la
     # regione viene ignorata. Il wrapper copia la regione in un visual
@@ -1207,7 +1207,7 @@ module Notcurses
     #
     # Piano: con plane: nil notcurses crea al primo frame una nuova pila e la
     # distrugge alla fine; con plane: p disegna in p, cancellandolo prima di
-    # ogni frame. child: e le regioni non sono ammessi: in 3.0.17 child: true
+    # ogni frame. child: e le regioni non sono ammessi: in 3.0.18 child: true
     # crea un piano nuovo a ogni frame e li lascia tutti tranne l'ultimo
     # (ffmpeg.c:528), e la regione ha il bug descritto in {#blit}.
     #
@@ -1261,7 +1261,7 @@ module Notcurses
     # @yieldreturn [Object] :stop per fermare lo stream
     # @return [Boolean] true se lo stream è arrivato alla fine, false se il
     #   blocco l'ha fermato
-    # @raise [VisualError] se il visual non viene da un file (in 3.0.17 il C
+    # @raise [VisualError] se il visual non viene da un file (in 3.0.18 il C
     #   andrebbe in crash) o se +ncvisual_stream+ fallisce, o durante
     #   {#rotate} dello stesso visual (da un gestore +trap+ o da un callback)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
@@ -1472,7 +1472,7 @@ module Notcurses
     module Internal
       module_function
 
-      # Il contesto attivo: in 3.0.17 un ncvisual creato senza contesto va in
+      # Il contesto attivo: in 3.0.18 un ncvisual creato senza contesto va in
       # crash alla distruzione (details NULL, ffmpeg.c:735).
       def context!
         ctx = Notcurses.active_context
@@ -1594,7 +1594,7 @@ module Notcurses
       # l'enum (1) come spostamento, :center, :bottom e :right li calcola sul
       # genitore (visual.c:1098-1117), e il resize che riduce il piano li
       # applica dalla posizione del piano e scarta le prime righe
-      # (visual.c:1127, notcurses.c:950). Senza flag e con 0 il C tiene
+      # (visual.c:1127, notcurses.c:953). Senza flag e con 0 il C tiene
       # l'origine. Su un piano esistente i flag non cambiano la geometria del
       # bitmap (visual.c:351-366).
       # @return [Array(Integer, Integer)] gli allineamenti NCALIGN_* di y e x,
@@ -1693,13 +1693,13 @@ module Notcurses
         Util.check_ptr!(FFI.ncvisual_from_rgba(out, leny, lenx * 4, lenx), VisualError, "ncvisual_from_rgba")
       end
 
-      # Campi privati (Internals) del ncvisual* ptr, se la libreria è la 3.0.17
+      # Campi privati (Internals) del ncvisual* ptr, se la libreria è la 3.0.18
       # e i campi descrivono rows x cols pixel come li alloca il C: data non
       # NULL, rowstride multiplo di 4 e di almeno cols pixel (visual.c:779-807,
       # 998-1011). nil altrimenti: i pixel si leggono e si scrivono uno per uno.
       # @return [Internals, nil]
       def buffer(ptr, rows, cols)
-        return unless Notcurses.lib_version_components.first(3) == [3, 0, 17]
+        return unless Util.private_layouts?
 
         st = Internals.new(ptr)
         stride = st[:rowstride]
@@ -1815,7 +1815,7 @@ module Notcurses
         [ys.first, ys.last, xs.min, xs.max]
       end
 
-      # @raise [ArgumentError] se il decoder sixel di 3.0.17 uscirebbe dai buffer
+      # @raise [ArgumentError] se il decoder sixel di 3.0.18 uscirebbe dai buffer
       def sixel_check!(text)
         start = text.index(/[#-]/)
         raise ArgumentError, "sixel senza dati: manca '#' o '-' dopo l'intestazione" if start.nil?

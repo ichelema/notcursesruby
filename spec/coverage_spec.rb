@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -25,17 +25,19 @@ RSpec.describe "Copertura delle funzioni FFI" do
     cell_dup: "svuota la cella se sorgente e destinazione coincidono e non copia tra piani: una Cell si copia come valore",
     cell_load: "Cell.new accetta una String o un codepoint e si carica con nccell_prime",
     load_box: "Plane#box carica le 6 celle una per una, controllando che notcurses legga ogni glifo come un solo EGC",
-    render_buffer: "bug di 3.0.17: render_to_file fa un double free, il buffer di render_to_buffer è memoria interna",
-    ruby_resize: "bug di 3.0.17 (sposta il piano fuori dal genitore): reimplementata in Ruby, Plane#resize_marginalized/#resize_placewithin",
+    render_buffer: "bug di 3.0.18: render_to_file fa un double free, il buffer di render_to_buffer è memoria interna",
+    ruby_resize: "resize_marginalized spostava il piano fuori dal genitore fino alla 3.0.17 (workaround fino a ICH-758); " \
+                 "resize_placewithin di 3.0.18 confronta coordinate assolute: reimplementate in Ruby, " \
+                 "Plane#resize_marginalized/#resize_placewithin",
     context: "Plane#context restituisce il Context Ruby",
     at_cursor: "Plane#at senza coordinate legge la cella del cursore",
     set_base_cell: "Plane#set_base(egc:, styles:, channels:) usa ncplane_set_base",
-    contents: "bug di 3.0.17 (ogni chiamata lascia copie nell'egcpool): Plane#contents è scritto in Ruby",
+    contents: "bug di 3.0.18 (ogni chiamata lascia copie nell'egcpool): Plane#contents è scritto in Ruby",
     userptr: "userptr è usato da notcurses per i widget (il menu): in Ruby si associa un oggetto al Plane con le strutture Ruby",
-    mergedown: "bug di 3.0.17 (ignora la regione): Plane#merge_down usa ncplane_mergedown_simple",
-    puttext: "bug di 3.0.17 (ciclo infinito, -1 dopo una scrittura completa, allineamento): Plane#puttext è scritto in Ruby",
+    mergedown: "bug di 3.0.18 (ignora la regione): Plane#merge_down usa ncplane_mergedown_simple",
+    puttext: "bug di 3.0.18 (ciclo infinito, -1 dopo una scrittura completa, allineamento): Plane#puttext è scritto in Ruby",
     fade: "renderizza la pila standard, dorme tenendo il GVL, con un callback lento non arriva in fondo: Plane#fadeout/#fadein usano FadeContext",
-    pulse: "bug di 3.0.17 (resta nero dopo il primo ciclo, senza callback non ritorna): Plane#pulse è scritto in Ruby",
+    pulse: "bug di 3.0.18 (resta nero dopo il primo ciclo, senza callback non ritorna): Plane#pulse è scritto in Ruby",
     aligned: "Plane#putstr(align:) calcola la colonna con ncplane_halign e scrive con ncplane_putstr_yx",
     get_blocking: "attende tenendo il GVL e senza timeout: Context#get/Direct#get attendono in Ruby su inputready_fd",
     get: "Context#get usa notcurses_get_nblock dopo l'attesa in Ruby",
@@ -44,18 +46,18 @@ RSpec.describe "Copertura delle funzioni FFI" do
     direct_get: "chiamata attraverso l'inline ncdirect_get_nblock",
     simple_streamer: "va in crash con vopts->n NULL; Visual#stream senza blocco ne fa il lavoro in Ruby (render e attesa) per " \
                      "controllare a ogni frame se il visual o il contesto sono stati chiusi",
-    blit_rgb_packed: "bug di 3.0.17 (passo di 1 byte invece di 3): Visual.blit_rgb_packed usa ncvisual_from_rgb_packed e ncvisual_blit",
+    blit_rgb_packed: "bug di 3.0.18 (passo di 1 byte invece di 3): Visual.blit_rgb_packed usa ncvisual_from_rgb_packed e ncvisual_blit",
     blit_rgba: "crea un secondo ncvisual con gli stessi pixel (blit.c:1463): Visual.blit_rgba disegna con ncvisual_blit il " \
                "ncvisual che crea per il controllo dei glifi larghi (ICH-562)",
-    from_palidx: "bug di 3.0.17 (ignora i colori della palette, visual.c:969): Visual.from_palidx costruisce i pixel RGBA in Ruby",
-    rotate: "bug di 3.0.17 (perde la prima riga e la prima colonna, visual.c:746): Visual#rotate è scritto in Ruby",
+    from_palidx: "bug di 3.0.18 (ignora i colori della palette, visual.c:969): Visual.from_palidx costruisce i pixel RGBA in Ruby",
+    rotate: "bug di 3.0.18 (perde la prima riga e la prima colonna, visual.c:746): Visual#rotate è scritto in Ruby",
     byte_order: "macro di byte order: in Ruby i pixel si leggono e scrivono con pack/unpack",
     printf_format: "macro di larghezza per i formati printf: Notcurses.metric e i *_prefix restituiscono String (si allineano con String#rjust)",
-    delitem: "bug di 3.0.17 (selector.c:436-441: selezione fuori limite, startdisp mai aggiornato, segfault nel ridisegno, double free nel destroy): Selector non cancella voci",
-    fdplane: "bug di 3.0.17 (destroy durante o dentro il callback blocca l'interprete, fd.c:136-148; busy loop con follow a fine file, fd.c:50-70; il ritorno del callback non ferma il thread): FdPlane è scritto in Ruby",
-    subproc: "bug di 3.0.17 (destroy in deadlock con il figlio vivo, fd.c:432-436; 3 fd lasciati aperti, fd.c:231-234 e 438; stdin ereditato, fd.c:196; exec fallito non segnalato, fd.c:207; SIGKILL a un PID riciclato, fd.c:411): Subprocess è scritto in Ruby",
-    reel: "bug di 3.0.17 (heap corrotto in trim_reel_overhang, reel.c:494-544; infinite_scroll e circular validati e poi ignorati, reel.c:774-781): Reel e Tablet sono scritti in Ruby",
-    tree_goto: "stub in 3.0.17 (tree.c:609-616): Tree#goto è scritto in Ruby con nctree_next/nctree_prev",
+    delitem: "bug di 3.0.18 (selector.c:436-441: selezione fuori limite, startdisp mai aggiornato, segfault nel ridisegno, double free nel destroy): Selector non cancella voci",
+    fdplane: "bug di 3.0.18 (destroy durante o dentro il callback blocca l'interprete, fd.c:136-148; busy loop con follow a fine file, fd.c:50-70; il ritorno del callback non ferma il thread): FdPlane è scritto in Ruby",
+    subproc: "bug di 3.0.18 (destroy in deadlock con il figlio vivo, fd.c:432-436; 3 fd lasciati aperti, fd.c:231-234 e 438; stdin ereditato, fd.c:196; exec fallito non segnalato, fd.c:207; SIGKILL a un PID riciclato, fd.c:411): Subprocess è scritto in Ruby",
+    reel: "bug di 3.0.18 (heap corrotto in trim_reel_overhang, reel.c:494-544; infinite_scroll e circular validati e poi ignorati, reel.c:774-781): Reel e Tablet sono scritti in Ruby",
+    tree_goto: "stub in 3.0.18 (tree.c:609-616): Tree#goto è scritto in Ruby con nctree_next/nctree_prev",
     tab_cb: "restituisce il puntatore C del trampolino: Tab#callback restituisce il Proc Ruby",
     menu_mouse: "cerca le voci in colonne diverse da quelle disegnate (menu.c:471-475, 657-664): " \
                 "Menu#mouse_selected è scritto in Ruby (ICH-219)",

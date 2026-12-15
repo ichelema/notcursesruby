@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -57,7 +57,7 @@ RSpec.describe Notcurses::UI::LogView do
     expect(lines(view).last).to eq("?")
   end
 
-  it 'un keycap, che notcurses 3.0.17 divide con un pezzo largo 0, diventa "?": i byte grezzi non sono rifiutati' do
+  it 'un keycap, che notcurses 3.0.18 divide con un pezzo largo 0, diventa "?": i byte grezzi non sono rifiutati' do
     view = log(1, cols: 12)
     view.append("1\uFE0F\u20E3 ok\n")
     expect([view.lines, lines(view)]).to eq([["1\uFE0F\u20E3 ok"], ["? ok"]])

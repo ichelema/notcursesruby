@@ -1,10 +1,10 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   # Barra di avanzamento (+ncprogbar+) che occupa tutto il piano: orizzontale
-  # se il piano ha più colonne che righe (in 3.0.17 senza il fattore 2
+  # se il piano ha più colonne che righe (in 3.0.18 senza il fattore 2
   # dell'header), altrimenti verticale. Si riempie da sinistra a destra o dal
   # basso in alto (al contrario con retrograde: true), con un gradiente tra i
   # colori dei quattro angoli e una risoluzione di 1/8 di cella.
@@ -35,7 +35,7 @@ module Notcurses
     # essere coerenti per il gradiente (tutti di default o nessuno, stesso
     # alpha, niente indici di palette), altrimenti {#progress=} fallisce.
     #
-    # Regola di 3.0.17 sulle dimensioni del piano (fill.c:192-197,238-255):
+    # Regola di 3.0.18 sulle dimensioni del piano (fill.c:192-197,238-255):
     # su un piano largo 1 colonna, e senza UTF-8 ({Context#can_utf8?} falso)
     # anche su un piano alto 1 riga, ul_channel deve essere uguale a
     # ur_channel e bl_channel a br_channel. Senza UTF-8 un piano 1x1 vuole i
@@ -86,7 +86,7 @@ module Notcurses
 
     # Avanzamento corrente (+ncprogbar_progress+).
     #
-    # Bug di 3.0.17 aggirato: il C non inizializza il valore alla creazione
+    # Bug di 3.0.18 aggirato: il C non inizializza il valore alla creazione
     # (progbar.c:18-23); prima del primo {#progress=} il wrapper restituisce 0.0.
     #
     # @return [Float] 0.0..1.0 (può differire di qualche ulp dal valore
@@ -102,7 +102,7 @@ module Notcurses
     # Imposta l'avanzamento e ridisegna la barra (+ncprogbar_set_progress+),
     # senza render.
     #
-    # Bug di 3.0.17 aggirati: NaN supera il controllo del C (comportamento
+    # Bug di 3.0.18 aggirati: NaN supera il controllo del C (comportamento
     # indefinito nel disegno), e il wrapper lo rifiuta; per alcuni valori
     # (per esempio 0.8333333333333333 su 18 celle) l'arrotondamento porta
     # l'indice del glifo di bordo a 8, oltre l'array dei glifi (progbar.c:124:
@@ -132,7 +132,7 @@ module Notcurses
 
     def destroy_native = Guard.run { FFI.ncprogbar_destroy(to_ptr) }
 
-    # Aritmetica di progbar_redraw nella build di 3.0.17 (disassemblata:
+    # Aritmetica di progbar_redraw nella build di 3.0.18 (disassemblata:
     # notcurses compila con -freciprocal-math, quindi range * p invece di
     # p / (1 / range)): chunks = trunc(range * p), indice del glifo di bordo =
     # trunc((p - (1 / range) * chunks) * (range * 8)). Con chunks >= range il

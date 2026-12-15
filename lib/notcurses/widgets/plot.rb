@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -22,7 +22,7 @@ module Notcurses
   # con min < max è fisso: i valori fuori vengono memorizzati ma disegnati al
   # bordo, e {#add_sample}/{#set_sample} restituiscono false.
   #
-  # Bug di 3.0.17 aggirati:
+  # Bug di 3.0.18 aggirati:
   # - dopo un salto della finestra di almeno slot_count (anche il primo
   #   campione con x grande) +ncuplot_sample+ e il controllo del dominio
   #   leggono lo slot sbagliato (+x % slotcount+ contro l'indice circolare,
@@ -39,7 +39,7 @@ module Notcurses
   # - un blitter fuori enum fa abortire il processo (blit.c:1374): il wrapper
   #   accetta solo i simboli di {Util::BLITTERS}.
   #
-  # Limiti noti di 3.0.17: il titolo senza label_ticks è scritto alla colonna
+  # Limiti noti di 3.0.18: il titolo senza label_ticks è scritto alla colonna
   # 7 meno la sua lunghezza in byte (visibile solo fino a 8 byte, dopo non
   # compare); print_sample: stampa uno slot vicino al più recente, non sempre
   # l'ultimo; con valori double negativi e label_ticks: le etichette sono
@@ -104,7 +104,7 @@ module Notcurses
     #   titolo e campione stampato
     # @param label_ticks [Boolean] NCPLOT_OPTION_LABELTICKSD: etichette dei
     #   valori a sinistra (7 colonne; il piano deve averne almeno 8). Da
-    #   circa 1,84e17 in su le etichette sono sbagliate (limite di 3.0.17,
+    #   circa 1,84e17 in su le etichette sono sbagliate (limite di 3.0.18,
     #   vedi la classe)
     # @param exponential [Boolean] NCPLOT_OPTION_EXPONENTIALD: asse dei
     #   valori esponenziale
@@ -279,7 +279,7 @@ module Notcurses
     # +ncdplot_set_sample+) e ridisegna. Un x oltre la finestra la fa
     # avanzare fino a x.
     #
-    # Bug di 3.0.17 aggirato: con x dietro la finestra il C scrive fuori dal
+    # Bug di 3.0.18 aggirato: con x dietro la finestra il C scrive fuori dal
     # buffer dei campioni; il wrapper restituisce false senza chiamarlo.
     #
     # @param x [Integer] indice del campione, 0..2^64-1
@@ -424,7 +424,7 @@ module Notcurses
     # salto di almeno slot_count azzera la finestra e il C riparte dallo slot 0:
     # il wrapper sceglie allora un xc multiplo di slot_count, così l'indice
     # +x % slotcount+ usato da sample e dal controllo del dominio resta uguale
-    # a quello circolare della scrittura (bug di 3.0.17, plot.c:595 contro 657).
+    # a quello circolare della scrittura (bug di 3.0.18, plot.c:595 contro 657).
     def c_coordinate(x)
       if x > @newest
         if x - @newest >= @slot_count

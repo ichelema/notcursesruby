@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/direct.h
 # frozen_string_literal: true
 
@@ -1090,7 +1090,7 @@ RSpec.describe Notcurses::Direct do
       end
 
       # Review della PR #30: render_frame non aveva una spec sotto eccezione asincrona. Il frame non si può liberare
-      # (3.0.17 non ha un free sicuro): render_frame lo abbandona come Frame#close.
+      # (3.0.18 non ha un free sicuro): render_frame lo abbandona come Frame#close.
       it "un Thread#raise al ritorno di ncdirect_render_frame abbandona il frame creato dal C" do
         frames = []
         allow(Notcurses::Direct::Frame).to receive(:new).and_wrap_original { |m, *args| m.call(*args).tap { |f| frames << f } }
@@ -1216,6 +1216,35 @@ RSpec.describe Notcurses::Direct do
       expect(Notcurses::FFI).not_to have_received(:ncdirect_get)
       expect(@d.readline(prompt: "> ")).to be_nil
       expect { @d.get(timeout: -1) }.to raise_error(ArgumentError)
+    end
+  end
+
+  # ICH-463, come in context_spec.rb: con notcurses 3.0.17 il carattere spezzato dalla lettura da 8192 byte bloccava
+  # il thread di input (get fermo a 2730, close senza ritorno). Il figlio esce dalla sessione del terminale, così
+  # notcurses non apre /dev/tty, e scrive tutti i byte prima dell'init.
+  describe "input da una pipe con un carattere UTF-8 spezzato fra due letture" do
+    it "get restituisce tutti i caratteri e close ritorna" do
+      script = <<~RUBY
+        require "notcurses"
+        Process.setsid
+        r, w = IO.pipe
+        w.write("日" * 2731) # 8193 byte: la prima lettura da 8192 spezza l'ultimo carattere
+        STDIN.reopen(r)
+        d = Notcurses::Direct.open(output: "/dev/null", termtype: "xterm-256color", drain_input: false)
+        got = []
+        # fino a 2731 eventi entro 15 s in tutto: un get lento sotto carico non chiude il ciclo prima del tempo
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        while got.size < 2731 && (left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0
+          ev = d.get(timeout: left) or break
+          got << ev.utf8
+        end
+        d.close
+        puts "\#{got.size} \#{got.uniq.join}"
+      RUBY
+      output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+      expect(timed_out).to be(false), output
+      expect(status).to be_success, output
+      expect(output).to eq("2731 日\n")
     end
   end
 

@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -12,14 +12,14 @@ Gem::Specification.new do |spec|
   spec.version = version
   spec.authors = ["Boscolo Michele"]
   spec.email = ["miboscol@gmail.com"]
-  spec.summary = "Binding Ruby completo per notcurses 3.0.17, con un framework UI a eventi"
-  spec.description = "Layer FFI 1:1 dell'API C di notcurses 3.0.17, wrapper Ruby idiomatico " \
+  spec.summary = "Binding Ruby completo per notcurses 3.0.18, con un framework UI a eventi"
+  spec.description = "Layer FFI 1:1 dell'API C di notcurses 3.0.18, wrapper Ruby idiomatico " \
                      "(Context, Plane, Visual, Direct, widget C) e Notcurses::UI: ciclo degli eventi, " \
                      "focus, resize e widget composti. Richiede la libreria notcurses di sistema."
   spec.homepage = "https://github.com/ichelema/notcursesruby"
   spec.license = "Apache-2.0"
   spec.required_ruby_version = ">= 3.1"
-  spec.requirements << "notcurses 3.0.17 (libnotcurses.so.3, libnotcurses-core.so.3)"
+  spec.requirements << "notcurses 3.0.18 (libnotcurses.so.3, libnotcurses-core.so.3)"
 
   spec.metadata = {
     "source_code_uri" => spec.homepage,

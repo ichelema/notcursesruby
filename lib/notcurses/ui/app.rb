@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -549,7 +549,7 @@ module Notcurses
       # @return [Boolean] true se un componente ha consumato l'evento
       def offer(input)
         if input.mouse?
-          # notcurses 3.0.17 perde il bit del movimento (in.c:610-620): durante un drag ogni cella arriva come una
+          # notcurses 3.0.18 perde il bit del movimento (in.c:610-620): durante un drag ogni cella arriva come una
           # nuova pressione dello stesso tasto. I tasti premuti costano un solo clic se un rilascio si perde.
           return offer_captured(input) if @held.key?(input.id) && (input.press? || input.release?)
 

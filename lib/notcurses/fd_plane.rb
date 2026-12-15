@@ -1,4 +1,4 @@
-# Generated from notcurses 3.0.17
+# Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
@@ -6,7 +6,7 @@ module Notcurses
   # Legge un IO in un thread e passa i dati a un blocco, che li scrive su un
   # piano: l'equivalente di +ncfdplane+, scritto in Ruby puro.
   #
-  # Perché non il C: in 3.0.17 +ncfdplane_destroy+ chiamato mentre un callback
+  # Perché non il C: in 3.0.18 +ncfdplane_destroy+ chiamato mentre un callback
   # Ruby è in corso (o dal callback) blocca l'intero interprete (il pthread
   # viene cancellato dentro il trampolino di ruby-ffi); con follow il thread C
   # gira al 100% di CPU a fine file; il ritorno del callback non ferma la
