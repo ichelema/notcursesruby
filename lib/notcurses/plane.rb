@@ -135,7 +135,7 @@ module Notcurses
     # il C non può averli cambiati. Una scrittura C sposta il cursore di una
     # larghezza nota; su un piano che scorre o cresce cambia anche le
     # dimensioni e il cursore in modo non noto (notcurses.c:1876-1907:
-    # scroll_down o ncplane_resize_simple a fine riga; 1978-1981: render dello
+    # scroll_down o ncplane_resize_simple a fine riga; 1981-1984: render dello
     # stdplane che scorre). {#advance!} calcola il cursore sul primo caso e
     # dimentica lo stato nel secondo: la lettura dopo lo rilegge. Lo crea un
     # metodo del piano dentro Guard.run, con il puntatore già controllato.
@@ -3494,7 +3494,7 @@ module Notcurses
           raise PlaneError, "ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più " \
                             "(#{wider.join("x")})"
         end
-        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:940-942), e
+        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:942-944), e
         # la scrittura dopo coprirebbe l'ultimo carattere. ncplane_cursor_move_yx rifiuta x == colonne
         # (notcurses.c:732): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
         st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
@@ -3994,7 +3994,7 @@ module Notcurses
     # capo prima del suo primo EGC: "\n", oppure l'EGC non entra nella riga
     # (ncplane_put, notcurses.c:1876-1908). width è la larghezza dell'EGC;
     # senza, serve solo nell'ultima colonna, e come il C la prende dal primo
-    # codepoint (utf8_egc_len, egcpool.h:144-146). Una previsione sbagliata
+    # codepoint (utf8_egc_len, egcpool.h:148-150). Una previsione sbagliata
     # costa solo tempo: la gemella è la stessa funzione C.
     def line_break?(text, col, cols, width: nil)
       return true if text.start_with?("\n") || col >= cols
