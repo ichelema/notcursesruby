@@ -14,10 +14,11 @@ module Notcurses
   #
   # Ciclo di vita. Serve un {Context} attivo: in notcurses 3.0.17 un ncvisual
   # creato senza contesto va in crash alla distruzione. Il visual appartiene al
-  # contesto: {#close} lo distrugge, e {Context#close} (anche
-  # {Context#drop_planes}) chiude i visual ancora aperti; da quel momento ogni
-  # metodo solleva ClosedError. Il GC non distrugge mai un visual. Nessun piano
-  # tiene un riferimento al visual: si può chiudere subito dopo {#blit}.
+  # contesto: {#close} lo distrugge, e {Context#close} chiude i visual ancora
+  # aperti; da quel momento ogni metodo solleva ClosedError. Il GC non
+  # distrugge mai un visual. Nessun piano tiene un riferimento al visual: si
+  # può chiudere subito dopo {#blit}, e resta aperto e usabile dopo
+  # {Context#drop_planes}.
   #
   # Thread: notcurses non è thread-safe; usa il visual dal thread del contesto.
   #
