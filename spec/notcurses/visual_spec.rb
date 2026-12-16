@@ -474,6 +474,10 @@ RSpec.describe Notcurses::Visual do
       it "un visual che non viene da un file solleva VisualError" do
         expect { visual.decode }.to raise_error(Notcurses::VisualError)
         expect { visual.decode_loop }.to raise_error(Notcurses::VisualError)
+        # ICH-748: il C non tocca il frame (ffmpeg.c:310), e il blit dopo non ne fa una copia
+        allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_call_original
+        visual.blit(plane: nc.stdplane, child: true, blitter: :ascii).close
+        expect(ffi).not_to have_received(:ncvisual_resize_noninterpolative)
       end
     end
 
@@ -740,6 +744,36 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # ICH-748: dopo la fine del media blit e create_plane rimettono valido il frame con una copia che rialloca il
+      # buffer: durante la rotazione dello stesso visual sollevano VisualError, come resize, invece di copiare.
+      it "dopo la fine del media, durante la rotazione blit e create_plane sollevano VisualError (ICH-748)" do
+        described_class.from_file(png) do |v|
+          expect(v.decode).to be(false)
+          refused = []
+          calls = {
+            blit: -> { v.blit(plane: nc.stdplane, child: true, blitter: :ascii) },
+            create_plane: -> { v.create_plane(rows: 4, cols: 2, blitter: :ascii) }
+          }
+          tp = TracePoint.new(:c_return) do |t|
+            next unless t.method_id == :ncvisual_resize_noninterpolative && refused.empty?
+
+            calls.each do |name, call|
+              call.call
+              refused << [name, :eseguita]
+            rescue Notcurses::VisualError => e
+              refused << [name, e.message]
+            end
+          end
+          tp.enable { v.rotate(Math::PI / 2) }
+          expect(refused.map(&:first)).to eq(calls.keys)
+          refused.each { |name, message| expect(message).to match(/Visual#rotate/), "#{name}: #{message}" }
+          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) # finita la rotazione, la copia riesce
+          # rgbw ruotato di π/2 (2x4): la prima riga è rossa, verde, blu, bianca
+          expect((0..3).map { |x| cell(plane, 0, x)[1] }).to eq([0xff0000, 0x00ff00, 0x0000ff, 0xffffff])
+          plane.close
+        end
+      end
+
       # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
       # sollevano ClosedError, come su master e come stream, e non VisualError. ICH-668: anche decode, decode_loop
       # e stream, che all'uscita lasciano la distruzione alla fine di rotate (l'ordine lo prova
@@ -947,6 +981,43 @@ RSpec.describe Notcurses::Visual do
           calls = 0
           expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? :stop : nil }).to be(false)
           expect(calls).to eq(2)
+        end
+      end
+
+      # ICH-748: fermato dal blocco, il C esce senza decodificare e il frame resta valido. Il wrapper non lo copia:
+      # la copia (ffmpeg_details_seed, ffmpeg.c:673-680) azzera la durata del frame, e lo stream nuovo mostrerebbe
+      # il primo frame subito invece che dopo i suoi 0,1 s (ffmpeg.c:531-535).
+      # Review della PR #86: anche un blit dello stesso visual nel blocco prima di :stop, o un'eccezione del blocco,
+      # lasciano il frame valido senza copia. Al secondo frame: il blocco del primo, che continua, ha già rimesso il
+      # segno della fine (la decodifica dopo un blocco che continua può arrivare alla fine del media).
+      it "dopo uno stream fermato dal blocco, uno stream nuovo ha gli stessi tempi (ICH-748)" do
+        nc.stdplane.create_child(rows: 8, cols: 8) do |other|
+          stops = {
+            stop: ->(_v) { :stop },
+            blit_e_stop: lambda do |v|
+              v.blit(plane: other, blitter: :ascii)
+              :stop
+            end,
+            eccezione: ->(_v) { raise IOError, "blocco" }
+          }
+          stops.each do |name, stop|
+            described_class.open(mkv) do |v|
+              calls = 0
+              begin
+                expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? stop.call(v) : nil }).to be(false)
+              rescue IOError
+                expect(name).to eq(:eccezione)
+              end
+              expect(calls).to eq(2), name.to_s
+              first = nil
+              start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              v.stream(blitter: :ascii) do |_, deadline|
+                first = deadline
+                :stop
+              end
+              expect(first - start).to be >= 0.09, name.to_s
+            end
+          end
         end
       end
 

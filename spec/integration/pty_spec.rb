@@ -2226,4 +2226,91 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       "fiber: rotate_cw ok, dims [20, 20]", "fine")
     expect(status.exitstatus).to eq(0), out
   end
+
+  # ICH-748, seconda review della PR #86. Uno stream :pixel su un piano esistente riduce il piano al bitmap a ogni
+  # frame (visual.c:1127), e il C chiama il callback di resize del figlio dentro il blit, prima del blocco dello
+  # stream (ffmpeg.c:519-540). Il frame che il C sta disegnando è valido: un blit dello stesso visual dal callback non
+  # lo copia, e la durata del frame (letta dopo il blit, ffmpeg.c:531) resta. Un decode fino alla fine dal callback
+  # svuota invece il frame: il segno resta anche se il blocco dopo ferma lo stream. Il blocco del primo frame
+  # riallarga il piano e arma il callback, che parte al blit del secondo frame; il blocco del secondo ferma lo stream.
+  def stream_resize_script(modes) = pixel_terminal_script(kitty: false) +
+    "MKV = #{File.expand_path("../fixtures/visual/frames.mkv", __dir__).inspect}\nMODES = #{modes.inspect}\n" +
+    <<~'RUBY'
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        other = nc.stdplane.create_child(rows: 8, cols: 8, y: 12, x: 0)
+        MODES.each do |mode|
+          v = Notcurses::Visual.from_file(MKV)
+          host = nc.stdplane.create_child(rows: 10, cols: 40)
+          armed = false
+          host.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            next unless armed
+
+            armed = false
+            case mode
+            when 'decode' then nil while v.decode
+            when 'blit' then v.blit(plane: other, blitter: :ascii)
+            when 'create_plane' then v.create_plane(rows: 8, cols: 8, parent: other, blitter: :ascii)
+            when 'raise' then raise IOError, 'callback'
+            end
+          })
+          deadlines = []
+          begin
+            stopped = v.stream(plane: host, blitter: :pixel, scale: :none) do |_, at|
+              deadlines << at
+              next :stop if deadlines.size == 2
+
+              host.erase
+              host.resize(10, 40)
+              armed = true
+              nil
+            end
+          rescue IOError => e
+            # il C ha decodificato il secondo frame e il blit fallisce per il callback: il frame è valido, e lo stream
+            # nuovo parte dal secondo frame con i suoi 0,1 s
+            start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            first = nil
+            v.stream(plane: other, blitter: :ascii) do |_, at|
+              first = at
+              :stop
+            end
+            puts "#{mode}: #{e.message}, stream nuovo dopo 0,1 s #{first - start >= 0.09}"
+            host.close
+            v.close
+            next
+          end
+          line = "#{mode}: stream #{stopped} intervallo #{(deadlines[1] - deadlines[0]).round(2)}"
+          if mode == 'decode'
+            plane = v.blit(plane: nc.stdplane, child: true, y: 0, x: 50, blitter: :ascii)
+            line += " blit #{format('%06x', plane.at(y: 0, x: 0).channels.bg_rgb24)}"
+          end
+          puts line
+          host.close
+          v.close
+        end
+      end
+      puts 'fine'
+    RUBY
+
+  it "stream :pixel: un blit dello stesso visual dal callback di resize non cambia la durata del frame (ICH-748)" do
+    out, status, timed_out = run_child(stream_resize_script(%w[nessuno blit create_plane]), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("nessuno: stream false intervallo 0.1", "blit: stream false intervallo 0.1",
+      "create_plane: stream false intervallo 0.1", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # Terza review della PR #86: un callback di resize che solleva ferma lo stream dopo una decodifica riuscita.
+  it "stream :pixel: dopo un'eccezione del callback di resize lo stream nuovo ha i tempi del frame (ICH-748)" do
+    out, status, timed_out = run_child(stream_resize_script(%w[raise]), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("raise: callback, stream nuovo dopo 0,1 s true", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it "stream :pixel: un decode fino alla fine dal callback di resize, poi :stop e blit (ICH-748; prima: SIGABRT)" do
+    out, status, timed_out = run_child(stream_resize_script(%w[decode]), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(status.exitstatus).to eq(0), out
+    expect(out).to include("decode: stream false", "blit ffffff", "fine")
+  end
 end

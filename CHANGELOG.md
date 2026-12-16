@@ -47,6 +47,15 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   `Direct#close` ritornano. Con la 3.0.17, quando notcurses leggeva stdin senza un terminale separato, `get` si
   fermava prima del carattere spezzato e `close` non ritornava. La correzione è in notcurses
   ([PR #2954](https://github.com/dankamongmen/notcurses/pull/2954)); il limite esce dallo YARD e dal README.
+- Dopo la fine del media di un visual da file, `Visual#blit`, `#create_plane`, `#resize` e `#stream` non fanno più
+  abortire il processo, e disegnano l'ultimo frame (ICH-748). A fine media, dopo un `Visual#decode` che restituisce
+  `false` o uno `Visual#stream` arrivato alla fine, il C svuota il frame di ffmpeg, e queste chiamate passavano il
+  frame vuoto a libswscale: «Assertion desc failed at libswscale/swscale_internal.h:777». Ora il wrapper rimette
+  valido il frame con una copia dei pixel subito prima della prima di queste chiamate: circa 6 ms per un frame
+  1920x1080 e 25 ms per un 3840x2160 (Ruby 4.0.7). Uno `stream` dopo la fine disegna l'ultimo frame una volta,
+  chiama il blocco una volta e restituisce `true`, o `false` se il blocco restituisce `:stop`. Durante `Visual#rotate` dello stesso visual, da un gestore
+  `trap`, quelle chiamate dopo la fine sollevano `VisualError`. Dopo il riavvolgimento di `Visual#decode_loop` il
+  primo disegno rifà la copia, e uno `stream` subito dopo mostra il primo frame senza attesa.
 
 ### Changed
 
@@ -87,6 +96,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   o un blit `:pixel`, da un callback di resize, sul piano temporaneo della rotazione, che lì è il primo della pila
   (`Context#top`) (ICH-734); i widget che ridimensionano dal C il piano in rotazione, per esempio `Tabbed#redraw`
   sul piano del contenuto (ICH-735).
+- Con un file che ffmpeg decodifica senza copia in RGBA, per esempio un video rawvideo con pixel rgba, dopo la fine
+  del media il C libera anche i pixel del visual: `Visual#at` e `Visual#blit` leggono memoria liberata, e possono
+  andare in SIGSEGV o disegnare pixel sbagliati (ICH-763).
 
 ## [0.2.0] - 2026-12-14
 
