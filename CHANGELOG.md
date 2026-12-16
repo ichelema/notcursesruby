@@ -62,8 +62,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   bitmap occupava una colonna in più, il blit falliva con «ncvisual_blit ha restituito NULL» e il bitmap già
   presente nel piano spariva. Ora il messaggio dice quante colonne occupa il bitmap e che con `pxoffx: 0` non
   supera la larghezza del piano; con `scale: :scale` il bitmap può restare degenere (sotto).
-  Con sixel, su un piano largo quanto la larghezza massima del terminale, il bitmap entra e il blit riesce come
-  prima. Lo stesso controllo rifiuta un bitmap che lo scaling riduce a 0 pixel (per esempio un'immagine di
+  Con sixel, su un piano largo quanto la larghezza massima del terminale, il C riporta il bitmap dentro la
+  larghezza del piano: niente rifiuto per larghezza, e con `scale: :stretch` il blit riesce come prima; con
+  `scale: :scale` il bitmap può restare degenere. Lo stesso controllo rifiuta un bitmap che lo scaling riduce a 0 pixel (per esempio un'immagine di
   1x1000 pixel con `scale: :scale`) o con `pxoffy`/`pxoffx` più grandi del bitmap: il blit falliva e il `close`
   del piano faceva abortire il processo. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`,
   `blit_rgb_loose`, `blit_rgb_packed` e per il primo frame di `Visual#stream(plane:)`, che ora solleva prima del C
