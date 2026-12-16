@@ -5,28 +5,31 @@ Aggiornato il 2026-12-16. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #86 (lotto 50, gruppo BB, ICH-748), merge `af22166`. ICH-748 è a Done, e la chiusura
-  del lotto è fatta. Il lotto ha aperto ICH-763 in Backlog.
+- Ultimo merge su `master`: PR #87 (lotto 51, gruppo BC, ICH-750 e ICH-751), merge `695f620`. ICH-750 e ICH-751
+  sono a Done, e la chiusura del lotto è fatta. Il lotto ha aperto ICH-764 in Backlog (gruppo BK).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: il merge `af22166` ha lo stesso albero dell'ultimo commit della PR, `e07d93c`, la cui CI è verde su
-  tutta la matrice (run `49680067571`). I commit dopo sono memoria, metriche e handoff con `[skip ci]`.
-- Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate:
-  sei in `Fixed` (ICH-681, ICH-636, ICH-736, ICH-726, ICH-463, ICH-748), quattro in `Changed` (ICH-755, cambio
-  incompatibile: la gem richiede notcurses 3.0.18; ICH-756; ICH-757; ICH-636) e due in `Known limitations` (ICH-734
-  e ICH-735; ICH-763).
+- Ultima suite: la CI di `master` sul merge `695f620` è verde su tutta la matrice (run `49925298341`). I commit dopo
+  sono memoria, metriche e handoff con `[skip ci]`.
+- Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate in
+  `Fixed`, `Changed` e `Known limitations` (fino a ICH-750 e ICH-751; dal lotto 47 la gem richiede notcurses
+  3.0.18, cambio incompatibile).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 51, gruppo BC (ICH-750 e ICH-751, `visual.rb`): blit `:pixel` con scaling di
-   `Visual#blit` su un piano esistente e con `child: true` (riga BC di [memory/piano.md](memory/piano.md)). Il primo
-   passo di tutte e due è riprodurre; le strade sono da scegliere in `2_work-issue` (regola 14). Poi proponi:
+2. Chiedi all'utente di confermare il posto di ICH-764 (gruppo BK, `Visual#create_plane`): oggi è dopo BJ, nel blocco
+   di `visual.rb` ([memory/piano.md](memory/piano.md)). Con la conferma, aggiorna la nota «posto da confermare» in
+   `memory/piano.md` e in `memory/fase-backlog.md`.
+3. Esegui il passo 0 del lotto 52, gruppo BI (ICH-762, `visual.rb`): in `Visual#create_plane(parent:)` un genitore
+   chiuso durante `Plane.build_options` arriva a `ncvisualplane_create` come puntatore liberato (riga BI di
+   [memory/piano.md](memory/piano.md)). Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-750 ICH-751
+   /trinity:workflow:1_create-worktree master ICH-762
    ```
 
 ## Decisioni che servono all'utente
 
+- Il posto di ICH-764 nell'ordine dei lavori (passo 2).
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
