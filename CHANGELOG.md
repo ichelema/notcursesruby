@@ -61,12 +61,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   (ICH-750). Con `scale: :stretch` o `:scale` e `pxoffx > 0` il C somma `pxoffx` alla larghezza del piano: il
   bitmap occupava una colonna in più, il blit falliva con «ncvisual_blit ha restituito NULL» e il bitmap già
   presente nel piano spariva. Ora il messaggio dice quante colonne occupa il bitmap e che con `pxoffx: 0` non
-  supera la larghezza del piano; con `scale: :scale` il bitmap può restare degenere (sotto).
-  Con sixel, su un piano largo quanto la larghezza massima del terminale, il C riporta il bitmap dentro la
-  larghezza del piano: niente rifiuto per larghezza, e con `scale: :stretch` il blit riesce come prima; con
-  `scale: :scale` il bitmap può restare degenere. Lo stesso controllo rifiuta un bitmap che lo scaling riduce a 0 pixel (per esempio un'immagine di
-  1x1000 pixel con `scale: :scale`) o con `pxoffy`/`pxoffx` più grandi del bitmap: il blit falliva e il `close`
-  del piano faceva abortire il processo. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`,
+  supera la larghezza del piano. Con sixel il bitmap non la supera nemmeno su un piano largo quanto la larghezza
+  massima del terminale, dove il C si ferma. Né l'uno né l'altro caso garantisce il blit: lo stesso controllo
+  rifiuta anche un bitmap che lo scaling riduce a 0 pixel (per esempio un'immagine di 1x1000 pixel con
+  `scale: :scale`) o con `pxoffy`/`pxoffx` più grandi del bitmap, anche con `scale: :stretch`: il blit falliva e
+  il `close` del piano faceva abortire il processo. `Visual#geometry` con le stesse opzioni solleva lo stesso
+  errore senza disegnare. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`,
   `blit_rgb_loose`, `blit_rgb_packed` e per il primo frame di `Visual#stream(plane:)`, che ora solleva prima del C
   anche quando la geometria del primo frame fallisce: il C cancellava il piano prima di fallire.
 
@@ -123,10 +123,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - Con `child: true`, il blitter `:pixel` e lo scaling il piano nuovo può uscire dal genitore (ICH-751). Con `y:` e
   `x:` a 0 o simbolici: fino a 2 righe in più con sixel (1 con Kitty), per le bande di 6 pixel e per `pxoffy`, e una
   colonna in più con `pxoffx`; con `y: :bottom` o `x: :right` l'origine può essere negativa. Con `y:` e `x:`
-  numerici negativi il figlio può crescere anche di più: con `y: -2`, `x: -2`, `pxoffy: 15` e `pxoffx: 5` è 8x13
-  su un genitore 4x10 con sixel, e su un genitore 1x10, più basso di `-y` righe, parte dall'altezza del terminale
-  (23x13 con sixel, 29x13 con Kitty, su 24 righe). notcurses non taglia il figlio ai bordi del
-  genitore. `Visual#geometry` con le stesse opzioni dà le dimensioni del figlio.
+  numerici negativi il figlio può crescere anche di più, e con un genitore più basso di `-y` righe l'altezza
+  parte da quella della pila. Le misure dipendono da `scale:`, dalle celle e dal protocollo del terminale: per
+  esempio, su un genitore 1x10 con `y: -2`, `x: -2`, `pxoffy: 15` e `pxoffx: 5`, su celle 8x16 e 24 righe, il
+  figlio è 23x13 con sixel e 29x13 con Kitty con `scale: :stretch`, 6x13 e 5x13 con `scale: :scale`. notcurses
+  non taglia il figlio ai bordi del genitore. `Visual#geometry` con le stesse opzioni dà le dimensioni del figlio.
 
 ## [0.2.0] - 2026-12-14
 
