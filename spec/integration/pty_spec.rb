@@ -2615,7 +2615,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             ['stretch R=3', 3, {scale: :stretch}],
             ['stretch R=1 pxoffy15', 1, {scale: :stretch, pxoffy: 15}],
             ['stretch R=2 pxoffx5', 2, {scale: :stretch, pxoffx: 5}],
-            ['stretch R=2 bottom right off5', 2, {scale: :stretch, pxoffy: 5, pxoffx: 5, y: :bottom, x: :right}]
+            ['stretch R=2 bottom right off5', 2, {scale: :stretch, pxoffy: 5, pxoffx: 5, y: :bottom, x: :right}],
+            # y: e x: numerici negativi: il C li toglie dalle misure del genitore (visual.c:169-174), il figlio cresce
+            ['stretch R=4 y-2 x-2 off15,5', 4, {scale: :stretch, y: -2, x: -2, pxoffy: 15, pxoffx: 5}]
           ]
           Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
             cases.each do |name, rows, opts|
@@ -2770,6 +2772,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "stretch R=1 pxoffy15: geom 3x10 child [3, 10] yx [0, 0] uguali true",
         "stretch R=2 pxoffx5: geom 3x11 child [3, 11] yx [0, 0] uguali true",
         "stretch R=2 bottom right off5: geom 3x11 child [3, 11] yx [-1, -1] uguali true",
+        "stretch R=4 y-2 x-2 off15,5: geom 8x13 child [8, 13] yx [-2, -2] uguali true",
         "fine")
     end
 
@@ -2783,6 +2786,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "stretch R=1 pxoffy15: geom 2x10 child [2, 10] yx [0, 0] uguali true",
         "stretch R=2 pxoffx5: geom 2x11 child [2, 11] yx [0, 0] uguali true",
         "stretch R=2 bottom right off5: geom 3x11 child [3, 11] yx [-1, -1] uguali true",
+        "stretch R=4 y-2 x-2 off15,5: geom 7x13 child [7, 13] yx [-2, -2] uguali true",
         "fine")
     end
   end
