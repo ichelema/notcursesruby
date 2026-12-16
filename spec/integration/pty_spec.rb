@@ -2510,6 +2510,15 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
               ensure
                 film.close
               end
+            end,
+            # pxoffx uguale alla cella: ncvisual_geom fallisce, e stream rifiuta nel ramo prima di check_pixel_fit!
+            'stream geom' => lambda do
+              film = Notcurses::Visual.from_file(VIDEO)
+              begin
+                film.stream(**stretch, pxoffx: 8) { :stop }
+              ensure
+                film.close
+              end
             end
           }
           attempts.each do |name, attempt|
@@ -2517,9 +2526,10 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
               attempt.call
               'nessun errore'
             rescue Notcurses::Error => e
-              e.class.name[/\w+\z/]
+              "#{e.class.name[/\w+\z/]} (#{e.message})"
             end
-            puts "#{name}: #{esito} snapshot uguale #{NcHelpers.plane_snapshot(pl) == before} yx uguale #{pl.yx == yx}"
+            puts "#{name}: snapshot uguale #{NcHelpers.plane_snapshot(pl) == before} yx uguale #{pl.yx == yx} " \
+                 "esito #{esito}"
           end
           pl.close
         end
@@ -2761,11 +2771,12 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         expect(timed_out).to be(false), out
         expect(status.exitstatus).to eq(0), out
         expect(out).to include("pixel #{pixel}", "fine",
-          "blit: VisualError snapshot uguale true yx uguale true",
-          "bottom: VisualError snapshot uguale true yx uguale true",
-          "degenere: VisualError snapshot uguale true yx uguale true",
-          "blit_rgba: VisualError snapshot uguale true yx uguale true",
-          "stream: VisualError snapshot uguale true yx uguale true")
+          "blit: snapshot uguale true yx uguale true esito VisualError (il bitmap :pixel occupa 11 colonne",
+          "bottom: snapshot uguale true yx uguale true esito VisualError (il bitmap :pixel occupa 11 colonne",
+          "degenere: snapshot uguale true yx uguale true esito VisualError (bitmap :pixel degenere",
+          "blit_rgba: snapshot uguale true yx uguale true esito VisualError (il bitmap :pixel occupa 11 colonne",
+          "stream: snapshot uguale true yx uguale true esito VisualError (il bitmap :pixel occupa 11 colonne",
+          "stream geom: snapshot uguale true yx uguale true esito VisualError (ncvisual_geom fallita")
       end
 
       it "stream(plane:) con :pixel e pxoffx: 5 solleva VisualError prima del C e lascia il testo (#{terminal}) (ICH-750)" do
