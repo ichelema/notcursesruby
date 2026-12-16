@@ -206,7 +206,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Se `gh pr checks --watch` dice "no checks reported" subito dopo un push, aspetta che compaia la run
   (`gh run list --branch`). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un commit
   vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti dello
-  snapshot» per un timeout di `archive.archlinux.org` non dipende dal codice: `gh run rerun <id> --failed`. Nel
+  snapshot» per un timeout di `archive.archlinux.org`, o al passo «Initialize containers» per il pull dell'immagine
+  `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), non dipende dal codice: `gh run rerun <id> --failed`, a
+  run conclusa. Nel
   lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè oltre il limite dell'attesa di
   [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un confronto con `headSha` di
   `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
@@ -980,3 +982,10 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   quella dopo. Lo stesso lotto: la promessa «come `child: true`» dello YARD era falsa al bordo sixel, dove il C
   arrotonda il bitmap del figlio a bande di 6 pixel; un confronto con un altro percorso C si prova ai bordi della
   sua geometria, non solo nel caso medio.
+- Nel lotto 51 (PR #87, ICH-750 e ICH-751) tre giri di review hanno dato 3, 3 e 2 finding MEDIUM dello stesso tipo:
+  una frase del messaggio d'errore, dello YARD o del `CHANGELOG` dava come generale una misura o una riuscita provata
+  in un solo caso («con `pxoffx: 0` entra», «fino a 2 righe», «al tetto sixel il blit riesce»). Ogni giro trovava un
+  controesempio più stretto: `:scale` 1x84, coordinate negative, genitore più basso di `-y`, `:stretch` con
+  `pxoffy: 13`. Per un comportamento del C che dipende da molte opzioni (scaling, celle, protocollo, posizione) il
+  testo non promette la riuscita e non dà misure generali: dice da cosa dipende, dà un esempio con tutte le
+  condizioni e rimanda alla misura effettiva (`Visual#geometry`). Così si chiude la classe al primo giro.
