@@ -1305,7 +1305,10 @@ RSpec.describe Notcurses::Visual do
         def with_cut_plane(wide: "字", second: "A漢字B", during: nil)
           allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
             rc = original.call(*args)
+            # una geometria :pixel ha le misure della cella in pixel: senza, check_pixel_fit! la rifiuta (ICH-750)
             args.last[:blitter] = ffi::NCBLIT_PIXEL
+            args.last[:cdimy] = 16
+            args.last[:cdimx] = 8
             rc
           end
           pixel = [255, 0, 0, 255].pack("C*")
@@ -1650,6 +1653,45 @@ RSpec.describe Notcurses::Visual do
           v.close
           expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
           expect(calls).to be_empty
+        end
+      end
+    end
+
+    # ICH-750. Il controllo che rifiuta una geometria :pixel degenere o più larga del piano, prima della chiamata C.
+    describe "check_pixel_fit! (ICH-750)" do
+      let(:internal) { described_class.const_get(:Internal) }
+
+      def vgeom(**fields)
+        geom = Notcurses::FFI::NcVgeom.new
+        {rcelly: 1, rcellx: 1, rpixy: 6, rpixx: 8, cdimy: 16, cdimx: 8}.merge(fields).each do |field, value|
+          geom[field] = value
+        end
+        geom
+      end
+
+      it "non solleva con una geometria valida e con rcellx uguale alle colonne del piano" do
+        expect(internal.check_pixel_fit!(vgeom(rcelly: 4, rcellx: 10, rpixy: 64, rpixx: 80), 10)).to be_nil
+        expect(internal.check_pixel_fit!(vgeom(rcelly: 2, rcellx: 3, rpixy: 32, rpixx: 24), 3)).to be_nil
+      end
+
+      it "solleva VisualError con le colonne occupate e il consiglio pxoffx: 0 se rcellx supera cols" do
+        geom = vgeom(rcelly: 4, rcellx: 11, rpixy: 64, rpixx: 88)
+        expect { internal.check_pixel_fit!(geom, 10) }.to raise_error(Notcurses::VisualError) do |error|
+          expect(error.message).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10", "pxoffx: 0")
+        end
+      end
+
+      {
+        "rcelly zero" => {rcelly: 0, rpixy: 0},
+        "rcellx zero" => {rcellx: 0, rpixx: 0},
+        "rpixy zero" => {rpixy: 0},
+        "rpixx zero" => {rpixx: 0},
+        "rpixy oltre rcelly * cdimy" => {rpixy: 17},
+        "rpixx oltre rcellx * cdimx" => {rpixx: 9}
+      }.each do |name, fields|
+        it "solleva VisualError degenere con #{name}" do
+          expect { internal.check_pixel_fit!(vgeom(**fields), 10) }
+            .to raise_error(Notcurses::VisualError, /bitmap :pixel degenere/)
         end
       end
     end
