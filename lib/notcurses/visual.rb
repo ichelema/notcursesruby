@@ -809,7 +809,8 @@ module Notcurses
     def decode
       visual_guard do
         reshape_free!("Visual#decode")
-        mark = @frame_spent = Object.new # prima del C: a fine media il C svuota il frame (refresh_frame!)
+        # prima del C: a fine media il C svuota il frame (refresh_frame!); senza un file il C non lo tocca (ffmpeg.c:310)
+        mark = @frame_spent = Object.new if @file
         rc = FFI.ncvisual_decode(to_ptr)
         raise VisualError, "ncvisual_decode fallita (il visual non viene da un file?)" if rc.negative?
 
@@ -839,7 +840,7 @@ module Notcurses
     def decode_loop
       visual_guard do
         reshape_free!("Visual#decode_loop")
-        mark = @frame_spent = Object.new
+        mark = @frame_spent = Object.new if @file
         rc = FFI.ncvisual_decode_loop(to_ptr)
         raise VisualError, "ncvisual_decode_loop fallita (il visual non viene da un file?)" if rc.negative?
 

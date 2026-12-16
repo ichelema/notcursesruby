@@ -474,6 +474,10 @@ RSpec.describe Notcurses::Visual do
       it "un visual che non viene da un file solleva VisualError" do
         expect { visual.decode }.to raise_error(Notcurses::VisualError)
         expect { visual.decode_loop }.to raise_error(Notcurses::VisualError)
+        # ICH-748: il C non tocca il frame (ffmpeg.c:310), e il blit dopo non ne fa una copia
+        allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_call_original
+        visual.blit(plane: nc.stdplane, child: true, blitter: :ascii).close
+        expect(ffi).not_to have_received(:ncvisual_resize_noninterpolative)
       end
     end
 
