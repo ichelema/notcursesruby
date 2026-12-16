@@ -2547,6 +2547,15 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             end
           end
           pl.close
+          # la larghezza massima toglie solo il rifiuto per larghezza: con :scale il bitmap 1x1000 resta degenere
+          pl = nc.stdplane.create_child(rows: 2, cols: 80)
+          Notcurses::Visual.from_rgba("\xff".b * 4000, rows: 1, cols: 1000) do |v|
+            v.blit(plane: pl, blitter: :pixel, scale: :scale, pxoffx: 5)
+            puts "scale 1x1000 ok"
+          rescue Notcurses::Error => e
+            puts "scale 1x1000 #{e.class.name[/\w+\z/]}: #{e.message}"
+          end
+          pl.close
         end
         puts 'fine'
       RUBY
@@ -2778,17 +2787,20 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       end
     end
 
-    it "su un piano di 80 colonne :pixel :stretch pxoffx: 5 riesce su sixel e rifiuta su Kitty (ICH-750)" do
+    it "su un piano di 80 colonne :pixel :stretch pxoffx: 5 riesce su sixel e rifiuta su Kitty, :scale 1x1000 è degenere (ICH-750)" do
       out_sixel, status_sixel, timed_out_sixel = run_child(pixel_fit_wide_script(kitty: false), timeout: 30)
       expect(timed_out_sixel).to be(false), out_sixel
       expect(status_sixel.exitstatus).to eq(0), out_sixel
       expect(out_sixel).to include("pixel sixel", "blit ok dims [2, 80]", "fine")
+      # su sixel la larghezza rientra in 80 colonne, ma lo scaling tronca l'altezza a 0
+      expect(out_sixel[/^scale 1x1000 .*$/].to_s).to include("VisualError", "bitmap :pixel degenere", "in 0x80 celle")
       out_kitty, status_kitty, timed_out_kitty = run_child(pixel_fit_wide_script(kitty: true), timeout: 30)
       expect(timed_out_kitty).to be(false), out_kitty
       expect(status_kitty.exitstatus).to eq(0), out_kitty
       expect(out_kitty).to include("pixel kitty_animated", "fine")
       expect(out_kitty[/^blit VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 81 colonne, il piano ne ha 80",
         "pxoffx: 0")
+      expect(out_kitty[/^scale 1x1000 .*$/].to_s).to include("VisualError", "bitmap :pixel degenere")
     end
 
     it "stream senza plane: con :stretch e pxoffx: 1 fallisce dal secondo frame su Kitty e non su sixel (ICH-750)" do

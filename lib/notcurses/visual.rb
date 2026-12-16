@@ -1099,7 +1099,8 @@ module Notcurses
     # disegnato, che il C farebbe sparire. Con pxoffx: 0 il bitmap non supera
     # la larghezza di p, ma può restare degenere (vedi sotto). Non succede con
     # ogni larghezza: con sixel il C si ferma alla larghezza massima del
-    # terminale, e su un piano più largo il bitmap entra. Lo
+    # terminale, e su un piano più largo il bitmap non supera la larghezza
+    # di p, con lo stesso limite. Lo
     # stesso controllo rifiuta un bitmap degenere, che lo scaling riduce a 0
     # pixel (per esempio un'immagine di 1x1000 pixel con scale: :scale) o con
     # pxoffy/pxoffx più grandi del bitmap: il C solleverebbe e lascerebbe p in
