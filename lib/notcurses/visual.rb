@@ -1113,9 +1113,11 @@ module Notcurses
     # fino a 2 righe in più con sixel (1 con Kitty) e una colonna in più con
     # pxoffx, e con y: :bottom o x: :right la sua origine può essere negativa,
     # sopra o a sinistra del genitore. Con y: e x: numerici il C toglie y e x
-    # dalle dimensioni del genitore (visual.c:169-174): con valori negativi il
-    # figlio ha in più anche -y righe e -x colonne (8x13 su un genitore 4x10
-    # con y: -2, x: -2, pxoffy: 15 e pxoffx: 5, con sixel).
+    # dalle dimensioni del genitore (visual.c:166-174), e con valori negativi
+    # il figlio può crescere anche di più: con y: -2, x: -2, pxoffy: 15 e
+    # pxoffx: 5 è 8x13 su un genitore 4x10 con sixel, e su un genitore 1x10,
+    # più basso di -y righe, il confronto senza segno di visual.c:166 parte
+    # dall'altezza della pila (23x13 con sixel, 29x13 con Kitty, su 24 righe).
     # notcurses non taglia un figlio ai bordi del genitore: le righe e le
     # colonne in più coprono quello che c'è intorno. {#geometry} con le stesse
     # opzioni dà le dimensioni del figlio (rcelly e rcellx).
