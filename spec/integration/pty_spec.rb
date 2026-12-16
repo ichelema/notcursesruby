@@ -2477,6 +2477,56 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       RUBY
     end
 
+    # ICH-750, regola 20. Ogni rifiuto prima del C (larghezza, y: :bottom, degenere, blit_rgba, primo frame dello
+    # stream) lascia intatto un piano testuale occupato: egcpool pieno, glifo largo, colori, stili e cursore.
+    def pixel_fit_snapshot_script(kitty:)
+      helpers = File.expand_path("../support/nc_helpers", __dir__)
+      video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+      "HELPERS = #{helpers.dump}\nVIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        require 'rspec/core'
+        require HELPERS
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          NcHelpers.fill_egcpool(pl, ys: [0, 1])
+          NcHelpers.occupy_row(pl, 2)
+          before = NcHelpers.plane_snapshot(pl)
+          yx = pl.yx
+          rgba = "\xff".b * (40 * 50 * 4)
+          stretch = {plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5}
+          attempts = {
+            'blit' => -> { Notcurses::Visual.from_rgba(rgba, rows: 40, cols: 50) { |v| v.blit(**stretch) } },
+            'bottom' => -> { Notcurses::Visual.from_rgba(rgba, rows: 40, cols: 50) { |v| v.blit(**stretch, y: :bottom) } },
+            'degenere' => lambda do
+              Notcurses::Visual.from_rgba("\xff".b * 4000, rows: 1, cols: 1000) do |v|
+                v.blit(plane: pl, blitter: :pixel, scale: :scale)
+              end
+            end,
+            'blit_rgba' => -> { Notcurses::Visual.blit_rgba(rgba, rows: 40, cols: 50, **stretch) },
+            'stream' => lambda do
+              film = Notcurses::Visual.from_file(VIDEO)
+              begin
+                film.stream(**stretch) { :stop }
+              ensure
+                film.close
+              end
+            end
+          }
+          attempts.each do |name, attempt|
+            esito = begin
+              attempt.call
+              'nessun errore'
+            rescue Notcurses::Error => e
+              e.class.name[/\w+\z/]
+            end
+            puts "#{name}: #{esito} snapshot uguale #{NcHelpers.plane_snapshot(pl) == before} yx uguale #{pl.yx == yx}"
+          end
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
     # ICH-750. Su sixel il limite di 640 px fa entrare il bitmap in un piano di 80 colonne: niente falsi rifiuti.
     def pixel_fit_wide_script(kitty:)
       pixel_terminal_script(kitty: kitty) + <<~'RUBY'
@@ -2693,6 +2743,18 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           "dopo dims [4, 10] yx [2, 3] sprite_null true testo \"abc\"", "fine")
         expect(out[/^blit VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
           "pxoffx: 0")
+      end
+
+      it "ogni rifiuto :pixel prima del C lascia intatto un piano occupato con l'egcpool pieno (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_snapshot_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "fine",
+          "blit: VisualError snapshot uguale true yx uguale true",
+          "bottom: VisualError snapshot uguale true yx uguale true",
+          "degenere: VisualError snapshot uguale true yx uguale true",
+          "blit_rgba: VisualError snapshot uguale true yx uguale true",
+          "stream: VisualError snapshot uguale true yx uguale true")
       end
 
       it "stream(plane:) con :pixel e pxoffx: 5 solleva VisualError prima del C e lascia il testo (#{terminal}) (ICH-750)" do
