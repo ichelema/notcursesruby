@@ -122,8 +122,11 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   sessione principale per modifiche molto complesse, ad alto impatto o su codice delicato
   (FFI/lifetime, concorrenza/GVL/Ractor, macchine a stati, segnali/lifecycle, sicurezza, refactor
   architetturali, cambi d'API non meccanici) e per modifiche minime dove l'handoff costa quanto
-  farle. In tutti gli altri casi, dopo l'ok sul piano, delega unità coerenti (codice e relativi
-  test — un agente per issue o parte indipendente, in parallelo se non toccano gli stessi file) a
+  farle. Se solo una parte è delicata, tienila tu e delega il resto (spec, wrapper Ruby,
+  documentazione): nel piano la riga diventa «Chi implementa: sessione per <parte>,
+  `litellm-bridge:implementer` per il resto». In tutti gli altri casi, dopo l'ok sul piano, delega
+  unità coerenti (codice e relativi test — un agente per issue o parte indipendente, in parallelo
+  se non toccano gli stessi file) a
   `litellm-bridge:implementer` senza `model` (usa il `litellm-model` di `agents/implementer.md`,
   oggi DeepSeek Flash con effort max via LiteLLM). Nel prompt copia le regole di
   [memory/regole.md](memory/regole.md) che toccano la issue e i comandi di
