@@ -1097,14 +1097,15 @@ module Notcurses
     # C (la stessa di {#geometry}) e, se il bitmap è più largo di p, solleva
     # VisualError prima del C: p resta com'era, compreso il bitmap già
     # disegnato, che il C farebbe sparire. Con pxoffx: 0 il bitmap non supera
-    # la larghezza di p, ma può restare degenere (vedi sotto). Non succede con
-    # ogni larghezza: con sixel il C si ferma alla larghezza massima del
-    # terminale, e su un piano più largo il bitmap non supera la larghezza
-    # di p, con lo stesso limite. Lo
-    # stesso controllo rifiuta un bitmap degenere, che lo scaling riduce a 0
-    # pixel (per esempio un'immagine di 1x1000 pixel con scale: :scale) o con
-    # pxoffy/pxoffx più grandi del bitmap: il C solleverebbe e lascerebbe p in
-    # uno stato che fa abortire il processo al close di p.
+    # la larghezza di p, e con sixel nemmeno su un piano più largo della
+    # larghezza massima del terminale, dove il C si ferma. Né l'uno né l'altro
+    # caso garantisce il blit: lo stesso controllo rifiuta anche un bitmap
+    # degenere, che lo scaling riduce a 0 pixel (per esempio un'immagine di
+    # 1x1000 pixel con scale: :scale) o con pxoffy/pxoffx più grandi del
+    # bitmap (anche con scale: :stretch, se il C riduce l'altezza prima di
+    # togliere pxoffy): il C solleverebbe e lascerebbe p in uno stato che fa
+    # abortire il processo al close di p. {#geometry} con le stesse opzioni
+    # solleva lo stesso errore senza disegnare.
     #
     # Con :pixel, child: true e lo scaling (ICH-751) il piano nuovo può uscire
     # dal genitore: il C parte dalle dimensioni del genitore in pixel, ci somma
@@ -1115,10 +1116,12 @@ module Notcurses
     # pxoffx, e con y: :bottom o x: :right la sua origine può essere negativa,
     # sopra o a sinistra del genitore. Con y: e x: numerici il C toglie y e x
     # dalle dimensioni del genitore (visual.c:166-174), e con valori negativi
-    # il figlio può crescere anche di più: con y: -2, x: -2, pxoffy: 15 e
-    # pxoffx: 5 è 8x13 su un genitore 4x10 con sixel, e su un genitore 1x10,
-    # più basso di -y righe, il confronto senza segno di visual.c:166 parte
-    # dall'altezza della pila (23x13 con sixel, 29x13 con Kitty, su 24 righe).
+    # il figlio può crescere anche di più; con un genitore più basso di -y
+    # righe il confronto senza segno di visual.c:166 parte dall'altezza della
+    # pila. Le misure dipendono da scale:, dalle celle e dal protocollo del
+    # terminale: per esempio, su un genitore 1x10 con y: -2, x: -2, pxoffy: 15
+    # e pxoffx: 5, su celle 8x16 e 24 righe, il figlio è 23x13 con sixel e
+    # 29x13 con Kitty con scale: :stretch, 6x13 e 5x13 con scale: :scale.
     # notcurses non taglia un figlio ai bordi del genitore: le righe e le
     # colonne in più coprono quello che c'è intorno. {#geometry} con le stesse
     # opzioni dà le dimensioni del figlio (rcelly e rcellx).
