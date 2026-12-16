@@ -1584,6 +1584,12 @@ module Notcurses
     # @return [Boolean]
     def in_callback? = @callback_threads.key?(Thread.current)
 
+    # Quanti callback chiamati dal C sono aperti nel thread corrente, uno
+    # dentro l'altro.
+    # @api private
+    # @return [Integer]
+    def thread_callback_depth = @callback_threads.fetch(Thread.current, 0)
+
     # @api private
     # @raise [Error] (della classe error) se è in corso un callback chiamato dal C
     def check_not_in_callback!(what, error)

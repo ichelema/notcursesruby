@@ -159,6 +159,7 @@ module Notcurses
       @reshaping = false # true mentre rotate tiene il buffer dei pixel (reshaping)
       @frame_spent = false # il segno della chiamata che può aver svuotato il frame di ffmpeg (refresh_frame!)
       @stream_mark = nil # il segno di stream finché la chiamata C dello stream è in corso (stream_function)
+      @stream_depth = 0 # i callback aperti nel thread all'ingresso della chiamata C dello stream
       @claims = [] # richieste di ncvisual_destroy: la esegue solo la prima (release_native!)
       @destroyed = false
       context.adopt(self)
@@ -1255,8 +1256,9 @@ module Notcurses
     # blocco restituisce :stop (vedi {#decode}, ICH-748). Nel blocco, e nei
     # callback di resize che il C chiama mentre disegna il frame, il frame è
     # valido: {#blit} e {#create_plane} dello stesso visual non ne fanno una
-    # copia. Dopo uno stream fermato dal blocco, anche con un'eccezione,
-    # uno stream nuovo riparte dal frame corrente con i suoi tempi.
+    # copia. Dopo uno stream fermato dal blocco, anche con un'eccezione, o
+    # da un'eccezione di un callback di resize, uno stream nuovo riparte dal
+    # frame corrente con i suoi tempi.
     #
     # Senza blocco fa il lavoro dello streamer di notcurses
     # (+ncvisual_simple_streamer+): render del contesto dopo ogni frame e
@@ -1350,12 +1352,18 @@ module Notcurses
           realign = stream_aligner(plane, vopts) if blitter == FFI::NCBLIT_PIXEL && plane
           fn = stream_function(ctx, block, realign)
           refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
+          errors = ctx.callback_errors.size
+          @stream_depth = ctx.thread_callback_depth # i callback aperti dallo stream sono più profondi
           begin
             rc = FFI.ncvisual_stream(ctx.to_ptr, ptr, scale, fn, vopts, nil)
           ensure
             ctx.planes_destroyed! # il piano creato da notcurses non esiste più
+            mark = @stream_mark
             @stream_mark = nil # il segno dello stream resta in @frame_spent; fuori dal C vale come gli altri
           end
+          # un errore salvato da un callback ferma lo stream senza un'altra decodifica: il blit fallisce dopo una
+          # decodifica riuscita (ffmpeg.c:521-525), o il blocco solleva (544-549). Il frame è valido
+          frame_restored(mark) if rc.negative? && ctx.callback_errors.size > errors
           ctx.raise_callback_errors!
           to_ptr # un close arrivato durante lo stream lo ha fermato al frame successivo: ClosedError
           raise VisualError, "ncvisual_stream fallita (#{rc})" if rc.negative?
@@ -1410,9 +1418,10 @@ module Notcurses
     def refresh_frame!(ptr, name)
       mark = @frame_spent
       return unless mark
-      # il segno dello stream in corso, dentro un callback chiamato dal C (callback di resize del blit, ffmpeg.c:519):
-      # il C ha appena decodificato il frame che disegna, e il segno vale solo per la decodifica dopo il blocco
-      return if mark.equal?(@stream_mark) && @context.in_callback?
+      # il segno dello stream in corso, dentro un callback aperto dalla sua chiamata C (callback di resize del blit,
+      # ffmpeg.c:521): il C ha appena decodificato il frame che disegna, e il segno vale solo per la decodifica dopo
+      # il blocco. Non in un callback aperto prima dello stream (lo stream gira nel blocco di un altro stream)
+      return if mark.equal?(@stream_mark) && @context.thread_callback_depth > @stream_depth
 
       reshape_free!(name) # la copia rialloca il buffer che rotate sta scrivendo
       rows, cols = Internal.pixel_dims(ptr)
