@@ -731,7 +731,9 @@ module Notcurses
     # Geometria che avrebbe {#blit} con le stesse opzioni (+ncvisual_geom+):
     # blitter scelto, dimensioni dopo lo scaling, celle occupate. Non disegna.
     # Con una regione il wrapper la calcola, come {#blit}, sulla copia della
-    # regione; pixy, pixx, begy e begx restano quelli del visual.
+    # regione; pixy, pixx, begy e begx restano quelli del visual. Con plane:
+    # senza child: e il blitter :pixel solleva lo stesso VisualError di
+    # {#blit} quando il bitmap è più largo del piano o degenere (ICH-750).
     #
     # @param plane [Plane, nil] come in {#blit}
     # @param child [Boolean] come in {#blit}
@@ -742,7 +744,8 @@ module Notcurses
     # @param options [Hash] le altre opzioni di {#blit}
     # @return [Geometry]
     # @raise [VisualError] se +ncvisual_geom+ fallisce (per esempio blitter non
-    #   disponibile con no_degrade: true)
+    #   disponibile con no_degrade: true), o se {#blit} con le stesse opzioni
+    #   rifiuterebbe il bitmap :pixel prima del C (ICH-750)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi
     def geometry(plane: nil, child: false, begy: 0, begx: 0, leny: 0, lenx: 0, **options)
@@ -758,6 +761,10 @@ module Notcurses
             r
           end
           Util.check!(rc, VisualError, "ncvisual_geom")
+          # lo stesso rifiuto di blit su un piano esistente (ICH-750)
+          if geom[:blitter] == FFI::NCBLIT_PIXEL && plane && !child
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+          end
           Geometry.new(geom)
         end
       end
@@ -1083,6 +1090,20 @@ module Notcurses
     # resize di un figlio vale solo sugli assi non simbolici: sugli altri
     # vale l'area di prima del blit.
     #
+    # Larghezza con :pixel su plane: p, senza child: (ICH-750): con lo
+    # scaling il C parte dalle colonne di p in pixel e ci somma pxoffx, quindi
+    # il bitmap può occupare una colonna più di p, e il C non riesce a ridurre
+    # p al bitmap (visual.c:353-357, 1127). Il wrapper legge la geometria del
+    # C (la stessa di {#geometry}) e, se il bitmap è più largo di p, solleva
+    # VisualError prima del C: p resta com'era, compreso il bitmap già
+    # disegnato, che il C farebbe sparire. Con pxoffx: 0 il bitmap entra. Non
+    # succede con ogni larghezza: con sixel il C si ferma alla larghezza
+    # massima del terminale, e su un piano più largo il bitmap entra. Lo
+    # stesso controllo rifiuta un bitmap degenere, che lo scaling riduce a 0
+    # pixel (per esempio un'immagine di 1x1000 pixel con scale: :scale) o con
+    # pxoffy/pxoffx più grandi del bitmap: il C solleverebbe e lascerebbe p in
+    # uno stato che fa abortire il processo al close di p.
+    #
     # Bug di 3.0.18 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
     # buffer ridimensionato (ffmpeg.c:586); con no_interpolate o senza ffmpeg la
@@ -1122,7 +1143,9 @@ module Notcurses
     # @return [Plane] plane, oppure il piano nuovo
     # @raise [VisualError] se +ncvisual_blit+ restituisce NULL (blitter non
     #   disponibile con no_degrade: true, :pixel sullo stdplane senza child:,
-    #   pxoffy/pxoffx con un blitter di celle, ...); dopo la fine del media,
+    #   pxoffy/pxoffx con un blitter di celle, ...); prima del C, con plane:
+    #   senza child:, se il bitmap :pixel è più largo del piano o degenere
+    #   (ICH-750, vedi sopra); dopo la fine del media,
     #   se la copia dell'ultimo frame fallisce o durante {#rotate} dello stesso
     #   visual (da un gestore +trap+)
     # @raise [PlaneError] se il blitter è :pixel e plane è in rotazione
@@ -1311,6 +1334,21 @@ module Notcurses
     # move fatto durante il frame da un callback di resize di un figlio vale
     # solo sugli assi non simbolici, come in {#blit}.
     #
+    # Primo frame su plane: p (ICH-750): il C cancella p prima di ogni frame
+    # (ffmpeg.c:511-521). Se il primo frame non si può disegnare (geometria
+    # che fallisce con qualunque blitter, o un bitmap :pixel più largo di p o
+    # degenere, come in {#blit}), stream solleva VisualError prima del C, e p
+    # resta com'era. I frame dopo il primo il C li disegna prima di tornare a
+    # Ruby: un frame che non entra (per esempio di altre proporzioni con
+    # scale: :scale, o dopo un resize di p nel blocco) fa fallire lo stream
+    # come prima, con p cancellato e senza il suo bitmap, e un frame degenere
+    # lascia p in uno stato che fa abortire il processo al close di p. Senza
+    # plane:, con lo scaling e pxoffx, il piano creato al primo frame può
+    # essere largo una colonna più del terminale e dal secondo frame il C lo
+    # usa come piano esistente: lo stream fallisce dal secondo frame (con
+    # Kitty e scale: :stretch; con sixel il bitmap si ferma alla larghezza
+    # massima del terminale).
+    #
     # @param plane [Plane, nil] piano di destinazione
     # @param timescale [Numeric] moltiplicatore delle durate dei frame, > 0
     #   (0.5 = velocità doppia)
@@ -1323,7 +1361,8 @@ module Notcurses
     # @return [Boolean] true se lo stream è arrivato alla fine, false se il
     #   blocco l'ha fermato
     # @raise [VisualError] se il visual non viene da un file (in 3.0.18 il C
-    #   andrebbe in crash) o se +ncvisual_stream+ fallisce (anche la copia
+    #   andrebbe in crash), se con plane: il primo frame non si può disegnare
+    #   (ICH-750, prima del C) o se +ncvisual_stream+ fallisce (anche la copia
     #   dell'ultimo frame dopo la fine del media), o durante {#rotate} dello
     #   stesso visual (da un gestore +trap+ o da un callback)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
@@ -1347,8 +1386,13 @@ module Notcurses
           vopts = Internal.options(ctx, plane, **options)
           geom = FFI::NcVgeom.new
           # se ncvisual_geom fallisce, fallisce anche il primo ncvisual_blit, prima del resize (visual.c:1155-1160)
-          blitter = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom).negative? ? nil : geom[:blitter]
+          rc = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom)
+          blitter = rc.negative? ? nil : geom[:blitter]
           Internal.stream_not_rotating!(ctx, vopts, blitter)
+          # il C cancella il piano prima del primo frame (ffmpeg.c:511-521): un primo frame che fallirà si rifiuta
+          # prima, e il piano resta com'era (ICH-750)
+          raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" if plane && !blitter
+          Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n])) if plane && blitter == FFI::NCBLIT_PIXEL
           realign = stream_aligner(plane, vopts) if blitter == FFI::NCBLIT_PIXEL && plane
           fn = stream_function(ctx, block, realign)
           refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
@@ -1657,6 +1701,8 @@ module Notcurses
       # rotazione rotate_merge copierebbe poi le celle con le dimensioni
       # vecchie (fill.c:446-451), quindi il blit :pixel viene rifiutato prima
       # del C, che così non crea nessuno sprixel (visual.c:1076-1094) (ICH-681).
+      # Per lo stesso motivo un bitmap che non entra nel piano, o degenere,
+      # viene rifiutato prima del C ({check_pixel_fit!}, ICH-750).
       # Il blocco restituisce il piano (NULL se il blit fallisce) o un codice
       # del C (negativo se fallisce).
       def keeping_glyphs_whole(ctx, plane, src, vopts, &block)
@@ -1666,6 +1712,7 @@ module Notcurses
 
           if geom[:blitter] == FFI::NCBLIT_PIXEL
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
+            check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
             area, origin = plane.dims, plane.yx if symbolic
@@ -1690,6 +1737,40 @@ module Notcurses
           braille = geom[:blitter] == FFI::NCBLIT_BRAILLE
           plane.keeping_glyphs_whole(y, x, geom[:rcelly], geom[:rcellx], all: braille, &block)
         end
+      end
+
+      # Rifiuta prima del C un bitmap :pixel che il C non può disegnare su un
+      # piano esistente (ICH-750); geom viene da ncvisual_geom, che fa lo stesso
+      # calcolo di ncvisual_blit (visual.c:452, 1155), e cols sono le colonne
+      # del piano. Con lo scaling il C parte dalle colonne del piano in pixel e
+      # ci somma pxoffx (visual.c:353-357), senza riportare la larghezza nel
+      # piano (in altezza sì, visual.c:379-382); il resize che riduce il piano
+      # allo sprixel (visual.c:1127) chiede rcellx colonne dall'origine e
+      # fallisce (notcurses.c:849-851). Prima di quel resize il C ha già
+      # riciclato lo sprite del piano, e sul fallimento lo nasconde
+      # (visual.c:1075-1095, 1128-1135): il bitmap già presente sparirebbe.
+      # Degenere: scale_visual tronca una misura a 0 (visual-details.h:45-52),
+      # o la sottrazione di pxoffy/pxoffx su un unsigned scende sotto zero
+      # (visual.c:384-385), e i pixel superano le celle. Lì fallisce
+      # ncvisual_blit_internal (visual.c:1095), che lascia un TAM di
+      # rcelly x rcellx celle: destroy_tam lo libera con le misure del piano
+      # (internal.h:779-785), e il close del piano fa abortire il processo.
+      # @raise [VisualError] se il bitmap è degenere o più largo del piano
+      def check_pixel_fit!(geom, cols)
+        rcelly = geom[:rcelly]
+        rcellx = geom[:rcellx]
+        rpixy = geom[:rpixy]
+        rpixx = geom[:rpixx]
+        zero = [rcelly, rcellx, rpixy, rpixx].any?(&:zero?)
+        if zero || rpixy > rcelly * geom[:cdimy] || rpixx > rcellx * geom[:cdimx]
+          raise VisualError, "bitmap :pixel degenere: #{rpixy}x#{rpixx} pixel in #{rcelly}x#{rcellx} celle (lo " \
+                             "scaling lo riduce a zero, o pxoffy/pxoffx superano il bitmap): il C lascerebbe il " \
+                             "piano in uno stato che fa abortire il processo al close"
+        end
+        return if rcellx <= cols
+
+        raise VisualError, "il bitmap :pixel occupa #{rcellx} colonne, il piano ne ha #{cols}: con lo scaling il " \
+                           "C somma pxoffx alla larghezza del piano (con pxoffx: 0 il bitmap entra)"
       end
 
       # Solleva se il piano di vopts è in rotazione e blitter è :pixel:

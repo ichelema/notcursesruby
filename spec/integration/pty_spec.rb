@@ -2313,4 +2313,404 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
     expect(out).to include("decode: stream false", "blit ffffff", "fine")
   end
+
+  # ICH-750, ICH-751: blit :pixel su un piano esistente (rifiuto della geometria larga o degenere prima del C) e
+  # child: true (misure del figlio). Terminale finto a pixel, celle 8x16.
+  describe "blit :pixel su un piano esistente e child: true (ICH-750, ICH-751)" do
+    # ICH-750. Dopo un primo blit con il bitmap nel piano, pxoffx: 5 occupa 11 colonne su 10: il rifiuto lascia
+    # misure, posizione e sprite com'erano; poi pxoffx: 0 riesce (consiglio del messaggio).
+    def pixel_fit_blit_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            v.blit(plane: pl, blitter: :pixel, scale: :stretch)
+            st = pl.send(:internals, pl.to_ptr)
+            puts "prima dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{st ? st[:sprite].null? : :no_internals}"
+            err = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            st = pl.send(:internals, pl.to_ptr)
+            puts "rifiuto #{err.class.name[/\w+\z/]}: #{err.message}" if err
+            puts "dopo dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{st ? st[:sprite].null? : :no_internals}"
+            ok = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 0)
+              true
+            rescue Notcurses::Error
+              false
+            end
+            puts "pxoffx zero ok #{ok}"
+          end
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. :scale [0, 5] sta appena dentro il piano; [5, 5] occupa 11 colonne su 10.
+    def pixel_fit_scale_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+            ok = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :scale, pxoffy: 0, pxoffx: 5)
+              true
+            rescue Notcurses::Error
+              false
+            end
+            puts "scale 0,5 ok #{ok}"
+            pl.close
+            pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+            err = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :scale, pxoffy: 5, pxoffx: 5)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            puts "scale 5,5 #{err.class.name[/\w+\z/]}: #{err.message}" if err
+            pl.close
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Visual#geometry con le stesse opzioni solleva lo stesso VisualError di Visual#blit.
+    def pixel_fit_geometry_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+            blit_err = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            pl.close
+            pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+            geom_err = begin
+              v.geometry(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            pl.close
+            puts "blit #{blit_err.class.name[/\w+\z/]}: #{blit_err.message}" if blit_err
+            puts "geometry #{geom_err.class.name[/\w+\z/]}: #{geom_err.message}" if geom_err
+            uguali = !blit_err.nil? && blit_err.class == geom_err.class && blit_err.message == geom_err.message
+            puts "uguali #{uguali}"
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Visual.blit_rgba passa da blit_buffer: stesso controllo e piano intatto.
+    def pixel_fit_rgba_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          pl.putstr('abc', y: 0, x: 0)
+          err = begin
+            Notcurses::Visual.blit_rgba("\xff".b * (40 * 50 * 4), plane: pl, rows: 40, cols: 50,
+              blitter: :pixel, scale: :stretch, pxoffx: 5)
+            nil
+          rescue Notcurses::Error => e
+            e
+          end
+          st = pl.send(:internals, pl.to_ptr)
+          sprite_null = st ? st[:sprite].null? : :no_internals
+          puts "blit_rgba #{err.class.name[/\w+\z/]}: #{err.message}" if err
+          puts "dopo dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{sprite_null} " \
+               "testo #{pl.contents(y: 0, rows: 1).inspect}"
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Il rifiuto con y: :bottom lascia il piano dove era.
+    def pixel_fit_bottom_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          pl.putstr('abc', y: 0, x: 0)
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            err = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5, y: :bottom)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            st = pl.send(:internals, pl.to_ptr)
+            sprite_null = st ? st[:sprite].null? : :no_internals
+            puts "blit #{err.class.name[/\w+\z/]}: #{err.message}" if err
+            puts "dopo dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{sprite_null} " \
+                 "testo #{pl.contents(y: 0, rows: 1).inspect}"
+          end
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Su sixel il limite di 640 px fa entrare il bitmap in un piano di 80 colonne: niente falsi rifiuti.
+    def pixel_fit_wide_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 2, cols: 80)
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            err = begin
+              v.blit(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: 5)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            if err
+              puts "blit #{err.class.name[/\w+\z/]}: #{err.message}"
+            else
+              puts "blit ok dims #{pl.dims.inspect}"
+            end
+          end
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Stream su piano esistente con :pixel: il controllo avviene prima del C, che altrimenti cancella il piano.
+    def stream_pixel_fit_script(kitty:, pxoffx:)
+      video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+      "VIDEO = #{video.dump}\nPXOFFX = #{pxoffx}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          pl.putstr('testo', y: 0, x: 0)
+          film = Notcurses::Visual.from_file(VIDEO)
+          frames = 0
+          err = begin
+            film.stream(plane: pl, blitter: :pixel, scale: :stretch, pxoffx: PXOFFX) do |_, _|
+              frames += 1
+              :stop
+            end
+            nil
+          rescue Notcurses::Error => e
+            e
+          end
+          st = pl.send(:internals, pl.to_ptr)
+          sprite_null = st ? st[:sprite].null? : :no_internals
+          testo = begin
+            pl.contents(y: 0, rows: 1)
+          rescue Notcurses::Error => e
+            "errore #{e.class.name[/\w+\z/]}"
+          end
+          puts "esito #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'nessun errore'} " \
+               "frames #{frames} dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{sprite_null} " \
+               "testo #{testo.inspect}"
+          film.close
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750, limite nello YARD di stream: senza plane: il primo frame crea un piano largo una colonna più del
+    # terminale (81), e dal secondo il C lo usa come piano esistente e chiede 82 colonne. Con sixel il bitmap si
+    # ferma alla larghezza massima del terminale (640 px) e lo stream arriva alla fine.
+    def stream_no_plane_script(kitty:)
+      video = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+      "VIDEO = #{video.dump}\n" + pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          film = Notcurses::Visual.from_file(VIDEO)
+          frames = []
+          esito = begin
+            film.stream(blitter: :pixel, scale: :stretch, pxoffx: 1) do |plane, _|
+              frames << plane.dims[1]
+              nil
+            end
+          rescue Notcurses::Error => e
+            "#{e.class.name[/\w+\z/]}: #{e.message}"
+          end
+          puts "esito #{esito} colonne #{frames.inspect}"
+          film.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-750. Geometria degenere (0 righe o colonne, o rpix sotto zero) su :scale: prima il close abortiva il processo.
+    def degenerate_pixel_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Process.setrlimit(:CORE, 0)
+        STDERR.reopen(File::NULL, 'w')
+        # Ruby intercetta SIGABRT e a volte il crash handler si blocca: lascia il segnale al sistema
+        Signal.trap('ABRT', 'SYSTEM_DEFAULT')
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          run = lambda do |name, rows, cols, plane_rows, plane_cols, opts|
+            pl = nc.stdplane.create_child(rows: plane_rows, cols: plane_cols, y: 2, x: 3)
+            err = nil
+            Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
+              err = begin
+                v.blit(plane: pl, blitter: :pixel, **opts)
+                nil
+              rescue Notcurses::Error => e
+                e
+              end
+            end
+            stato = if err
+              "#{err.class.name[/\w+\z/]} degenere " \
+                "#{err.is_a?(Notcurses::VisualError) && err.message.include?('bitmap :pixel degenere')}"
+            else
+              'ok'
+            end
+            puts "#{name}: #{stato} dims #{pl.dims.inspect} yx #{pl.yx.inspect}"
+            pl.close
+            puts "#{name}: close ok"
+          end
+          run.call('1x1000 scale', 1, 1000, 4, 10, {scale: :scale})
+          run.call('1000x1 scale', 1000, 1, 4, 10, {scale: :scale})
+          run.call('pxoffy13 scale', 40, 50, 1, 10, {scale: :scale, pxoffy: 13}) unless KITTY
+          run.call('1x1000 stretch', 1, 1000, 4, 10, {scale: :stretch})
+          run.call('1000x1 stretch', 1000, 1, 4, 10, {scale: :stretch})
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    [false, true].each do |kitty|
+      terminal = kitty ? "kitty" : "sixel"
+      pixel = kitty ? "kitty_animated" : "sixel"
+
+      it "con :pixel :stretch pxoffx: 5 rifiuta senza toccare il piano, poi pxoffx: 0 riesce (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_blit_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}",
+          "prima dims [4, 10] yx [2, 3] sprite_null false",
+          "dopo dims [4, 10] yx [2, 3] sprite_null false",
+          "pxoffx zero ok true", "fine")
+        expect(out[/^rifiuto VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "con :scale [0, 5] riesce e [5, 5] rifiuta le 11 colonne (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_scale_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "scale 0,5 ok true", "fine")
+        expect(out[/^scale 5,5 .*$/].to_s).to include("VisualError", "il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "geometry solleva lo stesso VisualError di blit con le stesse opzioni (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_geometry_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "uguali true", "fine")
+        expect(out[/^blit VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+        expect(out[/^geometry VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "Visual.blit_rgba con :pixel e pxoffx: 5 solleva lo stesso errore e lascia il piano (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_rgba_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}",
+          "dopo dims [4, 10] yx [2, 3] sprite_null true testo \"abc\"", "fine")
+        expect(out[/^blit_rgba VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "un blit :pixel rifiutato con y: :bottom non sposta il piano (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(pixel_fit_bottom_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}",
+          "dopo dims [4, 10] yx [2, 3] sprite_null true testo \"abc\"", "fine")
+        expect(out[/^blit VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "stream(plane:) con :pixel e pxoffx: 5 solleva VisualError prima del C e lascia il testo (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(stream_pixel_fit_script(kitty: kitty, pxoffx: 5), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}",
+          "frames 0 dims [4, 10] yx [2, 3] sprite_null true testo \"testo\"", "fine")
+        expect(out[/^esito VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
+          "pxoffx: 0")
+      end
+
+      it "stream(plane:) con :pixel e pxoffx: 8 solleva VisualError e lascia il testo (#{terminal}) (ICH-750)" do
+        out, status, timed_out = run_child(stream_pixel_fit_script(kitty: kitty, pxoffx: 8), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "esito VisualError: ",
+          "frames 0 dims [4, 10] yx [2, 3] sprite_null true testo \"testo\"", "fine")
+      end
+    end
+
+    it "su un piano di 80 colonne :pixel :stretch pxoffx: 5 riesce su sixel e rifiuta su Kitty (ICH-750)" do
+      out_sixel, status_sixel, timed_out_sixel = run_child(pixel_fit_wide_script(kitty: false), timeout: 30)
+      expect(timed_out_sixel).to be(false), out_sixel
+      expect(status_sixel.exitstatus).to eq(0), out_sixel
+      expect(out_sixel).to include("pixel sixel", "blit ok dims [2, 80]", "fine")
+      out_kitty, status_kitty, timed_out_kitty = run_child(pixel_fit_wide_script(kitty: true), timeout: 30)
+      expect(timed_out_kitty).to be(false), out_kitty
+      expect(status_kitty.exitstatus).to eq(0), out_kitty
+      expect(out_kitty).to include("pixel kitty_animated", "fine")
+      expect(out_kitty[/^blit VisualError: .*$/].to_s).to include("il bitmap :pixel occupa 81 colonne, il piano ne ha 80",
+        "pxoffx: 0")
+    end
+
+    it "stream senza plane: con :stretch e pxoffx: 1 fallisce dal secondo frame su Kitty e non su sixel (ICH-750)" do
+      out_kitty, status_kitty, timed_out_kitty = run_child(stream_no_plane_script(kitty: true), timeout: 30)
+      expect(timed_out_kitty).to be(false), out_kitty
+      expect(status_kitty.exitstatus).to eq(0), out_kitty
+      expect(out_kitty).to include("pixel kitty_animated", "esito VisualError: ncvisual_stream fallita (-1) colonne [81]",
+        "fine")
+      out_sixel, status_sixel, timed_out_sixel = run_child(stream_no_plane_script(kitty: false), timeout: 30)
+      expect(timed_out_sixel).to be(false), out_sixel
+      expect(status_sixel.exitstatus).to eq(0), out_sixel
+      expect(out_sixel).to include("pixel sixel", "esito true colonne [81, 80, 80, 80]", "fine")
+    end
+
+    it "un blit :pixel :scale con geometria degenere solleva VisualError degenere e il close non abortisce (sixel) (ICH-750)" do
+      out, status, timed_out = run_child(degenerate_pixel_script(kitty: false), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("pixel sixel",
+        "1x1000 scale: VisualError degenere true dims [4, 10] yx [2, 3]", "1x1000 scale: close ok",
+        "1000x1 scale: VisualError degenere true dims [4, 10] yx [2, 3]", "1000x1 scale: close ok",
+        "pxoffy13 scale: VisualError degenere true dims [1, 10] yx [2, 3]", "pxoffy13 scale: close ok",
+        "1x1000 stretch: ok dims [4, 10] yx [2, 3]", "1x1000 stretch: close ok",
+        "1000x1 stretch: ok dims [4, 10] yx [2, 3]", "1000x1 stretch: close ok", "fine")
+    end
+
+    it "un blit :pixel :scale con geometria degenere solleva VisualError degenere e il close non abortisce (kitty) (ICH-750)" do
+      out, status, timed_out = run_child(degenerate_pixel_script(kitty: true), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("pixel kitty_animated",
+        "1x1000 scale: VisualError degenere true dims [4, 10] yx [2, 3]", "1x1000 scale: close ok",
+        "1000x1 scale: VisualError degenere true dims [4, 10] yx [2, 3]", "1000x1 scale: close ok",
+        "1x1000 stretch: ok dims [4, 10] yx [2, 3]", "1x1000 stretch: close ok",
+        "1000x1 stretch: ok dims [4, 10] yx [2, 3]", "1000x1 stretch: close ok", "fine")
+    end
+  end
 end
