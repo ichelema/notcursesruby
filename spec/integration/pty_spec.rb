@@ -2376,6 +2376,19 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             puts "scale 5,5 #{err.class.name[/\w+\z/]}: #{err.message}" if err
             pl.close
           end
+          # 1x84: con pxoffx: 5 occupa 11 colonne; con pxoffx: 0 non sfora, ma lo scaling riduce l'altezza a 0
+          Notcurses::Visual.from_rgba("\xff".b * (84 * 4), rows: 1, cols: 84) do |v|
+            [5, 0].each do |off|
+              pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+              begin
+                v.blit(plane: pl, blitter: :pixel, scale: :scale, pxoffx: off)
+                puts "1x84 pxoffx #{off} ok"
+              rescue Notcurses::Error => e
+                puts "1x84 pxoffx #{off} #{e.class.name[/\w+\z/]}: #{e.message}"
+              end
+              pl.close
+            end
+          end
         end
         puts 'fine'
       RUBY
@@ -2642,6 +2655,11 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         expect(out).to include("pixel #{pixel}", "scale 0,5 ok true", "fine")
         expect(out[/^scale 5,5 .*$/].to_s).to include("VisualError", "il bitmap :pixel occupa 11 colonne, il piano ne ha 10",
           "pxoffx: 0")
+        # il consiglio promette solo la larghezza: con pxoffx: 0 il bitmap 1x84 resta degenere (regola 22)
+        expect(out[/^1x84 pxoffx 5 .*$/].to_s).to include("VisualError", "occupa 11 colonne",
+          "con pxoffx: 0 il bitmap non supera la larghezza del piano")
+        expect(out[/^1x84 pxoffx 5 .*$/].to_s).not_to include("entra")
+        expect(out[/^1x84 pxoffx 0 .*$/].to_s).to include("VisualError", "bitmap :pixel degenere", "in 0x10 celle")
       end
 
       it "geometry solleva lo stesso VisualError di blit con le stesse opzioni (#{terminal}) (ICH-750)" do

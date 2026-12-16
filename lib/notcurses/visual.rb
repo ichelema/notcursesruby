@@ -1096,9 +1096,10 @@ module Notcurses
     # p al bitmap (visual.c:353-357, 1127). Il wrapper legge la geometria del
     # C (la stessa di {#geometry}) e, se il bitmap è più largo di p, solleva
     # VisualError prima del C: p resta com'era, compreso il bitmap già
-    # disegnato, che il C farebbe sparire. Con pxoffx: 0 il bitmap entra. Non
-    # succede con ogni larghezza: con sixel il C si ferma alla larghezza
-    # massima del terminale, e su un piano più largo il bitmap entra. Lo
+    # disegnato, che il C farebbe sparire. Con pxoffx: 0 il bitmap non supera
+    # la larghezza di p, ma può restare degenere (vedi sotto). Non succede con
+    # ogni larghezza: con sixel il C si ferma alla larghezza massima del
+    # terminale, e su un piano più largo il bitmap entra. Lo
     # stesso controllo rifiuta un bitmap degenere, che lo scaling riduce a 0
     # pixel (per esempio un'immagine di 1x1000 pixel con scale: :scale) o con
     # pxoffy/pxoffx più grandi del bitmap: il C solleverebbe e lascerebbe p in
@@ -1783,7 +1784,8 @@ module Notcurses
         return if rcellx <= cols
 
         raise VisualError, "il bitmap :pixel occupa #{rcellx} colonne, il piano ne ha #{cols}: con lo scaling il " \
-                           "C somma pxoffx alla larghezza del piano (con pxoffx: 0 il bitmap entra)"
+                           "C somma pxoffx alla larghezza del piano (con pxoffx: 0 il bitmap non supera la larghezza " \
+                           "del piano)"
       end
 
       # Solleva se il piano di vopts è in rotazione e blitter è :pixel:
