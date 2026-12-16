@@ -1403,8 +1403,10 @@ module Notcurses
           # il C cancella il piano prima del primo frame (ffmpeg.c:511-521): un primo frame che fallirà si rifiuta
           # prima, e il piano resta com'era (ICH-750)
           raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" if plane && !blitter
-          Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n])) if plane && blitter == FFI::NCBLIT_PIXEL
-          realign = stream_aligner(plane, vopts) if blitter == FFI::NCBLIT_PIXEL && plane
+          if plane && blitter == FFI::NCBLIT_PIXEL
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            realign = stream_aligner(plane, vopts)
+          end
           fn = stream_function(ctx, block, realign)
           refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
           errors = ctx.callback_errors.size
