@@ -28,8 +28,5 @@ Aggiornato il 2026-12-16. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il posto nell'ordine di ICH-763 (gruppo BJ: file decodificati senza copia in RGBA, `visual.rb`), scelto con il
-  criterio «issue Low per file toccato» ([memory/piano.md](memory/piano.md)): dopo BI, nel blocco di `visual.rb`. Da
-  confermare o cambiare.
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
