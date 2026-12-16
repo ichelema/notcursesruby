@@ -122,8 +122,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 - Con `child: true`, il blitter `:pixel` e lo scaling il piano nuovo può uscire dal genitore (ICH-751). Con `y:` e
   `x:` a 0 o simbolici: fino a 2 righe in più con sixel (1 con Kitty), per le bande di 6 pixel e per `pxoffy`, e una
   colonna in più con `pxoffx`; con `y: :bottom` o `x: :right` l'origine può essere negativa. Con `y:` e `x:`
-  numerici negativi il figlio ha in più anche `-y` righe e `-x` colonne (8x13 su un genitore 4x10 con `y: -2`,
-  `x: -2`, `pxoffy: 15` e `pxoffx: 5`, con sixel). notcurses non taglia il figlio ai bordi del
+  numerici negativi il figlio può crescere anche di più: con `y: -2`, `x: -2`, `pxoffy: 15` e `pxoffx: 5` è 8x13
+  su un genitore 4x10 con sixel, e su un genitore 1x10, più basso di `-y` righe, parte dall'altezza del terminale
+  (23x13 con sixel, 29x13 con Kitty, su 24 righe). notcurses non taglia il figlio ai bordi del
   genitore. `Visual#geometry` con le stesse opzioni dà le dimensioni del figlio.
 
 ## [0.2.0] - 2026-12-14
