@@ -2590,6 +2590,35 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       RUBY
     end
 
+    # ICH-751. child: true su un genitore R x 10 in (2, 3): misure e posizione del figlio come le dà il C, e
+    # geometry(plane: parent, child: true, ...) dà le stesse misure di child.dims.
+    def child_pixel_fit_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          std = nc.stdplane
+          cases = [
+            ['stretch R=2', 2, {scale: :stretch}],
+            ['stretch R=3', 3, {scale: :stretch}],
+            ['stretch R=1 pxoffy15', 1, {scale: :stretch, pxoffy: 15}],
+            ['stretch R=2 pxoffx5', 2, {scale: :stretch, pxoffx: 5}],
+            ['stretch R=2 bottom right off5', 2, {scale: :stretch, pxoffy: 5, pxoffx: 5, y: :bottom, x: :right}]
+          ]
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            cases.each do |name, rows, opts|
+              parent = std.create_child(rows: rows, cols: 10, y: 2, x: 3)
+              geom = v.geometry(plane: parent, child: true, blitter: :pixel, **opts)
+              child = v.blit(plane: parent, child: true, blitter: :pixel, **opts)
+              uguali = [geom.rcelly, geom.rcellx] == child.dims
+              puts "#{name}: geom #{geom.rcelly}x#{geom.rcellx} child #{child.dims.inspect} yx #{child.yx.inspect} uguali #{uguali}"
+              parent.family_destroy
+            end
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
     [false, true].each do |kitty|
       terminal = kitty ? "kitty" : "sixel"
       pixel = kitty ? "kitty_animated" : "sixel"
@@ -2711,6 +2740,32 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "1000x1 scale: VisualError degenere true dims [4, 10] yx [2, 3]", "1000x1 scale: close ok",
         "1x1000 stretch: ok dims [4, 10] yx [2, 3]", "1x1000 stretch: close ok",
         "1000x1 stretch: ok dims [4, 10] yx [2, 3]", "1000x1 stretch: close ok", "fine")
+    end
+
+    it "child: true :stretch fissa le misure del figlio su sixel (ICH-751)" do
+      out, status, timed_out = run_child(child_pixel_fit_script(kitty: false), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("pixel sixel",
+        "stretch R=2: geom 3x10 child [3, 10] yx [0, 0] uguali true",
+        "stretch R=3: geom 3x10 child [3, 10] yx [0, 0] uguali true",
+        "stretch R=1 pxoffy15: geom 3x10 child [3, 10] yx [0, 0] uguali true",
+        "stretch R=2 pxoffx5: geom 3x11 child [3, 11] yx [0, 0] uguali true",
+        "stretch R=2 bottom right off5: geom 3x11 child [3, 11] yx [-1, -1] uguali true",
+        "fine")
+    end
+
+    it "child: true :stretch su Kitty: nessuno sforamento e una colonna con pxoffx: 5 (ICH-751)" do
+      out, status, timed_out = run_child(child_pixel_fit_script(kitty: true), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("pixel kitty_animated",
+        "stretch R=2: geom 2x10 child [2, 10] yx [0, 0] uguali true",
+        "stretch R=3: geom 3x10 child [3, 10] yx [0, 0] uguali true",
+        "stretch R=1 pxoffy15: geom 2x10 child [2, 10] yx [0, 0] uguali true",
+        "stretch R=2 pxoffx5: geom 2x11 child [2, 11] yx [0, 0] uguali true",
+        "stretch R=2 bottom right off5: geom 3x11 child [3, 11] yx [-1, -1] uguali true",
+        "fine")
     end
   end
 end

@@ -1104,6 +1104,17 @@ module Notcurses
     # pxoffy/pxoffx più grandi del bitmap: il C solleverebbe e lascerebbe p in
     # uno stato che fa abortire il processo al close di p.
     #
+    # Con :pixel, child: true e lo scaling (ICH-751) il piano nuovo può uscire
+    # dal genitore: il C parte dalle dimensioni del genitore in pixel, ci somma
+    # pxoffy e pxoffx e, con sixel, arrotonda l'altezza in su a bande di 6
+    # pixel, senza riportare il piano dentro il genitore (visual.c:150-192,
+    # internal.h:827-845). Il figlio può avere 2 righe in più con sixel (1 con
+    # Kitty) e una colonna in più con pxoffx, e con y: :bottom o x: :right la
+    # sua origine può essere negativa, sopra o a sinistra del genitore.
+    # notcurses non taglia un figlio ai bordi del genitore: le righe e le
+    # colonne in più coprono quello che c'è intorno. {#geometry} con le stesse
+    # opzioni dà le dimensioni del figlio (rcelly e rcellx).
+    #
     # Bug di 3.0.18 aggirato: con una regione diversa dall'immagine intera il C
     # ridimensiona dall'inizio dei dati ignorando begy/begx, poi legge oltre il
     # buffer ridimensionato (ffmpeg.c:586); con no_interpolate o senza ffmpeg la

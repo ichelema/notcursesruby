@@ -118,6 +118,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   entra nel piano fa fallire lo stream dopo che il C ha cancellato il piano, e un frame degenere lascia il piano in
   uno stato che fa abortire il processo al `close`. Senza `plane:`, con lo scaling e `pxoffx`, lo stream può
   fallire dal secondo frame, per esempio con Kitty e `scale: :stretch`.
+- Con `child: true`, il blitter `:pixel` e lo scaling il piano nuovo può uscire dal genitore (ICH-751): fino a 2
+  righe in più con sixel (1 con Kitty), per le bande di 6 pixel e per `pxoffy`, e una colonna in più con `pxoffx`;
+  con `y: :bottom` o `x: :right` l'origine può essere negativa. notcurses non taglia il figlio ai bordi del
+  genitore. `Visual#geometry` con le stesse opzioni dà le dimensioni del figlio.
 
 ## [0.2.0] - 2026-12-14
 
