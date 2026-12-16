@@ -1,6 +1,6 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-16. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-17. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
@@ -17,10 +17,7 @@ Aggiornato il 2026-12-16. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Chiedi all'utente di confermare il posto di ICH-764 (gruppo BK, `Visual#create_plane`): oggi è dopo BJ, nel blocco
-   di `visual.rb` ([memory/piano.md](memory/piano.md)). Con la conferma, aggiorna la nota «posto da confermare» in
-   `memory/piano.md` e in `memory/fase-backlog.md`.
-3. Esegui il passo 0 del lotto 52, gruppo BI (ICH-762, `visual.rb`): in `Visual#create_plane(parent:)` un genitore
+2. Esegui il passo 0 del lotto 52, gruppo BI (ICH-762, `visual.rb`): in `Visual#create_plane(parent:)` un genitore
    chiuso durante `Plane.build_options` arriva a `ncvisualplane_create` come puntatore liberato (riga BI di
    [memory/piano.md](memory/piano.md)). Poi proponi:
 
@@ -30,6 +27,5 @@ Aggiornato il 2026-12-16. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il posto di ICH-764 nell'ordine dei lavori (passo 2).
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
