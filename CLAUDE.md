@@ -125,8 +125,9 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
   farle. In tutti gli altri casi, dopo l'ok sul piano, delega unità coerenti (codice e relativi
   test — un agente per issue o parte indipendente, in parallelo se non toccano gli stessi file) a
   `litellm-bridge:implementer` senza `model` (usa il `litellm-model` di `agents/implementer.md`,
-  oggi DeepSeek Max via LiteLLM). Nel prompt copia le regole di [memory/regole.md](memory/regole.md)
-  che toccano la issue e i comandi di [memory/comandi.md](memory/comandi.md). Riserva
+  oggi DeepSeek Flash con effort max via LiteLLM). Nel prompt copia le regole di
+  [memory/regole.md](memory/regole.md) che toccano la issue e i comandi di
+  [memory/comandi.md](memory/comandi.md). Riserva
   `trinity:fast-worker` a piccoli edit meccanici o puntuali. Il codice scritto dal subagente non è
   nel tuo contesto, quindi rileggi sempre il suo diff contro il piano (eccezione a «Diff prima del
   commit»): per difetti grandi continua lo stesso subagente con `SendMessage` (conserva contesto e
