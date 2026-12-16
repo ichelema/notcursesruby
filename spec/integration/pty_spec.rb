@@ -2250,17 +2250,33 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             when 'decode' then nil while v.decode
             when 'blit' then v.blit(plane: other, blitter: :ascii)
             when 'create_plane' then v.create_plane(rows: 8, cols: 8, parent: other, blitter: :ascii)
+            when 'raise' then raise IOError, 'callback'
             end
           })
           deadlines = []
-          stopped = v.stream(plane: host, blitter: :pixel, scale: :none) do |_, at|
-            deadlines << at
-            next :stop if deadlines.size == 2
+          begin
+            stopped = v.stream(plane: host, blitter: :pixel, scale: :none) do |_, at|
+              deadlines << at
+              next :stop if deadlines.size == 2
 
-            host.erase
-            host.resize(10, 40)
-            armed = true
-            nil
+              host.erase
+              host.resize(10, 40)
+              armed = true
+              nil
+            end
+          rescue IOError => e
+            # il C ha decodificato il secondo frame e il blit fallisce per il callback: il frame è valido, e lo stream
+            # nuovo parte dal secondo frame con i suoi 0,1 s
+            start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            first = nil
+            v.stream(plane: other, blitter: :ascii) do |_, at|
+              first = at
+              :stop
+            end
+            puts "#{mode}: #{e.message}, stream nuovo dopo 0,1 s #{first - start >= 0.09}"
+            host.close
+            v.close
+            next
           end
           line = "#{mode}: stream #{stopped} intervallo #{(deadlines[1] - deadlines[0]).round(2)}"
           if mode == 'decode'
@@ -2280,6 +2296,14 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out).to include("nessuno: stream false intervallo 0.1", "blit: stream false intervallo 0.1",
       "create_plane: stream false intervallo 0.1", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # Terza review della PR #86: un callback di resize che solleva ferma lo stream dopo una decodifica riuscita.
+  it "stream :pixel: dopo un'eccezione del callback di resize lo stream nuovo ha i tempi del frame (ICH-748)" do
+    out, status, timed_out = run_child(stream_resize_script(%w[raise]), timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("raise: callback, stream nuovo dopo 0,1 s true", "fine")
     expect(status.exitstatus).to eq(0), out
   end
 

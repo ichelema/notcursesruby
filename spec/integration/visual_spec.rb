@@ -373,6 +373,31 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("gestore ffffff ffffff")
     end
 
+    # Terza review della PR #86: lo stesso gestore con lo stream dentro il blocco di un altro stream. Il thread è
+    # dentro un callback (il blocco esterno), ma non dentro un callback dello stream che è arrivato alla fine.
+    it "un gestore trap che fa blit al ritorno di uno stream arrivato alla fine, dentro il blocco di un altro stream" do
+      out = after_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(MKV)
+        outer = Notcurses::Visual.from_file(MKV)
+        other = nc.stdplane.create_child(rows: 8, cols: 8, y: 0, x: 10)
+        drawn = nil
+        trap("USR1") { drawn = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) }
+        outer.stream(plane: nc.stdplane, blitter: :ascii) do
+          calls = 0
+          killer = nil
+          v.stream(plane: other, blitter: :ascii) do
+            killer = Thread.new { Process.kill("USR1", Process.pid) } if (calls += 1) == 4
+            nil
+          end
+          killer.join
+          sleep 0.01 until drawn
+          :stop
+        end
+        puts "gestore annidato \#{colors(drawn, [0, 0], [7, 7])}"
+      RUBY
+      expect(out).to include("gestore annidato ffffff ffffff")
+    end
+
     # Un gestore trap che porta il video alla fine, consegnato al ritorno della decodifica del thread principale:
     # lo stato che il decode principale lascia non deve nascondere il frame svuotato dal gestore.
     it "un gestore trap che decodifica fino alla fine durante decode, poi blit" do
