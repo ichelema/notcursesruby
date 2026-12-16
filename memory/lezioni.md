@@ -168,6 +168,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `parent_dims:` e ha lasciato solo `ctx.to_ptr`: un genitore chiuso in quel punto arrivava al C come puntatore liberato
   (finding HIGH della prima review della PR #85, `f90a4a8`). Al posto di una lettura tolta resta la lettura del
   puntatore dello stesso oggetto, nello stesso punto.
+- Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
+  prima della chiamata C che può romperlo, e lo toglie solo chi l'ha scritto: un oggetto nuovo per chiamata, e
+  `frame_restored(mark)` lo toglie solo se è ancora quello. Un booleano scritto dopo il C, o tolto senza guardare chi
+  l'ha scritto, perde il caso di un gestore `trap` o di un callback che rientrano fra la chiamata C e la scrittura:
+  le tre review della PR #86 hanno trovato tre varianti dello stesso errore. Durante `ncvisual_stream` il C chiama
+  Ruby in due punti: i callback di resize dentro il blit del frame (prima del blocco) e il blocco; dopo il blocco
+  decodifica il frame successivo. `Context#in_callback?` è vero per qualsiasi callback aperto nel thread (anche il
+  blocco di un altro stream): per riconoscere i callback aperti da una certa chiamata C si confronta
+  `Context#thread_callback_depth` con quella registrata prima della chiamata.
 
 ## Test e coverage
 
@@ -798,6 +807,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
     oggi (scambia il difetto della radice di ICH-759 con un altro, prima del primo render); il callback nativo
     (SIGSEGV durante la rotazione, scelta di ICH-637). Chi vuole la semantica del C la ottiene con un callback suo
     ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
+- Fine del media di un visual da file (ICH-748, lotto 50, PR #86, scelte dell'utente del 2026-12-15). Strada B:
+  `Visual#blit`, `#create_plane`, `#resize` e `#stream` disegnano l'ultimo frame, che il wrapper rimette valido con
+  `ncvisual_resize_noninterpolative` alle stesse misure (copia esatta, una volta: circa 6 ms per 1920x1080, 25 ms
+  per 3840x2160), come prometteva già lo YARD di `decode`. Scartati: un `VisualError` prima del C (cambiava la
+  promessa di `decode`, e l'ultimo frame tornava disegnabile solo con `decode_loop`); il solo YARD. Perimetro esteso
+  a `create_plane`, `resize` e `stream`, stessa causa. Limite nello YARD e issue separata (ICH-763): i file che
+  ffmpeg decodifica senza copia in RGBA (rawvideo rgba), dove il C libera anche i pixel a fine media. Uno stream
+  fermato dal blocco, da un'eccezione o da un errore di un callback non copia il frame: la copia azzera la durata
+  del frame e anticipa lo stream successivo.
 
 ## Review
 
