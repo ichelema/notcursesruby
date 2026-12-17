@@ -351,6 +351,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   l'abort arriva alla prima `free` (`free(): invalid next size (normal)`), su Ruby 3.1–4.0. Prova la spec anche
   contro una variante «mutante» che corregge solo il sintomo: nel lotto 14 le `free` dirette di 4 byte non la
   trovavano (finding della review della PR #63).
+- Una spec di una lettura di memoria liberata su un buffer piccolo (pixel 8x8 di un visual, ICH-763) gira in un
+  processo figlio con `GLIBC_TUNABLES=glibc.malloc.tcache_count=0` e `MALLOC_PERTURB_=165`: senza tcache il blocco
+  liberato si riempie tutto del byte di `MALLOC_PERTURB_`, e su `master` 64 pixel su 64 erano sbagliati. Con la sola
+  `MALLOC_PERTURB_` cambiavano solo i primi 4 (i puntatori della tcache), e la spec dipendeva dall'allocatore (parere
+  di `trinity:deep-reasoner` sul piano del lotto 53).
 - Per fissare che il wrapper non provoca errori falsi nel log del C, lo script di una spec pty apre il contesto con
   `loglevel: :error` e la spec controlla che il messaggio non sia nell'output: `NcHelpers.run_child` unisce stdout e
   stderr del figlio (`pixel_cut_glyphs_script`, lotto 27).
@@ -818,10 +823,20 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `ncvisual_resize_noninterpolative` alle stesse misure (copia esatta, una volta: circa 6 ms per 1920x1080, 25 ms
   per 3840x2160), come prometteva già lo YARD di `decode`. Scartati: un `VisualError` prima del C (cambiava la
   promessa di `decode`, e l'ultimo frame tornava disegnabile solo con `decode_loop`); il solo YARD. Perimetro esteso
-  a `create_plane`, `resize` e `stream`, stessa causa. Limite nello YARD e issue separata (ICH-763): i file che
-  ffmpeg decodifica senza copia in RGBA (rawvideo rgba), dove il C libera anche i pixel a fine media. Uno stream
+  a `create_plane`, `resize` e `stream`, stessa causa. I file che ffmpeg decodifica senza copia in RGBA (rawvideo
+  rgba), dove il C libera anche i pixel a fine media, li corregge ICH-763 (voce sotto). Uno stream
   fermato dal blocco, da un'eccezione o da un errore di un callback non copia il frame: la copia azzera la durata
   del frame e anticipa lo stream successivo.
+- Pixel del decoder (ICH-763, lotto 53, PR #89, scelta dell'utente del 2026-12-17). Strada: copia. Se il campo
+  privato `owndata` è falso, `Visual#own_pixels!` copia i pixel con `ncvisual_resize_noninterpolative` alle stesse
+  misure prima di ogni `decode` e `decode_loop` e dopo ogni frame di `stream` che continua (mai con uno stream
+  fermato dal blocco). Ordine: copia, poi il segno di ICH-748, poi il C: con il segno prima, un gestore `trap` che
+  disegna durante la copia toglie il segno e il C svuota il frame dopo (abort di libswscale). Costo solo per i
+  formati che arrivano già in RGBA (anche PNG e APNG rgba, QOI, HAP, DXV): 3,3 ms per 1920x1080, 12,5 ms per
+  3840x2160. Senza i campi privati (un'altra versione di notcurses) nessuna copia. Scartati: un riferimento al
+  buffer di ffmpeg (`av_buffer_ref`: Fase 1 e layout privati di ffmpeg) e un `VisualError` dopo la fine (contro la
+  scelta di ICH-748). Finestre `trap` nello YARD di `decode` (regola 23): un gestore che durante la copia decodifica
+  lo stesso visual fino all'ultimo frame, o che lo ridimensiona o ruota (la copia usa le misure lette prima).
 
 ## Review
 

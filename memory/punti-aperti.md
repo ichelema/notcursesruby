@@ -43,7 +43,9 @@ voce.
   avviare un Ractor», `Ractor.count` 2 al posto di 1). In locale `subprocess_spec.rb` con `bin/spec31` e
   `background_spec.rb` con `--order rand:1004` passano; il rilancio dei job falliti è verde. Causa non trovata;
   ipotesi non provate: il carico della CI (timeout di 5 s), un fd chiuso dal GC durante la spec, un Ractor di una
-  spec precedente ancora vivo.
+  spec precedente ancora vivo. `background_spec.rb:95` è fallito di nuovo, con lo stesso sintomo, nella suite in
+  ordine casuale del `bin/gate` del lotto 53 (2026-12-17, seme 7853, Ruby 4.0.7, in locale); `bin/gate --rand 7853`
+  con lo stesso seme è verde (2066 esempi, 0 fallimenti).
 - **Esempio instabile in `spec/integration/run_child_spec.rb:80`** («se il figlio esce e un nipote tiene aperto
   l'output, dopo grace secondi ferma anche il nipote orfano»). Nel primo `bin/gate` del lotto 50 (2026-12-15, suite
   con la coverage in 2 processi) `gone?` ha visto il nipote ancora vivo: `expected true, got false`. La spec da sola
