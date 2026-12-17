@@ -1255,6 +1255,9 @@ module Notcurses
             margins: margins, name: name, fixed: fixed, autogrow: autogrow,
             vscroll: vscroll, resize: resize)
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
+            # riletto (ICH-762): build_options (resize.respond_to?) e il ritaglio della regione possono chiudere
+            # parent dopo Internal.options, che ne ha salvato l'indirizzo; prima di refresh_frame!, l'ultimo passo
+            vopts[:n] = parent.to_ptr if parent
             refresh_frame!(src, "Visual#create_plane") unless original
             FFI.ncvisualplane_create(ctx.to_ptr, opts, src, vopts)
           end

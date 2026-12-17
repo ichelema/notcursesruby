@@ -939,6 +939,35 @@ RSpec.describe Notcurses::Visual do
           .to raise_error(Notcurses::ClosedError, /Plane/)
       end
 
+      # ICH-762: Plane.build_options esegue codice dell'utente (respond_to? dell'oggetto resize:) dopo il controllo
+      # di f90a4a8; il puntatore salvato da Internal.options arrivava al C già liberato.
+      it "con parent chiuso durante le opzioni del piano dà ClosedError e non chiama il C" do
+        parent = nc.stdplane.create_child(rows: 4, cols: 4)
+        resize = Object.new
+        resize.define_singleton_method(:call) { |_plane| }
+        resize.define_singleton_method(:respond_to?) do |name, *rest|
+          parent.close if name == :call
+          super(name, *rest)
+        end
+        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        expect { visual.create_plane(parent: parent, rows: 1, cols: 1, blitter: :ascii, resize: resize) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
+      end
+
+      # ICH-762: con una regione il ritaglio (Internal.crop) gira dopo build_options e prima del C.
+      it "con parent chiuso durante il ritaglio della regione dà ClosedError, non chiama il C e distrugge la copia" do
+        parent = nc.stdplane.create_child(rows: 4, cols: 4)
+        copy = nil
+        allow(described_class.const_get(:Internal)).to receive(:crop).and_wrap_original do |m, *args|
+          (copy = m.call(*args)).tap { parent.close }
+        end
+        allow(Notcurses::FFI).to receive(:ncvisual_destroy).and_call_original
+        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        expect { visual.create_plane(parent: parent, rows: 1, cols: 1, blitter: :ascii, begy: 1) }
+          .to raise_error(Notcurses::ClosedError, /Plane/)
+        expect(Notcurses::FFI).to have_received(:ncvisual_destroy).with(copy)
+      end
+
       it "senza parent crea una pila; con un blocco distrugge il piano alla fine" do
         kept = nil
         expect(visual.create_plane(rows: 2, cols: 2, blitter: :half) { |p| (kept = p).root? }).to be(true)
