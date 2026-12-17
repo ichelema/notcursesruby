@@ -74,6 +74,17 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   `ClosedError` e non crea il piano (ICH-762), salvo un errore sulle opzioni sollevato prima. Prima
   `ncvisualplane_create` riceveva il genitore già distrutto, e il piano nuovo nasceva legato a memoria
   liberata.
+- Con un file che ffmpeg decodifica senza copia in RGBA, per esempio un video rawvideo con pixel rgba, `Visual#at`
+  e `Visual#blit` dopo la fine del media leggono l'ultimo frame (ICH-763). Prima i pixel del visual erano il
+  buffer del pacchetto di ffmpeg, che `av_packet_unref` libera a fine media o dopo un errore di decodifica: le due
+  chiamate leggevano memoria liberata, con SIGSEGV o pixel sbagliati, anche dopo uno `Visual#stream` arrivato alla
+  fine o un `Visual#decode_loop` fallito. Ora, se i pixel non appartengono al visual, il wrapper ne fa una copia
+  prima di ogni `decode` e `decode_loop` e dopo ogni frame di `stream` che continua, tenendo il GVL. La copia
+  riguarda solo i formati che ffmpeg dà già in RGBA (rawvideo rgba, PNG e APNG rgba, QOI, TIFF e PAM rgba, HAP,
+  DXV): 3,3 ms per un frame 1920x1080 e 12,5 ms per un 3840x2160 (Ruby 4.0.7). Il caso peggiore misurato è un
+  rawvideo rgba 3840x2160, dove `decode` passa da circa 3 a 15 ms per frame (stessa macchina, prima e dopo il fix);
+  un video FFV1 yuv 1920x1080 resta a 5,6 ms, come gli altri formati che non arrivano in RGBA.
+  Con una versione di notcurses diversa dalla 3.0.18 il wrapper non copia, e il limite resta.
 
 ### Changed
 
@@ -118,9 +129,6 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   o un blit `:pixel`, da un callback di resize, sul piano temporaneo della rotazione, che lì è il primo della pila
   (`Context#top`) (ICH-734); i widget che ridimensionano dal C il piano in rotazione, per esempio `Tabbed#redraw`
   sul piano del contenuto (ICH-735).
-- Con un file che ffmpeg decodifica senza copia in RGBA, per esempio un video rawvideo con pixel rgba, dopo la fine
-  del media il C libera anche i pixel del visual: `Visual#at` e `Visual#blit` leggono memoria liberata, e possono
-  andare in SIGSEGV o disegnare pixel sbagliati (ICH-763).
 - `Visual#stream` controlla prima del C solo il primo frame (ICH-750). Su `plane:` un frame successivo che non
   entra nel piano fa fallire lo stream dopo che il C ha cancellato il piano, e un frame degenere lascia il piano in
   uno stato che fa abortire il processo al `close`. Senza `plane:`, con lo scaling e `pxoffx`, lo stream può
