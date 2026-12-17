@@ -69,6 +69,11 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   errore senza disegnare. Vale per `Visual#blit`, `Visual.blit_rgba`, `blit_bgrx`,
   `blit_rgb_loose`, `blit_rgb_packed` e per il primo frame di `Visual#stream(plane:)`, che ora solleva prima del C
   anche quando la geometria del primo frame fallisce: il C cancellava il piano prima di fallire.
+- `Visual#create_plane(parent:)` con un genitore chiuso durante la creazione, per esempio dal `respond_to?`
+  dell'oggetto `resize:` o durante il ritaglio della regione (`begy:`, `begx:`, `leny:`, `lenx:`), solleva
+  `ClosedError` e non crea il piano (ICH-762), salvo un errore sulle opzioni sollevato prima. Prima
+  `ncvisualplane_create` riceveva il genitore già distrutto, e il piano nuovo nasceva legato a memoria
+  liberata.
 
 ### Changed
 
