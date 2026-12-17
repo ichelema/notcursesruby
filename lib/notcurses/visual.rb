@@ -1421,8 +1421,9 @@ module Notcurses
     # @raise [VisualError] se il visual non viene da un file (in 3.0.18 il C
     #   andrebbe in crash), se con plane: il primo frame non si può disegnare
     #   (ICH-750, prima del C) o se +ncvisual_stream+ fallisce (anche la copia
-    #   dell'ultimo frame dopo la fine del media o dei pixel del decoder), o durante {#rotate} dello
-    #   stesso visual (da un gestore +trap+ o da un callback)
+    #   dell'ultimo frame dopo la fine del media o dei pixel del decoder), o
+    #   durante {#rotate} dello stesso visual (da un gestore +trap+ o da un
+    #   callback)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
     #   ({Plane#rotate_cw}): all'ingresso, oppure dopo un frame se la rotazione
     #   è cominciata durante lo stream ed è ancora in corso (ICH-681)
@@ -1527,10 +1528,7 @@ module Notcurses
       # il blocco. Non in un callback aperto prima dello stream (lo stream gira nel blocco di un altro stream)
       return if mark.equal?(@stream_mark) && @context.thread_callback_depth > @stream_depth
 
-      reshape_free!(name) # la copia rialloca il buffer che rotate sta scrivendo
-      rows, cols = Internal.pixel_dims(ptr)
-      Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, rows, cols), VisualError,
-        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per l'ultimo frame del media")
+      copy_pixels!(ptr, name, "l'ultimo frame del media")
       frame_restored(mark)
     end
 
@@ -1559,10 +1557,18 @@ module Notcurses
       return unless Util.private_layouts?
       return if Internals.new(ptr)[:owndata]
 
+      copy_pixels!(ptr, name, "i pixel del decoder")
+    end
+
+    # Copia i pixel del visual in un buffer suo, alle stesse misure
+    # (+ncvisual_resize_noninterpolative+), per refresh_frame! e own_pixels!.
+    # @raise [VisualError] durante {#rotate} dello stesso visual o se la copia
+    #   fallisce (il messaggio dice name e purpose)
+    def copy_pixels!(ptr, name, purpose)
       reshape_free!(name) # la copia rialloca il buffer che rotate sta scrivendo
       rows, cols = Internal.pixel_dims(ptr)
       Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, rows, cols), VisualError,
-        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per i pixel del decoder")
+        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per #{purpose}")
     end
 
     # Esegue il blocco come operazione in corso sul visual: ogni metodo
