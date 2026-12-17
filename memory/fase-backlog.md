@@ -180,7 +180,7 @@ Windows.
   (`-opus` fino al lotto 25, `-fable` dal lotto 26); dalla PR #59 il nome non ha più il suffisso.
 - Al 2026-12-17, dopo il lotto 52 (ICH-762 a Done), restano 36 issue aperte: nessuna in un lotto, 35 in
   Backlog (33 con un posto nell'ordine di [piano.md](piano.md), con ICH-763 per prima e ICH-765 dopo ICH-764, posto
-  da confermare; fuori dall'ordine ICH-603 e ICH-719), ICH-542 in Blocked.
+  confermato dall'utente il 2026-12-17; fuori dall'ordine ICH-603 e ICH-719), ICH-542 in Blocked.
 
 ## Criteri dei lotti
 
