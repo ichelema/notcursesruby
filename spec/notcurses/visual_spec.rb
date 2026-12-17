@@ -14,6 +14,9 @@ require_relative "../support/nc_helpers"
 #   frames.mkv: 8x8 pixel, 4 frame a 10 fps (rosso, verde, blu, bianco), FFV1 senza perdita
 #     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]].map { |c| (c * 64).pack("C*") }.join' > frames.rgba
 #     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba -c:v ffv1 frames.mkv
+#   raw_rgba.nut: gli stessi 8x8 pixel e 4 frame in rawvideo rgba (ffmpeg decodifica senza copia in RGBA, ICH-763)
+#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]].map { |c| (c * 64).pack("C*") }.join' > frames.rgba
+#     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba -c:v rawvideo -f nut raw_rgba.nut
 RSpec.describe Notcurses::Visual do
   # 4 righe x 2 colonne RGBA: rossa, verde, blu, bianca
   rgbw = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]].flat_map { |c| c * 2 }.pack("C*")
@@ -23,6 +26,7 @@ RSpec.describe Notcurses::Visual do
   let(:rgbw) { rgbw }
   let(:png) { File.join(fixtures, "rgbw.png") }
   let(:mkv) { File.join(fixtures, "frames.mkv") }
+  let(:raw) { File.join(fixtures, "raw_rgba.nut") }
 
   # [primo piano, sfondo, alpha dello sfondo] della cella (y, x), letti con il C.
   def cell(plane, y, x)
@@ -478,6 +482,123 @@ RSpec.describe Notcurses::Visual do
         allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_call_original
         visual.blit(plane: nc.stdplane, child: true, blitter: :ascii).close
         expect(ffi).not_to have_received(:ncvisual_resize_noninterpolative)
+      end
+    end
+
+    # ICH-763: con rawvideo rgba il decoder riempie il frame di ffmpeg e il visual lo usa senza copia
+    # (owndata falso): a fine media il C libera quel buffer. Il fix copia i pixel con
+    # ncvisual_resize_noninterpolative (owndata vero) prima di ogni chiamata C che decodifica, e in
+    # stream_function dopo ogni blocco che continua.
+    describe "pixel del decoder (ICH-763)" do
+      # Registra :copia, :decode e :decode_loop nell'ordine delle chiamate C.
+      def record_pixel_events
+        events = []
+        allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_wrap_original do |m, *args|
+          events << :copia
+          m.call(*args)
+        end
+        allow(ffi).to receive(:ncvisual_decode).and_wrap_original do |m, *args|
+          events << :decode
+          m.call(*args)
+        end
+        allow(ffi).to receive(:ncvisual_decode_loop).and_wrap_original do |m, *args|
+          events << :decode_loop
+          m.call(*args)
+        end
+        events
+      end
+
+      it "decode su rawvideo rgba copia i pixel prima di ogni ncvisual_decode, compreso quello di fine media" do
+        events = record_pixel_events
+        described_class.open(raw) do |v|
+          expect([v.decode, v.decode, v.decode, v.decode]).to eq([true, true, true, false])
+          expect(events).to eq([:copia, :decode] * 4)
+          expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
+          expect(v.at(7, 7)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
+        end
+      end
+
+      it "decode su frames.mkv (owndata vero) non copia i pixel" do
+        events = record_pixel_events
+        described_class.open(mkv) do |v|
+          expect([v.decode, v.decode, v.decode, v.decode]).to eq([true, true, true, false])
+          expect(events).to eq([:decode] * 4)
+        end
+      end
+
+      it "decode_loop su rawvideo rgba copia i pixel prima di ogni ncvisual_decode_loop" do
+        events = record_pixel_events
+        described_class.open(raw) do |v|
+          expect([v.decode_loop, v.decode_loop, v.decode_loop, v.decode_loop]).to eq([true, true, true, false])
+          expect(events).to eq([:copia, :decode_loop] * 4)
+          expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
+        end
+      end
+
+      it "stream fermato dal blocco al primo frame non copia i pixel" do
+        events = record_pixel_events
+        nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
+          described_class.open(raw) do |v|
+            calls = 0
+            done = v.stream(plane: plane, blitter: :ascii) do
+              calls += 1
+              :stop
+            end
+            expect(done).to be(false)
+            expect(calls).to eq(1)
+            expect(events).to be_empty
+          end
+        end
+      end
+
+      # Un visual appena aperto con from_file non ha il segno di ICH-748: refresh_frame! prima dello
+      # stream non copia. I frame sono 4 (rosso, verde, blu, bianco) e ognuno dei 4 blocchi continua.
+      it "stream fino alla fine copia i pixel dopo ogni blocco che continua" do
+        events = record_pixel_events
+        nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
+          described_class.open(raw) do |v|
+            calls = 0
+            done = v.stream(plane: plane, blitter: :ascii, timescale: 0.01) do
+              calls += 1
+              nil
+            end
+            expect(done).to be(true)
+            expect(calls).to eq(4)
+            expect(events).to eq([:copia] * 4)
+            expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
+          end
+        end
+      end
+
+      it "se la copia fallisce, decode solleva VisualError e non lascia il segno per il blit" do
+        events = []
+        calls = 0
+        allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_wrap_original do |m, *args|
+          events << :copia
+          calls += 1
+          (calls == 1) ? -1 : m.call(*args)
+        end
+        allow(ffi).to receive(:ncvisual_decode).and_wrap_original do |m, *args|
+          events << :decode
+          m.call(*args)
+        end
+        described_class.open(raw) do |v|
+          expect { v.decode }.to raise_error(Notcurses::VisualError)
+          expect(events).to eq([:copia])
+          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+          expect(events).to eq([:copia])
+          expect(cell(plane, 0, 0)[1]).to eq(0xff0000)
+          plane.close
+        end
+      end
+
+      it "con i campi privati non disponibili decode non copia i pixel" do
+        allow(Notcurses::Util).to receive(:private_layouts?).and_return(false)
+        events = record_pixel_events
+        described_class.open(raw) do |v|
+          expect([v.decode, v.decode, v.decode, v.decode]).to eq([true, true, true, false])
+          expect(events).to eq([:decode] * 4)
+        end
       end
     end
 

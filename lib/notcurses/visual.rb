@@ -802,24 +802,41 @@ module Notcurses
     # visual (da un gestore +trap+) quelle chiamate sollevano invece
     # VisualError: la copia riallocherebbe il buffer che rotate scrive.
     #
-    # Limiti. Con un file che ffmpeg decodifica senza copia in RGBA (per
-    # esempio un video rawvideo con pixel rgba) a fine media il C libera anche
-    # i pixel: {#at} e {#blit} leggono memoria liberata (ICH-763). Un gestore
-    # +trap+ che porta lo stesso visual alla fine fra la copia e la chiamata C
-    # che disegna (poche istruzioni Ruby) fa ancora abortire il processo.
+    # Pixel del decoder (ICH-763). Con un file che ffmpeg dà già in RGBA
+    # (rawvideo rgba, PNG e APNG rgba, QOI, TIFF e PAM rgba, HAP, DXV) i pixel
+    # del visual sono il buffer del decoder, e con rawvideo il C lo libera
+    # alla decodifica successiva, anche quando questa arriva alla fine o
+    # fallisce. Per questi formati il wrapper copia i pixel nel visual prima
+    # di ogni decodifica, tenendo il GVL: 3,3 ms per un frame 1920x1080 e
+    # 12,5 ms per un 3840x2160 (Ruby 4.0.7, misura del 2026-12-17); gli altri
+    # formati non hanno la copia. Così, dopo la fine o dopo un errore di
+    # decodifica, {#at} e {#blit} leggono l'ultimo frame decodificato. Con una
+    # versione di notcurses diversa dalla 3.0.18 il wrapper non legge i campi
+    # privati e non copia: lì, con rawvideo rgba, {#at} e {#blit} dopo la fine
+    # leggono memoria liberata.
+    #
+    # Limiti. Un gestore +trap+ che porta lo stesso visual alla fine fra la
+    # copia del frame di ICH-748 e la chiamata C che disegna (poche istruzioni
+    # Ruby) fa ancora abortire il processo. Un gestore +trap+ che arriva
+    # durante la copia dei pixel del decoder e decodifica lo stesso visual
+    # fino all'ultimo frame lascia i pixel al decoder: con rawvideo rgba,
+    # dopo la fine, {#at} e {#blit} leggono memoria liberata.
     #
     # @return [Boolean] true se c'è un nuovo frame, false a fine stream (il
     #   visual conserva l'ultimo frame; il C restituisce 1, che non è un errore)
-    # @raise [VisualError] se il visual non viene da un file o se la
-    #   decodifica fallisce, o durante {#rotate} dello stesso visual (da un
-    #   gestore +trap+ o da un callback)
+    # @raise [VisualError] se il visual non viene da un file, se la
+    #   decodifica o la copia dei pixel del decoder falliscono, o durante
+    #   {#rotate} dello stesso visual (da un gestore +trap+ o da un callback)
     # @raise [ClosedError] se il visual è chiuso
     def decode
       visual_guard do
         reshape_free!("Visual#decode")
+        ptr = to_ptr
+        # prima del segno: un gestore trap che disegna durante la copia trova il frame valido e non toglie il segno
+        own_pixels!(ptr, "Visual#decode")
         # prima del C: a fine media il C svuota il frame (refresh_frame!); senza un file il C non lo tocca (ffmpeg.c:310)
         mark = @frame_spent = Object.new if @file
-        rc = FFI.ncvisual_decode(to_ptr)
+        rc = FFI.ncvisual_decode(ptr)
         raise VisualError, "ncvisual_decode fallita (il visual non viene da un file?)" if rc.negative?
 
         frame_restored(mark) if rc.zero?
@@ -839,17 +856,26 @@ module Notcurses
     # del frame, quindi uno {#stream} subito dopo mostra il primo frame senza
     # attesa.
     #
+    # Pixel del decoder (ICH-763): come {#decode}, prima di ogni chiamata il
+    # wrapper copia i pixel che appartengono al decoder. A fine media il C
+    # riavvolge e li sostituisce nella stessa chiamata; la copia serve quando
+    # la decodifica o il riavvolgimento falliscono: {#at} e {#blit} leggono
+    # allora l'ultimo frame decodificato.
+    #
     # @return [Boolean] true se c'è il frame successivo, false se è ripartito
     #   dall'inizio (il visual contiene il primo frame)
-    # @raise [VisualError] se il visual non viene da un file o se la
-    #   decodifica o il riavvolgimento falliscono, o durante {#rotate} dello
-    #   stesso visual (da un gestore +trap+ o da un callback)
+    # @raise [VisualError] se il visual non viene da un file, se la
+    #   decodifica, il riavvolgimento o la copia dei pixel del decoder
+    #   falliscono, o durante {#rotate} dello stesso visual (da un gestore
+    #   +trap+ o da un callback)
     # @raise [ClosedError] se il visual è chiuso
     def decode_loop
       visual_guard do
         reshape_free!("Visual#decode_loop")
+        ptr = to_ptr
+        own_pixels!(ptr, "Visual#decode_loop")
         mark = @frame_spent = Object.new if @file
-        rc = FFI.ncvisual_decode_loop(to_ptr)
+        rc = FFI.ncvisual_decode_loop(ptr)
         raise VisualError, "ncvisual_decode_loop fallita (il visual non viene da un file?)" if rc.negative?
 
         # dopo il riavvolgimento (1) il C controlla solo l'errore della seconda decodifica, non la fine
@@ -1342,6 +1368,13 @@ module Notcurses
     # processo esce prima di quel frame, il terminale può restare non
     # ripristinato.
     #
+    # Pixel del decoder (ICH-763): come in {#decode}, per i formati che ffmpeg
+    # dà già in RGBA il wrapper copia i pixel nel visual dopo ogni blocco che
+    # non ferma lo stream, prima che il C decodifichi il frame successivo,
+    # tenendo il GVL. La copia si somma al tempo di ogni frame (3,3 ms per
+    # 1920x1080, 12,5 ms per 3840x2160). Dopo uno stream arrivato alla fine,
+    # {#at} e {#blit} leggono l'ultimo frame.
+    #
     # Fiber: il blocco gira dentro la chiamata C, che dopo il blocco usa
     # ancora il contesto e il piano (ffmpeg.c:513-548). Un Fiber sospeso nel
     # blocco (per esempio un Enumerator esterno lasciato a metà) tiene quindi
@@ -1388,7 +1421,7 @@ module Notcurses
     # @raise [VisualError] se il visual non viene da un file (in 3.0.18 il C
     #   andrebbe in crash), se con plane: il primo frame non si può disegnare
     #   (ICH-750, prima del C) o se +ncvisual_stream+ fallisce (anche la copia
-    #   dell'ultimo frame dopo la fine del media), o durante {#rotate} dello
+    #   dell'ultimo frame dopo la fine del media o dei pixel del decoder), o durante {#rotate} dello
     #   stesso visual (da un gestore +trap+ o da un callback)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
     #   ({Plane#rotate_cw}): all'ingresso, oppure dopo un frame se la rotazione
@@ -1509,6 +1542,29 @@ module Notcurses
       @frame_spent = false if @frame_spent.equal?(mark)
     end
 
+    # Rende il visual proprietario dei suoi pixel (ICH-763). Con un frame già
+    # RGBA force_rgba non copia (ffmpeg.c:241-243): ffmpeg_decode passa a
+    # ncvisual_set_data il buffer del frame del decoder, con owned false
+    # (ffmpeg.c:370). Con rawvideo quel buffer è il pacchetto, che
+    # av_packet_unref libera alla decodifica successiva (ffmpeg.c:350-356)
+    # anche quando questa arriva alla fine o fallisce, e i pixel del visual
+    # restano appesi. +ncvisual_resize_noninterpolative+ alle stesse misure
+    # copia i pixel in un buffer del visual (visual.c:998-1011), che
+    # ncvisual_set_data libera quando il frame successivo lo sostituisce
+    # (visual-details.h:32-41). Il chiamante la esegue prima della chiamata C
+    # che decodifica e prima del segno di refresh_frame!. Senza i campi
+    # privati (un'altra versione di notcurses) non copia. ptr è il puntatore
+    # del visual, letto dal chiamante dentro visual_guard (ICH-682).
+    def own_pixels!(ptr, name)
+      return unless Util.private_layouts?
+      return if Internals.new(ptr)[:owndata]
+
+      reshape_free!(name) # la copia rialloca il buffer che rotate sta scrivendo
+      rows, cols = Internal.pixel_dims(ptr)
+      Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, rows, cols), VisualError,
+        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per i pixel del decoder")
+    end
+
     # Esegue il blocco come operazione in corso sul visual: ogni metodo
     # d'istanza legge il puntatore solo dentro il blocco (ICH-682). Un
     # {#close} arrivato durante il blocco (da un gestore trap, da un Fiber o da
@@ -1563,7 +1619,7 @@ module Notcurses
     # close del visual non sposta il piano.
     def stream_function(ctx, block, realign)
       box = ctx.callback_errors
-      ::FFI::Function.new(:int, %i[pointer pointer pointer pointer]) do |_ncv, vopts, tspec, _curry|
+      ::FFI::Function.new(:int, %i[pointer pointer pointer pointer]) do |ncv, vopts, tspec, _curry|
         Util.guard(box, -1) do
           ctx.callback_scope do
             next 1 if closed?
@@ -1589,8 +1645,12 @@ module Notcurses
             # resize): il frame successivo ridurrebbe il piano. Il C ha già scritto in frame il blitter usato
             # (ffmpeg.c:515-520). Se lo stream si ferma qui il C esce senza altri blit (ffmpeg.c:544-549)
             Internal.stream_not_rotating!(ctx, frame, frame[:blitter]) if rc.zero?
-            # lo stream continua: la decodifica dopo il blocco può arrivare alla fine del media (ffmpeg.c:550)
-            @frame_spent = @stream_mark = Object.new if rc.zero?
+            # lo stream continua: la decodifica dopo il blocco libera i pixel del decoder (ICH-763) e può arrivare
+            # alla fine del media (ffmpeg.c:549). ncv è questo visual: il close durante lo stream è rinviato
+            if rc.zero?
+              own_pixels!(ncv, "Visual#stream")
+              @frame_spent = @stream_mark = Object.new
+            end
             rc
           end
         end
