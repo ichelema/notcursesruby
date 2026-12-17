@@ -5,24 +5,25 @@ Aggiornato il 2026-12-17. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #88 (lotto 52, gruppo BI, ICH-762), merge `ac562ef`. ICH-762 è a Done, e la chiusura
-  del lotto è fatta. Il lotto ha aperto ICH-765 in Backlog (gruppo BL, dopo BK: posto confermato dall'utente).
+- Ultimo merge su `master`: PR #89 (lotto 53, gruppo BJ, ICH-763), merge `a0256e1`. ICH-763 è a Done, e la chiusura
+  del lotto è fatta. Il lotto non ha aperto issue nuove.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI dell'ultimo commit della PR #88 (`56c59ca`, stesso albero del merge `ac562ef`) è verde su
-  tutta la matrice (run `49946802823`). I commit dopo il merge sono memoria e handoff con `[skip ci]`.
+- Ultima suite: la CI dell'ultimo commit della PR #89 (`c869753`, stesso albero del merge `a0256e1`) è verde su
+  tutta la matrice (run `50167392565`). I commit dopo il merge sono memoria e handoff con `[skip ci]`.
 - Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate in
-  `Fixed`, `Changed` e `Known limitations` (fino a ICH-762; dal lotto 47 la gem richiede notcurses 3.0.18, cambio
+  `Fixed`, `Changed` e `Known limitations` (fino a ICH-763; dal lotto 47 la gem richiede notcurses 3.0.18, cambio
   incompatibile).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 53, gruppo BJ (ICH-763, `visual.rb`): con un file che ffmpeg decodifica senza copia
-   in RGBA, a fine media `Visual#at` e `#blit` leggono pixel già liberati (riga BJ di
-   [memory/piano.md](memory/piano.md); la strada è da scegliere con l'utente, regola 14). Poi proponi:
+2. Esegui il passo 0 del lotto 54, gruppo BK (ICH-764, `visual.rb` e forse `ffi/inline_reimpl.rb`):
+   `Visual#create_plane` con `:pixel` passa dalla reimplementazione Ruby di `ncvisualplane_create`, fuori dal
+   controllo `Visual::Internal.check_pixel_fit!` di ICH-750 (riga BK di [memory/piano.md](memory/piano.md)). Il primo
+   passo è riprodurre; un fix nella Fase 1 chiede l'approvazione dell'utente (regola 1). Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-763
+   /trinity:workflow:1_create-worktree master ICH-764
    ```
 
 ## Decisioni che servono all'utente
