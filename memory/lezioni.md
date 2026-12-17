@@ -167,7 +167,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `Visual::Internal.options`, che ne aveva già salvato l'indirizzo. Nel lotto 49 il commit di ICH-757 l'ha tolta con
   `parent_dims:` e ha lasciato solo `ctx.to_ptr`: un genitore chiuso in quel punto arrivava al C come puntatore liberato
   (finding HIGH della prima review della PR #85, `f90a4a8`). Al posto di una lettura tolta resta la lettura del
-  puntatore dello stesso oggetto, nello stesso punto.
+  puntatore dello stesso oggetto, nello stesso punto. Un puntatore salvato in una struct di opzioni prima di altro
+  codice Ruby (`Visual::Internal.options` in `vopts[:n]`) si rilegge subito prima della chiamata C che lo usa: dal
+  lotto 52 (ICH-762) `create_plane` lo fa come primo passo del blocco di `with_region`, prima di `refresh_frame!`,
+  che resta l'ultimo. La rilettura non chiude la finestra di un Fiber ripreso in un gestore `trap` (dentro `to_ptr`,
+  come in `create_child`). `blit(plane:)`, `geometry(plane:)` e `stream` hanno la stessa forma (ICH-765).
 - Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
   prima della chiamata C che può romperlo, e lo toglie solo chi l'ha scritto: un oggetto nuovo per chiamata, e
   `frame_restored(mark)` lo toglie solo se è ancora quello. Un booleano scritto dopo il C, o tolto senza guardare chi
