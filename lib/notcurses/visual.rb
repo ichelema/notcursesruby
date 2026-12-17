@@ -820,7 +820,10 @@ module Notcurses
     # Ruby) fa ancora abortire il processo. Un gestore +trap+ che arriva
     # durante la copia dei pixel del decoder e decodifica lo stesso visual
     # fino all'ultimo frame lascia i pixel al decoder: con rawvideo rgba,
-    # dopo la fine, {#at} e {#blit} leggono memoria liberata.
+    # dopo la fine, {#at} e {#blit} leggono memoria liberata. Un gestore
+    # +trap+ che durante una delle due copie ridimensiona o ruota lo stesso
+    # visual perde il suo cambio: la copia usa le misure lette prima del
+    # gestore e riporta il visual a quelle misure, con i pixel stirati.
     #
     # @return [Boolean] true se c'è un nuovo frame, false a fine stream (il
     #   visual conserva l'ultimo frame; il C restituisce 1, che non è un errore)
