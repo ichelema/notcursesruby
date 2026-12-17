@@ -2,16 +2,19 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
+require "tmpdir"
 require_relative "../support/nc_helpers"
 
 # Flussi completi di Notcurses::Visual. Le fixture (spec/fixtures/visual/) sono
 # descritte in spec/notcurses/visual_spec.rb: rgbw.png (2x4, righe rossa,
-# verde, blu, bianca) e frames.mkv (8x8, 4 frame rosso, verde, blu, bianco).
+# verde, blu, bianca), frames.mkv (8x8, 4 frame rosso, verde, blu, bianco) e
+# raw_rgba.nut (gli stessi 4 frame in rawvideo rgba, decodificati senza copia).
 RSpec.describe "Notcurses::Visual (integrazione)" do
   fixtures = File.expand_path("../fixtures/visual", __dir__)
 
   let(:png) { File.join(fixtures, "rgbw.png") }
   let(:mkv) { File.join(fixtures, "frames.mkv") }
+  let(:raw) { File.join(fixtures, "raw_rgba.nut") }
   let(:frame_colors) { [0xff0000, 0x00ff00, 0x0000ff, 0xffffff] }
 
   # Colore di sfondo della cella (y, x), letto con il C.
@@ -411,6 +414,122 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
         puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
       RUBY
       expect(out).to include("blit ffffff ffffff")
+    end
+  end
+
+  # ICH-763: con rawvideo rgba ffmpeg decodifica senza copia in RGBA (force_rgba, ffmpeg.c:241-243), e i pixel del
+  # visual sono il buffer del frame di ffmpeg (owndata falso): a fine media, o dopo un errore di decodifica, il C
+  # libera quel buffer e at/blit leggono memoria liberata. Un caso per processo figlio, come ICH-748.
+  context "dopo la fine del media, pixel del decoder (ICH-763)" do
+    # Con MALLOC_PERTURB_ la memoria liberata si riempie di 0xa5 e GLIBC_TUNABLES toglie la tcache: sul codice
+    # attuale tutti i 64 pixel letti dopo la fine sono sbagliati (senza queste variabili solo i primi 4).
+    # Esegue body in un processo figlio con un contesto nc e restituisce l'output.
+    def decoder_end(body)
+      script = <<~RUBY
+        require "notcurses"
+        def bg(plane, y, x)
+          c = Notcurses::FFI::NcCell.new
+          Notcurses::FFI.ncplane_at_yx_cell(plane.to_ptr, y, x, c)
+          Notcurses::FFI.nccell_release(plane.to_ptr, c)
+          c[:channels] & 0xffffff
+        end
+        def colors(plane, *cells) = cells.map { |y, x| format("%06x", bg(plane, y, x)) }.join(" ")
+        def pixels(visual) = (0...visual.dims[0]).flat_map { |y| (0...visual.dims[1]).map { |x| visual.at(y, x) } }
+        def hexes(pixels) = pixels.uniq.map { |p| format("%02x%02x%02x", p.r, p.g, p.b) }.join(" ")
+        RAW = #{raw.inspect}
+        Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true,
+          drain_input: true) do |nc|
+          #{body}
+        end
+        puts "uscita pulita"
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30,
+        env: {"GLIBC_TUNABLES" => "glibc.malloc.tcache_count=0", "MALLOC_PERTURB_" => "165"})
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("uscita pulita")
+      out
+    end
+
+    it "decode fino alla fine: i pixel sono il bianco dell'ultimo frame e il blit li disegna" do
+      out = decoder_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(RAW)
+        before = pixels(v)
+        while v.decode
+          before = pixels(v)
+        end
+        after = pixels(v)
+        puts "pixel uguali \#{after == before} \#{hexes(after)}"
+        plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+        puts "blit \#{colors(plane, [0, 0], [7, 7])}"
+      RUBY
+      expect(out.lines.map(&:chomp)).to include("pixel uguali true ffffff", "blit ffffff ffffff")
+    end
+
+    it "stream fino alla fine: i pixel sono bianchi e il blit li disegna" do
+      out = decoder_end(<<~RUBY)
+        v = Notcurses::Visual.from_file(RAW)
+        puts "stream \#{v.stream(plane: nc.stdplane, blitter: :ascii) { nil }}"
+        puts "pixel \#{hexes(pixels(v))}"
+        plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+        puts "blit \#{colors(plane, [0, 0], [7, 7])}"
+      RUBY
+      expect(out.lines.map(&:chomp)).to include("stream true", "pixel ffffff", "blit ffffff ffffff")
+    end
+
+    # 900 byte: header e due frame da 256 byte più 82 byte del terzo; from_file decodifica il rosso, il primo decode
+    # il verde, il secondo solleva VisualError sul terzo frame troncato (a 700 byte from_file fallisce, a 1000
+    # stesso errore sul terzo frame).
+    it "decode su un file troncato a metà: dopo l'errore i pixel sono l'ultimo frame buono" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "truncated.nut")
+        File.binwrite(path, File.binread(raw).byteslice(0, 900))
+        out = decoder_end(<<~RUBY)
+          v = Notcurses::Visual.from_file(#{path.inspect})
+          frames = 0
+          errore = nil
+          begin
+            loop do
+              break unless v.decode
+              frames += 1
+            end
+          rescue Notcurses::VisualError => e
+            errore = e.class
+          end
+          puts "frames \#{frames} errore \#{errore}"
+          puts "pixel \#{hexes(pixels(v))}"
+          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+          puts "blit \#{colors(plane, [0, 0], [7, 7])}"
+        RUBY
+        expect(out.lines.map(&:chomp)).to include("frames 1 errore Notcurses::VisualError", "pixel 00ff00",
+          "blit 00ff00 00ff00")
+      end
+    end
+
+    it "decode_loop su un file troncato a metà: dopo l'errore i pixel sono l'ultimo frame buono" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "truncated.nut")
+        File.binwrite(path, File.binread(raw).byteslice(0, 900))
+        out = decoder_end(<<~RUBY)
+          v = Notcurses::Visual.from_file(#{path.inspect})
+          frames = 0
+          errore = nil
+          begin
+            loop do
+              break unless v.decode_loop
+              frames += 1
+            end
+          rescue Notcurses::VisualError => e
+            errore = e.class
+          end
+          puts "frames \#{frames} errore \#{errore}"
+          puts "pixel \#{hexes(pixels(v))}"
+          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
+          puts "blit \#{colors(plane, [0, 0], [7, 7])}"
+        RUBY
+        expect(out.lines.map(&:chomp)).to include("frames 1 errore Notcurses::VisualError", "pixel 00ff00",
+          "blit 00ff00 00ff00")
+      end
     end
   end
 end
