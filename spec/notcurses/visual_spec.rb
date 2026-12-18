@@ -1475,6 +1475,112 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
+    # ICH-765: Internal.options scrive l'indirizzo del piano in vopts[:n], e il codice Ruby che segue (la coda delle
+    # opzioni, il ritaglio della regione, il controllo dei glifi larghi dopo la geometria, la preparazione dello
+    # stream) può chiudere il piano. Le chiamate C che riceverebbero il piano chiuso sono intercettate: sollevano
+    # invece di leggere memoria liberata, anche sul codice di prima del fix, e la spec controlla che non partano.
+    describe "piano chiuso dopo le opzioni del visual (ICH-765)" do
+      let(:target) { nc.stdplane.create_child(rows: 4, cols: 4) }
+
+      # Le chiamate C che hanno ricevuto plane dopo la sua chiusura, in vopts[:n]; al posto della chiamata solleva.
+      # La ncvisual_geom senza opzioni (le misure del visual, Internal.pixel_dims) passa.
+      def forbid_closed(plane)
+        addr = plane.to_ptr.address
+        [].tap do |reached|
+          {ncvisual_geom: 2, ncvisual_blit: 2, ncvisual_stream: 4, ncblit_bgrx: 2, ncblit_rgb_loose: 2}.each do |c, i|
+            allow(ffi).to receive(c).and_wrap_original do |m, *args|
+              if plane.closed? && args[i] && args[i][:n].address == addr
+                reached << c
+                raise "#{c} con il piano chiuso"
+              end
+              m.call(*args)
+            end
+          end
+        end
+      end
+
+      def close_in_crop(plane)
+        copies = []
+        allow(described_class.const_get(:Internal)).to receive(:crop).and_wrap_original do |m, *args|
+          m.call(*args).tap { |copy| copies << copy.address }.tap { plane.close }
+        end
+        copies
+      end
+
+      def spy_destroyed
+        [].tap do |destroyed|
+          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original { |m, ptr| m.call(ptr).tap { destroyed << ptr.address } }
+        end
+      end
+
+      it "blit(plane:) e geometry(plane:) con il piano chiuso nel ritaglio della regione: ClosedError, copia distrutta",
+        :aggregate_failures do
+        [->(p) { visual.blit(plane: p, blitter: :ascii, begy: 1) },
+          ->(p) { visual.blit(plane: p, child: true, blitter: :ascii, begy: 1) },
+          ->(p) { visual.geometry(plane: p, blitter: :ascii, begy: 1) }].each do |call|
+          plane = nc.stdplane.create_child(rows: 4, cols: 4)
+          reached = forbid_closed(plane)
+          copies = close_in_crop(plane)
+          destroyed = spy_destroyed
+          expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/)
+          expect(reached).to be_empty
+          expect(copies.size).to eq(1)
+          expect(destroyed).to include(copies.first)
+        end
+      end
+
+      it "con il piano chiuso nella coda delle opzioni, senza regione: ClosedError e nessuna chiamata C sul piano",
+        :aggregate_failures do
+        calls = {
+          blit: ->(p) { visual.blit(plane: p, blitter: :ascii) },
+          geometry: ->(p) { visual.geometry(plane: p, blitter: :ascii) },
+          stream: ->(p) { described_class.open(mkv) { |v| v.stream(plane: p, blitter: :ascii, timescale: 0.01) { :stop } } },
+          blit_rgba: ->(p) { described_class.blit_rgba(rgbw, plane: p, rows: 4, cols: 2, blitter: :ascii) },
+          blit_bgrx: ->(p) { described_class.blit_bgrx(rgbw, plane: p, rows: 4, cols: 2, blitter: :ascii) }
+        }
+        calls.each do |name, call|
+          plane = nc.stdplane.create_child(rows: 4, cols: 4)
+          reached = forbid_closed(plane)
+          allow(Notcurses::Util).to receive(:scale_value).and_wrap_original { |m, *args| plane.close.then { m.call(*args) } }
+          expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name.to_s
+          expect(reached).to be_empty, name.to_s
+        end
+      end
+
+      # Il controllo dei glifi larghi (Plane#keeping_glyphs_whole) legge le misure del piano dopo la geometria; con y:
+      # oltre il piano il blit non tocca celle del piano e il disegno parte subito.
+      it "blit(plane:) e blit_rgba con il piano chiuso dopo la geometria: ClosedError, nessun disegno",
+        :aggregate_failures do
+        visual # creato prima: la spia di ncvisual_from_rgba conta solo il temporaneo di blit_rgba
+        calls = {
+          blit: ->(p) { visual.blit(plane: p, blitter: :ascii, y: 10) },
+          blit_rgba: ->(p) { described_class.blit_rgba(rgbw, plane: p, rows: 4, cols: 2, blitter: :ascii, y: 10) }
+        }
+        calls.each do |name, call|
+          plane = nc.stdplane.create_child(rows: 4, cols: 4)
+          reached = forbid_closed(plane)
+          destroyed = spy_destroyed
+          created = []
+          allow(ffi).to receive(:ncvisual_from_rgba).and_wrap_original { |m, *args| m.call(*args).tap { |p| created << p.address } }
+          allow(plane).to receive(:dims).and_wrap_original { |m| m.call.tap { plane.close } }
+          expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name.to_s
+          expect(reached).to be_empty, name.to_s
+          expect(created.size).to eq((name == :blit_rgba) ? 1 : 0), name.to_s
+          expect(created - destroyed).to be_empty, name.to_s
+        end
+      end
+
+      it "stream(plane:) con il piano chiuso dopo la geometria: ClosedError e nessuna ncvisual_stream" do
+        reached = forbid_closed(target)
+        described_class.open(mkv) do |v|
+          allow(v).to receive(:stream_function).and_wrap_original { |m, *args| m.call(*args).tap { target.close } }
+          expect { v.stream(plane: target, blitter: :ascii, timescale: 0.01) { :stop } }
+            .to raise_error(Notcurses::ClosedError, /Plane/)
+        end
+        expect(reached).to be_empty
+      end
+    end
+
     # ICH-486: il blitter scrive ogni cella da sola, come ncplane_gradient prima di ICH-450.
     context "su metà di un glifo largo" do
       red = [255, 0, 0, 255].pack("C*")
