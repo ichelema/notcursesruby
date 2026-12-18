@@ -121,8 +121,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   (-1)», «ncblit_bgrx fallita (-1)» o «ncblit_rgb_loose fallita (-1)». Il piano resta com'era. Il messaggio
   «ncvisual_blit ha restituito NULL (...)» di `Visual#blit`, che resta per `plane: nil` e `child: true`, non
   suggerisce più «:pixel sullo stdplane?» (quel caso dà ora l'errore della geometria) e suggerisce il bitmap
-  `:pixel` senza scaling più grande del genitore con `child: true`. Lo YARD di `Visual#blit` e `Visual#geometry`
-  promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
+  `:pixel` senza scaling più grande del genitore con `child: true`; con `plane:` senza `child:`, quando il disegno
+  C fallisce dopo una geometria riuscita (per esempio un'immagine di 1000x1 pixel con `blitter: :half` su un piano
+  di 4x10 celle, che `scale: :scale` riduce a 0 colonne), il messaggio è «ncvisual_blit ha restituito NULL», senza
+  consigli. Lo YARD di `Visual#blit` e `Visual#geometry` promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
 
 ### Changed
 

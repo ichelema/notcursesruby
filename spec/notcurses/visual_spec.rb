@@ -1556,6 +1556,17 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # Review della PR #92: con plane: senza child: la geometria è già riuscita quando ncvisual_blit restituisce NULL
+      # (per esempio un'immagine di 1000x1 pixel con scale: :scale, che lo scaling riduce a 0 colonne), e i consigli
+      # sulla geometria non c'entrano.
+      it "blit(plane:) con ncvisual_blit NULL dopo la geometria dà il messaggio senza consigli" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
+          expect { visual.blit(plane: plane, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /\Ancvisual_blit ha restituito NULL\z/)
+        end
+      end
+
       # Il log di notcurses va su stderr, che run_child unisce a stdout: una riga sola per chiamata dopo il fix.
       it "con la geometria fallita il log di notcurses ha una sola riga per ciascuno dei cinque blit" do
         options = NcHelpers::CONTEXT_OPTIONS.merge(loglevel: :error)
