@@ -134,8 +134,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   a simboli (`scale:`, `blitter:`, `align:`, `alpha:` e le altre) rifiutano con `ArgumentError` un valore che non
   è un `Symbol` né una costante C della tabella senza chiamarne `==`, `hash` o `eql?`, e i numeri reali
   (`timeout:`, `seconds`, `radians` e gli altri) sollevano `TypeError` se il loro `to_f` non restituisce un
-  `Float`. Un oggetto che si dichiara `Numeric` con un `to_f` corretto (per esempio `2.seconds` di ActiveSupport)
-  resta valido.
+  `Float`. Il `TypeError` dei controlli degli interi, di `Tabbed#rotate` e del `to_f` e l'`ArgumentError` delle
+  opzioni a simboli arrivano anche con un argomento derivato da `BasicObject`: prima il messaggio d'errore ne
+  chiamava `class` o `inspect` e dava `NoMethodError`. Un oggetto che si dichiara `Numeric` con un `to_f` corretto
+  (per esempio `2.seconds` di ActiveSupport) resta valido.
 
 ### Changed
 
