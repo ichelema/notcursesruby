@@ -24,6 +24,11 @@ la motivazione, approcci scartati e trappole delle spec. Il retain è asincrono:
   su un solo branch; per un fatto valido in tutti i progetti usa solo `claude-code`. Nessun altro
   tag.
 
+Quando una scelta sostituisce una scelta precedente, scrivilo nel `content` con una frase intera:
+«Questa scelta sostituisce la scelta del <AAAA-MM-GG> (<issue>): <testo della scelta vecchia>».
+Senza questa frase la pagina «Decisions» può elencare la scelta vecchia come valida (controllo del
+2026-12-18).
+
 Non salvare segreti, stato della sessione, output grezzo dei tool, fatti già nel codice o nella
 storia git, o regole già scritte in `CLAUDE.md` o in `memory/regole.md`. Lo stato del lavoro va
 solo nel paragrafo della sezione «Stato del lavoro».

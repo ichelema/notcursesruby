@@ -18,7 +18,7 @@
     },
     {
       "name": "Decisions",
-      "source_query": "Quali decisioni tecniche vincolanti sono state prese in notcursesruby, e perché (per esempio Ruby puro su ffi invece di un'estensione C, reimplementazione in Ruby delle funzioni inline, gestione di ownership e distruttori, forma dell'API Ruby, versione di notcurses supportata)? Per ogni voce indica: la scelta fatta, le alternative scartate, la motivazione. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "source_query": "Quali decisioni tecniche vincolanti valgono oggi in notcursesruby, e perché (per esempio Ruby puro su ffi invece di un'estensione C, reimplementazione in Ruby delle funzioni inline, gestione di ownership e distruttori, forma dell'API Ruby, versione di notcurses supportata)? Una decisione per voce. Se due decisioni sullo stesso tema non concordano, riporta solo la più recente: una decisione sostituita non va elencata. Per ogni voce indica: la scelta fatta, la issue e la data, le alternative scartate, la motivazione. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
       "tags": ["knowledge:decision"]
     },
     {
