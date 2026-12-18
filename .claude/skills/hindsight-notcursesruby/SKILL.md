@@ -1,6 +1,6 @@
 ---
 name: hindsight-notcursesruby
-description: Formato del retain e regole del reflect in Hindsight per notcursesruby (bank notcursesruby, tag repo:notcursesruby). Usala prima di mcp__hindsight__retain, al passo 6 della chiusura di un lotto o alla fine di un task significativo, e prima di mcp__hindsight__reflect, negli studi di design o quando l'utente chiede un approfondimento esaustivo sulla memoria.
+description: Formato del retain e regole del reflect in Hindsight per notcursesruby (bank notcursesruby, tag repo:notcursesruby). Usala prima di mcp__hindsight__retain, al passo 6 della chiusura di un lotto o alla fine di un task significativo, e prima di mcp__hindsight__reflect, negli studi di design o quando l'utente chiede un approfondimento esaustivo sulla memoria. Usala anche dopo una modifica di hindsight.config.json, per applicarla al bank.
 ---
 
 # Retain e reflect in Hindsight per notcursesruby
@@ -76,3 +76,36 @@ un fatto singolo:
 Fai sempre prima il recall: reflect costa più chiamate LLM. Confronta la risposta con i fatti dei
 recall: reflect mette ordine, non aggiunge fatti. Controlla sul codice ogni fatto mutabile. Per un
 fatto singolo bastano recall e pagine.
+
+## Configurazione del bank
+
+`hindsight.config.json` non arriva da solo nel bank. Dopo ogni modifica del file applica al bank la
+parte cambiata, nello stesso lavoro. Nel lotto 47 il file è passato a notcurses 3.0.18, e le
+mission del bank sono rimaste a 3.0.17 per 3 giorni. Lo script e le chiamate qui sotto sono
+un'eccezione al divieto dei comandi shell di `CLAUDE.md`.
+
+- **Mission** (`retain_mission`, `reflect_mission`, `observations_mission`): dalla radice del
+  progetto lancia lo script di Trinity, che scrive le tre mission del file sul bank del progetto:
+
+  ```bash
+  bash ~/.claude/skills/trinity/hooks/hindsight/ops/hindsight-set-mission.sh
+  ```
+
+  Le mission nuove valgono per i retain, i consolidamenti e i reflect successivi.
+
+- **Pagine** (`knowledge_pages`): `seed-kp` crea solo le pagine che mancano e non cambia una pagina
+  esistente. Per una pagina esistente manda al bank i campi cambiati (`source_query`, `tags`), con
+  il `page_id` della tabella di `CLAUDE.md`. Il cambio della `source_query` avvia da solo la
+  riscrittura della pagina:
+
+  ```bash
+  curl -fsS -X PATCH http://127.0.0.1:8888/v1/default/banks/notcursesruby/pages/nodes/<page_id> \
+    -H 'Content-Type: application/json' --data-binary @<corpo.json>
+  ```
+
+  Per il mental model `recurring-learnings` (`mental_models`) vale lo stesso con
+  `PATCH /mental-models/<id>`, come dice `references/setup.md` della skill `trinity:hindsight`.
+
+- **Controllo**: rileggi dal bank il valore cambiato e confrontalo con il file. Le mission si
+  leggono con `curl -fsS http://127.0.0.1:8888/v1/default/banks/notcursesruby/config`, una pagina
+  con `mcp__hindsight__get_page`.

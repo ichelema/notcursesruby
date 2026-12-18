@@ -291,8 +291,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
 `trinity:hindsight`.
 
 - Il bank è `notcursesruby`: lo shim MCP lo ricava dal remote `origin`. Usa i tool
-  `mcp__hindsight__*`, non comandi shell. L'unica eccezione è la lettura completa di un periodo con
-  `curl` in GET, descritta nella skill.
+  `mcp__hindsight__*`, non comandi shell. Le eccezioni sono due: la lettura completa di un periodo
+  con `curl` in GET, descritta nella skill, e la configurazione del bank (punto «Configurazione»).
 - Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra solo il mental
   model «Apprendimenti ricorrenti e criticità»: è un consiglio, come il recall.
 - **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sul
@@ -333,5 +333,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   design e negli approfondimenti chiesti dall'utente. Prima di chiamarli leggi
   `.claude/skills/hindsight-notcursesruby/SKILL.md`: formato di `context`, `content` e `tags`, cosa
   non salvare e quando il reflect serve.
+- **Configurazione**: `hindsight.config.json` non arriva da solo nel bank. Dopo ogni modifica del
+  file applicala al bank come dice «Configurazione del bank» di
+  `.claude/skills/hindsight-notcursesruby/SKILL.md`.
 - I subagenti non leggono Hindsight: copia nel loro prompt i fatti utili, con la data o la fonte.
 - Se il server non risponde, prosegui e dillo in una riga.
