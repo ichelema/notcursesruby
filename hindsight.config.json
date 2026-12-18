@@ -13,8 +13,8 @@
   "knowledge_pages": [
     {
       "name": "Feature Work",
-      "source_query": "Quali feature, iniziative o enhancement sono in corso o pianificati in notcursesruby (layer FFI, wrapper idiomatico, framework Notcurses::UI, widget, documentazione, packaging)? Per ogni voce indica: obiettivo, issue Linear o lotto se noti, stato attuale, decisioni aperte. Escludi bug-fix, chore e manutenzione ordinaria. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
-      "tags": ["knowledge:feature-work"]
+      "source_query": "Qual è lo stato attuale del lavoro su feature, iniziative ed enhancement di notcursesruby? Parti dai fatti di stato con la data più recente (lotto in corso, prossimi lotti, enhancement pianificati in Backlog, decisioni aperte, ultima versione). Elenca solo il lavoro in corso o pianificato a quella data: non elencare una issue che un fatto più recente dà per chiusa (Done, PR con merge, lotto chiuso). Se due fatti sullo stesso lavoro non concordano, vale il più recente. Per ogni voce indica: obiettivo, issue Linear o lotto, stato con la data, decisioni aperte. Escludi bug-fix, chore e manutenzione ordinaria. Max 15 voci, una riga ciascuna. Niente introduzione, niente conclusione.",
+      "tags": []
     },
     {
       "name": "Decisions",
