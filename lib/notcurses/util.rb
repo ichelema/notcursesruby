@@ -122,6 +122,8 @@ module Notcurses
     # metodi dell'oggetto.
     KERNEL_CLASS = Kernel.instance_method(:class)
     MODULE_TO_S = Module.instance_method(:to_s)
+    # String#inspect del core, per i messaggi di {enum_value}.
+    STRING_INSPECT = String.instance_method(:inspect)
 
     # Nome della classe di value per un messaggio d'errore, senza chiamare
     # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
@@ -234,15 +236,21 @@ module Notcurses
     #   restituisce un Float
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
-      unless value.is_a?(Numeric) && value.real?
-        raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
+      # un oggetto senza Kernel (derivato da BasicObject) non ha is_a? né respond_to?, e uno che si dichiara Numeric
+      # può non avere real?: TypeError, non NoMethodError (ICH-773)
+      real = if Numeric === value then value.real?
+      elsif Kernel === value && value.is_a?(Numeric) && value.respond_to?(:real?) then value.real?
       end
+      raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}" unless real
 
       f = value.to_f
       # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
       raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
-      raise ArgumentError, "#{name} = #{value} non è un numero finito" unless f.finite?
-      raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" if range && !range.cover?(f)
+
+      # value nel messaggio solo se è un numero del core: il to_s di un altro Numeric è codice dell'utente (ICH-773)
+      shown = (Integer === value || Float === value || Rational === value) ? value : f
+      raise ArgumentError, "#{name} = #{shown} non è un numero finito" unless f.finite?
+      raise ArgumentError, "#{name} = #{shown} fuori dall'intervallo #{range}" if range && !range.cover?(f)
 
       f
     end
@@ -498,9 +506,11 @@ module Notcurses
       found = table[value] if Symbol === value
       return found if found
 
-      # inspect solo dei valori del core: di un altro oggetto basta la classe, letta senza chiamarne metodi
+      # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
+      # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
       shown = case value
-      when Symbol, String, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
+      when String then STRING_INSPECT.bind_call(value)
+      when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
       else "#<#{class_name(value)}>"
       end
       raise ArgumentError, "#{name} = #{shown} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
