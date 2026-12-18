@@ -20,7 +20,8 @@ committare: segnala all'utente che la chiusura resta da fare.
 1. Esegui su `master` i «Controlli finali» di `memory/fase-backlog.md`, compresa la CI della PR e di
    `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI della PR, e la
    run su `master` non si aspetta. Controlla in Linear che le issue del lotto siano a Done, oppure
-   nello stato scelto con l'utente (per esempio Blocked).
+   nello stato scelto con l'utente (per esempio Blocked). Nella stessa richiesta chiedi le issue
+   aperte del progetto con la label `Improvement` o `Performance`: servono al passo 6.
 2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
    (regola 11).
 3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
@@ -29,7 +30,8 @@ committare: segnala all'utente che la chiusura resta da fare.
 4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi». In
    `memory/fase-backlog.md` aggiorna «Avanzamento».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
-6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`.
+6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`,
+   compreso il paragrafo «Stato del lavoro».
 7. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md» qui sotto).
 8. Se il lotto chiude una fase di `memory/piano.md`, proponi all'utente il rilascio in una riga
    (`CLAUDE.md`, «Rilascio»). Non avviarlo: parte solo quando l'utente lo chiede.
