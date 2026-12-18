@@ -85,10 +85,12 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   rawvideo rgba 3840x2160, dove `decode` passa da circa 3 a 15 ms per frame (stessa macchina, prima e dopo il fix);
   un video FFV1 yuv 1920x1080 resta a 5,6 ms, come gli altri formati che non arrivano in RGBA.
   Con una versione di notcurses diversa dalla 3.0.18 il wrapper non copia, e il limite resta.
-- `Visual#create_plane` con `blitter: :pixel` e `scale: :stretch` o `:scale` solleva lo stesso `VisualError` di
-  `Visual#blit` su un piano esistente quando il bitmap, con `pxoffx`, occupa più colonne del piano o è degenere,
-  prima della chiamata C che disegna, e il piano nuovo viene distrutto (ICH-764). Senza scaling un bitmap più
-  grande del piano lo rifiuta già `ncvisual_geom`, con il messaggio della geometria fallita (sotto). Prima `create_plane` creava il piano e faceva subito il blit (`ncvisualplane_create`),
+- `Visual#create_plane` con `blitter: :pixel` solleva lo stesso `VisualError` di `Visual#blit` su un piano
+  esistente quando il bitmap è degenere o, con `scale: :stretch`, `:scale` o `:scale_hires`, occupa con `pxoffx`
+  più colonne del piano, prima della chiamata C che disegna, e il piano nuovo viene distrutto (ICH-764). Senza
+  scaling (`scale: :none` o `:none_hires`) un bitmap che non entra nel piano, contando una riga in più con
+  `pxoffy` e una colonna in più con `pxoffx`, lo rifiuta già `ncvisual_geom`, con il messaggio della geometria
+  fallita (sotto). Prima `create_plane` creava il piano e faceva subito il blit (`ncvisualplane_create`),
   fuori dal controllo di ICH-750: con `scale: :stretch` e `pxoffx: 1` dava il messaggio generico
   «ncvisualplane_create ha restituito NULL», e con un bitmap degenere (per esempio un'immagine di 1x1000 pixel
   con `scale: :scale` su un piano di 4x10 celle) il processo abortiva dentro la chiamata, con sixel e con Kitty.
@@ -109,6 +111,18 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   controlli. Restano possibili, solo con quel Fiber, una chiusura fra l'ultima rilettura e la chiamata C, e una
   chiusura durante il controllo dei glifi larghi di un blit che copre celle del piano: lì il wrapper legge le celle
   con il puntatore letto prima (per esempio con `:braille`).
+- `Visual#blit(plane:)` senza `child:` e `Visual.blit_rgba`, `blit_bgrx`, `blit_rgb_loose` e `blit_rgb_packed`,
+  quando `ncvisual_geom` rifiuta le opzioni (per esempio `pxoffy`/`pxoffx` con un blitter di celle, o con
+  `blitter: :pixel` e senza scaling un bitmap che non entra nel piano), sollevano `VisualError` «ncvisual_geom ha
+  restituito un errore: il visual non si può disegnare nel piano con queste opzioni», come `Visual#create_plane`,
+  senza chiamare il disegno C (`ncvisual_blit`, `ncblit_bgrx`, `ncblit_rgb_loose`) (ICH-769). Prima il disegno
+  rifaceva lo stesso calcolo, falliva di nuovo e ripeteva la riga di log di notcurses (due righe invece di una
+  con `loglevel: :error`), e il messaggio era «ncvisual_blit ha restituito NULL (...)», «ncvisual_blit fallita
+  (-1)», «ncblit_bgrx fallita (-1)» o «ncblit_rgb_loose fallita (-1)». Il piano resta com'era. Il messaggio
+  «ncvisual_blit ha restituito NULL (...)» di `Visual#blit`, che resta per `plane: nil` e `child: true`, non
+  suggerisce più «:pixel sullo stdplane?» (quel caso dà ora l'errore della geometria) e suggerisce il bitmap
+  `:pixel` senza scaling più grande del genitore con `child: true`. Lo YARD di `Visual#blit` e `Visual#geometry`
+  promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
 
 ### Changed
 

@@ -487,7 +487,9 @@ module Notcurses
     # @param options [Hash] y:, x:, scale:, blitter:, pxoffy:, pxoffx:,
     #   no_degrade:, blend:, no_interpolate:, transcolor:, come in {#blit}
     # @return [Plane] plane
-    # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
+    # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono;
+    #   prima del disegno, se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o
+    #   se il bitmap :pixel è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -513,7 +515,9 @@ module Notcurses
     #   nil = cols * 4
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
-    # @raise [VisualError] se +ncblit_bgrx+ fallisce
+    # @raise [VisualError] se +ncblit_bgrx+ fallisce; prima del disegno, se
+    #   +ncvisual_geom+ rifiuta le opzioni (ICH-769) o se il bitmap :pixel
+    #   è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -539,7 +543,9 @@ module Notcurses
     # @param alpha [Integer] alpha dei pixel, 0..255
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
-    # @raise [VisualError] se +ncblit_rgb_loose+ fallisce
+    # @raise [VisualError] se +ncblit_rgb_loose+ fallisce; prima del disegno,
+    #   se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o se il bitmap :pixel
+    #   è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -572,7 +578,9 @@ module Notcurses
     # @param alpha [Integer] alpha dei pixel, 0..255
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
-    # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono
+    # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono;
+    #   prima del disegno, se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o
+    #   se il bitmap :pixel è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -745,7 +753,12 @@ module Notcurses
     # Con una regione il wrapper la calcola, come {#blit}, sulla copia della
     # regione; pixy, pixx, begy e begx restano quelli del visual. Con plane:
     # senza child: e il blitter :pixel solleva lo stesso VisualError di
-    # {#blit} quando il bitmap è più largo del piano o degenere (ICH-750).
+    # {#blit} quando il bitmap è degenere o, con lo scaling (scale: :stretch,
+    # :scale o :scale_hires), più largo del piano (ICH-750). Senza scaling
+    # (scale: :none o :none_hires) un bitmap che non entra nel piano lo
+    # rifiuta già +ncvisual_geom+, contando una cella in più con
+    # pxoffy/pxoffx (vedi {#blit}): geometry solleva «ncvisual_geom fallita
+    # (-1)», {#blit} l'errore della geometria (ICH-769).
     #
     # @param plane [Plane, nil] come in {#blit}
     # @param child [Boolean] come in {#blit}
@@ -756,7 +769,8 @@ module Notcurses
     # @param options [Hash] le altre opzioni di {#blit}
     # @return [Geometry]
     # @raise [VisualError] se +ncvisual_geom+ fallisce (per esempio blitter non
-    #   disponibile con no_degrade: true), o se {#blit} con le stesse opzioni
+    #   disponibile con no_degrade: true, o senza scaling un bitmap :pixel che
+    #   non entra nel piano), o se {#blit} con le stesse opzioni
     #   rifiuterebbe il bitmap :pixel prima del C (ICH-750)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi
@@ -1135,7 +1149,8 @@ module Notcurses
     # vale l'area di prima del blit.
     #
     # Larghezza con :pixel su plane: p, senza child: (ICH-750): con lo
-    # scaling il C parte dalle colonne di p in pixel e ci somma pxoffx, quindi
+    # scaling (scale: :stretch, :scale o :scale_hires) il C parte dalle
+    # colonne di p in pixel e ci somma pxoffx, quindi
     # il bitmap può occupare una colonna più di p, e il C non riesce a ridurre
     # p al bitmap (visual.c:353-357, 1127). Il wrapper legge la geometria del
     # C (la stessa di {#geometry}) e, se il bitmap è più largo di p, solleva
@@ -1149,7 +1164,25 @@ module Notcurses
     # bitmap (anche con scale: :stretch, se il C riduce l'altezza prima di
     # togliere pxoffy): il C solleverebbe e lascerebbe p in uno stato che fa
     # abortire il processo al close di p. {#geometry} con le stesse opzioni
-    # solleva lo stesso errore senza disegnare.
+    # solleva lo stesso errore senza disegnare. Senza scaling (scale: :none o
+    # :none_hires) il bitmap non si adatta a p: +ncvisual_geom+ rifiuta un
+    # bitmap che occupa più righe o più colonne di p, e conta una riga in più
+    # con pxoffy e una colonna in più con pxoffx (visual.c:327-339; per
+    # esempio un bitmap di 1x1 pixel con pxoffx: 1 non entra in un piano di
+    # 1x1 celle). Il blit dà allora l'errore della geometria (sotto), non
+    # quello di ICH-750 sulla larghezza.
+    #
+    # Opzioni che il C rifiuta già nella geometria (ICH-769): con plane: p,
+    # senza child:, il wrapper calcola la geometria prima del disegno, e se
+    # +ncvisual_geom+ la rifiuta (per esempio pxoffy/pxoffx con un blitter di
+    # celle, un blitter non disponibile con no_degrade: true, :pixel sullo
+    # stdplane, o senza scaling un bitmap :pixel che non entra in p) solleva
+    # VisualError «ncvisual_geom ha restituito un errore: il visual non si
+    # può disegnare nel piano con queste opzioni», senza chiamare
+    # +ncvisual_blit+, che rifarebbe lo stesso calcolo e ripeterebbe la riga
+    # di log di notcurses (visual.c:1155-1160). p resta com'era. Con
+    # plane: nil o child: true il wrapper non calcola la geometria a parte, e
+    # gli stessi casi danno «ncvisual_blit ha restituito NULL (...)».
     #
     # Con :pixel, child: true e lo scaling (ICH-751) il piano nuovo può uscire
     # dal genitore: il C parte dalle dimensioni del genitore in pixel, ci somma
@@ -1207,11 +1240,13 @@ module Notcurses
     # @option options [Integer, nil] :transcolor (nil) colore 0xRRGGBB da
     #   rendere trasparente (NCVISUAL_OPTION_ADDALPHA)
     # @return [Plane] plane, oppure il piano nuovo
-    # @raise [VisualError] se +ncvisual_blit+ restituisce NULL (blitter non
-    #   disponibile con no_degrade: true, :pixel sullo stdplane senza child:,
-    #   pxoffy/pxoffx con un blitter di celle, ...); prima del C, con plane:
-    #   senza child:, se il bitmap :pixel è più largo del piano o degenere
-    #   (ICH-750, vedi sopra); dopo la fine del media,
+    # @raise [VisualError] se +ncvisual_blit+ restituisce NULL (con plane: nil
+    #   o child: true: blitter non disponibile con no_degrade: true,
+    #   pxoffy/pxoffx con un blitter di celle, con child: true un bitmap
+    #   :pixel senza scaling più grande di plane, ...); prima del disegno, con
+    #   plane: senza child:, se +ncvisual_geom+ rifiuta le opzioni (ICH-769,
+    #   vedi sopra), o se il bitmap :pixel è più largo del piano con lo
+    #   scaling, o degenere (ICH-750, vedi sopra); dopo la fine del media,
     #   se la copia dell'ultimo frame fallisce o durante {#rotate} dello stesso
     #   visual (da un gestore +trap+)
     # @raise [PlaneError] se il blitter è :pixel e plane è in rotazione
@@ -1244,8 +1279,10 @@ module Notcurses
           if ptr.null?
             ctx.planes_destroyed! if created # il C distrugge il piano che aveva creato
             ctx.raise_callback_errors!
-            raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? :pixel " \
-                               "sullo stdplane? pxoffy/pxoffx con un blitter di celle?)"
+            # con plane: senza child: una geometria rifiutata solleva già in Internal.keeping_glyphs_whole (ICH-769)
+            raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? " \
+                               "pxoffy/pxoffx con un blitter di celle? con child: true, un bitmap :pixel senza " \
+                               "scaling più grande del genitore?)"
           end
           result = created ? Plane.new(ptr, owned: true, context: ctx) : plane
           ctx.raise_callback_errors!
@@ -1259,12 +1296,14 @@ module Notcurses
     # seguito da {#blit} nel piano nuovo, che viene distrutto se il blit
     # fallisce. L'immagine parte dall'angolo del piano. Il piano è del chiamante.
     # Dopo la fine del media disegna l'ultimo frame, come {#blit}. Con :pixel
-    # e lo scaling (scale: :stretch o :scale) il bitmap passa dal controllo di
-    # {#blit} su un piano esistente: un bitmap che con pxoffx occupa più
-    # colonne del piano, o degenere, viene rifiutato prima del blit con lo
-    # stesso errore di {#blit}, e il piano nuovo viene distrutto (ICH-764).
-    # Senza scaling un bitmap più grande del piano lo rifiuta già
-    # +ncvisual_geom+, con un altro messaggio.
+    # il bitmap passa dal controllo di {#blit} su un piano esistente: con lo
+    # scaling (scale: :stretch, :scale o :scale_hires) un bitmap che con
+    # pxoffx occupa più colonne del piano, o un bitmap degenere, viene
+    # rifiutato prima del blit con lo stesso errore di {#blit}, e il piano
+    # nuovo viene distrutto (ICH-764). Senza scaling (scale: :none o
+    # :none_hires) un bitmap che non entra nel piano, contando una riga in più
+    # con pxoffy e una colonna in più con pxoffx, lo rifiuta già
+    # +ncvisual_geom+, con un altro messaggio (vedi {#blit}).
     #
     # @param rows [Integer, nil] righe del piano, >= 1 (omesso con margins:)
     # @param cols [Integer, nil] colonne del piano, >= 1 (omesso con margins:)
@@ -1287,10 +1326,10 @@ module Notcurses
     # @yieldparam plane [Plane] (facoltativo) il piano, distrutto alla fine del blocco
     # @return [Plane] il piano; con un blocco, il valore del blocco
     # @raise [VisualError] se la creazione del piano o il blit falliscono;
-    #   prima del blit, con :pixel e lo scaling, se il bitmap occupa più
-    #   colonne del piano o è degenere (ICH-750, come in {#blit}); se
+    #   prima del blit, con :pixel, se il bitmap è degenere o, con lo
+    #   scaling, occupa più colonne del piano (ICH-750, come in {#blit}); se
     #   +ncvisual_geom+ fallisce (per esempio, senza scaling, un bitmap :pixel
-    #   più grande del piano); dopo la fine del media, come in {#blit}
+    #   che non entra nel piano); dopo la fine del media, come in {#blit}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, parent o il contesto sono chiusi
@@ -1330,8 +1369,7 @@ module Notcurses
               geom = FFI::NcVgeom.new
               if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
                 # ncvisual_blit rifarebbe lo stesso calcolo, fallirebbe e ne ripeterebbe il log (visual.c:1155-1160)
-                failed = "ncvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste " \
-                         "opzioni"
+                failed = Internal::GEOMETRY_FAILED
                 next ::FFI::Pointer::NULL
               end
               Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(newn)) if geom[:blitter] == FFI::NCBLIT_PIXEL
@@ -1790,6 +1828,11 @@ module Notcurses
     module Internal
       module_function
 
+      # Messaggio di VisualError quando ncvisual_geom rifiuta le opzioni prima del disegno ({#create_plane},
+      # {keeping_glyphs_whole}, ICH-764 e ICH-769).
+      GEOMETRY_FAILED = "ncvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste " \
+                        "opzioni"
+
       # Il contesto attivo: in 3.0.18 un ncvisual creato senza contesto va in
       # crash alla distruzione (details NULL, ffmpeg.c:735).
       def context!
@@ -1841,9 +1884,13 @@ module Notcurses
       # Esegue il blocco, che disegna il ncvisual* src su plane con vopts,
       # dentro {Plane#keeping_glyphs_whole} sul rettangolo di celle del blit
       # (ICH-549). Il rettangolo viene da ncvisual_geom, la funzione con cui
-      # ncvisual_blit lo calcola (visual.c:1155): se fallisce qui, il blit
-      # fallisce prima di scrivere. Con y: o x: simbolici la posizione è quella
-      # di visual.c:435-440. I blitter di celle riscrivono ogni cella del
+      # ncvisual_blit lo calcola (visual.c:1155): se fallisce qui, fallirebbe
+      # anche il blit, prima di scrivere, dopo aver rifatto il calcolo e
+      # ripetuto la riga di log (visual.c:1155-1160; ncblit_bgrx e
+      # ncblit_rgb_loose passano da ncvisual_blit con un visual delle stesse
+      # misure, blit.c:1408-1467). Il blocco quindi non parte, e il wrapper
+      # solleva VisualError ({GEOMETRY_FAILED}, ICH-769). Con y: o x:
+      # simbolici la posizione è quella di visual.c:435-440. I blitter di celle riscrivono ogni cella del
       # rettangolo, anche quelle trasparenti; :braille invece non tocca una
       # cella con soli pixel trasparenti (blit.c:1203-1206), e il controllo
       # copre anche l'interno. Un blitter che il C risolve in :pixel non scrive
@@ -1867,7 +1914,7 @@ module Notcurses
       def keeping_glyphs_whole(ctx, plane, src, vopts, &block)
         Guard.run do
           geom = FFI::NcVgeom.new
-          next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
+          raise VisualError, GEOMETRY_FAILED if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
 
           # dopo ncvisual_geom le chiamate C sul piano rileggono il suo puntatore, non vopts[:n] (ICH-765)
           if geom[:blitter] == FFI::NCBLIT_PIXEL
