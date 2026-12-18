@@ -97,6 +97,14 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   restituito NULL)», o `ncpile_create` senza `parent:`, «ncvisual_geom ha restituito un errore: il visual non si
   può disegnare nel piano con queste opzioni» (senza chiamare `ncvisual_blit`, che rifarebbe lo stesso calcolo e
   ripeterebbe il log di notcurses) e «ncvisual_blit ha restituito NULL».
+- `Visual#blit(plane:)`, `Visual#geometry(plane:)`, `Visual#stream(plane:)` e `Visual.blit_rgba`, `blit_bgrx`,
+  `blit_rgb_loose` e `blit_rgb_packed` con un piano chiuso mentre il metodo è in corso, dopo il controllo del
+  piano (durante il controllo delle altre opzioni, il ritaglio della regione `begy:`, `begx:`, `leny:`, `lenx:`, o
+  fra la geometria e il disegno), sollevano `ClosedError` e non chiamano il C con quel piano (ICH-765), salvo un
+  errore sulle opzioni sollevato prima. Prima `ncvisual_geom`, `ncvisual_blit`, `ncblit_bgrx`, `ncblit_rgb_loose`
+  e `ncvisual_stream` ricevevano il piano già distrutto. Il caso capita solo con una chiusura immediata, per
+  esempio da un Fiber creato fuori da un gestore `trap` e ripreso dentro il gestore (YARD di `Plane#close`), e
+  quel Fiber può ancora chiudere il piano fra il controllo e la chiamata C.
 
 ### Changed
 
