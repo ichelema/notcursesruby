@@ -488,8 +488,9 @@ module Notcurses
     #   no_degrade:, blend:, no_interpolate:, transcolor:, come in {#blit}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono;
-    #   prima del disegno, se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o
-    #   se il bitmap :pixel è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
+    #   prima del disegno, come in {#blit}, se +ncvisual_geom+ rifiuta le
+    #   opzioni (ICH-769) o se il bitmap :pixel è degenere o, con lo scaling,
+    #   più largo del piano (ICH-750)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -515,9 +516,8 @@ module Notcurses
     #   nil = cols * 4
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
-    # @raise [VisualError] se +ncblit_bgrx+ fallisce; prima del disegno, se
-    #   +ncvisual_geom+ rifiuta le opzioni (ICH-769) o se il bitmap :pixel
-    #   è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
+    # @raise [VisualError] se +ncblit_bgrx+ fallisce, o prima del disegno
+    #   come in {.blit_rgba}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -543,9 +543,8 @@ module Notcurses
     # @param alpha [Integer] alpha dei pixel, 0..255
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
-    # @raise [VisualError] se +ncblit_rgb_loose+ fallisce; prima del disegno,
-    #   se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o se il bitmap :pixel
-    #   è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
+    # @raise [VisualError] se +ncblit_rgb_loose+ fallisce, o prima del disegno
+    #   come in {.blit_rgba}
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -579,8 +578,9 @@ module Notcurses
     # @param options [Hash] come in {.blit_rgba}
     # @return [Plane] plane
     # @raise [VisualError] se il visual temporaneo o +ncvisual_blit+ falliscono;
-    #   prima del disegno, se +ncvisual_geom+ rifiuta le opzioni (ICH-769) o
-    #   se il bitmap :pixel è degenere o, con lo scaling, più largo del piano (ICH-750), come in {#blit}
+    #   prima del disegno, come in {#blit}, se +ncvisual_geom+ rifiuta le
+    #   opzioni (ICH-769) o se il bitmap :pixel è degenere o, con lo scaling,
+    #   più largo del piano (ICH-750)
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione ({Plane#rotate_cw})
     # @raise [TypeError, ArgumentError] se un argomento non è valido
     # @raise [ClosedError] se il piano è chiuso
@@ -1828,7 +1828,7 @@ module Notcurses
     module Internal
       module_function
 
-      # Messaggio di VisualError quando ncvisual_geom rifiuta le opzioni prima del disegno ({#create_plane},
+      # Messaggio di VisualError quando ncvisual_geom rifiuta le opzioni prima del disegno ({Visual#create_plane},
       # {keeping_glyphs_whole}, ICH-764 e ICH-769).
       GEOMETRY_FAILED = "ncvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste " \
                         "opzioni"
@@ -1890,8 +1890,9 @@ module Notcurses
       # ncblit_rgb_loose passano da ncvisual_blit con un visual delle stesse
       # misure, blit.c:1408-1467). Il blocco quindi non parte, e il wrapper
       # solleva VisualError ({GEOMETRY_FAILED}, ICH-769). Con y: o x:
-      # simbolici la posizione è quella di visual.c:435-440. I blitter di celle riscrivono ogni cella del
-      # rettangolo, anche quelle trasparenti; :braille invece non tocca una
+      # simbolici la posizione è quella di visual.c:435-440. I blitter di
+      # celle riscrivono ogni cella del rettangolo, anche quelle trasparenti;
+      # :braille invece non tocca una
       # cella con soli pixel trasparenti (blit.c:1203-1206), e il controllo
       # copre anche l'interno. Un blitter che il C risolve in :pixel non scrive
       # celle, e dopo il blit le celle del piano non si leggono più
