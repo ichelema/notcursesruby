@@ -165,21 +165,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 - Una lettura che il codice nuovo non usa più può fare anche da controllo di chiusura: `parent.dims` in
   `Visual#create_plane` rileggeva il puntatore del genitore e dava `ClosedError` se era stato chiuso dopo
   `Visual::Internal.options`, che ne aveva già salvato l'indirizzo. Nel lotto 49 il commit di ICH-757 l'ha tolta con
-  `parent_dims:` e ha lasciato solo `ctx.to_ptr`: un genitore chiuso in quel punto arrivava al C come puntatore liberato
-  (finding HIGH della prima review della PR #85, `f90a4a8`). Al posto di una lettura tolta resta la lettura del
-  puntatore dello stesso oggetto, nello stesso punto. Un puntatore salvato in una struct di opzioni prima di altro
+  `parent_dims:` e ha lasciato solo `ctx.to_ptr`: un genitore chiuso in quel punto arrivava al C come puntatore
+  liberato (finding HIGH della prima review della PR #85, `f90a4a8`). Al posto di una lettura tolta resta la lettura
+  del puntatore dello stesso oggetto, nello stesso punto. Un puntatore salvato in una struct di opzioni prima di altro
   codice Ruby (`Visual::Internal.options` in `vopts[:n]`) si rilegge subito prima della chiamata C che lo usa: dal
-  lotto 52 (ICH-762) `create_plane` lo fa come primo passo del blocco di `with_region`, prima di `refresh_frame!`,
-  che resta l'ultimo. La rilettura non chiude la finestra di un Fiber ripreso in un gestore `trap` (dentro `to_ptr`,
-  come in `create_child`). Nel lotto 55 (ICH-765) una rilettura sola non bastava: fra la geometria e il disegno gira
-  altro Ruby (`Plane#keeping_glyphs_whole`, `stream_aligner`), e la coda di `Internal.options` apre la finestra anche
-  senza regione. `blit`, `geometry`, `stream` e `Visual.blit_buffer` rileggono prima della geometria e prima del
-  disegno; dopo `ncvisual_geom` anche `ncplane_dim_x`, `ncplane_valign` e `ncplane_halign` prendono `plane.to_ptr`.
-  Dopo l'ultima rilettura la chiamata C riceve solo valori calcolati prima: un oggetto dell'utente passato al C
-  esegue il suo `to_int` dentro la conversione di ruby-ffi, dopo la rilettura (`blit_bgrx` e `blit_rgb_loose`
-  calcolano `linesize` e `alpha` come Integer veri; per `Util.integer!` c'è ICH-773). Le spec intercettano la
-  chiamata C con uno stub che solleva se riceve il piano chiuso: lo stub vede gli argomenti Ruby prima della
-  conversione, quindi un `to_int` che chiude si prova controllando che gli argomenti siano `Integer` veri.
+  lotto 52 (ICH-762) `create_plane` lo fa come primo passo del blocco di `with_region`, prima di `refresh_frame!`, che
+  resta l'ultimo. La rilettura non chiude la finestra di un Fiber ripreso in un gestore `trap` (dentro `to_ptr`, come
+  in `create_child`). Nel lotto 55 (ICH-765) una rilettura sola non bastava: fra la geometria e il disegno gira altro
+  Ruby (`Plane#keeping_glyphs_whole`, `stream_aligner`), e la coda di `Internal.options` apre la finestra anche senza
+  regione. `blit`, `geometry`, `stream` e `Visual.blit_buffer` rileggono prima della geometria e prima del disegno;
+  dopo `ncvisual_geom` anche `ncplane_dim_x`, `ncplane_valign` e `ncplane_halign` prendono `plane.to_ptr`. Dopo
+  l'ultima rilettura la chiamata C riceve solo valori calcolati prima: un oggetto dell'utente passato al C esegue il
+  suo `to_int` dentro la conversione di ruby-ffi, dopo la rilettura (dal lotto 57, ICH-773, `Util.integer!` e gli
+  altri controlli rifiutano gli interi finti, e `blit_bgrx` e `blit_rgb_loose` passano al C `cols * 4` e `alpha` già
+  validati; le altre vie sono in ICH-780). Le spec intercettano la chiamata C con uno stub che solleva se riceve il
+  piano chiuso: lo stub vede gli argomenti Ruby prima della conversione, quindi un `to_int` che chiude si prova
+  controllando che gli argomenti siano `Integer` veri.
 - Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
   prima della chiamata C che può romperlo, e lo toglie solo chi l'ha scritto: un oggetto nuovo per chiamata, e
   `frame_restored(mark)` lo toglie solo se è ancora quello. Un booleano scritto dopo il C, o tolto senza guardare chi
@@ -878,6 +879,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   scatta mai per larghezza, e `:scale_hires` dà la stessa geometria di `:scale`; su sixel con celle alte meno di 6
   pixel anche `:none` può dare l'errore «degenere», quindi lo YARD non scrive «solo» o «mai» per quel caso.
   Fuori dal lotto: `Visual#stream` senza `plane:` ha lo stesso difetto (ICH-775).
+- I controlli dei valori dell'utente usano `Integer ===`, `Float ===`, `Symbol ===` e `NilClass ===` (`Module#===`,
+  che un oggetto non può ingannare), non `is_a?`: un oggetto che ridefinisce `is_a?(Integer)` arrivava al C, e
+  ruby-ffi ne chiama `to_int` nella conversione degli argomenti, dopo la lettura dei puntatori (lotto 57, ICH-773,
+  scelta dell'utente del 2026-12-18; scartato restituire `Integer(value)`, perché i chiamanti che ignorano il ritorno
+  passerebbero ancora il finto al C). I messaggi d'errore di questi controlli leggono la classe con `Util.class_name`
+  (`Kernel#class` e `Module#to_s` con `bind_call`) e mostrano una `String` con `String#inspect` legato, senza chiamare
+  metodi dell'argomento. `Util.float!` resta duck-typed (accetta `ActiveSupport::Duration` e un `Delegator` che si
+  dichiara `Numeric`) e decide dall'esito delle chiamate a `is_a?(Numeric)`, `real?` e `to_f`, non da `respond_to?`:
+  un `NoMethodError` diventa `TypeError` solo se ha l'argomento come destinatario e il nome del metodo chiesto
+  (`Util.missing_on?`). Scartati nelle review della PR #93: `Numeric ===` (accettava una sottoclasse che nega
+  `is_a?(Numeric)`), `Kernel ===` (rifiutava i `Delegator`) e `Kernel#respond_to?` legato (rifiutava un `to_f` servito
+  da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C sono in ICH-780.
 
 ## Review
 
@@ -1049,3 +1062,9 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   `pxoffy: 13`. Per un comportamento del C che dipende da molte opzioni (scaling, celle, protocollo, posizione) il
   testo non promette la riuscita e non dà misure generali: dice da cosa dipende, dà un esempio con tutte le
   condizioni e rimanda alla misura effettiva (`Visual#geometry`). Così si chiude la classe al primo giro.
+- Un controllo di tipo duck-typed corretto un finding alla volta apre a ogni giro un caso nuovo: nella PR #93 (lotto
+  57) tre dei quattro giri di review hanno trovato in `Util.float!` un proxy ostile nuovo (`BasicObject`, `Delegator`,
+  `method_missing`, `respond_to_missing?` che mente), e ogni fix ne rompeva un altro. Prima di correggere un controllo
+  di tipo, scrivi la tabella degli input (valori del core, sottoclasse, duck, `Delegator`, `BasicObject`,
+  `method_missing`, introspezione che mente, errore nato dentro il metodo) con l'esito voluto per ciascuno, e provala
+  tutta nelle spec dello stesso commit.

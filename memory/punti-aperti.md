@@ -42,12 +42,14 @@ voce.
   4.0.9, ordine casuale», seme 1004: `spec/notcurses/ui/background_spec.rb:95` («controlla gli argomenti prima di
   avviare un Ractor», `Ractor.count` 2 al posto di 1). In locale `subprocess_spec.rb` con `bin/spec31` e
   `background_spec.rb` con `--order rand:1004` passano; il rilancio dei job falliti è verde. Causa non trovata;
-  ipotesi non provate: il carico della CI (timeout di 5 s), un fd chiuso dal GC durante la spec, un Ractor di una
-  spec precedente ancora vivo. `background_spec.rb:95` è fallito di nuovo, con lo stesso sintomo, nella suite in
-  ordine casuale del `bin/gate` del lotto 53 (2026-12-17, seme 7853, Ruby 4.0.7, in locale); `bin/gate --rand 7853`
-  con lo stesso seme è verde (2066 esempi, 0 fallimenti). Terza volta nella CI della PR #91 (lotto 55, 2026-12-18,
-  job «Ruby 4.0.9, ordine casuale», seme 15811, commit `0558855`): in locale `background_spec.rb` con
-  `--order rand:15811` è verde (39 esempi), e la CI del commit successivo è verde su tutta la matrice.
+  ipotesi non provate: il carico della CI (timeout di 5 s), un fd chiuso dal GC durante la spec, un Ractor di una spec
+  precedente ancora vivo. `background_spec.rb:95` è fallito di nuovo, con lo stesso sintomo, nella suite in ordine
+  casuale del `bin/gate` del lotto 53 (2026-12-17, seme 7853, Ruby 4.0.7, in locale); `bin/gate --rand 7853` con lo
+  stesso seme è verde (2066 esempi, 0 fallimenti). Terza volta nella CI della PR #91 (lotto 55, 2026-12-18, job «Ruby
+  4.0.9, ordine casuale», seme 15811, commit `0558855`): in locale `background_spec.rb` con `--order rand:15811` è
+  verde (39 esempi), e la CI del commit successivo è verde su tutta la matrice. Quarta volta nella CI della PR #93
+  (lotto 57, 2026-12-18, job «Ruby 4.0.9, ordine casuale», seme 43998, commit `e4fe370`, `Ractor.count` 2 al posto di
+  1): in locale `background_spec.rb` con `--order rand:43998` è verde (39 esempi), e il rilancio del job è verde.
 - **Esempio instabile in `spec/integration/run_child_spec.rb:80`** («se il figlio esce e un nipote tiene aperto
   l'output, dopo grace secondi ferma anche il nipote orfano»). Nel primo `bin/gate` del lotto 50 (2026-12-15, suite
   con la coverage in 2 processi) `gone?` ha visto il nipote ancora vivo: `expected true, got false`. La spec da sola
