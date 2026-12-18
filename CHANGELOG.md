@@ -127,8 +127,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   consigli. Lo YARD di `Visual#blit` e `Visual#geometry` promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
 - Un argomento intero dell'utente che ridefinisce `is_a?(Integer)` solleva `TypeError` «… deve essere Integer»
   in ogni metodo che controlla gli interi (`Util.integer!`, `int!`, `uint!`, `uint8!` e gli altri), in `y:` e `x:`
-  di `Plane#putstr` e affini (anche sullo stdplane che scorre), in `Tabbed#rotate` e, come `egc` intero, in
-  `Plane#putegc` e `Cell.new(egc:)`, senza chiamare i suoi metodi da intero (`to_int`, `chr`, `coerce`) né il C (ICH-773). Prima
+  di `Plane#putstr` e affini e in `Tabbed#rotate`, senza chiamare i suoi metodi da intero (`to_int`, `coerce`) né
+  il C (ICH-773). Sullo stdplane che scorre `x:` è rifiutato prima del render che anticipa l'a capo. Come `egc` di
+  `Plane#putegc` e `Cell.new(egc:)` lo stesso oggetto solleva `TypeError` «egc deve essere String», senza che ne
+  venga chiamato `chr`. Prima
   l'oggetto arrivava al C, e ruby-ffi ne chiamava `to_int` nella conversione degli argomenti, dopo la lettura dei
   puntatori: un `to_int` che chiudeva il piano faceva arrivare al C memoria liberata. Allo stesso modo le opzioni
   a simboli (`scale:`, `blitter:`, `align:`, `alpha:` e le altre) rifiutano con `ArgumentError` un valore che non

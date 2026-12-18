@@ -44,7 +44,8 @@ module NcHelpers
   # wrapper lo rifiuta senza chiamarne nessuno: ruby-ffi chiamerebbe il suo
   # to_int nella conversione degli argomenti, dopo la lettura dei puntatori.
   class FakeInteger
-    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    # @return [Array<Symbol, Array(Symbol, Module)>] metodi ricevuti, in
+    #   ordine; is_a? con la classe chiesta
     attr_reader :calls
 
     def initialize(value = 1)
@@ -52,7 +53,7 @@ module NcHelpers
       @calls = []
     end
 
-    def is_a?(klass) = seen(:is_a?) { klass == Integer || super }
+    def is_a?(klass) = seen([:is_a?, klass]) { klass == Integer || super }
     alias_method :kind_of?, :is_a?
 
     def to_int = seen(:to_int) { @value }
