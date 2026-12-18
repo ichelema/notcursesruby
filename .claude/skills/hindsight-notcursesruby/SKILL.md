@@ -56,6 +56,22 @@ Ultima versione: v<X.Y.Z> del <AAAA-MM-GG>. [Unreleased] ha voci non rilasciate,
 - Scrivi il paragrafo anche nel retain di un rilascio e di una issue chiusa fuori dai lotti: anche
   questi eventi cambiano le righe.
 
+### Struttura e fatti superati
+
+Le pagine del bank scelgono a ogni riscrittura 20–30 fatti fra centinaia: un fatto vecchio può
+tornare in una pagina anche quando un fatto nuovo lo smentisce (controllo del 2026-12-18).
+
+- **Struttura**: la pagina «Components» poggia su un fatto datato, «Mappa dei componenti di
+  notcursesruby al <AAAA-MM-GG>», con file, classi e collegamenti. È un'eccezione al divieto di
+  salvare fatti già nel codice: senza la mappa la pagina indovina la struttura dalle correzioni dei
+  bug. Quando un lotto aggiunge, sposta, rinomina o rimuove un file di `lib/`, una classe pubblica o
+  uno script di `bin/`, scrivi nel `content` una riga datata:
+  «Struttura al <AAAA-MM-GG>: <nome nuovo e path> sostituisce <nome vecchio e path>».
+- **Fatto superato**: quando una pagina riporta un fatto superato, correggi il fatto alla fonte con
+  `mcp__hindsight__update_memory`. Lascia la frase vecchia al passato e aggiungi l'esito con la data
+  e la issue, per esempio «Esito: il lotto 49 (ICH-757) ha tolto il workaround». Scrivi solo un
+  esito controllato sul codice o in git.
+
 ## Reflect
 
 **Reflect** (`mcp__hindsight__reflect`) quando serve una sintesi o un giudizio su molte memorie, non
@@ -122,6 +138,20 @@ un'eccezione al divieto dei comandi shell di `CLAUDE.md`.
   Tieni `mental_model_max_tokens` sopra la misura del testo: oltre il limite il refresh `delta`
   toglie blocchi per liberare spazio, anche lezioni ancora valide. Con 1024 il refresh del
   2026-12-18 ha tolto 19 paragrafi su 35.
+
+- **Modalità** (`trigger.mode`): le 5 pagine e il mental model sono elenchi e stanno in modalità
+  `full`, che riscrive la pagina da zero a ogni refresh. La modalità non sta in
+  `hindsight.config.json`, e `seed` e `seed-kp` creano in `delta`: dopo un `seed` porta a `full`
+  ogni pagina creata. Gli id `mm-...` si leggono con una richiesta GET a `/mental-models`.
+
+  ```bash
+  curl -fsS -X PATCH http://127.0.0.1:8888/v1/default/banks/notcursesruby/mental-models/<mm_id> \
+    -H 'Content-Type: application/json' -d '{"trigger": {"mode": "full"}}'
+  ```
+
+  Con `delta` il refresh lavora per blocchi, e un elenco intero è un blocco solo: per cambiare una
+  voce il refresh sostituisce o toglie tutto l'elenco. L'11 dicembre 2026 «Components» è scesa così
+  da 9576 a 2127 caratteri (controllo del 2026-12-18).
 
 - **Controllo**: rileggi dal bank il valore cambiato e confrontalo con il file. Le mission si
   leggono con `curl -fsS http://127.0.0.1:8888/v1/default/banks/notcursesruby/config`, una pagina
