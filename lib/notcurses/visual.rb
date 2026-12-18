@@ -1304,9 +1304,13 @@ module Notcurses
             begin
               vopts[:n] = newn
               geom = FFI::NcVgeom.new
-              if !FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative? && geom[:blitter] == FFI::NCBLIT_PIXEL
-                Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(newn))
+              if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
+                # ncvisual_blit rifarebbe lo stesso calcolo, fallirebbe e ne ripeterebbe il log (visual.c:1155-1160)
+                failed = "ncvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste " \
+                         "opzioni"
+                next ::FFI::Pointer::NULL
               end
+              Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(newn)) if geom[:blitter] == FFI::NCBLIT_PIXEL
               refresh_frame!(src, "Visual#create_plane") unless original # l'ultimo passo Ruby prima del C
               result = FFI.ncvisual_blit(ctx.to_ptr, src, vopts)
               drawn = !result.null?

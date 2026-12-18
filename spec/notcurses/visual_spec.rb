@@ -1160,10 +1160,21 @@ RSpec.describe Notcurses::Visual do
           expect(nc.stats.planes).to eq(before)
         end
 
-        it "dà un messaggio per causa: piano non creato, ncvisual_blit fallito" do
+        # Review della PR #90: ncvisual_blit rifà il calcolo di ncvisual_geom (visual.c:1155-1160) e ne ripete il log; con
+        # la geometria fallita il blit non parte.
+        it "con ncvisual_geom fallita non chiama ncvisual_blit, distrugge il piano e lo dice nel messaggio" do
+          expect(ffi).not_to receive(:ncvisual_blit)
           before = nc.stats.planes
           expect { visual.create_plane(rows: 2, cols: 2, blitter: :ascii, pxoffx: 1) }
-            .to raise_error(Notcurses::VisualError, /ncvisual_blit ha restituito NULL/)
+            .to raise_error(Notcurses::VisualError, /\Ancvisual_geom ha restituito un errore: il visual non si può disegnare/)
+          expect(nc.stats.planes).to eq(before)
+        end
+
+        it "dà un messaggio per causa: piano non creato, ncvisual_blit fallito" do
+          before = nc.stats.planes
+          allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
+          expect { visual.create_plane(rows: 2, cols: 2, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /\Ancvisual_blit ha restituito NULL\z/)
           expect(nc.stats.planes).to eq(before)
           allow(ffi).to receive_messages(ncplane_create: ::FFI::Pointer::NULL, ncpile_create: ::FFI::Pointer::NULL)
           expect { visual.create_plane(rows: 1, cols: 1, parent: nc.stdplane, blitter: :ascii) }
