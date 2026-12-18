@@ -1906,6 +1906,54 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-773, review della PR #93: sullo stdplane che scorre il controllo dell'a capo di write_text! chiedeva
+    # x.is_a?(Integer) e calcolava cols - x, dopo la lettura del puntatore e prima di coord!. Lo stdplane che scorre
+    # resta così per tutto il contesto: in un processo figlio.
+    it "putstr sullo stdplane che scorre rifiuta x: finto senza chiamarne i metodi e senza scrivere" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        class Fake
+          attr_reader :calls
+          def initialize = @calls = []
+          def is_a?(klass) = (@calls << :is_a?; klass == Integer || super)
+          def coerce(other) = (@calls << :coerce; [other, 1])
+          def to_int = (@calls << :to_int; 1)
+          def >=(other) = (@calls << :>=; true)
+          def <(other) = (@calls << :<; true)
+        end
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          fake = Fake.new
+          begin
+            std.putstr("ab", x: fake)
+            puts "nessun errore"
+          rescue TypeError => e
+            puts "errore #{e.message}"
+          end
+          puts "chiamate #{fake.calls.inspect}"
+          puts "contenuto #{std.contents.strip.inspect}"
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("errore x deve essere Integer", "chiamate []", 'contenuto ""')
+    end
+
+    # ICH-773, review della PR #93: Cell.egc_with_graphemes! chiedeva egc.is_a?(Integer) e chiamava egc.chr dopo
+    # la lettura del puntatore di putegc. Il suo is_a?(String), che chiedono ancora egc_to_write! e Util.string!, è il
+    # caso delle stringhe di ICH-780.
+    it "putegc rifiuta un intero finto senza chiamarne chr né to_int e senza scrivere" do
+      with_parent(rows: 2, cols: 5) do |p|
+        fake = NcHelpers::FakeInteger.new(97)
+        expect { p.putegc(fake, y: 0, x: 0) }.to raise_error(TypeError, /egc deve essere String/)
+        expect(fake.calls - [:is_a?]).to be_empty
+        expect(p.contents).to eq("")
+      end
+    end
+
     it "putstr su un piano che non scorre rifiuta, senza scrivere, il testo che non entra nella riga" do
       with_parent(rows: 2, cols: 5) do |p|
         expect { p.putstr("123456", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /non entra/)
