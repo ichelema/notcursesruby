@@ -1502,7 +1502,10 @@ RSpec.describe Notcurses::Visual do
       def close_in_crop(plane)
         copies = []
         allow(described_class.const_get(:Internal)).to receive(:crop).and_wrap_original do |m, *args|
-          m.call(*args).tap { |copy| copies << copy.address }.tap { plane.close }
+          copy = m.call(*args)
+          copies << copy.address
+          plane.close
+          copy
         end
         copies
       end
@@ -1541,7 +1544,10 @@ RSpec.describe Notcurses::Visual do
         calls.each do |name, call|
           plane = nc.stdplane.create_child(rows: 4, cols: 4)
           reached = forbid_closed(plane)
-          allow(Notcurses::Util).to receive(:scale_value).and_wrap_original { |m, *args| plane.close.then { m.call(*args) } }
+          allow(Notcurses::Util).to receive(:scale_value).and_wrap_original do |m, *args|
+            plane.close
+            m.call(*args)
+          end
           expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name.to_s
           expect(reached).to be_empty, name.to_s
         end
