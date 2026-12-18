@@ -125,22 +125,22 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   C fallisce dopo una geometria riuscita (per esempio un'immagine di 1000x1 pixel con `blitter: :half` su un piano
   di 4x10 celle, che `scale: :scale` riduce a 0 colonne), il messaggio è «ncvisual_blit ha restituito NULL», senza
   consigli. Lo YARD di `Visual#blit` e `Visual#geometry` promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
-- Un argomento intero dell'utente che ridefinisce `is_a?(Integer)` solleva `TypeError` «… deve essere Integer»
-  in ogni metodo che controlla gli interi (`Util.integer!`, `int!`, `uint!`, `uint8!` e gli altri), in `y:` e `x:`
-  di `Plane#putstr` e affini e in `Tabbed#rotate`, senza chiamare i suoi metodi da intero (`to_int`, `coerce`) né
-  il C (ICH-773). Sullo stdplane che scorre `x:` è rifiutato prima del render che anticipa l'a capo. Come `egc` di
-  `Plane#putegc` e `Cell.new(egc:)` lo stesso oggetto solleva `TypeError` «egc deve essere String», senza che ne
-  venga chiamato `chr`. Prima
-  l'oggetto arrivava al C, e ruby-ffi ne chiamava `to_int` nella conversione degli argomenti, dopo la lettura dei
-  puntatori: un `to_int` che chiudeva il piano faceva arrivare al C memoria liberata. Allo stesso modo le opzioni
-  a simboli (`scale:`, `blitter:`, `align:`, `alpha:` e le altre) rifiutano con `ArgumentError` un valore che non
-  è un `Symbol` né una costante C della tabella senza chiamarne `==`, `hash` o `eql?`, e i numeri reali
-  (`timeout:`, `seconds`, `radians` e gli altri) sollevano `TypeError` se il loro `to_f` non restituisce un
-  `Float`. Questi errori non chiamano più metodi dell'argomento per scrivere il messaggio: prima un argomento
-  derivato da `BasicObject` dava `NoMethodError` (controlli degli interi e dei numeri reali, `Tabbed#rotate`,
-  opzioni a simboli), e un `inspect` o un `to_s` dell'utente che solleva sostituiva l'`ArgumentError` (opzioni a
-  simboli con una `String`, numeri reali non finiti o fuori intervallo). Un oggetto che si dichiara `Numeric` con un `to_f` corretto
-  (per esempio `2.seconds` di ActiveSupport) resta valido.
+- Un argomento intero dell'utente che ridefinisce `is_a?(Integer)` solleva `TypeError` «… deve essere Integer» in ogni
+  metodo che controlla gli interi (`Util.integer!`, `int!`, `uint!`, `uint8!` e gli altri), in `y:` e `x:` di
+  `Plane#putstr` e affini e in `Tabbed#rotate`, senza chiamare i suoi metodi da intero (`to_int`, `coerce`): il valore
+  non arriva più al C (ICH-773). Sullo stdplane che scorre `x:` è rifiutato prima del render che anticipa l'a capo.
+  Come `egc` di `Plane#putegc` e `Cell.new(egc:)` lo stesso oggetto solleva `TypeError` «egc deve essere String»,
+  senza che ne venga chiamato `chr`. Prima l'oggetto arrivava al C, e ruby-ffi ne chiamava `to_int` nella conversione
+  degli argomenti, dopo la lettura dei puntatori: un `to_int` che chiudeva il piano faceva arrivare al C memoria
+  liberata. Allo stesso modo le opzioni a simboli (`scale:`, `blitter:`, `align:`, `alpha:` e le altre) rifiutano con
+  `ArgumentError` un valore che non è un `Symbol` né una costante C della tabella senza chiamarne `==`, `hash` o
+  `eql?`, e i numeri reali (`timeout:`, `seconds`, `radians` e gli altri) sollevano `TypeError` se il loro `to_f` non
+  restituisce un `Float`. Questi errori non chiamano più metodi dell'argomento per scrivere il messaggio: prima un
+  argomento derivato da `BasicObject` dava `NoMethodError` (controlli degli interi e dei numeri reali,
+  `Tabbed#rotate`, opzioni a simboli), e un `inspect` o un `to_s` dell'utente che solleva sostituiva l'`ArgumentError`
+  (opzioni a simboli con una `String`, numeri reali non finiti o fuori intervallo). Un numero reale a cui manca
+  `real?` o `to_f` dà `TypeError`, non `NoMethodError`. Un oggetto che si dichiara `Numeric` e ha `real?` e un `to_f`
+  corretto (per esempio `2.seconds` di ActiveSupport, o un `SimpleDelegator` che si dichiara `Numeric`) resta valido.
 
 ### Changed
 

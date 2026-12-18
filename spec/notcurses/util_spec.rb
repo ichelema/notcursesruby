@@ -62,6 +62,34 @@ RSpec.describe Notcurses::Util do
         expect { described_class.float!(value, "t") }.to raise_error(TypeError, /t deve essere un numero reale, non /)
       end
     end
+
+    # Terza review della PR #93, finding 1 e 4: un vero Numeric senza real? o senza to_f dava NoMethodError, e
+    # Numeric === accettava una sottoclasse che non si dichiara Numeric.
+    it "float! solleva TypeError per un Numeric senza real? o to_f e per uno che non si dichiara Numeric" do
+      without_real = Class.new(Numeric) do
+        undef_method :real?
+        def to_f = 1.25
+      end
+      without_to_f = Class.new do
+        def is_a?(klass) = klass == Numeric || super
+        def real? = true
+      end
+      not_numeric = Class.new(Numeric) do
+        def is_a?(klass) = klass != Numeric && super
+        def to_f = 1.25
+      end
+      [without_real.new, Numeric.new, without_to_f.new, not_numeric.new].each do |value|
+        expect { described_class.float!(value, "t") }.to raise_error(TypeError, /t deve essere un numero reale, non /)
+      end
+    end
+
+    # Terza review della PR #93, finding 2: Kernel === rifiutava un proxy derivato da BasicObject (Delegator) che
+    # si dichiara Numeric e ha real? e to_f.
+    it "float! accetta un SimpleDelegator che si dichiara Numeric" do
+      require "delegate"
+      proxy = Class.new(SimpleDelegator) { def is_a?(klass) = klass == Numeric || super }.new(1.25)
+      expect(described_class.float!(proxy, "t")).to eql(1.25)
+    end
   end
 
   # Review mirata della PR #93, finding 1 e 3: enum_value chiamava inspect di una String rifiutata, float! to_s del
@@ -90,6 +118,7 @@ RSpec.describe Notcurses::Util do
 
     it "float! mostra ancora il valore dei numeri del core" do
       expect { described_class.float!(2, "t", 0.0..1.0) }.to raise_error(ArgumentError, /t = 2 fuori dall'intervallo/)
+      expect { described_class.float!(1.5, "t", 0.0..1.0) }.to raise_error(ArgumentError, /t = 1\.5 fuori dall'intervallo/)
       expect { described_class.float!(Rational(3, 2), "t", 0.0..1.0) }.to raise_error(ArgumentError, %r{t = 3/2 fuori})
     end
   end
