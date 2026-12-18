@@ -519,7 +519,10 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_bgrx(data, plane:, rows:, cols:, rowstride: nil, **options)
       buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
-      blit_buffer(plane, rows, cols, "ncblit_bgrx", options, pixels: buf) { |vopts| FFI.ncblit_bgrx(buf, cols * 4, vopts) }
+      # un Integer vero prima di blit_buffer: dopo la sua rilettura del piano il blocco non esegue codice di un
+      # oggetto dell'utente, come il to_int che ruby-ffi chiama nella conversione (ICH-765)
+      linesize = Integer(cols) * 4
+      blit_buffer(plane, rows, cols, "ncblit_bgrx", options, pixels: buf) { |vopts| FFI.ncblit_bgrx(buf, linesize, vopts) }
     end
 
     # Disegna pixel RGBx su un piano (+ncblit_rgb_loose+): 4 byte per pixel,
@@ -543,8 +546,11 @@ module Notcurses
     def self.blit_rgb_loose(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
       Util.uint8!(alpha, "alpha")
       buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
+      # Integer veri prima di blit_buffer, come in blit_bgrx (ICH-765)
+      linesize = Integer(cols) * 4
+      alpha = Integer(alpha)
       blit_buffer(plane, rows, cols, "ncblit_rgb_loose", options, pixels: buf) do |vopts|
-        FFI.ncblit_rgb_loose(buf, cols * 4, vopts, alpha)
+        FFI.ncblit_rgb_loose(buf, linesize, vopts, alpha)
       end
     end
 
@@ -613,9 +619,9 @@ module Notcurses
     # @raise [TypeError] se plane non è un Plane
     # @raise [VisualError] se la funzione C fallisce
     def self.blit_buffer(plane, rows, cols, what, options, pixels:, packed_alpha: nil)
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
-
       Guard.run do
+        raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+
         ctx = plane.context
         vopts = Internal.options(ctx, plane, **options)
         vopts[:leny] = rows
@@ -635,7 +641,13 @@ module Notcurses
             raise VisualError, "#{what}: ncvisual_from_#{packed_alpha ? "rgb_packed" : "rgba"} ha restituito NULL"
           end
 
-          Internal.keeping_glyphs_whole(ctx, plane, src, vopts) { yield vopts, src }
+          # riletto (ICH-765) prima della geometria e del disegno, come in Visual#blit: la coda di Internal.options e
+          # il controllo dei glifi larghi possono chiudere plane dopo che Internal.options ne ha salvato l'indirizzo
+          vopts[:n] = plane.to_ptr
+          Internal.keeping_glyphs_whole(ctx, plane, src, vopts) do
+            vopts[:n] = plane.to_ptr
+            yield vopts, src
+          end
         ensure
           # nessun metodo C prima della distruzione: un'eccezione asincrona al suo ritorno la salterebbe (ICH-736);
           # ncvisual_destroy(NULL) non fa niente (visual.c:1231-1232)
@@ -756,6 +768,9 @@ module Notcurses
           Internal.child!(vopts, plane, child)
           geom = FFI::NcVgeom.new
           rc = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
+            # riletto (ICH-765): la coda di Internal.options e il ritaglio della regione possono chiudere plane dopo
+            # che Internal.options ne ha salvato l'indirizzo
+            vopts[:n] = plane.to_ptr if plane
             r = FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom)
             geom[:pixy], geom[:pixx], geom[:begy], geom[:begx] = original if original
             r
@@ -763,7 +778,7 @@ module Notcurses
           Util.check!(rc, VisualError, "ncvisual_geom")
           # lo stesso rifiuto di blit su un piano esistente (ICH-750)
           if geom[:blitter] == FFI::NCBLIT_PIXEL && plane && !child
-            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr))
           end
           Geometry.new(geom)
         end
@@ -1216,7 +1231,11 @@ module Notcurses
           Internal.child!(vopts, plane, child)
           created = plane.nil? || child
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
+            # riletto (ICH-765), come in geometry, prima della geometria di Internal.keeping_glyphs_whole; e di nuovo
+            # prima del disegno, dopo il controllo dei glifi larghi, che esegue altro codice Ruby
+            vopts[:n] = plane.to_ptr if plane
             draw = lambda do
+              vopts[:n] = plane.to_ptr if plane
               refresh_frame!(src, "Visual#blit") unless original # la copia di una regione ha un frame suo
               FFI.ncvisual_blit(ctx.to_ptr, src, vopts)
             end
@@ -1485,6 +1504,8 @@ module Notcurses
           ctx = @context
           vopts = Internal.options(ctx, plane, **options)
           geom = FFI::NcVgeom.new
+          # riletto (ICH-765): la coda di Internal.options può chiudere plane dopo che ne ha salvato l'indirizzo
+          vopts[:n] = plane.to_ptr if plane
           # se ncvisual_geom fallisce, fallisce anche il primo ncvisual_blit, prima del resize (visual.c:1155-1160)
           rc = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom)
           blitter = rc.negative? ? nil : geom[:blitter]
@@ -1493,10 +1514,14 @@ module Notcurses
           # prima, e il piano resta com'era (ICH-750)
           raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" if plane && !blitter
           if plane && blitter == FFI::NCBLIT_PIXEL
-            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr)) # riletto dopo ncvisual_geom (ICH-765)
             realign = stream_aligner(plane, vopts)
           end
           fn = stream_function(ctx, block, realign)
+          # riletto di nuovo prima di refresh_frame!, l'ultimo passo Ruby (ICH-765): stream_aligner e stream_function
+          # eseguono codice Ruby dopo la geometria. Il C copia le opzioni all'avvio e i frame dopo il primo usano la
+          # copia (ffmpeg.c:501); nel blocco i piani non si chiudono
+          vopts[:n] = plane.to_ptr if plane
           refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
           errors = ctx.callback_errors.size
           @stream_depth = ctx.thread_callback_depth # i callback aperti dallo stream sono più profondi
@@ -1844,9 +1869,10 @@ module Notcurses
           geom = FFI::NcVgeom.new
           next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
 
+          # dopo ncvisual_geom le chiamate C sul piano rileggono il suo puntatore, non vopts[:n] (ICH-765)
           if geom[:blitter] == FFI::NCBLIT_PIXEL
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
-            check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
             area, origin = plane.dims, plane.yx if symbolic
@@ -1863,10 +1889,10 @@ module Notcurses
           y = vopts[:y]
           x = vopts[:x]
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_VERALIGNED) != 0
-            y = FFI.ncplane_valign(vopts[:n], y, geom[:rpixy] / geom[:scaley])
+            y = FFI.ncplane_valign(plane.to_ptr, y, geom[:rpixy] / geom[:scaley])
           end
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_HORALIGNED) != 0
-            x = FFI.ncplane_halign(vopts[:n], x, geom[:rpixx] / geom[:scalex])
+            x = FFI.ncplane_halign(plane.to_ptr, x, geom[:rpixx] / geom[:scalex])
           end
           braille = geom[:blitter] == FFI::NCBLIT_BRAILLE
           plane.keeping_glyphs_whole(y, x, geom[:rcelly], geom[:rcellx], all: braille, &block)
