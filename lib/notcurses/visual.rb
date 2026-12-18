@@ -1240,9 +1240,12 @@ module Notcurses
     # seguito da {#blit} nel piano nuovo, che viene distrutto se il blit
     # fallisce. L'immagine parte dall'angolo del piano. Il piano è del chiamante.
     # Dopo la fine del media disegna l'ultimo frame, come {#blit}. Con :pixel
-    # il bitmap passa dal controllo di {#blit} su un piano esistente: un bitmap
-    # più largo del piano o degenere viene rifiutato prima del blit, e il piano
-    # nuovo viene distrutto (ICH-764).
+    # e lo scaling (scale: :stretch o :scale) il bitmap passa dal controllo di
+    # {#blit} su un piano esistente: un bitmap che con pxoffx occupa più
+    # colonne del piano, o degenere, viene rifiutato prima del blit con lo
+    # stesso errore di {#blit}, e il piano nuovo viene distrutto (ICH-764).
+    # Senza scaling un bitmap più grande del piano lo rifiuta già
+    # +ncvisual_geom+, con un altro messaggio.
     #
     # @param rows [Integer, nil] righe del piano, >= 1 (omesso con margins:)
     # @param cols [Integer, nil] colonne del piano, >= 1 (omesso con margins:)
@@ -1265,8 +1268,10 @@ module Notcurses
     # @yieldparam plane [Plane] (facoltativo) il piano, distrutto alla fine del blocco
     # @return [Plane] il piano; con un blocco, il valore del blocco
     # @raise [VisualError] se la creazione del piano o il blit falliscono;
-    #   prima del blit, se il bitmap :pixel è più largo del piano o degenere
-    #   (ICH-750, come in {#blit}); dopo la fine del media, come in {#blit}
+    #   prima del blit, con :pixel e lo scaling, se il bitmap occupa più
+    #   colonne del piano o è degenere (ICH-750, come in {#blit}); se
+    #   +ncvisual_geom+ fallisce (per esempio, senza scaling, un bitmap :pixel
+    #   più grande del piano); dopo la fine del media, come in {#blit}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, parent o il contesto sono chiusi
