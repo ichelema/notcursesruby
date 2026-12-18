@@ -1239,7 +1239,10 @@ module Notcurses
     # {Plane#create_child} sul genitore (o {Context#create_pile} senza parent:)
     # seguito da {#blit} nel piano nuovo, che viene distrutto se il blit
     # fallisce. L'immagine parte dall'angolo del piano. Il piano è del chiamante.
-    # Dopo la fine del media disegna l'ultimo frame, come {#blit}.
+    # Dopo la fine del media disegna l'ultimo frame, come {#blit}. Con :pixel
+    # il bitmap passa dal controllo di {#blit} su un piano esistente: un bitmap
+    # più largo del piano o degenere viene rifiutato prima del blit, e il piano
+    # nuovo viene distrutto (ICH-764).
     #
     # @param rows [Integer, nil] righe del piano, >= 1 (omesso con margins:)
     # @param cols [Integer, nil] colonne del piano, >= 1 (omesso con margins:)
@@ -1262,7 +1265,8 @@ module Notcurses
     # @yieldparam plane [Plane] (facoltativo) il piano, distrutto alla fine del blocco
     # @return [Plane] il piano; con un blocco, il valore del blocco
     # @raise [VisualError] se la creazione del piano o il blit falliscono;
-    #   dopo la fine del media, come in {#blit}
+    #   prima del blit, se il bitmap :pixel è più largo del piano o degenere
+    #   (ICH-750, come in {#blit}); dopo la fine del media, come in {#blit}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, parent o il contesto sono chiusi
@@ -1283,17 +1287,43 @@ module Notcurses
           opts, keep = Plane.build_options(context: ctx, rows: rows, cols: cols, y: y, x: x,
             margins: margins, name: name, fixed: fixed, autogrow: autogrow,
             vscroll: vscroll, resize: resize)
+          failed = nil
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
             # riletto (ICH-762): build_options (resize.respond_to?) e il ritaglio della regione possono chiudere
-            # parent dopo Internal.options, che ne ha salvato l'indirizzo; prima di refresh_frame!, l'ultimo passo
+            # parent dopo Internal.options, che ne ha salvato l'indirizzo
             vopts[:n] = parent.to_ptr if parent
-            refresh_frame!(src, "Visual#create_plane") unless original
-            FFI.ncvisualplane_create(ctx.to_ptr, opts, src, vopts)
+            # i passi di ncvisualplane_create (notcurses.h:3487-3513), con il controllo di Visual#blit su un piano
+            # esistente fra la creazione e il blit (ICH-764): dopo un blit :pixel degenere ncplane_destroy libera il
+            # TAM con le misure del piano e il processo abortisce (visual.c:1075-1095, internal.h:777-783)
+            newn = parent ? FFI.ncplane_create(vopts[:n], opts) : FFI.ncpile_create(ctx.to_ptr, opts)
+            if newn.null?
+              failed = "il piano non è stato creato (#{parent ? "ncplane_create" : "ncpile_create"} ha restituito NULL)"
+              next newn
+            end
+            drawn = false
+            begin
+              vopts[:n] = newn
+              geom = FFI::NcVgeom.new
+              if !FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative? && geom[:blitter] == FFI::NCBLIT_PIXEL
+                Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(newn))
+              end
+              refresh_frame!(src, "Visual#create_plane") unless original # l'ultimo passo Ruby prima del C
+              result = FFI.ncvisual_blit(ctx.to_ptr, src, vopts)
+              drawn = !result.null?
+              failed = "ncvisual_blit ha restituito NULL" unless drawn
+              result
+            ensure
+              # senza un blit riuscito il piano non arriva al chiamante: il distruttore è la prima chiamata, perché
+              # un'eccezione asincrona al ritorno di un'altra chiamata lo salterebbe
+              unless drawn
+                FFI.ncplane_destroy(newn)
+                ctx.planes_destroyed!
+              end
+            end
           end
           if ptr.null?
-            ctx.planes_destroyed!
             ctx.raise_callback_errors!
-            raise VisualError, "ncvisualplane_create ha restituito NULL (piano non creato o blit fallito)"
+            raise VisualError, failed
           end
           plane = Plane.new(ptr, owned: true, context: ctx)
           plane.adopt_options!(keep)

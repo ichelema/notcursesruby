@@ -885,7 +885,9 @@ RSpec.describe Notcurses::Visual do
               refused << [name, e.message]
             end
           end
+          planes = nc.stats.planes
           tp.enable { v.rotate(Math::PI / 2) }
+          expect(nc.stats.planes).to eq(planes) # ICH-764: create_plane distrugge il piano creato prima del rifiuto
           expect(refused.map(&:first)).to eq(calls.keys)
           refused.each { |name, message| expect(message).to match(/Visual#rotate/), "#{name}: #{message}" }
           plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) # finita la rotazione, la copia riesce
@@ -1053,7 +1055,7 @@ RSpec.describe Notcurses::Visual do
         allow(described_class.const_get(:Internal)).to receive(:options).and_wrap_original do |m, ctx, plane, **kw|
           m.call(ctx, plane, **kw).tap { plane.close }
         end
-        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        %i[ncplane_create ncpile_create ncvisual_blit].each { |c| expect(Notcurses::FFI).not_to receive(c) }
         expect { visual.create_plane(parent: parents[0], margins: [1, 2, 3]) }
           .to raise_error(Notcurses::ClosedError, /Plane/)
         expect { visual.create_plane(parent: parents[1], rows: 1, cols: 1, blitter: :ascii) }
@@ -1070,7 +1072,7 @@ RSpec.describe Notcurses::Visual do
           parent.close if name == :call
           super(name, *rest)
         end
-        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        %i[ncplane_create ncpile_create ncvisual_blit].each { |c| expect(Notcurses::FFI).not_to receive(c) }
         expect { visual.create_plane(parent: parent, rows: 1, cols: 1, blitter: :ascii, resize: resize) }
           .to raise_error(Notcurses::ClosedError, /Plane/)
       end
@@ -1083,7 +1085,7 @@ RSpec.describe Notcurses::Visual do
           (copy = m.call(*args)).tap { parent.close }
         end
         allow(Notcurses::FFI).to receive(:ncvisual_destroy).and_call_original
-        expect(Notcurses::FFI).not_to receive(:ncvisualplane_create)
+        %i[ncplane_create ncpile_create ncvisual_blit].each { |c| expect(Notcurses::FFI).not_to receive(c) }
         expect { visual.create_plane(parent: parent, rows: 1, cols: 1, blitter: :ascii, begy: 1) }
           .to raise_error(Notcurses::ClosedError, /Plane/)
         expect(Notcurses::FFI).to have_received(:ncvisual_destroy).with(copy)
@@ -1100,6 +1102,75 @@ RSpec.describe Notcurses::Visual do
         expect { visual.create_plane(rows: 2, cols: 2, x: :center) }.to raise_error(ArgumentError, /parent/)
         expect { visual.create_plane(rows: 0, cols: 2) }.to raise_error(ArgumentError)
         expect { visual.create_plane(rows: 2, cols: 2, parent: "std") }.to raise_error(TypeError)
+      end
+
+      # ICH-764: create_plane crea il piano, controlla la geometria :pixel come blit (check_pixel_fit!, ICH-750) e solo
+      # poi chiama ncvisual_blit; ogni uscita senza un blit riuscito distrugge il piano nuovo. Nel processo di rspec
+      # non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel con la geometria data. Sul
+      # terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
+      context "con il controllo :pixel fra la creazione del piano e il blit (ICH-764)" do
+        let(:error) { Class.new(StandardError) }
+
+        # from_rgba chiama ncvisual_geom senza contesto (le misure in pixel): il visual nasce prima degli stub, che
+        # toccano solo le chiamate con un contesto
+        before { visual }
+
+        def pixel_geom(**fields)
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
+            rc = original.call(*args)
+            next rc if args.first.nil?
+
+            {blitter: ffi::NCBLIT_PIXEL, cdimy: 16, cdimx: 8}.merge(fields).each { |field, value| args.last[field] = value }
+            rc
+          end
+        end
+
+        it "rifiuta una geometria :pixel degenere prima di ncvisual_blit e distrugge il piano, con e senza parent" do
+          pixel_geom(rcelly: 0, rcellx: 10, rpixy: 0, rpixx: 80)
+          expect(ffi).not_to receive(:ncvisual_blit)
+          before = nc.stats.planes
+          [{parent: nc.stdplane}, {}].each do |where|
+            expect { visual.create_plane(rows: 4, cols: 10, blitter: :ascii, **where) }
+              .to raise_error(Notcurses::VisualError, /bitmap :pixel degenere/)
+          end
+          expect(nc.stats.planes).to eq(before)
+        end
+
+        it "confronta il bitmap con le colonne del piano nuovo, non con quelle del genitore" do
+          pixel_geom(rcelly: 4, rcellx: 11, rpixy: 64, rpixx: 88)
+          expect(ffi).not_to receive(:ncvisual_blit)
+          before = nc.stats.planes
+          expect { visual.create_plane(rows: 4, cols: 10, parent: nc.stdplane, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /il bitmap :pixel occupa 11 colonne, il piano ne ha 10/)
+          expect(nc.stats.planes).to eq(before)
+        end
+
+        it "un'eccezione prima di ncvisual_blit distrugge il piano senza disegnarlo" do
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original { |original, *args| original.call(*args).tap { raise error if args.first } }
+          expect(ffi).not_to receive(:ncvisual_blit)
+          before = nc.stats.planes
+          expect { visual.create_plane(rows: 4, cols: 2, parent: nc.stdplane, blitter: :ascii) }.to raise_error(error)
+          expect(nc.stats.planes).to eq(before)
+        end
+
+        it "un'eccezione al ritorno di un ncvisual_blit riuscito distrugge il piano disegnato" do
+          allow(ffi).to receive(:ncvisual_blit).and_wrap_original { |original, *args| original.call(*args).tap { raise error } }
+          before = nc.stats.planes
+          expect { visual.create_plane(rows: 4, cols: 2, parent: nc.stdplane, blitter: :ascii) }.to raise_error(error)
+          expect(nc.stats.planes).to eq(before)
+        end
+
+        it "dà un messaggio per causa: piano non creato, ncvisual_blit fallito" do
+          before = nc.stats.planes
+          expect { visual.create_plane(rows: 2, cols: 2, blitter: :ascii, pxoffx: 1) }
+            .to raise_error(Notcurses::VisualError, /ncvisual_blit ha restituito NULL/)
+          expect(nc.stats.planes).to eq(before)
+          allow(ffi).to receive_messages(ncplane_create: ::FFI::Pointer::NULL, ncpile_create: ::FFI::Pointer::NULL)
+          expect { visual.create_plane(rows: 1, cols: 1, parent: nc.stdplane, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /il piano non è stato creato \(ncplane_create ha restituito NULL\)/)
+          expect { visual.create_plane(rows: 1, cols: 1, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /il piano non è stato creato \(ncpile_create ha restituito NULL\)/)
+        end
       end
     end
 
