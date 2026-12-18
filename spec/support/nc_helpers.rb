@@ -39,6 +39,43 @@ module NcHelpers
   # :notcurses_data. In un worktree il submodule non c'è: serve un link.
   DATA_DIR = File.expand_path("../../notcurses/data", __dir__)
 
+  # Intero finto dell'utente (ICH-773): si dichiara Integer con is_a? e
+  # kind_of? e scrive in calls ogni altro metodo che riceve. Il wrapper lo
+  # rifiuta senza chiamarne nessuno: ruby-ffi chiamerebbe il suo to_int nella
+  # conversione degli argomenti, dopo la lettura dei puntatori.
+  class FakeInteger
+    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    attr_reader :calls
+
+    def initialize(value = 1)
+      @value = value
+      @calls = []
+    end
+
+    def is_a?(klass) = klass == Integer || super
+    alias_method :kind_of?, :is_a?
+
+    def to_int = seen(:to_int) { @value }
+    def to_i = seen(:to_i) { @value }
+    def coerce(other) = seen(:coerce) { [other, @value] }
+    def <=>(other) = seen(:<=>) { @value <=> other }
+    def ==(other) = seen(:==) { @value == other }
+    def eql?(other) = seen(:eql?) { @value.eql?(other) }
+    def hash = seen(:hash) { @value.hash }
+    def >=(other) = seen(:>=) { @value >= other }
+    def <(other) = seen(:<) { @value < other }
+    def *(other) = seen(:*) { @value * other }
+    def remainder(other) = seen(:remainder) { @value.remainder(other) }
+    def zero? = seen(:zero?) { @value.zero? }
+
+    private
+
+    def seen(name)
+      @calls << name
+      yield
+    end
+  end
+
   module_function
 
   # @return [String] perché la suite non parte senza {DATA_DIR}, con il comando

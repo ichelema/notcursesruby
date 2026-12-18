@@ -1893,6 +1893,19 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-773: il percorso rapido del controllo di y: e x: (coord!) usava is_a?(Integer) e restituiva l'intero finto,
+    # dopo la lettura del puntatore: ruby-ffi ne chiamava to_int nella conversione, prima di ncplane_putstr_yx.
+    it "putstr rifiuta y: e x: finti senza chiamarne i metodi e senza scrivere" do
+      with_parent(rows: 3, cols: 10) do |p|
+        %i[y x].each do |axis|
+          fake = NcHelpers::FakeInteger.new(1)
+          expect { p.putstr("ab", axis => fake) }.to raise_error(TypeError, /#{axis} deve essere Integer/)
+          expect(fake.calls).to be_empty
+        end
+        expect(p.contents).to eq("")
+      end
+    end
+
     it "putstr su un piano che non scorre rifiuta, senza scrivere, il testo che non entra nella riga" do
       with_parent(rows: 2, cols: 5) do |p|
         expect { p.putstr("123456", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /non entra/)
