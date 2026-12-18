@@ -139,8 +139,9 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   argomento derivato da `BasicObject` dava `NoMethodError` (controlli degli interi e dei numeri reali,
   `Tabbed#rotate`, opzioni a simboli), e un `inspect` o un `to_s` dell'utente che solleva sostituiva l'`ArgumentError`
   (opzioni a simboli con una `String`, numeri reali non finiti o fuori intervallo). Un numero reale a cui manca
-  `real?` o `to_f` dà `TypeError`, non `NoMethodError`. Un oggetto che si dichiara `Numeric` e ha `real?` e un `to_f`
-  corretto (per esempio `2.seconds` di ActiveSupport, o un `SimpleDelegator` che si dichiara `Numeric`) resta valido.
+  `real?` o `to_f` dà `TypeError`, non `NoMethodError`; un `NoMethodError` sollevato dentro un `to_f` che c'è resta
+  tale. Un oggetto che si dichiara `Numeric` e ha `real?` e un `to_f` corretto, anche gestiti con `method_missing`
+  (per esempio `2.seconds` di ActiveSupport, o un `SimpleDelegator` che si dichiara `Numeric`) resta valido.
 
 ### Changed
 

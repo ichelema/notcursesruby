@@ -90,6 +90,42 @@ RSpec.describe Notcurses::Util do
       proxy = Class.new(SimpleDelegator) { def is_a?(klass) = klass == Numeric || super }.new(1.25)
       expect(described_class.float!(proxy, "t")).to eql(1.25)
     end
+
+    # Quarta review della PR #93, finding 1 e 2: conta l'esito della chiamata, non respond_to?. Un to_f gestito da
+    # method_missing va accettato, un to_f dichiarato da respond_to_missing? ma assente dà TypeError.
+    it "float! accetta un Numeric che gestisce to_f con method_missing" do
+      # senza respond_to_missing? di proposito: è il proxy che la review ha trovato rifiutato
+      dynamic = Class.new(Numeric) { def method_missing(name, *args) = (name == :to_f) ? 1.25 : super }.new # rubocop:disable Style/MissingRespondToMissing
+      expect(described_class.float!(dynamic, "t")).to eql(1.25)
+    end
+
+    it "float! solleva TypeError se respond_to_missing? dichiara un to_f che manca" do
+      lying = Class.new(Numeric) { def respond_to_missing?(name, include_all = false) = name == :to_f || super }.new
+      expect { described_class.float!(lying, "t") }.to raise_error(TypeError, /t deve essere un numero reale, non /)
+    end
+
+    it "float! lascia passare un NoMethodError nato dentro un to_f che esiste" do
+      inner = Class.new(Numeric) { def to_f = nil.undefined_method_in_to_f }.new
+      on_self = Class.new(Numeric) { def to_f = itself.undefined_helper }.new
+      by_hand = Class.new(Numeric) { def to_f = raise(NoMethodError, "sollevato da to_f") }.new
+      other_to_f = Class.new(Numeric) { def to_f = BasicObject.new.to_f }.new
+      expect { described_class.float!(inner, "t") }.to raise_error(NoMethodError, /undefined_method_in_to_f/)
+      expect { described_class.float!(on_self, "t") }.to raise_error(NoMethodError, /undefined_helper/)
+      expect { described_class.float!(by_hand, "t") }.to raise_error(NoMethodError, "sollevato da to_f")
+      expect { described_class.float!(other_to_f, "t") }.to raise_error(NoMethodError, /to_f/)
+    end
+
+    # Quarta review della PR #93, finding 3: dal fix della terza review float! non chiede respond_to? all'argomento,
+    # quindi una duck che lo ridefinisce per negare real? è accettata se real? e to_f funzionano.
+    it "float! accetta una duck che nega real? con il suo respond_to?" do
+      duck = Class.new do
+        def is_a?(klass) = klass == Numeric || super
+        def real? = true
+        def to_f = 1.25
+        def respond_to?(name, include_all = false) = name != :real? && super
+      end.new
+      expect(described_class.float!(duck, "t")).to eql(1.25)
+    end
   end
 
   # Review mirata della PR #93, finding 1 e 3: enum_value chiamava inspect di una String rifiutata, float! to_s del

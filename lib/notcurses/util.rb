@@ -124,9 +124,8 @@ module Notcurses
     MODULE_TO_S = Module.instance_method(:to_s)
     # String#inspect del core, per i messaggi di {enum_value}.
     STRING_INSPECT = String.instance_method(:inspect)
-    # Kernel#respond_to?, chiamato da {responds?} anche su un oggetto derivato
-    # da BasicObject.
-    KERNEL_RESPOND_TO = Kernel.instance_method(:respond_to?)
+    # BasicObject#equal? del core, per {missing_on?}.
+    BASIC_EQUAL = BasicObject.instance_method(:equal?)
 
     # Nome della classe di value per un messaggio d'errore, senza chiamare
     # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
@@ -135,13 +134,22 @@ module Notcurses
     # @return [String] nome della classe, come Module#to_s
     def class_name(value) = MODULE_TO_S.bind_call(KERNEL_CLASS.bind_call(value))
 
-    # true se value ha il metodo pubblico method, con Kernel#respond_to? del
-    # core: funziona anche per un oggetto derivato da BasicObject, che non ha
-    # respond_to? (ICH-773). Un Delegator risponde per l'oggetto che avvolge.
-    # @param value [BasicObject] valore da controllare
-    # @param method [Symbol] nome del metodo
+    # true se error dice che a value manca uno dei metodi names: un
+    # NoMethodError con value come destinatario e uno di quei nomi. Un
+    # NoMethodError nato dentro un metodo che value ha (su un altro oggetto, su
+    # un altro metodo, o sollevato a mano, senza destinatario) dà false
+    # (ICH-773).
+    # @param error [NoMethodError] errore da esaminare
+    # @param value [BasicObject] valore controllato
+    # @param names [Array<Symbol>] metodi chiesti a value
     # @return [Boolean]
-    def responds?(value, method) = KERNEL_RESPOND_TO.bind_call(value, method)
+    def missing_on?(error, value, *names)
+      return false unless names.include?(error.name)
+
+      BASIC_EQUAL.bind_call(error.receiver, value)
+    rescue ArgumentError # NameError#receiver: nessun destinatario
+      false
+    end
 
     # @param value [Object] valore da controllare
     # @param name [String] nome usato nel messaggio d'errore
@@ -247,13 +255,22 @@ module Notcurses
     #   restituisce un Float
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
-      # i metodi che servono si cercano con Kernel#respond_to? legato a value, che vale anche per un oggetto derivato
-      # da BasicObject (un Delegator): un metodo assente dà TypeError, non NoMethodError (ICH-773)
-      real = responds?(value, :is_a?) && value.is_a?(Numeric) && responds?(value, :real?) && value.real? &&
-        responds?(value, :to_f)
+      # conta l'esito della chiamata, non respond_to?: un proxy può gestire i metodi con method_missing. Un metodo che
+      # manca a value dà TypeError; un NoMethodError nato dentro un metodo che value ha si propaga (ICH-773)
+      real = begin
+        value.is_a?(Numeric) && value.real?
+      rescue NoMethodError => e
+        raise unless missing_on?(e, value, :is_a?, :real?)
+      end
       raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}" unless real
 
-      f = value.to_f
+      f = begin
+        value.to_f
+      rescue NoMethodError => e
+        raise unless missing_on?(e, value, :to_f)
+
+        raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
+      end
       # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
       raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
 
