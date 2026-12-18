@@ -118,6 +118,18 @@ module Notcurses
 
     # --- validazione ---
 
+    # Kernel#class e Module#to_s, chiamati da {class_name} senza passare dai
+    # metodi dell'oggetto.
+    KERNEL_CLASS = Kernel.instance_method(:class)
+    MODULE_TO_S = Module.instance_method(:to_s)
+
+    # Nome della classe di value per un messaggio d'errore, senza chiamare
+    # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
+    # da BasicObject e non averlo (ICH-773).
+    # @param value [BasicObject] valore rifiutato
+    # @return [String] nome della classe, come Module#to_s
+    def class_name(value) = MODULE_TO_S.bind_call(KERNEL_CLASS.bind_call(value))
+
     # @param value [Object] valore da controllare
     # @param name [String] nome usato nel messaggio d'errore
     # @param range [Range] intervallo ammesso
@@ -127,7 +139,7 @@ module Notcurses
     def integer!(value, name, range)
       # Integer === e non is_a?: un oggetto che ridefinisce is_a? arriverebbe al C, e ruby-ffi ne chiama to_int
       # nella conversione, dopo la lettura dei puntatori (ICH-773)
-      raise TypeError, "#{name} deve essere Integer, non #{value.class}" unless Integer === value
+      raise TypeError, "#{name} deve essere Integer, non #{class_name(value)}" unless Integer === value
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" unless range.cover?(value)
 
       value
@@ -223,12 +235,12 @@ module Notcurses
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
       unless value.is_a?(Numeric) && value.real?
-        raise TypeError, "#{name} deve essere un numero reale, non #{value.class}"
+        raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
       end
 
       f = value.to_f
       # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
-      raise TypeError, "#{name}: #{value.class}#to_f deve restituire un Float, non #{f.class}" unless Float === f
+      raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
       raise ArgumentError, "#{name} = #{value} non è un numero finito" unless f.finite?
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" if range && !range.cover?(f)
 
@@ -484,7 +496,12 @@ module Notcurses
       # solo un Symbol arriva a fetch: di un altro oggetto fetch chiamerebbe hash ed eql? (ICH-773)
       return table.fetch(value) if Symbol === value && table.key?(value)
 
-      raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
+      # inspect solo dei valori del core: di un altro oggetto basta la classe, letta senza chiamarne metodi
+      shown = case value
+      when Symbol, String, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
+      else "#<#{class_name(value)}>"
+      end
+      raise ArgumentError, "#{name} = #{shown} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
     end
 
     # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C

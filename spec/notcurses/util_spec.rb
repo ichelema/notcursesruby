@@ -39,10 +39,42 @@ RSpec.describe Notcurses::Util do
     end
   end
 
+  # Review della PR #93, finding 2: i messaggi d'errore chiamavano class e inspect dell'argomento rifiutato, e un
+  # oggetto derivato da BasicObject, che non li ha, dava NoMethodError al posto dell'eccezione del contratto.
+  describe "messaggi d'errore con un argomento derivato da BasicObject (ICH-773)" do
+    let(:proxy) { Class.new(BasicObject) { def is_a?(klass) = klass == ::Integer }.new }
+
+    it "int! solleva TypeError" do
+      expect { described_class.int!(proxy, "v") }.to raise_error(TypeError, /v deve essere Integer, non #<Class:/)
+    end
+
+    it "enum_value solleva ArgumentError" do
+      expect { described_class.enum_value(described_class::SCALES, proxy, "scale") }
+        .to raise_error(ArgumentError, /scale = #<#<Class:.*>> non valido: usa uno di :none/)
+    end
+  end
+
   describe "float! (ICH-773)" do
     it "solleva TypeError se to_f non restituisce un Float" do
       numeric = Class.new(Numeric) { def to_f = Rational(1, 2) }
       expect { described_class.float!(numeric.new, "t") }.to raise_error(TypeError, /t: .*#to_f deve restituire un Float/)
+    end
+
+    it "solleva TypeError se to_f restituisce un oggetto che si dichiara Float, senza chiamarne i metodi" do
+      calls = []
+      fake_float = Class.new(BasicObject) do
+        def initialize(calls) = @calls = calls
+        def is_a?(klass) = (@calls << :is_a?) && klass == ::Float
+        def finite? = (@calls << :finite?) && true
+      end.new(calls)
+      numeric = Class.new(Numeric) do
+        attr_accessor :result
+
+        def to_f = result
+      end.new
+      numeric.result = fake_float
+      expect { described_class.float!(numeric, "t") }.to raise_error(TypeError, /t: .*#to_f deve restituire un Float, non #<Class:/)
+      expect(calls).to be_empty
     end
 
     it "accetta un oggetto che si dichiara Numeric con un to_f che dà un Float, come ActiveSupport::Duration" do
