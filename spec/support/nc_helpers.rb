@@ -40,9 +40,9 @@ module NcHelpers
   DATA_DIR = File.expand_path("../../notcurses/data", __dir__)
 
   # Intero finto dell'utente (ICH-773): si dichiara Integer con is_a? e
-  # kind_of? e scrive in calls ogni altro metodo che riceve. Il wrapper lo
-  # rifiuta senza chiamarne nessuno: ruby-ffi chiamerebbe il suo to_int nella
-  # conversione degli argomenti, dopo la lettura dei puntatori.
+  # kind_of? e scrive in calls ogni metodo che riceve, is_a? compreso. Il
+  # wrapper lo rifiuta senza chiamarne nessuno: ruby-ffi chiamerebbe il suo
+  # to_int nella conversione degli argomenti, dopo la lettura dei puntatori.
   class FakeInteger
     # @return [Array<Symbol>] metodi ricevuti, in ordine
     attr_reader :calls
@@ -52,7 +52,7 @@ module NcHelpers
       @calls = []
     end
 
-    def is_a?(klass) = klass == Integer || super
+    def is_a?(klass) = seen(:is_a?) { klass == Integer || super }
     alias_method :kind_of?, :is_a?
 
     def to_int = seen(:to_int) { @value }
@@ -67,6 +67,7 @@ module NcHelpers
     def *(other) = seen(:*) { @value * other }
     def remainder(other) = seen(:remainder) { @value.remainder(other) }
     def zero? = seen(:zero?) { @value.zero? }
+    def chr(encoding) = seen(:chr) { @value.chr(encoding) }
 
     private
 

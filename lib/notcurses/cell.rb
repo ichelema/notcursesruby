@@ -109,7 +109,9 @@ module Notcurses
     #   cluster; nil al posto dei grapheme per un testo di un solo carattere, che
     #   è un solo grapheme
     def self.egc_with_graphemes!(value, name)
-      value = value.chr(Encoding::UTF_8) if value.is_a?(Integer)
+      # Integer === e non is_a?: Plane#putegc arriva qui dopo la lettura del puntatore, e il chr di un intero finto
+      # sarebbe codice dell'utente (ICH-773)
+      value = value.chr(Encoding::UTF_8) if Integer === value
       text = Util.string!(value, name)
       graphemes = text.grapheme_clusters if text.length > 1
       raise ArgumentError, "#{name} = #{value.inspect} contiene più di un grapheme cluster" if graphemes && graphemes.size > 1
