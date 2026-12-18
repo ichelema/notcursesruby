@@ -332,7 +332,8 @@ module Notcurses
     def rotate(amt)
       Guard.run do
         ptr = idle!
-        raise TypeError, "amt deve essere Integer, non #{amt.class}" unless amt.is_a?(Integer)
+        # Integer ===, come in Util.integer!: dopo la lettura del puntatore non gira codice di amt (ICH-773)
+        raise TypeError, "amt deve essere Integer, non #{Util.class_name(amt)}" unless Integer === amt
 
         count = FFI.nctabbed_tabcount(ptr)
         return self if count.zero?

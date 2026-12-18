@@ -4245,8 +4245,13 @@ module Notcurses
       # con l'autogrow ristretto da un callback di resize
       narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
+      # uno x: che non è Integer si rifiuta qui, con l'errore di coord!: la previsione dell'a capo lo prenderebbe per
+      # il cursore, e lo stdplane farebbe il render prima del rifiuto. Integer === e NilClass ===: dopo la lettura del
+      # puntatore non gira codice di x (ICH-773)
+      raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
+
       sync_scrolling_stdplane!(ptr, state) do
-        str.include?("\n") || total > state.cols - (x.is_a?(Integer) ? x : state.cursor[1])
+        str.include?("\n") || total > state.cols - (x || state.cursor[1])
       end
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
         Notcurses.strwidth(graphemes ? graphemes.first : str[0])
@@ -4452,9 +4457,9 @@ module Notcurses
     end
 
     # Come Util.integer!(value, name, 0...limit), senza creare l'intervallo
-    # quando il valore è valido.
+    # quando il valore è valido. Integer ===, come in Util.integer! (ICH-773).
     def coord!(value, name, limit)
-      (value.is_a?(Integer) && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
+      (Integer === value && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
     end
 
     # Controlla l'EGC di {#putegc} e restituisce il testo UTF-8 e le sue colonne.

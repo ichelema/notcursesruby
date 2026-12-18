@@ -118,6 +118,39 @@ module Notcurses
 
     # --- validazione ---
 
+    # Kernel#class e Module#to_s, chiamati da {class_name} senza passare dai
+    # metodi dell'oggetto.
+    KERNEL_CLASS = Kernel.instance_method(:class)
+    MODULE_TO_S = Module.instance_method(:to_s)
+    # String#inspect del core, per i messaggi di {enum_value}.
+    STRING_INSPECT = String.instance_method(:inspect)
+    # BasicObject#equal? del core, per {missing_on?}.
+    BASIC_EQUAL = BasicObject.instance_method(:equal?)
+
+    # Nome della classe di value per un messaggio d'errore, senza chiamare
+    # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
+    # da BasicObject e non averlo (ICH-773).
+    # @param value [BasicObject] valore rifiutato
+    # @return [String] nome della classe, come Module#to_s
+    def class_name(value) = MODULE_TO_S.bind_call(KERNEL_CLASS.bind_call(value))
+
+    # true se error dice che a value manca uno dei metodi names: un
+    # NoMethodError con value come destinatario e uno di quei nomi. Un
+    # NoMethodError nato dentro un metodo che value ha (su un altro oggetto, su
+    # un altro metodo, o sollevato a mano, senza destinatario) dà false
+    # (ICH-773).
+    # @param error [NoMethodError] errore da esaminare
+    # @param value [BasicObject] valore controllato
+    # @param names [Array<Symbol>] metodi chiesti a value
+    # @return [Boolean]
+    def missing_on?(error, value, *names)
+      return false unless names.include?(error.name)
+
+      BASIC_EQUAL.bind_call(error.receiver, value)
+    rescue ArgumentError # NameError#receiver: nessun destinatario
+      false
+    end
+
     # @param value [Object] valore da controllare
     # @param name [String] nome usato nel messaggio d'errore
     # @param range [Range] intervallo ammesso
@@ -125,7 +158,9 @@ module Notcurses
     # @raise [TypeError] se value non è Integer
     # @raise [ArgumentError] se value è fuori da range
     def integer!(value, name, range)
-      raise TypeError, "#{name} deve essere Integer, non #{value.class}" unless value.is_a?(Integer)
+      # Integer === e non is_a?: un oggetto che ridefinisce is_a? arriverebbe al C, e ruby-ffi ne chiama to_int
+      # nella conversione, dopo la lettura dei puntatori (ICH-773)
+      raise TypeError, "#{name} deve essere Integer, non #{class_name(value)}" unless Integer === value
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" unless range.cover?(value)
 
       value
@@ -216,16 +251,33 @@ module Notcurses
     # @param name [String] nome usato nel messaggio d'errore
     # @param range [Range, nil] intervallo ammesso, o nil per nessun limite
     # @return [Float]
-    # @raise [TypeError] se value non è Numeric reale
+    # @raise [TypeError] se value non è Numeric reale, o se il suo to_f non
+    #   restituisce un Float
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
-      unless value.is_a?(Numeric) && value.real?
-        raise TypeError, "#{name} deve essere un numero reale, non #{value.class}"
+      # conta l'esito della chiamata, non respond_to?: un proxy può gestire i metodi con method_missing. Un metodo che
+      # manca a value dà TypeError; un NoMethodError nato dentro un metodo che value ha si propaga (ICH-773)
+      real = begin
+        value.is_a?(Numeric) && value.real?
+      rescue NoMethodError => e
+        raise unless missing_on?(e, value, :is_a?, :real?)
       end
+      raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}" unless real
 
-      f = value.to_f
-      raise ArgumentError, "#{name} = #{value} non è un numero finito" unless f.finite?
-      raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" if range && !range.cover?(f)
+      f = begin
+        value.to_f
+      rescue NoMethodError => e
+        raise unless missing_on?(e, value, :to_f)
+
+        raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
+      end
+      # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
+      raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
+
+      # value nel messaggio solo se è un numero del core: il to_s di un altro Numeric è codice dell'utente (ICH-773)
+      shown = (Integer === value || Float === value || Rational === value) ? value : f
+      raise ArgumentError, "#{name} = #{shown} non è un numero finito" unless f.finite?
+      raise ArgumentError, "#{name} = #{shown} fuori dall'intervallo #{range}" if range && !range.cover?(f)
 
       f
     end
@@ -475,11 +527,20 @@ module Notcurses
     # @return [Integer] valore C
     # @raise [ArgumentError] se value non è una chiave né un valore di table
     def enum_value(table, value, name)
-      return value if value.is_a?(Integer) && table.value?(value)
+      return value if Integer === value && table.value?(value)
+      # solo un Symbol arriva alla tabella: di un altro oggetto la ricerca chiamerebbe hash ed eql? (ICH-773).
+      # I valori sono Integer, quindi nil vuol dire solo «chiave assente».
+      found = table[value] if Symbol === value
+      return found if found
 
-      table.fetch(value) do
-        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
+      # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
+      # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
+      shown = case value
+      when String then STRING_INSPECT.bind_call(value)
+      when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
+      else "#<#{class_name(value)}>"
       end
+      raise ArgumentError, "#{name} = #{shown} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
     end
 
     # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C

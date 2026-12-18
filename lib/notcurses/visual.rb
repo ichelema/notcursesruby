@@ -523,10 +523,7 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_bgrx(data, plane:, rows:, cols:, rowstride: nil, **options)
       buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
-      # un Integer vero prima di blit_buffer: dopo la sua rilettura del piano il blocco non esegue codice di un
-      # oggetto dell'utente, come il to_int che ruby-ffi chiama nella conversione (ICH-765)
-      linesize = Integer(cols) * 4
-      blit_buffer(plane, rows, cols, "ncblit_bgrx", options, pixels: buf) { |vopts| FFI.ncblit_bgrx(buf, linesize, vopts) }
+      blit_buffer(plane, rows, cols, "ncblit_bgrx", options, pixels: buf) { |vopts| FFI.ncblit_bgrx(buf, cols * 4, vopts) }
     end
 
     # Disegna pixel RGBx su un piano (+ncblit_rgb_loose+): 4 byte per pixel,
@@ -551,11 +548,8 @@ module Notcurses
     def self.blit_rgb_loose(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
       Util.uint8!(alpha, "alpha")
       buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
-      # Integer veri prima di blit_buffer, come in blit_bgrx (ICH-765)
-      linesize = Integer(cols) * 4
-      alpha = Integer(alpha)
       blit_buffer(plane, rows, cols, "ncblit_rgb_loose", options, pixels: buf) do |vopts|
-        FFI.ncblit_rgb_loose(buf, linesize, vopts, alpha)
+        FFI.ncblit_rgb_loose(buf, cols * 4, vopts, alpha)
       end
     end
 

@@ -287,6 +287,26 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
+    # ICH-773: rotate controllava amt con is_a?(Integer) dopo la lettura del puntatore, poi chiamava amt.remainder:
+    # un intero finto poteva chiudere il widget prima di nctabbed_rotate.
+    it "rotate rifiuta un intero finto senza chiamarne i metodi né nctabbed_rotate" do
+      tabbed = abc
+      fake = NcHelpers::FakeInteger.new(1)
+      expect(Notcurses::FFI).not_to receive(:nctabbed_rotate)
+      expect { tabbed.rotate(fake) }.to raise_error(TypeError, /amt deve essere Integer/)
+      expect(fake.calls).to be_empty
+      expect(names(tabbed)).to eq(%w[a b c])
+      tabbed.close
+    end
+
+    # Review della PR #93, finding 2: il messaggio chiamava amt.class, che un oggetto derivato da BasicObject non ha.
+    it "rotate rifiuta con TypeError un intero finto derivato da BasicObject" do
+      tabbed = abc
+      proxy = Class.new(BasicObject) { def is_a?(klass) = klass == ::Integer }.new
+      expect { tabbed.rotate(proxy) }.to raise_error(TypeError, /amt deve essere Integer, non #<Class:/)
+      tabbed.close
+    end
+
     it "senza tab rotate, next e prev non chiamano il C (nctabbed_rotate va in crash)" do
       tabbed = described_class.new(new_plane)
       expect(tabbed.rotate(5)).to equal(tabbed)
