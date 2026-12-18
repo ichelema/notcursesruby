@@ -2967,4 +2967,156 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       end
     end
   end
+
+  # ICH-769: con la geometria fallita il disegno C non parte e blit e blit_rgba sollevano l'errore della geometria
+  # (lo stesso di Visual#create_plane); geometry tiene il suo. blit(child: true) passa da ncvisual_blit e dà il
+  # messaggio NULL nuovo, con il consiglio su child: true. Terminale finto a pixel, celle 8x16.
+  describe "blit :pixel con la geometria fallita (ICH-769)" do
+    # ICH-769. Senza scaling il C rifiuta il bitmap più largo, più alto o con una cella in più di pxoffx/pxoffy:
+    # blit e blit_rgba danno il messaggio della geometria, create_plane lo dava già, geometry quello di sempre, e
+    # dims, yx e testo del piano restano com'erano.
+    def pixel_geometry_fail_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          cases = [
+            ['16x81 none', 16, 81, 4, 10, {scale: :none, blitter: :pixel}],
+            ['16x81 none_hires', 16, 81, 4, 10, {scale: :none_hires, blitter: :pixel}],
+            ['65x8 none', 65, 8, 4, 10, {scale: :none, blitter: :pixel}],
+            ['65x8 none_hires', 65, 8, 4, 10, {scale: :none_hires, blitter: :pixel}],
+            ['1x1 pxoffx1', 1, 1, 1, 1, {scale: :none, blitter: :pixel, pxoffx: 1}],
+            ['8x8 pxoffy4', 8, 8, 1, 10, {scale: :none, blitter: :pixel, pxoffy: 4}]
+          ]
+          cases.each do |name, rows, cols, prow, pcols, opts|
+            pl = nc.stdplane.create_child(rows: prow, cols: pcols, y: 2, x: 3)
+            pl.putstr(pcols >= 5 ? 'testo' : 'x', y: 0, x: 0)
+            before = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)]
+            rgba = "\xff".b * (rows * cols * 4)
+            Notcurses::Visual.from_rgba(rgba, rows: rows, cols: cols) do |v|
+              attempts = {
+                'blit' => -> { v.blit(plane: pl, **opts) },
+                'blit_rgba' => -> { Notcurses::Visual.blit_rgba(rgba, plane: pl, rows: rows, cols: cols, **opts) },
+                'create_plane' => -> { v.create_plane(rows: prow, cols: pcols, parent: nc.stdplane, y: 2, x: 3, **opts) },
+                'geometry' => -> { v.geometry(plane: pl, **opts) }
+              }
+              attempts.each do |method, call|
+                err = begin
+                  call.call
+                  nil
+                rescue Notcurses::Error => e
+                  e
+                end
+                same = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)] == before
+                puts "#{name} #{method}: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'} " \
+                     "piano_uguale #{same}"
+              end
+            end
+            pl.close
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-769. :scale_hires si comporta come :scale: con pxoffy: 5 e pxoffx: 5 il bitmap 40x50 occupa 11 colonne su un
+    # piano 4x10, come per :scale. blit, geometry e create_plane danno lo stesso VisualError.
+    def pixel_geometry_scale_hires_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          Notcurses::Visual.from_rgba("\xff".b * (40 * 50 * 4), rows: 40, cols: 50) do |v|
+            pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+            opts = {blitter: :pixel, scale: :scale_hires, pxoffy: 5, pxoffx: 5}
+            attempts = {
+              'blit' => -> { v.blit(plane: pl, **opts) },
+              'geometry' => -> { v.geometry(plane: pl, **opts) },
+              'create_plane' => -> { v.create_plane(rows: 4, cols: 10, parent: nc.stdplane, y: 2, x: 3, **opts) }
+            }
+            attempts.each do |method, call|
+              err = begin
+                call.call
+                nil
+              rescue Notcurses::Error => e
+                e
+              end
+              puts "#{method}: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'}"
+            end
+            pl.close
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    # ICH-769. blit(child: true) non passa da keeping_glyphs_whole: ncvisual_blit calcola la geometria e restituisce
+    # NULL; il messaggio perde lo stdplane e nomina il bitmap :pixel più grande del genitore.
+    def pixel_geometry_child_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          pl = nc.stdplane.create_child(rows: 4, cols: 10, y: 2, x: 3)
+          pl.putstr('testo', y: 0, x: 0)
+          before = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)]
+          Notcurses::Visual.from_rgba("\xff".b * (16 * 81 * 4), rows: 16, cols: 81) do |v|
+            err = begin
+              v.blit(plane: pl, child: true, blitter: :pixel, scale: :none)
+              nil
+            rescue Notcurses::Error => e
+              e
+            end
+            same = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)] == before
+            puts "child: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'} piano_uguale #{same}"
+          end
+          pl.close
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    cases = ["16x81 none", "16x81 none_hires", "65x8 none", "65x8 none_hires", "1x1 pxoffx1", "8x8 pxoffy4"]
+    plane_methods = %w[blit blit_rgba create_plane]
+    all_methods = %w[blit geometry create_plane]
+    [false, true].each do |kitty|
+      terminal = kitty ? "kitty" : "sixel"
+      pixel = kitty ? "kitty_animated" : "sixel"
+
+      it "senza scaling blit e blit_rgba danno l'errore della geometria e il piano resta com'era (#{terminal})" do
+        out, status, timed_out = run_child(pixel_geometry_fail_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "fine")
+        error = "VisualError: ncvisual_geom ha restituito un errore: " \
+                "il visual non si può disegnare nel piano con queste opzioni piano_uguale true"
+        cases.each do |name|
+          plane_methods.each do |method|
+            expect(out).to include("#{name} #{method}: #{error}")
+          end
+          expect(out).to include("#{name} geometry: VisualError: ncvisual_geom fallita (-1) piano_uguale true")
+        end
+      end
+
+      it "con :scale_hires e pxoffy/pxoffx: 5 blit, geometry e create_plane rifiutano 11 colonne su 10 (#{terminal})" do
+        out, status, timed_out = run_child(pixel_geometry_scale_hires_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "fine")
+        all_methods.each do |method|
+          expect(out[/^#{method}: .*$/].to_s).to include("VisualError",
+            "il bitmap :pixel occupa 11 colonne, il piano ne ha 10")
+        end
+      end
+
+      it "blit(child: true) con un bitmap :pixel più grande del genitore dà il messaggio NULL nuovo (#{terminal})" do
+        out, status, timed_out = run_child(pixel_geometry_child_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "fine")
+        line = out[/^child: .*$/].to_s
+        expect(line).to start_with("child: VisualError: ncvisual_blit ha restituito NULL (")
+        expect(line).to include("pxoffy/pxoffx con un blitter di celle?",
+          "con child: true, un bitmap :pixel senza scaling più grande del genitore?", "piano_uguale true")
+        expect(line).not_to include("stdplane")
+      end
+    end
+  end
 end

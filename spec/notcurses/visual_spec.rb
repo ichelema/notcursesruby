@@ -1475,6 +1475,142 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
+    # ICH-769: ncvisual_blit, ncblit_bgrx e ncblit_rgb_loose rifanno il calcolo di ncvisual_geom (visual.c:1155-1160)
+    # e ne ripetevano il log; con la geometria fallita il blocco del disegno non parte e l'errore è quello di
+    # Visual#create_plane, prima del C. blit(child: true) e blit senza piano restano il messaggio NULL di ncvisual_blit.
+    context "con la geometria fallita prima del disegno (ICH-769)" do
+      let(:geom_error) do
+        /\Ancvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste opzioni\z/
+      end
+
+      # from_rgba chiama ncvisual_geom senza contesto (le misure in pixel): il visual nasce prima delle spie
+      before { visual }
+
+      it "blit(plane:) con pxoffx e un blitter di celle: VisualError prima del C e piano invariato" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          NcHelpers.occupy_row(plane, 0)
+          NcHelpers.occupy_row(plane, 2)
+          before = NcHelpers.plane_snapshot(plane)
+          expect(ffi).not_to receive(:ncvisual_blit)
+          expect { visual.blit(plane: plane, blitter: :ascii, pxoffx: 1) }
+            .to raise_error(Notcurses::VisualError, geom_error)
+          expect(NcHelpers.plane_snapshot(plane)).to eq(before)
+        end
+      end
+
+      it "blit(plane:) con una regione: lo stesso errore, la copia distrutta e il piano invariato" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          NcHelpers.occupy_row(plane, 1)
+          before = NcHelpers.plane_snapshot(plane)
+          created = spy_created(:ncvisual_from_rgba)
+          destroyed = spy_destroyed
+          expect(ffi).not_to receive(:ncvisual_blit)
+          expect { visual.blit(plane: plane, blitter: :ascii, pxoffx: 1, begy: 1, begx: 1, leny: 2, lenx: 1) }
+            .to raise_error(Notcurses::VisualError, geom_error)
+          expect(created.size).to eq(1)
+          expect(destroyed).to include(created.first)
+          expect(NcHelpers.plane_snapshot(plane)).to eq(before)
+        end
+      end
+
+      it "i quattro Visual.blit_* non chiamano il C, distruggono il temporaneo e lasciano il piano com'era" do
+        rgb = rgbw.unpack("C*").each_slice(4).flat_map { |px| px.first(3) }.pack("C*")
+        size = {rows: 4, cols: 2, blitter: :ascii, pxoffx: 1}
+        calls = {
+          blit_rgba: ->(p) { described_class.blit_rgba(rgbw, plane: p, **size) },
+          blit_bgrx: ->(p) { described_class.blit_bgrx(rgbw, plane: p, **size) },
+          blit_rgb_loose: ->(p) { described_class.blit_rgb_loose(rgbw, plane: p, **size) },
+          blit_rgb_packed: ->(p) { described_class.blit_rgb_packed(rgb, plane: p, **size) }
+        }
+        created = %i[ncvisual_from_rgba ncvisual_from_rgb_packed].map { |c| spy_created(c) }
+        destroyed = spy_destroyed
+        %i[ncvisual_blit ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
+        calls.each do |name, call|
+          plane = nc.stdplane.create_child(rows: 4, cols: 10)
+          NcHelpers.occupy_row(plane, 0)
+          before = NcHelpers.plane_snapshot(plane)
+          created.each(&:clear)
+          destroyed.clear
+          expect { call.call(plane) }.to raise_error(Notcurses::VisualError, geom_error), name.to_s
+          temporaries = created.flatten
+          expect(temporaries.size).to eq(1), name.to_s
+          expect(temporaries - destroyed).to be_empty, name.to_s
+          expect(NcHelpers.plane_snapshot(plane)).to eq(before), name.to_s
+        ensure
+          plane&.close
+        end
+      end
+
+      it "blit senza plane e con child: true dà il messaggio NULL nuovo, senza stdplane" do
+        calls = {
+          "senza plane" => -> { visual.blit(blitter: :ascii, pxoffx: 1) },
+          "child: true" => -> { visual.blit(plane: nc.stdplane, child: true, blitter: :ascii, pxoffx: 1) }
+        }
+        calls.each do |name, call|
+          expect { call.call }.to raise_error(Notcurses::VisualError) do |error|
+            expect(error.message).to start_with("ncvisual_blit ha restituito NULL ("), name
+            expect(error.message).to include("pxoffy/pxoffx con un blitter di celle?",
+              "con child: true, un bitmap :pixel senza scaling più grande del genitore?"), name
+            expect(error.message).not_to include("stdplane"), name
+          end
+        end
+      end
+
+      # Review della PR #92: con plane: senza child: la geometria è già riuscita quando ncvisual_blit restituisce NULL
+      # (per esempio un'immagine di 1000x1 pixel con scale: :scale, che lo scaling riduce a 0 colonne), e i consigli
+      # sulla geometria non c'entrano.
+      it "blit(plane:) con ncvisual_blit NULL dopo la geometria dà il messaggio senza consigli" do
+        nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
+          allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
+          expect { visual.blit(plane: plane, blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /\Ancvisual_blit ha restituito NULL\z/)
+        end
+      end
+
+      # Il log di notcurses va su stderr, che run_child unisce a stdout: una riga sola per chiamata dopo il fix.
+      it "con la geometria fallita il log di notcurses ha una sola riga per ciascuno dei cinque blit" do
+        options = NcHelpers::CONTEXT_OPTIONS.merge(loglevel: :error)
+        script = "OPTIONS = #{options.inspect}\n" + <<~'RUBY'
+          require "notcurses"
+          $stdout.sync = true
+          Notcurses::Context.open(**OPTIONS) do |nc|
+            plane = nc.stdplane.create_child(rows: 4, cols: 10)
+            rgba = ([255, 0, 0, 255] * 8).pack("C*")
+            packed = ([255, 0, 0] * 8).pack("C*")
+            size = {rows: 4, cols: 2, blitter: :half, pxoffx: 1}
+            blit_opts = {blitter: :half, pxoffx: 1}
+            Notcurses::Visual.from_rgba(rgba, rows: 4, cols: 2) do |v|
+              calls = {
+                "blit(plane: p)" => -> { v.blit(plane: plane, **blit_opts) },
+                "blit_rgba" => -> { Notcurses::Visual.blit_rgba(rgba, plane: plane, **size) },
+                "blit_bgrx" => -> { Notcurses::Visual.blit_bgrx(rgba, plane: plane, **size) },
+                "blit_rgb_loose" => -> { Notcurses::Visual.blit_rgb_loose(rgba, plane: plane, **size) },
+                "blit_rgb_packed" => -> { Notcurses::Visual.blit_rgb_packed(packed, plane: plane, **size) }
+              }
+              calls.each do |name, call|
+                puts "=== #{name}"
+                begin
+                  call.call
+                rescue Notcurses::Error => e
+                  puts "esito #{e.class.name[/\w+\z/]}"
+                end
+              end
+            end
+            plane.close
+          end
+        RUBY
+        out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        counts = out.scan(/^=== ([^\n]+)\n(.*?)(?=^=== |\z)/m).map do |name, body|
+          [name, body.scan("pixel offsets cannot be used with cell blitting").size]
+        end.to_h
+        expect(counts).to eq(
+          "blit(plane: p)" => 1, "blit_rgba" => 1, "blit_bgrx" => 1, "blit_rgb_loose" => 1, "blit_rgb_packed" => 1
+        )
+      end
+    end
+
     # ICH-765: Internal.options scrive l'indirizzo del piano in vopts[:n], e il codice Ruby che segue (la coda delle
     # opzioni, il ritaglio della regione, il controllo dei glifi larghi dopo la geometria, la preparazione dello
     # stream) può chiudere il piano. Le chiamate C che riceverebbero il piano chiuso sono intercettate: sollevano
