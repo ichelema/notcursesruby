@@ -1310,7 +1310,6 @@ module Notcurses
               refresh_frame!(src, "Visual#create_plane") unless original # l'ultimo passo Ruby prima del C
               result = FFI.ncvisual_blit(ctx.to_ptr, src, vopts)
               drawn = !result.null?
-              failed = "ncvisual_blit ha restituito NULL" unless drawn
               result
             ensure
               # senza un blit riuscito il piano non arriva al chiamante: il distruttore è la prima chiamata, perché
@@ -1323,7 +1322,7 @@ module Notcurses
           end
           if ptr.null?
             ctx.raise_callback_errors!
-            raise VisualError, failed
+            raise VisualError, failed || "ncvisual_blit ha restituito NULL"
           end
           plane = Plane.new(ptr, owned: true, context: ctx)
           plane.adopt_options!(keep)
