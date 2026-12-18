@@ -108,9 +108,22 @@ un'eccezione al divieto dei comandi shell di `CLAUDE.md`.
     -H 'Content-Type: application/json' --data-binary @<corpo.json>
   ```
 
-  Per il mental model `recurring-learnings` (`mental_models`) vale lo stesso con
-  `PATCH /mental-models/<id>`, come dice `references/setup.md` della skill `trinity:hindsight`.
+- **Mental model** `recurring-learnings` (`mental_models`): `seed` crea solo un mental model che
+  manca. Per quello esistente manda i campi cambiati con `PATCH /mental-models/recurring-learnings`:
+  `source_query`, e `max_tokens` con il valore di `mental_model_max_tokens` del file. Qui il `PATCH`
+  non avvia la riscrittura (prova del 2026-12-18): avviala tu.
+
+  ```bash
+  curl -fsS -X POST \
+    http://127.0.0.1:8888/v1/default/banks/notcursesruby/mental-models/recurring-learnings/refresh \
+    -H 'Content-Type: application/json' -d '{"mode": "full"}'
+  ```
+
+  Tieni `mental_model_max_tokens` sopra la misura del testo: oltre il limite il refresh `delta`
+  toglie blocchi per liberare spazio, anche lezioni ancora valide. Con 1024 il refresh del
+  2026-12-18 ha tolto 19 paragrafi su 35.
 
 - **Controllo**: rileggi dal bank il valore cambiato e confrontalo con il file. Le mission si
   leggono con `curl -fsS http://127.0.0.1:8888/v1/default/banks/notcursesruby/config`, una pagina
-  con `mcp__hindsight__get_page`.
+  con `mcp__hindsight__get_page`, il mental model con una richiesta GET a
+  `/mental-models/recurring-learnings`.
