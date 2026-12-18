@@ -58,8 +58,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   primo disegno rifà la copia, e uno `stream` subito dopo mostra il primo frame senza attesa.
 - Un blit `:pixel` su un piano esistente (`plane:` senza `child:`) che il C non può disegnare solleva un
   `VisualError` chiaro prima della chiamata C, e il piano resta com'era, compreso il bitmap già disegnato
-  (ICH-750). Con `scale: :stretch` o `:scale` e `pxoffx > 0` il C somma `pxoffx` alla larghezza del piano: il
-  bitmap occupava una colonna in più, il blit falliva con «ncvisual_blit ha restituito NULL» e il bitmap già
+  (ICH-750). Con `scale: :stretch`, `:scale` o `:scale_hires` e `pxoffx > 0` il C somma `pxoffx` alla larghezza
+  del piano: il bitmap occupava una colonna in più, il blit falliva con «ncvisual_blit ha restituito NULL» e il bitmap già
   presente nel piano spariva. Ora il messaggio dice quante colonne occupa il bitmap e che con `pxoffx: 0` non
   supera la larghezza del piano. Con sixel il bitmap non la supera nemmeno su un piano largo quanto la larghezza
   massima del terminale, dove il C si ferma. Né l'uno né l'altro caso garantisce il blit: lo stesso controllo
