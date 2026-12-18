@@ -1598,6 +1598,42 @@ RSpec.describe Notcurses::Visual do
         end)
       end
 
+      # Review completa della PR #91, finding 1: nel blocco di Visual.blit_buffer, dopo l'ultima rilettura, il C
+      # riceveva cols * 4 e alpha come oggetti dell'utente, e ruby-ffi ne chiama to_int nella conversione: un intero
+      # finto poteva chiudere il piano lì. Gli interi arrivano al C già convertiti.
+      it "blit_bgrx e blit_rgb_loose passano al C solo Integer veri, anche con interi finti dell'utente" do
+        fake = Class.new do
+          attr_reader :v
+
+          def initialize(v) = @v = v
+          def is_a?(klass) = klass == Integer || super
+          def to_int = @v
+          def to_i = @v
+          def coerce(other) = [other, @v]
+          def <=>(other) = @v <=> (other.respond_to?(:v) ? other.v : other)
+          def ==(other) = @v == other
+          def zero? = @v.zero?
+          def positive? = @v.positive?
+          def *(other) = self.class.new(@v * other)
+          def +(other) = self.class.new(@v + other)
+          def -(other) = self.class.new(@v - other)
+          def /(other) = self.class.new(@v / other)
+          def %(other) = self.class.new(@v % other)
+        end
+        seen = {}
+        %i[ncblit_bgrx ncblit_rgb_loose].each do |c|
+          allow(ffi).to receive(c).and_wrap_original do |m, *args|
+            seen[c] = args.values_at(1, 3).compact.map { |arg| Integer === arg } # linesize e alpha
+            m.call(*args)
+          end
+        end
+        nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+          described_class.blit_bgrx(rgbw, plane: plane, rows: 4, cols: fake.new(2), blitter: :ascii)
+          described_class.blit_rgb_loose(rgbw, plane: plane, rows: 4, cols: fake.new(2), alpha: fake.new(255), blitter: :ascii)
+        end
+        expect(seen).to eq(ncblit_bgrx: [true], ncblit_rgb_loose: [true, true])
+      end
+
       it "stream(plane:) con il piano chiuso dopo la geometria: ClosedError e nessuna ncvisual_stream" do
         reached = forbid_closed(target)
         described_class.open(mkv) do |v|
