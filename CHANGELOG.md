@@ -125,6 +125,16 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   C fallisce dopo una geometria riuscita (per esempio un'immagine di 1000x1 pixel con `blitter: :half` su un piano
   di 4x10 celle, che `scale: :scale` riduce a 0 colonne), il messaggio è «ncvisual_blit ha restituito NULL», senza
   consigli. Lo YARD di `Visual#blit` e `Visual#geometry` promette l'errore di ICH-750 sulla larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`).
+- Un argomento intero dell'utente che ridefinisce `is_a?(Integer)` solleva `TypeError` «… deve essere Integer»
+  in ogni metodo che controlla gli interi (`Util.integer!`, `int!`, `uint!`, `uint8!` e gli altri), in `y:` e `x:`
+  di `Plane#putstr` e affini e in `Tabbed#rotate`, senza chiamare i metodi dell'oggetto né il C (ICH-773). Prima
+  l'oggetto arrivava al C, e ruby-ffi ne chiamava `to_int` nella conversione degli argomenti, dopo la lettura dei
+  puntatori: un `to_int` che chiudeva il piano faceva arrivare al C memoria liberata. Allo stesso modo le opzioni
+  a simboli (`scale:`, `blitter:`, `align:`, `alpha:` e le altre) rifiutano con `ArgumentError` un valore che non
+  è un `Symbol` né una costante C della tabella senza chiamarne `==`, `hash` o `eql?`, e i numeri reali
+  (`timeout:`, `seconds`, `radians` e gli altri) sollevano `TypeError` se il loro `to_f` non restituisce un
+  `Float`. Un oggetto che si dichiara `Numeric` con un `to_f` corretto (per esempio `2.seconds` di ActiveSupport)
+  resta valido.
 
 ### Changed
 

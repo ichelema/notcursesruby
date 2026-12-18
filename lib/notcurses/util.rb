@@ -125,7 +125,9 @@ module Notcurses
     # @raise [TypeError] se value non è Integer
     # @raise [ArgumentError] se value è fuori da range
     def integer!(value, name, range)
-      raise TypeError, "#{name} deve essere Integer, non #{value.class}" unless value.is_a?(Integer)
+      # Integer === e non is_a?: un oggetto che ridefinisce is_a? arriverebbe al C, e ruby-ffi ne chiama to_int
+      # nella conversione, dopo la lettura dei puntatori (ICH-773)
+      raise TypeError, "#{name} deve essere Integer, non #{value.class}" unless Integer === value
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" unless range.cover?(value)
 
       value
@@ -216,7 +218,8 @@ module Notcurses
     # @param name [String] nome usato nel messaggio d'errore
     # @param range [Range, nil] intervallo ammesso, o nil per nessun limite
     # @return [Float]
-    # @raise [TypeError] se value non è Numeric reale
+    # @raise [TypeError] se value non è Numeric reale, o se il suo to_f non
+    #   restituisce un Float
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
       unless value.is_a?(Numeric) && value.real?
@@ -224,6 +227,8 @@ module Notcurses
       end
 
       f = value.to_f
+      # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
+      raise TypeError, "#{name}: #{value.class}#to_f deve restituire un Float, non #{f.class}" unless Float === f
       raise ArgumentError, "#{name} = #{value} non è un numero finito" unless f.finite?
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" if range && !range.cover?(f)
 
@@ -475,11 +480,11 @@ module Notcurses
     # @return [Integer] valore C
     # @raise [ArgumentError] se value non è una chiave né un valore di table
     def enum_value(table, value, name)
-      return value if value.is_a?(Integer) && table.value?(value)
+      return value if Integer === value && table.value?(value)
+      # solo un Symbol arriva a fetch: di un altro oggetto fetch chiamerebbe hash ed eql? (ICH-773)
+      return table.fetch(value) if Symbol === value && table.key?(value)
 
-      table.fetch(value) do
-        raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
-      end
+      raise ArgumentError, "#{name} = #{value.inspect} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
     end
 
     # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C

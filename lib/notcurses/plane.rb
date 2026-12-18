@@ -4452,9 +4452,9 @@ module Notcurses
     end
 
     # Come Util.integer!(value, name, 0...limit), senza creare l'intervallo
-    # quando il valore è valido.
+    # quando il valore è valido. Integer ===, come in Util.integer! (ICH-773).
     def coord!(value, name, limit)
-      (value.is_a?(Integer) && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
+      (Integer === value && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
     end
 
     # Controlla l'EGC di {#putegc} e restituisce il testo UTF-8 e le sue colonne.
