@@ -1482,14 +1482,17 @@ RSpec.describe Notcurses::Visual do
     describe "piano chiuso dopo le opzioni del visual (ICH-765)" do
       let(:target) { nc.stdplane.create_child(rows: 4, cols: 4) }
 
-      # Le chiamate C che hanno ricevuto plane dopo la sua chiusura, in vopts[:n]; al posto della chiamata solleva.
-      # La ncvisual_geom senza opzioni (le misure del visual, Internal.pixel_dims) passa.
+      # Le chiamate C che hanno ricevuto plane dopo la sua chiusura, in vopts[:n] o come primo argomento
+      # (ncplane_*); al posto della chiamata solleva. La ncvisual_geom senza opzioni (le misure del visual,
+      # Internal.pixel_dims) passa.
       def forbid_closed(plane)
         addr = plane.to_ptr.address
         [].tap do |reached|
-          {ncvisual_geom: 2, ncvisual_blit: 2, ncvisual_stream: 4, ncblit_bgrx: 2, ncblit_rgb_loose: 2}.each do |c, i|
+          {ncvisual_geom: 2, ncvisual_blit: 2, ncvisual_stream: 4, ncblit_bgrx: 2, ncblit_rgb_loose: 2,
+           ncplane_dim_x: 0, ncplane_valign: 0, ncplane_halign: 0}.each do |c, i|
             allow(ffi).to receive(c).and_wrap_original do |m, *args|
-              if plane.closed? && args[i] && args[i][:n].address == addr
+              ptr = args[i].is_a?(::FFI::Pointer) ? args[i] : args[i]&.[](:n)
+              if plane.closed? && ptr&.address == addr
                 reached << c
                 raise "#{c} con il piano chiuso"
               end
@@ -1632,6 +1635,41 @@ RSpec.describe Notcurses::Visual do
           described_class.blit_rgb_loose(rgbw, plane: plane, rows: 4, cols: fake.new(2), alpha: fake.new(255), blitter: :ascii)
         end
         expect(seen).to eq(ncblit_bgrx: [true], ncblit_rgb_loose: [true, true])
+      end
+
+      # Review completa della PR #91, finding 2 e 5: dopo ncvisual_geom il wrapper usava ancora l'indirizzo salvato
+      # (ncplane_dim_x per check_pixel_fit!, ncplane_valign e ncplane_halign per y: e x: simbolici). Lo stub chiude il
+      # piano al ritorno di ncvisual_geom, come un Fiber ripreso in un gestore trap; per i casi :pixel risolve il
+      # blitter in :pixel, come le spec di ICH-764, con un bitmap che entra nel piano.
+      it "con il piano chiuso al ritorno di ncvisual_geom: ClosedError senza altre chiamate C sul piano",
+        :aggregate_failures do
+        visual # from_rgba chiama ncvisual_geom senza contesto: il visual nasce prima dello stub
+        calls = {
+          "geometry :pixel" => [true, ->(p) { visual.geometry(plane: p, blitter: :ascii) }],
+          "blit :pixel" => [true, ->(p) { visual.blit(plane: p, blitter: :ascii) }],
+          "stream :pixel" => [true, ->(p) { described_class.open(mkv) { |v| v.stream(plane: p, blitter: :ascii) { :stop } } }],
+          "blit y: e x: simbolici" => [false, ->(p) { visual.blit(plane: p, blitter: :ascii, y: :center, x: :center) }],
+          "blit_rgba x: simbolico" => [false, lambda do |p|
+            described_class.blit_rgba(rgbw, plane: p, rows: 4, cols: 2, blitter: :ascii, x: :center)
+          end]
+        }
+        calls.each do |name, (pixel, call)|
+          plane = nc.stdplane.create_child(rows: 4, cols: 4)
+          reached = forbid_closed(plane)
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
+            rc = m.call(*args)
+            next rc if args.first.nil? || plane.closed?
+
+            if pixel
+              geom = {blitter: ffi::NCBLIT_PIXEL, cdimy: 16, cdimx: 8, rcelly: 1, rcellx: 1, rpixy: 16, rpixx: 8}
+              geom.each { |field, value| args.last[field] = value }
+            end
+            plane.close
+            rc
+          end
+          expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name
+          expect(reached).to be_empty, name
+        end
       end
 
       it "stream(plane:) con il piano chiuso dopo la geometria: ClosedError e nessuna ncvisual_stream" do

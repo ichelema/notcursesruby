@@ -1514,7 +1514,7 @@ module Notcurses
           # prima, e il piano resta com'era (ICH-750)
           raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" if plane && !blitter
           if plane && blitter == FFI::NCBLIT_PIXEL
-            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr)) # riletto dopo ncvisual_geom (ICH-765)
             realign = stream_aligner(plane, vopts)
           end
           fn = stream_function(ctx, block, realign)
@@ -1869,9 +1869,10 @@ module Notcurses
           geom = FFI::NcVgeom.new
           next yield if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?
 
+          # dopo ncvisual_geom le chiamate C sul piano rileggono il suo puntatore, non vopts[:n] (ICH-765)
           if geom[:blitter] == FFI::NCBLIT_PIXEL
             ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
-            check_pixel_fit!(geom, FFI.ncplane_dim_x(vopts[:n]))
+            check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
             area, origin = plane.dims, plane.yx if symbolic
@@ -1888,10 +1889,10 @@ module Notcurses
           y = vopts[:y]
           x = vopts[:x]
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_VERALIGNED) != 0
-            y = FFI.ncplane_valign(vopts[:n], y, geom[:rpixy] / geom[:scaley])
+            y = FFI.ncplane_valign(plane.to_ptr, y, geom[:rpixy] / geom[:scaley])
           end
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_HORALIGNED) != 0
-            x = FFI.ncplane_halign(vopts[:n], x, geom[:rpixx] / geom[:scalex])
+            x = FFI.ncplane_halign(plane.to_ptr, x, geom[:rpixx] / geom[:scalex])
           end
           braille = geom[:blitter] == FFI::NCBLIT_BRAILLE
           plane.keeping_glyphs_whole(y, x, geom[:rcelly], geom[:rcellx], all: braille, &block)
