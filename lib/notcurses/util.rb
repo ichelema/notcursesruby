@@ -124,6 +124,9 @@ module Notcurses
     MODULE_TO_S = Module.instance_method(:to_s)
     # String#inspect del core, per i messaggi di {enum_value}.
     STRING_INSPECT = String.instance_method(:inspect)
+    # Kernel#respond_to?, chiamato da {responds?} anche su un oggetto derivato
+    # da BasicObject.
+    KERNEL_RESPOND_TO = Kernel.instance_method(:respond_to?)
 
     # Nome della classe di value per un messaggio d'errore, senza chiamare
     # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
@@ -131,6 +134,14 @@ module Notcurses
     # @param value [BasicObject] valore rifiutato
     # @return [String] nome della classe, come Module#to_s
     def class_name(value) = MODULE_TO_S.bind_call(KERNEL_CLASS.bind_call(value))
+
+    # true se value ha il metodo pubblico method, con Kernel#respond_to? del
+    # core: funziona anche per un oggetto derivato da BasicObject, che non ha
+    # respond_to? (ICH-773). Un Delegator risponde per l'oggetto che avvolge.
+    # @param value [BasicObject] valore da controllare
+    # @param method [Symbol] nome del metodo
+    # @return [Boolean]
+    def responds?(value, method) = KERNEL_RESPOND_TO.bind_call(value, method)
 
     # @param value [Object] valore da controllare
     # @param name [String] nome usato nel messaggio d'errore
@@ -236,11 +247,10 @@ module Notcurses
     #   restituisce un Float
     # @raise [ArgumentError] se value non è finito o è fuori da range
     def float!(value, name, range = nil)
-      # un oggetto senza Kernel (derivato da BasicObject) non ha is_a? né respond_to?, e uno che si dichiara Numeric
-      # può non avere real?: TypeError, non NoMethodError (ICH-773)
-      real = if Numeric === value then value.real?
-      elsif Kernel === value && value.is_a?(Numeric) && value.respond_to?(:real?) then value.real?
-      end
+      # i metodi che servono si cercano con Kernel#respond_to? legato a value, che vale anche per un oggetto derivato
+      # da BasicObject (un Delegator): un metodo assente dà TypeError, non NoMethodError (ICH-773)
+      real = responds?(value, :is_a?) && value.is_a?(Numeric) && responds?(value, :real?) && value.real? &&
+        responds?(value, :to_f)
       raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}" unless real
 
       f = value.to_f
