@@ -466,6 +466,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   valori (prova del 2026-12-15: 20 copie di `duplicate` avevano i margini C del piano liberato prima). La spec
   controlla anche la struct che il wrapper passa al C, con `and_wrap_original` sulla funzione FFI (lotto 49, review
   della PR #85, `3435089`).
+- Uno stub di una funzione C con l'oggetto creato da un `let` pigro dentro `expect { }`: `Visual.from_rgba` chiama
+  `ncvisual_geom` senza contesto (le misure in pixel), quindi lo stub di `ncvisual_geom` scattava già nella creazione
+  del visual, prima del metodo provato, e la spec passava anche sul codice senza fix (lotto 54, ICH-764, trovato
+  perché la regola 11 chiede la spec rossa prima del fix). Crea l'oggetto prima dello stub (`before { visual }`) e fai
+  agire lo stub solo sulle chiamate che il metodo provato fa (qui quelle con un contesto, `args.first`).
 
 ## Scelte di design chiuse
 
@@ -837,6 +842,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   buffer di ffmpeg (`av_buffer_ref`: Fase 1 e layout privati di ffmpeg) e un `VisualError` dopo la fine (contro la
   scelta di ICH-748). Finestre `trap` nello YARD di `decode` (regola 23): un gestore che durante la copia decodifica
   lo stesso visual fino all'ultimo frame, o che lo ridimensiona o ruota (la copia usa le misure lette prima).
+- Controllo `:pixel` di `Visual#create_plane` (ICH-764, lotto 54, PR #90, scelte dell'utente del 2026-12-18). Strada:
+  Fase 2. `create_plane` non chiama più `ncvisualplane_create` (crea il piano e fa subito il blit) ma ne esegue i
+  passi: `ncplane_create` o `ncpile_create`, `ncvisual_geom` sul piano nuovo e sulla regione ritagliata,
+  `check_pixel_fit!` se il blitter è `:pixel`, `refresh_frame!`, `ncvisual_blit`. Senza un blit riuscito l'`ensure`
+  distrugge il piano, con `ncplane_destroy` come prima chiamata; con la geometria fallita il blit non parte (il C
+  rifarebbe lo stesso calcolo e ripeterebbe il log, review della PR #90). Un messaggio per causa: piano non creato,
+  geometria fallita, blit NULL. Scartato: il controllo dentro `inline_reimpl.rb` (Fase 1, regola 1);
+  `spec/coverage_spec.rb` esclude `ncvisualplane_create` con il motivo. Lo YARD promette l'errore di ICH-750 solo con
+  lo scaling: senza scaling un bitmap più grande del piano lo rifiuta `ncvisual_geom` (`visual.c:335-340`).
 
 ## Review
 
