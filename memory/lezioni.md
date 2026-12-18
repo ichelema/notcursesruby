@@ -479,6 +479,11 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   del visual, prima del metodo provato, e la spec passava anche sul codice senza fix (lotto 54, ICH-764, trovato
   perché la regola 11 chiede la spec rossa prima del fix). Crea l'oggetto prima dello stub (`before { visual }`) e fai
   agire lo stub solo sulle chiamate che il metodo provato fa (qui quelle con un contesto, `args.first`).
+- Un calcolo ripetuto dentro il C non si prova contando le chiamate Ruby alla sua funzione FFI: con la geometria
+  fallita `FFI.ncvisual_geom` partiva una volta sola anche prima del fix di ICH-769 (lotto 56), perché il secondo
+  calcolo è dentro `ncvisual_blit` (`visual.c:1155`). Le spec provano il fix con «nessuna chiamata al disegno C»
+  (`expect(ffi).not_to receive(:ncvisual_blit)`) e con il log di notcurses: `NcHelpers.run_child` unisce lo stderr
+  del figlio all'output, e con `loglevel: :error` la spec conta le righe per chiamata.
 
 ## Scelte di design chiuse
 
@@ -857,8 +862,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   distrugge il piano, con `ncplane_destroy` come prima chiamata; con la geometria fallita il blit non parte (il C
   rifarebbe lo stesso calcolo e ripeterebbe il log, review della PR #90). Un messaggio per causa: piano non creato,
   geometria fallita, blit NULL. Scartato: il controllo dentro `inline_reimpl.rb` (Fase 1, regola 1);
-  `spec/coverage_spec.rb` esclude `ncvisualplane_create` con il motivo. Lo YARD promette l'errore di ICH-750 solo con
-  lo scaling: senza scaling un bitmap più grande del piano lo rifiuta `ncvisual_geom` (`visual.c:335-340`).
+  `spec/coverage_spec.rb` esclude `ncvisualplane_create` con il motivo. Lo YARD promette l'errore di ICH-750 sulla
+  larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`, che il C tratta come `:scale`,
+  `visual.c:352`, `373`): senza scaling (`:none`, `:none_hires`) `ncvisual_geom` rifiuta un bitmap che non entra
+  nel piano, contando una riga in più con `pxoffy` e una colonna in più con `pxoffx` (`visual.c:327-339`).
+- Geometria rifiutata nei disegni su un piano esistente (ICH-769, lotto 56, PR #92, scelte dell'utente del
+  2026-12-18). `Visual::Internal.keeping_glyphs_whole` solleva `VisualError` con `Visual::Internal::GEOMETRY_FAILED`,
+  il testo di `create_plane`, quando `ncvisual_geom` fallisce, e il disegno C non parte: `ncvisual_blit` (anche
+  dentro `ncblit_bgrx` e `ncblit_rgb_loose`, `blit.c:1408-1467`) rifarebbe lo stesso calcolo e ripeterebbe la riga
+  di log. Vale per `Visual#blit(plane:)` senza `child:` e per i quattro `Visual.blit_*`. Un messaggio per percorso:
+  con `plane: nil` e `child: true` il wrapper non calcola la geometria a parte, e il messaggio NULL di `blit` tiene i
+  consigli sulla geometria; con `plane:` senza `child:` il NULL arriva solo dopo una geometria riuscita e il
+  messaggio non ha consigli; `geometry` tiene «ncvisual_geom fallita (-1)». Misura del parere di
+  `trinity:deep-reasoner` (29 700 combinazioni per scala, sixel e Kitty): senza scaling `check_pixel_fit!` non
+  scatta mai per larghezza, e `:scale_hires` dà la stessa geometria di `:scale`; su sixel con celle alte meno di 6
+  pixel anche `:none` può dare l'errore «degenere», quindi lo YARD non scrive «solo» o «mai» per quel caso.
+  Fuori dal lotto: `Visual#stream` senza `plane:` ha lo stesso difetto (ICH-775).
 
 ## Review
 
