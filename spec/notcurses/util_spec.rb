@@ -52,6 +52,46 @@ RSpec.describe Notcurses::Util do
       expect { described_class.enum_value(described_class::SCALES, proxy, "scale") }
         .to raise_error(ArgumentError, /scale = #<#<Class:.*>> non valido: usa uno di :none/)
     end
+
+    # Review mirata della PR #93, finding 2: il primo controllo di float! chiamava is_a? e real? dell'argomento.
+    it "float! solleva TypeError con un argomento derivato da BasicObject o senza real?" do
+      bare = BasicObject.new
+      numeric_proxy = Class.new(BasicObject) { def is_a?(klass) = klass == ::Numeric }.new
+      no_real = Class.new { def is_a?(klass) = klass == Numeric || super }.new
+      [bare, numeric_proxy, no_real].each do |value|
+        expect { described_class.float!(value, "t") }.to raise_error(TypeError, /t deve essere un numero reale, non /)
+      end
+    end
+  end
+
+  # Review mirata della PR #93, finding 1 e 3: enum_value chiamava inspect di una String rifiutata, float! to_s del
+  # numero non finito o fuori intervallo; un metodo che solleva sostituiva l'ArgumentError del contratto.
+  describe "messaggi d'errore senza metodi dell'argomento (ICH-773)" do
+    it "enum_value mostra una String rifiutata senza chiamarne inspect" do
+      text = +"x"
+      def text.inspect = raise("inspect chiamato")
+      expect { described_class.enum_value(described_class::SCALES, text, "scale") }
+        .to raise_error(ArgumentError, /scale = "x" non valido/)
+    end
+
+    it "float! mostra un numero non finito o fuori intervallo senza chiamarne to_s" do
+      numeric = Class.new(Numeric) do
+        attr_accessor :result
+
+        def to_f = result
+        def to_s = raise("to_s chiamato")
+      end
+      infinite = numeric.new.tap { |n| n.result = Float::INFINITY }
+      negative = numeric.new.tap { |n| n.result = -1.0 }
+      expect { described_class.float!(infinite, "t") }.to raise_error(ArgumentError, /t = Infinity non è un numero finito/)
+      expect { described_class.float!(negative, "t", 0.0..) }
+        .to raise_error(ArgumentError, /t = -1\.0 fuori dall'intervallo 0\.0\.\./)
+    end
+
+    it "float! mostra ancora il valore dei numeri del core" do
+      expect { described_class.float!(2, "t", 0.0..1.0) }.to raise_error(ArgumentError, /t = 2 fuori dall'intervallo/)
+      expect { described_class.float!(Rational(3, 2), "t", 0.0..1.0) }.to raise_error(ArgumentError, %r{t = 3/2 fuori})
+    end
   end
 
   describe "float! (ICH-773)" do
