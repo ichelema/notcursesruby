@@ -1587,7 +1587,9 @@ RSpec.describe Notcurses::Visual do
       end
 
       # Il controllo dei glifi larghi (Plane#keeping_glyphs_whole) legge le misure del piano dopo la geometria; con y:
-      # oltre il piano il blit non tocca celle del piano e il disegno parte subito.
+      # oltre il piano il blit non tocca celle del piano e il disegno parte subito. Con un rettangolo sul piano
+      # keep_glyphs_whole leggerebbe prima le celle con il puntatore letto prima di dims: è un limite accettato
+      # (commento delle decisioni su ICH-765), non coperto dalla rilettura.
       it "blit(plane:) e i Visual.blit_* con il piano chiuso dopo la geometria: ClosedError, nessun disegno",
         :aggregate_failures do
         calls = {blit: ->(p) { visual.blit(plane: p, blitter: :ascii, y: 10) }, **buffer_blits(y: 10)}
