@@ -10,6 +10,8 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
 ### Fixed
 
 - Un blit o uno stream `:pixel` sul piano in rotazione non corrompe più la memoria (ICH-681). `Visual#blit`,
@@ -1151,6 +1153,7 @@ Prima versione. Binding completo di notcurses 3.0.17.
 - notcurses non è thread-safe: un contesto va usato da un solo thread alla volta.
 - Provato solo su Linux x86_64. macOS non è provato; Windows non è supportato.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ichelema/notcursesruby/commits/master
