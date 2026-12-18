@@ -1241,9 +1241,11 @@ module Notcurses
     #   rendere trasparente (NCVISUAL_OPTION_ADDALPHA)
     # @return [Plane] plane, oppure il piano nuovo
     # @raise [VisualError] se +ncvisual_blit+ restituisce NULL (con plane: nil
-    #   o child: true: blitter non disponibile con no_degrade: true,
-    #   pxoffy/pxoffx con un blitter di celle, con child: true un bitmap
-    #   :pixel senza scaling più grande di plane, ...); prima del disegno, con
+    #   o child: true il messaggio suggerisce le cause: blitter non
+    #   disponibile con no_degrade: true, pxoffy/pxoffx con un blitter di
+    #   celle, con child: true un bitmap :pixel senza scaling più grande di
+    #   plane, ...; con plane: senza child: quelle cause danno l'errore della
+    #   geometria, e il messaggio non ha consigli); prima del disegno, con
     #   plane: senza child:, se +ncvisual_geom+ rifiuta le opzioni (ICH-769,
     #   vedi sopra), o se il bitmap :pixel è più largo del piano con lo
     #   scaling, o degenere (ICH-750, vedi sopra); dopo la fine del media,
@@ -1279,7 +1281,10 @@ module Notcurses
           if ptr.null?
             ctx.planes_destroyed! if created # il C distrugge il piano che aveva creato
             ctx.raise_callback_errors!
-            # con plane: senza child: una geometria rifiutata solleva già in Internal.keeping_glyphs_whole (ICH-769)
+            # con plane: senza child: una geometria rifiutata solleva già in Internal.keeping_glyphs_whole (ICH-769),
+            # e i consigli, tutti errori della geometria, non c'entrano
+            raise VisualError, "ncvisual_blit ha restituito NULL" unless created
+
             raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? " \
                                "pxoffy/pxoffx con un blitter di celle? con child: true, un bitmap :pixel senza " \
                                "scaling più grande del genitore?)"
