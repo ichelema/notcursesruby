@@ -74,6 +74,23 @@ RSpec.describe Notcurses::Visual do
 
     after { visual.close }
 
+    # Gli indirizzi dei ncvisual* che Notcurses::FFI.create restituisce, nell'ordine delle chiamate.
+    def spy_created(create)
+      [].tap do |created|
+        allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
+      end
+    end
+
+    # Gli indirizzi passati a ncvisual_destroy; NULL è 0, e lì il C non fa niente (visual.c:1231-1232).
+    def spy_destroyed
+      [].tap do |destroyed|
+        allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
+          destroyed << ptr.address
+          m.call(ptr)
+        end
+      end
+    end
+
     describe ".from_rgba" do
       it "copia i pixel R, G, B, A" do
         data = rgbw.dup
@@ -1301,23 +1318,6 @@ RSpec.describe Notcurses::Visual do
 
       def one_pixel(blit) = (blit == :blit_rgb_packed) ? rgba([1, 2, 3]) : rgba([1, 2, 3, 255])
 
-      # Gli indirizzi dei ncvisual* che Notcurses::FFI.create restituisce, nell'ordine delle chiamate.
-      def spy_created(create)
-        [].tap do |created|
-          allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
-        end
-      end
-
-      # Gli indirizzi passati a ncvisual_destroy; NULL è 0, e lì il C non fa niente (visual.c:1231-1232).
-      def spy_destroyed
-        [].tap do |destroyed|
-          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
-            destroyed << ptr.address
-            m.call(ptr)
-          end
-        end
-      end
-
       it "disegnano pixel in memoria sul piano e lo restituiscono" do
         nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
           colors = -> { [cell(plane, 0, 0)[1], cell(plane, 0, 1)[1]] }
@@ -1513,12 +1513,6 @@ RSpec.describe Notcurses::Visual do
         copies
       end
 
-      def spy_destroyed
-        [].tap do |destroyed|
-          allow(ffi).to receive(:ncvisual_destroy).and_wrap_original { |m, ptr| m.call(ptr).tap { destroyed << ptr.address } }
-        end
-      end
-
       it "blit(plane:) e geometry(plane:) con il piano chiuso nel ritaglio della regione: ClosedError, copia distrutta",
         :aggregate_failures do
         [->(p) { visual.blit(plane: p, blitter: :ascii, begy: 1) },
@@ -1532,15 +1526,6 @@ RSpec.describe Notcurses::Visual do
           expect(reached).to be_empty
           expect(copies.size).to eq(1)
           expect(destroyed).to include(copies.first)
-        end
-      end
-
-      # Gli indirizzi dei visual temporanei dei Visual.blit_* (ncvisual_from_rgba, ncvisual_from_rgb_packed).
-      def spy_temporaries
-        [].tap do |created|
-          %i[ncvisual_from_rgba ncvisual_from_rgb_packed].each do |c|
-            allow(ffi).to receive(c).and_wrap_original { |m, *args| m.call(*args).tap { |p| created << p.address } }
-          end
         end
       end
 
@@ -1560,16 +1545,18 @@ RSpec.describe Notcurses::Visual do
       # Attesi: ClosedError, nessuna chiamata C sul piano chiuso e, per i Visual.blit_*, un solo temporaneo, distrutto.
       def expect_closed_without_c(calls, closer)
         visual # creato prima: la spia dei temporanei conta solo quelli dei Visual.blit_*
+        makers = %i[ncvisual_from_rgba ncvisual_from_rgb_packed] # le funzioni C dei temporanei
         calls.each do |name, call|
           plane = nc.stdplane.create_child(rows: 4, cols: 4)
           reached = forbid_closed(plane)
-          created = spy_temporaries
+          created = makers.map { |c| spy_created(c) }
           destroyed = spy_destroyed
           closer.call(plane)
           expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name.to_s
           expect(reached).to be_empty, name.to_s
-          expect(created.size).to eq(name.start_with?("blit_") ? 1 : 0), name.to_s
-          expect(created - destroyed).to be_empty, name.to_s
+          temporaries = created.flatten # i visual temporanei dei Visual.blit_*
+          expect(temporaries.size).to eq(name.start_with?("blit_") ? 1 : 0), name.to_s
+          expect(temporaries - destroyed).to be_empty, name.to_s
         end
       end
 
