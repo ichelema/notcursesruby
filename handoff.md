@@ -1,6 +1,6 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-18. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
@@ -8,11 +8,10 @@ Aggiornato il 2026-12-18. Questo file dice solo cosa fare nella prossima session
 - Ultimo merge su `master`: PR #93 (lotto 57, gruppo BN, ICH-773), merge `ac4a688`. ICH-773 è a Done, e la chiusura
   del lotto è fatta. Il lotto ha aperto ICH-780 (gruppo BP, subito dopo BO).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` sul merge `ac4a688` è verde su tutta la matrice (run `50401234115`). I commit dopo
-  il merge sono memoria, handoff e metriche con `[skip ci]`.
-- Ultima versione rilasciata: `v0.2.0` del 2026-12-14. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate in
-  `Fixed`, `Changed` e `Known limitations` (fino a ICH-773; dal lotto 47 la gem richiede notcurses 3.0.18, cambio
-  incompatibile).
+- Ultima suite: la CI di `master` sul commit di rilascio `8bf06ea` (`chore(release): 0.2.1`) è verde su tutta la
+  matrice (run `50406997187`). I commit dopo sono solo `[skip ci]`.
+- Ultima versione rilasciata: `v0.2.1` del 2026-12-19 (GitHub Release, scelta dall'utente al posto della 0.3.0
+  proposta da `git bumpversion` per il commit `build(deps)!` del lotto 47). `[Unreleased]` di `CHANGELOG.md` è vuota.
 
 ## Prossimo passo
 
