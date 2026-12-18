@@ -4245,9 +4245,13 @@ module Notcurses
       # con l'autogrow ristretto da un callback di resize
       narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
-      # Integer === come in coord!: dopo la lettura del puntatore non gira codice di x (ICH-773)
+      # uno x: che non è Integer si rifiuta qui, con l'errore di coord!: la previsione dell'a capo lo prenderebbe per
+      # il cursore, e lo stdplane farebbe il render prima del rifiuto. Integer === e NilClass ===: dopo la lettura del
+      # puntatore non gira codice di x (ICH-773)
+      raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
+
       sync_scrolling_stdplane!(ptr, state) do
-        str.include?("\n") || total > state.cols - ((Integer === x) ? x : state.cursor[1])
+        str.include?("\n") || total > state.cols - (x || state.cursor[1])
       end
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
         Notcurses.strwidth(graphemes ? graphemes.first : str[0])

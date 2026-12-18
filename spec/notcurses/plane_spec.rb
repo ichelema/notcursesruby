@@ -1942,6 +1942,36 @@ RSpec.describe Notcurses::Plane do
       expect(out).to include("errore x deve essere Integer", "chiamate []", 'contenuto ""')
     end
 
+    # ICH-773, review mirata della PR #93: la previsione dell'a capo trattava uno x: non Integer come «usa il
+    # cursore», e con il cursore sull'ultima colonna lo stdplane faceva un render (ncpile_render) prima del TypeError
+    # di coord!. In un processo figlio, come la spec sopra.
+    it "putstr sullo stdplane che scorre rifiuta x: non Integer prima del render dell'a capo" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        $renders = 0
+        Notcurses::FFI.singleton_class.prepend(Module.new { def ncpile_render(*) = ($renders += 1) && super })
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          std.move_cursor(0, std.dims[1] - 1)
+          before = $renders
+          begin
+            std.putstr("ab", x: "1")
+            puts "nessun errore"
+          rescue TypeError => e
+            puts "errore #{e.message}"
+          end
+          puts "render #{$renders - before}"
+          puts "contenuto #{std.contents.strip.inspect}"
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("errore x deve essere Integer, non String", "render 0", 'contenuto ""')
+    end
+
     # ICH-773, review della PR #93: Cell.egc_with_graphemes! chiedeva egc.is_a?(Integer) e chiamava egc.chr dopo
     # la lettura del puntatore di putegc. Il suo is_a?(String), che chiedono ancora egc_to_write! e Util.string!, è il
     # caso delle stringhe di ICH-780.
@@ -1949,7 +1979,7 @@ RSpec.describe Notcurses::Plane do
       with_parent(rows: 2, cols: 5) do |p|
         fake = NcHelpers::FakeInteger.new(97)
         expect { p.putegc(fake, y: 0, x: 0) }.to raise_error(TypeError, /egc deve essere String/)
-        expect(fake.calls - [:is_a?]).to be_empty
+        expect(fake.calls - [[:is_a?, String]]).to be_empty
         expect(p.contents).to eq("")
       end
     end
