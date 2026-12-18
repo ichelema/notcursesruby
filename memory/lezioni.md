@@ -171,7 +171,15 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   codice Ruby (`Visual::Internal.options` in `vopts[:n]`) si rilegge subito prima della chiamata C che lo usa: dal
   lotto 52 (ICH-762) `create_plane` lo fa come primo passo del blocco di `with_region`, prima di `refresh_frame!`,
   che resta l'ultimo. La rilettura non chiude la finestra di un Fiber ripreso in un gestore `trap` (dentro `to_ptr`,
-  come in `create_child`). `blit(plane:)`, `geometry(plane:)` e `stream` hanno la stessa forma (ICH-765).
+  come in `create_child`). Nel lotto 55 (ICH-765) una rilettura sola non bastava: fra la geometria e il disegno gira
+  altro Ruby (`Plane#keeping_glyphs_whole`, `stream_aligner`), e la coda di `Internal.options` apre la finestra anche
+  senza regione. `blit`, `geometry`, `stream` e `Visual.blit_buffer` rileggono prima della geometria e prima del
+  disegno; dopo `ncvisual_geom` anche `ncplane_dim_x`, `ncplane_valign` e `ncplane_halign` prendono `plane.to_ptr`.
+  Dopo l'ultima rilettura la chiamata C riceve solo valori calcolati prima: un oggetto dell'utente passato al C
+  esegue il suo `to_int` dentro la conversione di ruby-ffi, dopo la rilettura (`blit_bgrx` e `blit_rgb_loose`
+  calcolano `linesize` e `alpha` come Integer veri; per `Util.integer!` c'è ICH-773). Le spec intercettano la
+  chiamata C con uno stub che solleva se riceve il piano chiuso: lo stub vede gli argomenti Ruby prima della
+  conversione, quindi un `to_int` che chiude si prova controllando che gli argomenti siano `Integer` veri.
 - Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
   prima della chiamata C che può romperlo, e lo toglie solo chi l'ha scritto: un oggetto nuovo per chiamata, e
   `frame_restored(mark)` lo toglie solo se è ancora quello. Un booleano scritto dopo il C, o tolto senza guardare chi

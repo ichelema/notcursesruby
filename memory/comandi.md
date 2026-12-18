@@ -116,6 +116,10 @@ La lista YAML ha un mutante per voce:
 
 - `file` sta sotto `lib/`, le `specs` sotto `spec/` e ammettono il numero di riga (`file:riga`). `from` deve
   comparire una volta sola nel file: zero o più occorrenze danno `ERROR`.
+- Con un `it` su più righe (descrizione lunga, poi `:aggregate_failures do` a capo) la riga da indicare è quella
+  del `do`: la riga dell'`it` seleziona l'esempio precedente, e il mutante passa alla suite intera (lotto 55: un
+  mutante `KILLED (suite intera)` invece che dalla sua spec). Controlla la riga con
+  `rspec <file>:<riga> --format documentation`.
 - Ogni mutante gira in una copia dei file di lavoro del checkout (tracciati e non ignorati), con il link
   `notcurses/data` quando c'è: le spec e i loro processi figli caricano il `lib/` della copia, non quello del
   checkout. Il checkout non viene mai modificato, la copia sta in una cartella temporanea e viene rimossa
