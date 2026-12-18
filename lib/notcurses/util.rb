@@ -493,8 +493,10 @@ module Notcurses
     # @raise [ArgumentError] se value non è una chiave né un valore di table
     def enum_value(table, value, name)
       return value if Integer === value && table.value?(value)
-      # solo un Symbol arriva a fetch: di un altro oggetto fetch chiamerebbe hash ed eql? (ICH-773)
-      return table.fetch(value) if Symbol === value && table.key?(value)
+      # solo un Symbol arriva alla tabella: di un altro oggetto la ricerca chiamerebbe hash ed eql? (ICH-773).
+      # I valori sono Integer, quindi nil vuol dire solo «chiave assente».
+      found = table[value] if Symbol === value
+      return found if found
 
       # inspect solo dei valori del core: di un altro oggetto basta la classe, letta senza chiamarne metodi
       shown = case value
