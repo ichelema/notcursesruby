@@ -85,9 +85,10 @@ Tutti i cambi rilevanti di notcursesruby. Formato basato su
   rawvideo rgba 3840x2160, dove `decode` passa da circa 3 a 15 ms per frame (stessa macchina, prima e dopo il fix);
   un video FFV1 yuv 1920x1080 resta a 5,6 ms, come gli altri formati che non arrivano in RGBA.
   Con una versione di notcurses diversa dalla 3.0.18 il wrapper non copia, e il limite resta.
-- `Visual#create_plane` con `blitter: :pixel` solleva lo stesso `VisualError` di `Visual#blit` su un piano
-  esistente quando il bitmap è più largo del piano o degenere, prima della chiamata C, e il piano nuovo viene
-  distrutto (ICH-764). Prima `create_plane` creava il piano e faceva subito il blit (`ncvisualplane_create`),
+- `Visual#create_plane` con `blitter: :pixel` e `scale: :stretch` o `:scale` solleva lo stesso `VisualError` di
+  `Visual#blit` su un piano esistente quando il bitmap, con `pxoffx`, occupa più colonne del piano o è degenere,
+  prima della chiamata C che disegna, e il piano nuovo viene distrutto (ICH-764). Senza scaling un bitmap più
+  grande del piano lo rifiuta già `ncvisual_geom`, con il messaggio della geometria fallita (sotto). Prima `create_plane` creava il piano e faceva subito il blit (`ncvisualplane_create`),
   fuori dal controllo di ICH-750: con `scale: :stretch` e `pxoffx: 1` dava il messaggio generico
   «ncvisualplane_create ha restituito NULL», e con un bitmap degenere (per esempio un'immagine di 1x1000 pixel
   con `scale: :scale` su un piano di 4x10 celle) il processo abortiva dentro la chiamata, con sixel e con Kitty.

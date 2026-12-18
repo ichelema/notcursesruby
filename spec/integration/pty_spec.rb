@@ -2917,7 +2917,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             ['1x1000 scale', 1, 1000, {scale: :scale}],
             ['1000x1 scale', 1000, 1, {scale: :scale}],
             ['regione leny1 scale', 100, 1000, {scale: :scale, leny: 1}],
-            ['regione intera scale', 100, 1000, {scale: :scale}]
+            ['regione intera scale', 100, 1000, {scale: :scale}],
+            # senza scaling 81 px occupano 11 colonne: lo rifiuta già ncvisual_geom (visual.c:335-340)
+            ['none 16x81', 16, 81, {scale: :none}]
           ]
           {'figlio' => {parent: nc.stdplane, y: 2, x: 3}, 'pila' => {}}.each do |kind, where|
             cases.each do |name, rows, cols, opts|
@@ -2959,6 +2961,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             expect(line.call(name)).to include("piani 0 VisualError: bitmap :pixel degenere")
           end
           expect(line.call("regione intera scale")).to eq("#{kind} regione intera scale: piani 0 ok dims [1, 10]")
+          expect(line.call("none 16x81")).to eq("#{kind} none 16x81: piani 0 VisualError: ncvisual_geom ha restituito " \
+                                                "un errore: il visual non si può disegnare nel piano con queste opzioni")
         end
       end
     end
