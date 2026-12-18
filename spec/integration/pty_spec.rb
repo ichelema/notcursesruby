@@ -2895,4 +2895,72 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "fine")
     end
   end
+
+  # ICH-764: Visual#create_plane con :pixel passava da ncvisualplane_create (crea il piano e fa subito il blit), fuori
+  # dal controllo di ICH-750. Una geometria degenere abortiva dentro la chiamata (destroy_tam con le misure del piano,
+  # internal.h:777-783); un bitmap più largo del piano dava il messaggio generico. Terminale finto a pixel, celle 8x16.
+  describe "Visual#create_plane con :pixel (ICH-764)" do
+    # Piano 4x10, figlio dello stdplane 24x80 (in (2, 3)) o radice di una pila nuova. "piani" è la differenza di
+    # nc.stats.planes dopo il close del piano: 0 anche dopo un rifiuto. 100x1000 con leny: 1 è degenere solo nella
+    # regione ritagliata (l'immagine intera dà 1x10 celle).
+    def create_plane_pixel_script(kitty:)
+      pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+        Process.setrlimit(:CORE, 0)
+        STDERR.reopen(File::NULL, 'w')
+        # Ruby intercetta SIGABRT e a volte il crash handler si blocca: lascia il segnale al sistema
+        Signal.trap('ABRT', 'SYSTEM_DEFAULT')
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          puts "pixel #{nc.pixel_support}"
+          cases = [
+            ['stretch pxoffx1', 40, 50, {scale: :stretch, pxoffx: 1}],
+            ['stretch pxoffx0', 40, 50, {scale: :stretch}],
+            ['1x1000 scale', 1, 1000, {scale: :scale}],
+            ['1000x1 scale', 1000, 1, {scale: :scale}],
+            ['regione leny1 scale', 100, 1000, {scale: :scale, leny: 1}],
+            ['regione intera scale', 100, 1000, {scale: :scale}]
+          ]
+          {'figlio' => {parent: nc.stdplane, y: 2, x: 3}, 'pila' => {}}.each do |kind, where|
+            cases.each do |name, rows, cols, opts|
+              before = nc.stats.planes
+              esito = Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
+                pl = v.create_plane(rows: 4, cols: 10, blitter: :pixel, **where, **opts)
+                dims = pl.dims
+                pl.close
+                "ok dims #{dims.inspect}"
+              rescue Notcurses::Error => e
+                "#{e.class.name[/\w+\z/]}: #{e.message}"
+              end
+              puts "#{kind} #{name}: piani #{nc.stats.planes - before} #{esito}"
+            end
+          end
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    [false, true].each do |kitty|
+      terminal = kitty ? "kitty" : "sixel"
+      pixel = kitty ? "kitty_animated" : "sixel"
+
+      it "rifiuta prima del C il bitmap più largo e quello degenere, senza abort e senza piani rimasti (#{terminal})" do
+        out, status, timed_out = run_child(create_plane_pixel_script(kitty: kitty), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("pixel #{pixel}", "fine")
+        kinds = %w[figlio pila]
+        degenerate = ["1x1000 scale", "1000x1 scale", "regione leny1 scale"]
+        kinds.each do |kind|
+          line = ->(name) { out[/^#{kind} #{name}: .*$/].to_s }
+          # stesso errore di Visual#blit sullo stesso piano, con il consiglio pxoffx: 0 provato nella riga dopo
+          expect(line.call("stretch pxoffx1")).to include("piani 0 VisualError: il bitmap :pixel occupa 11 colonne, " \
+                                                          "il piano ne ha 10", "pxoffx: 0")
+          expect(line.call("stretch pxoffx0")).to eq("#{kind} stretch pxoffx0: piani 0 ok dims [4, 10]")
+          degenerate.each do |name|
+            expect(line.call(name)).to include("piani 0 VisualError: bitmap :pixel degenere")
+          end
+          expect(line.call("regione intera scale")).to eq("#{kind} regione intera scale: piani 0 ok dims [1, 10]")
+        end
+      end
+    end
+  end
 end
