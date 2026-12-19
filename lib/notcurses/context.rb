@@ -78,6 +78,25 @@ module Notcurses
     warn "notcurses: chiusura del contesto all'uscita fallita: #{e.message}"
   end
 
+  # Le librerie restano caricate fino alla fine del processo (ICH-737). Con lo
+  # stop ancora in attesa all'uscita (un Fiber sospeso in un callback chiamato
+  # dal C, ICH-541) il thread di input di notcurses resta in ppoll
+  # (in.c:2562, input_thread in.c:2621-2635): la pulizia finale di Ruby libera
+  # gli handle di ffi, che chiama dlclose, e poi chiude gli IO; l'hangup del
+  # pty svegliava il thread in codice smappato (SIGSEGV). ffi tiene comunque
+  # gli handle per tutta la vita del processo: RTLD_NODELETE cambia solo
+  # quella pulizia, anche per uno stop rinviato da un hook at_exit eseguito
+  # dopo questo. Non su Apple, dove ffi non chiama dlclose e un dlopen senza
+  # RTLD_LOCAL renderebbe globali i simboli, né con un backend ffi senza
+  # RTLD_NOLOAD e RTLD_NODELETE (JRuby).
+  if !::FFI::Platform.mac? && ::FFI::DynamicLibrary.const_defined?(:RTLD_NOLOAD) &&
+      ::FFI::DynamicLibrary.const_defined?(:RTLD_NODELETE)
+    FFI.ffi_libraries.each do |lib|
+      ::FFI::DynamicLibrary.open(lib.name, ::FFI::DynamicLibrary::RTLD_NOW | ::FFI::DynamicLibrary::RTLD_NOLOAD |
+        ::FFI::DynamicLibrary::RTLD_NODELETE)
+    end
+  end
+
   # Process.daemon fa il fork senza Process._fork, e il processo che ha creato
   # il contesto esce con _exit dentro daemon(3), senza lo stop: il terminale
   # resterebbe nel modo dell'init (niente echo, modo non canonico). Con un
@@ -500,9 +519,10 @@ module Notcurses
     # blocco di {Visual#stream} o su un callback di resize), o nel blocco di un
     # tablet di {Reel}, tiene invece l'operazione in corso: fino a quando il
     # Fiber non riprende lo stop resta in attesa, anche all'uscita del
-    # processo. Riprendere l'Enumerator (+next+) fa finire l'operazione, e
-    # alla sua fine avviene lo stop (ICH-541; per {Visual#stream} +next+
-    # solleva poi ClosedError).
+    # processo: allora il terminale resta non ripristinato, e il processo
+    # esce con il suo stato d'uscita (ICH-737). Riprendere l'Enumerator
+    # (+next+) fa finire l'operazione, e alla sua fine avviene lo stop
+    # (ICH-541; per {Visual#stream} +next+ solleva poi ClosedError).
     #
     # Un'eccezione asincrona (per esempio un secondo Ctrl-C) prima dello stop
     # esce da close e lascia lo stop in attesa: un close successivo o l'hook
