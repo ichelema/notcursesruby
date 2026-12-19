@@ -118,11 +118,6 @@ module Notcurses
 
     # --- validazione ---
 
-    # String#inspect del core, per i messaggi di {enum_value}.
-    STRING_INSPECT = String.instance_method(:inspect)
-    # BasicObject#equal? del core, per {missing_on?}.
-    BASIC_EQUAL = BasicObject.instance_method(:equal?)
-
     # Nome della classe di value per un messaggio d'errore, senza chiamare
     # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
     # da BasicObject e non averlo (ICH-773). Kernel#class e Module#to_s si
@@ -137,7 +132,9 @@ module Notcurses
     # NoMethodError con value come destinatario e uno di quei nomi. Un
     # NoMethodError nato dentro un metodo che value ha (su un altro oggetto, su
     # un altro metodo, o sollevato a mano, senza destinatario) dà false
-    # (ICH-773).
+    # (ICH-773). BasicObject#equal? del core si chiede a ogni chiamata, come in
+    # {class_name}: in una costante non sarebbe leggibile da un Ractor non
+    # principale (ICH-780).
     # @param error [NoMethodError] errore da esaminare
     # @param value [BasicObject] valore controllato
     # @param names [Array<Symbol>] metodi chiesti a value
@@ -145,7 +142,7 @@ module Notcurses
     def missing_on?(error, value, *names)
       return false unless names.include?(error.name)
 
-      BASIC_EQUAL.bind_call(error.receiver, value)
+      BasicObject.instance_method(:equal?).bind_call(error.receiver, value)
     rescue ArgumentError # NameError#receiver: nessun destinatario
       false
     end
@@ -540,7 +537,7 @@ module Notcurses
       # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
       # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
       shown = case value
-      when String then STRING_INSPECT.bind_call(value)
+      when String then String.instance_method(:inspect).bind_call(value) # a ogni chiamata, per i Ractor (ICH-780)
       when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
       else "#<#{class_name(value)}>"
       end
