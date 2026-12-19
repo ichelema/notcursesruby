@@ -273,4 +273,278 @@ RSpec.describe Notcurses::Util do
       expect { described_class.channel_value(unchecked.call(Notcurses::Channel, 2**32), "c") }.to raise_error(ArgumentError)
     end
   end
+
+  # ICH-789: il puntatore di un oggetto del wrapper ricevuto come argomento si legge con i metodi del wrapper legati,
+  # non con i metodi dell'oggetto: to_ptr o closed? ridefiniti (sottoclasse o singleton) possono chiudere l'oggetto e
+  # restituire il puntatore liberato. Il puntatore deve essere un FFI::Pointer non NULL.
+  describe "ptr_of (ICH-789)" do
+    include_context "con un contesto notcurses"
+
+    it "restituisce il puntatore del piano senza chiamare un to_ptr singleton che chiude" do
+      nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
+        old = plane.to_ptr
+        plane.instance_variable_set(:@seen, [])
+        plane.instance_variable_set(:@stale, old)
+        plane.singleton_class.module_eval("def to_ptr\n  @seen << :to_ptr\n  close\n  @stale\nend", __FILE__, __LINE__)
+        ptr = described_class.ptr_of(plane, Notcurses::Plane, "plane")
+        expect(ptr.address).to eq(old.address)
+        expect(plane.instance_variable_get(:@seen)).to be_empty
+        expect(plane.closed?).to be(false)
+      end
+    end
+
+    it "rifiuta un piano chiuso anche con closed? singleton che mente" do
+      # senza il blocco di create_child: il suo ensure chiamerebbe close con closed? singleton ancora falso
+      plane = nc.stdplane.create_child(rows: 1, cols: 2)
+      plane.close
+      plane.instance_variable_set(:@seen, [])
+      plane.singleton_class.module_eval("def closed?\n  @seen << :closed?\n  false\nend", __FILE__, __LINE__)
+      expect { described_class.ptr_of(plane, Notcurses::Plane, "plane") }
+        .to raise_error(Notcurses::ClosedError, /oggetto già chiuso/)
+      expect(plane.instance_variable_get(:@seen)).to be_empty
+    end
+
+    it "rifiuta una sottoclasse con @ptr che non è un FFI::Pointer" do
+      unchecked = Class.new(Notcurses::Plane) do
+        def initialize
+          @ptr = "non un puntatore"
+          @closed = false
+        end
+      end.new
+      expect { described_class.ptr_of(unchecked, Notcurses::Plane, "plane") }
+        .to raise_error(TypeError, /plane.*puntatore/)
+    end
+
+    it "rifiuta un oggetto mai attaccato con @ptr nil" do
+      unattached = Class.new(Notcurses::Plane) do
+        def initialize
+        end
+      end.new
+      expect { described_class.ptr_of(unattached, Notcurses::Plane, "plane") }
+        .to raise_error(TypeError, /plane.*puntatore/)
+    end
+
+    it "rifiuta un @ptr NULL" do
+      null = Class.new(Notcurses::Plane) do
+        def initialize
+          @ptr = ::FFI::Pointer::NULL
+          @closed = false
+        end
+      end.new
+      expect { described_class.ptr_of(null, Notcurses::Plane, "plane") }
+        .to raise_error(TypeError, /plane.*NULL/)
+    end
+
+    it "restituisce il puntatore di un piano aperto e accetta nil con nil_ok" do
+      nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
+        expect(described_class.ptr_of(plane, Notcurses::Plane, "plane").address).to eq(plane.to_ptr.address)
+      end
+      expect(described_class.ptr_of(nil, Notcurses::Plane, "plane", nil_ok: true)).to be_null
+    end
+  end
+
+  # ICH-789: il contesto di un piano ricevuto si legge dall'ivar con il metodo del core legato, non con context, che
+  # un oggetto dell'utente può ridefinire per chiudere il piano.
+  describe "context_of (ICH-789)" do
+    include_context "con un contesto notcurses"
+
+    it "legge @context senza chiamare un context singleton che chiude il piano" do
+      nc.stdplane.create_child(rows: 1, cols: 2) do |plane|
+        ctx = plane.context
+        plane.instance_variable_set(:@seen, [])
+        plane.singleton_class.module_eval("def context\n  @seen << :context\n  close\n  nil\nend", __FILE__, __LINE__)
+        expect(described_class.context_of(plane)).to equal(ctx)
+        expect(plane.instance_variable_get(:@seen)).to be_empty
+        expect(plane.closed?).to be(false)
+      end
+    end
+
+    it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.context_of(liar) }
+        .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+  end
+
+  # ICH-789: array! e hash! copiano una collezione dell'utente in una del core senza chiamarne metodi (each, reduce,
+  # to_ary, to_hash...): quei metodi possono chiudere il bersaglio dopo la lettura del puntatore.
+  describe "array! e hash! (ICH-789)" do
+    array_overrides = %i[each reduce map to_ary to_a size length []]
+    hash_overrides = %i[each each_pair reduce map to_hash to_a size length [] keys]
+
+    def recording_array_class(names)
+      Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(...)
+          @calls = []
+          super
+        end
+
+        module_eval(names.map do |name|
+          "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+        end.join)
+      end
+    end
+
+    def recording_hash_class(names)
+      Class.new(Hash) do
+        attr_reader :calls
+
+        def initialize(entries)
+          super()
+          @calls = []
+          Hash.instance_method(:update).bind_call(self, entries)
+        end
+
+        module_eval(names.map do |name|
+          "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+        end.join)
+      end
+    end
+
+    def with_singleton_recorders(instance, names)
+      instance.instance_variable_set(:@calls, [])
+      instance.singleton_class.module_eval(names.map do |name|
+        "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+      end.join)
+      instance
+    end
+
+    it "array! copia in un Array esatto senza chiamare metodi di una sottoclasse o singleton" do
+      base = [1, "a", :b]
+      sub = recording_array_class(array_overrides).new(base)
+      singleton = with_singleton_recorders(base.dup, array_overrides)
+      [sub, singleton].each do |value|
+        copy = described_class.array!(value, "list")
+        expect(copy.class).to equal(Array)
+        expect(copy).to eq(base)
+        expect(copy).not_to equal(value)
+        expect(value.instance_variable_get(:@calls)).to be_empty
+      end
+    end
+
+    it "hash! copia in un Hash esatto senza chiamare metodi di una sottoclasse o singleton" do
+      base = {"a" => 1, "b" => 2}
+      sub = recording_hash_class(hash_overrides).new(base)
+      singleton = with_singleton_recorders(base.dup, hash_overrides)
+      [sub, singleton].each do |value|
+        copy = described_class.hash!(value, "opts")
+        expect(copy.class).to equal(Hash)
+        expect(copy).to eq(base)
+        expect(copy).not_to equal(value)
+        expect(value.instance_variable_get(:@calls)).to be_empty
+      end
+    end
+
+    it "array! e hash! rifiutano un oggetto che si dichiara Array o Hash senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.array!(liar, "list") }
+        .to raise_error(TypeError, "list deve essere Array, non NcHelpers::Hostile")
+      expect { described_class.hash!(liar, "opts") }
+        .to raise_error(TypeError, "opts deve essere Hash, non NcHelpers::Hostile")
+      expect { described_class.array!({a: 1}, "list") }.to raise_error(TypeError, /list deve essere Array, non Hash/)
+      expect { described_class.hash!([1], "opts") }.to raise_error(TypeError, /opts deve essere Hash, non Array/)
+      expect(liar.calls).to be_empty
+    end
+  end
+
+  # ICH-789: shown mostra un argomento nei messaggi d'errore senza chiamarne metodi; una String mostra i byte
+  # originali (anche BINARY), un altro oggetto solo la classe.
+  describe "shown (ICH-789)" do
+    it "mostra una String con i byte originali anche se è una sottoclasse con metodi che registrano" do
+      text = NcHelpers::RecordingString.new("\u00e9\t".b)
+      expect(described_class.shown(text)).to eq('"\xC3\xA9\t"')
+      expect(text.calls).to be_empty
+    end
+
+    it "mostra i valori del core e la classe degli altri oggetti senza chiamarne i metodi" do
+      expect(described_class.shown(:bold)).to eq(":bold")
+      expect(described_class.shown(3)).to eq("3")
+      expect(described_class.shown(nil)).to eq("nil")
+      expect(described_class.shown(true)).to eq("true")
+      expect(described_class.shown(1.5)).to eq("1.5")
+      hostile = NcHelpers::Hostile.new(inspect: "falso", class: "finta")
+      expect(described_class.shown(hostile)).to eq("#<NcHelpers::Hostile>")
+      expect(hostile.calls).to be_empty
+    end
+  end
+
+  # ICH-789: styles_mask copia la lista prima di reduce: il reduce di una sottoclasse di Array è codice dell'utente.
+  describe "styles_mask (ICH-789)" do
+    it "non chiama reduce di una sottoclasse di Array" do
+      list = Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(items)
+          super
+          @calls = []
+        end
+
+        def reduce(...)
+          @calls << :reduce
+          super
+        end
+      end.new([:bold, :italic])
+      expect(described_class.styles_mask(list)).to eq(described_class::STYLES[:bold] | described_class::STYLES[:italic])
+      expect(list.calls).to be_empty
+    end
+
+    it "mantiene il comportamento per Symbol, Integer e Array annidati e rifiuta un non Array" do
+      styles = described_class::STYLES
+      expect(described_class.styles_mask([:bold, [styles[:italic]], styles[:underline]]))
+        .to eq(styles[:bold] | styles[:italic] | styles[:underline])
+      expect(described_class.styles_mask([])).to eq(0)
+      expect { described_class.styles_mask(:bold) }.to raise_error(TypeError, /styles deve essere Array/)
+    end
+  end
+
+  # ICH-789: styles_value copia l'Array prima di reduce e nel messaggio non chiama class dell'argomento: styles=,
+  # set_base e box lo chiamano dopo la lettura del puntatore.
+  describe "styles_value (ICH-789)" do
+    it "non chiama reduce di una sottoclasse di Array" do
+      list = Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(items)
+          super
+          @calls = []
+        end
+
+        def reduce(...)
+          @calls << :reduce
+          super
+        end
+      end.new([:bold, :italic])
+      expect(described_class.styles_value(list)).to eq(described_class::STYLES[:bold] | described_class::STYLES[:italic])
+      expect(list.calls).to be_empty
+    end
+
+    it "rifiuta un oggetto dell'utente senza chiamarne metodi" do
+      hostile = NcHelpers::Hostile.new
+      expect { described_class.styles_value(hostile) }
+        .to raise_error(TypeError, /non NcHelpers::Hostile/)
+      expect(hostile.calls).to be_empty
+    end
+  end
+
+  # ICH-789: check_ptr! non chiama nil?/null? dell'argomento; un oggetto che non è FFI::Pointer dà TypeError.
+  describe "check_ptr! (ICH-789)" do
+    it "rifiuta un oggetto che non è FFI::Pointer senza chiamarne nil? o null?" do
+      liar = NcHelpers::Hostile.new(nil?: false, null?: false)
+      expect { described_class.check_ptr!(liar, Notcurses::PlaneError, "ncplane*") }
+        .to raise_error(TypeError, "ncplane*: NcHelpers::Hostile non è ::FFI::Pointer")
+      expect(liar.calls).to be_empty
+    end
+
+    it "tratta nil e NULL come errore del contratto e restituisce un puntatore valido" do
+      ptr = ::FFI::MemoryPointer.new(:int)
+      expect { described_class.check_ptr!(nil, Notcurses::PlaneError, "ncplane*") }
+        .to raise_error(Notcurses::PlaneError, "ncplane* ha restituito NULL")
+      expect { described_class.check_ptr!(::FFI::Pointer::NULL, Notcurses::PlaneError, "ncplane*") }
+        .to raise_error(Notcurses::PlaneError, "ncplane* ha restituito NULL")
+      expect(described_class.check_ptr!(ptr, Notcurses::PlaneError, "ncplane*")).to equal(ptr)
+    end
+  end
 end
