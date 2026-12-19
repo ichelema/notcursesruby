@@ -31,14 +31,19 @@ You need:
 
 The FFI layer binds every function when the library loads. An older 3.0.x may miss a symbol, and `require 'notcurses'` then fails. Another 3.0.x such as 3.0.17 runs, but it silently disables the workarounds that read private C struct fields, so the bugs they work around remain. Images and video also need notcurses built with ffmpeg, which the packages above include.
 
-The gem is not published on rubygems.org. With Bundler, use the repository:
+Install from RubyGems:
 
-```ruby
-# Gemfile
-gem 'notcursesruby', git: 'https://github.com/ichelema/notcursesruby'
+```sh
+gem install notcursesruby
 ```
 
-Or build and install it from a checkout:
+With Bundler, add it to your `Gemfile`:
+
+```ruby
+gem 'notcursesruby'
+```
+
+To build and install from a checkout instead:
 
 ```sh
 gem build notcursesruby.gemspec
