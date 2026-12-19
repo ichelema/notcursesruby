@@ -220,8 +220,9 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   (`gh run list --branch`). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un commit
   vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti dello
   snapshot» per un timeout di `archive.archlinux.org`, o al passo «Initialize containers» per il pull dell'immagine
-  `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), non dipende dal codice: `gh run rerun <id> --failed`, a
-  run conclusa. Nel
+  `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), o al passo «Submodule notcurses» per un timeout del
+  clone da GitHub (lotto 59, `Connection timed out after 300100 milliseconds`), non dipende dal codice:
+  `gh run rerun <id> --failed`, a run conclusa. Nel
   lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè oltre il limite dell'attesa di
   [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un confronto con `headSha` di
   `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
