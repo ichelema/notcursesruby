@@ -37,6 +37,7 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
     "visual.rb:release_native!" => "ncvisual_destroy: la esegue close o l'ultima operazione sul visual",
     "visual.rb:self.from_file" => "variante C: la lettura non usa il contesto; la guardia copre l'adozione",
     "visual.rb:reshape_free!" => "to_ptr solo come controllo di chiusura, dentro la guardia del metodo che la chiama",
+    "plane.rb:keep_glyphs_whole" => "ptr_of solo come rilettura nell'ensure, dentro la guardia del metodo che la chiama",
     "plane.rb:address" => "legge l'indirizzo, non dereferenzia il puntatore",
     "plane.rb:address_ptr" => "restituisce il puntatore grezzo (@api private), non chiama il C"
   }
