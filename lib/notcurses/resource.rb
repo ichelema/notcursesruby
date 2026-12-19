@@ -11,6 +11,14 @@ module Notcurses
   # Ogni classe definisce il proprio +close+, che chiama il distruttore C una
   # sola volta.
   #
+  # == Metodi ridefiniti
+  #
+  # Un metodo ridefinito (metodo singleton o sottoclasse) su un oggetto del
+  # wrapper non è supportato: vale per l'oggetto stesso, gli oggetti passati
+  # come argomento, il contesto e il proprietario. Il wrapper legge con i
+  # propri metodi solo il puntatore, lo stato «chiuso» e il contesto degli
+  # argomenti, e converte le {Cell} in valori (ICH-789).
+  #
   # @api private
   module Resource
     # @return [Boolean] true dopo +close+/+destroy+, o se il proprietario è chiuso

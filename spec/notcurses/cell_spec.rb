@@ -210,4 +210,67 @@ RSpec.describe Notcurses::Cell do
       end
     end
   end
+
+  # ICH-789: una Cell dell'utente (sottoclasse o con metodi singleton) va convertita in una Cell esatta prima della
+  # lettura del puntatore, leggendo le ivar validate: i suoi metodi possono chiudere il piano.
+  describe "own! (ICH-789)" do
+    let(:cell) { described_class.new(egc: "é", styles: :bold, channels: red) }
+
+    it "restituisce la stessa istanza per una Cell semplice" do
+      expect(described_class.own!(cell)).to equal(cell)
+    end
+
+    it "crea una Cell esatta da una sottoclasse senza chiamarne i metodi ridefiniti" do
+      evil_class = Class.new(described_class) do
+        def initialize(...)
+          @calls = []
+          super
+        end
+
+        module_eval(%i[egc width styles channels load_into].map do |name|
+          "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+        end.join)
+      end
+      evil = evil_class.new(egc: "é", styles: :bold, channels: red)
+      owned = described_class.own!(evil)
+      expect(owned.class).to equal(described_class)
+      expect(owned).to eq(cell)
+      expect(owned).to be_frozen
+      expect(evil.instance_variable_get(:@calls)).to be_empty
+    end
+
+    it "crea una Cell esatta da una Cell con metodi singleton senza chiamarli" do
+      sneaky = cell.dup
+      sneaky.instance_variable_set(:@calls, [])
+      sneaky.singleton_class.module_eval(%i[egc width styles channels load_into].map do |name|
+        "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+      end.join)
+      owned = described_class.own!(sneaky)
+      expect(owned.class).to equal(described_class)
+      expect(owned).to eq(cell)
+      expect(owned).not_to equal(sneaky)
+      expect(owned).to be_frozen
+      expect(sneaky.instance_variable_get(:@calls)).to be_empty
+    end
+
+    it "valida le ivar come Cell.new: egc non String, egc non valido e channels ostile" do
+      unchecked = Class.new(described_class) do
+        def initialize(egc, channels)
+          @egc = egc
+          @styles = %i[bold]
+          @channels = channels
+          @width = 1
+        end
+      end
+      hostile = NcHelpers::Hostile.new(is_a?: true)
+      bad_egc = unchecked.new(Object.new, Notcurses::Channels.new(value: 0))
+      not_egc = unchecked.new("ab", Notcurses::Channels.new(value: 0))
+      bad_channels = unchecked.new("a", hostile)
+      expect { described_class.own!(bad_egc) }.to raise_error(TypeError, /egc deve essere String/)
+      expect { described_class.own!(not_egc) }.to raise_error(ArgumentError, /egc = "ab" contiene più di un grapheme/)
+      expect { described_class.own!(bad_channels) }
+        .to raise_error(TypeError, /channels deve essere Notcurses::Channels o Integer/)
+      expect(hostile.calls).to be_empty
+    end
+  end
 end

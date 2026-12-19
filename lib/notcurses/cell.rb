@@ -102,6 +102,29 @@ module Notcurses
     # @return [String] EGC UTF-8 frozen
     def self.egc!(value, name = "egc") = egc_with_graphemes!(value, name).first
 
+    # Copia una Cell dell'utente in una Cell semplice esatta prima di usarla
+    # dopo la lettura di un puntatore: i metodi ridefiniti (sottoclasse o
+    # singleton) sono codice dell'utente. Una Cell esatta senza metodi singleton
+    # è già sicura e torna se stessa; altrimenti si leggono le ivar con il
+    # metodo del core legato e si validano come in {#initialize} (ICH-789).
+    # @api private
+    # @param cell [Cell] cella dell'utente
+    # @return [Cell] una Cell esatta e congelata
+    # @raise [TypeError] se cell non è una Cell o un'ivar non è del tipo giusto
+    # @raise [ArgumentError, RangeError] se l'EGC o gli stili non sono validi
+    def self.own!(cell)
+      raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
+
+      klass = Kernel.instance_method(:class).bind_call(cell)
+      return cell if Cell.equal?(klass) && Kernel.instance_method(:singleton_methods).bind_call(cell).empty?
+
+      get = Kernel.instance_method(:instance_variable_get)
+      text = egc!(get.bind_call(cell, :@egc))
+      styles = Util.styles_symbols(Util.uint16!(Util.styles_value(get.bind_call(cell, :@styles)), "styles"))
+      channels = Channels.new(value: Util.channels_value(get.bind_call(cell, :@channels)))
+      allocate.instance_exec { assign(text, styles, channels, Notcurses.strwidth(text)) }
+    end
+
     # Come {egc!}, e restituisce anche i grapheme cluster del testo, così
     # {Plane#putegc} non li segmenta una seconda volta (ICH-594).
     # @api private
