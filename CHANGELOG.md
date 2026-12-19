@@ -19,15 +19,37 @@ All notable changes to notcursesruby. The format is based on
   `Direct#move_cursor` passed it to the C; `Plane#putstr`, `#puttext`, `#move_cursor`, `#hline`, `#vline`,
   `#putc`, `#as_rgba` and the `Tree` and `Reel` block results asked it after the pointer read, where it could
   close the plane. `Util.string!`, behind most text arguments, now always returns a copy of class `String` made
-  with `String.new`, so the methods of a `String` subclass or singleton methods are never called; the returned
+  with `String.new`, so `Util.string!` never calls the methods of a `String` subclass or singleton methods; the returned
   text is no longer the argument object, and a subclass becomes a plain `String` (for example in `Cell#egc`).
   The value of a `Channels`, `Channel` or `Pixel` subclass is read with the core reader and checked as an
   integer, instead of calling the subclass `value`. `Plot#add_sample` and `#set_sample` with `type: :double`
   call the value's `to_f` before reading the pointer and checking the plane width, so a `to_f` that closes the
   plot raises `ClosedError` and one that narrows the plane raises the `WidgetError` of the width check, instead
   of a C call on a freed or too narrow plot. `Context#get` and `#getvec` wait with the `Float` checked by the
-  timeout validation, instead of the original timeout. The methods of `Cell` subclasses and of planes with
-  singleton methods are still called after the type check.
+  timeout validation, instead of the original timeout. Error messages and `Cell` subclasses, and the planes with
+  singleton methods, are covered by ICH-789.
+- User objects no longer run code between the read of a C pointer and the C call, nor reach the C call
+  unchecked, in the places left after ICH-780 (ICH-789). Objects that claim to be a `Plane`, `Context`, `Tab`,
+  `Input`, `Channel`, `Channels`, `Array` or `Hash` through `is_a?`, a `nil?` that lies, and `Array` or `Hash`
+  subclasses whose `reduce`, `each`, `size` or `to_ary` close a plane are now rejected with `TypeError` or
+  copied with the core before the pointer read, in `Plane`, `Visual`, `Direct`, `Context`, the widgets,
+  `Palette`, `Stats`, `FdPlane`, `Subprocess`, `Channels`, `Input#==`, `Notcurses.metric` and
+  `Notcurses.ucs32_to_utf8`. Several of these crashed with SIGSEGV: for example `Plane#move_above` with a
+  plane whose `to_ptr` closes it, `Stats.collect` with a fake context, and two `ProgBar.new` on a plane whose
+  `widget_plane?` returns false. The pointer, the closed state and the context of a plane or context passed as
+  an argument are read with the wrapper's own methods, so a `to_ptr`, `closed?` or `context` redefined on it
+  no longer runs; a `Cell` subclass becomes a plain `Cell` before the
+  pointer read in `Plane#putc`, `#polyfill`, `#hline`, `#vline`, `#box` and `#perimeter`: with
+  `benchmark/plane_writes.rb` (Ruby 4.0.7, 12,000 cells on a 60x200 plane) `putc` takes 60 ms instead of 48 ms
+  with a `Cell`, and the same calls with a `Cell` subclass, which is rebuilt with the checks of `Cell.new`, take
+  108 ms; `hline`, `vline`, `putegc` and `putstr` are unchanged. `Visual#rotate`,
+  `Visual#stream` and `ProgBar#progress=` call `to_f` before reading the pointer that the C call uses. Error
+  messages no longer call `inspect`, `to_s` or `class` of the argument, and `Cell.egc!` shows the bytes that
+  were passed (`"\xC3\xA9\t"`) instead of their UTF-8 copy. `Notcurses.metric` with a base that is not an
+  `Integer` or a `Float` now raises `TypeError` instead of `ArgumentError`. Other methods redefined on a
+  wrapper object (on the object itself, on an argument, on the context or on the owner) are not supported, as
+  the documentation of `Resource` now says: for example `def plane.transfer_to(_) = nil` followed by two
+  `ProgBar.new` on that plane still crashes.
 - Argument errors keep their class in a non-main Ractor, for example in an `EventLoop#background` job
   (ICH-780). Since 0.2.1 the error messages read the class name and the text of a `String` through
   `UnboundMethod` constants, which a non-main Ractor cannot read, so `Notcurses.metric("x")`,
