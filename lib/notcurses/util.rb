@@ -241,10 +241,11 @@ module Notcurses
     # @raise [TypeError] se un valore non è Integer né nil
     # @raise [ArgumentError] se y o x sono negativi, o rows o cols valgono meno di 1
     def c_region(y, x, rows, cols)
-      [y.nil? ? -1 : nonneg_int!(y, "y"),
-        x.nil? ? -1 : nonneg_int!(x, "x"),
-        rows.nil? ? 0 : integer!(rows, "rows", 1..UINT32.max),
-        cols.nil? ? 0 : integer!(cols, "cols", 1..UINT32.max)]
+      # NilClass === e non nil?: i chiamanti hanno già letto il puntatore, e nil? sarebbe codice dell'utente (ICH-780)
+      [(NilClass === y) ? -1 : nonneg_int!(y, "y"),
+        (NilClass === x) ? -1 : nonneg_int!(x, "x"),
+        (NilClass === rows) ? 0 : integer!(rows, "rows", 1..UINT32.max),
+        (NilClass === cols) ? 0 : integer!(cols, "cols", 1..UINT32.max)]
     end
 
     # @param value [Object] valore da controllare
@@ -302,7 +303,9 @@ module Notcurses
     # Stringa da passare al C: UTF-8 valido, senza NUL interni.
     #
     # Una String BINARY (ASCII-8BIT) è letta come byte UTF-8; le altre
-    # codifiche sono convertite in UTF-8.
+    # codifiche sono convertite in UTF-8. Il risultato è sempre una String del
+    # core, diversa da value: i metodi di una sottoclasse di String, o i metodi
+    # singleton di value, non vengono chiamati.
     # @param value [Object] valore da controllare
     # @param name [String] nome usato nel messaggio d'errore
     # @return [String] stringa UTF-8
@@ -310,14 +313,15 @@ module Notcurses
     # @raise [ArgumentError] se value contiene NUL, non è UTF-8 valido o non è
     #   convertibile in UTF-8
     def string!(value, name)
-      raise TypeError, "#{name} deve essere String, non #{value.class}" unless value.is_a?(String)
+      # String === e una copia del core: molti chiamanti hanno già letto il puntatore, e is_a? o i metodi di una
+      # sottoclasse sarebbero codice dell'utente. String.new non chiama metodi dell'argomento (ICH-780)
+      raise TypeError, "#{name} deve essere String, non #{class_name(value)}" unless String === value
 
-      s = if value.encoding == Encoding::UTF_8
-        value
-      elsif value.encoding == Encoding::BINARY
-        value.dup.force_encoding(Encoding::UTF_8)
-      else
-        value.encode(Encoding::UTF_8)
+      s = String.new(value)
+      if s.encoding == Encoding::BINARY
+        s.force_encoding(Encoding::UTF_8)
+      elsif s.encoding != Encoding::UTF_8
+        s = s.encode(Encoding::UTF_8)
       end
       raise ArgumentError, "#{name} non è UTF-8 valido" unless s.valid_encoding?
       raise ArgumentError, "#{name} contiene un byte NUL" if s.include?("\0")
@@ -333,7 +337,7 @@ module Notcurses
     # @return [String, nil] stringa UTF-8, o nil
     # @raise [TypeError] se value non è String né nil
     # @raise [ArgumentError] se value contiene NUL o non è UTF-8 valido
-    def string_or_nil!(value, name) = value.nil? ? nil : string!(value, name)
+    def string_or_nil!(value, name) = (NilClass === value) ? nil : string!(value, name)
 
     # Stringa NUL-terminata in memoria C, da tenere referenziata finché il C
     # la usa (campi const char* delle struct di opzioni).
@@ -343,7 +347,7 @@ module Notcurses
     # @raise [TypeError] se value non è String né nil
     # @raise [ArgumentError] se value contiene NUL o non è UTF-8 valido
     def c_string(value, name)
-      return nil if value.nil?
+      return nil if NilClass === value
 
       ::FFI::MemoryPointer.from_string(string!(value, name))
     end
@@ -355,8 +359,9 @@ module Notcurses
     # @return [::FFI::Pointer]
     # @raise [TypeError] se value non è un'istanza di klass
     def ptr_of(value, klass, name, nil_ok: false)
-      return ::FFI::Pointer::NULL if nil_ok && value.nil?
-      raise TypeError, "#{name} deve essere #{klass.name}, non #{value.class}" unless value.is_a?(klass)
+      # Module#=== e non nil? o is_a?: un oggetto che mente passerebbe il suo to_ptr al C (ICH-780)
+      return ::FFI::Pointer::NULL if nil_ok && NilClass === value
+      raise TypeError, "#{name} deve essere #{klass.name}, non #{class_name(value)}" unless klass === value
 
       value.to_ptr
     end
@@ -581,11 +586,23 @@ module Notcurses
     # @raise [ArgumentError] se value Integer è fuori da uint64_t
     def channels_value(value, name = "channels")
       case value
-      when Channels then value.value & CHANNELS_MASK
+      when Channels then uint64!(own_value(Channels, value), name) & CHANNELS_MASK
       when Integer then uint64!(value, name) & CHANNELS_MASK
-      else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{value.class}"
+      else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{class_name(value)}"
       end
     end
+
+    # Valore di un {Channels}, {Channel} o {Pixel} letto con il reader di klass,
+    # non con quello di value: una sottoclasse può ridefinire value, e il
+    # chiamante può aver già letto un puntatore. L'UnboundMethod si chiede a
+    # ogni chiamata: in una costante non sarebbe leggibile da un Ractor non
+    # principale. Una sottoclasse che salta initialize può mettere in @value
+    # un oggetto qualsiasi: il chiamante lo valida (ICH-780).
+    # @param klass [Class] Channels, Channel o Pixel
+    # @param value [Object] istanza di klass
+    # @return [Object] il valore letto, da validare
+    # @raise [TypeError] se value non è un'istanza di klass
+    def own_value(klass, value) = klass.instance_method(:value).bind_call(value)
 
     # Come {channels_value}, per i colori di scrittura di un piano: notcurses
     # non ammette l'alpha :highcontrast per lo sfondo (+ncplane_set_channels+).
@@ -611,9 +628,9 @@ module Notcurses
     # @raise [ArgumentError] se value Integer è fuori da uint32_t
     def channel_value(value, name = "channel")
       case value
-      when Channel then value.value & CHANNEL_MASK
+      when Channel then uint32!(own_value(Channel, value), name) & CHANNEL_MASK
       when Integer then uint32!(value, name) & CHANNEL_MASK
-      else raise TypeError, "#{name} deve essere Notcurses::Channel o Integer, non #{value.class}"
+      else raise TypeError, "#{name} deve essere Notcurses::Channel o Integer, non #{class_name(value)}"
       end
     end
 

@@ -1590,8 +1590,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         cy, cx = cursor
-        y = y.nil? ? cy : Util.int!(y, "y")
-        x = x.nil? ? cx : Util.int!(x, "x")
+        y = (NilClass === y) ? cy : Util.int!(y, "y")
+        x = (NilClass === x) ? cx : Util.int!(x, "x")
         cursor_target!(y, x)
         Util.check!(FFI.ncplane_cursor_move_yx(ptr, y, x), PlaneError, "ncplane_cursor_move_yx(#{y}, #{x})")
         self
@@ -2237,7 +2237,8 @@ module Notcurses
     def putc(cell, y: nil, x: nil)
       Guard.run do
         ptr = to_ptr
-        raise TypeError, "cell deve essere Notcurses::Cell, non #{cell.class}" unless cell.is_a?(Cell)
+        # Cell === e non is_a?: il puntatore è già letto (ICH-780)
+        raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
 
         cols = [cell.width, 1].max
         state = WriteState.new(ptr)
@@ -2294,7 +2295,7 @@ module Notcurses
 
         state = WriteState.new(ptr)
         rows, cols = state.dims
-        row = y.nil? ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
+        row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
         lines = wrap_lines(str, cols)
         unless row + lines.size <= rows || state.scrolling?
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
@@ -2786,7 +2787,8 @@ module Notcurses
         rows, cols = state.dims
         max = cols - left
         # una linea più lunga della riga serve solo su un piano che scorre o cresce
-        max = rows * cols if !(len.is_a?(Integer) && len.between?(1, max)) && (state.scrolling? || state.autogrow?)
+        # Integer === e non is_a?: il puntatore è già letto (ICH-780)
+        max = rows * cols if !(Integer === len && len.between?(1, max)) && (state.scrolling? || state.autogrow?)
         Util.integer!(len, "len", 1..max)
         c1, c2 = interp_channels!(from, to)
         breaks = scrolling_stdplane?(state) && len > cols - left
@@ -3415,13 +3417,13 @@ module Notcurses
     # @return [Array(Integer, Integer)]
     def cell_coords!(y, x, state)
       rows, cols = state.dims
-      if y.nil? || x.nil?
+      if NilClass === y || NilClass === x
         cy, cx = state.cursor
         # dopo un output che riempie la riga il cursore resta a x == colonne
         raise PlaneError, "il cursore (#{cy}, #{cx}) è oltre il bordo del piano" unless cy < rows && cx < cols
       end
-      y = y.nil? ? cy : Util.integer!(y, "y", 0...rows)
-      x = x.nil? ? cx : Util.integer!(x, "x", 0...cols)
+      y = (NilClass === y) ? cy : Util.integer!(y, "y", 0...rows)
+      x = (NilClass === x) ? cx : Util.integer!(x, "x", 0...cols)
       [y, x]
     end
 
@@ -4421,7 +4423,8 @@ module Notcurses
       clear_cut_glyphs!(ptr, size: state.dims)
       rows, cols = state.dims
       newline = str.include?("\n")
-      row = y.nil? ? state.cursor[0] : coord!(y, "y", rows)
+      # NilClass === e non nil?: il puntatore è già letto, e nil? sarebbe codice dell'utente (ICH-780)
+      row = (NilClass === y) ? state.cursor[0] : coord!(y, "y", rows)
       col = if align
         raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
         raise ArgumentError, 'align: non ammette "\n"' if newline
@@ -4429,7 +4432,7 @@ module Notcurses
 
         FFI.notcurses_align(cols, Util.placement_align_value(align), total) # come halign, senza rileggere le colonne
       else
-        x.nil? ? state.cursor[1] : coord!(x, "x", cols)
+        (NilClass === x) ? state.cursor[1] : coord!(x, "x", cols)
       end
       raise PlaneError, '"\n" richiede un piano che scorre (scrolling = true)' if newline && !state.scrolling?
 
@@ -4437,14 +4440,14 @@ module Notcurses
         raise PlaneError, "un carattere largo #{width} non entra nel piano largo #{cols}"
       end
 
-      explicit_x = !(x.nil? && align.nil?)
+      explicit_x = !(NilClass === x && align.nil?)
       if explicit_x && col + total > cols && (width = yield) + col > cols
         raise PlaneError, "il carattere largo #{width} non entra nella riga dalla colonna #{col}"
       end
       if (col >= cols || col + total > cols) && (stained || state.fixed?)
         raise PlaneError, "il testo (#{total} colonne) non entra nella riga dalla colonna #{col} (piano largo #{cols})"
       end
-      return [y.nil? ? -1 : row, explicit_x ? col : -1] unless stained
+      return [(NilClass === y) ? -1 : row, explicit_x ? col : -1] unless stained
 
       raise ArgumentError, 'stained: non ammette "\n"' if newline
 
@@ -4469,9 +4472,11 @@ module Notcurses
     # @return [Array(String, Integer)]
     def egc_to_write!(ptr, egc, stained)
       checked = @context.checked_egcs
-      if egc.is_a?(String) && (cols = checked[egc])
+      # String === e una copia del core, anche come risultato: con una sottoclasse o un metodo singleton la ricerca
+      # chiamerebbe eql? dell'utente, e la String dell'utente arriverebbe al C (ICH-780)
+      if String === egc && (cols = checked[key = String.new(egc)])
         Util.bool!(stained, "stained")
-        return [egc, cols]
+        return [key, cols]
       end
 
       text, graphemes = Cell.egc_with_graphemes!(egc, "egc")
@@ -4627,7 +4632,10 @@ module Notcurses
     # Cella di linee e riempimenti, larga 1 colonna. Una String usa stile e
     # colori del piano.
     def line_cell!(cell, ptr)
-      if cell.is_a?(String)
+      # String === e Cell === e non is_a?, e una copia del core della String: il puntatore è già letto, e i metodi
+      # dell'argomento sarebbero codice dell'utente (ICH-780)
+      if String === cell
+        cell = String.new(cell)
         # come Cell.new con stili e colori del piano, senza convertirli in simboli e di nuovo in numeri (ICH-594)
         # un carattere ASCII stampabile passa i controlli di Cell.egc! ed è largo 1 colonna
         printable = cell.bytesize == 1 && cell.ascii_only? && cell.match?(PRINTABLE_ASCII_CHAR)
@@ -4635,7 +4643,7 @@ module Notcurses
         cols = printable ? 1 : Util.segments_width(text, [text])
         cell = Cell.from_c(text, FFI.ncplane_styles(ptr), FFI.ncplane_channels(ptr), cols)
       end
-      raise TypeError, "cell deve essere Notcurses::Cell o String, non #{cell.class}" unless cell.is_a?(Cell)
+      raise TypeError, "cell deve essere Notcurses::Cell o String, non #{Util.class_name(cell)}" unless Cell === cell
       raise ArgumentError, "il carattere #{Util.egc_label(cell.egc)} deve essere largo 1 colonna" unless cell.width == 1
 
       cell
@@ -4651,8 +4659,9 @@ module Notcurses
 
     # Canali di una linea sfumata: entrambi o nessuno.
     def interp_channels!(from, to)
-      return [nil, nil] if from.nil? && to.nil?
-      raise ArgumentError, "from: e to: vanno dati insieme" if from.nil? || to.nil?
+      # NilClass === e non nil?: il puntatore è già letto (ICH-780)
+      return [nil, nil] if NilClass === from && NilClass === to
+      raise ArgumentError, "from: e to: vanno dati insieme" if NilClass === from || NilClass === to
 
       [Util.channels_value(from, "from"), Util.channels_value(to, "to")]
     end

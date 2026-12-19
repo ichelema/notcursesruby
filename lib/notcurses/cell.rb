@@ -118,7 +118,7 @@ module Notcurses
       raise ArgumentError, "#{name} = #{value.inspect} contiene un carattere di controllo" if text.match?(/\p{Cc}/)
 
       Util.lone_regional_indicator!(text, name, graphemes)
-      [text.frozen? ? text : text.dup.freeze, graphemes]
+      [text.freeze, graphemes] # Util.string! restituisce già una copia (ICH-780)
     end
 
     # CellError per un EGC che notcurses 3.0.18 divide in più caratteri: il
