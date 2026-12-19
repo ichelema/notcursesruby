@@ -971,6 +971,15 @@ RSpec.describe Notcurses::Visual do
         expect(visual.at(0, 1)).to eq(Notcurses::Pixel.rgb(0, 255, 0))
       end
 
+      # ICH-780: pixel_value passava al C il value di una sottoclasse di Pixel, senza controllo.
+      it "set e polyfill usano il valore di una sottoclasse di Pixel senza chiamarne value" do
+        pixel = Class.new(Notcurses::Pixel) { def value = raise("value dell'utente") }
+        visual.set(0, 1, pixel.new(value: Notcurses::Pixel.rgba(1, 2, 3, 4).value))
+        expect(visual.at(0, 1).to_a).to eq([1, 2, 3, 4])
+        unchecked = Class.new(Notcurses::Pixel) { def initialize(value) = @value = value }.new(2**32)
+        expect { visual.polyfill(0, 0, unchecked) }.to raise_error(ArgumentError, /pixel/)
+      end
+
       it "polyfill riempie i pixel collegati con lo stesso valore" do
         expect(visual.polyfill(1, 0, Notcurses::Pixel.rgb(9, 9, 9))).to eq(2)
         expect(visual.at(1, 1)).to eq(Notcurses::Pixel.rgb(9, 9, 9))

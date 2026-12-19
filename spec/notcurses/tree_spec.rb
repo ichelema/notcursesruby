@@ -614,6 +614,25 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
+    # ICH-780: place_item chiedeva rows.is_a?(Integer) al ritorno del blocco, dopo la lettura del puntatore del
+    # piano della voce; un oggetto che mente arrivava a ncplane_resize_simple, e ruby-ffi ne chiama to_int.
+    it "rifiuta un ritorno del blocco che si dichiara Integer senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      give = nil
+      tree = new_tree do |plane, value, _distance|
+        next give if give && value == "b"
+
+        plane&.putstr(value, y: 0, x: 0)
+        1
+      end
+      give = liar
+      expect { tree.redraw }.to raise_error(TypeError, /righe usate \(Integer\), non NcHelpers::Hostile/)
+      expect(liar.calls).to be_empty
+      give = nil
+      expect(tree.redraw).to equal(tree)
+      tree.close
+    end
+
     it "dentro il blocco i metodi dell'albero e la distruzione di piani sollevano WidgetError/PlaneError" do
       errors = []
       other = new_plane

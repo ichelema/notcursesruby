@@ -87,6 +87,13 @@ RSpec.describe Notcurses::ProgBar do
       end
     end
 
+    # ICH-780: claim_plane! chiedeva plane.is_a?(Plane), e un oggetto che mente arrivava fino a plane.to_ptr.
+    it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(liar) }.to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
     it "progress= rifiuta NaN, infiniti, valori fuori da 0..1 e non numerici; il valore precedente resta" do
       described_class.open(new_plane(1, 10)) do |bar|
         bar.progress = 0.25

@@ -258,10 +258,14 @@ module Notcurses
     # @raise [ClosedError] se il grafico è chiuso
     def add_sample(x, y)
       Guard.run do
+        to_ptr # ClosedError prima degli errori degli argomenti
+        # il to_f di y è codice dell'utente: prima della lettura del puntatore e del controllo del piano, perché può
+        # chiudere il grafico o ridurne il piano (ICH-780)
+        value = value!(y, "y")
+        Util.uint64!(x, "x")
         ptr = to_ptr
         check_width!
-        value = value!(y, "y")
-        xc, base = c_coordinate(Util.uint64!(x, "x"))
+        xc, base = c_coordinate(x)
         return false if xc.nil?
 
         if x <= @newest
@@ -292,10 +296,13 @@ module Notcurses
     # @raise [ClosedError] se il grafico è chiuso
     def set_sample(x, y)
       Guard.run do
+        to_ptr # ClosedError prima degli errori degli argomenti
+        # il to_f di y prima della lettura del puntatore e di check_width!, come in add_sample (ICH-780)
+        value = value!(y, "y")
+        Util.uint64!(x, "x")
         ptr = to_ptr
         check_width!
-        value = value!(y, "y")
-        xc, base = c_coordinate(Util.uint64!(x, "x"))
+        xc, base = c_coordinate(x)
         return false if xc.nil?
 
         # rete di sicurezza per la scrittura fuori buffer: read_sample solleva se il C vede xc fuori finestra

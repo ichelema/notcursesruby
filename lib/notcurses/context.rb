@@ -1877,8 +1877,9 @@ module Notcurses
     # Ripete il blocco finché restituisce un valore, attendendo l'input fuori
     # dal C tra un tentativo e l'altro.
     def wait_input(timeout)
-      unless timeout.nil?
-        Util.float!(timeout, "timeout", Util::TIMEOUT)
+      # NilClass === e il Float di float!: nil? e il coerce del timeout originale sarebbero codice dell'utente (ICH-780)
+      unless NilClass === timeout
+        timeout = Util.float!(timeout, "timeout", Util::TIMEOUT)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
       end
       loop do

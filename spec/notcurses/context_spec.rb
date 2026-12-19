@@ -342,6 +342,15 @@ RSpec.describe Notcurses::Context do
       expect(nc.inputready_fd).to be >= 0
     end
 
+    # ICH-780: wait_input chiedeva timeout.nil? all'argomento, e con nil? che mente saltava la validazione.
+    # float! chiama per contratto is_a?, real? e to_f dell'argomento (ICH-773).
+    it "get e getvec validano un timeout che si dichiara nil" do
+      liar = NcHelpers::Hostile.new(nil?: true)
+      expect { nc.get(timeout: liar) }.to raise_error(TypeError, /timeout deve essere un numero reale/)
+      expect { nc.getvec(2, timeout: liar) }.to raise_error(TypeError, /timeout deve essere un numero reale/)
+      expect(liar.calls).not_to include(:nil?)
+    end
+
     it "getvec legge più blocchi da 8192 slot finché un blocco non è pieno o count è raggiunto" do
       counts = []
       allow(Notcurses::FFI).to receive(:notcurses_getvec) do |_nc, _deadline, _buf, count|
@@ -470,6 +479,28 @@ RSpec.describe Notcurses::Context do
       expect(evs.size).to eq(1)
       expect(evs.first.id).to eq(Notcurses::Key::EOF)
       expect(@nc.get(timeout: (2**31) - 1).id).to eq(Notcurses::Key::EOF) # il timeout massimo è valido
+    end
+
+    # ICH-780: wait_input scartava il Float di float! e calcolava la scadenza con il timeout originale: il + di
+    # Float chiamava il coerce dell'argomento, e l'attesa veniva da quel coerce.
+    it "get e getvec usano il Float validato, senza chiamare coerce o zero? del timeout" do
+      timeout = Class.new(Numeric) do
+        attr_reader :seen
+
+        def initialize
+          super
+          @seen = []
+        end
+
+        def to_f = (@seen << :to_f) && 2.0
+        def coerce(other) = (@seen << :coerce) && super
+        def zero? = (@seen << :zero?) && super
+        def +(other) = (@seen << :+) && super
+        def -(other) = (@seen << :-) && super
+      end.new
+      expect(@nc.get(timeout: timeout).id).to eq(Notcurses::Key::EOF)
+      expect(@nc.getvec(2, timeout: timeout).map(&:id)).to eq([Notcurses::Key::EOF])
+      expect(timeout.seen).to eq(%i[to_f to_f])
     end
 
     it "getvec passa al C al massimo 8192 slot, la dimensione della coda di notcurses" do
