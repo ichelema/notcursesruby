@@ -5,6 +5,7 @@ Source: notcurses/include/notcurses/notcurses.h
 # notcursesruby
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Gem Version](https://img.shields.io/gem/v/notcursesruby.svg)](https://rubygems.org/gems/notcursesruby)
 [![Ruby >= 3.1](https://img.shields.io/badge/Ruby-%3E%3D%203.1-CC342D.svg)](https://www.ruby-lang.org/)
 [![notcurses 3.0.18](https://img.shields.io/badge/notcurses-3.0.18-blue.svg)](https://github.com/dankamongmen/notcurses)
 [![Builds (GitHub Actions)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml)
