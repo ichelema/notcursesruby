@@ -5,27 +5,29 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #93 (lotto 57, gruppo BN, ICH-773), merge `ac4a688`. ICH-773 è a Done, e la chiusura
-  del lotto è fatta. Il lotto ha aperto ICH-780 (gruppo BP, subito dopo BO). Dopo il rilascio v0.2.1 l'utente ha
-  aperto ICH-784 (gruppo BQ), da lavorare per prima.
+- Ultimo merge su `master`: PR #94 (lotto 58, gruppo BQ, ICH-784), merge `9793dce`. ICH-784 è a Done, e la chiusura
+  del lotto è fatta: `CHANGELOG.md` è in inglese, le note delle GitHub Release v0.2.0 e v0.2.1 sono le sezioni
+  inglesi, e le voci nuove si scrivono in inglese (regola 15, `CLAUDE.md` «Voci»).
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` sul commit di rilascio `8bf06ea` (`chore(release): 0.2.1`) è verde su tutta la
-  matrice (run `50406997187`). I commit dopo sono solo `[skip ci]`.
-- Ultima versione rilasciata: `v0.2.1` del 2026-12-19 (GitHub Release, scelta dall'utente al posto della 0.3.0
-  proposta da `git bumpversion` per il commit `build(deps)!` del lotto 47). `[Unreleased]` di `CHANGELOG.md` è vuota.
+- Ultima suite: la CI della PR #94 sull'ultimo commit `8deedab` è verde su tutta la matrice (run `50418724468`); il
+  merge `9793dce` ha lo stesso albero. I commit dopo sono solo `[skip ci]`.
+- Ultima versione rilasciata: `v0.2.1` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` è vuota.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 58, gruppo BQ (ICH-784, scelta dell'utente del 2026-12-19: per prima): `CHANGELOG.md`
-   e le note delle GitHub Release v0.2.0 e v0.2.1 in inglese, e la regola delle voci in inglese in `CLAUDE.md`, nella
-   regola 15 di `memory/regole.md` e nella memoria (riga BQ di [memory/piano.md](memory/piano.md)). Poi proponi:
+2. Controlla la pagina «Conventions» del bank (`kp-6f61308e979c4ac9af6a7bdd04380674`): dopo la riscrittura (il
+   timestamp del 2026-12-18 cambia) non deve dare le voci del changelog in italiano (criterio 4 di ICH-784). Se le dà,
+   correggi il fatto sorgente con `mcp__hindsight__update_memory`, come dice
+   `.claude/skills/hindsight-notcursesruby/SKILL.md`, «Fatto superato».
+3. Esegui il passo 0 del lotto 59, gruppo BO (ICH-775, `visual.rb`; riga BO di [memory/piano.md](memory/piano.md)).
+   Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-784
+   /trinity:workflow:1_create-worktree master ICH-775
    ```
 
-3. Dopo il lotto 58, il lotto 59 è il gruppo BO (ICH-775, `visual.rb`).
+4. Dopo il lotto 59, il lotto 60 è il gruppo BP (ICH-780, più file).
 
 ## Decisioni che servono all'utente
 
