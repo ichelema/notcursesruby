@@ -194,6 +194,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
 
 ## Test e coverage
 
+- Una spec di un crash all'uscita del processo dipende da una corsa (lotto 61, ICH-737): il thread C deve girare
+  fra il `dlclose` della pulizia e la fine del processo, e sotto carico non ci arriva (1 uscita buona su 20 con 4
+  processi di carico, 5 su 15 con 12). La spec ripete il figlio 3 volte, e una spec unitaria controlla in modo
+  deterministico il meccanismo del fix (i flag del `dlopen`): il mutante senza `RTLD_NODELETE` lo ferma quella.
+  Lo script del figlio non chiude il master del pty, non usa la forma a blocco di `PTY.open` e non fa `fork`:
+  ognuna di queste cose nasconde il crash.
 - Il codice che gira solo nei processi figli delle spec pty non conta per SimpleCov: coprilo anche con spec nel
   processo di rspec (stub di `Process.exit!`, `Process.kill`, `Signal.trap`), come
   `spec/notcurses/init_exit_spec.rb` (lotto 8c).
@@ -906,6 +912,18 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `EventLoop#background`; il prezzo è che un `prepend` globale dell'utente su `String#inspect` gira nei messaggi
   (scartato: serve una monkey patch del core). `Klass ===` prova la classe, non i metodi: le sottoclassi di `Cell` e
   i `Plane` con metodi singleton restano in ICH-789.
+- Librerie fissate al caricamento (ICH-737, lotto 61, scelte dell'utente del 2026-12-19). Con lo stop rinviato
+  all'uscita (Fiber sospeso in un callback chiamato dal C, ICH-541) il thread di input di notcurses resta in `ppoll`
+  (`in.c:2562`); la pulizia finale di Ruby libera gli handle di ffi, che chiama `dlclose` (ffi 1.17.4
+  `DynamicLibrary.c` `library_free`, non su Apple), e poi chiude gli IO: l'hangup di un pty posseduto dal processo
+  svegliava il thread in codice smappato (`input_thread+682`, SIGSEGV). Al `require` `context.rb` riapre le
+  librerie di `Notcurses::FFI` con `RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE`: ffi tiene comunque gli handle per tutta
+  la vita del processo, quindi cambia solo la pulizia finale. Non su Apple (lì un `dlopen` senza `RTLD_LOCAL`
+  rende globali i simboli, e `RTLD_NOLOAD` salta `RTLD_NODELETE`) né con un backend ffi senza le due costanti
+  (JRuby: `NameError` al `require`), finding della prima review della PR #97. Il terminale resta non ripristinato.
+  Scartati: lo stop nell'hook `at_exit` (riapre ICH-541), un ripristino del terminale da Ruby (parziale) e il pin
+  nell'hook `at_exit` (un hook registrato prima del `require`, per esempio `minitest/autorun`, gira dopo quello del
+  wrapper: exit 139 misurato). Lo stesso pin copre un contesto lasciato aperto in un hook `at_exit` tardivo.
 
 ## Review
 
