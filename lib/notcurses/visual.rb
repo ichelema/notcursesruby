@@ -1516,8 +1516,9 @@ module Notcurses
     # @return [Boolean] true se lo stream è arrivato alla fine, false se il
     #   blocco l'ha fermato
     # @raise [VisualError] se il visual non viene da un file (in 3.0.18 il C
-    #   andrebbe in crash), se con plane: il primo frame non si può disegnare
-    #   (ICH-750, prima del C) o se +ncvisual_stream+ fallisce (anche la copia
+    #   andrebbe in crash), se il primo frame non si può disegnare («ncvisual_geom
+    #   fallita (-1): il primo frame non si può disegnare nel piano», prima del
+    #   C, con plane: ICH-750 e senza ICH-775) o se +ncvisual_stream+ fallisce (anche la copia
     #   dell'ultimo frame dopo la fine del media o dei pixel del decoder), o
     #   durante {#rotate} dello stesso visual (da un gestore +trap+ o da un
     #   callback)
@@ -1548,8 +1549,10 @@ module Notcurses
           blitter = rc.negative? ? nil : geom[:blitter]
           Internal.stream_not_rotating!(ctx, vopts, blitter)
           # il C cancella il piano prima del primo frame (ffmpeg.c:511-521): un primo frame che fallirà si rifiuta
-          # prima, e il piano resta com'era (ICH-750)
-          raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" if plane && !blitter
+          # prima, e il piano resta com'era (ICH-750). Anche senza plane:, dove il C ripeterebbe il calcolo e il suo
+          # log in ncvisual_geom e ncvisual_blit (ffmpeg.c:519-521, visual.c:1155-1160): n è NULL in tutti e due
+          # (ICH-775)
+          raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" unless blitter
           if plane && blitter == FFI::NCBLIT_PIXEL
             Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr)) # riletto dopo ncvisual_geom (ICH-765)
             realign = stream_aligner(plane, vopts)
