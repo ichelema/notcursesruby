@@ -247,8 +247,10 @@ Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo
 Trinity, collegato nel PATH come `git-bumpversion`).
 
 - **Voci**: le scrive ogni lotto in `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md) (regola 11), in
-  italiano, sotto `Added`, `Changed`, `Removed`, `Fixed` o `Known limitations`. Non si generano dai
-  commit.
+  inglese (regola 15), sotto `Added`, `Changed`, `Removed`, `Fixed` o `Known limitations`. Non si
+  generano dai commit. `git bumpversion --publish` copia la sezione della versione nelle note della
+  GitHub Release. Le citazioni (messaggi d'errore del wrapper, anche in italiano, e di altre
+  librerie) restano alla lettera tra virgolette ASCII `"…"`, e i decimali hanno il punto.
 - **Numero**: `git bumpversion --dry-run` lo propone dai tipi dei commit dopo l'ultimo tag: un
   `feat` porta al MINOR, il resto al PATCH, e in `0.x` anche un cambio incompatibile porta al
   MINOR. Lo conferma l'utente (regola 13). La versione sta solo in `lib/notcurses/version.rb`.
