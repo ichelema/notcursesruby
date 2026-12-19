@@ -114,8 +114,9 @@ module Notcurses
       value = value.chr(Encoding::UTF_8) if Integer === value
       text = Util.string!(value, name)
       graphemes = text.grapheme_clusters if text.length > 1
-      raise ArgumentError, "#{name} = #{value.inspect} contiene più di un grapheme cluster" if graphemes && graphemes.size > 1
-      raise ArgumentError, "#{name} = #{value.inspect} contiene un carattere di controllo" if text.match?(/\p{Cc}/)
+      # i messaggi mostrano la copia del core: l'inspect di una sottoclasse sarebbe codice dell'utente (ICH-780)
+      raise ArgumentError, "#{name} = #{text.inspect} contiene più di un grapheme cluster" if graphemes && graphemes.size > 1
+      raise ArgumentError, "#{name} = #{text.inspect} contiene un carattere di controllo" if text.match?(/\p{Cc}/)
 
       Util.lone_regional_indicator!(text, name, graphemes)
       [text.freeze, graphemes] # Util.string! restituisce già una copia (ICH-780)
