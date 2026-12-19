@@ -12,10 +12,10 @@ Gem::Specification.new do |spec|
   spec.version = version
   spec.authors = ["Boscolo Michele"]
   spec.email = ["miboscol@gmail.com"]
-  spec.summary = "Binding Ruby completo per notcurses 3.0.18, con un framework UI a eventi"
-  spec.description = "Layer FFI 1:1 dell'API C di notcurses 3.0.18, wrapper Ruby idiomatico " \
-                     "(Context, Plane, Visual, Direct, widget C) e Notcurses::UI: ciclo degli eventi, " \
-                     "focus, resize e widget composti. Richiede la libreria notcurses di sistema."
+  spec.summary = "Complete Ruby binding for notcurses 3.0.18 with an event-driven UI framework"
+  spec.description = "1:1 FFI layer for the notcurses 3.0.18 C API, idiomatic Ruby wrappers " \
+                     "(Context, Plane, Visual, Direct, C widgets), and Notcurses::UI: event loop, " \
+                     "focus, resize handling, and composed widgets. Requires the system notcurses library."
   spec.homepage = "https://github.com/ichelema/notcursesruby"
   spec.license = "Apache-2.0"
   spec.required_ruby_version = ">= 3.1"
