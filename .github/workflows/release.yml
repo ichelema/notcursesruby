@@ -2,8 +2,9 @@
 # Source: notcurses/include/notcurses/notcurses.h
 #
 # Pubblica la gem su RubyGems.org a ogni tag vX.Y.Z creato da git bumpversion --publish.
-# Le credenziali arrivano dal trusted publisher configurato su RubyGems per questo
-# repository e workflow: niente secret nel repository.
+# Le credenziali RubyGems arrivano dal trusted publisher configurato per questo
+# repository e workflow; la firma della gem usa i secret GEM_SIGNING_KEY e
+# GEM_PRIVATE_KEY_PASSPHRASE.
 name: Release
 
 on:
@@ -30,9 +31,23 @@ jobs:
 
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
 
+      - name: Prepare signing key
+        env:
+          SIGNING_KEY: ${{ secrets.GEM_SIGNING_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSPHRASE" ]; then
+            echo "secret GEM_SIGNING_KEY o GEM_PRIVATE_KEY_PASSPHRASE mancante" >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/gem-private_key.pem"
+
       - name: Build and push gem
         env:
           GITHUB_TAG: ${{ github.ref_name }}
+          GEM_SIGNING_KEY: ${{ runner.temp }}/gem-private_key.pem
+          GEM_PRIVATE_KEY_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
         run: |
           ruby -e 'spec = Gem::Specification.load("notcursesruby.gemspec"); abort "tag #{ENV.fetch("GITHUB_TAG")} != v#{spec.version}" unless ENV.fetch("GITHUB_TAG") == "v#{spec.version}"'
           gem build notcursesruby.gemspec
