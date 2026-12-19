@@ -549,6 +549,45 @@ RSpec.describe Notcurses::Context do
     end
   end
 
+  # ICH-737, review della PR #97: le librerie si fissano con RTLD_NODELETE solo dove ffi chiama dlclose
+  # all'uscita (non su Apple, DynamicLibrary.c library_free) e dove il backend ha le costanti (non JRuby).
+  # Su macOS un dlopen senza RTLD_LOCAL rende globali i simboli. Il figlio conta i dlopen con RTLD_NOLOAD.
+  describe "pin delle librerie al caricamento (ICH-737)" do
+    def pin_script(prelude) = <<~RUBY
+      require "ffi"
+      $pins = 0
+      FFI::DynamicLibrary.singleton_class.prepend(Module.new do
+        def open(name, flags)
+          $pins += 1 if FFI::DynamicLibrary.const_defined?(:RTLD_NOLOAD) && flags.anybits?(FFI::DynamicLibrary::RTLD_NOLOAD)
+          super
+        end
+      end)
+      #{prelude}
+      require "notcurses"
+      puts "pin \#{$pins}"
+    RUBY
+
+    it "su Linux le fissa, su macOS no" do
+      linux, status, timed_out = NcHelpers.run_child(pin_script(""), timeout: 20)
+      expect(timed_out).to be(false), linux
+      expect(status).to be_success, linux
+      expect(linux).to eq("pin #{Notcurses::FFI.ffi_libraries.size}\n")
+      mac, status, timed_out = NcHelpers.run_child(pin_script("module FFI::Platform; def self.mac? = true; end"), timeout: 20)
+      expect(timed_out).to be(false), mac
+      expect(status).to be_success, mac
+      expect(mac).to eq("pin 0\n")
+    end
+
+    it "un backend ffi senza RTLD_NOLOAD e RTLD_NODELETE carica la gem senza pin" do
+      prelude = "FFI::DynamicLibrary.send(:remove_const, :RTLD_NOLOAD)\n" \
+                "FFI::DynamicLibrary.send(:remove_const, :RTLD_NODELETE)"
+      output, status, timed_out = NcHelpers.run_child(pin_script(prelude), timeout: 20)
+      expect(timed_out).to be(false), output
+      expect(status).to be_success, output
+      expect(output).to eq("pin 0\n")
+    end
+  end
+
   describe ".align" do
     it "calcola l'offset di allineamento" do
       expect(Notcurses.align(10, :left, 4)).to eq(0)

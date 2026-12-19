@@ -86,10 +86,15 @@ module Notcurses
   # pty svegliava il thread in codice smappato (SIGSEGV). ffi tiene comunque
   # gli handle per tutta la vita del processo: RTLD_NODELETE cambia solo
   # quella pulizia, anche per uno stop rinviato da un hook at_exit eseguito
-  # dopo questo.
-  FFI.ffi_libraries.each do |lib|
-    ::FFI::DynamicLibrary.open(lib.name, ::FFI::DynamicLibrary::RTLD_NOW | ::FFI::DynamicLibrary::RTLD_NOLOAD |
-      ::FFI::DynamicLibrary::RTLD_NODELETE)
+  # dopo questo. Non su Apple, dove ffi non chiama dlclose e un dlopen senza
+  # RTLD_LOCAL renderebbe globali i simboli, né con un backend ffi senza
+  # RTLD_NOLOAD e RTLD_NODELETE (JRuby).
+  if !::FFI::Platform.mac? && ::FFI::DynamicLibrary.const_defined?(:RTLD_NOLOAD) &&
+      ::FFI::DynamicLibrary.const_defined?(:RTLD_NODELETE)
+    FFI.ffi_libraries.each do |lib|
+      ::FFI::DynamicLibrary.open(lib.name, ::FFI::DynamicLibrary::RTLD_NOW | ::FFI::DynamicLibrary::RTLD_NOLOAD |
+        ::FFI::DynamicLibrary::RTLD_NODELETE)
+    end
   end
 
   # Process.daemon fa il fork senza Process._fork, e il processo che ha creato
