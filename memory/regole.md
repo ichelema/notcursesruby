@@ -35,7 +35,8 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 5. Nomi Ruby: `snake_case`, suffisso `?` per i predicati, nessun prefisso `nc` o `notcurses_`.
 6. Ogni ritorno C che indica un errore (-1 o NULL) diventa un'eccezione con un messaggio chiaro.
 7. Le opzioni con un default sono keyword arguments. `spec/notcurses/api_spec.rb` controlla le regole 5 e 7.
-8. `define_method` e `method_missing` sono vietati.
+8. `define_method` e `method_missing` sono vietati, anche in `spec/` (scelta dell'utente del 2026-12-19): nelle spec
+   i metodi generati si scrivono come testo con `module_eval`, come in `spec/integration/gvl_spec.rb`.
 9. Ogni metodo pubblico ha un commento YARD con `@param`, `@return` e `@raise`.
 10. Dipendenze runtime: solo la gem `ffi`. Ruby >= 3.1.
 11. Ogni fix parte da una spec che fallisce sul codice attuale: prima la spec, poi il fix, poi la suite completa.

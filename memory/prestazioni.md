@@ -49,6 +49,11 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
   (16,2x). `putegc("é")` e `putegc("漢")` scendono sotto 9x perché il contesto ricorda gli EGC già controllati: la
   prima volta di ogni carattere costa circa 19x. Su un EGC da 6 MB `Plane#putstr` costa oggi 0,25–0,42 s contro 0,06 s
   della chiamata C (4–7 volte): ICH-717, aperta ([piano.md](piano.md)).
+- Lotto 60 (ICH-780, 2026-12-19), `benchmark/plane_writes.rb` sulla stessa macchina, mediana di 3, rapporto
+  wrapper/FFI, `18c4690` contro `44b4795`: `putegc("x")` 13,4x → 11,3x (un byte ASCII stampabile si scrive dalla
+  copia, senza controlli né cache), `putegc("é")` 10,6x → 11,0x, `putegc("漢")` 9,5x → 10,3x (una copia in più con
+  la cache calda). Misura del reviewer: un EGC di 5 byte, che non entra mai nella cache, da 41–43x a 44x; un EGC da
+  6 MB da 7,5–7,8x a 8,5x, circa 35 ms in più.
 - Dopo il lotto 9c il costo fisso di `vline` è circa 6,4 µs per chiamata contro 1,65 µs del C per una linea di 60
   celle: costruire la cella, caricarla nel C, leggere le dimensioni e controllare gli argomenti. Un percorso a parte
   è stimato a 3,4x, non provato.

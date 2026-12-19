@@ -178,7 +178,8 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   l'ultima rilettura la chiamata C riceve solo valori calcolati prima: un oggetto dell'utente passato al C esegue il
   suo `to_int` dentro la conversione di ruby-ffi, dopo la rilettura (dal lotto 57, ICH-773, `Util.integer!` e gli
   altri controlli rifiutano gli interi finti, e `blit_bgrx` e `blit_rgb_loose` passano al C `cols * 4` e `alpha` già
-  validati; le altre vie sono in ICH-780). Le spec intercettano la chiamata C con uno stub che solleva se riceve il
+  validati; dal lotto 60, ICH-780, anche i controlli condivisi e i casi provati: vedi «Scelte di design chiuse»; le
+  altre vie sono in ICH-789). Le spec intercettano la chiamata C con uno stub che solleva se riceve il
   piano chiuso: lo stub vede gli argomenti Ruby prima della conversione, quindi un `to_int` che chiude si prova
   controllando che gli argomenti siano `Integer` veri.
 - Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
@@ -891,7 +892,20 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   un `NoMethodError` diventa `TypeError` solo se ha l'argomento come destinatario e il nome del metodo chiesto
   (`Util.missing_on?`). Scartati nelle review della PR #93: `Numeric ===` (accettava una sottoclasse che nega
   `is_a?(Numeric)`), `Kernel ===` (rifiutava i `Delegator`) e `Kernel#respond_to?` legato (rifiutava un `to_f` servito
-  da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C sono in ICH-780.
+  da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C sono in ICH-789.
+- Dal lotto 60 (ICH-780, scelte dell'utente del 2026-12-19) i controlli condivisi non chiamano metodi dell'argomento:
+  `NilClass ===` al posto di `nil?` (un `nil?` che mente saltava la validazione, e `y || -1` passava l'oggetto al C),
+  `String ===`, `Cell ===`, `Plane ===` e `klass ===` al posto di `is_a?`. `Util.string!` restituisce sempre una
+  copia fatta con `String.new(value)`, che non chiama metodi dell'argomento (provato su Ruby 3.1.7 e 4.0.7 con
+  sottoclassi e metodi singleton) e condivide il buffer: i `Delegator` erano già rifiutati (`is_a?(String)` è
+  false). Il `value` di `Channels`, `Channel` e `Pixel` si legge con il reader del core legato (`Util.own_value`) e si
+  valida con `uint64!`/`uint32!`: una sottoclasse può saltare `initialize`. Il codice dell'utente che gira per
+  contratto (il `to_f` di `Util.float!`) va prima di `to_ptr`, con un `to_ptr` iniziale da solo per dare
+  `ClosedError` prima degli errori degli argomenti (`Plot#add_sample`). Gli `UnboundMethod` non stanno in costanti:
+  un Ractor non principale non le legge, e un errore di contratto diventava `Ractor::IsolationError` nei job di
+  `EventLoop#background`; il prezzo è che un `prepend` globale dell'utente su `String#inspect` gira nei messaggi
+  (scartato: serve una monkey patch del core). `Klass ===` prova la classe, non i metodi: le sottoclassi di `Cell` e
+  i `Plane` con metodi singleton restano in ICH-789.
 
 ## Review
 

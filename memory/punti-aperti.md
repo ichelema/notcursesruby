@@ -59,6 +59,8 @@ voce.
   con la coverage in 2 processi) `gone?` ha visto il nipote ancora vivo: `expected true, got false`. La spec da sola
   passa 5 volte su 5, e il secondo gate completo è verde. Causa non trovata; ipotesi non provata: `gone?` legge `ps`
   subito dopo il `SIGKILL` di `pipe_holders`, prima che il kernel abbia chiuso il processo, sotto il carico del gate.
+  Seconda volta nel primo `bin/gate` del lotto 60 (2026-12-19, suite con la coverage, stesso `expected true, got
+  false`): da sola passa 5 volte su 5, e il gate ripetuto è verde.
 - **Blocco non riprodotto in `spec/notcurses/ui/event_loop_spec.rb`**, nell'esempio «un Thread#kill del thread di run
   mentre la pulizia aspetta il thread di input arriva a pulizia finita» (lotto 3). Alla chiusura del lotto 7 la prima
   suite su `master` si è fermata lì una volta, con un `F` iniziale in
