@@ -520,7 +520,8 @@ module Notcurses
         data.transfer_to(self)
         tablet.planes = [border, data]
         rows = @context.callback_scope { tablet.callback.call(tablet, from_top) }
-        raise TypeError, "il blocco del tablet deve restituire le righe usate (Integer), non #{rows.class}" unless rows.is_a?(Integer)
+        # Integer === e non is_a?: un oggetto che mente arriverebbe a clamp (ICH-780)
+        raise TypeError, "il blocco del tablet deve restituire le righe usate (Integer), non #{Util.class_name(rows)}" unless Integer === rows
 
         @heights[tablet] = rows.clamp(0, [geo.data_rows, data.dim_y].min)
       end

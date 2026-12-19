@@ -525,6 +525,17 @@ RSpec.describe Notcurses::Tabbed do
       end
     end
 
+    # ICH-780: channels_value passava al C il value di una sottoclasse di Channels, senza controllo.
+    it "i setter dei colori usano il valore di una sottoclasse di Channels senza chiamarne value" do
+      tabbed = described_class.new(new_plane)
+      sub = Class.new(Notcurses::Channels) { def value = raise("value dell'utente") }.new(value: 0x1234)
+      tabbed.header_channels = sub
+      tabbed.selected_channels = sub
+      tabbed.separator_channels = sub
+      expect([tabbed.header_channels, tabbed.selected_channels, tabbed.separator_channels].map(&:value)).to eq([0x1234] * 3)
+      tabbed.close
+    end
+
     it "colori: valori iniziali, getter e setter" do
       tabbed = described_class.new(new_plane, selected_channels: Notcurses::Channels.new(value: 0x1234),
         header_channels: 0x5678, separator_channels: 0)

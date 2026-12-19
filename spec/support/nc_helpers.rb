@@ -78,6 +78,58 @@ module NcHelpers
     end
   end
 
+  # Oggetto ostile dell'utente (ICH-780): deriva da BasicObject, scrive in
+  # calls ogni metodo di PROTOCOL che riceve e risponde con answers (per
+  # esempio nil?: true o is_a?: true); un metodo senza risposta, o fuori da
+  # PROTOCOL, dà NoMethodError. Il blocco gira a ogni chiamata, prima della
+  # risposta: per esempio chiude il piano. Il wrapper lo rifiuta senza
+  # chiamarne nessun metodo.
+  class Hostile < BasicObject
+    # Metodi che il wrapper potrebbe chiedere a un argomento: controlli,
+    # conversioni, confronti e i metodi di Integer, String e Channels.
+    PROTOCOL = %i[nil? is_a? kind_of? instance_of? respond_to? class inspect to_s to_str to_int to_i to_f to_ary
+      to_sym coerce hash eql? <=> < <= > >= between? clamp zero? real? + - * & | value encoding bytesize].freeze
+
+    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    attr_reader :calls
+
+    def initialize(answers = {}, &on_call)
+      @answers = answers
+      @on_call = on_call
+      @calls = []
+    end
+
+    # un metodo per nome, scritto come testo: la regola 8 vieta define_method e method_missing
+    module_eval(PROTOCOL.map { |name| "def #{name}(*) = seen(#{name.inspect})\n" }.join)
+
+    private
+
+    def seen(name)
+      @calls << name
+      @on_call&.call(name)
+      # con il destinatario, come per un metodo che manca davvero: Util.float! li distingue così (missing_on?)
+      @answers.fetch(name) { ::Kernel.raise ::NoMethodError.new("Hostile non risponde a #{name}", name, receiver: self) }
+    end
+  end
+
+  # String dell'utente (ICH-780): ogni metodo pubblico di String scrive il suo
+  # nome in calls prima di girare. Il wrapper ne usa una copia del core senza
+  # chiamarne nessun metodo.
+  class RecordingString < String
+    # un metodo per nome, scritto come testo: la regola 8 vieta define_method
+    module_eval(String.public_instance_methods(false).map do |name|
+      "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+    end.join)
+
+    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    attr_reader :calls
+
+    def initialize(...)
+      super
+      @calls = []
+    end
+  end
+
   module_function
 
   # @return [String] perché la suite non parte senza {DATA_DIR}, con il comando

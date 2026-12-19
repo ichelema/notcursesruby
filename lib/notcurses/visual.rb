@@ -2236,9 +2236,9 @@ module Notcurses
 
       def pixel_value(pixel)
         case pixel
-        when Pixel then pixel.value
+        when Pixel then Util.uint32!(Util.own_value(Pixel, pixel), "pixel") # non il value di una sottoclasse (ICH-780)
         when Integer then Util.uint32!(pixel, "pixel")
-        else raise TypeError, "pixel deve essere Notcurses::Pixel o Integer, non #{pixel.class}"
+        else raise TypeError, "pixel deve essere Notcurses::Pixel o Integer, non #{Util.class_name(pixel)}"
         end
       end
     end

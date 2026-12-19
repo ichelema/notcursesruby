@@ -109,7 +109,8 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def claim_plane!(plane)
       Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+        # Plane === e non is_a?: un oggetto che mente arriverebbe fino al suo to_ptr (ICH-780)
+        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
         plane.to_ptr
         raise WidgetError, "lo stdplane non si può dare a un widget" if plane.stdplane?

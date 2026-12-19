@@ -1973,14 +1973,124 @@ RSpec.describe Notcurses::Plane do
     end
 
     # ICH-773, review della PR #93: Cell.egc_with_graphemes! chiedeva egc.is_a?(Integer) e chiamava egc.chr dopo
-    # la lettura del puntatore di putegc. Il suo is_a?(String), che chiedono ancora egc_to_write! e Util.string!, è il
-    # caso delle stringhe di ICH-780.
+    # la lettura del puntatore di putegc. Dal lotto 60 (ICH-780) anche egc_to_write! e Util.string! non chiedono più
+    # is_a?(String).
     it "putegc rifiuta un intero finto senza chiamarne chr né to_int e senza scrivere" do
       with_parent(rows: 2, cols: 5) do |p|
         fake = NcHelpers::FakeInteger.new(97)
         expect { p.putegc(fake, y: 0, x: 0) }.to raise_error(TypeError, /egc deve essere String/)
-        expect(fake.calls - [[:is_a?, String]]).to be_empty
+        expect(fake.calls).to be_empty
         expect(p.contents).to eq("")
+      end
+    end
+
+    # ICH-780: questi metodi leggono il puntatore e poi chiedevano nil?, is_a? o i metodi della String all'argomento.
+    # Un oggetto dell'utente può chiudere il piano mentre risponde, e il C riceve il puntatore liberato; con nil?
+    # che mente, il controllo dell'argomento salta. Le spec controllano che nessun metodo dell'argomento venga
+    # chiamato: senza chiamate, l'oggetto non può chiudere il piano.
+    describe "oggetti dell'utente dopo la lettura del puntatore (ICH-780)" do
+      let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
+
+      it "putstr, puttext e move_cursor rifiutano coordinate che si dichiarano nil senza chiamarne i metodi" do
+        with_parent(rows: 2, cols: 5) do |p|
+          expect { p.putstr("a", y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect { p.putstr("a", x: liar) }.to raise_error(TypeError, /x deve essere Integer/)
+          expect { p.puttext("a", y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect { p.move_cursor(liar, 0) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect { p.move_cursor(0, liar) }.to raise_error(TypeError, /x deve essere Integer/)
+          expect(liar.calls).to be_empty
+          expect(p.contents).to eq("")
+        end
+      end
+
+      it "putstr e putegc scrivono una sottoclasse di String senza chiamarne i metodi" do
+        with_parent(rows: 2, cols: 5) do |p|
+          text = NcHelpers::RecordingString.new("àb")
+          egc = NcHelpers::RecordingString.new("é")
+          expect(p.putstr(text, y: 0, x: 0)).to eq(2)
+          expect(p.putegc(egc, y: 1, x: 0)).to eq(1)
+          # la seconda volta l'EGC viene dalla cache dei controlli del contesto
+          expect(p.putegc(egc, y: 1, x: 1)).to eq(1)
+          expect([text.calls, egc.calls]).to eq([[], []])
+          expect(p.contents).to eq("àbéé")
+        end
+      end
+
+      # Review mirata della PR #96, finding 3: i messaggi d'errore di Cell.egc_with_graphemes! chiamavano inspect
+      # dell'argomento originale, dopo la lettura del puntatore di putegc.
+      it "putegc rifiuta una sottoclasse di String senza chiamarne inspect" do
+        with_parent(rows: 1, cols: 5) do |p|
+          two = NcHelpers::RecordingString.new("ab")
+          tab = NcHelpers::RecordingString.new("\t")
+          expect { p.putegc(two, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "ab" contiene più di un grapheme cluster')
+          expect { p.putegc(tab, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "\t" contiene un carattere di controllo')
+          expect([two.calls, tab.calls]).to eq([[], []])
+          expect(p.contents).to eq("")
+        end
+      end
+
+      # Review della PR #96, finding 2: putegc copiava la String per cercarla nella cache dei controlli anche per un
+      # carattere ASCII stampabile, che nella cache non entra mai, e Util.string! la copiava di nuovo. Come in
+      # line_cell!, un solo byte ASCII stampabile si scrive dalla copia senza altri controlli.
+      it "putegc scrive un carattere ASCII stampabile senza i controlli del grapheme" do
+        with_parent(rows: 1, cols: 5) do |p|
+          expect(Notcurses::Cell).not_to receive(:egc_with_graphemes!)
+          text = NcHelpers::RecordingString.new("x")
+          expect(p.putegc(text, y: 0, x: 0)).to eq(1)
+          expect(p.putegc("y".b, y: 0, x: 1)).to eq(1)
+          expect(p.putegc("z", y: 0, x: 2, stained: true)).to eq(1)
+          expect { p.putegc("w", stained: nil) }.to raise_error(TypeError, /stained/)
+          expect(text.calls).to be_empty
+          expect(p.contents).to eq("xyz")
+        end
+      end
+
+      it "hline rifiuta len, cella, coordinate e colori dell'utente senza chiamarne i metodi" do
+        with_parent(rows: 2, cols: 5) do |p|
+          expect { p.hline("-", liar, y: 0, x: 0) }.to raise_error(TypeError, /len deve essere Integer/)
+          expect { p.hline(liar, 1, y: 0, x: 0) }.to raise_error(TypeError, /cell deve essere Notcurses::Cell o String/)
+          expect { p.hline("-", 1, y: liar, x: 0) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect { p.hline("-", 1, y: 0, x: 0, from: liar, to: liar) }.to raise_error(TypeError, /from deve essere/)
+          expect(liar.calls).to be_empty
+          expect(p.contents).to eq("")
+        end
+      end
+
+      it "hline, vline e box disegnano con una sottoclasse di String senza chiamarne i metodi" do
+        with_parent(rows: 3, cols: 5) do |p|
+          dash = NcHelpers::RecordingString.new("-")
+          wide = NcHelpers::RecordingString.new("é")
+          p.hline(dash, 2, y: 0, x: 0)
+          p.vline(wide, 2, y: 1, x: 0)
+          expect([dash.calls, wide.calls]).to eq([[], []])
+          expect(p.contents).to eq("--éé")
+        end
+      end
+
+      it "putc rifiuta un oggetto che si dichiara Cell senza chiamarne i metodi" do
+        with_parent(rows: 2, cols: 5) do |p|
+          expect { p.putc(liar, y: 0, x: 0) }.to raise_error(TypeError, "cell deve essere Notcurses::Cell, non NcHelpers::Hostile")
+          expect(liar.calls).to be_empty
+        end
+      end
+
+      it "as_rgba rifiuta coordinate che si dichiarano nil senza chiamarne i metodi" do
+        with_parent(rows: 2, cols: 5) do |p|
+          expect { p.as_rgba(:half, y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect(liar.calls).to be_empty
+        end
+      end
+
+      it "fchannel= passa al C il valore di una sottoclasse di Channel senza chiamarne value" do
+        with_parent(rows: 2, cols: 5) do |p|
+          channel = Class.new(Notcurses::Channel) { def value = raise("value dell'utente") }.new(value: 0xffff_ffff)
+          expect(Notcurses::FFI).to receive(:ncplane_set_fchannel).and_wrap_original do |c_call, ptr, value|
+            expect(value).to eql(0xffff_ffff & Notcurses::Util::CHANNEL_MASK)
+            c_call.call(ptr, value)
+          end
+          p.fchannel = channel
+          expect(p.fchannel.value).to eq(0xffff_ffff & Notcurses::Util::CHANNEL_MASK)
+        end
       end
     end
 
