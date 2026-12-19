@@ -2227,6 +2227,47 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-737: un Fiber sospeso in un callback chiamato dal C, e mai ripreso, tiene lo stop in attesa anche all'uscita
+  # (ICH-541), con il thread di input di notcurses ancora in ppoll (in.c:2562). La pulizia finale di Ruby libera gli
+  # handle di ffi (dlclose) e poi chiude il master del pty: il thread si svegliava per l'hangup in codice smappato
+  # (SIGSEGV, exit 139). Lo script non chiude il master, non usa la forma a blocco di PTY.open e non fa fork:
+  # ognuna di queste cose sveglia il thread prima del dlclose, o mai, e nasconde il crash. Il crash richiede che il
+  # thread giri fra il dlclose e la fine del processo, quindi sotto carico può mancare: la spec ripete il figlio.
+  def suspended_callback_exit_script(kind) = pixel_terminal_script(kitty: false) +
+    "KIND = #{kind.inspect}\nMKV = #{File.expand_path("../fixtures/visual/frames.mkv", __dir__).inspect}\n" +
+    <<~'RUBY'
+      Process.setrlimit(:CORE, 0)
+      held = nil
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        pl = nc.stdplane.create_child(rows: 10, cols: 40)
+        if KIND == :rotate
+          child = pl.create_child(rows: 1, cols: 1)
+          child.set_resize_callback { Fiber.yield if Fiber.current.equal?(held) }
+          held = Fiber.new { pl.rotate_cw }
+          held.resume
+          puts "fiber sospeso: #{held.alive?}"
+        else
+          held = Notcurses::Visual.from_file(MKV).enum_for(:stream, plane: pl)
+          held.next
+          puts 'enumerator sospeso nel blocco'
+        end
+      end
+      puts 'fine'
+      exit 7
+    RUBY
+
+  {rotate: "nel callback di resize di Plane#rotate_cw", stream: "nel blocco di Visual#stream (Enumerator)"}
+    .each do |kind, where|
+    it "un Fiber sospeso #{where} e mai ripreso non manda in crash l'uscita del processo (ICH-737)" do
+      3.times do
+        out, status, timed_out = run_child(suspended_callback_exit_script(kind), timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(out).to include((kind == :rotate) ? "fiber sospeso: true" : "enumerator sospeso nel blocco", "fine")
+        expect(status.exitstatus).to eq(7), "stato #{status.inspect}\n#{out}"
+      end
+    end
+  end
+
   # ICH-748, seconda review della PR #86. Uno stream :pixel su un piano esistente riduce il piano al bitmap a ogni
   # frame (visual.c:1127), e il C chiama il callback di resize del figlio dentro il blit, prima del blocco dello
   # stream (ffmpeg.c:519-540). Il frame che il C sta disegnando è valido: un blit dello stesso visual dal callback non

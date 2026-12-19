@@ -1477,7 +1477,8 @@ module Notcurses
     # blocco (per esempio un Enumerator esterno lasciato a metà) tiene quindi
     # lo stream in corso, e il thread risulta ancora dentro un callback: un
     # close del contesto resta in attesa finché il Fiber non riprende, anche
-    # all'uscita del processo, e i metodi vietati nei callback sollevano un
+    # all'uscita del processo (il terminale resta non ripristinato, ICH-737),
+    # e i metodi vietati nei callback sollevano un
     # errore (per esempio close di questo visual o di un piano). Dopo il close
     # del contesto, riprendere l'Enumerator (+next+) fa finire lo stream: lo
     # stop avviene, e +next+ solleva ClosedError (ICH-541).
