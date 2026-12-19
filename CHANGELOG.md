@@ -10,6 +10,11 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The gem is now signed. The public certificate is at https://ichelema.it/gems.pem, and the README
+  documents how to install with `--trust-policy HighSecurity`.
+
 ## [0.2.2] - 2026-12-19
 
 ### Fixed
