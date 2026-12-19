@@ -484,14 +484,23 @@ RSpec.describe Notcurses::Context do
     # ICH-780: wait_input scartava il Float di float! e calcolava la scadenza con il timeout originale: il + di
     # Float chiamava il coerce dell'argomento, e l'attesa veniva da quel coerce.
     it "get e getvec usano il Float validato, senza chiamare coerce o zero? del timeout" do
-      seen = []
       timeout = Class.new(Numeric) do
-        define_method(:to_f) { seen << :to_f && 2.0 }
-        %i[coerce zero? + -].each { |name| define_method(name) { |*args| seen << name && super(*args) } }
+        attr_reader :seen
+
+        def initialize
+          super
+          @seen = []
+        end
+
+        def to_f = (@seen << :to_f) && 2.0
+        def coerce(other) = (@seen << :coerce) && super
+        def zero? = (@seen << :zero?) && super
+        def +(other) = (@seen << :+) && super
+        def -(other) = (@seen << :-) && super
       end.new
       expect(@nc.get(timeout: timeout).id).to eq(Notcurses::Key::EOF)
       expect(@nc.getvec(2, timeout: timeout).map(&:id)).to eq([Notcurses::Key::EOF])
-      expect(seen).to eq(%i[to_f to_f])
+      expect(timeout.seen).to eq(%i[to_f to_f])
     end
 
     it "getvec passa al C al massimo 8192 slot, la dimensione della coda di notcurses" do

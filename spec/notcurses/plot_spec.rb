@@ -277,9 +277,10 @@ RSpec.describe Notcurses::Plot do
       # check_width!, e il C scriveva fuori dal piano. La chiamata C non deve arrivare: l'aspettativa negativa
       # solleva al posto del C.
       it "add_sample e set_sample chiamano to_f prima di leggere il puntatore e di controllare il piano" do
-        hook = nil
         value = Class.new(Numeric) do
-          define_method(:to_f) do
+          attr_accessor :hook
+
+          def to_f
             hook.call
             1.0
           end
@@ -288,11 +289,11 @@ RSpec.describe Notcurses::Plot do
           expect(Notcurses::FFI).not_to receive(c_name)
 
           plot = described_class.new(new_plane(cols: 20), type: :double, label_ticks: true)
-          hook = -> { plot.close }
+          value.hook = -> { plot.close }
           expect { plot.public_send(name, 5, value) }.to raise_error(Notcurses::ClosedError)
 
           plot = described_class.new(new_plane(cols: 20), type: :double, label_ticks: true)
-          hook = -> { plot.plane.resize(3, 7) }
+          value.hook = -> { plot.plane.resize(3, 7) }
           expect { plot.public_send(name, 5, value) }.to raise_error(Notcurses::WidgetError, /7 colonne/)
           plot.close
         end
