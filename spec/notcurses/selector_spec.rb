@@ -4,6 +4,49 @@
 
 require_relative "../support/nc_helpers"
 
+# Evento finto che si dichiara Notcurses::Input e chiude il widget quando risponde (ICH-789).
+class SelectorFakeInput
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+
+  def id
+    @calls << :id
+    @hook&.call
+    0x61
+  end
+
+  def to_ffi
+    @calls << :to_ffi
+    Notcurses::Input.synthesize(0x61).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in id: Input#initialize congela l'istanza, quindi l'hook si
+# passa al costruttore (ICH-789).
+class SelectorHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def id
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Selector do
   let(:key) { Notcurses::Key }
 
@@ -152,6 +195,79 @@ RSpec.describe Notcurses::Selector do
       expect(plane).to be_owned
       expect(plane.dims).to eq([1, 1])
       plane.close
+    end
+
+    # ICH-789: title, secondary e footer chiedevano nil? all'argomento: un oggetto che risponde true saltava text! e
+    # arrivava NULL al C. Ora si usa NilClass === e il messaggio mostra la classe senza chiamare metodi.
+    it "rifiuta titolo, secondary e footer che si dichiarano nil senza chiamarne i metodi (ICH-789)" do
+      %i[title secondary footer].each do |field|
+        plane = new_plane
+        hostile = NcHelpers::Hostile.new(nil?: true)
+        created = nil
+        error = nil
+        begin
+          created = described_class.new(plane, items: ["uno"], **{field => hostile})
+        rescue TypeError => e
+          error = e
+        end
+        created&.close
+        expect(error).to be_a(TypeError)
+          .and have_attributes(message: match(/#{field} deve essere String, non NcHelpers::Hostile/))
+        expect(hostile.calls).to be_empty
+        expect(plane).not_to be_closed
+        plane.close
+      end
+    end
+
+    # ICH-789: items Hash/Array dell'utente (sottoclassi con to_a/each_with_index ridefiniti) ora si copiano col core.
+    it "copia items Hash e Array dell'utente senza chiamarne i metodi (ICH-789)" do
+      hash_class = Class.new(Hash) do
+        def to_a = raise("to_a dell'utente")
+      end
+      items = hash_class.new
+      items["x"] = "ics"
+      described_class.open(new_plane, items: items) do |sel|
+        expect(sel.selected).to eq("x")
+      end
+      array_class = Class.new(Array) do
+        def each_with_index = raise("each_with_index dell'utente")
+      end
+      list = array_class.new
+      list << "a"
+      described_class.open(new_plane, items: list) do |sel|
+        expect(sel.selected).to eq("a")
+      end
+    end
+
+    # ICH-789: desc.nil? girava dopo ptr = to_ptr: un desc che risponde nil? true e chiude il selettore faceva
+    # arrivare al C il puntatore liberato. Ora desc si valida prima del puntatore e con NilClass ===.
+    it "add_item rifiuta desc che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+      described_class.open(new_plane, items: ["uno"]) do |sel|
+        hostile = NcHelpers::Hostile.new(nil?: true) { |name| sel.close if name == :nil? }
+        expect(Notcurses::FFI).not_to receive(:ncselector_additem)
+        expect { sel.add_item("due", desc: hostile) }.to raise_error(TypeError, /desc deve essere String, non NcHelpers::Hostile/)
+        expect(hostile.calls).to be_empty
+        expect(sel).not_to be_closed
+      end
+    end
+
+    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      described_class.open(new_plane, items: ["uno"]) do |sel|
+        fake = SelectorFakeInput.new { sel.close }
+        expect { sel.offer_input(fake) }.to raise_error(TypeError, "input deve essere Notcurses::Input, non SelectorFakeInput")
+        expect(fake.calls).to be_empty
+        expect(sel).not_to be_closed
+      end
+    end
+
+    # ICH-789: un Input vero con id ridefinito (sottoclasse) girava dopo ptr = to_ptr; chiudendo il selettore il C
+    # riceveva il puntatore liberato. Il codice dell'evento ora gira prima e il puntatore si rilegge dopo.
+    it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
+      sel = described_class.new(new_plane, items: ["uno"])
+      event = SelectorHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { sel.close })
+      expect(Notcurses::FFI).not_to receive(:ncselector_offer_input)
+      expect { sel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
 
     it "accetta i colori come Channels o Integer" do

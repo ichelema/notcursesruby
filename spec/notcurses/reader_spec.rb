@@ -6,6 +6,65 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
+# Evento finto che si dichiara Notcurses::Input e chiude il reader quando risponde (ICH-789).
+class ReaderFakeInput
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+
+  def id
+    @calls << :id
+    @hook&.call
+    0x61
+  end
+
+  def release? = false
+  def modifiers = 0
+  def eff_text = "a"
+
+  def to_ffi
+    @calls << :to_ffi
+    Notcurses::Input.synthesize(0x61).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+class ReaderHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def id
+    @hook.call
+    super
+  end
+end
+
+# String con inspect che chiude il reader: il messaggio di write non deve chiamarlo (ICH-789).
+class ReaderInspectingString < NcHelpers::RecordingString
+  def initialize(str, hook)
+    @hook = hook
+    super(str)
+  end
+
+  def inspect
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Reader do
   let(:key) { Notcurses::Key }
 
@@ -59,6 +118,58 @@ RSpec.describe Notcurses::Reader do
         reader.write("e\u0301漢") # un grapheme di due codepoint e un glifo largo
         expect(reader.contents).to eq("e\u0301漢")
         expect(reader.write("")).to equal(reader)
+      end
+    end
+
+    # ICH-789: write mostrava i byte originali con inspect dell'argomento: una sottoclasse di String poteva chiudere il
+    # reader mentre rispondeva. Ora il messaggio usa String#inspect del core, senza chiamare l'argomento.
+    it "write mostra i byte originali nel messaggio senza chiamare inspect dell'argomento (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        hook_calls = []
+        text = ReaderInspectingString.new("\xC3\xA9\x01".b, lambda do
+          hook_calls << :inspect
+          reader.close
+        end)
+        expect { reader.write(text) }
+          .to raise_error(ArgumentError, 'text = "\xC3\xA9\x01" contiene caratteri di controllo')
+        expect([text.calls, hook_calls]).to eq([[], []])
+        expect(reader).not_to be_closed
+      end
+    end
+
+    # ICH-789: cursor e no_cmd_keys passavano a Util.flag/Util.bool!, che chiama inspect dell'argomento nel messaggio:
+    # un inspect che chiude il piano lo lasciava chiuso. Ora boolean! mostra la classe senza chiamare metodi.
+    it "new rifiuta cursor e no_cmd_keys non booleani senza chiamare metodi dell'argomento (ICH-789)" do
+      %i[no_cmd_keys cursor].each do |field|
+        plane = new_plane(rows: 1, cols: 5)
+        hostile = NcHelpers::Hostile.new(inspect: "x") { |name| plane.close if name == :inspect }
+        expect { described_class.new(plane, **{field => hostile}) }
+          .to raise_error(TypeError, "#{field} deve essere true o false, non #<NcHelpers::Hostile>")
+        expect(hostile.calls).to be_empty
+        expect(plane).not_to be_closed
+        plane.close
+      end
+    end
+
+    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        fake = ReaderFakeInput.new { reader.close }
+        expect(Notcurses::FFI).not_to receive(:ncreader_write_egc)
+        expect { reader.offer_input(fake) }
+          .to raise_error(TypeError, "input deve essere Notcurses::Input, non ReaderFakeInput")
+        expect(fake.calls).to be_empty
+        expect(reader).not_to be_closed
+      end
+    end
+
+    # ICH-789: un Input vero con id ridefinito (sottoclasse) girava dentro redraw, dopo prepare!: chiudendo il reader,
+    # il C riceveva il puntatore liberato (ncreader_write_egc). Ora l'evento si legge prima di redraw.
+    it "offer_input legge l'evento prima del ridisegno e una chiusura in id dà ClosedError (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        event = ReaderHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { reader.close })
+        expect(Notcurses::FFI).not_to receive(:ncreader_write_egc)
+        expect { reader.offer_input(event) }.to raise_error(Notcurses::ClosedError)
       end
     end
 

@@ -33,6 +33,111 @@ module TreeSpecHelpers
   end
 end
 
+# Evento finto che si dichiara Notcurses::Input e chiude l'albero quando risponde (ICH-789).
+class TreeFakeInput
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+
+  def to_ffi
+    @calls << :to_ffi
+    @hook&.call
+    Notcurses::Input.synthesize(0x61).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in to_ffi (ICH-789).
+class TreeHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def to_ffi
+    @hook.call
+    super
+  end
+end
+
+# Percorso finto che si dichiara Array e chiude l'albero quando risponde (ICH-789).
+class TreeFakePath
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def nil? = false
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Array || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Array
+
+  def empty?
+    @calls << :empty?
+    false
+  end
+
+  def size
+    @calls << :size
+    1
+  end
+
+  def each_with_index
+    @calls << :each_with_index
+    yield 0, 0
+    self
+  end
+
+  def +(other)
+    @calls << [:+, other]
+    @hook&.call
+    [0, 0xffff_ffff]
+  end
+
+  def [](range)
+    @calls << [:[], range]
+    []
+  end
+
+  def last
+    @calls << :last
+    @hook&.call
+    0
+  end
+
+  def inspect = "#<TreeFakePath>"
+end
+
+# String con inspect che registra la chiamata: i messaggi di build_nodes non devono chiamarlo (ICH-789).
+class TreeInspectingString < String
+  def initialize(str, hook)
+    @hook = hook
+    super(str)
+  end
+
+  def inspect
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Tree do
   include_context "con un contesto notcurses"
   include TreeSpecHelpers
@@ -104,6 +209,44 @@ RSpec.describe Notcurses::Tree do
       expect(plane).not_to be_closed
       expect(plane).not_to be_widget_plane
       plane.close
+    end
+
+    # ICH-789: items Array/Hash dell'utente (sottoclassi con each_with_index/map ridefiniti) si copiano col core.
+    it "copia items Array e Hash dell'utente senza chiamarne i metodi (ICH-789)" do
+      array_class = Class.new(Array) do
+        def each_with_index = raise("each_with_index dell'utente")
+      end
+      list = array_class.new
+      list << "a"
+      tree = described_class.new(new_plane, items: list) { |_p, _v, _d| 1 }
+      expect(tree.focused).to eq("a")
+      tree.close
+      hash_class = Class.new(Hash) do
+        def map = raise("map dell'utente")
+      end
+      hash = hash_class.new
+      hash["a"] = []
+      tree = described_class.new(new_plane, items: hash) { |_p, _v, _d| 1 }
+      expect(tree.focused).to eq("a")
+      tree.close
+    end
+
+    # ICH-789: build_nodes usava value.inspect nel nome della voce dei figli: ora Util.shown senza chiamare metodi.
+    it "build_nodes mostra i byte originali del valore senza chiamare inspect dell'argomento (ICH-789)" do
+      calls = []
+      value = TreeInspectingString.new("a", -> { calls << :inspect })
+      expect { described_class.new(new_plane, items: [{value => "x"}]) { 1 } }
+        .to raise_error(TypeError, 'i figli di "a" deve essere un Array o un Hash, non String')
+      expect(calls).to be_empty
+    end
+
+    # ICH-789: draw chiedeva draw.nil? e mostrava draw.class nel messaggio; respond_to?(:call) resta il contratto.
+    it "new rifiuta draw: senza respond_to? e mostra la classe senza chiamare nil? e class (ICH-789)" do
+      hostile = NcHelpers::Hostile.new(nil?: false, respond_to?: false, class: "finta")
+      expect { described_class.new(new_plane, items: ["a"], draw: hostile) }
+        .to raise_error(TypeError, "draw: deve rispondere a call, non NcHelpers::Hostile")
+      expect(hostile.calls).to eq([:respond_to?])
+      expect(nc.stats.planes).to be >= 1
     end
 
     it "rifiuta il piano di un altro widget e un piano preso in prestito" do
@@ -186,6 +329,55 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
+    # ICH-789: path! copia il percorso con il core prima di to_ptr: una sottoclasse di Array con size ridefinito
+    # non gira, e il messaggio di errore mostra gli elementi con Util.shown.
+    it "goto non chiama size ridefinito sull'Array del percorso e mostra i byte degli elementi (ICH-789)" do
+      tree = new_tree
+      allow(Notcurses::FFI).to receive(:nctree_offer_input).and_wrap_original do |m, *args|
+        raise "puntatore liberato" if tree.closed?
+
+        m.call(*args)
+      end
+      path = [0]
+      def path.size
+        tree.close
+        1
+      end
+      expect(tree.goto(path)).to eq("a")
+      expect(tree).not_to be_closed
+      tree.close
+
+      empty = described_class.new(new_plane) { |_p, _v, _d| 1 }
+      hostile = NcHelpers::Hostile.new(inspect: "x")
+      expect { empty.goto([0, hostile]) }
+        .to raise_error(ArgumentError, "path [0, #<NcHelpers::Hostile>]: al livello 0 non c'è la voce 0")
+      expect(hostile.calls).to be_empty
+      empty.close
+    end
+
+    # ICH-789: un percorso finto che si dichiara Array e chiude l'albero in +: ora Array === lo rifiuta prima
+    # della lettura del puntatore e della chiamata C.
+    it "add rifiuta un percorso che si dichiara Array senza chiamarne i metodi (ICH-789)" do
+      tree = new_tree
+      fake = TreeFakePath.new { tree.close }
+      expect(Notcurses::FFI).not_to receive(:nctree_add)
+      expect { tree.add(fake, "b") }.to raise_error(TypeError, "path deve essere Array, non TreeFakePath")
+      expect(fake.calls).to be_empty
+      expect(tree).not_to be_closed
+      tree.close
+    end
+
+    # ICH-789: un percorso finto che chiude l'albero in last: delete rilegge il puntatore dopo il percorso.
+    it "delete rifiuta un percorso che si dichiara Array senza chiamarne i metodi (ICH-789)" do
+      tree = new_tree
+      fake = TreeFakePath.new { tree.close }
+      expect(Notcurses::FFI).not_to receive(:nctree_focused)
+      expect { tree.delete(fake) }.to raise_error(TypeError, "path deve essere Array, non TreeFakePath")
+      expect(fake.calls).to be_empty
+      expect(tree).not_to be_closed
+      tree.close
+    end
+
     it "offer_input: frecce, PgUp/PgDn, Home ed End; false per i rilasci e gli altri tasti" do
       tree = new_tree
       key = ->(id, **kw) { Notcurses::Input.synthesize(id, **kw) }
@@ -205,6 +397,25 @@ RSpec.describe Notcurses::Tree do
       expect(tree.focused).to eq("a")
       expect { tree.offer_input(Notcurses::Key::DOWN) }.to raise_error(TypeError)
       tree.close
+    end
+
+    # ICH-789: offer_input usava input.is_a?(Input) e input.to_ffi dopo idle!: un evento finto o un to_ffi
+    # ridefinito chiudeva l'albero. Ora Input === e l'evento si legge prima del puntatore usato dal C.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      tree = new_tree
+      fake = TreeFakeInput.new { tree.close }
+      expect { tree.offer_input(fake) }
+        .to raise_error(TypeError, "input deve essere Notcurses::Input, non TreeFakeInput")
+      expect(fake.calls).to be_empty
+      expect(tree).not_to be_closed
+      tree.close
+    end
+
+    it "offer_input legge l'evento prima del puntatore e una chiusura in to_ffi dà ClosedError (ICH-789)" do
+      tree = new_tree
+      event = TreeHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { tree.close })
+      expect(Notcurses::FFI).not_to receive(:nctree_offer_input)
+      expect { tree.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
   end
 

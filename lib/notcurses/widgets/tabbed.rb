@@ -74,19 +74,19 @@ module Notcurses
       bottom: false)
       Guard.run do
         claim_plane!(plane)
-        plane.context.check_not_in_callback!("Tabbed.new", WidgetError)
+        Util.context_of(plane).check_not_in_callback!("Tabbed.new", WidgetError)
         raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{plane.dim_y})" if plane.dim_y < 2
 
         opts = FFI::NcTabbedOptions.new
         opts[:selchan] = Util.channels_value(selected_channels, "selected_channels")
         opts[:hdrchan] = Util.channels_value(header_channels, "header_channels")
         opts[:sepchan] = Util.channels_value(separator_channels, "separator_channels")
-        sep = Util.c_string(separator.nil? ? nil : Tabbed.label!(separator, "separator"), "separator")
+        sep = Util.c_string((NilClass === separator) ? nil : Tabbed.label!(separator, "separator"), "separator")
         opts[:separator] = sep || ::FFI::Pointer::NULL
         opts[:flags] = Util.flag(bottom, FFI::NCTABBED_OPTION_BOTTOM, "bottom")
         victims = Tabbed.descendants(plane)
-        children = Tabbed.children(plane.to_ptr)
-        ptr = FFI.nctabbed_create(plane.to_ptr, opts)
+        children = Tabbed.children(Util.ptr_of(plane, Plane, "plane"))
+        ptr = FFI.nctabbed_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           victims.each(&:invalidate!)
           plane_destroyed_on_failure!(plane)
@@ -100,7 +100,7 @@ module Notcurses
         @content_plane.transfer_to(self)
         @bottom = bottom
         # il C non espone il piano dell'intestazione: è il figlio nuovo che non è il contenuto (tabbed.c:187-208)
-        header = Tabbed.children(plane.to_ptr) - children - [@content_plane.address]
+        header = Tabbed.children(Util.ptr_of(plane, Plane, "plane")) - children - [@content_plane.address]
         @header = ::FFI::Pointer.new(header.fetch(0))
         fit_header!
       end
@@ -403,7 +403,7 @@ module Notcurses
     def separator=(separator)
       Guard.run do
         ptr = idle!
-        raise ArgumentError, 'separator non può essere nil: usa "" per non mostrarlo' if separator.nil?
+        raise ArgumentError, 'separator non può essere nil: usa "" per non mostrarlo' if NilClass === separator
 
         text = Tabbed.label!(separator, "separator")
         Util.check!(FFI.nctabbed_set_separator(ptr, text), WidgetError, "nctabbed_set_separator")
@@ -430,11 +430,20 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se tab non è un tab aperto di questo widget
     def member_ptr(tab, name, nil_ok: false)
       Guard.run do
-        return ::FFI::Pointer::NULL if nil_ok && tab.nil?
-        raise TypeError, "#{name} deve essere Notcurses::Tab, non #{tab.class}" unless tab.is_a?(Tab)
-        raise ArgumentError, "#{name} non è un tab aperto di questo Tabbed" if tab.closed? || !tab.tabbed.equal?(self)
+        return ::FFI::Pointer::NULL if nil_ok && NilClass === tab
+        raise TypeError, "#{name} deve essere Notcurses::Tab, non #{Util.class_name(tab)}" unless Tab === tab
 
-        tab.to_ptr
+        # closed? e appartenenza si leggono senza metodi del Tab: un Tab con metodi ridefiniti è codice dell'utente (ICH-789)
+        raise ArgumentError, "#{name} non è un tab aperto di questo Tabbed" if Tab.instance_method(:closed?).bind_call(tab)
+
+        ptr = Kernel.instance_method(:instance_variable_get).bind_call(tab, :@ptr)
+        addr = (::FFI::Pointer === ptr) ? ::FFI::Pointer.instance_method(:address).bind_call(ptr) : nil
+        member = addr ? @tabs[addr] : nil
+        unless member && BasicObject.instance_method(:equal?).bind_call(member, tab)
+          raise ArgumentError, "#{name} non è un tab aperto di questo Tabbed"
+        end
+
+        ptr
       end
     end
 
@@ -449,7 +458,7 @@ module Notcurses
     # @raise [TypeError, ArgumentError] se il testo non è valido
     def self.label!(value, name)
       text = Util.string!(value, name)
-      raise ArgumentError, "#{name} = #{value.inspect} contiene caratteri di controllo" if text.match?(CONTROL)
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo" if text.match?(CONTROL)
 
       Notcurses.strwidth(text)
       text
@@ -462,8 +471,8 @@ module Notcurses
     # @raise [WidgetError] se un discendente è il piano di un altro widget
     def self.descendants(plane, except: nil)
       Guard.run do
-        ptr = plane.to_ptr
-        victims = plane.context.tracked_planes.select do |other|
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        victims = Util.context_of(plane).tracked_planes.select do |other|
           !other.equal?(plane) && FFI.ncplane_descendant_p(other.address_ptr, ptr) != 0
         end
         if victims.any? { |other| other.widget_plane? && !other.equal?(except) }
@@ -603,7 +612,9 @@ module Notcurses
     # @raise [ClosedError] se il tab è chiuso
     def callback=(callback)
       Guard.run do
-        raise TypeError, "callback deve rispondere a call, o essere nil, non #{callback.class}" unless callback.nil? || callback.respond_to?(:call)
+        unless NilClass === callback || callback.respond_to?(:call)
+          raise TypeError, "callback deve rispondere a call, o essere nil, non #{Util.class_name(callback)}"
+        end
 
         @tabbed.idle!
         FFI.nctab_set_cb(to_ptr, callback ? @function : ::FFI::Pointer::NULL)
@@ -629,11 +640,15 @@ module Notcurses
     def move(after: nil, before: nil)
       Guard.run do
         nt = @tabbed.idle!
-        raise ArgumentError, "move: indica esattamente uno tra after: e before:" unless after.nil? ^ before.nil?
+        unless (NilClass === after) ^ (NilClass === before)
+          raise ArgumentError, "move: indica esattamente uno tra after: e before:"
+        end
 
         target = after || before
         tptr = @tabbed.member_ptr(target, after ? "after" : "before")
-        raise ArgumentError, "move: un tab non si sposta accanto a se stesso" if target.equal?(self)
+        if BasicObject.instance_method(:equal?).bind_call(target, self)
+          raise ArgumentError, "move: un tab non si sposta accanto a se stesso"
+        end
 
         ptr = to_ptr
         left = FFI.nctabbed_leftmost(nt).address

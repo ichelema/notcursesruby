@@ -125,10 +125,10 @@ module Notcurses
     # @raise [ClosedError] se parent è chiuso
     def initialize(parent, sections:, bottom: false, header_channels: 0, section_channels: 0)
       Guard.run do
-        raise TypeError, "parent deve essere Notcurses::Plane, non #{parent.class}" unless parent.is_a?(Plane)
+        raise TypeError, "parent deve essere Notcurses::Plane, non #{Util.class_name(parent)}" unless Plane === parent
 
-        parent_ptr = parent.to_ptr
-        ctx = parent.context
+        Util.ptr_of(parent, Plane, "parent") # ClosedError prima degli errori delle sezioni (ICH-789)
+        ctx = Util.context_of(parent)
         ctx.check_not_in_callback!("Menu.new", WidgetError)
         @sections = mirror_sections(parent, sections)
         keep = [] # MemoryPointer di stringhe e vettori: il C li copia durante la chiamata
@@ -148,7 +148,8 @@ module Notcurses
         opts[:headerchannels] = Util.channels_value(header_channels, "header_channels")
         opts[:sectionchannels] = Util.channels_value(section_channels, "section_channels")
         opts[:flags] = Util.flag(bottom, FFI::NCMENU_OPTION_BOTTOM, "bottom")
-        ptr = Util.check_ptr!(FFI.ncmenu_create(parent_ptr, opts), WidgetError, "ncmenu_create")
+        # il puntatore del parent si rilegge dopo le sezioni, che eseguono codice dell'utente (ICH-789)
+        ptr = Util.check_ptr!(FFI.ncmenu_create(Util.ptr_of(parent, Plane, "parent"), opts), WidgetError, "ncmenu_create")
         # il piano del menu lo crea il C e lo distrugge ncmenu_destroy
         attach!(ptr, Plane.new(FFI.ncmenu_plane(ptr), owned: false, context: ctx))
         @bottom = bottom
@@ -298,8 +299,9 @@ module Notcurses
     # @raise [ClosedError] se il menu è chiuso
     def mouse_selected(click)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(click)
+        ptr = to_ptr
         return nil unless ni && button1_release?(ni)
 
         y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
@@ -339,8 +341,9 @@ module Notcurses
     # @raise [ClosedError] se il menu è chiuso
     def offer_input(input)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(input)
+        ptr = to_ptr
         return false if ni.nil?
         return FFI.ncmenu_offer_input(ptr, ni) unless button1_release?(ni)
 
@@ -391,12 +394,12 @@ module Notcurses
         si, ii = locate!(section, item)
         divider = @sections.index(nil)
         if divider && si > divider
-          raise WidgetError, "set_item_enabled: la sezione #{section.inspect} viene dopo il divisore " \
+          raise WidgetError, "set_item_enabled: la sezione #{Util.shown(section)} viene dopo il divisore " \
                              "(notcurses 3.0.18 andrebbe in segfault)"
         end
         sec = @sections[si]
         if sec[:items].first(ii).include?(nil)
-          raise WidgetError, "set_item_enabled: la voce #{item.inspect} viene dopo un separatore " \
+          raise WidgetError, "set_item_enabled: la voce #{Util.shown(item)} viene dopo un separatore " \
                              "(notcurses 3.0.18 andrebbe in segfault)"
         end
         return self if sec[:enabled][ii] == enabled
@@ -440,14 +443,19 @@ module Notcurses
     # ncmenu_create li libera di nuovo (menu.c:432-436). Il processo termina
     # (ICH-640).
     def mirror_sections(parent, sections)
-      raise TypeError, "sections deve essere un Array, non #{sections.class}" unless sections.is_a?(Array)
+      raise TypeError, "sections deve essere un Array, non #{Util.class_name(sections)}" unless Array === sections
+
+      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
+      sections = Util.array!(sections, "sections")
       raise ArgumentError, "sections deve avere almeno una sezione" if sections.empty?
-      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count(:right) > 1
-      raise ArgumentError, "il divisore :right non può essere l'unica sezione" if sections == [:right]
+      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count { |s| :right.equal?(s) } > 1
+      if sections.size == 1 && :right.equal?(sections[0])
+        raise ArgumentError, "il divisore :right non può essere l'unica sezione"
+      end
 
       # ogni sezione dopo il divisore prende xoff = -(colonne + 2) (menu.c:207-208): write_header scrive
       # la seconda da dimx - 2, e un nome scritto a metà è un errore (menu.c:316-336, notcurses.h:2283-2285)
-      divider = sections.index(:right)
+      divider = sections.index { |s| :right.equal?(s) }
       if divider && sections.size - divider > 2
         raise ArgumentError, "sections ammette una sola sezione dopo il divisore :right, non " \
                              "#{sections.size - divider - 1}: notcurses 3.0.18 scrive le altre sopra il bordo " \
@@ -458,17 +466,19 @@ module Notcurses
       right = false
       bytes = 0
       sections.each_with_index.map do |sec, si|
-        if sec == :right
+        if :right.equal?(sec)
           right = true
           next nil
         end
 
         where = "sections[#{si}]"
-        raise TypeError, "#{where} deve essere un Hash o :right, non #{sec.inspect}" unless sec.is_a?(Hash)
+        raise TypeError, "#{where} deve essere un Hash o :right, non #{Util.shown(sec)}" unless Hash === sec
 
-        extra = sec.keys - %i[name items shortcut]
-        raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
-
+        sec = Util.hash!(sec, where)
+        extra = sec.keys.reject { |k| Symbol === k && (k == :name || k == :items || k == :shortcut) }
+        unless extra.empty?
+          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+        end
         name_at = "#{where}[:name]"
         name = text!(sec[:name], name_at)
         bytes += name.bytesize
@@ -482,7 +492,8 @@ module Notcurses
         parent.check_zero_width!(name, name_at)
         parent.check_text!(name, name_at)
         items = sec[:items]
-        raise TypeError, "#{where}[:items] deve essere un Array, non #{items.class}" unless items.is_a?(Array)
+        raise TypeError, "#{where}[:items] deve essere un Array, non #{Util.class_name(items)}" unless Array === items
+        items = Util.array!(items, "#{where}[:items]")
         raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
@@ -594,11 +605,14 @@ module Notcurses
       when nil then nil
       when String then Item.new(section, text!(item, where), nil)
       when Hash
-        extra = item.keys - %i[desc shortcut]
-        raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
+        item = Util.hash!(item, where)
+        extra = item.keys.reject { |k| Symbol === k && (k == :desc || k == :shortcut) }
+        unless extra.empty?
+          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+        end
 
         Item.new(section, text!(item[:desc], "#{where}[:desc]"), shortcut!(item[:shortcut], "#{where}[:shortcut]", item: true))
-      else raise TypeError, "#{where} deve essere una String, un Hash o nil (separatore), non #{item.class}"
+      else raise TypeError, "#{where} deve essere una String, un Hash o nil (separatore), non #{Util.class_name(item)}"
       end
     end
 
@@ -606,8 +620,8 @@ module Notcurses
     # lettera ASCII minuscola resa maiuscola con Ctrl, Shift o CapsLock,
     # evtype :press, y = x = ypx = xpx = 0 (Input.synthesize).
     def shortcut!(input, where, item:)
-      return nil if input.nil?
-      raise TypeError, "#{where} deve essere Notcurses::Input o nil, non #{input.class}" unless input.is_a?(Input)
+      return nil if NilClass === input
+      raise TypeError, "#{where} deve essere Notcurses::Input o nil, non #{Util.class_name(input)}" unless Input === input
 
       id = input.id
       raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
@@ -615,9 +629,10 @@ module Notcurses
         raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
                              "(notcurses 3.0.18 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
       end
-      upcase = input.modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
+      modifiers = input.modifiers
+      upcase = modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
       id -= 0x20 if upcase && id.between?(0x61, 0x7a)
-      Input.synthesize(id, modifiers: input.modifiers)
+      Input.synthesize(id, modifiers: modifiers)
     end
 
     # Vettore C delle voci di una sezione. Ogni voce porta in ypx/xpx della
@@ -686,10 +701,10 @@ module Notcurses
       name = Util.string!(section, "section")
       desc = Util.string!(item, "item")
       si = @sections.index { |sec| sec && sec[:name] == name }
-      raise ArgumentError, "sezione #{section.inspect} inesistente" if si.nil?
+      raise ArgumentError, "sezione #{Util.shown(section)} inesistente" if si.nil?
 
       ii = @sections[si][:items].index { |entry| entry&.desc == desc }
-      raise ArgumentError, "voce #{item.inspect} inesistente nella sezione #{section.inspect}" if ii.nil?
+      raise ArgumentError, "voce #{Util.shown(item)} inesistente nella sezione #{Util.shown(section)}" if ii.nil?
 
       [si, ii]
     end

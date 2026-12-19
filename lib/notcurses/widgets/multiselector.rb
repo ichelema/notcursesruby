@@ -60,12 +60,12 @@ module Notcurses
       op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
       Guard.run do
         claim_plane!(plane)
-        ctx = plane.context
+        ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("MultiSelector.new", WidgetError)
         entries = item_entries(items)
-        title = text!(title, "title") unless title.nil?
-        secondary = text!(secondary, "secondary") unless secondary.nil?
-        footer = text!(footer, "footer") unless footer.nil?
+        title = text!(title, "title") unless NilClass === title
+        secondary = text!(secondary, "secondary") unless NilClass === secondary
+        footer = text!(footer, "footer") unless NilClass === footer
         keep = [] # MemoryPointer delle stringhe: il C le copia durante la chiamata
         opts = FFI::NcMultiselectorOptions.new
         opts[:title] = c_text(title, keep)
@@ -87,7 +87,7 @@ module Notcurses
         opts[:footchannels] = Util.channels_value(foot_channels, "foot_channels")
         opts[:boxchannels] = Util.channels_value(box_channels, "box_channels")
         check_room!(plane, entries, title, secondary, footer)
-        ptr = FFI.ncmultiselector_create(plane.to_ptr, opts)
+        ptr = FFI.ncmultiselector_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
@@ -137,8 +137,9 @@ module Notcurses
     # @raise [ClosedError] se il widget è chiuso
     def offer_input(input)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(input)
+        ptr = to_ptr
         rows = FFI.ncplane_dim_y(FFI.ncmultiselector_plane(ptr))
         raise WidgetError, "il piano del MultiSelector deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
         return false if ni.nil?
@@ -155,19 +156,25 @@ module Notcurses
     #   descrizione, selezionata]; la descrizione nil diventa "" (con NULL il
     #   create va in segfault, selector.c:942, 951)
     def item_entries(items)
-      items = items.to_a if items.is_a?(Hash)
-      raise TypeError, "items deve essere un Array o un Hash, non #{items.class}" unless items.is_a?(Array)
+      unless Array === items || Hash === items
+        raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
+      end
+
+      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
+      items = (Hash === items) ? Util.hash!(items, "items").to_a : Util.array!(items, "items")
       raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.18)" if items.empty?
 
       items.each_with_index.map do |item, i|
-        item = [item] if item.is_a?(String)
-        unless item.is_a?(Array) && item.size.between?(1, 3)
-          raise TypeError, "items[#{i}] deve essere una String o [opzione, descrizione, selezionata], non #{item.inspect}"
+        item = [item] if String === item
+        item = Util.array!(item, "items[#{i}]") if Array === item
+        unless Array === item && item.size.between?(1, 3)
+          raise TypeError,
+            "items[#{i}] deve essere una String o [opzione, descrizione, selezionata], non #{Util.shown(item)}"
         end
 
         option, desc, on = item
         [text!(option, "items[#{i}] (opzione)"), text!(desc || "", "items[#{i}] (descrizione)"),
-          Util.bool!(on.nil? ? false : on, "items[#{i}] (selezionata)")]
+          Util.bool!((NilClass === on) ? false : on, "items[#{i}] (selezionata)")]
       end
     end
 
@@ -175,10 +182,10 @@ module Notcurses
     # non ha le righe o le colonne che servono (selector.c:865-880).
     def check_room!(plane, entries, title, secondary, footer)
       Guard.run do
-        parent = FFI.ncplane_parent(plane.to_ptr)
+        parent = FFI.ncplane_parent(Util.ptr_of(plane, Plane, "plane"))
         rows = FFI.ncplane_dim_y(parent)
         cols = FFI.ncplane_dim_x(parent)
-        need_rows = title.nil? ? 5 : 7
+        need_rows = (NilClass === title) ? 5 : 7
         longest = entries.map { |option, desc, _| width(option) + width(desc) }.max
         need_cols = [longest + 7, width(secondary) + 2, width(footer) + 2, width(title) + 4].max
         return if rows >= need_rows && cols >= need_cols
@@ -189,6 +196,6 @@ module Notcurses
     end
 
     # Colonne di un testo già validato, 0 per nil.
-    def width(text) = text.nil? ? 0 : FFI.ncstrwidth(text, nil, nil)
+    def width(text) = (NilClass === text) ? 0 : FFI.ncstrwidth(text, nil, nil)
   end
 end

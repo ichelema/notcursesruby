@@ -129,7 +129,7 @@ module Notcurses
       max_channels: 0, min_channels: 0, legend_style: 0, label_ticks: false,
       exponential: false, no_degrade: false, detect_max_only: false, print_sample: false)
       Guard.run do
-        raise ArgumentError, "type = #{type.inspect} non valido: usa :uint64 o :double" unless TYPES.include?(type)
+        raise ArgumentError, "type = #{Util.shown(type)} non valido: usa :uint64 o :double" unless TYPES.include?(type)
 
         @double = type == :double
         @min = value!(min, "min")
@@ -141,7 +141,7 @@ module Notcurses
         opts[:minchannels] = Util.channels_value(min_channels, "min_channels")
         opts[:legendstyle] = Util.styles_value(legend_style)
         opts[:rangex] = Util.nonneg_int!(range_x, "range_x")
-        title_ptr = Util.c_string(title.nil? ? nil : title!(title), "title") # il C lo copia (strdup)
+        title_ptr = Util.c_string((NilClass === title) ? nil : title!(title), "title") # il C lo copia (strdup)
         opts[:title] = title_ptr || ::FFI::Pointer::NULL
         flags = Util.flag(@label_ticks, FFI::NCPLOT_OPTION_LABELTICKSD, "label_ticks") |
           Util.flag(exponential, FFI::NCPLOT_OPTION_EXPONENTIALD, "exponential") |
@@ -150,7 +150,7 @@ module Notcurses
         requested = Util.blitter_value(blitter)
         Util.bool!(no_degrade, "no_degrade")
         claim_plane!(plane)
-        ctx = plane.context
+        ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("Plot.new", WidgetError)
         cols = plane.dim_x
         if @label_ticks && cols <= FFI::NCPREFIXCOLUMNS
@@ -165,9 +165,9 @@ module Notcurses
         # il blitter è già scelto: con NODEGRADE il C non può sceglierne un altro (e un altro numero di slot)
         opts[:flags] = flags | FFI::NCPLOT_OPTION_NODEGRADE
         ptr = if @double
-          FFI.ncdplot_create(plane.to_ptr, opts, @min, @max)
+          FFI.ncdplot_create(Util.ptr_of(plane, Plane, "plane"), opts, @min, @max)
         else
-          FFI.ncuplot_create(plane.to_ptr, opts, @min, @max)
+          FFI.ncuplot_create(Util.ptr_of(plane, Plane, "plane"), opts, @min, @max)
         end
         if ptr.null?
           plane_destroyed_on_failure!(plane) # "takes ownership of n on all paths" (plot.c:677)
@@ -357,7 +357,7 @@ module Notcurses
     # Titolo senza caratteri di controllo (il C lo scrive con printf).
     def title!(title)
       text = Util.string!(title, "title")
-      raise ArgumentError, "title = #{title.inspect} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
+      raise ArgumentError, "title = #{Util.shown(title)} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
 
       text
     end
@@ -416,15 +416,19 @@ module Notcurses
     end
 
     # Con label_ticks e 7 colonne o meno +finalx+ va in underflow (plot.c:290)
-    # e il ridisegno scrive fuori dal piano.
+    # e il ridisegno scrive fuori dal piano. La larghezza si legge con la FFI
+    # diretta sul puntatore del piano: dim_x è un metodo che l'utente può
+    # ridefinire (ICH-789).
     def check_width!
-      return unless @label_ticks
+      Guard.run do
+        return unless @label_ticks
 
-      cols = @plane.dim_x
-      return if cols > FFI::NCPREFIXCOLUMNS
+        cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane"))
+        return if cols > FFI::NCPREFIXCOLUMNS
 
-      raise WidgetError, "il piano del grafico ha #{cols} colonne: con label_ticks ne servono almeno " \
-                         "#{FFI::NCPREFIXCOLUMNS + 1} (il C scriverebbe fuori dal piano)"
+        raise WidgetError, "il piano del grafico ha #{cols} colonne: con label_ticks ne servono almeno " \
+                           "#{FFI::NCPREFIXCOLUMNS + 1} (il C scriverebbe fuori dal piano)"
+      end
     end
 
     # Coordinata C di x: [xc, base], oppure nil se x è dietro la finestra. Un

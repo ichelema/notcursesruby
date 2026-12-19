@@ -207,9 +207,11 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
+      # ICH-789: check_width! e initialize leggono la larghezza con FFI.ncplane_dim_x (plane.dim_x chiama la stessa
+      # FFI): lo stub fa credere al Ruby un piano di 40 colonne mentre il C ne ha 20.
       it "se la finestra del Ruby fosse più larga di quella del C, set_sample non scriverebbe fuori dal buffer" do
         plane = new_plane(cols: 20)
-        allow(plane).to receive(:dim_x).and_return(40) # il Ruby calcola 40 slot, il C ne ha 20
+        allow(Notcurses::FFI).to receive(:ncplane_dim_x).and_return(40) # il Ruby calcola 40 slot, il C ne ha 20
         plot = described_class.new(plane, blitter: :ascii)
         expect(plot.slot_count).to eq(40)
         plot.add_sample(1_000, 1)
@@ -324,6 +326,29 @@ RSpec.describe Notcurses::Plot do
         plot.plane.resize(3, 12)
         expect(plot.add_sample(1, 1)).to be(true)
         plot.close
+      end
+
+      # ICH-789: check_width! leggeva la larghezza con @plane.dim_x, metodo che l'utente può ridefinire: un dim_x
+      # singleton che chiude il grafico faceva passare al C il puntatore liberato (SIGSEGV). Ora la larghezza si
+      # legge con FFI.ncplane_dim_x sul puntatore di Util.ptr_of: il singleton non gira e il C riceve un piano vivo.
+      it "check_width! misura il piano con la FFI diretta, senza chiamare dim_x (ICH-789)" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+            plane = nc.stdplane.create_child(rows: 5, cols: 20)
+            plot = Notcurses::Plot.new(plane, label_ticks: true)
+            $plot = plot
+            def plane.dim_x = ($plot.close; 30)
+            puts "add_sample: #{plot.add_sample(1, 2)}"
+            puts "set_sample: #{plot.set_sample(0, 1)}"
+            plot.close
+          end
+          puts "fine"
+        RUBY
+        out, status, timed_out = NcHelpers.run_child(script, timeout: 30, env: {"TERM" => "xterm-256color"})
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        expect(out).to include("add_sample: true", "set_sample: true", "fine")
       end
     end
 
