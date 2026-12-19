@@ -4474,9 +4474,15 @@ module Notcurses
       checked = @context.checked_egcs
       # String === e una copia del core, anche come risultato: con una sottoclasse o un metodo singleton la ricerca
       # chiamerebbe eql? dell'utente, e la String dell'utente arriverebbe al C (ICH-780)
-      if String === egc && (cols = checked[key = String.new(egc)])
-        Util.bool!(stained, "stained")
-        return [key, cols]
+      if String === egc
+        key = String.new(egc)
+        # un carattere ASCII stampabile, come in line_cell!: niente da controllare, largo 1 colonna, e mai nella cache
+        printable = key.bytesize == 1 && key.ascii_only? && key.match?(PRINTABLE_ASCII_CHAR)
+        cols = printable ? 1 : checked[key]
+        if cols
+          Util.bool!(stained, "stained")
+          return [key, cols]
+        end
       end
 
       text, graphemes = Cell.egc_with_graphemes!(egc, "egc")
