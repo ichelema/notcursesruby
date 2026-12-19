@@ -2016,6 +2016,19 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Review mirata della PR #96, finding 3: i messaggi d'errore di Cell.egc_with_graphemes! chiamavano inspect
+      # dell'argomento originale, dopo la lettura del puntatore di putegc.
+      it "putegc rifiuta una sottoclasse di String senza chiamarne inspect" do
+        with_parent(rows: 1, cols: 5) do |p|
+          two = NcHelpers::RecordingString.new("ab")
+          tab = NcHelpers::RecordingString.new("\t")
+          expect { p.putegc(two, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "ab" contiene più di un grapheme cluster')
+          expect { p.putegc(tab, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "\t" contiene un carattere di controllo')
+          expect([two.calls, tab.calls]).to eq([[], []])
+          expect(p.contents).to eq("")
+        end
+      end
+
       # Review della PR #96, finding 2: putegc copiava la String per cercarla nella cache dei controlli anche per un
       # carattere ASCII stampabile, che nella cache non entra mai, e Util.string! la copiava di nuovo. Come in
       # line_cell!, un solo byte ASCII stampabile si scrive dalla copia senza altri controlli.
