@@ -3554,8 +3554,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # Review della PR #55: il controllo del cursore veniva prima di data.b, che una sottoclasse di String può
-    # ridefinire. Dopo l'ultimo controllo il wrapper non chiama più metodi dei dati.
+    # ICH-789: il wrapper copia i dati in una String del core e non chiama i metodi di una sottoclasse di String.
     # String che esegue hook quando il wrapper ne prepara i byte.
     let(:hooked_string) do
       Class.new(String) do
@@ -3568,25 +3567,27 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "qrcode controlla il cursore dopo le chiamate Ruby sui dati, e non chiama il C" do
+    it "qrcode copia i dati senza chiamare b di una sottoclasse di String, e controlla il cursore" do
       with_parent(rows: 20, cols: 40) do |c|
+        calls = []
         data = hooked_string.new("x")
-        data.hook = -> { c.move_cursor(0, 3) }
+        data.hook = -> { calls << :b }
+        c.move_cursor(0, 3)
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
         expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect(calls).to be_empty
+        expect(c).not_to be_closed
       end
     end
 
-    # Review mirata della PR #55: il wrapper prendeva il puntatore del piano prima di data.b e lo riusava per
-    # leggere il cursore. Se la preparazione dei dati chiude il piano, il C non riceve il puntatore di un piano
-    # distrutto.
-    it "qrcode solleva ClosedError se la preparazione dei dati chiude il piano, senza chiamate native" do
+    it "qrcode non chiama b di una sottoclasse di String che chiuderebbe il piano" do
       with_parent(rows: 20, cols: 40) do |c|
         data = hooked_string.new("x")
         data.hook = -> { c.close }
-        expect(Notcurses::FFI).not_to receive(:ncplane_cursor_yx)
+        c.move_cursor(0, 3)
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
-        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(Notcurses::ClosedError)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect(c).not_to be_closed
       end
     end
 
