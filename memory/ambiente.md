@@ -3,7 +3,10 @@
 ## Progetto e repository
 
 - notcursesruby è il binding Ruby completo di notcurses 3.0.18, in Ruby puro sulla gem `ffi`. Gem `notcursesruby`
-  (Apache-2.0; la versione sta in `lib/notcurses/version.rb`), `require 'notcurses'`; non pubblicata su rubygems.org.
+  (Apache-2.0; la versione sta in `lib/notcurses/version.rb`), `require 'notcurses'`; pubblicata su rubygems.org dal
+  2026-12-19 con la 0.2.1 (primo push manuale). Le versioni successive le pubblica il tag `vX.Y.Z` con
+  `.github/workflows/release.yml` e il trusted publisher configurato su RubyGems (owner `ichelema`, repository
+  `notcursesruby`, workflow `release.yml`, ambiente vuoto). L'account ha la MFA attiva.
 - Repository https://github.com/ichelema/notcursesruby, branch `master`. Il 2026-11-23 `gh api` lo dà pubblico; i
   documenti di prima lo dicevano privato.
 - GitHub cancella il branch remoto al merge (`delete_branch_on_merge`, attivo dal 2026-11-22). `5_remove-worktree` lo
@@ -154,6 +157,10 @@
 - Soglie di coverage: 98 % totale, 90 % per file, layer FFI escluso.
 - `codecov.yml` tiene `codecov/patch` e `codecov/project` come status informativi: i rami nuovi girano solo nei
   processi figli delle spec, che SimpleCov non misura.
+- `release.yml` pubblica la gem su RubyGems al push di un tag `v*` con `rubygems/configure-rubygems-credentials`
+  (SHA fissato, v2.2.0) e poi `gem build` e `gem push`; controlla che il tag coincida con `Notcurses::VERSION`.
+  Non usa `rubygems/release-gem`: quell'azione esegue `bundle exec rake release`, che richiede un `Rakefile` e
+  creerebbe di nuovo il tag che `git bumpversion --publish` ha già spinto.
 - I commit di sola documentazione usano `[skip ci]`.
 - La CI gira solo su Linux: l'utente ha escluso un job macOS (Fase 5). Dopo un cambio a `notcurses_stop` o a
   `Context#close`, esegui la suite a mano su macOS: i 2 esempi della chiusura del contesto passano su Linux anche

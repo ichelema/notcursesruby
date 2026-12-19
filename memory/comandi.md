@@ -225,7 +225,7 @@ git diff origin/master...HEAD -- lib/notcurses/ffi lib/notcurses/ffi.rb
 
 ```sh
 # workflow: controllo prima del push
-mise x aqua:rhysd/actionlint@1.7.12 -- actionlint -ignore SC2016 .github/workflows/ci.yml
+mise x aqua:rhysd/actionlint@1.7.12 -- actionlint -ignore SC2016 .github/workflows/*.yml
 # la review non aspetta la CI (CLAUDE.md, regola «CI»). Questo ciclo serve solo quando `gh pr checks <n> --watch`
 # esce con 1 perché la run non c'è ancora: aspetta la run dell'ultimo commit spinto, al massimo 10 minuti, poi seguila
 sha=$(git -C <checkout> rev-parse HEAD)
@@ -236,6 +236,11 @@ gh pr checks <n>
 gh run list --limit 5
 gh run view <id> --log-failed
 ```
+
+- `.github/workflows/release.yml` parte dal tag `v*` e pubblica la gem su RubyGems; per seguire la run:
+  `gh run list --workflow release.yml --limit 5`.
+- Un `gem push` manuale dal checkout serve solo per una versione non pubblicata dal tag
+  (`gem push notcursesruby-<versione>.gem`); con la MFA dell'account chiede il codice OTP.
 
 ## Linear
 

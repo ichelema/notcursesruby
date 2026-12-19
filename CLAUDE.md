@@ -259,11 +259,12 @@ Trinity, collegato nel PATH come `git-bumpversion`).
   `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale. Poi esegui
   `bundle exec rspec spec/gemspec_spec.rb`: controlla che la versione e la prima voce del
   changelog coincidano.
-- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag e crea la GitHub
-  Release con le voci della versione. Serve una seconda conferma esplicita dell'utente (regola
-  13). Il commit di bump contiene codice: non ha `[skip ci]`, e dopo il push la CI di `master` si
-  segue fino alla fine. Se il classificatore dei permessi blocca il push, lo lancia l'utente.
-- La gem non è pubblicata su rubygems.org: il rilascio finisce con la GitHub Release.
+- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag, crea la GitHub
+  Release con le voci della versione e il tag `vX.Y.Z` avvia `.github/workflows/release.yml`, che
+  pubblica la gem su RubyGems.org con il trusted publisher. Serve una seconda conferma esplicita
+  dell'utente (regola 13). Il commit di bump contiene codice: non ha `[skip ci]`, e dopo il push
+  la CI di `master` e la run `Release` del tag si seguono fino alla fine. Se il classificatore
+  dei permessi blocca il push, lo lancia l'utente.
 
 ## Memoria del progetto
 
