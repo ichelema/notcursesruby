@@ -1233,6 +1233,55 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # ICH-775: per il primo frame ncvisual_stream rifà ncvisual_geom e ncvisual_blit rifà lo stesso calcolo
+      # (ffmpeg.c:519-521, visual.c:1155-1160); senza plane: il wrapper chiamava comunque il C.
+      it "senza plane: con la geometria rifiutata solleva prima del C e il visual resta usabile" do
+        described_class.open(mkv) do |v|
+          allow(ffi).to receive(:ncvisual_stream).and_call_original
+          calls = 0
+          expect { v.stream(blitter: :ascii, pxoffx: 1) { calls += 1 } }.to raise_error(
+            Notcurses::VisualError, /\Ancvisual_geom fallita \(-1\): il primo frame non si può disegnare nel piano\z/
+          )
+          expect(ffi).not_to have_received(:ncvisual_stream)
+          expect(calls).to eq(0)
+          expect(v.stream(blitter: :ascii) { calls += 1 }).to be(true)
+          expect(ffi).to have_received(:ncvisual_stream).once
+          expect(calls).to eq(4)
+        end
+      end
+
+      # Il log di notcurses va su stderr, che run_child unisce a stdout: una riga sola, con e senza plane:.
+      it "con la geometria rifiutata il log di notcurses ha una sola riga, con e senza plane: (ICH-775)" do
+        options = NcHelpers::CONTEXT_OPTIONS.merge(loglevel: :error)
+        script = "OPTIONS = #{options.inspect}\nMKV = #{mkv.inspect}\n" + <<~'RUBY'
+          require "notcurses"
+          $stdout.sync = true
+          Notcurses::Context.open(**OPTIONS) do |nc|
+            plane = nc.stdplane.create_child(rows: 4, cols: 10)
+            Notcurses::Visual.open(MKV) do |v|
+              {"senza plane" => nil, "con plane" => plane}.each do |name, target|
+                puts "=== #{name}"
+                begin
+                  v.stream(plane: target, blitter: :half, pxoffx: 1)
+                rescue Notcurses::Error => e
+                  puts "esito #{e.class.name[/\w+\z/]}: #{e.message}"
+                end
+              end
+            end
+            plane.close
+          end
+        RUBY
+        out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+        expect(timed_out).to be(false), out
+        expect(status.exitstatus).to eq(0), out
+        counts = out.scan(/^=== ([^\n]+)\n(.*?)(?=^=== |\z)/m).to_h do |name, body|
+          [name, [body.scan("pixel offsets cannot be used with cell blitting").size,
+            body.scan("error streaming media").size]]
+        end
+        expect(counts).to eq("senza plane" => [1, 0], "con plane" => [1, 0])
+        expect(out.scan("esito VisualError: ncvisual_geom fallita (-1): il primo frame").size).to eq(2), out
+      end
+
       # ICH-748: fermato dal blocco, il C esce senza decodificare e il frame resta valido. Il wrapper non lo copia:
       # la copia (ffmpeg_details_seed, ffmpeg.c:673-680) azzera la durata del frame, e lo stream nuovo mostrerebbe
       # il primo frame subito invece che dopo i suoi 0,1 s (ffmpeg.c:531-535).

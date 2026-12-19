@@ -10,6 +10,15 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `Visual#stream` without `plane:` no longer writes the notcurses log line three times when `ncvisual_geom`
+  rejects the options, for example `blitter: :half, pxoffx: 1` (ICH-775). The wrapper only raised with
+  `plane:`; without it, it called `ncvisual_stream`, which repeats the geometry for the first frame and again
+  inside the blit, and logged "error streaming media" too. Now it raises `VisualError` before the C call with
+  the same message as `stream(plane:)`, "ncvisual_geom fallita (-1): il primo frame non si può disegnare nel
+  piano", instead of "ncvisual_stream fallita (-1)"; the block is not called and the log has one line.
+
 ## [0.2.1] - 2026-12-19
 
 ### Fixed
