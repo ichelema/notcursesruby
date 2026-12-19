@@ -265,6 +265,9 @@ Trinity, collegato nel PATH come `git-bumpversion`).
   dell'utente (regola 13). Il commit di bump contiene codice: non ha `[skip ci]`, e dopo il push
   la CI di `master` e la run `Release` del tag si seguono fino alla fine. Se il classificatore
   dei permessi blocca il push, lo lancia l'utente.
+- **Firma**: la gem è firmata con la chiave privata indicata da `ENV["GEM_SIGNING_KEY"]` e il
+  certificato pubblico `certs/gems.pem`, pubblicato su https://ichelema.it/gems.pem. In CI sono i
+  secret `GEM_SIGNING_KEY` e `GEM_PRIVATE_KEY_PASSPHRASE`; la chiave privata non sta nel repository.
 
 ## Memoria del progetto
 

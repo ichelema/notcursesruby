@@ -38,6 +38,16 @@ Install from RubyGems:
 gem install notcursesruby
 ```
 
+The gem is signed with the certificate at https://ichelema.it/gems.pem. To verify the signature and require signed gems:
+
+```sh
+gem cert --add <(curl --compressed --location https://ichelema.it/gems.pem)
+gem install ffi
+gem install notcursesruby --trust-policy HighSecurity
+```
+
+`HighSecurity` rejects unsigned gems, so `ffi` (a dependency, unsigned) must already be installed; without that, use `--trust-policy MediumSecurity`.
+
 With Bundler, add it to your `Gemfile`:
 
 ```ruby

@@ -215,6 +215,8 @@ git diff origin/master...HEAD -- lib/notcurses/ffi lib/notcurses/ffi.rb
 
 - `gem build` può stampare warning di rdoc dell'installazione locale, non del gemspec: conta che la gem si costruisca
   e che la CI sia verde. Usa `--output` con un file nello scratchpad.
+- Firma: `GEM_SIGNING_KEY=<file-chiave> GEM_PRIVATE_KEY_PASSPHRASE=<passphrase> gem build notcursesruby.gemspec`;
+  il gemspec include `certs/gems.pem` come `cert_chain` quando `GEM_SIGNING_KEY` è impostata.
 - Non aggiungere `-q` a `yard doc`. In YARD 0.9.45 `--quiet` alza il livello a `ERROR` e il logger scarta il warning
   prima di impostare `warned`, che è la variabile controllata da `--fail-on-warning`.
 - Inventario della Fase 1: confronta gli insiemi di nomi, non i conteggi. `gcc -aux-info` dà i prototipi degli header,

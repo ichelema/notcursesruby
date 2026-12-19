@@ -7,7 +7,10 @@
   2026-12-19 con la 0.2.2. La 0.2.1, primo push manuale, è stata yankata perché conteneva ICH-775 fuori dal tag
   `v0.2.1`. Le versioni successive le pubblica il tag `vX.Y.Z` con
   `.github/workflows/release.yml` e il trusted publisher configurato su RubyGems (owner `ichelema`, repository
-  `notcursesruby`, workflow `release.yml`, ambiente vuoto). L'account ha la MFA attiva.
+  `notcursesruby`, workflow `release.yml`, ambiente vuoto). L'account ha la MFA attiva. La gem è firmata:
+  certificato pubblico in `certs/gems.pem` e su https://ichelema.it/gems.pem (`/srv/ichelema.it/gems.pem`),
+  chiave privata in `~/.gem/gem-private_key.pem` dell'utente con passphrase; in CI i secret `GEM_SIGNING_KEY` e
+  `GEM_PRIVATE_KEY_PASSPHRASE`. La 0.2.2 e le versioni precedenti non sono firmate.
 - Repository https://github.com/ichelema/notcursesruby, branch `master`. Il 2026-11-23 `gh api` lo dà pubblico; i
   documenti di prima lo dicevano privato.
 - GitHub cancella il branch remoto al merge (`delete_branch_on_merge`, attivo dal 2026-11-22). `5_remove-worktree` lo
