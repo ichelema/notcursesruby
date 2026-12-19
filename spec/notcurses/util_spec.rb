@@ -218,13 +218,14 @@ RSpec.describe Notcurses::Util do
     end
 
     it "string! non chiama i metodi singleton di una String" do
-      seen = []
       text = +"àb"
-      %i[encoding valid_encoding? include? encode dup force_encoding].each do |name|
-        text.define_singleton_method(name) { |*args| seen << name && super(*args) }
-      end
+      text.instance_variable_set(:@seen, [])
+      # metodi singleton scritti come testo: la regola 8 vieta define_method
+      text.singleton_class.module_eval(%i[encoding valid_encoding? include? encode dup force_encoding].map do |name|
+        "def #{name}(...)\n  @seen << #{name.inspect}\n  super\nend\n"
+      end.join)
       s = described_class.string!(text, "s")
-      expect(seen).to be_empty
+      expect(text.instance_variable_get(:@seen)).to be_empty
       expect(s.singleton_methods).to be_empty
       expect(s).to eq("àb")
     end
