@@ -8,12 +8,15 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 - Ultimo merge su `master`: PR #95 (lotto 59, gruppo BO, ICH-775), merge `6b2b4f6`. ICH-775 è a Done, e la chiusura
   del lotto è fatta.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` su `4ead9b9` è verde (run `50432879411`, 10 job su 10), e la run `Release` del tag
-  `v0.2.2` è verde (run `50432879944`).
-- Ultima versione rilasciata: `v0.2.2` del 2026-12-19, pubblicata su GitHub e su RubyGems.org dal workflow
-  `.github/workflows/release.yml` con il trusted publisher (prima run reale del workflow, riuscita). La scheda
-  RubyGems ha summary e description in inglese. La 0.2.1 (primo push manuale dal checkout) è stata yankata il
-  2026-12-19 perché non coincideva con il tag GitHub `v0.2.1`; su RubyGems resta la 0.2.2.
+- Ultima suite: la CI di `master` su `dbfe141` è verde al secondo tentativo (run `50439317703`, tentativo 2; il
+  primo è caduto sull'esempio instabile noto `spec/notcurses/subprocess_spec.rb:176`), e la run `Release` del tag
+  `v0.2.3` è verde (run `50439318547`).
+- Ultima versione rilasciata: `v0.2.3` del 2026-12-19, pubblicata su GitHub e su RubyGems.org dal workflow
+  `.github/workflows/release.yml` con il trusted publisher. È la prima gem firmata: `release.yml` usa i secret
+  `GEM_SIGNING_KEY` e `GEM_PRIVATE_KEY_PASSPHRASE` e il certificato in `certs/gems.pem`, pubblicato su
+  https://ichelema.it/gems.pem; un'installazione con `--trust-policy HighSecurity` in un ambiente temporaneo è
+  riuscita. La 0.2.2 resta pubblicata su RubyGems non firmata; la 0.2.1 è stata yankata il 2026-12-19 perché non
+  coincideva con il tag GitHub `v0.2.1`.
 
 ## Prossimo passo
 
