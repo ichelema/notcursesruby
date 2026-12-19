@@ -10,6 +10,8 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-19
+
 ### Added
 
 - The gem is now signed. The public certificate is at https://ichelema.it/gems.pem, and the README
@@ -1193,7 +1195,8 @@ First version. Complete binding of notcurses 3.0.17.
 - notcurses is not thread-safe: a context must be used from one thread at a time.
 - Tested only on Linux x86_64. macOS is not tested; Windows is not supported.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...v0.2.0
