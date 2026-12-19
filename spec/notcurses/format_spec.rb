@@ -9,6 +9,11 @@ module FormatSpecJobs
   module BreakConjuncts
     def self.call(texts) = texts.map { |text| Notcurses.break_conjuncts(text) }
   end
+
+  # Job con un argomento sbagliato: il messaggio d'errore nomina la classe (ICH-780).
+  module StrwidthOf
+    def self.call(value) = Notcurses.strwidth(value)
+  end
 end
 
 RSpec.describe "Notcurses: funzioni di formattazione" do
@@ -226,6 +231,23 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
         end
         ev.run
         expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
+      end
+
+      # Review della PR #96, finding 1: il messaggio d'errore di Util.string! leggeva il nome della classe con
+      # Util.class_name, che usava costanti UnboundMethod; da un Ractor non principale la loro lettura dà
+      # Ractor::IsolationError al posto del TypeError del contratto.
+      it "in un job di EventLoop#background un argomento non String dà TypeError" do
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        result = :timeout
+        on_error = lambda do |error|
+          result = error
+          ev.stop
+        end
+        ev.background(FormatSpecJobs::StrwidthOf, 42, on_error: on_error) { ev.stop }
+        ev.run
+        expect(result).to be_a(TypeError)
+        expect(result.message).to match(/deve essere String, non Integer/)
       end
 
       # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da

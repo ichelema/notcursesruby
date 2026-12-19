@@ -118,10 +118,6 @@ module Notcurses
 
     # --- validazione ---
 
-    # Kernel#class e Module#to_s, chiamati da {class_name} senza passare dai
-    # metodi dell'oggetto.
-    KERNEL_CLASS = Kernel.instance_method(:class)
-    MODULE_TO_S = Module.instance_method(:to_s)
     # String#inspect del core, per i messaggi di {enum_value}.
     STRING_INSPECT = String.instance_method(:inspect)
     # BasicObject#equal? del core, per {missing_on?}.
@@ -129,10 +125,13 @@ module Notcurses
 
     # Nome della classe di value per un messaggio d'errore, senza chiamare
     # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
-    # da BasicObject e non averlo (ICH-773).
+    # da BasicObject e non averlo (ICH-773). Kernel#class e Module#to_s si
+    # chiedono a ogni chiamata: in una costante un UnboundMethod non è
+    # leggibile da un Ractor non principale, e i messaggi di {string!} servono
+    # anche nei job di EventLoop#background (ICH-780).
     # @param value [BasicObject] valore rifiutato
     # @return [String] nome della classe, come Module#to_s
-    def class_name(value) = MODULE_TO_S.bind_call(KERNEL_CLASS.bind_call(value))
+    def class_name(value) = Module.instance_method(:to_s).bind_call(Kernel.instance_method(:class).bind_call(value))
 
     # true se error dice che a value manca uno dei metodi names: un
     # NoMethodError con value come destinatario e uno di quei nomi. Un
