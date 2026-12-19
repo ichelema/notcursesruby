@@ -32,15 +32,10 @@ You need:
 
 The FFI layer binds every function when the library loads. An older 3.0.x may miss a symbol, and `require 'notcurses'` then fails. Another 3.0.x such as 3.0.17 runs, but it silently disables the workarounds that read private C struct fields, so the bugs they work around remain. Images and video also need notcurses built with ffmpeg, which the packages above include.
 
-Install from RubyGems:
+Install _with_ security:
 
 ```sh
-gem install notcursesruby
-```
-
-The gem is signed with the certificate at https://ichelema.it/gems.pem. To verify the signature and require signed gems:
-
-```sh
+# Skip this line if you already have the public certificate installed.
 gem cert --add <(curl --compressed --location https://ichelema.it/gems.pem)
 gem install ffi
 gem install notcursesruby --trust-policy HighSecurity
@@ -48,10 +43,22 @@ gem install notcursesruby --trust-policy HighSecurity
 
 `HighSecurity` rejects unsigned gems, so `ffi` (a dependency, unsigned) must already be installed; without that, use `--trust-policy MediumSecurity`.
 
-With Bundler, add it to your `Gemfile`:
+Install _without_ security:
+
+```sh
+gem install notcursesruby
+```
+
+You can also add the gem directly to your project:
+
+```sh
+bundle add notcursesruby
+```
+
+Once the gem is installed, you only need to require it:
 
 ```ruby
-gem 'notcursesruby'
+require 'notcurses'
 ```
 
 To build and install from a checkout instead:
@@ -60,8 +67,6 @@ To build and install from a checkout instead:
 gem build notcursesruby.gemspec
 gem install ./notcursesruby-*.gem
 ```
-
-The gem name is `notcursesruby`; the require is `notcurses`.
 
 ## Usage
 
