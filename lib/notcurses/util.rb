@@ -284,7 +284,7 @@ module Notcurses
     # @return [Boolean] value
     # @raise [TypeError] se value non è true o false
     def bool!(value, name)
-      raise TypeError, "#{name} deve essere true o false, non #{value.inspect}" unless [true, false].include?(value)
+      raise TypeError, "#{name} deve essere true o false, non #{shown(value)}" unless [true, false].include?(value)
 
       value
     end
@@ -443,7 +443,7 @@ module Notcurses
         cols = FFI.ncstrwidth(seg, validbytes, nil)
         if cols.negative?
           raise ArgumentError,
-            "text = #{text.inspect}: notcurses non riesce a misurare il testo dal byte #{offset + validbytes.read_int}"
+            "text = #{shown(text)}: notcurses non riesce a misurare il testo dal byte #{offset + validbytes.read_int}"
         end
 
         offset += seg.bytesize

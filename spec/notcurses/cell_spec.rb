@@ -211,6 +211,28 @@ RSpec.describe Notcurses::Cell do
     end
   end
 
+  # ICH-789: il messaggio di Cell.egc_with_graphemes! mostra i byte originali della String passata (String#inspect
+  # legato), non la copia UTF-8 di Util.string!, senza chiamare inspect di una sottoclasse.
+  describe "messaggi con i byte originali (ICH-789)" do
+    it "egc! mostra i byte BINARY originali" do
+      expect { Notcurses::Cell.egc!("\u00e9\t".b) }
+        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contiene più di un grapheme cluster')
+    end
+
+    it "egc! mostra i byte ISO-8859-1 originali" do
+      text = "\u00e9\t".encode(Encoding::ISO_8859_1)
+      expect { Notcurses::Cell.egc!(text) }
+        .to raise_error(ArgumentError, 'egc = "\xE9\t" contiene più di un grapheme cluster')
+    end
+
+    it "egc! non chiama inspect di una sottoclasse di String" do
+      text = NcHelpers::RecordingString.new("\u00e9\t".b)
+      expect { Notcurses::Cell.egc!(text) }
+        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contiene più di un grapheme cluster')
+      expect(text.calls).to be_empty
+    end
+  end
+
   # ICH-789: una Cell dell'utente (sottoclasse o con metodi singleton) va convertita in una Cell esatta prima della
   # lettura del puntatore, leggendo le ivar validate: i suoi metodi possono chiudere il piano.
   describe "own! (ICH-789)" do

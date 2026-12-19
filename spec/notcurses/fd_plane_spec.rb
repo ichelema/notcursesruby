@@ -94,6 +94,33 @@ RSpec.describe Notcurses::FdPlane do
       expect { described_class.new(plane, reader) { nil } }.to raise_error(ArgumentError, /chiuso/)
     end
 
+    # ICH-789: io.is_a?(IO), plane.is_a?(Plane), data.nil?/on_done.nil? e class nei messaggi sono codice
+    # dell'argomento; il puntatore del piano si legge con Util.ptr_of.
+    it "rifiuta io e plane che si dichiarano IO o Plane senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(plane, liar) { nil } }
+        .to raise_error(TypeError, "io deve essere un IO, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+      reader, writer = IO.pipe
+      expect { described_class.new(liar, reader) { nil } }
+        .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    ensure
+      writer&.close
+      reader&.close
+    end
+
+    it "callbacks non chiama nil? di on_data: e on_done: prima di respond_to?(:call)" do
+      data = NcHelpers::Hostile.new(nil?: true, respond_to?: false)
+      expect { described_class.new(plane, :io, on_data: data) }
+        .to raise_error(TypeError, "on_data: deve rispondere a call, non NcHelpers::Hostile")
+      expect(data.calls).to eq([:respond_to?])
+      done = NcHelpers::Hostile.new(nil?: true, respond_to?: false)
+      expect { described_class.new(plane, :io, on_done: done) { nil } }
+        .to raise_error(TypeError, "on_done: deve rispondere a call, non NcHelpers::Hostile")
+      expect(done.calls).to eq([:respond_to?])
+    end
+
     it "con follow: rilegge dopo la fine del file senza consumare CPU" do
       file = Tempfile.new("fdplane")
       file.write("a")

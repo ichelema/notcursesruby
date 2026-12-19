@@ -162,7 +162,7 @@ module Notcurses
 
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
-    def ==(other) = other.is_a?(Channel) && other.value == @value
+    def ==(other) = Channel === other && other.value == @value
     alias_method :eql?, :==
 
     # @return [Integer]
@@ -217,10 +217,11 @@ module Notcurses
     # @return [Channels]
     # @raise [TypeError] se fg o bg non sono Channel
     def self.combine(fg, bg)
-      raise TypeError, "fg deve essere Notcurses::Channel, non #{fg.class}" unless fg.is_a?(Channel)
-      raise TypeError, "bg deve essere Notcurses::Channel, non #{bg.class}" unless bg.is_a?(Channel)
+      raise TypeError, "fg deve essere Notcurses::Channel, non #{Util.class_name(fg)}" unless Channel === fg
+      raise TypeError, "bg deve essere Notcurses::Channel, non #{Util.class_name(bg)}" unless Channel === bg
 
-      new(value: FFI.ncchannels_combine(fg.value, bg.value))
+      new(value: FFI.ncchannels_combine(Util.uint32!(Util.own_value(Channel, fg), "fg"),
+        Util.uint32!(Util.own_value(Channel, bg), "bg")))
     end
 
     # Coppia di canali RGB opachi (+NCCHANNELS_INITIALIZER+).
@@ -317,9 +318,10 @@ module Notcurses
     # @return [Channels]
     # @raise [TypeError] se other non è Channels
     def with_channels(other)
-      raise TypeError, "other deve essere Notcurses::Channels, non #{other.class}" unless other.is_a?(Channels)
+      raise TypeError, "other deve essere Notcurses::Channels, non #{Util.class_name(other)}" unless Channels === other
 
-      update { |ptr| FFI.ncchannels_set_channels(ptr, other.value) }
+      value = Util.uint64!(Util.own_value(Channels, other), "other")
+      update { |ptr| FFI.ncchannels_set_channels(ptr, value) }
     end
 
     # Primo piano RGB (+ncchannels_set_fg_rgb8+).
@@ -443,7 +445,7 @@ module Notcurses
 
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
-    def ==(other) = other.is_a?(Channels) && other.value == @value
+    def ==(other) = Channels === other && other.value == @value
     alias_method :eql?, :==
 
     # @return [Integer]
@@ -468,9 +470,9 @@ module Notcurses
     end
 
     def channel_value(channel)
-      raise TypeError, "channel deve essere Notcurses::Channel, non #{channel.class}" unless channel.is_a?(Channel)
+      raise TypeError, "channel deve essere Notcurses::Channel, non #{Util.class_name(channel)}" unless Channel === channel
 
-      channel.value
+      Util.uint32!(Util.own_value(Channel, channel), "channel")
     end
 
     def rgb8!(r, g, b)

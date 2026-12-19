@@ -64,4 +64,57 @@ RSpec.describe Notcurses::Palette do
   it "rifiuta un contesto non valido" do
     expect { described_class.new(:nc) }.to raise_error(TypeError)
   end
+
+  # ICH-789: context.is_a?(Context), context.to_ptr e context.class sono codice dell'argomento; un oggetto che
+  # si dichiara Context arriva a ncpalette_new con il suo puntatore (SIGSEGV se invalido).
+  describe "oggetti dell'utente (ICH-789)" do
+    it "new rifiuta un contesto finto senza chiamarne i metodi né arrivare al C" do
+      fake_class = Class.new do
+        attr_reader :calls
+
+        def initialize(ptr)
+          @ptr = ptr
+          @calls = []
+        end
+
+        def is_a?(klass)
+          @calls << [:is_a?, klass]
+          klass == Notcurses::Context || super
+        end
+
+        def to_ptr
+          @calls << :to_ptr
+          @ptr
+        end
+
+        def class
+          @calls << :class
+          super
+        end
+      end
+      fake = fake_class.new(nc.to_ptr)
+      expect(Notcurses::FFI).not_to receive(:ncpalette_new)
+      expect { described_class.new(fake) }.to raise_error(TypeError, /context deve essere Notcurses::Context, non /)
+      expect(fake.calls).to be_empty
+    end
+
+    it "new rifiuta un oggetto che si dichiara Context senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(liar) }
+        .to raise_error(TypeError, "context deve essere Notcurses::Context, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "use legge il puntatore del contesto dall'ivar senza chiamare un to_ptr ridefinito" do
+      ctx = Class.new(Notcurses::Context).allocate
+      ctx.instance_variable_set(:@ptr, nc.to_ptr)
+      ctx.instance_variable_set(:@seen, [])
+      ctx.singleton_class.module_eval("def to_ptr\n  @seen << :to_ptr\n  raise 'to_ptr del contesto'\nend", __FILE__, __LINE__)
+      pal = described_class.new(ctx)
+      expect(pal.use).to equal(pal)
+      expect(ctx.instance_variable_get(:@seen)).to be_empty
+    ensure
+      pal&.close
+    end
+  end
 end

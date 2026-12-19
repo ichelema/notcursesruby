@@ -547,4 +547,22 @@ RSpec.describe Notcurses::Util do
       expect(described_class.check_ptr!(ptr, Notcurses::PlaneError, "ncplane*")).to equal(ptr)
     end
   end
+
+  # ICH-789: bool! e segments_width non chiamano inspect dell'argomento nel messaggio d'errore.
+  describe "messaggi senza inspect dell'argomento (ICH-789)" do
+    it "bool! mostra la classe di un oggetto senza chiamarne inspect o ==" do
+      hostile = NcHelpers::Hostile.new(inspect: "falso", class: "finta")
+      expect { described_class.bool!(hostile, "flag") }
+        .to raise_error(TypeError, "flag deve essere true o false, non #<NcHelpers::Hostile>")
+      expect(hostile.calls).to be_empty
+    end
+
+    it "segments_width mostra i byte originali della String senza chiamarne inspect" do
+      text = NcHelpers::RecordingString.new("a\u0001")
+      segments = [described_class.string!(text, "text")]
+      expect { described_class.segments_width(text, segments) }
+        .to raise_error(ArgumentError, /text = "a\\u0001": notcurses non riesce a misurare/)
+      expect(text.calls).to be_empty
+    end
+  end
 end
