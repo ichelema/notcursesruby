@@ -10,6 +10,8 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-19
+
 ### Fixed
 
 - `Visual#stream` without `plane:` no longer writes the notcurses log line three times when `ncvisual_geom`
@@ -1186,7 +1188,8 @@ First version. Complete binding of notcurses 3.0.17.
 - notcurses is not thread-safe: a context must be used from one thread at a time.
 - Tested only on Linux x86_64. macOS is not tested; Windows is not supported.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ichelema/notcursesruby/commits/master
