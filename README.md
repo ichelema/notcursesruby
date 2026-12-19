@@ -4,127 +4,99 @@ Source: notcurses/include/notcurses/notcurses.h
 -->
 # notcursesruby
 
-Binding Ruby completo per [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, la libreria per
-interfacce testuali moderne nel terminale (colori a 24 bit, Unicode, immagini e video, widget).
+notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
 
-La gem ha tre livelli:
+## Install
 
-| Livello | Modulo | Uso |
+You need:
+
+- notcurses **3.0.18** on the system, with `libnotcurses.so.3` and `libnotcurses-core.so.3`;
+- Ruby 3.1 or newer (tested on 3.1, 3.2, 3.3, 3.4 and 4.0);
+- a terminfo database entry for your terminal, for example `xterm-256color`;
+- a UTF-8 locale.
+
+| System | Command | Notes |
 | --- | --- | --- |
-| Layer FFI raw | `Notcurses::FFI` | mappatura 1:1 dell'API C: ogni funzione di `notcurses.h` e `direct.h` è collegata o reimplementata in Ruby |
-| Wrapper idiomatico | `Notcurses::Context`, `Plane`, `Visual`, `Direct`, widget… | oggetti Ruby con distruttori, eccezioni e keyword arguments |
-| Framework UI | `Notcurses::UI` | ciclo degli eventi, focus, resize e widget composti (`App`, `Container`, `Button`, `TextInput`, `ListView`, `LogView`, `Dialog`) |
+| Arch Linux | `pacman -S notcurses` | tested with 3.0.18-1 |
+| Ubuntu | `apt install libnotcurses3 libnotcurses-core3` | 27.04, untested; Ubuntu 26.04 LTS and 26.10 ship 3.0.17, unsupported |
+| Fedora | `dnf install notcurses` | rawhide, untested; Fedora 44 and 45 ship 3.0.17, unsupported |
+| macOS (Homebrew) | `brew install notcurses` | 3.0.18, untested; the previous wrapper was tested with 3.0.17_1 on macOS 26.5 (Apple Silicon) |
+| Windows | — | unsupported |
 
-La gem è scritta in Ruby puro sopra la gem [ffi](https://github.com/ffi/ffi): non serve un compilatore.
+The FFI layer binds every function when the library loads. An older 3.0.x may miss a symbol, and `require 'notcurses'` then fails. Another 3.0.x such as 3.0.17 runs, but it silently disables the workarounds that read private C struct fields, so the bugs they work around remain. Images and video also need notcurses built with ffmpeg, which the packages above include.
 
-## Requisiti
-
-- Ruby >= 3.1 (provato su 3.1, 3.2, 3.3, 3.4 e 4.0).
-- notcurses **3.0.18** di sistema, con `libnotcurses.so.3` e `libnotcurses-core.so.3`. Il layer FFI collega le
-  funzioni al caricamento: con una versione più vecchia può mancare un simbolo e `require 'notcurses'` fallisce. Con
-  un'altra versione 3.0.x (per esempio la 3.0.17) il wrapper funziona, ma senza avviso spegne i workaround che leggono
-  i campi privati delle struct C, e i bug che quei workaround aggirano restano.
-- Un database terminfo (ncurses) con la voce del terminale, per esempio `xterm-256color`.
-- Una locale UTF-8.
-
-### Installare notcurses
-
-| Sistema | Comando | Note |
-| --- | --- | --- |
-| Arch Linux | `pacman -S notcurses` | provato con 3.0.18-1 |
-| Ubuntu 27.04 | `apt install libnotcurses3 libnotcurses-core3` | non provato; Ubuntu 26.04 LTS e 26.10 hanno 3.0.17, non supportata |
-| Fedora rawhide | `dnf install notcurses` | non provato; Fedora 44 e 45 hanno 3.0.17, non supportata |
-| macOS (Homebrew) | `brew install notcurses` | Homebrew ha 3.0.18, non provata; la versione precedente del wrapper è provata con 3.0.17_1 su macOS 26.5 (Apple Silicon) |
-| Windows | — | non supportato |
-
-Per le immagini e i video notcurses deve essere compilato con ffmpeg (è così nei pacchetti sopra).
-
-## Installazione
-
-La gem non è pubblicata su rubygems.org. Con Bundler, dal repository:
+The gem is not published on rubygems.org. With Bundler, use the repository:
 
 ```ruby
 # Gemfile
 gem 'notcursesruby', git: 'https://github.com/ichelema/notcursesruby'
 ```
 
-Oppure costruisci e installa la gem da un checkout:
+Or build and install it from a checkout:
 
 ```sh
 gem build notcursesruby.gemspec
 gem install ./notcursesruby-*.gem
 ```
 
-Il nome della gem è `notcursesruby`; il `require` è `notcurses`.
+The gem name is `notcursesruby`; the require is `notcurses`.
 
-## Uso
+## Usage
 
-### Disegnare su un piano
+Draw on a plane:
 
 ```ruby
 require 'notcurses'
 
 Notcurses::Context.open do |nc|
   plane = nc.stdplane
-  plane.set_fg_rgb(255, 200, 0).putstr('Ciao da notcurses!', y: 1, x: 2)
+  plane.set_fg_rgb(255, 200, 0).putstr('Hello from notcurses!', y: 1, x: 2)
   nc.render
-  nc.get(timeout: 5) # aspetta un tasto per al massimo 5 secondi
+  nc.get(timeout: 5) # wait up to 5 seconds for a key
 end
 ```
 
-`Context.open` chiude il contesto e ripristina il terminale alla fine del blocco, anche con un'eccezione.
+`Context.open` closes the context and restores the terminal at the end of the block, even after an exception.
 
-### Un'applicazione con `Notcurses::UI`
+A `Notcurses::UI` application:
 
 ```ruby
 require 'notcurses'
 
 reason, text = Notcurses::Context.open do |nc|
   app = Notcurses::UI::App.new(nc)
-  form = Notcurses::UI::Container.new(app.root, border: true, title: 'Accesso')
-  Notcurses::UI::Label.new(form, text: 'Nome:', size: 1)
+  form = Notcurses::UI::Container.new(app.root, border: true, title: 'Login')
+  Notcurses::UI::Label.new(form, text: 'Name:', size: 1)
   name = Notcurses::UI::TextInput.new(form, size: 1)
-  Notcurses::UI::Button.new(form, 'Entra', size: 3) { app.stop }
+  Notcurses::UI::Button.new(form, 'Enter', size: 3) { app.stop }
   app.on_key('x', ctrl: true) { app.stop }
-  [app.run, name.text] # :stop, :eof o :interrupt (Ctrl+C)
+  [app.run, name.text] # :stop, :eof, or :interrupt (Ctrl+C)
 end
 puts "#{reason}: #{text}"
 ```
 
-Tab e Shift+Tab spostano il focus. Ctrl+S, Ctrl+Q, Ctrl+C, Ctrl+Z e Ctrl+\ di default restano al terminale; con
-`app.run(no_flow_control: true, no_linesigs: true)` arrivano come tasti a `on_key`.
+Tab and Shift+Tab move the focus. By default the terminal keeps Ctrl+S, Ctrl+Q, Ctrl+C, Ctrl+Z, and Ctrl+\; `app.run(no_flow_control: true, no_linesigs: true)` delivers them to `on_key` as keys, and Ctrl+C then no longer stops `run`. Ctrl+C alone exits `run` with `:interrupt`.
 
-Un esempio completo (modulo, elenco, log di un processo figlio, orologio, dialogo di conferma) è nella gem:
-
-```sh
-ruby "$(gem contents notcursesruby | grep examples/demo.rb)"
-```
-
-## Limiti noti
-
-- notcurses non è thread-safe: un contesto va usato da un solo thread alla volta (l'eccezione è il thread di input
-  con cui `EventLoop#run` legge i tasti). In `Notcurses::UI` gli altri thread passano il lavoro al ciclo con `post`.
-- Alcuni bug di notcurses 3.0.18 sono aggirati nel wrapper; alcune funzioni C non sono offerte perché in 3.0.18 non
-  funzionano (render su buffer o su file, cancellazione delle voci di un `Selector`).
-- Ctrl+S, Ctrl+Q e i tasti dei segnali non arrivano all'applicazione senza le opzioni di `run` descritte sopra.
-- Provata con notcurses 3.0.18 su Linux x86_64. Su macOS arm64 (Homebrew) è provata solo la versione precedente del
-  wrapper, con notcurses 3.0.17. La CI gira solo su Linux: su macOS la suite va eseguita a mano.
-- I blitter a pixel sono provati su un terminale vero solo con la grafica kitty (Kitty e Ghostty, spec in
-  `spec/graphics/`). Sixel non è provato.
-
-## Documentazione
-
-La documentazione dell'API è nei commenti YARD. Per generarla in `doc/`:
+A complete example (form, list, child-process log, clock, confirmation dialog) is in the repository:
 
 ```sh
-bundle install
-bundle exec yard doc
+ruby -Ilib examples/demo.rb
 ```
 
-La CI la genera a ogni push e la allega al run come artifact. Il layer `Notcurses::FFI` non è nella documentazione
-generata: segue l'API C, descritta nelle man page di notcurses.
+## How it works
 
-## Sviluppo
+The binding has three layers. `Notcurses::FFI` maps the C API (`notcurses.h` and `direct.h`) function by function, binding or reimplementing every function in Ruby. `Notcurses::Context`, `Plane`, `Visual`, `Direct`, and the widgets wrap it in idiomatic Ruby objects with destructors, exceptions, and keyword arguments. `Notcurses::UI` builds on them with an event loop, focus, resize handling, and composed widgets (`App`, `Container`, `Button`, `TextInput`, `ListView`, `LogView`, `Dialog`).
+
+The gem stays in plain Ruby because ffi calls C directly: there is no compiler and no native extension to build. The cost is a tight dependency on the exact C library version. Several notcurses 3.0.18 bugs are worked around in the wrapper, and a few C functions are not exposed because they do not work in 3.0.18 (rendering to a buffer or file, deleting entries of a `Selector`).
+
+## Limits
+
+- notcurses is not thread-safe. Use a context from one thread at a time; the exception is the input thread that `EventLoop#run` uses to read keys. In `Notcurses::UI`, other threads pass work to the loop with `post`.
+- Ctrl+S, Ctrl+Q, and the signal keys do not reach the application without the `run` options above.
+- Tested on Linux x86_64 with notcurses 3.0.18. On macOS arm64 (Homebrew) only the previous wrapper version was tested, with notcurses 3.0.17. CI runs on Linux only; run the suite by hand on macOS.
+- Pixel blitters were tested on a real terminal only with kitty graphics (Kitty and Ghostty, specs in `spec/graphics/`). Sixel is untested.
+
+## Development
 
 ```sh
 git clone --recurse-submodules https://github.com/ichelema/notcursesruby
@@ -133,15 +105,16 @@ bundle install
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 bundle exec rspec < /dev/null
 ```
 
-- Le spec aprono un contesto su `/dev/null` con `termtype: 'xterm-256color'`: non serve un terminale.
-- `COLORTERM=truecolor` serve alle spec dei colori RGB: senza, notcurses non abilita i 24 bit e 10 esempi falliscono.
-- Il submodule `notcurses/` serve alle spec delle immagini (`notcurses/data`).
-- La spec differenziale del layer FFI usa `libnotcurses-ffi.so.3`; se la libreria manca, va in skip.
-- Spec grafiche su un terminale vero, da Kitty o Ghostty: `NC_GRAPHICS=1 bundle exec rspec spec/graphics`.
-- macOS: alcune spec usano il comando `timeout` di coreutils (`brew install coreutils`).
-- Coverage: `bundle exec rspec --require ./spec/support/coverage.rb`, report in `coverage/`.
-- Linter: `bundle exec rubocop` (Standard); le offense già presenti sono elencate in `.rubocop_todo.yml`.
+- Specs open a context on `/dev/null` with `termtype: 'xterm-256color'`, so they do not need a terminal.
+- `COLORTERM=truecolor` is needed by the RGB color specs: without it, notcurses disables 24-bit color and some examples fail.
+- The `notcurses/` submodule provides the images under `notcurses/data` used by the image specs.
+- The differential FFI spec uses `libnotcurses-ffi.so.3` and is skipped when the library is missing.
+- Graphics specs on a real terminal, from Kitty or Ghostty: `NC_GRAPHICS=1 bundle exec rspec spec/graphics`.
+- macOS: some specs use coreutils `timeout` (`brew install coreutils`).
+- Coverage: `bundle exec rspec --require ./spec/support/coverage.rb`; the report is in `coverage/`.
+- Linter: `bundle exec rubocop` (Standard rules; existing offenses are listed in `.rubocop_todo.yml`).
+- `bin/gate` runs the checks before a PR: the coverage suite, a random-order suite, and RuboCop.
 
-## Licenza
+The API documentation is in YARD comments. Generate it into `doc/` with `bundle exec yard doc`; CI does this on each push and uploads it as an artifact. The bindings in `lib/notcurses/ffi/` are not in the generated documentation: they follow the C API described in the notcurses man pages.
 
-Apache-2.0, come notcurses. Vedi `LICENSE` e `NOTICE`.
+License: Apache-2.0. See `LICENSE` and `NOTICE`; the FFI layer is generated from the notcurses 3.0.18 headers.
