@@ -249,6 +249,27 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
+    # ICH-789: member_ptr legge l'appartenenza senza metodi del Tab; un tab di un altro Tabbed o cancellato non
+    # arriva al C. I mock tengono il C fuori anche se il controllo mancasse (in quel caso il C riceverebbe un tab
+    # estraneo o liberato e il processo andrebbe in crash).
+    it "add, delete e select con un tab estraneo o cancellato non chiamano il C (ICH-789)" do
+      tabbed = abc
+      a, b, = tabbed.tabs
+      other = described_class.new(new_plane)
+      foreign = other.add("o")
+      tabbed.delete(b)
+      %i[nctabbed_add nctabbed_del nctabbed_select].each { |c| expect(Notcurses::FFI).not_to receive(c) }
+      [foreign, b].each do |tab|
+        expect { tabbed.add("x", after: tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+        expect { tabbed.delete(tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+        expect { tabbed.select(tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+      end
+      expect(tabbed.tabs).to include(a)
+      RSpec::Mocks.space.proxy_for(Notcurses::FFI).reset
+      other.close
+      tabbed.close
+    end
+
     # ICH-789: member_ptr usava tab.is_a?(Tab), tab.closed?, tab.tabbed e tab.to_ptr (metodi dell'utente). Un Tab
     # finto arrivava al C dopo aver chiuso il widget; ora Tab === lo rifiuta e le letture sono legate.
     it "add, delete e select rifiutano un Tab finto senza chiamarne i metodi (ICH-789)" do
