@@ -127,13 +127,13 @@ module Notcurses
         raise ArgumentError, "passa il blocco di disegno oppure draw:, non entrambi" if draw && block
 
         draw ||= block
-        raise ArgumentError, "Tree.new richiede un blocco che disegna le voci (oppure draw:)" if draw.nil?
-        raise TypeError, "draw: deve rispondere a call, non #{draw.class}" unless draw.respond_to?(:call)
+        raise ArgumentError, "Tree.new richiede un blocco che disegna le voci (oppure draw:)" if NilClass === draw
+        raise TypeError, "draw: deve rispondere a call, non #{Util.class_name(draw)}" unless draw.respond_to?(:call)
 
         claim_plane!(plane)
-        plane.context.check_not_in_callback!("Tree.new", WidgetError)
+        Util.context_of(plane).check_not_in_callback!("Tree.new", WidgetError)
         Util.integer!(indent, "indent", Util::NONNEG_INT)
-        @context = plane.context
+        @context = Util.context_of(plane)
         @tree_plane = plane
         @draw = draw
         @indent = indent
@@ -152,7 +152,7 @@ module Notcurses
         opts[:count] = @roots.size
         opts[:nctreecb] = fn
         opts[:indentcols] = indent
-        ptr = FFI.nctree_create(plane.to_ptr, opts)
+        ptr = FFI.nctree_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           raise WidgetError, "nctree_create ha restituito NULL"
@@ -220,13 +220,17 @@ module Notcurses
     # @raise [WidgetError] dentro il blocco di disegno
     # @raise [ClosedError] se l'albero è chiuso
     def offer_input(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
+      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 
       Guard.run do
-        ptr = idle!
+        idle! # ClosedError prima dell'evento (ICH-789)
         return false if @nodes.empty?
 
-        FFI.nctree_offer_input(ptr, input.to_ffi)
+        # l'evento si legge prima della lettura del puntatore usata dal C (ICH-789)
+        ni = input.to_ffi
+        raise TypeError, "input.to_ffi deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ni)}" unless FFI::NcInput === ni
+
+        FFI.nctree_offer_input(idle!, ni)
       end
     end
 
@@ -293,8 +297,10 @@ module Notcurses
     # @raise [ClosedError] se l'albero è chiuso
     def goto(path)
       Guard.run do
-        ptr = idle!
-        node = node_at(path!(path))
+        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        p = path!(path)
+        ptr = idle! # riletto dopo il percorso dell'utente (ICH-789)
+        node = node_at(p)
         refocus(ptr, node.id)
         node.value
       end
@@ -314,24 +320,26 @@ module Notcurses
     # @raise [ClosedError] se l'albero è chiuso
     def add(path, value)
       Guard.run do
-        ptr = idle!
-        path!(path, insert: true)
-        check_indent!(path.size, @plane.dim_x, ArgumentError)
+        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        p = path!(path, insert: true)
+        cols = @plane.dim_x # letto prima del puntatore usato dal C (ICH-789)
+        check_indent!(p.size, cols, ArgumentError)
+        ptr = idle! # riletto dopo il percorso e la larghezza dell'utente (ICH-789)
         focus_id = @nodes.empty? ? nil : focused_node(ptr).id
         node = new_node(value, [])
         item = FFI::NcTreeItem.new
         item[:curry] = ::FFI::Pointer.new(node.id)
         item[:subs] = ::FFI::Pointer::NULL
         item[:subcount] = 0
-        spec = ::FFI::MemoryPointer.new(:uint, path.size + 1)
-        spec.write_array_of_uint(path + [UINT_MAX])
+        spec = ::FFI::MemoryPointer.new(:uint, p.size + 1)
+        spec.write_array_of_uint(p + [UINT_MAX])
         rc = FFI.nctree_add(ptr, spec, item)
         if rc.negative?
           @nodes.delete(node.id)
           raise WidgetError, "nctree_add fallita (#{rc})"
         end
 
-        level(path[0...-1]).insert(path.last, node)
+        level(p[0...-1]).insert(p.last, node)
         refocus(ptr, focus_id || node.id)
         self
       end
@@ -349,18 +357,20 @@ module Notcurses
     # @raise [ClosedError] se l'albero è chiuso
     def delete(path)
       Guard.run do
-        ptr = idle!
-        victim = node_at(path!(path))
+        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        p = path!(path)
+        ptr = idle! # riletto dopo il percorso dell'utente (ICH-789)
+        victim = node_at(p)
         gone = preorder([victim]).map(&:id)
         focus_id = focused_node(ptr).id
         index = preorder(@roots).index(victim)
         # nctree_del legge spec[-1] come ultimo indice (tree.c:253): l'ultimo indice va anche davanti
-        buf = ::FFI::MemoryPointer.new(:uint, path.size + 2)
-        buf.write_array_of_uint([path.last] + path + [UINT_MAX])
+        buf = ::FFI::MemoryPointer.new(:uint, p.size + 2)
+        buf.write_array_of_uint([p.last] + p + [UINT_MAX])
         rc = FFI.nctree_del(ptr, buf + ::FFI.type_size(:uint))
         @context.planes_destroyed!
         Util.check!(rc, WidgetError, "nctree_del")
-        level(path[0...-1]).delete_at(path.last)
+        level(p[0...-1]).delete_at(p.last)
         gone.each { |id| @nodes.delete(id) }
         return self if @roots.empty?
 
@@ -529,12 +539,20 @@ module Notcurses
     # Voci Ruby dalle voci dell'utente.
     # @return [Array<Node>]
     def build_nodes(items, name)
-      items = [items] if items.is_a?(Hash)
-      raise TypeError, "#{name} deve essere un Array o un Hash, non #{items.class}" unless items.is_a?(Array)
+      if Hash === items
+        return Util.hash!(items, name).map do |value, subs|
+          new_node(value, build_nodes(subs, "i figli di #{Util.shown(value)}"))
+        end
+      end
+      raise TypeError, "#{name} deve essere un Array o un Hash, non #{Util.class_name(items)}" unless Array === items
 
-      items.each_with_index.flat_map do |entry, i|
+      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
+      Util.array!(items, name).each_with_index.flat_map do |entry, i|
         case entry
-        when Hash then entry.map { |value, subs| new_node(value, build_nodes(subs, "i figli di #{value.inspect}")) }
+        when Hash
+          Util.hash!(entry, "#{name}[#{i}]").map do |value, subs|
+            new_node(value, build_nodes(subs, "i figli di #{Util.shown(value)}"))
+          end
         when Array then raise TypeError, "#{name}[#{i}] è un Array: per una voce con figli usa un Hash { valore => [figli] }"
         else [new_node(entry, [])]
         end
@@ -574,7 +592,7 @@ module Notcurses
 
     # @return [Array<Integer>] path, validato
     def path!(path, insert: false)
-      raise TypeError, "path deve essere un Array di Integer, non #{path.class}" unless path.is_a?(Array)
+      path = Util.array!(path, "path") # copia del core: i metodi della sottoclasse sono dell'utente (ICH-789)
       raise ArgumentError, "path vuoto: indica almeno un indice" if path.empty?
 
       nodes = @roots
@@ -582,7 +600,10 @@ module Notcurses
         last = depth == path.size - 1
         limit = (last && insert) ? nodes.size : nodes.size - 1
         Util.integer!(idx, "path[#{depth}]", 0..[limit, 0].max)
-        raise ArgumentError, "path #{path.inspect}: al livello #{depth} non c'è la voce #{idx}" if idx > limit
+        if idx > limit
+          shown = path.map { |v| Util.shown(v) }.join(", ")
+          raise ArgumentError, "path [#{shown}]: al livello #{depth} non c'è la voce #{idx}"
+        end
 
         nodes = nodes[idx].children unless last
       end

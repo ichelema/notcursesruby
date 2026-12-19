@@ -18,6 +18,19 @@ module ReelSpecHelpers
   end
 end
 
+# Evento vero, sottoclasse di Input, che esegue un hook in release? (ICH-789).
+class ReelHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def release?
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Reel do
   include_context "con un contesto notcurses"
   include ReelSpecHelpers
@@ -115,6 +128,39 @@ RSpec.describe Notcurses::Reel do
       expect(plane).not_to be_widget_plane
       reel.close
       plane.close
+    end
+
+    # ICH-789: mask! passava i lati a SIDES.fetch: hash ed eql? dell'argomento decidevano la chiave e un non Symbol
+    # passava come :top. Ora Symbol === prima di fetch e il messaggio mostra la classe senza chiamare metodi.
+    it "border_mask: rifiuta un lato che non è Symbol senza chiamarne i metodi (ICH-789)" do
+      plane = new_plane
+      side = NcHelpers::Hostile.new
+      expect { described_class.new(plane, border_mask: [side]) }
+        .to raise_error(ArgumentError, "border_mask: lato #<NcHelpers::Hostile> non valido: usa :top, :right, :bottom o :left")
+      expect(side.calls).to be_empty
+      expect(plane).not_to be_closed
+      plane.close
+    end
+
+    # ICH-789: un Array di lati dell'utente (sottoclasse con reduce ridefinito) si copia col core prima di reduce.
+    it "border_mask: copia l'Array dell'utente senza chiamarne reduce (ICH-789)" do
+      array_class = Class.new(Array) do
+        def reduce(*) = raise("reduce dell'utente")
+      end
+      mask = array_class.new
+      mask << :top
+      reel = described_class.new(new_plane(rows: 4, cols: 6), border_mask: mask)
+      expect(reel.tablet_count).to eq(0)
+      reel.close
+    end
+
+    # ICH-789: add chiedeva after.nil?: un oggetto che risponde true saltava index_of (Tablet ===).
+    it "add rifiuta after che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+      reel = new_reel
+      hostile = NcHelpers::Hostile.new(nil?: true)
+      expect { reel.add(after: hostile) { 1 } }.to raise_error(TypeError, /after deve essere Notcurses::Tablet/)
+      expect(hostile.calls).to be_empty
+      reel.close
     end
 
     it "open con un blocco chiude il reel e il piano" do
@@ -310,6 +356,24 @@ RSpec.describe Notcurses::Reel do
       empty = new_reel
       expect(empty.offer_input(key.call(Notcurses::Key::DOWN))).to be(true)
       empty.close
+    end
+
+    # ICH-789: offer_input usava input.is_a?(Input): un oggetto che si dichiara Input passava; ora Input ===.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      reel = new_reel
+      hostile = NcHelpers::Hostile.new(is_a?: true, class: "finta")
+      expect { reel.offer_input(hostile) }
+        .to raise_error(TypeError, "input deve essere Notcurses::Input, non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+      reel.close
+    end
+
+    # ICH-789: release? e id dell'evento giravano dopo idle! (puntatore letto): un release? che chiude il reel ora
+    # viene letto prima, e idle! dà ClosedError.
+    it "offer_input legge l'evento prima di idle! e una chiusura in release? dà ClosedError (ICH-789)" do
+      reel = new_reel
+      event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61, evtype: :release).to_ffi, -> { reel.close })
+      expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
   end
 

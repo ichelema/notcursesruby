@@ -119,7 +119,7 @@ module Notcurses
       focused_channels: 0, infinite_scroll: false, circular: false)
       Guard.run do
         claim_plane!(plane)
-        plane.context.check_not_in_callback!("Reel.new", WidgetError)
+        Util.context_of(plane).check_not_in_callback!("Reel.new", WidgetError)
         @border_mask = mask!(border_mask, "border_mask")
         @tablet_mask = mask!(tablet_mask, "tablet_mask")
         @border_channels = Util.channels_value(border_channels, "border_channels")
@@ -133,7 +133,7 @@ module Notcurses
         @focused = nil
         @direction = :down
         @drawing = false
-        attach!(plane.to_ptr, plane, owns_plane: true)
+        attach!(Util.ptr_of(plane, Plane, "plane"), plane, owns_plane: true)
         layout_redraw
       end
     end
@@ -191,8 +191,8 @@ module Notcurses
         idle!
         raise ArgumentError, "add richiede un blocco che disegna il tablet" unless block
 
-        ai = after.nil? ? nil : index_of(after, "after")
-        bi = before.nil? ? nil : index_of(before, "before")
+        ai = (NilClass === after) ? nil : index_of(after, "after")
+        bi = (NilClass === before) ? nil : index_of(before, "before")
         if ai && bi && bi != (ai + 1) % @tablets.size
           raise ArgumentError, "add: before deve essere il tablet subito dopo after"
         end
@@ -289,12 +289,15 @@ module Notcurses
     # @raise [Exception] l'eccezione di un blocco durante il ridisegno
     # @raise [ClosedError] se il reel è chiuso
     def offer_input(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
+      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 
+      # release? e id sono codice dell'utente: prima di idle!, che legge il puntatore (ICH-789)
+      release = input.release?
+      id = input.id
       idle!
-      return false if input.release?
+      return false if release
 
-      case input.id
+      case id
       when Key::UP, Key::SCROLL_UP then prev
       when Key::DOWN, Key::SCROLL_DOWN then self.next
       else return false
@@ -357,18 +360,25 @@ module Notcurses
       case value
       when Integer then Util.integer!(value, name, 0..0xf)
       when Array
-        value.reduce(0) do |mask, side|
-          mask | SIDES.fetch(side) { raise ArgumentError, "#{name}: lato #{side.inspect} non valido: usa :top, :right, :bottom o :left" }
+        Util.array!(value, name).reduce(0) do |mask, side|
+          unless Symbol === side
+            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+          end
+
+          mask | SIDES.fetch(side) do
+            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+          end
         end
-      else raise TypeError, "#{name} deve essere Integer o Array di Symbol, non #{value.class}"
+      else raise TypeError, "#{name} deve essere Integer o Array di Symbol, non #{Util.class_name(value)}"
       end
     end
 
     # @return [Integer] indice di un tablet aperto di questo reel
     def index_of(tablet, name)
-      raise TypeError, "#{name} deve essere Notcurses::Tablet, non #{tablet.class}" unless tablet.is_a?(Tablet)
+      raise TypeError, "#{name} deve essere Notcurses::Tablet, non #{Util.class_name(tablet)}" unless Tablet === tablet
 
-      i = tablet.closed? ? nil : @tablets.index { |t| t.equal?(tablet) }
+      # closed? del Tablet si legge con il metodo del wrapper: un metodo ridefinito è codice dell'utente (ICH-789)
+      i = Tablet.instance_method(:closed?).bind_call(tablet) ? nil : @tablets.index { |t| t.equal?(tablet) }
       raise ArgumentError, "#{name} non è un tablet aperto di questo Reel" unless i
 
       i

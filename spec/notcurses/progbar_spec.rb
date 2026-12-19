@@ -94,6 +94,118 @@ RSpec.describe Notcurses::ProgBar do
       expect(liar.calls).to be_empty
     end
 
+    # ICH-789: claim_plane! chiedeva widget_plane? e owned? al piano: un metodo singleton poteva rispondere false e
+    # true, e il secondo ProgBar sullo stesso piano passava al C, che distruggeva piano e primo widget (SIGSEGV).
+    # In un processo figlio: con il codice vecchio il processo termina per il segnale.
+    it "rifiuta un piano già dato a un widget anche se widget_plane? e owned? mentono (ICH-789)" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          plane = nc.stdplane.create_child(rows: 1, cols: 10)
+          def plane.widget_plane? = false
+          def plane.owned? = true
+          first = Notcurses::ProgBar.new(plane)
+          begin
+            Notcurses::ProgBar.new(plane)
+            puts "secondo creato"
+          rescue Notcurses::WidgetError => e
+            puts "rifiutato: #{e.message}"
+          end
+          first.close
+        end
+        puts "fine"
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30, env: {"TERM" => "xterm-256color"})
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("rifiutato: il piano appartiene già a un widget", "fine")
+      expect(out).not_to include("secondo creato")
+    end
+
+    # ICH-789: lo stdplane si riconosce confrontando gli indirizzi, non con stdplane? e owned? del piano, che un metodo
+    # singleton può falsificare: il widget prendeva lo stdplane e close lo distruggeva.
+    it "rifiuta lo stdplane anche se stdplane? e owned? mentono (ICH-789)" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          std = nc.stdplane
+          def std.stdplane? = false
+          def std.owned? = true
+          begin
+            Notcurses::ProgBar.new(std)
+            puts "creato"
+          rescue Notcurses::WidgetError => e
+            puts "rifiutato: #{e.message}"
+          end
+          puts "std chiuso: #{std.closed?}"
+        end
+        puts "fine"
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30, env: {"TERM" => "xterm-256color"})
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("rifiutato: lo stdplane non si può dare a un widget", "std chiuso: false", "fine")
+      expect(out).not_to include("creato")
+    end
+
+    # ICH-789: float! chiama to_f dell'argomento per contratto; girava dopo la lettura del puntatore usata dal C.
+    # Ora to_f gira prima e il puntatore si rilegge dopo (to_ptr: controllo di chiusura, poi to_f, poi la rilettura).
+    it "progress= valuta to_f prima di leggere il puntatore usato dal C e lo rilegge dopo (ICH-789)" do
+      described_class.open(new_plane(1, 10)) do |bar|
+        events = []
+        value = Class.new(Numeric) do
+          attr_accessor :hook
+
+          def to_f
+            hook.call
+            0.5
+          end
+        end.new
+        value.hook = -> { events << :to_f }
+        allow(bar).to receive(:to_ptr).and_wrap_original do |m|
+          events << :to_ptr
+          m.call
+        end
+        bar.progress = value
+        expect(events).to eq(%i[to_ptr to_f to_ptr])
+        expect(bar.progress).to eq(0.5)
+      end
+    end
+
+    # ICH-789: un to_f che chiude la barra: errori di chiusura prima di ogni chiamata C con il puntatore liberato.
+    it "progress= con to_f che chiude la barra dà ClosedError senza chiamare il C (ICH-789)" do
+      bar = described_class.new(new_plane(1, 10))
+      value = Class.new(Numeric) do
+        attr_accessor :hook
+
+        def to_f
+          hook.call
+          0.5
+        end
+      end.new
+      value.hook = -> { bar.close }
+      expect(Notcurses::FFI).not_to receive(:ncprogbar_set_progress)
+      expect { bar.progress = value }.to raise_error(Notcurses::ClosedError)
+    end
+
+    # ICH-789: un to_f che ridimensiona il piano: edge_safe usa le dimensioni nuove e il C il puntatore riletto.
+    it "progress= con to_f che ridimensiona il piano usa le dimensioni nuove (ICH-789)" do
+      plane = new_plane(2, 10)
+      bar = described_class.new(plane)
+      value = Class.new(Numeric) do
+        attr_accessor :hook
+
+        def to_f
+          hook.call
+          0.5
+        end
+      end.new
+      value.hook = -> { plane.resize(1, 4) }
+      bar.progress = value
+      expect([bar.progress, plane.dims]).to eq([0.5, [1, 4]])
+      bar.close
+    end
+
     it "progress= rifiuta NaN, infiniti, valori fuori da 0..1 e non numerici; il valore precedente resta" do
       described_class.open(new_plane(1, 10)) do |bar|
         bar.progress = 0.25
