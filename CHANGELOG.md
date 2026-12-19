@@ -28,6 +28,12 @@ All notable changes to notcursesruby. The format is based on
   of a C call on a freed or too narrow plot. `Context#get` and `#getvec` wait with the `Float` checked by the
   timeout validation, instead of the original timeout. The methods of `Cell` subclasses and of planes with
   singleton methods are still called after the type check.
+- Argument errors keep their class in a non-main Ractor, for example in an `EventLoop#background` job
+  (ICH-780). Since 0.2.1 the error messages read the class name and the text of a `String` through
+  `UnboundMethod` constants, which a non-main Ractor cannot read, so `Notcurses.metric("x")`,
+  `Notcurses.blitter_name("x")`, `Notcurses.scale_name("x")`, `Notcurses.align(10, "center", 3)`,
+  `Notcurses.ucs32_to_utf8(["a"])` and `Channel#with_alpha("blend")` raised `Ractor::IsolationError` there
+  instead of `TypeError` or `ArgumentError`.
 
 ## [0.2.3] - 2026-12-19
 

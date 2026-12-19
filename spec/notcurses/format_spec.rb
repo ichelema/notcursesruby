@@ -14,6 +14,11 @@ module FormatSpecJobs
   module StrwidthOf
     def self.call(value) = Notcurses.strwidth(value)
   end
+
+  # Job con un nome di blitter sbagliato: il messaggio d'errore mostra la String (ICH-780).
+  module BlitterNameOf
+    def self.call(value) = Notcurses.blitter_name(value)
+  end
 end
 
 RSpec.describe "Notcurses: funzioni di formattazione" do
@@ -236,18 +241,23 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       # Review della PR #96, finding 1: il messaggio d'errore di Util.string! leggeva il nome della classe con
       # Util.class_name, che usava costanti UnboundMethod; da un Ractor non principale la loro lettura dà
       # Ractor::IsolationError al posto del TypeError del contratto.
-      it "in un job di EventLoop#background un argomento non String dà TypeError" do
-        ev = Notcurses::UI::EventLoop.new(nc)
-        ev.after(5) { ev.stop }
-        result = :timeout
-        on_error = lambda do |error|
-          result = error
-          ev.stop
+      # Review mirata della PR #96, finding 1: anche il messaggio di Util.enum_value con una String usava una
+      # costante UnboundMethod (STRING_INSPECT), con lo stesso Ractor::IsolationError.
+      it "in un job di EventLoop#background un argomento sbagliato dà l'errore del contratto" do
+        {FormatSpecJobs::StrwidthOf => [42, TypeError, /deve essere String, non Integer/],
+         FormatSpecJobs::BlitterNameOf => ["x", ArgumentError, /blitter = "x" non valido/]}.each do |job, (arg, klass, text)|
+          ev = Notcurses::UI::EventLoop.new(nc)
+          ev.after(5) { ev.stop }
+          result = :timeout
+          on_error = lambda do |error|
+            result = error
+            ev.stop
+          end
+          ev.background(job, arg, on_error: on_error) { ev.stop }
+          ev.run
+          expect(result).to be_a(klass)
+          expect(result.message).to match(text)
         end
-        ev.background(FormatSpecJobs::StrwidthOf, 42, on_error: on_error) { ev.stop }
-        ev.run
-        expect(result).to be_a(TypeError)
-        expect(result.message).to match(/deve essere String, non Integer/)
       end
 
       # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
