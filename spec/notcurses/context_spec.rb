@@ -568,10 +568,11 @@ RSpec.describe Notcurses::Context do
     RUBY
 
     it "su Linux le fissa, su macOS no" do
-      linux, status, timed_out = NcHelpers.run_child(pin_script(""), timeout: 20)
-      expect(timed_out).to be(false), linux
-      expect(status).to be_success, linux
-      expect(linux).to eq("pin #{Notcurses::FFI.ffi_libraries.size}\n")
+      # il primo figlio gira sulla piattaforma dell'host: su un macOS vero il pin non avviene
+      host, status, timed_out = NcHelpers.run_child(pin_script(""), timeout: 20)
+      expect(timed_out).to be(false), host
+      expect(status).to be_success, host
+      expect(host).to eq("pin #{FFI::Platform.mac? ? 0 : Notcurses::FFI.ffi_libraries.size}\n")
       mac, status, timed_out = NcHelpers.run_child(pin_script("module FFI::Platform; def self.mac? = true; end"), timeout: 20)
       expect(timed_out).to be(false), mac
       expect(status).to be_success, mac
