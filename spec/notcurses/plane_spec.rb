@@ -2016,6 +2016,22 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Review della PR #96, finding 2: putegc copiava la String per cercarla nella cache dei controlli anche per un
+      # carattere ASCII stampabile, che nella cache non entra mai, e Util.string! la copiava di nuovo. Come in
+      # line_cell!, un solo byte ASCII stampabile si scrive dalla copia senza altri controlli.
+      it "putegc scrive un carattere ASCII stampabile senza i controlli del grapheme" do
+        with_parent(rows: 1, cols: 5) do |p|
+          expect(Notcurses::Cell).not_to receive(:egc_with_graphemes!)
+          text = NcHelpers::RecordingString.new("x")
+          expect(p.putegc(text, y: 0, x: 0)).to eq(1)
+          expect(p.putegc("y".b, y: 0, x: 1)).to eq(1)
+          expect(p.putegc("z", y: 0, x: 2, stained: true)).to eq(1)
+          expect { p.putegc("w", stained: nil) }.to raise_error(TypeError, /stained/)
+          expect(text.calls).to be_empty
+          expect(p.contents).to eq("xyz")
+        end
+      end
+
       it "hline rifiuta len, cella, coordinate e colori dell'utente senza chiamarne i metodi" do
         with_parent(rows: 2, cols: 5) do |p|
           expect { p.hline("-", liar, y: 0, x: 0) }.to raise_error(TypeError, /len deve essere Integer/)
