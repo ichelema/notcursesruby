@@ -1773,12 +1773,18 @@ RSpec.describe Notcurses::Visual do
       # Il controllo dei glifi larghi (Plane#keeping_glyphs_whole) legge le misure del piano dopo la geometria; con y:
       # oltre il piano il blit non tocca celle del piano e il disegno parte subito. Con un rettangolo sul piano
       # keep_glyphs_whole leggerebbe prima le celle con il puntatore letto prima di dims: è un limite accettato
-      # (commento delle decisioni su ICH-765), non coperto dalla rilettura.
+      # (commento delle decisioni su ICH-765), non coperto dalla rilettura. Dal lotto 62 (ICH-789) il controllo legge
+      # le misure con la FFI e non con dims del piano: la chiusura si inietta dopo quella lettura C, nello stesso punto.
       it "blit(plane:) e i Visual.blit_* con il piano chiuso dopo la geometria: ClosedError, nessun disegno",
         :aggregate_failures do
         calls = {blit: ->(p) { visual.blit(plane: p, blitter: :ascii, y: 10) }, **buffer_blits(y: 10)}
         expect_closed_without_c(calls, lambda do |plane|
-          allow(plane).to receive(:dims).and_wrap_original { |m| m.call.tap { plane.close } }
+          allow(ffi).to receive(:ncplane_dim_yx).and_wrap_original do |m, *args|
+            m.call(*args).tap do
+              from_check = caller_locations.any? { |l| l.path.end_with?("/plane.rb") && l.base_label == "keeping_glyphs_whole" }
+              plane.close if from_check && !plane.closed?
+            end
+          end
         end)
       end
 
@@ -1938,6 +1944,30 @@ RSpec.describe Notcurses::Visual do
             end
             described_class.from_plane(plane, blitter: :half) { |v| expect(v.context).to equal(ctx) }
             expect(calls).to be_empty
+            expect(plane).not_to be_closed
+          end
+        end
+      end
+
+      # ICH-789: il controllo dei glifi larghi del blit gira sul piano ricevuto (Plane#keeping_glyphs_whole), che
+      # leggeva to_ptr e dims con i metodi del piano: un to_ptr singleton che chiude il piano dava SIGSEGV.
+      describe ".blit_rgba e #blit su un piano ricevuto" do
+        it "non chiama un to_ptr singleton nel controllo dei glifi larghi" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            saved = plane.to_ptr
+            hits = 0
+            plane.define_singleton_method(:to_ptr) do
+              hits += 1
+              close
+              saved
+            end
+            allow(ffi).to receive(:ncplane_dim_yx).and_wrap_original do |m, *args|
+              raise "ncplane_dim_yx con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            described_class.blit_rgba(rgba([1, 2, 3, 255]), plane: plane, rows: 1, cols: 1, blitter: :ascii, y: 0, x: 0)
+            visual.blit(plane: plane, blitter: :ascii)
+            expect(hits).to eq(0)
             expect(plane).not_to be_closed
           end
         end

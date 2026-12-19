@@ -3315,8 +3315,10 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def keeping_glyphs_whole(top, left, height, width, all: false, &block)
       Guard.run do
-        ptr = to_ptr
-        rows, cols = dims
+        # Visual lo chiama sul piano ricevuto: puntatore e misure senza to_ptr e dims, che un metodo ridefinito
+        # renderebbe codice dell'utente dopo la lettura del puntatore (ICH-789)
+        ptr = Util.ptr_of(self, Plane, "plane")
+        rows, cols = WriteState.new(ptr).dims
         bottom = [top + height, rows].min
         right = [left + width, cols].min
         top = [top, 0].max
@@ -3901,7 +3903,7 @@ module Notcurses
     # Svuota le metà orfane dei glifi larghi nelle colonne xs delle righe ys
     # (colonne fuori dal piano ignorate). ncplane_put di 3.0.18 scrive fuori
     # dalla riga partendo da una metà destra orfana (notcurses.c:1959-1965).
-    def clear_orphan_halves!(ptr, ys, xs, cols = dim_x)
+    def clear_orphan_halves!(ptr, ys, xs, cols = FFI.ncplane_dim_x(ptr))
       xs = xs.select { |x| x >= 0 && x < cols }.uniq
       ys.each do |y|
         xs.each do |x|
@@ -3948,7 +3950,9 @@ module Notcurses
       done = true
       rc
     ensure
-      rows, cols = dims if glyphs # le dimensioni dopo il blocco
+      # le dimensioni dopo il blocco; ptr_of rilegge il piano senza dims e to_ptr, che su un piano ricevuto da Visual
+      # sarebbero metodi dell'utente, e dà ClosedError se il blocco l'ha chiuso (ICH-789)
+      rows, cols = WriteState.new(Util.ptr_of(self, Plane, "plane")).dims if glyphs
       glyphs&.each do |y, x|
         next if y >= rows || x + 1 >= cols
 
@@ -3997,7 +4001,8 @@ module Notcurses
     # true se (y, x + 1) è una metà destra e (y, x) la sua metà sinistra, o una
     # cella che notcurses non riesce a leggere.
     def glyph_at?(ptr, y, x)
-      x >= 0 && x + 1 < dim_x && wide_right?(ptr, y, x + 1) && half_at(ptr, y, x) != :none
+      # misura con la FFI e ptr: dim_x del piano sarebbe un metodo ridefinito su un piano ricevuto (ICH-789)
+      x >= 0 && x + 1 < FFI.ncplane_dim_x(ptr) && wide_right?(ptr, y, x + 1) && half_at(ptr, y, x) != :none
     end
 
     # Su uno stdplane che scorre ogni a capo ("\n" o a capo automatico) fa un
