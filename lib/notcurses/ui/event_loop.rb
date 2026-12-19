@@ -931,7 +931,7 @@ module Notcurses
         case key
         when Integer then Util.uint32!(key, "key")
         when String
-          raise ArgumentError, "key = #{key.inspect}: serve un solo carattere (un codepoint)" unless Util.string!(key, "key").length == 1
+          raise ArgumentError, "key = #{Util.shown(key)}: serve un solo carattere (un codepoint)" unless Util.string!(key, "key").length == 1
 
           key.ord
         else raise TypeError, "key deve essere String o Integer, non #{key.class}"

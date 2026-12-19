@@ -562,6 +562,17 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(ev).not_to be_running
     end
 
+    # ICH-789: key_id mostra la String originale nel messaggio senza chiamarne inspect.
+    it "on_key mostra la String originale senza chiamarne inspect (ICH-789)" do
+      ev = described_class.new(nc)
+      key = +"ab"
+      key.instance_variable_set(:@seen, [])
+      key.singleton_class.module_eval("def inspect\n  @seen << :inspect\n  super\nend", __FILE__, __LINE__)
+      expect { ev.on_key(key) {} }
+        .to raise_error(ArgumentError, 'key = "ab": serve un solo carattere (un codepoint)')
+      expect(key.instance_variable_get(:@seen)).to be_empty
+    end
+
     it "un'eccezione di un blocco esce da run, che ripristina i trap e chiude il pipe" do
       mine = {"WINCH" => proc {}, "CONT" => proc {}}
       old = mine.to_h { |sig, handler| [sig, Signal.trap(sig, handler)] }
