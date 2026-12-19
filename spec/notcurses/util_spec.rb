@@ -191,4 +191,85 @@ RSpec.describe Notcurses::Util do
       expect(described_class.float!(duration.new, "t")).to eql(2.0)
     end
   end
+
+  # ICH-780: i controlli chiedevano nil?, is_a?(String), is_a?(klass) e value all'argomento. Un oggetto dell'utente
+  # che mente salta il controllo e arriva al C, oppure esegue codice (per esempio chiude il piano) dopo la lettura
+  # del puntatore. I controlli usano Module#=== e i reader del core, senza chiamare metodi dell'argomento.
+  describe "oggetti dell'utente (ICH-780)" do
+    let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
+
+    it "string! rifiuta un oggetto che si dichiara String senza chiamarne i metodi" do
+      expect { described_class.string!(liar, "s") }.to raise_error(TypeError, "s deve essere String, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "string_or_nil! e c_string rifiutano un oggetto che si dichiara nil senza chiamarne i metodi" do
+      expect { described_class.string_or_nil!(liar, "s") }.to raise_error(TypeError, /s deve essere String/)
+      expect { described_class.c_string(liar, "s") }.to raise_error(TypeError, /s deve essere String/)
+      expect(liar.calls).to be_empty
+    end
+
+    it "string! restituisce una String del core senza chiamare i metodi di una sottoclasse" do
+      sub = NcHelpers::RecordingString.new("àb")
+      s = described_class.string!(sub, "s")
+      expect(described_class.class_name(s)).to eq("String")
+      expect(s).to eq("àb")
+      expect(sub.calls).to be_empty
+    end
+
+    it "string! non chiama i metodi singleton di una String" do
+      seen = []
+      text = +"àb"
+      %i[encoding valid_encoding? include? encode dup force_encoding].each do |name|
+        text.define_singleton_method(name) { |*args| seen << name && super(*args) }
+      end
+      s = described_class.string!(text, "s")
+      expect(seen).to be_empty
+      expect(s.singleton_methods).to be_empty
+      expect(s).to eq("àb")
+    end
+
+    it "string! converte ancora BINARY e le altre codifiche, senza cambiare l'argomento" do
+      binary = "\xC3\xA0".b.freeze
+      latin = (+"\xE0").force_encoding(Encoding::ISO_8859_1)
+      [binary, latin, "à"].each do |text|
+        s = described_class.string!(text, "s")
+        expect([s, s.encoding]).to eq(["à", Encoding::UTF_8])
+      end
+      expect(binary.encoding).to eq(Encoding::BINARY)
+      expect(latin.encoding).to eq(Encoding::ISO_8859_1)
+    end
+
+    it "c_region rifiuta coordinate che si dichiarano nil senza chiamarne i metodi" do
+      expect { described_class.c_region(liar, 0, nil, nil) }.to raise_error(TypeError, /y deve essere Integer/)
+      expect { described_class.c_region(0, 0, nil, liar) }.to raise_error(TypeError, /cols deve essere Integer/)
+      expect(liar.calls).to be_empty
+    end
+
+    it "ptr_of rifiuta un oggetto che si dichiara della classe senza chiamarne is_a? e to_ptr" do
+      expect { described_class.ptr_of(liar, Notcurses::Plane, "plane") }
+        .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "channels_value e channel_value non chiamano value di una sottoclasse" do
+      channels = Class.new(Notcurses::Channels) { def value = raise("value dell'utente") }.new(value: 0x1122_3344_5566_7788)
+      channel = Class.new(Notcurses::Channel) { def value = raise("value dell'utente") }.new(value: 0xffff_ffff)
+      expect(described_class.channels_value(channels)).to eql(0x1122_3344_5566_7788 & described_class::CHANNELS_MASK)
+      expect(described_class.channel_value(channel)).to eql(0xffff_ffff & described_class::CHANNEL_MASK)
+    end
+
+    it "channels_value e channel_value rifiutano una sottoclasse che non valida il suo valore" do
+      unchecked = lambda do |klass, value|
+        Class.new(klass) { def initialize(value) = @value = value }.new(value)
+      end
+      expect { described_class.channels_value(unchecked.call(Notcurses::Channels, liar), "c") }
+        .to raise_error(TypeError, /c deve essere Integer/)
+      expect { described_class.channel_value(unchecked.call(Notcurses::Channel, liar), "c") }
+        .to raise_error(TypeError, /c deve essere Integer/)
+      expect(liar.calls).to be_empty
+      expect { described_class.channels_value(unchecked.call(Notcurses::Channels, 2**64), "c") }.to raise_error(ArgumentError)
+      expect { described_class.channel_value(unchecked.call(Notcurses::Channel, 2**32), "c") }.to raise_error(ArgumentError)
+    end
+  end
 end

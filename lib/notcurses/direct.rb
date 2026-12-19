@@ -134,9 +134,9 @@ module Notcurses
       # @raise [ArgumentError] se value Integer è fuori da uint64_t
       def channels(value, name)
         case value
-        when Channels then value.value
+        when Channels then Util.uint64!(Util.own_value(Channels, value), name)
         when Integer then Util.uint64!(value, name)
-        else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{value.class}"
+        else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{Util.class_name(value)}"
         end
       end
 
@@ -815,7 +815,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         s = Util.string!(text, "text")
-        Util.nonneg_int!(y, "y") unless y.nil?
+        # NilClass === e non nil?: con nil? che mente y arriverebbe al C senza controllo (ICH-780)
+        row = (NilClass === y) ? -1 : Util.nonneg_int!(y, "y")
         a = Args.align(align)
         chans = Args.channels(channels, "channels")
         width = begin
@@ -825,7 +826,7 @@ module Notcurses
         end
 
         x = (a == FFI::NCALIGN_LEFT) ? 0 : aligned_x(a, width, dims[1])
-        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x), DirectError, "ncdirect_cursor_move_yx")
+        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, row, x), DirectError, "ncdirect_cursor_move_yx")
         write_text(ptr, chans, s)
         width
       end
@@ -899,14 +900,15 @@ module Notcurses
     def move_cursor(y: nil, x: nil)
       Guard.run do
         ptr = to_ptr
-        Util.nonneg_int!(y, "y") unless y.nil?
-        Util.nonneg_int!(x, "x") unless x.nil?
-        return self if y.nil? && x.nil?
-        if x.nil? && !FFI.ncdirect_canget_cursor(ptr)
+        # NilClass === e non nil?: con nil? che mente y o x arriverebbero al C senza controllo (ICH-780)
+        row = (NilClass === y) ? -1 : Util.nonneg_int!(y, "y")
+        col = (NilClass === x) ? -1 : Util.nonneg_int!(x, "x")
+        return self if row == -1 && col == -1
+        if col == -1 && !FFI.ncdirect_canget_cursor(ptr)
           raise DirectError, "move_cursor(x: nil): senza un terminale che riporti il cursore la colonna non si conserva"
         end
 
-        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, y || -1, x || -1), DirectError, "ncdirect_cursor_move_yx")
+        Util.check!(FFI.ncdirect_cursor_move_yx(ptr, row, col), DirectError, "ncdirect_cursor_move_yx")
         self
       end
     end
@@ -1169,7 +1171,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso, anche durante l'attesa
     def get(timeout: nil)
       to_ptr
-      timeout = Util.float!(timeout, "timeout", Util::TIMEOUT) unless timeout.nil?
+      timeout = Util.float!(timeout, "timeout", Util::TIMEOUT) unless NilClass === timeout
       raise InputError, "ncdirect_get: l'input è scartato (drain_input: true)" if @drain_input
       return @eof_input if @eof_input
 

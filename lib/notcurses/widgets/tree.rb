@@ -477,7 +477,8 @@ module Notcurses
     # Riduce il piano alle righe usate e lo mette nella riga del fuoco o
     # contro la sua frontiera.
     def place_item(ptr, rows, distance, avail, id)
-      raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{rows.class}" unless rows.is_a?(Integer)
+      # Integer === e non is_a?: il puntatore del piano della voce è già letto (ICH-780)
+      raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{Util.class_name(rows)}" unless Integer === rows
 
       @cut_above ||= distance.negative? && rows > avail
       rows = rows.clamp(1, avail)

@@ -272,6 +272,39 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
+      # ICH-780: add_sample e set_sample leggevano il puntatore e poi chiamavano il to_f del valore. Un to_f che
+      # chiude il grafico faceva arrivare al C il puntatore liberato; uno che riduce il piano a 7 colonne saltava
+      # check_width!, e il C scriveva fuori dal piano. La chiamata C non deve arrivare: l'aspettativa negativa
+      # solleva al posto del C.
+      it "add_sample e set_sample chiamano to_f prima di leggere il puntatore e di controllare il piano" do
+        hook = nil
+        value = Class.new(Numeric) do
+          define_method(:to_f) do
+            hook.call
+            1.0
+          end
+        end.new
+        {add_sample: :ncdplot_add_sample, set_sample: :ncdplot_set_sample}.each do |name, c_name|
+          expect(Notcurses::FFI).not_to receive(c_name)
+
+          plot = described_class.new(new_plane(cols: 20), type: :double, label_ticks: true)
+          hook = -> { plot.close }
+          expect { plot.public_send(name, 5, value) }.to raise_error(Notcurses::ClosedError)
+
+          plot = described_class.new(new_plane(cols: 20), type: :double, label_ticks: true)
+          hook = -> { plot.plane.resize(3, 7) }
+          expect { plot.public_send(name, 5, value) }.to raise_error(Notcurses::WidgetError, /7 colonne/)
+          plot.close
+        end
+      end
+
+      it "un grafico chiuso dà ClosedError prima degli errori del valore" do
+        plot = described_class.new(new_plane, type: :double)
+        plot.close
+        expect { plot.add_sample(0, "x") }.to raise_error(Notcurses::ClosedError)
+        expect { plot.set_sample(0, Float::NAN) }.to raise_error(Notcurses::ClosedError)
+      end
+
       it "rifiuta una somma non finita" do
         plot = described_class.new(new_plane, type: :double)
         plot.add_sample(0, Float::MAX)

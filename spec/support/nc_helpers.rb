@@ -78,6 +78,50 @@ module NcHelpers
     end
   end
 
+  # Oggetto ostile dell'utente (ICH-780): deriva da BasicObject, scrive in
+  # calls ogni metodo che riceve e risponde con answers (per esempio nil?:
+  # true o is_a?: true); un metodo senza risposta dà NoMethodError. Il blocco
+  # gira a ogni chiamata, prima della risposta: per esempio chiude il piano.
+  # Il wrapper lo rifiuta senza chiamarne nessun metodo.
+  class Hostile < BasicObject
+    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    attr_reader :calls
+
+    def initialize(answers = {}, &on_call)
+      @answers = answers
+      @on_call = on_call
+      @calls = []
+    end
+
+    def method_missing(name, *)
+      @calls << name
+      @on_call&.call(name)
+      @answers.fetch(name) { super }
+    end
+
+    def respond_to_missing?(name, include_all = false) = @answers.key?(name)
+  end
+
+  # String dell'utente (ICH-780): ogni metodo pubblico di String scrive il suo
+  # nome in calls prima di girare. Il wrapper ne usa una copia del core senza
+  # chiamarne nessun metodo.
+  class RecordingString < String
+    String.public_instance_methods(false).each do |name|
+      define_method(name) do |*args, **kwargs, &block|
+        @calls << name
+        super(*args, **kwargs, &block)
+      end
+    end
+
+    # @return [Array<Symbol>] metodi ricevuti, in ordine
+    attr_reader :calls
+
+    def initialize(...)
+      super
+      @calls = []
+    end
+  end
+
   module_function
 
   # @return [String] perché la suite non parte senza {DATA_DIR}, con il comando

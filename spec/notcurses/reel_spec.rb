@@ -219,6 +219,15 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
+    # ICH-780: measure chiedeva rows.is_a?(Integer) al ritorno del blocco e poi chiamava il suo clamp.
+    it "rifiuta un ritorno del blocco che si dichiara Integer senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      reel = new_reel
+      expect { reel.add { liar } }.to raise_error(TypeError, /righe usate \(Integer\), non NcHelpers::Hostile/)
+      expect(liar.calls).to be_empty
+      reel.close
+    end
+
     it "senza bordi orizzontali un tablet con 0 righe occupa una riga vuota e il reel resta disegnabile" do
       [%i[top bottom], 0xf].each do |mask|
         reel = described_class.new(new_plane(rows: 6), tablet_mask: mask)

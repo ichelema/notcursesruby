@@ -15,6 +15,25 @@ All notable changes to notcursesruby. The format is based on
 - The gem is now signed. The public certificate is at https://ichelema.it/gems.pem, and the README
   documents how to install with `--trust-policy HighSecurity`.
 
+### Fixed
+
+- User objects no longer run code between the read of a C pointer and the C call, nor reach the C call
+  unchecked, through the shared argument checks and the cases found in ICH-773 (ICH-780). The checks use
+  `NilClass ===`, `String ===`, `Integer ===`, `Cell ===` and `Plane ===` instead of asking the argument
+  (`nil?`, `is_a?`): an object whose `nil?` returned true skipped the check, and `Direct#print_aligned` and
+  `Direct#move_cursor` passed it to the C; `Plane#putstr`, `#puttext`, `#move_cursor`, `#hline`, `#vline`,
+  `#putc`, `#as_rgba` and the `Tree` and `Reel` block results asked it after the pointer read, where it could
+  close the plane. `Util.string!`, behind most text arguments, now always returns a copy of class `String` made
+  with `String.new`, so the methods of a `String` subclass or singleton methods are never called; the returned
+  text is no longer the argument object, and a subclass becomes a plain `String` (for example in `Cell#egc`).
+  The value of a `Channels`, `Channel` or `Pixel` subclass is read with the core reader and checked as an
+  integer, instead of calling the subclass `value`. `Plot#add_sample` and `#set_sample` with `type: :double`
+  call the value's `to_f` before reading the pointer and checking the plane width, so a `to_f` that closes the
+  plot raises `ClosedError` and one that narrows the plane raises the `WidgetError` of the width check, instead
+  of a C call on a freed or too narrow plot. `Context#get` and `#getvec` wait with the `Float` checked by the
+  timeout validation, instead of the original timeout. The methods of `Cell` subclasses and of planes with
+  singleton methods are still called after the type check.
+
 ## [0.2.2] - 2026-12-19
 
 ### Fixed

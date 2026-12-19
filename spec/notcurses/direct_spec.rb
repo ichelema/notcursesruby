@@ -603,6 +603,34 @@ RSpec.describe Notcurses::Direct do
       File.binread(@path, nil, start).force_encoding(Encoding::UTF_8)
     end
 
+    # ICH-780: print_aligned, move_cursor e get chiedevano y.nil?, x.nil? e timeout.nil? all'argomento: con nil? che
+    # mente la validazione saltava, e y || -1 passava l'oggetto al C. I canali passavano al C il value di una
+    # sottoclasse di Channels.
+    describe "oggetti dell'utente (ICH-780)" do
+      let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
+
+      it "print_aligned e move_cursor rifiutano coordinate che si dichiarano nil senza chiamarne i metodi" do
+        expect { d.print_aligned("a", y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+        expect { d.move_cursor(y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+        expect { d.move_cursor(x: liar) }.to raise_error(TypeError, /x deve essere Integer/)
+        expect(liar.calls).to be_empty
+      end
+
+      # float! chiama per contratto is_a?, real? e to_f dell'argomento (ICH-773): senza puntatori in mano
+      it "get valida un timeout che si dichiara nil" do
+        expect { d.get(timeout: liar) }.to raise_error(TypeError, /timeout deve essere un numero reale/)
+        expect(liar.calls).not_to include(:nil?)
+      end
+
+      it "putstr usa il valore di una sottoclasse di Channels senza chiamarne value" do
+        value = Notcurses::Channels.rgb(1, 2, 3, 4, 5, 6).value
+        sub = Class.new(Notcurses::Channels) { def value = raise("value dell'utente") }.new(value: value)
+        expected = written { d.putstr("x", channels: Notcurses::Channels.new(value: value)) }
+        d.putstr("", channels: 0)
+        expect(written { d.putstr("x", channels: sub) }).to eq(expected)
+      end
+    end
+
     describe "colori" do
       it "set_fg_rgb, set_bg_rgb, set_fg_rgb24 e set_bg_rgb24 scrivono colori RGB e restituiscono self" do
         expect(written { expect(d.set_fg_rgb(1, 2, 3)).to equal(d) }).to eq("\e[38;2;1;2;3m")
