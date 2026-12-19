@@ -428,7 +428,7 @@ module Notcurses
       ensure
         # anche se lo stop solleva, come in Direct: il registro va liberato comunque
         # notcurses ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
-        ENV["TERM"] = old_term unless ptr.nil? || termtype.nil?
+        ENV["TERM"] = old_term unless ptr.nil? || NilClass === termtype
         Notcurses.release_context(self)
         FFI.fclose(fp) if @own_fp
       end
@@ -438,11 +438,13 @@ module Notcurses
         # dopo acquire_context: con un altro contesto attivo il FILE* resterebbe aperto. Con le eccezioni asincrone
         # rimandate: arrivano a FILE* assegnato, e undo lo chiude
         Thread.handle_interrupt(Object => :never) { fp, @own_fp = open_output(output) }
+        # copia del core: save_init_tty non chiama nil? o is_a? dell'output dell'utente (ICH-789)
+        output = Util.string!(output, "output") if String === output
         # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. Le sequenze annullano
         # quelle dell'init: la tastiera kitty (non con drain_input) e lo schermo alternativo (termdesc.c:528-543)
         seq = "#{"\e[<u" unless drain_input}#{"\e[?1049l" if (opts[:flags] & FFI::NCOPTION_NO_ALTERNATE_SCREEN).zero?}"
         Thread.handle_interrupt(Object => :never) { @pending_init.tty = Util.save_init_tty(output, seq) }
-        $stdout.flush if output.nil?
+        $stdout.flush if NilClass === output
         go << true
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
@@ -876,7 +878,7 @@ module Notcurses
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
-        if y.is_a?(Symbol) || x.is_a?(Symbol)
+        if Symbol === y || Symbol === x
           raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
         end
 
@@ -1124,7 +1126,15 @@ module Notcurses
     def mice_enable(events: :all)
       Guard.run do
         ptr = to_ptr
-        mask = Array(events).reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
+        # copia del core: Array(events) chiamerebbe respond_to?, to_ary o to_a di un oggetto dell'utente (ICH-789)
+        list = if Array === events
+          Util.array!(events, "events")
+        elsif NilClass === events
+          []
+        else
+          [events]
+        end
+        mask = list.reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
         Util.check!(FFI.notcurses_mice_enable(ptr, mask), ContextError, "notcurses_mice_enable")
         @mice_enabled = !mask.zero?
         self
@@ -1780,36 +1790,38 @@ module Notcurses
 
     def open_output(output)
       case output
-      when nil then [::FFI::Pointer::NULL, false]
+      when NilClass then [::FFI::Pointer::NULL, false]
       when ::FFI::Pointer
         raise ArgumentError, "output è un puntatore NULL: usa nil per /dev/tty" if output.null?
 
         [output, false]
       when String
         fp = FFI.fopen(Util.string!(output, "output"), "w")
-        raise InitError, "fopen(#{output.inspect}, \"w\") fallita" if fp.null?
+        raise InitError, "fopen(#{Util.shown(output)}, \"w\") fallita" if fp.null?
 
         [fp, true]
-      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{output.class}"
+      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{Util.class_name(output)}"
       end
     end
 
     def set_margins(opts, margins, top, right, bottom, left)
       sides = {margin_t: top, margin_r: right, margin_b: bottom, margin_l: left}
       sides.each { |name, v| opts[name] = Util.uint!(v, name.to_s) }
-      return if margins.nil?
+      return if NilClass === margins
 
       raise ArgumentError, "usa margins: oppure margin_t/r/b/l:, non entrambi" unless sides.values.all?(&:zero?)
 
       case margins
       when String
         rc = FFI.notcurses_lex_margins(Util.string!(margins, "margins"), opts)
-        raise ArgumentError, "margins = #{margins.inspect} non valido (notcurses_lex_margins)" if rc.negative?
+        raise ArgumentError, "margins = #{Util.shown(margins)} non valido (notcurses_lex_margins)" if rc.negative?
       when Array
-        raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless margins.size == 4
+        # copia del core: size e [] di una sottoclasse di Array sono codice dell'utente (ICH-789)
+        list = Util.array!(margins, "margins")
+        raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless list.size == 4
 
-        sides.each_key.with_index { |name, i| opts[name] = Util.uint!(margins[i], "margins") }
-      else raise TypeError, "margins deve essere [alto, destra, basso, sinistra] o String, non #{margins.class}"
+        sides.each_key.with_index { |name, i| opts[name] = Util.uint!(list[i], "margins") }
+      else raise TypeError, "margins deve essere [alto, destra, basso, sinistra] o String, non #{Util.class_name(margins)}"
       end
     end
 
