@@ -310,7 +310,7 @@ module Notcurses
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
         if ptr && !ptr.null?
-          mute_stdout! if fp && mute_stop?(fp, output.nil?)
+          mute_stdout! if fp && mute_stop?(fp, NilClass === output)
           FFI.ncdirect_stop(ptr)
         end
       ensure
@@ -325,6 +325,8 @@ module Notcurses
         Notcurses.acquire_context(self)
         # con le eccezioni asincrone rimandate: arrivano a FILE* assegnato, e undo lo chiude
         Thread.handle_interrupt(Object => :never) { fp, own_fp = open_output(output) }
+        # copia del core: save_init_tty e il rollback non chiamano nil? o is_a? dell'output dell'utente (ICH-789)
+        output = Util.string!(output, "output") if String === output
         # ICH-610: senza un open suo del terminale, il flag del fd 1 prima dell'init, per il ripiego dopo
         stdout_nonblock = Util.nonblock?(1) if fp.null?
         # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. La sequenza annulla
@@ -332,7 +334,7 @@ module Notcurses
         # alternativo (direct.c:922)
         seq = drain_input ? "" : "\e[<u"
         Thread.handle_interrupt(Object => :never) { @pending_init.tty = Util.save_init_tty(output, seq) }
-        $stdout.flush if output.nil?
+        $stdout.flush if NilClass === output
         go << true
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
@@ -346,7 +348,7 @@ module Notcurses
         @own_fp = own_fp
         @release_gvl = release_gvl
         @out = output_io(fp)
-        @default_output = output.nil?
+        @default_output = NilClass === output
         @owner = nil
         @drain_input = drain_input
         @eof_input = nil
@@ -1135,7 +1137,15 @@ module Notcurses
         Util.integer!(rows, "rows", 2..MAX_LINE)
         Util.integer!(cols, "cols", 2..MAX_LINE)
         corner = [ul, ur, ll, lr].zip(%w[ul ur ll lr]).map { |v, name| Args.line_channels(v, name) }
-        ctlword = Array(hide).reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
+        # copia del core prima di reduce: Array(hide) chiamerebbe to_ary/to_a di un oggetto dell'utente (ICH-789)
+        hidden = if Array === hide
+          Util.array!(hide, "hide")
+        elsif NilClass === hide
+          []
+        else
+          [hide]
+        end
+        ctlword = hidden.reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
           (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
         rc = case set
         when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
@@ -1145,7 +1155,7 @@ module Notcurses
         when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
         when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
         else
-          raise ArgumentError, "set = #{set.inspect} non valido: usa uno di " \
+          raise ArgumentError, "set = #{Util.shown(set)} non valido: usa uno di " \
                                "#{BOX_STYLES.map(&:inspect).join(", ")} o 6 caratteri"
         end
         Util.check!(rc, DirectError, "ncdirect_box")
@@ -1648,7 +1658,7 @@ module Notcurses
       def raster(align: :left)
         Guard.run do
           ptr = to_ptr
-          dptr = @owner.to_ptr
+          dptr = Util.ptr_of(@owner, Direct, "direct")
           a = Args.align(align)
           @closed = true # il C libera il piano su tutti i percorsi: un secondo raster sarebbe un double free
           Util.check!(FFI.ncdirect_raster_frame(dptr, ptr, a), DirectError, "ncdirect_raster_frame")
@@ -1845,10 +1855,10 @@ module Notcurses
 
     def check_output!(output)
       case output
-      when nil, String then nil
+      when NilClass, String then nil
       when ::FFI::Pointer
         raise ArgumentError, "output è un puntatore NULL: usa nil per lo stdout" if output.null?
-      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{output.class}"
+      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{Util.class_name(output)}"
       end
     end
 
@@ -1856,16 +1866,16 @@ module Notcurses
     # C usa lo stdout della libc. "ae": niente O_TRUNC se il fd 1 cambia nel frattempo, e O_CLOEXEC.
     # @return [Array(::FFI::Pointer, Boolean)] FILE* e true se va chiuso da close
     def open_output(output)
-      return [output, false] if output.is_a?(::FFI::Pointer)
+      return [output, false] if ::FFI::Pointer === output
 
-      if output.nil?
+      if NilClass === output
         path = Util.tty_reopen_path(1)
         fp = path ? FFI.fopen(path, "ae") : ::FFI::Pointer::NULL
         return [fp, !fp.null?]
       end
 
       fp = FFI.fopen(Util.string!(output, "output"), "w")
-      raise InitError, "fopen(#{output.inspect}, \"w\") fallita" if fp.null?
+      raise InitError, "fopen(#{Util.shown(output)}, \"w\") fallita" if fp.null?
 
       [fp, true]
     end
@@ -1913,7 +1923,7 @@ module Notcurses
     def box_chars(set)
       chars = Util.string!(set, "set").chars
       unless chars.size == 6 && chars.all? { |c| FFI.wcwidth(c.ord) == 1 }
-        raise ArgumentError, "set = #{set.inspect}: servono 6 caratteri larghi una colonna"
+        raise ArgumentError, "set = #{Util.shown(set)}: servono 6 caratteri larghi una colonna"
       end
 
       ::FFI::MemoryPointer.new(:int32, 6).put_array_of_int32(0, chars.map(&:ord))

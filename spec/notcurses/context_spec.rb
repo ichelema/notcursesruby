@@ -147,6 +147,59 @@ RSpec.describe Notcurses::Context do
       expect(Notcurses.active_context).to be_nil
     end
 
+    # ICH-789: open_output chiamava output.class nel messaggio e output.inspect nel messaggio di fopen.
+    it "rifiuta un output dell'utente senza chiamarne i metodi e mostra i byte originali se fopen fallisce" do
+      hostile = NcHelpers::Hostile.new(is_a?: true)
+      expect { NcHelpers.open_context(output: hostile) }
+        .to raise_error(TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+
+      path = NcHelpers::RecordingString.new("/percorso/inesistente/\u00e9/out".b)
+      def path.inspect = raise("inspect dell'utente")
+      expect { NcHelpers.open_context(output: path) }.to raise_error(Notcurses::InitError) do |error|
+        expect(error.message).to include('fopen("/percorso/inesistente/\xC3\xA9/out", "w") fallita')
+      end
+      expect(path.calls).to be_empty
+      expect(Notcurses.active_context).to be_nil
+    end
+
+    # ICH-789: set_margins chiedeva margins.nil? all'argomento (un Hostile con nil?: true veniva accettato come
+    # default) e leggeva size e [] di una sottoclasse di Array; il messaggio di lex_margins chiamava margins.inspect.
+    it "margins rifiuta un oggetto che si dichiara nil, copia un Array e mostra i byte originali" do
+      hostile = NcHelpers::Hostile.new(nil?: true)
+      opened = nil
+      begin
+        expect { opened = NcHelpers.open_context(margins: hostile) }
+          .to raise_error(TypeError, "margins deve essere [alto, destra, basso, sinistra] o String, non NcHelpers::Hostile")
+        expect(hostile.calls).to be_empty
+        expect(Notcurses.active_context).to be_nil
+      ensure
+        opened&.close
+      end
+
+      list = Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(items)
+          super
+          @calls = []
+        end
+
+        def size = (@calls << :size) && super
+        def [](i) = (@calls << :[]) && super
+      end.new([1, 2, 3, 4])
+      NcHelpers.open_context(margins: list) { |nc| expect(nc.stddim).to eq([20, 74]) }
+      expect(list.calls).to be_empty
+
+      margins = NcHelpers::RecordingString.new("x\u00e9".b)
+      def margins.inspect = raise("inspect dell'utente")
+      expect { NcHelpers.open_context(margins: margins) }.to raise_error(ArgumentError) do |error|
+        expect(error.message).to include('margins = "x\xC3\xA9" non valido')
+      end
+      expect(margins.calls).to be_empty
+      expect(Notcurses.active_context).to be_nil
+    end
+
     it "accetta un FILE* del chiamante e non lo chiude" do
       fp = Notcurses::FFI.fopen("/dev/null", "w")
       NcHelpers.open_context(output: fp, &:render)
@@ -298,6 +351,32 @@ RSpec.describe Notcurses::Context do
       expect { nc.mice_enable }.to raise_error(Notcurses::ContextError)
       expect { nc.mice_enable(events: :clic) }.to raise_error(ArgumentError)
       expect(nc.mice_disable).to equal(nc)
+    end
+
+    # ICH-789: Array(events) chiamava respond_to? e to_ary dell'argomento dopo to_ptr, e una sottoclasse di Array
+    # eseguiva il suo reduce; ora un Array è copiato dal core e un oggetto con to_ary è rifiutato.
+    it "mice_enable non chiama respond_to?, to_ary o reduce di events" do
+      hostile = NcHelpers::Hostile.new({respond_to?: true, to_ary: [:all]})
+      expect { nc.mice_enable(events: hostile) }
+        .to raise_error(ArgumentError, /events = #<NcHelpers::Hostile> non valido/)
+      expect(hostile.calls).to be_empty
+
+      list = Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(items)
+          super
+          @calls = []
+        end
+
+        def reduce(...)
+          @calls << :reduce
+          raise "reduce dell'utente"
+        end
+      end.new([:all])
+      expect { nc.mice_enable(events: list) }.to raise_error(Notcurses::ContextError)
+      expect(list.calls).to be_empty
+      expect(nc).not_to be_closed
     end
 
     it "linesigs_disable e linesigs_enable restituiscono self" do
