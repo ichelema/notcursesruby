@@ -12,8 +12,8 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
   `v0.2.2` è verde (run `50432879944`).
 - Ultima versione rilasciata: `v0.2.2` del 2026-12-19, pubblicata su GitHub e su RubyGems.org dal workflow
   `.github/workflows/release.yml` con il trusted publisher (prima run reale del workflow, riuscita). La scheda
-  RubyGems ha summary e description in inglese. La 0.2.1 resta pubblicata su RubyGems (primo push manuale dal
-  checkout) e contiene il fix ICH-775 come la 0.2.2, ma non coincide con il tag GitHub `v0.2.1`.
+  RubyGems ha summary e description in inglese. La 0.2.1 (primo push manuale dal checkout) è stata yankata il
+  2026-12-19 perché non coincideva con il tag GitHub `v0.2.1`; su RubyGems resta la 0.2.2.
 
 ## Prossimo passo
 
@@ -31,5 +31,3 @@ Aggiornato il 2026-12-19. Questo file dice solo cosa fare nella prossima session
 
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
-- Fare o non fare `gem yank notcursesruby -v 0.2.1`: la 0.2.1 su RubyGems non coincide con il tag GitHub `v0.2.1`;
-  con la 0.2.2 già pubblicata il consiglio è di farlo, perché nessuno installi una versione diversa dal tag.
