@@ -551,14 +551,17 @@ RSpec.describe Notcurses::Context do
 
   # ICH-737, review della PR #97: le librerie si fissano con RTLD_NODELETE solo dove ffi chiama dlclose
   # all'uscita (non su Apple, DynamicLibrary.c library_free) e dove il backend ha le costanti (non JRuby).
-  # Su macOS un dlopen senza RTLD_LOCAL rende globali i simboli. Il figlio conta i dlopen con RTLD_NOLOAD.
+  # Su macOS un dlopen senza RTLD_LOCAL rende globali i simboli. Il figlio conta i dlopen con RTLD_NOLOAD e
+  # RTLD_NODELETE: senza RTLD_NODELETE il pin non fissa niente, e solo le spec pty (soggette a una corsa) lo vedrebbero.
   describe "pin delle librerie al caricamento (ICH-737)" do
     def pin_script(prelude) = <<~RUBY
       require "ffi"
       $pins = 0
       FFI::DynamicLibrary.singleton_class.prepend(Module.new do
         def open(name, flags)
-          $pins += 1 if FFI::DynamicLibrary.const_defined?(:RTLD_NOLOAD) && flags.anybits?(FFI::DynamicLibrary::RTLD_NOLOAD)
+          $pins += 1 if %i[RTLD_NOLOAD RTLD_NODELETE].all? do |flag|
+            FFI::DynamicLibrary.const_defined?(flag) && flags.anybits?(FFI::DynamicLibrary.const_get(flag))
+          end
           super
         end
       end)
