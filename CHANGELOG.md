@@ -34,6 +34,12 @@ All notable changes to notcursesruby. The format is based on
   `Notcurses.blitter_name("x")`, `Notcurses.scale_name("x")`, `Notcurses.align(10, "center", 3)`,
   `Notcurses.ucs32_to_utf8(["a"])` and `Channel#with_alpha("blend")` raised `Ractor::IsolationError` there
   instead of `TypeError` or `ArgumentError`.
+- A process that exits with a Fiber suspended inside a callback called by notcurses (a resize callback during
+  `Plane#rotate_cw`, or an `Enumerator` left halfway through `Visual#stream`) no longer crashes with SIGSEGV after
+  its last line when its terminal is a pty it owns, and exits with its own exit status (ICH-737). The stop of the
+  context still waits for the Fiber, so the terminal is left unrestored, as before. The crash came from the input
+  thread of notcurses, still running because the stop never happened, waking up after Ruby had unloaded
+  `libnotcurses` at exit; the libraries now stay loaded until the process ends.
 
 ## [0.2.3] - 2026-12-19
 
