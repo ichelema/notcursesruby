@@ -10,11 +10,6 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
-### Added
-
-- The gem is now signed. The public certificate is at https://ichelema.it/gems.pem, and the README
-  documents how to install with `--trust-policy HighSecurity`.
-
 ### Fixed
 
 - User objects no longer run code between the read of a C pointer and the C call, nor reach the C call
@@ -33,6 +28,13 @@ All notable changes to notcursesruby. The format is based on
   of a C call on a freed or too narrow plot. `Context#get` and `#getvec` wait with the `Float` checked by the
   timeout validation, instead of the original timeout. The methods of `Cell` subclasses and of planes with
   singleton methods are still called after the type check.
+
+## [0.2.3] - 2026-12-19
+
+### Added
+
+- The gem is now signed. The public certificate is at https://ichelema.it/gems.pem, and the README
+  documents how to install with `--trust-policy HighSecurity`.
 
 ## [0.2.2] - 2026-12-19
 
@@ -1212,7 +1214,8 @@ First version. Complete binding of notcurses 3.0.17.
 - notcurses is not thread-safe: a context must be used from one thread at a time.
 - Tested only on Linux x86_64. macOS is not tested; Windows is not supported.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ichelema/notcursesruby/compare/v0.1.0...v0.2.0

@@ -3,6 +3,10 @@
 Difetti sospetti e spec instabili che non sono issue. Quando un punto diventa una issue o si chiude, rimuovi la sua
 voce.
 
+- **`spec/notcurses/subprocess_spec.rb:176` di nuovo rosso nella CI del rilascio 0.2.3** (2026-12-19, commit
+  `dbfe141`, job «Ruby 3.2.11, ordine normale», run 50439317703): `Timeout::Error` in `pop` da 5 s; il rilancio del
+  job (`gh run rerun 50439317703 --failed`) è verde. Stesso sintomo del punto sugli esempi instabili della PR #84.
+
 - **Blocco raro in `Context#close` su macOS, causa ignota.** Una volta in 62 suite con `--order rand:2026` rspec si è
   fermato fino al timeout di 600 s. Lo stack mostra `notcurses_stop → free_terminfo_cache → stop_inputlayer →
   pthread_join`, con il thread di input di notcurses in `poll` anche dopo il `pthread_cancel` e nessun altro thread
