@@ -185,8 +185,14 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       end
       evil = evil_class.new
       expect(Notcurses::FFI).not_to receive(:ncnmetric)
-      expect { Notcurses.metric(1500, base: evil) }.to raise_error(TypeError, /base deve essere Integer o Float, non /)
+      expect { Notcurses.metric(1500, base: evil) }.to raise_error(ArgumentError, /non valida: usa 1000 o 1024/)
       expect(evil.calls).to be_empty
+    end
+
+    # finding 7 della review della PR #98: una base non numerica dava TypeError, su master ArgumentError
+    it "metric tiene ArgumentError per una base non numerica" do
+      expect { Notcurses.metric(1500, base: "x") }.to raise_error(ArgumentError, 'base = "x" non valida: usa 1000 o 1024')
+      expect { Notcurses.metric(1500, base: nil) }.to raise_error(ArgumentError, "base = nil non valida: usa 1000 o 1024")
     end
 
     it "metric rifiuta una base Integer non valida mostrandola senza chiamarne inspect" do
