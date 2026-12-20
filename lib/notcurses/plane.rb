@@ -57,8 +57,8 @@ module Notcurses
   # piano con un bitmap non viene raddrizzato.
   #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
-  # {#contents}, {#resize_region}, il controllo dei glifi larghi tagliati,
-  # l'ordine delle righe dopo uno scroll)
+  # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
+  # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
   # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
   # altrimenti non fanno nulla e il bug resta.
@@ -689,14 +689,18 @@ module Notcurses
     # con una colonna in più (vedi "Righe dopo uno scroll" nella classe).
     #
     # Bug di 3.0.18 aggirato: un resize che perde celle non rilascia
-    # dall'egcpool gli EGC di più di 4 byte di quelle celle (salvo le colonne
-    # tagliate della riga 0), e dopo qualche resize una scrittura di un EGC
-    # lungo falliva per pool pieno. Prima della chiamata C il wrapper legge dal
+    # dall'egcpool gli EGC di più di 4 byte delle colonne tagliate dopo la riga
+    # 0 e delle righe tolte insieme a un cambio di colonne (a colonne invariate
+    # il C rilascia le righe tolte, ma per riga logica: dopo uno scroll quelle
+    # sbagliate), e dopo qualche resize una scrittura di un EGC lungo falliva
+    # per pool pieno. Prima della chiamata C il wrapper legge dal
     # framebuffer gli EGC nel pool e, al ritorno, rilascia quelli che nessuna
     # cella usa più, anche se un callback di un figlio ha sollevato. Lo spazio
     # torna libero al ritorno del resize, non dentro i callback di resize dei
     # figli. Restano nel pool gli EGC persi nei resize che il C fa da solo: lo
-    # stdplane quando il terminale si restringe e il blit :pixel. Un gestore
+    # stdplane quando il terminale si restringe e il blit :pixel. Il workaround
+    # legge i campi privati del piano (vedi "Campi privati" nella classe): con
+    # una libreria diversa dalla 3.0.18 il bug resta. Un gestore
     # trap che fra la lettura e il rilascio riscrive il piano può far
     # rilasciare l'EGC di una cella appena scritta: il controllo prima di ogni
     # rilascio restringe la finestra, non la chiude.
@@ -761,8 +765,10 @@ module Notcurses
     # Un callback che nel primo passo ridimensiona il piano lavora
     # sul piano intermedio: ne può togliere le righe conservate invece di
     # quelle vuote in più, e il secondo passo allora fallisce (PlaneError).
-    # Il resize in due passi costa di più: circa 2 ms invece di 0,2 su un
-    # piano 50x200.
+    # Costo del resize in due passi su un piano 50x200 (Ruby 4.0, mediane):
+    # 0,25 ms senza EGC nel pool, 2,5 ms con un solo EGC lungo, 3,3 ms con il
+    # piano pieno di EGC da 5 byte, il caso peggiore misurato (lettura del
+    # framebuffer prima di ogni passo, vedi sotto).
     #
     # Bug di 3.0.18 aggirato: un resize che non conserva niente (keep_rows 0)
     # svuota l'egcpool, e la cella base con un EGC di più di 4 byte finiva su
