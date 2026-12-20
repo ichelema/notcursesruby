@@ -325,6 +325,40 @@ module NcHelpers
     [cells, plane.cursor, plane.styles, plane.channels.value]
   end
 
+  # Script per {heap_check}: apre un contesto, esegue setup (codice Ruby con nc
+  # e il piano pl, 1x4) e poi call, e solleva Interrupt al ritorno della prima
+  # FFI::NcCell.new creata dentro il metodo target, cioè prima che il metodo
+  # la assegni (ICH-745). L'evento è il c_return di initialize: su Ruby 4.0
+  # Class#new non dà c_call né c_return. Stampa "interrotto" se l'eccezione
+  # arriva a chi chiama, "non interrotto" se la cella non nasce in target.
+  # @param target [String] nome del metodo, per esempio "half_at"
+  # @return [String]
+  def cell_interrupt_script(target, call, setup: "")
+    <<~RUBY
+      require 'notcurses'
+      Process.setrlimit(:CORE, 0)
+      Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                              drain_input: true) do |nc|
+        pl = nc.stdplane.create_child(rows: 1, cols: 4)
+        #{setup}
+        fired = false
+        trace = TracePoint.new(:c_return) do |tp|
+          next if fired || tp.method_id != :initialize || !(Notcurses::FFI::NcCell === tp.self)
+          next unless caller_locations.any? { |l| l.label == #{target.inspect} || l.label.end_with?(#{"##{target}".inspect}) }
+
+          fired = true
+          raise Interrupt
+        end
+        begin
+          trace.enable { #{call} }
+          puts 'non interrotto'
+        rescue Interrupt
+          puts 'interrotto'
+        end
+      end
+    RUBY
+  end
+
   # Esegue il blocco in un thread nuovo, lo ferma al primo ritorno del metodo
   # method_id (dove Ruby consegna le eccezioni asincrone) e gli manda
   # Thread#raise(error, 'interrotto'), poi lo lascia ripartire.

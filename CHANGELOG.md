@@ -61,6 +61,12 @@ All notable changes to notcursesruby. The format is based on
   context still waits for the Fiber, so the terminal is left unrestored, as before. The crash came from the input
   thread of notcurses, still running because the stop never happened, waking up after Ruby had unloaded
   `libnotcurses` at exit; the libraries now stay loaded until the process ends.
+- An asynchronous exception (`Thread#raise`, an exception from a `trap` handler) that arrives while the wrapper
+  reads a cell to keep wide glyphs whole, or while a `Reader` looks for a wide glyph before a Backspace, now reaches
+  the caller instead of crashing with SIGSEGV (ICH-745). If it arrived right after the temporary cell was created,
+  the cleanup passed a NULL cell to `nccell_release`. The cell reads behind the wide glyph checks of the blits,
+  `Plane#erase_region`, `#gradient`, `#gradient2x1`, `#polyfill`, `#qrcode`, `#merge_down`, the writes and the
+  resizes could reach it.
 
 ## [0.2.3] - 2026-12-19
 
