@@ -28,11 +28,6 @@ Aggiornato il 2026-12-20. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Le note dei reviewer della PR #98, non aperte come issue (regola 16): i piani dei widget restituiti all'utente
-  (`Tabbed#content_plane`, `Tablet#plane`) con `to_ptr` ridefinito; `Plane#==` chiama `other.closed?`; `Input#==`
-  non valida il ritorno di `to_ffi`; `EventLoop#key_id` usa `key.ord`. Vanno aperte come issue in Backlog oppure
-  lasciate? Sono nel commento di chiusura su ICH-789 e in [memory/lezioni.md](memory/lezioni.md), «Scelte di design
-  chiuse».
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
 - Quando conviene: un rilascio con le voci di `[Unreleased]` (`/trinity:github-pr-release`).

@@ -924,9 +924,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `transfer_to`: due `ProgBar.new` con `def plane.transfer_to(_) = nil` danno ancora SIGSEGV) e ogni metodo
   ridefinito su self, sul contesto e sul proprietario. Scartati: le letture legate senza FFI diretta (il `to_ptr` di
   self girava dentro `dims` e `dim_x`) e la difesa anche su self (circa 440 siti, costo su ogni scrittura). Costo
-  misurato: `putc` passa da 48 a 60 ms su 12 000 chiamate, 108 ms con una sottoclasse di `Cell`. Restano da valutare,
-  senza issue: i piani dei widget restituiti all'utente (`Tabbed#content_plane`, `Tablet#plane`), `Plane#==` (chiama
-  `other.closed?`), `Input#==` (non valida il ritorno di `to_ffi`) ed `EventLoop#key_id` (`key.ord`).
+  misurato: `putc` passa da 48 a 60 ms su 12 000 chiamate, 108 ms con una sottoclasse di `Cell`. Non diventano issue
+  (scelta dell'utente del 2026-12-20): le note dei reviewer sui piani dei widget restituiti all'utente
+  (`Tabbed#content_plane`, `Tablet#plane`), su `Plane#==` (chiama `other.closed?`), su `Input#==` (non valida il
+  ritorno di `to_ffi`) e su `EventLoop#key_id` (`key.ord`).
 - Librerie fissate al caricamento (ICH-737, lotto 61, scelte dell'utente del 2026-12-19). Con lo stop rinviato
   all'uscita (Fiber sospeso in un callback chiamato dal C, ICH-541) il thread di input di notcurses resta in `ppoll`
   (`in.c:2562`); la pulizia finale di Ruby libera gli handle di ffi, che chiama `dlclose` (ffi 1.17.4
