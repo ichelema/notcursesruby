@@ -3627,23 +3627,14 @@ module Notcurses
       end
     end
 
-    # true se nel pool di st (Internals) all'offset di gcluster comincia un EGC ancora tenuto: primo byte non 0
-    # (egcpool_release azzera i byte, egcpool.h:170-181) e byte prima 0. Pool riletto a ogni chiamata: un trap
-    # lo può liberare. != 0 e non nonzero?, che chiama zero? sotto la guardia di ricorsione di Ruby: un trap che
-    # lì chiama nonzero? sullo stesso intero riceve NameError.
-    def egc_start?(st, gcluster)
-      idx = gcluster & 0xffffff
-      pool = st[:pool]
-      !pool.null? && idx < st[:poolsize] && pool.get_uint8(idx) != 0 && (idx.zero? || pool.get_uint8(idx - 1) == 0)
-    end
-
     # Rilascia gli EGC dei gcluster dati (copie vecchie di merge_down, celle perse da un resize, ICH-215 e
     # ICH-639) che nessuna cella usa più. Salta quelli ancora nel framebuffer e quelli che il C ha già
-    # rilasciato (egc_start? falso: egcpool_release toglierebbe comunque un byte da poolused). I callback di
-    # resize dei figli e i gestori trap possono svuotare o riscrivere il pool (Plane#erase, set_base): salta un
-    # pool vuoto, gli offset oltre il pool di adesso e la cella base, che non sta nel framebuffer. egc_start?
-    # gira subito prima di ogni rilascio, dopo la lettura del framebuffer: un trap che nel frattempo riscrive il
-    # piano può aver riusato l'offset (restringe la finestra, non la chiude).
+    # rilasciato (primo byte 0: egcpool_release, egcpool.h:172-180, toglierebbe comunque un byte da
+    # poolused); rilascia solo da un inizio di EGC (byte prima 0). I callback di resize dei figli e i gestori
+    # trap possono svuotare o riscrivere il pool (Plane#erase, set_base): salta un pool vuoto, gli offset
+    # oltre il pool di adesso e la cella base, che non sta nel framebuffer. I controlli sul pool girano subito
+    # prima di ogni rilascio, dopo la lettura del framebuffer: un trap che nel frattempo riscrive il piano può
+    # aver riusato l'offset (restringe la finestra, non la chiude).
     def release_unused!(ptr, gclusters)
       return if gclusters.empty?
 
@@ -3651,7 +3642,13 @@ module Notcurses
       return if st.nil?
 
       unused = gclusters - pooled(fb_bytes(st)) - [st[:basecell][:gcluster]]
-      release_gclusters!(ptr, st, unused) { |g| egc_start?(st, g) }
+      release_gclusters!(ptr, st, unused) do |g|
+        idx = g & 0xffffff
+        # pool riletto per ogni cella: un trap lo può liberare. != 0 e non nonzero?, che chiama zero? sotto la
+        # guardia di ricorsione di Ruby: un trap che lì chiama nonzero? sullo stesso intero riceve NameError
+        pool = st[:pool]
+        !pool.null? && idx < st[:poolsize] && pool.get_uint8(idx) != 0 && (idx.zero? || pool.get_uint8(idx - 1) == 0)
+      end
     end
 
     # gcluster delle celle di ptr che tengono l'EGC nell'egcpool, letti subito prima di una chiamata C di resize
