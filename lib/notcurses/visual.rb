@@ -93,7 +93,7 @@ module Notcurses
       # @param geom [FFI::NcVgeom] struct compilata da +ncvisual_geom+
       # @raise [TypeError] se geom non è un FFI::NcVgeom
       def initialize(geom)
-        raise TypeError, "geom deve essere Notcurses::FFI::NcVgeom, non #{geom.class}" unless geom.is_a?(FFI::NcVgeom)
+        raise TypeError, "geom deve essere Notcurses::FFI::NcVgeom, non #{Util.class_name(geom)}" unless FFI::NcVgeom === geom
 
         @pixy = geom[:pixy]
         @pixx = geom[:pixx]
@@ -124,7 +124,7 @@ module Notcurses
 
       # @param other [Object] oggetto da confrontare
       # @return [Boolean]
-      def ==(other) = other.is_a?(Geometry) && other.to_h == to_h
+      def ==(other) = Geometry === other && other.to_h == to_h
       alias_method :eql?, :==
 
       # @return [Integer]
@@ -148,8 +148,11 @@ module Notcurses
     # @param context [Context] il contesto attivo
     # @param file [Boolean] true se il visual viene da +ncvisual_from_file+
     # @raise [VisualError] se ptr è NULL
+    # @raise [TypeError] se ptr non è un ::FFI::Pointer o context non è un Context
     def initialize(ptr, context, file: false)
       Util.check_ptr!(ptr, VisualError, "ncvisual*")
+      raise TypeError, "context deve essere Notcurses::Context, non #{Util.class_name(context)}" unless Context === context
+
       @ptr = ptr
       @context = context
       @owner = context
@@ -350,13 +353,17 @@ module Notcurses
     def self.from_palidx(data, rows:, cols:, palette:, rowstride: nil, pstride: 1, &block)
       Internal.context!
       Util.integer!(pstride, "pstride", 1..Util::INT32.max)
-      raise TypeError, "palette deve essere Array di Notcurses::Channel, non #{palette.class}" unless palette.is_a?(Array)
+      palette = Util.array!(palette, "palette")
       unless (1..FFI::NCPALETTESIZE).cover?(palette.size)
         raise ArgumentError, "palette ha #{palette.size} voci: ne servono da 1 a #{FFI::NCPALETTESIZE}"
       end
 
       colors = palette.each_with_index.map do |channel, i|
-        raise TypeError, "palette[#{i}] deve essere Notcurses::Channel, non #{channel.class}" unless channel.is_a?(Channel)
+        raise TypeError, "palette[#{i}] deve essere Notcurses::Channel, non #{Util.class_name(channel)}" unless Channel === channel
+
+        # valore letto con il reader del core legato e canale esatto: value, alpha e gli altri metodi della
+        # sottoclasse non girano (ICH-789)
+        channel = Channel.new(value: Util.own_value(Channel, channel))
         raise ArgumentError, "palette[#{i}] ha un indice di palette, non un colore RGB" if channel.palindex?
 
         r, g, b = channel.default? ? [255, 255, 255] : channel.rgb
@@ -392,12 +399,15 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def self.from_plane(plane, blitter:, y: 0, x: 0, rows: nil, cols: nil, &block)
       created = Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
         begy, begx, leny, lenx = Util.c_region(y, x, rows, cols)
-        ptr = FFI.ncvisual_from_plane(plane.to_ptr, Util.image_blitter_value(blitter), begy, begx, leny, lenx)
-        wrap(plane.context, ptr, "ncvisual_from_plane (blitter :default o :pixel? regione fuori dal piano? celle " \
-                                 "con glifi diversi da spazi e blocchi?)")
+        # puntatore e contesto del piano con i metodi del wrapper: to_ptr e context dell'utente non girano (ICH-789)
+        plane_ptr = Util.ptr_of(plane, Plane, "plane")
+        ctx = Util.context_of(plane)
+        ptr = FFI.ncvisual_from_plane(plane_ptr, Util.image_blitter_value(blitter), begy, begx, leny, lenx)
+        wrap(ctx, ptr, "ncvisual_from_plane (blitter :default o :pixel? regione fuori dal piano? celle " \
+                       "con glifi diversi da spazi e blocchi?)")
       end
       # il blocco gira fuori dall'operazione (ICH-541): un Fiber sospeso nel blocco non tiene in attesa lo stop
       Util.with_resource(created, &block)
@@ -497,8 +507,8 @@ module Notcurses
     def self.blit_rgba(data, plane:, rows:, cols:, rowstride: nil, **options)
       Guard.run do
         buf = Internal.pixel_buffer(data, rows, cols, 4, rowstride)
-        blit_buffer(plane, rows, cols, "ncvisual_blit", options, pixels: buf) do |vopts, src|
-          FFI.ncvisual_blit(plane.context.to_ptr, src, vopts).null? ? -1 : 0
+        blit_buffer(plane, rows, cols, "ncvisual_blit", options, pixels: buf) do |vopts, src, ctx|
+          FFI.ncvisual_blit(ctx.to_ptr, src, vopts).null? ? -1 : 0
         end
       end
     end
@@ -580,12 +590,12 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def self.blit_rgb_packed(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
       Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
         Util.uint8!(alpha, "alpha")
         buf = Internal.pixel_buffer(data, rows, cols, 3, rowstride)
-        blit_buffer(plane, rows, cols, "ncvisual_blit", options, pixels: buf, packed_alpha: alpha) do |vopts, src|
-          FFI.ncvisual_blit(plane.context.to_ptr, src, vopts).null? ? -1 : 0
+        blit_buffer(plane, rows, cols, "ncvisual_blit", options, pixels: buf, packed_alpha: alpha) do |vopts, src, ctx|
+          FFI.ncvisual_blit(ctx.to_ptr, src, vopts).null? ? -1 : 0
         end
       end
     end
@@ -622,9 +632,9 @@ module Notcurses
     # @raise [VisualError] se la funzione C fallisce
     def self.blit_buffer(plane, rows, cols, what, options, pixels:, packed_alpha: nil)
       Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
-        ctx = plane.context
+        ctx = Util.context_of(plane)
         vopts = Internal.options(ctx, plane, **options)
         vopts[:leny] = rows
         vopts[:lenx] = cols
@@ -645,10 +655,10 @@ module Notcurses
 
           # riletto (ICH-765) prima della geometria e del disegno, come in Visual#blit: la coda di Internal.options e
           # il controllo dei glifi larghi possono chiudere plane dopo che Internal.options ne ha salvato l'indirizzo
-          vopts[:n] = plane.to_ptr
+          vopts[:n] = Util.ptr_of(plane, Plane, "plane")
           Internal.keeping_glyphs_whole(ctx, plane, src, vopts) do
-            vopts[:n] = plane.to_ptr
-            yield vopts, src
+            vopts[:n] = Util.ptr_of(plane, Plane, "plane")
+            yield vopts, src, ctx
           end
         ensure
           # nessun metodo C prima della distruzione: un'eccezione asincrona al suo ritorno la salterebbe (ICH-736);
@@ -777,8 +787,9 @@ module Notcurses
           geom = FFI::NcVgeom.new
           rc = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
             # riletto (ICH-765): la coda di Internal.options e il ritaglio della regione possono chiudere plane dopo
-            # che Internal.options ne ha salvato l'indirizzo
-            vopts[:n] = plane.to_ptr if plane
+            # che Internal.options ne ha salvato l'indirizzo; il puntatore del piano si legge con i metodi del wrapper
+            # (ICH-789)
+            vopts[:n] = Util.ptr_of(plane, Plane, "plane") if plane
             r = FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom)
             geom[:pixy], geom[:pixx], geom[:begy], geom[:begx] = original if original
             r
@@ -786,7 +797,7 @@ module Notcurses
           Util.check!(rc, VisualError, "ncvisual_geom")
           # lo stesso rifiuto di blit su un piano esistente (ICH-750)
           if geom[:blitter] == FFI::NCBLIT_PIXEL && plane && !child
-            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr))
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane")))
           end
           Geometry.new(geom)
         end
@@ -960,8 +971,9 @@ module Notcurses
     def rotate(radians)
       Guard.run do
         visual_guard do
-          ptr = to_ptr
+          to_ptr # visual chiuso: ClosedError prima degli errori su radians (ICH-789)
           rads = Util.float!(radians, "radians")
+          ptr = to_ptr # riletto dopo il to_f dell'utente: il puntatore usato dal C (ICH-789)
           reshaping do
             rows, cols = Internal.pixel_dims(ptr)
             bulk = Internal.buffer(ptr, rows, cols)
@@ -1260,13 +1272,13 @@ module Notcurses
           ctx = @context
           vopts = Internal.options(ctx, plane, **options)
           Internal.child!(vopts, plane, child)
-          created = plane.nil? || child
+          created = NilClass === plane || child
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
             # riletto (ICH-765), come in geometry, prima della geometria di Internal.keeping_glyphs_whole; e di nuovo
             # prima del disegno, dopo il controllo dei glifi larghi, che esegue altro codice Ruby
-            vopts[:n] = plane.to_ptr if plane
+            vopts[:n] = Util.ptr_of(plane, Plane, "plane") if plane
             draw = lambda do
-              vopts[:n] = plane.to_ptr if plane
+              vopts[:n] = Util.ptr_of(plane, Plane, "plane") if plane
               refresh_frame!(src, "Visual#blit") unless original # la copia di una regione ha un frame suo
               FFI.ncvisual_blit(ctx.to_ptr, src, vopts)
             end
@@ -1339,13 +1351,13 @@ module Notcurses
         visual_guard do
           ctx = @context
           vopts = Internal.options(ctx, parent, **options)
-          if parent.nil? && (y.is_a?(Symbol) || x.is_a?(Symbol))
+          if NilClass === parent && (Symbol === y || Symbol === x)
             raise ArgumentError, "create_plane: y: e x: simbolici richiedono parent: (una pila non ha un genitore)"
           end
 
           # un genitore o un contesto chiuso dà ClosedError prima degli errori sulle opzioni, anche se il genitore
           # è stato chiuso dopo Internal.options, che ne ha già letto il puntatore
-          parent ? parent.to_ptr : ctx.to_ptr
+          parent ? Util.ptr_of(parent, Plane, "plane") : ctx.to_ptr
           opts, keep = Plane.build_options(context: ctx, rows: rows, cols: cols, y: y, x: x,
             margins: margins, name: name, fixed: fixed, autogrow: autogrow,
             vscroll: vscroll, resize: resize)
@@ -1353,7 +1365,7 @@ module Notcurses
           ptr = with_region(to_ptr, begy, begx, leny, lenx) do |src, original|
             # riletto (ICH-762): build_options (resize.respond_to?) e il ritaglio della regione possono chiudere
             # parent dopo Internal.options, che ne ha salvato l'indirizzo
-            vopts[:n] = parent.to_ptr if parent
+            vopts[:n] = Util.ptr_of(parent, Plane, "plane") if parent
             # i passi di ncvisualplane_create (notcurses.h:3487-3513), con il controllo di Visual#blit su un piano
             # esistente fra la creazione e il blit (ICH-764): dopo un blit :pixel degenere ncplane_destroy libera il
             # TAM con le misure del piano e il processo abortisce (visual.c:1075-1095, internal.h:777-783)
@@ -1409,10 +1421,11 @@ module Notcurses
     def subtitle_plane(parent)
       Guard.run do
         visual_guard do
-          raise TypeError, "parent deve essere Notcurses::Plane, non #{parent.class}" unless parent.is_a?(Plane)
-          raise ArgumentError, "parent appartiene a un altro contesto" unless parent.context.equal?(@context)
+          raise TypeError, "parent deve essere Notcurses::Plane, non #{Util.class_name(parent)}" unless Plane === parent
+          raise ArgumentError, "parent appartiene a un altro contesto" unless Util.context_of(parent).equal?(@context)
 
-          ptr = FFI.ncvisual_subtitle_plane(parent.to_ptr, to_ptr)
+          parent_ptr = Util.ptr_of(parent, Plane, "plane")
+          ptr = FFI.ncvisual_subtitle_plane(parent_ptr, to_ptr)
           ptr.null? ? nil : Plane.new(ptr, owned: true, context: @context)
         end
       end
@@ -1533,18 +1546,20 @@ module Notcurses
     def stream(plane: nil, timescale: 1.0, **options, &block)
       Guard.run do
         visual_guard(own_runs: 1) do # la Guard.run di stream non è un'operazione esterna
-          ptr = to_ptr
+          to_ptr # visual chiuso: ClosedError prima degli errori su timescale (ICH-789)
           reshape_free!("Visual#stream")
           raise VisualError, "stream: il visual non viene da un file (from_file/open)" unless @file
 
           scale = Util.float!(timescale, "timescale")
-          raise ArgumentError, "timescale = #{timescale} deve essere > 0" unless scale.positive?
+          raise ArgumentError, "timescale = #{scale} deve essere > 0" unless scale.positive?
+          ptr = to_ptr # riletto dopo il to_f dell'utente: il puntatore usato dal C (ICH-789)
 
           ctx = @context
           vopts = Internal.options(ctx, plane, **options)
           geom = FFI::NcVgeom.new
-          # riletto (ICH-765): la coda di Internal.options può chiudere plane dopo che ne ha salvato l'indirizzo
-          vopts[:n] = plane.to_ptr if plane
+          # riletto (ICH-765): la coda di Internal.options può chiudere plane dopo che ne ha salvato l'indirizzo;
+          # il puntatore del piano si legge con i metodi del wrapper (ICH-789)
+          vopts[:n] = Util.ptr_of(plane, Plane, "plane") if plane
           # se ncvisual_geom fallisce, fallisce anche il primo ncvisual_blit, prima del resize (visual.c:1155-1160)
           rc = FFI.ncvisual_geom(ctx.to_ptr, ptr, vopts, geom)
           blitter = rc.negative? ? nil : geom[:blitter]
@@ -1555,14 +1570,14 @@ module Notcurses
           # (ICH-775)
           raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" unless blitter
           if plane && blitter == FFI::NCBLIT_PIXEL
-            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr)) # riletto dopo ncvisual_geom (ICH-765)
+            Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane"))) # riletto (ICH-765)
             realign = stream_aligner(plane, vopts)
           end
           fn = stream_function(ctx, block, realign)
           # riletto di nuovo prima di refresh_frame!, l'ultimo passo Ruby (ICH-765): stream_aligner e stream_function
           # eseguono codice Ruby dopo la geometria. Il C copia le opzioni all'avvio e i frame dopo il primo usano la
           # copia (ffmpeg.c:501); nel blocco i piani non si chiudono
-          vopts[:n] = plane.to_ptr if plane
+          vopts[:n] = Util.ptr_of(plane, Plane, "plane") if plane
           refresh_frame!(ptr, "Visual#stream") # il segno durante lo stream lo scrive stream_function
           errors = ctx.callback_errors.size
           @stream_depth = ctx.thread_callback_depth # i callback aperti dallo stream sono più profondi
@@ -1712,17 +1727,22 @@ module Notcurses
     # quello fatto dentro il C da un callback di resize non conta sugli assi
     # simbolici, come nel blit. nil se y: e x: non sono simbolici.
     def stream_aligner(plane, vopts)
-      aligns = Internal.unalign!(vopts)
-      return if aligns.all?(FFI::NCALIGN_UNALIGNED)
+      Guard.run do
+        aligns = Internal.unalign!(vopts)
+        next if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
-      area, last = plane.dims, plane.yx
-      shift = [0, 0]
-      lambda do |phase|
-        next if plane.closed?
-        next last = plane.yx if phase == :block_done
+        area = Internal.plane_dims(Util.ptr_of(plane, Plane, "plane"))
+        last = Internal.plane_yx(Util.ptr_of(plane, Plane, "plane"))
+        shift = [0, 0]
+        lambda do |phase|
+          Guard.run do
+            next if Internal.plane_closed?(plane)
+            next last = Internal.plane_yx(Util.ptr_of(plane, Plane, "plane")) if phase == :block_done
 
-        moved = Internal.moved_since(plane, last, aligns)
-        shift = Internal.align_in!(plane, area, aligns, shift.zip(moved).map(&:sum))
+            moved = Internal.moved_since(plane, last, aligns)
+            shift = Internal.align_in!(plane, area, aligns, shift.zip(moved).map(&:sum))
+          end
+        end
       end
     end
 
@@ -1840,7 +1860,7 @@ module Notcurses
       # crash alla distruzione (details NULL, ffmpeg.c:735).
       def context!
         ctx = Notcurses.active_context
-        return ctx if ctx.is_a?(Context) && !ctx.closed?
+        return ctx if Context === ctx && !ctx.closed?
 
         raise ClosedError, "nessun Notcurses::Context attivo: un Visual si crea solo con un contesto aperto"
       end
@@ -1850,15 +1870,15 @@ module Notcurses
         no_degrade: false, blend: false, no_interpolate: false, transcolor: nil)
         Guard.run do
           vopts = FFI::NcVisualOptions.new
-          unless plane.nil?
-            raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
-            raise ArgumentError, "plane appartiene a un altro contesto" unless plane.context.equal?(ctx)
+          unless NilClass === plane
+            raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+            raise ArgumentError, "plane appartiene a un altro contesto" unless Util.context_of(plane).equal?(ctx)
 
-            vopts[:n] = plane.to_ptr
+            vopts[:n] = Util.ptr_of(plane, Plane, "plane")
           end
           vopts[:y], vflag = Plane.position(y, "y", %i[top center bottom], FFI::NCVISUAL_OPTION_VERALIGNED)
           vopts[:x], hflag = Plane.position(x, "x", %i[left center right], FFI::NCVISUAL_OPTION_HORALIGNED)
-          raise ArgumentError, "y: e x: simbolici richiedono plane:" if plane.nil? && (vflag | hflag).positive?
+          raise ArgumentError, "y: e x: simbolici richiedono plane:" if NilClass === plane && (vflag | hflag).positive?
 
           vopts[:scaling] = Util.scale_value(scale)
           vopts[:blitter] = Util.image_blitter_value(blitter)
@@ -1868,7 +1888,7 @@ module Notcurses
             Util.flag(no_degrade, FFI::NCVISUAL_OPTION_NODEGRADE, "no_degrade") |
             Util.flag(blend, FFI::NCVISUAL_OPTION_BLEND, "blend") |
             Util.flag(no_interpolate, FFI::NCVISUAL_OPTION_NOINTERPOLATE, "no_interpolate")
-          unless transcolor.nil?
+          unless NilClass === transcolor
             vopts[:transcolor] = Util.integer!(transcolor, "transcolor", 0..0xffffff)
             flags |= FFI::NCVISUAL_OPTION_ADDALPHA
           end
@@ -1879,10 +1899,30 @@ module Notcurses
 
       def child!(vopts, plane, child)
         return unless Util.bool!(child, "child")
-        raise ArgumentError, "child: true richiede plane: (il genitore del piano nuovo)" if plane.nil?
+        raise ArgumentError, "child: true richiede plane: (il genitore del piano nuovo)" if NilClass === plane
 
         vopts[:flags] |= FFI::NCVISUAL_OPTION_CHILDPLANE
       end
+
+      # Dimensioni [righe, colonne] di un piano sul puntatore dato (ncplane_dim_yx): Visual non chiama dims di un piano
+      # ricevuto, che rilegge to_ptr del piano (ICH-789).
+      def plane_dims(ptr)
+        rows = ::FFI::MemoryPointer.new(:uint)
+        cols = ::FFI::MemoryPointer.new(:uint)
+        FFI.ncplane_dim_yx(ptr, rows, cols)
+        [rows.read_uint, cols.read_uint]
+      end
+
+      # Posizione [riga, colonna] di un piano sul puntatore dato (ncplane_yx): come {plane_dims} (ICH-789).
+      def plane_yx(ptr)
+        y = ::FFI::MemoryPointer.new(:int)
+        x = ::FFI::MemoryPointer.new(:int)
+        FFI.ncplane_yx(ptr, y, x)
+        [y.read_int, x.read_int]
+      end
+
+      # Stato chiuso di un piano ricevuto: Plane#closed? del wrapper, non un closed? ridefinito sul piano (ICH-789).
+      def plane_closed?(plane) = Plane.instance_method(:closed?).bind_call(plane)
 
       # Esegue il blocco, che disegna il ncvisual* src su plane con vopts,
       # dentro {Plane#keeping_glyphs_whole} sul rettangolo di celle del blit
@@ -1922,28 +1962,37 @@ module Notcurses
 
           # dopo ncvisual_geom le chiamate C sul piano rileggono il suo puntatore, non vopts[:n] (ICH-765)
           if geom[:blitter] == FFI::NCBLIT_PIXEL
-            ctx.check_not_rotating!("il blit :pixel", vopts[:n].address)
-            check_pixel_fit!(geom, FFI.ncplane_dim_x(plane.to_ptr))
+            # riletto dopo ncvisual_geom (ICH-765): check_not_rotating! usa l'indirizzo di questa rilettura (ICH-789)
+            ptr = Util.ptr_of(plane, Plane, "plane")
+            ctx.check_not_rotating!("il blit :pixel", ptr.address)
+            check_pixel_fit!(geom, FFI.ncplane_dim_x(ptr))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
-            area, origin = plane.dims, plane.yx if symbolic
+            if symbolic
+              # misure e posizione con la FFI sul puntatore di Util.ptr_of: dims e yx del piano ricevuto sono
+              # metodi ridefinibili (ICH-789)
+              area = plane_dims(Util.ptr_of(plane, Plane, "plane"))
+              origin = plane_yx(Util.ptr_of(plane, Plane, "plane"))
+            end
             begin
               result = yield
               drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
-              align_in!(plane, area, aligns, moved_since(plane, origin, aligns)) if symbolic && drawn && !plane.closed?
+              if symbolic && drawn && !plane_closed?(plane)
+                align_in!(plane, area, aligns, moved_since(plane, origin, aligns))
+              end
               next result
             ensure
-              plane.clear_cut_lefts! unless plane.closed?
+              plane.clear_cut_lefts! unless plane_closed?(plane)
             end
           end
 
           y = vopts[:y]
           x = vopts[:x]
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_VERALIGNED) != 0
-            y = FFI.ncplane_valign(plane.to_ptr, y, geom[:rpixy] / geom[:scaley])
+            y = FFI.ncplane_valign(Util.ptr_of(plane, Plane, "plane"), y, geom[:rpixy] / geom[:scaley])
           end
           if (vopts[:flags] & FFI::NCVISUAL_OPTION_HORALIGNED) != 0
-            x = FFI.ncplane_halign(plane.to_ptr, x, geom[:rpixx] / geom[:scalex])
+            x = FFI.ncplane_halign(Util.ptr_of(plane, Plane, "plane"), x, geom[:rpixx] / geom[:scalex])
           end
           braille = geom[:blitter] == FFI::NCBLIT_BRAILLE
           plane.keeping_glyphs_whole(y, x, geom[:rcelly], geom[:rcellx], all: braille, &block)
@@ -2023,7 +2072,11 @@ module Notcurses
       # chiamata C, che sugli assi simbolici non conta (vale l'area di prima).
       # @return [Array(Integer, Integer)]
       def moved_since(plane, before, aligns)
-        plane.yx.zip(before, aligns).map { |now, was, align| (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - was }
+        Guard.run do
+          plane_yx(Util.ptr_of(plane, Plane, "plane")).zip(before, aligns).map do |now, was, align|
+            (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - was
+          end
+        end
       end
 
       # Sposta plane, appena ridotto al bitmap, dove gli allineamenti di
@@ -2036,14 +2089,19 @@ module Notcurses
       # resta).
       # @return [Array(Integer, Integer)] lo spostamento dall'inizio dell'area
       def align_in!(plane, area, aligns, shift)
-        return shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
+        Guard.run do
+          next shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
-        offset = plane.dims.zip(area, aligns).map do |size, avail, align|
-          (align == FFI::NCALIGN_UNALIGNED) ? 0 : [FFI.notcurses_align(avail, align, size), 0].max
+          offset = plane_dims(Util.ptr_of(plane, Plane, "plane")).zip(area, aligns).map do |size, avail, align|
+            (align == FFI::NCALIGN_UNALIGNED) ? 0 : [FFI.notcurses_align(avail, align, size), 0].max
+          end
+          dy, dx = offset.zip(shift).map { |now, before| now - before }
+          unless dy.zero? && dx.zero?
+            ptr = Util.ptr_of(plane, Plane, "plane")
+            Util.check!(FFI.ncplane_move_rel(ptr, dy, dx), PlaneError, "ncplane_move_rel")
+          end
+          offset
         end
-        dy, dx = offset.zip(shift).map { |now, before| now - before }
-        plane.move_rel(dy, dx) unless dy.zero? && dx.zero?
-        offset
       end
 
       # Dimensioni in pixel tali che ogni dimensione in byte del C (righe di
@@ -2060,8 +2118,10 @@ module Notcurses
       # mai oltre il buffer e non riceve stride che gestisce male.
       # @return [::FFI::MemoryPointer]
       def pixel_buffer(data, rows, cols, bpp, stride)
-        raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
+        # String === e copia del core: is_a?, bytesize e byteslice dell'argomento sono codice dell'utente (ICH-789)
+        raise TypeError, "data deve essere String, non #{Util.class_name(data)}" unless String === data
 
+        data = String.new(data)
         dims!(rows, cols, bpp)
         line = cols * bpp
         stride = Util.integer!(stride || line, "rowstride", line..Util::INT32.max)

@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require "notcurses"
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Pixel do
   let(:ffi) { Notcurses::FFI }
@@ -48,5 +48,12 @@ RSpec.describe Notcurses::Pixel do
     expect(described_class.rgb(1, 2, 3)).to eq(described_class.rgb(1, 2, 3))
     expect(described_class.rgb(1, 2, 3).hash).to eq(described_class.rgb(1, 2, 3).hash)
     expect(described_class.rgb(1, 2, 3)).not_to eq(described_class.rgb(1, 2, 4))
+  end
+
+  # finding 6 della review della PR #98 (ICH-789): == chiedeva is_a? e value all'argomento
+  it "== rifiuta un oggetto che si dichiara Pixel senza chiamarne i metodi (ICH-789)" do
+    liar = NcHelpers::Hostile.new(is_a?: true, value: described_class.rgb(1, 2, 3).value)
+    expect(described_class.rgb(1, 2, 3) == liar).to be(false)
+    expect(liar.calls).to be_empty
   end
 end

@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-require "notcurses"
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Channel do
   let(:rng) { Random.new(20_261_025) }
@@ -112,6 +112,15 @@ RSpec.describe Notcurses::Channel do
     expect(described_class.palindex(3).inspect).to include("palindex=3")
     expect(described_class.default.inspect).to include("default")
   end
+
+  # ICH-789: == chiama is_a? dell'argomento; un oggetto che si dichiara Channel arriva a value.
+  describe "oggetti dell'utente (ICH-789)" do
+    it "== rifiuta un oggetto che si dichiara Channel senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true, value: 0)
+      expect(described_class.rgb(1, 2, 3) == liar).to be(false)
+      expect(liar.calls).to be_empty
+    end
+  end
 end
 
 RSpec.describe Notcurses::Channels do
@@ -193,5 +202,76 @@ RSpec.describe Notcurses::Channels do
     expect(described_class.combine(white, navy)).to eq(described_class.combine(white, navy))
     expect(described_class.combine(white, navy).hash).to eq(described_class.combine(white, navy).hash)
     expect(described_class.combine(white, navy)).not_to eq(described_class.combine(navy, white))
+  end
+
+  # ICH-789: combine, with_channels e with_fg/with_bg chiamavano is_a? e value dell'argomento; un oggetto che si
+  # dichiara Channel/Channels o una sottoclasse con value ridefinito arrivava al C con il valore dell'utente.
+  describe "oggetti dell'utente (ICH-789)" do
+    it "== rifiuta un oggetto che si dichiara Channels senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true, value: 0)
+      expect(described_class.new == liar).to be(false)
+      expect(liar.calls).to be_empty
+    end
+
+    it ".combine rifiuta oggetti che si dichiarano Channel senza chiamarne i metodi" do
+      real = Notcurses::Channel.default
+      fg = NcHelpers::Hostile.new(is_a?: true, value: 0)
+      expect { described_class.combine(fg, real) }
+        .to raise_error(TypeError, "fg deve essere Notcurses::Channel, non NcHelpers::Hostile")
+      expect(fg.calls).to be_empty
+      bg = NcHelpers::Hostile.new(is_a?: true, value: 0)
+      expect { described_class.combine(real, bg) }
+        .to raise_error(TypeError, "bg deve essere Notcurses::Channel, non NcHelpers::Hostile")
+      expect(bg.calls).to be_empty
+    end
+
+    it ".combine legge @value di una sottoclasse di Channel senza chiamarne value" do
+      evil = Class.new(Notcurses::Channel) { def value = raise("value dell'utente") }.new(value: 0x1234_5678)
+      expect(described_class.combine(evil, Notcurses::Channel.default).value)
+        .to eq(Notcurses::FFI.ncchannels_combine(0x1234_5678, 0))
+    end
+
+    it ".combine rifiuta una sottoclasse di Channel con @value non valido senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new
+      unchecked = Class.new(Notcurses::Channel) { def initialize(value) = @value = value }.new(liar)
+      expect { described_class.combine(unchecked, Notcurses::Channel.default) }
+        .to raise_error(TypeError, /fg deve essere Integer/)
+      expect(liar.calls).to be_empty
+    end
+
+    it "#with_channels rifiuta un oggetto che si dichiara Channels senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true, value: 0)
+      expect { described_class.new.with_channels(liar) }
+        .to raise_error(TypeError, "other deve essere Notcurses::Channels, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "#with_channels legge @value di una sottoclasse di Channels senza chiamarne value" do
+      base = described_class.new(value: 0x0102_0304_0506_0708)
+      evil = Class.new(described_class) { def value = raise("value dell'utente") }.new(value: 0x1122_3344_5566_7788)
+      expect(base.with_channels(evil)).to eq(base.with_channels(described_class.new(value: 0x1122_3344_5566_7788)))
+    end
+
+    it "#with_channels rifiuta una sottoclasse di Channels con @value non valido senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new
+      unchecked = Class.new(described_class) { def initialize(value) = @value = value }.new(liar)
+      expect { described_class.new.with_channels(unchecked) }
+        .to raise_error(TypeError, /other deve essere Integer/)
+      expect(liar.calls).to be_empty
+    end
+
+    it "with_fg e with_bg leggono @value di una sottoclasse di Channel senza chiamarne value" do
+      evil = Class.new(Notcurses::Channel) { def value = raise("value dell'utente") }.new(value: 0x1234_5678)
+      expect(described_class.new.with_fg(evil).value)
+        .to eq(described_class.new.with_fg(Notcurses::Channel.new(value: 0x1234_5678)).value)
+    end
+
+    it "with_fg rifiuta una sottoclasse di Channel con @value non valido senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new
+      unchecked = Class.new(Notcurses::Channel) { def initialize(value) = @value = value }.new(liar)
+      expect { described_class.new.with_fg(unchecked) }
+        .to raise_error(TypeError, /channel deve essere Integer/)
+      expect(liar.calls).to be_empty
+    end
   end
 end

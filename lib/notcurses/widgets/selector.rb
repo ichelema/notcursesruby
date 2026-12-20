@@ -63,14 +63,14 @@ module Notcurses
       op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
       Guard.run do
         claim_plane!(plane)
-        ctx = plane.context
+        ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("Selector.new", WidgetError)
         pairs = item_pairs(items)
         keep = [] # MemoryPointer delle stringhe: il C le copia durante la chiamata
         opts = FFI::NcSelectorOptions.new
-        opts[:title] = c_text(title.nil? ? nil : text!(title, "title"), keep)
-        opts[:secondary] = c_text(secondary.nil? ? nil : text!(secondary, "secondary"), keep)
-        opts[:footer] = c_text(footer.nil? ? nil : text!(footer, "footer"), keep)
+        opts[:title] = c_text((NilClass === title) ? nil : text!(title, "title"), keep)
+        opts[:secondary] = c_text((NilClass === secondary) ? nil : text!(secondary, "secondary"), keep)
+        opts[:footer] = c_text((NilClass === footer) ? nil : text!(footer, "footer"), keep)
         # una voce azzerata in più (option NULL) termina il vettore
         vec = ::FFI::MemoryPointer.new(FFI::NcSelectorItem, pairs.size + 1)
         pairs.each_with_index do |(option, desc), i|
@@ -86,7 +86,7 @@ module Notcurses
         opts[:titlechannels] = Util.channels_value(title_channels, "title_channels")
         opts[:footchannels] = Util.channels_value(foot_channels, "foot_channels")
         opts[:boxchannels] = Util.channels_value(box_channels, "box_channels")
-        ptr = FFI.ncselector_create(plane.to_ptr, opts)
+        ptr = FFI.ncselector_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
@@ -117,12 +117,12 @@ module Notcurses
     # @raise [ClosedError] se il selettore è chiuso
     def add_item(option, desc: nil)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori degli argomenti (ICH-789)
         keep = []
         item = FFI::NcSelectorItem.new
         item[:option] = c_text(text!(option, "option"), keep)
-        item[:desc] = c_text(desc.nil? ? nil : text!(desc, "desc"), keep)
-        rc = FFI.ncselector_additem(ptr, item)
+        item[:desc] = c_text((NilClass === desc) ? nil : text!(desc, "desc"), keep)
+        rc = FFI.ncselector_additem(to_ptr, item)
         @context.raise_callback_errors!
         Util.check!(rc, WidgetError, "ncselector_additem")
         self
@@ -162,11 +162,11 @@ module Notcurses
     # @raise [ClosedError] se il selettore è chiuso
     def offer_input(input)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(input)
         return false if ni.nil?
 
-        FFI.ncselector_offer_input(ptr, ni)
+        FFI.ncselector_offer_input(to_ptr, ni)
       end
     end
 
@@ -180,17 +180,16 @@ module Notcurses
     # @return [Array<Array(String, String)>] coppie validate [opzione,
     #   descrizione o nil]
     def item_pairs(items)
-      items = items.to_a if items.is_a?(Hash)
-      raise TypeError, "items deve essere un Array o un Hash, non #{items.class}" unless items.is_a?(Array)
-
-      items.each_with_index.map do |item, i|
-        item = [item] if item.is_a?(String)
-        unless item.is_a?(Array) && item.size.between?(1, 2)
-          raise TypeError, "items[#{i}] deve essere una String o [opzione, descrizione], non #{item.inspect}"
+      item_list(items).each_with_index.map do |item, i|
+        item = [item] if String === item
+        item = Util.array!(item, "items[#{i}]") if Array === item
+        unless Array === item && item.size.between?(1, 2)
+          raise TypeError, "items[#{i}] deve essere una String o [opzione, descrizione], non #{Util.shown(item)}"
         end
 
         option, desc = item
-        [text!(option, "items[#{i}] (opzione)"), desc.nil? ? nil : text!(desc, "items[#{i}] (descrizione)")]
+        [text!(option, "items[#{i}] (opzione)"),
+          (NilClass === desc) ? nil : text!(desc, "items[#{i}] (descrizione)")]
       end
     end
   end

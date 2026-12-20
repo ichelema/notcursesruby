@@ -6,6 +6,65 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
+# Evento finto che si dichiara Notcurses::Input e chiude il reader quando risponde (ICH-789).
+class ReaderFakeInput
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+
+  def id
+    @calls << :id
+    @hook&.call
+    0x61
+  end
+
+  def release? = false
+  def modifiers = 0
+  def eff_text = "a"
+
+  def to_ffi
+    @calls << :to_ffi
+    Notcurses::Input.synthesize(0x61).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+class ReaderHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def id
+    @hook.call
+    super
+  end
+end
+
+# String con inspect che chiude il reader: il messaggio di write non deve chiamarlo (ICH-789).
+class ReaderInspectingString < NcHelpers::RecordingString
+  def initialize(str, hook)
+    @hook = hook
+    super(str)
+  end
+
+  def inspect
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Reader do
   let(:key) { Notcurses::Key }
 
@@ -33,6 +92,20 @@ RSpec.describe Notcurses::Reader do
 
     def new_reader(rows: 2, cols: 10, **opts, &block) = described_class.open(new_plane(rows: rows, cols: cols), **opts, &block)
 
+    # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+    # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+    # che il metodo dell'utente non giri.
+    def watch_to_ptr(plane)
+      real = plane.to_ptr
+      plane.instance_variable_set(:@user_to_ptr_calls, [])
+      plane.instance_variable_set(:@real_ptr, real)
+      plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+        __FILE__, __LINE__ - 1)
+      plane
+    end
+
+    def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
     it "new prende possesso del piano, lo svuota e crea il piano nascosto del testo" do
       plane = new_plane
       Notcurses::FFI.ncplane_putstr_yx(plane.to_ptr, 0, 0, "vecchio")
@@ -59,6 +132,58 @@ RSpec.describe Notcurses::Reader do
         reader.write("e\u0301漢") # un grapheme di due codepoint e un glifo largo
         expect(reader.contents).to eq("e\u0301漢")
         expect(reader.write("")).to equal(reader)
+      end
+    end
+
+    # ICH-789: write mostrava i byte originali con inspect dell'argomento: una sottoclasse di String poteva chiudere il
+    # reader mentre rispondeva. Ora il messaggio usa String#inspect del core, senza chiamare l'argomento.
+    it "write mostra i byte originali nel messaggio senza chiamare inspect dell'argomento (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        hook_calls = []
+        text = ReaderInspectingString.new("\xC3\xA9\x01".b, lambda do
+          hook_calls << :inspect
+          reader.close
+        end)
+        expect { reader.write(text) }
+          .to raise_error(ArgumentError, 'text = "\xC3\xA9\x01" contiene caratteri di controllo')
+        expect([text.calls, hook_calls]).to eq([[], []])
+        expect(reader).not_to be_closed
+      end
+    end
+
+    # ICH-789: cursor e no_cmd_keys passavano a Util.flag/Util.bool!, che chiama inspect dell'argomento nel messaggio:
+    # un inspect che chiude il piano lo lasciava chiuso. Ora boolean! mostra la classe senza chiamare metodi.
+    it "new rifiuta cursor e no_cmd_keys non booleani senza chiamare metodi dell'argomento (ICH-789)" do
+      %i[no_cmd_keys cursor].each do |field|
+        plane = new_plane(rows: 1, cols: 5)
+        hostile = NcHelpers::Hostile.new(inspect: "x") { |name| plane.close if name == :inspect }
+        expect { described_class.new(plane, **{field => hostile}) }
+          .to raise_error(TypeError, "#{field} deve essere true o false, non #<NcHelpers::Hostile>")
+        expect(hostile.calls).to be_empty
+        expect(plane).not_to be_closed
+        plane.close
+      end
+    end
+
+    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        fake = ReaderFakeInput.new { reader.close }
+        expect(Notcurses::FFI).not_to receive(:ncreader_write_egc)
+        expect { reader.offer_input(fake) }
+          .to raise_error(TypeError, "input deve essere Notcurses::Input, non ReaderFakeInput")
+        expect(fake.calls).to be_empty
+        expect(reader).not_to be_closed
+      end
+    end
+
+    # ICH-789: un Input vero con id ridefinito (sottoclasse) girava dentro redraw, dopo prepare!: chiudendo il reader,
+    # il C riceveva il puntatore liberato (ncreader_write_egc). Ora l'evento si legge prima di redraw.
+    it "offer_input legge l'evento prima del ridisegno e una chiusura in id dà ClosedError (ICH-789)" do
+      new_reader(rows: 1, cols: 5) do |reader|
+        event = ReaderHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { reader.close })
+        expect(Notcurses::FFI).not_to receive(:ncreader_write_egc)
+        expect { reader.offer_input(event) }.to raise_error(Notcurses::ClosedError)
       end
     end
 
@@ -460,6 +585,23 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
+    # ICH-789: contents legge la vista con la FFI (non con Plane#contents); una cella che ncplane_at_yx_cell non copia
+    # (egcpool pieno, ICH-490) si legge con ncplane_at_yx, come in Plane#contents.
+    it "contents legge con ncplane_at_yx una cella che ncplane_at_yx_cell non copia" do
+      new_reader(rows: 1, cols: 4) do |reader|
+        reader.write("ab")
+        failed = false
+        allow(Notcurses::FFI).to receive(:ncplane_at_yx_cell).and_wrap_original do |m, *args|
+          next m.call(*args) if failed
+
+          failed = true
+          -1
+        end
+        expect(reader.contents).to eq("ab")
+        expect(failed).to be(true)
+      end
+    end
+
     it "uno spostamento fallito del cursore della vista solleva WidgetError prima della chiamata C" do
       new_reader(rows: 1, cols: 8) do |reader|
         reader.write("abc")
@@ -712,6 +854,47 @@ RSpec.describe Notcurses::Reader do
       expect { parent.resize(4, 4) }.to raise_error(Notcurses::WidgetError, /callback/)
       parent.family_destroy
       target.close
+    end
+
+    # ICH-789: initialize, contents, clear, offer_input, put_egc, moved?, wrap_backspace e rewind_wide_backspace
+    # leggevano scrolling?, autogrow?, dims, cursor, contents e abs_yx sul piano ricevuto: metodi di Plane che
+    # chiamano to_ptr. Ora le letture sono FFI dirette su Util.ptr_of.
+    describe "piano con to_ptr ridefinito (ICH-789)" do
+      it "new legge scrolling, autogrow, dims e cursor con la FFI diretta, senza to_ptr" do
+        plane = watch_to_ptr(new_plane)
+        reader = described_class.new(plane)
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+        expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+      end
+
+      it "contents, clear, write, move_right e offer_input leggono contenuto e cursore senza to_ptr" do
+        reader = new_reader(rows: 2, cols: 5)
+        plane = reader.plane
+        watch_to_ptr(plane)
+        expect(reader.contents).to eq("")
+        expect(reader.write("ab")).to equal(reader)
+        expect(reader.move_right).to be(true)
+        expect(reader.clear).to equal(reader)
+        expect(reader.offer_input(ev(key::DOWN))).to be(true)
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+      end
+
+      it "wrap_backspace e rewind_wide_backspace leggono abs_yx con la FFI diretta, senza to_ptr" do
+        reader = new_reader(rows: 2, cols: 5, cursor: true)
+        plane = reader.plane
+        watch_to_ptr(plane)
+        reader.write("a")
+        reader.move_left
+        reader.move_down
+        expect(reader.offer_input(ev(key::BACKSPACE))).to be(true)
+        reader.clear
+        reader.write("漢a")
+        2.times { expect(reader.offer_input(ev(key::BACKSPACE))).to be(true) }
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+      end
     end
   end
 

@@ -284,7 +284,7 @@ module Notcurses
     # @return [Boolean] value
     # @raise [TypeError] se value non è true o false
     def bool!(value, name)
-      raise TypeError, "#{name} deve essere true o false, non #{value.inspect}" unless [true, false].include?(value)
+      raise TypeError, "#{name} deve essere true o false, non #{shown(value)}" unless [true, false].include?(value)
 
       value
     end
@@ -348,18 +348,80 @@ module Notcurses
       ::FFI::MemoryPointer.from_string(string!(value, name))
     end
 
-    # @param klass [Class] classe attesa
+    # Copia di un Array dell'utente in un Array del core, prima di usarlo dopo
+    # la lettura di un puntatore: +Array.new+ non chiama i metodi della
+    # sottoclasse né i metodi singleton (ICH-789).
+    # @param value [Object] valore da controllare
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [Array] copia del core con gli stessi elementi
+    # @raise [TypeError] se value non è Array
+    def array!(value, name)
+      raise TypeError, "#{name} deve essere Array, non #{class_name(value)}" unless Array === value
+
+      Array.new(value)
+    end
+
+    # Come {array!}, per un Hash: +Hash#update+ su un Hash vuoto del core non
+    # chiama i metodi della sottoclasse né i metodi singleton (ICH-789).
+    # @param value [Object] valore da controllare
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [Hash] copia del core con le stesse coppie
+    # @raise [TypeError] se value non è Hash
+    def hash!(value, name)
+      raise TypeError, "#{name} deve essere Hash, non #{class_name(value)}" unless Hash === value
+
+      {}.update(value)
+    end
+
+    # Come +Array(value)+, senza chiamare +to_ary+ o +to_a+ dell'argomento: un
+    # Array (anche sottoclasse) diventa una copia del core, nil un Array vuoto,
+    # ogni altro valore un Array con quel solo elemento (ICH-789).
+    # @param value [Object] un valore o un Array di valori
+    # @return [Array]
+    def list(value)
+      case value
+      when Array then Array.new(value)
+      when NilClass then []
+      else [value]
+      end
+    end
+
+    # @param value [Object] oggetto del wrapper (o +nil+ se nil_ok)
+    # @param klass [Class] classe attesa, con {Resource}
     # @param name [String] nome usato nel messaggio d'errore
     # @param nil_ok [Boolean] se true, nil diventa NULL
-    # @param value [Object] oggetto con +to_ptr+ (o +nil+ se nil_ok)
     # @return [::FFI::Pointer]
-    # @raise [TypeError] se value non è un'istanza di klass
+    # @raise [TypeError] se value non è un'istanza di klass, o il suo @ptr non è
+    #   un ::FFI::Pointer non NULL
+    # @raise [ClosedError] se value o il suo proprietario sono chiusi
     def ptr_of(value, klass, name, nil_ok: false)
       # Module#=== e non nil? o is_a?: un oggetto che mente passerebbe il suo to_ptr al C (ICH-780)
       return ::FFI::Pointer::NULL if nil_ok && NilClass === value
       raise TypeError, "#{name} deve essere #{klass.name}, non #{class_name(value)}" unless klass === value
 
-      value.to_ptr
+      # closed? e @ptr si leggono con i metodi del wrapper: un to_ptr o un closed? ridefinito (sottoclasse o
+      # singleton) è codice dell'utente e può chiudere l'oggetto e restituire il puntatore liberato (ICH-789)
+      raise ClosedError, "#{class_name(value)}: oggetto già chiuso" if klass.instance_method(:closed?).bind_call(value)
+
+      ptr = Kernel.instance_method(:instance_variable_get).bind_call(value, :@ptr)
+      unless ::FFI::Pointer === ptr
+        raise TypeError, "#{name}: #{class_name(value)} non ha un puntatore C valido (#{class_name(ptr)})"
+      end
+      raise TypeError, "#{name}: #{class_name(value)} ha un puntatore C NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
+
+      ptr
+    end
+
+    # Contesto di un piano ricevuto come argomento: si legge dall'ivar con il
+    # metodo del core legato, non con +context+ (un metodo ridefinito può
+    # chiudere il piano, ICH-789).
+    # @param plane [Plane] piano ricevuto
+    # @return [Context] contesto del piano
+    # @raise [TypeError] se plane non è un Notcurses::Plane
+    def context_of(plane)
+      raise TypeError, "plane deve essere Notcurses::Plane, non #{class_name(plane)}" unless Plane === plane
+
+      Kernel.instance_method(:instance_variable_get).bind_call(plane, :@context)
     end
 
     # Il testo spezzato dopo ogni grapheme cluster con uno ZWJ (U+200D):
@@ -394,7 +456,7 @@ module Notcurses
         cols = FFI.ncstrwidth(seg, validbytes, nil)
         if cols.negative?
           raise ArgumentError,
-            "text = #{text.inspect}: notcurses non riesce a misurare il testo dal byte #{offset + validbytes.read_int}"
+            "text = #{shown(text)}: notcurses non riesce a misurare il testo dal byte #{offset + validbytes.read_int}"
         end
 
         offset += seg.bytesize
@@ -504,9 +566,13 @@ module Notcurses
     # @param error [Class] eccezione da sollevare
     # @param what [String] nome della funzione C, per il messaggio d'errore
     # @return [::FFI::Pointer] ptr
-    # @raise [error] se ptr è NULL
+    # @raise [error] se ptr è nil o NULL
+    # @raise [TypeError] se ptr non è nil né un ::FFI::Pointer
     def check_ptr!(ptr, error, what)
-      raise error, "#{what} ha restituito NULL" if ptr.nil? || ptr.null?
+      # NilClass === e ::FFI::Pointer === non chiamano nil? o null? dell'argomento (ICH-789)
+      raise error, "#{what} ha restituito NULL" if NilClass === ptr
+      raise TypeError, "#{what}: #{class_name(ptr)} non è ::FFI::Pointer" unless ::FFI::Pointer === ptr
+      raise error, "#{what} ha restituito NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
 
       ptr
     end
@@ -521,6 +587,22 @@ module Notcurses
 
     # --- simboli <-> costanti C ---
 
+    # Testo di un argomento per un messaggio d'errore, senza chiamarne metodi:
+    # una String (anche sottoclasse) mostra i byte originali con
+    # String#inspect legato; i valori del core con inspect; ogni altro oggetto
+    # con la classe (ICH-773, ICH-780, ICH-789).
+    # @param value [BasicObject] valore da mostrare
+    # @return [String]
+    def shown(value)
+      # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
+      # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
+      case value
+      when String then String.instance_method(:inspect).bind_call(value) # a ogni chiamata, per i Ractor (ICH-780)
+      when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
+      else "#<#{class_name(value)}>"
+      end
+    end
+
     # Simbolo della tabella, oppure una delle costanti C intere della tabella.
     # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C
     # @param value [Symbol, Integer] simbolo o costante C
@@ -534,14 +616,7 @@ module Notcurses
       found = table[value] if Symbol === value
       return found if found
 
-      # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
-      # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
-      shown = case value
-      when String then String.instance_method(:inspect).bind_call(value) # a ogni chiamata, per i Ractor (ICH-780)
-      when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
-      else "#<#{class_name(value)}>"
-      end
-      raise ArgumentError, "#{name} = #{shown} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
+      raise ArgumentError, "#{name} = #{shown(value)} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
     end
 
     # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C
@@ -665,8 +740,9 @@ module Notcurses
       case styles
       when Integer then uint16!(styles, "styles")
       when Symbol then enum_value(STYLES, styles, "styles")
-      when Array then styles.reduce(0) { |mask, s| mask | enum_value(STYLES, s, "styles") }
-      else raise TypeError, "styles deve essere Integer, Symbol o Array di Symbol, non #{styles.class}"
+      # la copia del core e class_name: il reduce o il class di un argomento dell'utente sono codice dell'utente (ICH-789)
+      when Array then Array.new(styles).reduce(0) { |mask, s| mask | enum_value(STYLES, s, "styles") }
+      else raise TypeError, "styles deve essere Integer, Symbol o Array di Symbol, non #{class_name(styles)}"
       end
     end
 
@@ -674,8 +750,8 @@ module Notcurses
     # sola maschera.
     # @param list [Array<Integer, Symbol, Array<Symbol>>] stili
     # @return [Integer]
-    # @raise [TypeError, ArgumentError] se uno stile non è valido
-    def styles_mask(list) = list.reduce(0) { |mask, s| mask | styles_value(s) }
+    # @raise [TypeError, ArgumentError] se list non è Array o uno stile non è valido
+    def styles_mask(list) = array!(list, "styles").reduce(0) { |mask, s| mask | styles_value(s) }
 
     # @param mask [Integer] maschera di stili
     # @return [Array<Symbol>] stili attivi nella maschera

@@ -146,6 +146,57 @@ RSpec.describe Notcurses::Subprocess do
       expect { described_class.new(closed, "true") { nil } }.to raise_error(Notcurses::ClosedError)
     end
 
+    # ICH-789: plane.is_a?(Plane), env.nil?/env.is_a?(Hash), key.inspect sono codice dell'argomento; il puntatore del
+    # piano si legge con Util.ptr_of e l'Hash di env si copia con Util.hash!.
+    it "rifiuta plane, env e chiavi di env ospiti senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true, nil?: true)
+      expect { described_class.new(liar, "true") { nil } }
+        .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+      expect { described_class.new(plane, "true", env: liar) { nil } }
+        .to raise_error(TypeError, "env deve essere Hash, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+      key = +"A=B"
+      key.instance_variable_set(:@seen, [])
+      key.singleton_class.module_eval("def inspect\n  @seen << :inspect\n  super\nend", __FILE__, __LINE__)
+      expect { described_class.new(plane, "true", env: {key => "1"}) { nil } }
+        .to raise_error(ArgumentError, 'nome di env "A=B" non valido (vuoto o con "=")')
+      expect(key.instance_variable_get(:@seen)).to be_empty
+    end
+
+    it "env: copia un Hash dell'utente senza chiamarne to_h" do
+      env_class = Class.new(Hash) do
+        def to_h(*) = raise("to_h dell'utente")
+      end
+      env = env_class.new.update("V" => "1")
+      sub = described_class.new(plane, "true", env: env) { nil }
+      expect(sub.close).to be_a(Process::Status).or be_nil
+    end
+
+    # ICH-789: Subprocess passa da FdPlane#start!, che attivava lo scrolling con plane.scrolling = true e chiamava
+    # to_ptr (e closed?) ridefiniti sul piano ricevuto; ora la chiamata C usa il puntatore di Util.ptr_of.
+    it "new non chiama to_ptr né closed? ridefiniti sul piano" do
+      calls = []
+      plane.instance_variable_set(:@user_calls, calls)
+      plane.singleton_class.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+        def to_ptr(...)
+          @user_calls << :to_ptr
+          super
+        end
+
+        def closed?(...)
+          @user_calls << :closed?
+          super
+        end
+      RUBY
+      sub = described_class.new(plane, "true") { nil }
+      begin
+        expect(calls).to be_empty
+      ensure
+        sub.close
+      end
+    end
+
     it "close con il figlio vivo lo uccide, lo raccoglie e chiude i fd in meno di un secondo" do
       before = open_fds
       sub = described_class.new(plane, "sleep", "30") { nil }

@@ -76,15 +76,13 @@ module Notcurses
     #   ucciso)
     def initialize(plane, program, *args, env: nil, path: true, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
-
-      plane.to_ptr
+      Util.ptr_of(plane, Plane, "plane")
       argv = [Util.string!(program, "program")] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
       raise ArgumentError, "program è vuoto" if argv.first.empty?
 
       # execv: un nome senza "/" è relativo alla directory corrente (fd.c:205)
       command = (Util.bool!(path, "path") || argv.first.include?("/")) ? argv.first : "./#{argv.first}"
-      environment = env.nil? ? nil : env!(env)
+      environment = (NilClass === env) ? nil : env!(env)
       reader = spawn!(environment, [command, argv.first], argv.drop(1))
       begin
         start!(plane, reader, false, callbacks)
@@ -126,12 +124,10 @@ module Notcurses
 
     # @return [Hash{String => String}]
     def env!(env)
-      raise TypeError, "env deve essere un Hash, non #{env.class}" unless env.is_a?(Hash)
-
-      env.to_h do |key, value|
+      Util.hash!(env, "env").to_h do |key, value|
         name = Util.string!(key, "nome di env")
         if name.empty? || name.include?("=")
-          raise ArgumentError, "nome di env #{key.inspect} non valido (vuoto o con \"=\")"
+          raise ArgumentError, "nome di env #{Util.shown(key)} non valido (vuoto o con \"=\")"
         end
 
         [name, Util.string!(value, "env[#{name.inspect}]")]

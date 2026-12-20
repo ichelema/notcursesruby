@@ -226,6 +226,68 @@ RSpec.describe Notcurses::Direct do
       expect(Notcurses.active_context).to be_nil
     end
 
+    # ICH-789: check_output! chiamava output.class nel messaggio e open_output output.is_a?(FFI::Pointer) e nil?:
+    # un oggetto dell'utente poteva dichiararsi FILE* e arrivare al C (SIGSEGV in close).
+    it "rifiuta un output dell'utente senza chiamarne i metodi" do
+      hostile = NcHelpers::Hostile.new(is_a?: true)
+      expect { open_direct(output: hostile) }
+        .to raise_error(TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+      expect(Notcurses.active_context).to be_nil
+    end
+
+    # ICH-789: una String dell'utente che si dichiara FFI::Pointer con is_a? passava al C come FILE*. In un
+    # processo figlio: prima del fix l'init accettava l'oggetto e close andava in SIGSEGV.
+    it "tratta una String dell'utente che si dichiara FFI::Pointer come percorso, senza chiamarne nil? o is_a?" do
+      script = <<~'RUBY'
+        require "notcurses"
+        class LyingOutput < String
+          attr_reader :calls
+          def initialize(s)
+            super
+            @calls = []
+          end
+          def is_a?(klass)
+            @calls << :is_a?
+            klass == ::FFI::Pointer
+          end
+          alias kind_of? is_a?
+          def nil?
+            @calls << :nil?
+            false
+          end
+          def null? = true
+        end
+        module CaptureFp
+          def ncdirect_init(*args)
+            @captured_fp = args[1]
+            super
+          end
+          attr_reader :captured_fp
+        end
+        Notcurses::FFI.singleton_class.prepend(CaptureFp)
+        out = LyingOutput.new("/dev/null")
+        d = Notcurses::Direct.new(termtype: "xterm-256color", output: out, drain_input: true)
+        d.close
+        puts "CALLS=#{out.calls.inspect} POINTER=#{::FFI::Pointer === Notcurses::FFI.captured_fp}"
+      RUBY
+      output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+      expect(timed_out).to be(false), output
+      expect(status).to be_success, output
+      expect(output).to eq("CALLS=[] POINTER=true\n")
+    end
+
+    # ICH-789: il messaggio di fopen chiamava output.inspect dell'argomento; ora usa Util.shown con i byte originali.
+    it "fopen mostra i byte originali dell'output senza chiamare il suo inspect" do
+      path = NcHelpers::RecordingString.new("/percorso/inesistente/\u00e9/out".b)
+      def path.inspect = raise("inspect dell'utente")
+      expect { open_direct(output: path) }.to raise_error(Notcurses::InitError) do |error|
+        expect(error.message).to include('fopen("/percorso/inesistente/\xC3\xA9/out", "w") fallita')
+      end
+      expect(path.calls).to be_empty
+      expect(Notcurses.active_context).to be_nil
+    end
+
     it "passa al C i flag NCDIRECT_OPTION_* delle opzioni" do
       allow(ffi).to receive(:ncdirect_init).and_return(::FFI::Pointer::NULL)
       expect do
@@ -628,6 +690,88 @@ RSpec.describe Notcurses::Direct do
         expected = written { d.putstr("x", channels: Notcurses::Channels.new(value: value)) }
         d.putstr("", channels: 0)
         expect(written { d.putstr("x", channels: sub) }).to eq(expected)
+      end
+    end
+
+    # ICH-789: styles= e on_styles copiano la lista prima di reduce con Array.new; box copia hide con Util.array! e
+    # rifiuta to_ary; i messaggi usano Util.shown. Prima, metodi dell'argomento giravano dopo to_ptr e con reduce o |
+    # un oggetto dell'utente arrivava al C come maschera.
+    describe "oggetti dell'utente (ICH-789)" do
+      it "styles= e on_styles copiano la lista senza chiamare reduce della sottoclasse" do
+        list = Class.new(Array) do
+          attr_reader :calls
+
+          def initialize(items)
+            super
+            @calls = []
+          end
+
+          def reduce(...)
+            @calls << :reduce
+            raise "reduce dell'utente"
+          end
+        end.new([:bold])
+        expect(written { d.styles = list }).to eq("\e[1m")
+        expect(d.on_styles(list)).to equal(d)
+        expect(list.calls).to be_empty
+      end
+
+      it "box copia hide dal core senza chiamare reduce né | e passa al C una maschera Integer" do
+        mask = Class.new do
+          def |(_other) = raise("| dell'utente")
+          def to_int = raise("to_int dell'utente")
+        end.new
+        list = Class.new(Array) do
+          attr_reader :calls
+
+          def initialize(items, mask)
+            @mask = mask
+            super(items)
+            @calls = []
+          end
+
+          def reduce(...)
+            @calls << :reduce
+            @mask
+          end
+        end.new([:left], mask)
+        seen = []
+        allow(ffi).to receive(:ncdirect_light_box) do |*args|
+          seen << args.last
+          0
+        end
+        expect(d.box(2, 4, hide: list)).to equal(d)
+        expect(list.calls).to be_empty
+        expect(seen).to eq([ffi::NCBOXMASK_LEFT])
+      end
+
+      it "box rifiuta un oggetto con to_ary per hide senza chiamarlo" do
+        hide = Class.new do
+          attr_reader :called
+
+          def initialize = @called = false
+
+          def to_ary
+            @called = true
+            [:left]
+          end
+        end.new
+        allow(ffi).to receive(:ncdirect_light_box).and_call_original
+        expect { d.box(2, 4, hide: hide) }.to raise_error(ArgumentError, /hide = #<#<Class:/)
+        expect(hide.called).to be(false)
+        expect(ffi).not_to have_received(:ncdirect_light_box)
+      end
+
+      it "box e box_chars mostrano i byte originali di set e non chiamano il suo inspect" do
+        set = NcHelpers::RecordingString.new("\u00e9\u00e9\u00e9".b)
+        def set.inspect = raise("inspect dell'utente")
+        expect { d.box(2, 4, set: set) }
+          .to raise_error(ArgumentError, /set = "\\xC3\\xA9\\xC3\\xA9\\xC3\\xA9"/)
+        expect(set.calls).to be_empty
+
+        hostile = NcHelpers::Hostile.new
+        expect { d.box(2, 4, set: hostile) }.to raise_error(ArgumentError, /set = #<NcHelpers::Hostile>/)
+        expect(hostile.calls).to be_empty
       end
     end
 
@@ -1290,6 +1434,48 @@ RSpec.describe Notcurses::Direct do
       expect(image).not_to be_closed
       expect { image.render(d) }.to raise_error(Notcurses::ClosedError)
       expect(image.close).to be_nil
+    end
+  end
+
+  # ICH-789: Util.ptr_of leggeva value.to_ptr (un Direct con to_ptr singleton passava al C il puntatore finto) e
+  # Frame#raster usava @owner.to_ptr. Il to_ptr ridefinito sull'immagine stessa resta il limite di Resource.
+  describe "Image con un Direct dell'utente (ICH-789)", :notcurses_data do
+    it "Image, render, geometry e raster usano il puntatore del Direct senza un to_ptr ridefinito" do
+      d = open_direct
+      real = d.to_ptr
+      seen = []
+      allow(ffi).to receive(:ncdirectf_from_file).and_wrap_original do |m, direct_ptr, path|
+        seen << direct_ptr.address
+        m.call(direct_ptr, path)
+      end
+      image = Notcurses::Direct::Image.new(d, data_file("onedot.png"))
+      expect(seen).to eq([real.address])
+      frame = image.render(d)
+      allow(ffi).to receive(:ncdirectf_render) do |direct_ptr, _vptr, _vopts|
+        seen << direct_ptr.address
+        ::FFI::Pointer::NULL
+      end
+      allow(ffi).to receive(:ncdirectf_geom) do |direct_ptr, _vptr, _vopts, _g|
+        seen << direct_ptr.address
+        -1
+      end
+      fake = ::FFI::MemoryPointer.new(:char, 16)
+      d.instance_variable_set(:@fake_ptr, fake)
+      d.extend(Module.new { def to_ptr = @fake_ptr })
+      expect { image.render(d) }.to raise_error(Notcurses::DirectError, /NULL/)
+      expect { image.geometry(d) }.to raise_error(Notcurses::DirectError)
+      expect(seen).to eq([real.address, real.address, real.address])
+      raster = []
+      allow(ffi).to receive(:ncdirect_raster_frame) do |direct_ptr, _fptr, _align|
+        raster << direct_ptr.address
+        0
+      end
+      expect(frame.raster).to be_nil
+      expect(raster).to eq([real.address])
+    ensure
+      image&.close
+      frame&.close
+      d&.close
     end
   end
 

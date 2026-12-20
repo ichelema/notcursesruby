@@ -4,6 +4,50 @@
 
 require_relative "../support/nc_helpers"
 
+# Evento finto che si dichiara Notcurses::Input e chiude il menu quando risponde (ICH-789).
+class MenuFakeInput
+  attr_reader :calls
+
+  def initialize(id = 0x71, &hook)
+    @id = id
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+  def modifiers = 0
+
+  def id
+    @calls << :id
+    @hook&.call
+    @id
+  end
+
+  def to_ffi
+    @calls << :to_ffi
+    Notcurses::Input.synthesize(@id).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+class MenuHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def id
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Menu do
   let(:key) { Notcurses::Key }
   let(:quit) { ev("q".ord, modifiers: [:ctrl]) }
@@ -32,6 +76,20 @@ RSpec.describe Notcurses::Menu do
     Notcurses::Util.free(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, y, x, nil, channels))
     Notcurses::Channels.new(value: channels.read_uint64).fg_rgb24
   end
+
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
   describe "con un contesto aperto" do
     include_context "con un contesto notcurses"
@@ -464,6 +522,115 @@ RSpec.describe Notcurses::Menu do
       expect { described_class.new(std, sections: sections, bottom: 1) }.to raise_error(TypeError)
       expect { described_class.new(std, sections: sections, header_channels: "grigio") }.to raise_error(TypeError)
       expect(nc.stats.planes).to eq(1)
+    end
+
+    # ICH-789: parent.is_a?(Plane) mentibile accettava un oggetto che poi arrivava a to_ptr (A-FFI). Plane === lo
+    # rifiuta senza chiamarne metodi.
+    it "new rifiuta un parent che si dichiara Plane senza chiamarne i metodi (ICH-789)" do
+      hostile = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(hostile, sections: [{name: "File", items: ["Apri"]}]) }
+        .to raise_error(TypeError, "parent deve essere Notcurses::Plane, non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+    end
+
+    # ICH-789: una scorciatoia finta (is_a? che mente) veniva accettata da shortcut! e il suo id chiudeva parent;
+    # il puntatore letto prima di mirror_sections arrivava al C liberato. Ora Input === e il puntatore si rilegge
+    # dopo le sezioni.
+    it "new rifiuta una scorciatoia che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      parent = std.create_child(rows: 5, cols: 30)
+      fake = MenuFakeInput.new(0x66) { parent.close }
+      expect(Notcurses::FFI).not_to receive(:ncmenu_create)
+      expect { described_class.new(parent, sections: [{name: "File", shortcut: fake, items: ["Apri"]}]) }
+        .to raise_error(TypeError, "sections[0][:shortcut] deve essere Notcurses::Input o nil, non MenuFakeInput")
+      expect(fake.calls).to be_empty
+      expect(parent).not_to be_closed
+      parent.close
+    end
+
+    # ICH-789: un Input vero con id ridefinito che chiude parent dentro mirror_sections: il puntatore del parent si
+    # rilegge dopo le sezioni, quindi la creazione dà ClosedError invece di passare al C il puntatore liberato.
+    it "new legge il puntatore di parent dopo le sezioni: una chiusura in shortcut dà ClosedError (ICH-789)" do
+      parent = std.create_child(rows: 5, cols: 30)
+      hooked = MenuHookedInput.new(Notcurses::Input.synthesize("f".ord).to_ffi, -> { parent.close })
+      expect(Notcurses::FFI).not_to receive(:ncmenu_create)
+      expect { described_class.new(parent, sections: [{name: "File", shortcut: hooked, items: ["Apri"]}]) }
+        .to raise_error(Notcurses::ClosedError)
+    end
+
+    # ICH-789: sections, sezioni e voci Hash/Array dell'utente (sottoclassi con metodi ridefiniti) si copiano col core.
+    it "copia sections, sezioni e items Hash/Array dell'utente senza chiamarne i metodi (ICH-789)" do
+      hash_class = Class.new(Hash) do
+        def keys = raise("keys dell'utente")
+      end
+      array_class = Class.new(Array) do
+        def each_with_index = raise("each_with_index dell'utente")
+      end
+      sec = hash_class.new
+      sec[:name] = "File"
+      sec[:items] = ["Apri"]
+      sections_list = array_class.new
+      sections_list << sec
+      described_class.open(std, sections: sections_list) { |menu| expect(menu.unroll(0)).to be true }
+
+      item = hash_class.new
+      item[:desc] = "Apri"
+      items_list = array_class.new
+      items_list << item
+      described_class.open(std, sections: [{name: "File", items: items_list}]) do |menu|
+        expect(menu.unroll(0)).to be true
+      end
+    end
+
+    # ICH-789: mouse_selected usava input.is_a?(Input) e il codice dell'evento dopo to_ptr. Input === rifiuta un
+    # evento finto senza chiamarne metodi; l'evento vero si legge prima di rileggere il puntatore.
+    it "mouse_selected rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      new_menu do |menu|
+        fake = MenuFakeInput.new(0x71) { menu.close }
+        expect { menu.mouse_selected(fake) }
+          .to raise_error(TypeError, "input deve essere Notcurses::Input, non MenuFakeInput")
+        expect(fake.calls).to be_empty
+        expect(menu).not_to be_closed
+      end
+    end
+
+    # ICH-789: offer_input legge l'evento prima di rileggere il puntatore: chiudere il menu in id dà ClosedError.
+    it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
+      new_menu do |menu|
+        event = MenuHookedInput.new(Notcurses::Input.synthesize(0x71).to_ffi, -> { menu.close })
+        expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
+        expect { menu.offer_input(event) }.to raise_error(Notcurses::ClosedError)
+      end
+    end
+
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      new_menu do |menu|
+        fake = MenuFakeInput.new(0x71) { menu.close }
+        expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
+        expect { menu.offer_input(fake) }
+          .to raise_error(TypeError, "input deve essere Notcurses::Input, non MenuFakeInput")
+        expect(fake.calls).to be_empty
+        expect(menu).not_to be_closed
+      end
+    end
+
+    # ICH-789: i messaggi di set_item_enabled e locate! chiamavano inspect degli argomenti (String dell'utente):
+    # ora Util.shown mostra i byte originali con String#inspect del core.
+    it "set_item_enabled e locate! mostrano i byte originali senza chiamare inspect dell'argomento (ICH-789)" do
+      new_menu do |menu|
+        sec = NcHelpers::RecordingString.new("Assente")
+        item = NcHelpers::RecordingString.new("Assente")
+        expect { menu.set_item_enabled(sec, "New", false) }
+          .to raise_error(ArgumentError, 'sezione "Assente" inesistente')
+        expect { menu.set_item_enabled("File", item, false) }
+          .to raise_error(ArgumentError, 'voce "Assente" inesistente nella sezione "File"')
+        help = NcHelpers::RecordingString.new("Help")
+        expect { menu.set_item_enabled(help, "About", false) }
+          .to raise_error(Notcurses::WidgetError, /la sezione "Help" viene dopo il divisore/)
+        quit = NcHelpers::RecordingString.new("Quit")
+        expect { menu.set_item_enabled("File", quit, false) }
+          .to raise_error(Notcurses::WidgetError, /la voce "Quit" viene dopo un separatore/)
+        expect([sec.calls, item.calls, help.calls, quit.calls]).to eq([[], [], [], []])
+      end
     end
 
     it "accetta scorciatoie di voci fino a U+07FF e colori come Channels" do
@@ -942,6 +1109,50 @@ RSpec.describe Notcurses::Menu do
       parent.create_child(rows: 1, cols: 1, resize: ->(_p) { described_class.new(std, sections: sections) })
       expect { parent.resize(4, 4) }.to raise_error(Notcurses::WidgetError, /callback/)
       parent.family_destroy
+    end
+
+    # ICH-789: mirror_sections e underline_in_name! chiamavano check_zero_width!, check_text! e piece_column su
+    # parent, e mouse_selected/offer_input/item_under translate_abs, dim_y e dims su @plane: metodi di Plane che
+    # chiamano to_ptr sul piano ricevuto. Ora le letture e le operazioni usano Util.ptr_of e la FFI diretta.
+    describe "piani con to_ptr ridefinito (ICH-789)" do
+      it "new controlla nome e pezzi con la FFI diretta, senza to_ptr su parent" do
+        parent = watch_to_ptr(std.create_child(rows: 10, cols: 30))
+        menu = described_class.new(parent, sections: [{name: "a\u{301}\u{301}\u{301}", items: ["x"]}])
+        expect(to_ptr_calls(parent)).to be_empty
+        menu.close
+        parent.close
+      end
+
+      it "new con una scorciatoia su un nome non ASCII legge piece_column senza to_ptr su parent" do
+        parent = watch_to_ptr(std.create_child(rows: 10, cols: 30))
+        shortcut = ev("x".ord, modifiers: [:alt])
+        menu = described_class.new(parent, sections: [{name: "X \u{930}\u{93E}", shortcut: shortcut, items: ["x"]}])
+        expect(to_ptr_calls(parent)).to be_empty
+        menu.close
+        parent.close
+      end
+
+      it "mouse_selected e offer_input leggono il piano del menu con la FFI diretta, senza to_ptr" do
+        menu = described_class.new(std, sections: sections)
+        menu.unroll(0)
+        menu_plane = watch_to_ptr(menu.plane)
+        expect(menu.mouse_selected(click(4, 4)).desc).to eq("Quit")
+        expect(menu.offer_input(click(4, 4))).to be(true)
+        expect(to_ptr_calls(menu_plane)).to be_empty
+        menu.close
+      end
+
+      it "offer_input con bottom: true legge dim_y del piano del menu senza to_ptr" do
+        parent = std.create_child(rows: 10, cols: 30)
+        menu = described_class.new(parent, sections: [{name: "File", items: ["New"]}], bottom: true)
+        menu.unroll(0)
+        bar_y = menu.plane.abs_y + menu.plane.dim_y - 1
+        menu_plane = watch_to_ptr(menu.plane)
+        expect(menu.offer_input(click(bar_y, 3))).to be(true)
+        expect(to_ptr_calls(menu_plane)).to be_empty
+        menu.close
+        parent.close
+      end
     end
   end
 

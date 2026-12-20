@@ -119,7 +119,7 @@ module Notcurses
       focused_channels: 0, infinite_scroll: false, circular: false)
       Guard.run do
         claim_plane!(plane)
-        plane.context.check_not_in_callback!("Reel.new", WidgetError)
+        Util.context_of(plane).check_not_in_callback!("Reel.new", WidgetError)
         @border_mask = mask!(border_mask, "border_mask")
         @tablet_mask = mask!(tablet_mask, "tablet_mask")
         @border_channels = Util.channels_value(border_channels, "border_channels")
@@ -133,7 +133,7 @@ module Notcurses
         @focused = nil
         @direction = :down
         @drawing = false
-        attach!(plane.to_ptr, plane, owns_plane: true)
+        attach!(Util.ptr_of(plane, Plane, "plane"), plane, owns_plane: true)
         layout_redraw
       end
     end
@@ -191,8 +191,8 @@ module Notcurses
         idle!
         raise ArgumentError, "add richiede un blocco che disegna il tablet" unless block
 
-        ai = after.nil? ? nil : index_of(after, "after")
-        bi = before.nil? ? nil : index_of(before, "before")
+        ai = (NilClass === after) ? nil : index_of(after, "after")
+        bi = (NilClass === before) ? nil : index_of(before, "before")
         if ai && bi && bi != (ai + 1) % @tablets.size
           raise ArgumentError, "add: before deve essere il tablet subito dopo after"
         end
@@ -289,17 +289,22 @@ module Notcurses
     # @raise [Exception] l'eccezione di un blocco durante il ridisegno
     # @raise [ClosedError] se il reel è chiuso
     def offer_input(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
+      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 
-      idle!
-      return false if input.release?
+      Guard.run do
+        idle! # ClosedError prima degli errori dell'evento (ICH-789)
+        release = input.release?
+        id = input.id
+        idle! # riletto dopo l'evento, che è codice dell'utente (ICH-789)
+        return false if release
 
-      case input.id
-      when Key::UP, Key::SCROLL_UP then prev
-      when Key::DOWN, Key::SCROLL_DOWN then self.next
-      else return false
+        case id
+        when Key::UP, Key::SCROLL_UP then prev
+        when Key::DOWN, Key::SCROLL_DOWN then self.next
+        else return false
+        end
+        true
       end
-      true
     end
 
     # @return [Tablet, nil] tablet con il fuoco, nil se il reel è vuoto
@@ -357,18 +362,25 @@ module Notcurses
       case value
       when Integer then Util.integer!(value, name, 0..0xf)
       when Array
-        value.reduce(0) do |mask, side|
-          mask | SIDES.fetch(side) { raise ArgumentError, "#{name}: lato #{side.inspect} non valido: usa :top, :right, :bottom o :left" }
+        Util.array!(value, name).reduce(0) do |mask, side|
+          unless Symbol === side
+            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+          end
+
+          mask | SIDES.fetch(side) do
+            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+          end
         end
-      else raise TypeError, "#{name} deve essere Integer o Array di Symbol, non #{value.class}"
+      else raise TypeError, "#{name} deve essere Integer o Array di Symbol, non #{Util.class_name(value)}"
       end
     end
 
     # @return [Integer] indice di un tablet aperto di questo reel
     def index_of(tablet, name)
-      raise TypeError, "#{name} deve essere Notcurses::Tablet, non #{tablet.class}" unless tablet.is_a?(Tablet)
+      raise TypeError, "#{name} deve essere Notcurses::Tablet, non #{Util.class_name(tablet)}" unless Tablet === tablet
 
-      i = tablet.closed? ? nil : @tablets.index { |t| t.equal?(tablet) }
+      # closed? del Tablet si legge con il metodo del wrapper: un metodo ridefinito è codice dell'utente (ICH-789)
+      i = Tablet.instance_method(:closed?).bind_call(tablet) ? nil : @tablets.index { |t| t.equal?(tablet) }
       raise ArgumentError, "#{name} non è un tablet aperto di questo Reel" unless i
 
       i
@@ -400,7 +412,7 @@ module Notcurses
     def layout!
       check_hosted_widgets!(@tablets)
       @tablets.each { |tablet| wipe(tablet) }
-      @plane.erase
+      erase_reel_plane
       draw_border(@plane, @border_mask, @border_channels)
       geo = geometry
       if @focused.nil? || geo.data_rows < 1 || geo.data_cols < 1
@@ -424,7 +436,7 @@ module Notcurses
     end
 
     def geometry
-      rows, cols = @plane.dims
+      rows, cols = reel_plane_dims
       top = side?(@border_mask, :top)
       left = side?(@border_mask, :left)
       Geometry.new(top, rows - 1 - side?(@border_mask, :bottom), left, cols - left - side?(@border_mask, :right),
@@ -514,7 +526,7 @@ module Notcurses
     # @return [Integer] righe dati usate
     def measure(tablet, from_top, geo)
       @heights.fetch(tablet) do
-        border = @plane.create_child(rows: geo.data_rows + geo.tbv, cols: geo.width, y: geo.top, x: geo.left, name: "tab")
+        border = create_child_plane(rows: geo.data_rows + geo.tbv, cols: geo.width, y: geo.top, x: geo.left, name: "tab")
         border.transfer_to(self)
         data = border.create_child(rows: geo.data_rows, cols: geo.data_cols, y: geo.tb_top, x: geo.tb_left, name: "tdat")
         data.transfer_to(self)
@@ -569,16 +581,62 @@ module Notcurses
       draw_border(border, mask, @focused.equal?(tablet) ? @focused_channels : @tablet_channels)
     end
 
+    # Cancella il piano del reel: erase chiama to_ptr sul piano ricevuto (ICH-789).
+    def erase_reel_plane
+      Guard.run { FFI.ncplane_erase(Util.ptr_of(@plane, Plane, "plane")) }
+    end
+
+    # Righe e colonne del piano del reel, con la FFI diretta (ICH-789).
+    def reel_plane_dims
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        [FFI.ncplane_dim_y(ptr), FFI.ncplane_dim_x(ptr)]
+      end
+    end
+
+    # Figlio del piano del reel come Plane#create_child, sul puntatore di
+    # Util.ptr_of: create_child chiama to_ptr sul piano ricevuto (ICH-789).
+    def create_child_plane(rows:, cols:, y:, x:, name:)
+      Guard.run do
+        Util.ptr_of(@plane, Plane, "plane")
+        opts, keep = Plane.build_options(context: @context, rows: rows, cols: cols, y: y, x: x, name: name)
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        child_ptr = Util.check_ptr!(FFI.ncplane_create(ptr, opts), PlaneError, "ncplane_create")
+        child = Plane.new(child_ptr, owned: true, context: @context)
+        Plane.instance_method(:adopt_options!).bind_call(child, keep)
+        child
+      end
+    end
+
     # Bordo arrotondato; dove un lato manca, gli angoli diventano linee.
     def draw_border(plane, mask, channels)
-      return if mask == 0xf || plane.dim_y < 2 || plane.dim_x < 2
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        rows = FFI.ncplane_dim_y(ptr)
+        cols = FFI.ncplane_dim_x(ptr)
+        return if mask == 0xf || rows < 2 || cols < 2
 
-      top, right, bottom, left = %i[top right bottom left].map { |side| side?(mask, side) == 1 }
-      ul, ur, ll, lr, hl, vl = @context.can_utf8? ? %w[╭ ╮ ╰ ╯ ─ │] : %w[+ + + + - |]
-      glyphs = [corner(top, left, ul, hl, vl), corner(top, right, ur, hl, vl), corner(bottom, left, ll, hl, vl),
-        corner(bottom, right, lr, hl, vl), hl, vl].join
-      hide = SIDES.select { |_side, bit| (mask & bit).nonzero? }.keys
-      plane.perimeter(set: glyphs, channels: channels, hide: hide, corners: 1)
+        top, right, bottom, left = %i[top right bottom left].map { |side| side?(mask, side) == 1 }
+        ul, ur, ll, lr, hl, vl = @context.can_utf8? ? %w[╭ ╮ ╰ ╯ ─ │] : %w[+ + + + - |]
+        glyphs = [corner(top, left, ul, hl, vl), corner(top, right, ur, hl, vl), corner(bottom, left, ll, hl, vl),
+          corner(bottom, right, lr, hl, vl), hl, vl].join
+        hide = SIDES.select { |_side, bit| (mask & bit).nonzero? }.keys
+        box_border(plane, ptr, rows, cols, glyphs, channels, hide)
+      end
+    end
+
+    # Plane#perimeter (box di tutto il piano) sul puntatore già letto: dim_y,
+    # dim_x e box di Plane chiamano to_ptr (ICH-789). I pezzi vengono da
+    # box_cells e box_ctlword di Plane, che ricevono il puntatore.
+    def box_border(plane, ptr, rows, cols, glyphs, channels, hide)
+      Plane.instance_method(:clear_cut_glyphs!).bind_call(plane, ptr, size: [rows, cols])
+      cells = glyphs.grapheme_clusters.map { |g| Cell.new(egc: g, styles: 0, channels: channels) }
+      ctl = Plane.instance_method(:box_ctlword).bind_call(plane, hide, [], 1)
+      rc = Plane.instance_method(:box_cells).bind_call(plane, ptr, cells) do |target, ul, ur, ll, lr, hl, vl|
+        Util.check!(FFI.ncplane_cursor_move_yx(target, 0, 0), PlaneError, "ncplane_cursor_move_yx(0, 0)")
+        FFI.ncplane_box(target, ul, ur, ll, lr, hl, vl, rows - 1, cols - 1, ctl)
+      end
+      Util.check!(rc, PlaneError, "ncplane_box")
     end
 
     def corner(horizontal, vertical, glyph, hl, vl)

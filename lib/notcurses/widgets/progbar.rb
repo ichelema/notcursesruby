@@ -59,7 +59,7 @@ module Notcurses
     def initialize(plane, ul_channel: 0, ur_channel: 0, bl_channel: 0, br_channel: 0, retrograde: false)
       Guard.run do
         claim_plane!(plane)
-        ctx = plane.context
+        ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("ProgBar.new", WidgetError)
         opts = FFI::NcProgbarOptions.new
         opts[:ulchannel] = Util.channel_value(ul_channel, "ul_channel")
@@ -67,7 +67,7 @@ module Notcurses
         opts[:blchannel] = Util.channel_value(bl_channel, "bl_channel")
         opts[:brchannel] = Util.channel_value(br_channel, "br_channel")
         opts[:flags] = Util.flag(retrograde, FFI::NCPROGBAR_OPTION_RETROGRADE, "retrograde")
-        ptr = FFI.ncprogbar_create(plane.to_ptr, opts)
+        ptr = FFI.ncprogbar_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           raise WidgetError, "ncprogbar_create ha restituito NULL (il piano è stato distrutto)"
@@ -120,9 +120,10 @@ module Notcurses
     # @raise [ClosedError] se la barra è chiusa
     def progress=(value)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori del valore (ICH-789)
+        # float! chiama to_f dell'utente per contratto: prima della lettura del puntatore usata dal C (ICH-789)
         p = edge_safe(Util.float!(value, "progress", 0.0..1.0))
-        rc = FFI.ncprogbar_set_progress(ptr, p)
+        rc = FFI.ncprogbar_set_progress(to_ptr, p)
         @progress_set = true # il C memorizza p anche se poi il disegno fallisce
         Util.check!(rc, WidgetError, "ncprogbar_set_progress")
       end
@@ -139,7 +140,7 @@ module Notcurses
     # C non disegna il bordo. Abbassa p finché l'indice è < 8.
     def edge_safe(p)
       Guard.run do
-        view = @plane.to_ptr
+        view = Util.ptr_of(@plane, Plane, "plane")
         rows = FFI.ncplane_dim_y(view)
         cols = FFI.ncplane_dim_x(view)
         range = (cols > rows) ? cols : rows
