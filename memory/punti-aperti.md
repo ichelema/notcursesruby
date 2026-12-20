@@ -9,6 +9,12 @@ voce.
   Di nuovo nella CI della PR #101 (2026-12-20, commit `5b3049e`, stesso job, run 50588648259), con l'esempio alla
   riga 227 dopo le spec di ICH-789: «close dal blocco restituisce lo stato senza aspettare se stesso».
 
+- **Falso «ncplane_resize fallita» in `Plane#straighten_rows!`** (review della PR #101, lotto 64, 2026-12-20),
+  presente anche su `master`: il metodo prende l'indirizzo del framebuffer invariato dopo il primo resize come segno
+  della malloc fallita (`Util.check!` dopo `rewriting_rows`). Se il callback di un figlio riporta il piano alla
+  misura di prima e glibc ridà l'indirizzo vecchio, il wrapper solleva `PlaneError` su un resize riuscito: 23-24
+  volte su 40 nella prova del reviewer. Non ancora una issue: serve la conferma dell'utente (regola 16).
+
 - **Blocco raro in `Context#close` su macOS, causa ignota.** Una volta in 62 suite con `--order rand:2026` rspec si è
   fermato fino al timeout di 600 s. Lo stack mostra `notcurses_stop → free_terminfo_cache → stop_inputlayer →
   pthread_join`, con il thread di input di notcurses in `poll` anche dopo il `pthread_cancel` e nessun altro thread
