@@ -3731,7 +3731,7 @@ module Notcurses
 
       cell[:gcluster].zero? && cell[:width] < 2
     ensure
-      FFI.nccell_release(ptr, cell)
+      FFI.nccell_release(ptr, cell) if cell
     end
 
     # :left o :right se (y, x) è una metà di un glifo largo, :none se no, nil se
@@ -3748,7 +3748,7 @@ module Notcurses
       else :none
       end
     ensure
-      FFI.nccell_release(ptr, cell)
+      FFI.nccell_release(ptr, cell) if cell
     end
 
     # half_at per una cella che ncplane_at_yx_cell non legge (ICH-487). Con l'egcpool pieno è una cella con
