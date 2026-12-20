@@ -101,7 +101,7 @@ module Notcurses
 
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
-    def ==(other) = other.is_a?(Pixel) && other.value == @value
+    def ==(other) = Pixel === other && other.value == @value
     alias_method :eql?, :==
 
     # @return [Integer]

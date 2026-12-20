@@ -235,6 +235,13 @@ RSpec.describe Notcurses::Cell do
 
   # ICH-789: una Cell dell'utente (sottoclasse o con metodi singleton) va convertita in una Cell esatta prima della
   # lettura del puntatore, leggendo le ivar validate: i suoi metodi possono chiudere il piano.
+  # finding 6 della review della PR #98 (ICH-789): == chiedeva is_a? e i campi all'argomento
+  it "== rifiuta un oggetto che si dichiara Cell senza chiamarne i metodi (ICH-789)" do
+    liar = NcHelpers::Hostile.new(is_a?: true)
+    expect(described_class.new(egc: "x") == liar).to be(false)
+    expect(liar.calls).to be_empty
+  end
+
   describe "own! (ICH-789)" do
     let(:cell) { described_class.new(egc: "é", styles: :bold, channels: red) }
 
