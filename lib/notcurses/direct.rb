@@ -1138,14 +1138,7 @@ module Notcurses
         Util.integer!(cols, "cols", 2..MAX_LINE)
         corner = [ul, ur, ll, lr].zip(%w[ul ur ll lr]).map { |v, name| Args.line_channels(v, name) }
         # copia del core prima di reduce: Array(hide) chiamerebbe to_ary/to_a di un oggetto dell'utente (ICH-789)
-        hidden = if Array === hide
-          Util.array!(hide, "hide")
-        elsif NilClass === hide
-          []
-        else
-          [hide]
-        end
-        ctlword = hidden.reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
+        ctlword = Util.list(hide).reduce(0) { |m, edge| m | Util.enum_value(BOX_EDGES, edge, "hide") } |
           (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
         rc = case set
         when :light then FFI.ncdirect_light_box(ptr, *corner, rows, cols, ctlword)
