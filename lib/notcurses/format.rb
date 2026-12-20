@@ -25,11 +25,11 @@ module Notcurses
     def metric(value, decimal: 1, base: 1000, omit_decimal: false, suffix: nil)
       Util.uint64!(value, "value")
       Util.integer!(decimal, "decimal", 1..(Util::UINT64.max / 10))
-      # Integer/Float === e confronto solo su valori del core: base == 1000, to_i e to_int (ruby-ffi la chiama
-      # nella conversione a :uintmax_t) sono codice dell'utente, e una base non valida arriverebbe a ncnmetric (ICH-789)
-      raise TypeError, "base deve essere Integer o Float, non #{Util.class_name(base)}" unless Integer === base || Float === base
-      # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL
-      raise ArgumentError, "base = #{Util.shown(base)} non valida: usa 1000 o 1024" unless base == 1000 || base == 1024
+      # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL. Integer/Float === prima del
+      # confronto: base == 1000, to_i e to_int (ruby-ffi la chiama nella conversione a :uintmax_t) sarebbero codice
+      # dell'utente, e una base non valida arriverebbe a ncnmetric (ICH-789)
+      valid = (Integer === base || Float === base) && (base == 1000 || base == 1024)
+      raise ArgumentError, "base = #{Util.shown(base)} non valida: usa 1000 o 1024" unless valid
 
       # 1000.0 e 1024.0 passano il controllo sopra: il C riceve la base intera
       base = base.to_i

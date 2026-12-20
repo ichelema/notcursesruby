@@ -45,8 +45,7 @@ All notable changes to notcursesruby. The format is based on
   108 ms; `hline`, `vline`, `putegc` and `putstr` are unchanged. `Visual#rotate`,
   `Visual#stream` and `ProgBar#progress=` call `to_f` before reading the pointer that the C call uses. Error
   messages no longer call `inspect`, `to_s` or `class` of the argument, and `Cell.egc!` shows the bytes that
-  were passed (`"\xC3\xA9\t"`) instead of their UTF-8 copy. `Notcurses.metric` with a base that is not an
-  `Integer` or a `Float` now raises `TypeError` instead of `ArgumentError`. Other methods redefined on a
+  were passed (`"\xC3\xA9\t"`) instead of their UTF-8 copy. Other methods redefined on a
   wrapper object (on the object itself, on an argument, on the context or on the owner) are not supported, as
   the documentation of `Resource` now says: for example `def plane.transfer_to(_) = nil` followed by two
   `ProgBar.new` on that plane still crashes.
