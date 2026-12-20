@@ -66,6 +66,20 @@ RSpec.describe Notcurses::Tabbed do
 
   def new_plane(rows: 4, cols: 20) = std.create_child(rows: rows, cols: cols)
 
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
   def names(tabbed) = tabbed.tabs.map(&:name)
 
   # Riga y dello schermo dopo un render (le celle vuote non contano).
@@ -837,6 +851,44 @@ RSpec.describe Notcurses::Tabbed do
       end
       tabbed.close
       targets.each(&:close)
+    end
+  end
+
+  # ICH-789: initialize, redraw e fit_header! leggevano dim_y/dims con metodi di Plane sul piano ricevuto, che
+  # chiamano to_ptr (e closed?): un to_ptr ridefinito dall'utente girava. Ora la misura è FFI diretta.
+  describe "piano con to_ptr ridefinito (ICH-789)" do
+    it "new legge dim_y e dims con la FFI diretta, senza to_ptr" do
+      plane = watch_to_ptr(new_plane)
+      tabbed = described_class.new(plane)
+      expect(to_ptr_calls(plane)).to be_empty
+      tabbed.close
+      expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    it "redraw e fit_header! leggono dims con la FFI diretta, senza to_ptr" do
+      plane = new_plane
+      tabbed = described_class.new(plane, separator: "|")
+      tabbed.add("a", &draw)
+      watch_to_ptr(plane)
+      expect(tabbed.redraw).to equal(tabbed)
+      expect(to_ptr_calls(plane)).to be_empty
+      tabbed.close
+    end
+
+    # ICH-789: il registro dei piani del contesto (Context#tracked_planes) chiedeva closed? a ogni piano, anche a
+    # quello ricevuto con un closed? ridefinito.
+    it "new e redraw non chiamano un closed? ridefinito sul piano" do
+      plane = new_plane
+      calls = []
+      plane.define_singleton_method(:closed?) do
+        calls << :closed?
+        super()
+      end
+      tabbed = described_class.new(plane, separator: "|")
+      tabbed.add("a", &draw)
+      tabbed.redraw
+      expect(calls).to be_empty
+      tabbed.close
     end
   end
 

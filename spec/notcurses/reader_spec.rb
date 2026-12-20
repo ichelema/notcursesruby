@@ -92,6 +92,20 @@ RSpec.describe Notcurses::Reader do
 
     def new_reader(rows: 2, cols: 10, **opts, &block) = described_class.open(new_plane(rows: rows, cols: cols), **opts, &block)
 
+    # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+    # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+    # che il metodo dell'utente non giri.
+    def watch_to_ptr(plane)
+      real = plane.to_ptr
+      plane.instance_variable_set(:@user_to_ptr_calls, [])
+      plane.instance_variable_set(:@real_ptr, real)
+      plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+        __FILE__, __LINE__ - 1)
+      plane
+    end
+
+    def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
     it "new prende possesso del piano, lo svuota e crea il piano nascosto del testo" do
       plane = new_plane
       Notcurses::FFI.ncplane_putstr_yx(plane.to_ptr, 0, 0, "vecchio")
@@ -823,6 +837,47 @@ RSpec.describe Notcurses::Reader do
       expect { parent.resize(4, 4) }.to raise_error(Notcurses::WidgetError, /callback/)
       parent.family_destroy
       target.close
+    end
+
+    # ICH-789: initialize, contents, clear, offer_input, put_egc, moved?, wrap_backspace e rewind_wide_backspace
+    # leggevano scrolling?, autogrow?, dims, cursor, contents e abs_yx sul piano ricevuto: metodi di Plane che
+    # chiamano to_ptr. Ora le letture sono FFI dirette su Util.ptr_of.
+    describe "piano con to_ptr ridefinito (ICH-789)" do
+      it "new legge scrolling, autogrow, dims e cursor con la FFI diretta, senza to_ptr" do
+        plane = watch_to_ptr(new_plane)
+        reader = described_class.new(plane)
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+        expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+      end
+
+      it "contents, clear, write, move_right e offer_input leggono contenuto e cursore senza to_ptr" do
+        reader = new_reader(rows: 2, cols: 5)
+        plane = reader.plane
+        watch_to_ptr(plane)
+        expect(reader.contents).to eq("")
+        expect(reader.write("ab")).to equal(reader)
+        expect(reader.move_right).to be(true)
+        expect(reader.clear).to equal(reader)
+        expect(reader.offer_input(ev(key::DOWN))).to be(true)
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+      end
+
+      it "wrap_backspace e rewind_wide_backspace leggono abs_yx con la FFI diretta, senza to_ptr" do
+        reader = new_reader(rows: 2, cols: 5, cursor: true)
+        plane = reader.plane
+        watch_to_ptr(plane)
+        reader.write("a")
+        reader.move_left
+        reader.move_down
+        expect(reader.offer_input(ev(key::BACKSPACE))).to be(true)
+        reader.clear
+        reader.write("漢a")
+        2.times { expect(reader.offer_input(ev(key::BACKSPACE))).to be(true) }
+        expect(to_ptr_calls(plane)).to be_empty
+        reader.close
+      end
     end
   end
 

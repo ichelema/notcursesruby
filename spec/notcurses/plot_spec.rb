@@ -8,6 +8,20 @@ RSpec.describe Notcurses::Plot do
   # Piano figlio dello stdplane da dare al grafico.
   def new_plane(rows: 3, cols: 20) = nc.stdplane.create_child(rows: rows, cols: cols)
 
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
   # Chiamata raw a ncuplot_sample/ncdplot_sample con una x già in coordinate C.
   def raw_sample(plot, xc)
     if plot.type == :double
@@ -150,6 +164,39 @@ RSpec.describe Notcurses::Plot do
         expect { described_class.new(plane) }.to raise_error(Notcurses::WidgetError, /NULL/)
         expect(plane).to be_closed
         Notcurses::FFI.ncplane_destroy(ptr) # lo stub non lo ha distrutto davvero
+      end
+
+      # ICH-789: initialize e pixel_plot? leggevano dim_x e pixel_geom con metodi di Plane sul piano ricevuto, che
+      # chiamano to_ptr: un to_ptr ridefinito dall'utente girava. Ora le misure sono FFI dirette su Util.ptr_of.
+      it "new legge dim_x con la FFI diretta, senza to_ptr" do
+        plane = watch_to_ptr(new_plane)
+        plot = described_class.new(plane)
+        expect(to_ptr_calls(plane)).to be_empty
+        plot.close
+      end
+
+      it "new con il blitter pixel legge pixel_geom con la FFI diretta, senza to_ptr" do
+        plane = watch_to_ptr(new_plane)
+        plot = described_class.new(plane, blitter: :pixel)
+        expect(plot.blitter).to eq(:half)
+        expect(to_ptr_calls(plane)).to be_empty
+        plot.close
+      end
+
+      it "con il blitter pixel scelto legge cell_pixel_x con la FFI diretta, senza to_ptr" do
+        allow(nc).to receive(:pixel_support).and_return(:kitty)
+        allow(Notcurses::FFI).to receive(:ncplane_pixel_geom) do |_ptr, py, px, pcy, pcx, pmy, pmx|
+          py.write_uint(0)
+          px.write_uint(0)
+          pcy.write_uint(2)
+          pcx.write_uint(1)
+          pmy.write_uint(0)
+          pmx.write_uint(0)
+          nil
+        end
+        plane = watch_to_ptr(new_plane)
+        expect { described_class.new(plane, blitter: :pixel) }.to raise_error(Notcurses::WidgetError, /NULL/)
+        expect(to_ptr_calls(plane)).to be_empty
       end
     end
 

@@ -100,10 +100,11 @@ module Notcurses
         @no_cmd_keys = no_cmd_keys
         @manage_cursor = cursor
         # ncplane_put farebbe scorrere o crescere solo la vista (reader.c:90-104)
-        raise WidgetError, "il piano di un reader non può avere lo scrolling attivo" if plane.scrolling?
-        raise WidgetError, "il piano di un reader non può avere l'autogrow attivo" if plane.autogrow?
+        view = Util.ptr_of(plane, Plane, "plane")
+        raise WidgetError, "il piano di un reader non può avere lo scrolling attivo" if FFI.ncplane_scrolling_p(view)
+        raise WidgetError, "il piano di un reader non può avere l'autogrow attivo" if FFI.ncplane_autogrow_p(view)
 
-        ptr = FFI.ncreader_create(Util.ptr_of(plane, Plane, "plane"), opts)
+        ptr = FFI.ncreader_create(view, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           raise WidgetError, "ncreader_create ha restituito NULL (il piano è stato distrutto)"
@@ -111,8 +112,8 @@ module Notcurses
         attach!(ptr, plane)
         # la copia nascosta parte vuota con il cursore in (0, 0): così anche la vista
         FFI.ncreader_clear(ptr)
-        @dims = plane.dims
-        @cursor = plane.cursor
+        @dims = [FFI.ncplane_dim_y(view), FFI.ncplane_dim_x(view)]
+        @cursor = cursor_at(view)
       end
     end
 
@@ -228,7 +229,7 @@ module Notcurses
             end
           wrap_backspace(y - 1) if wrap
           rewind_wide_backspace(text, y, wide_start) if wide_start
-          @cursor = @plane.cursor
+          @cursor = view_cursor
           clear_column_zero!(text, deletion, y, x) if text
           consumed
         end
@@ -303,7 +304,7 @@ module Notcurses
     def contents
       Guard.run do
         to_ptr
-        @plane.contents
+        view_contents
       end
     end
 
@@ -315,7 +316,7 @@ module Notcurses
     def clear
       Guard.run do
         FFI.ncreader_clear(to_ptr)
-        @cursor = @plane.cursor
+        @cursor = view_cursor
         self
       end
     end
@@ -368,6 +369,61 @@ module Notcurses
       end
     end
 
+    # Cursore della vista, letto con la FFI diretta sul puntatore di
+    # Util.ptr_of: cursor è un metodo di Plane che chiama to_ptr (ICH-789).
+    def view_cursor
+      Guard.run { cursor_at(Util.ptr_of(@plane, Plane, "plane")) }
+    end
+
+    # Origine della vista rispetto alla pila, con la FFI diretta (ICH-789).
+    def view_abs_yx
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        y = ::FFI::MemoryPointer.new(:int)
+        x = ::FFI::MemoryPointer.new(:int)
+        FFI.ncplane_abs_yx(ptr, y, x)
+        [y.read_int, x.read_int]
+      end
+    end
+
+    def cursor_at(ptr)
+      y = ::FFI::MemoryPointer.new(:uint)
+      x = ::FFI::MemoryPointer.new(:uint)
+      FFI.ncplane_cursor_yx(ptr, y, x)
+      [y.read_uint, x.read_uint]
+    end
+
+    # Contenuto della vista, letto con la FFI diretta sul puntatore di
+    # Util.ptr_of: contents è un metodo di Plane che chiama to_ptr, closed? e
+    # dims (ICH-789). unpooled_egc di Plane riceve il puntatore.
+    def view_contents
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        rows = FFI.ncplane_dim_y(ptr)
+        cols = FFI.ncplane_dim_x(ptr)
+        unpooled = Plane.instance_method(:unpooled_egc)
+        out = String.new(encoding: Encoding::BINARY)
+        cell = FFI::NcCell.new
+        begin
+          rows.times do |yy|
+            cols.times do |xx|
+              len = FFI.ncplane_at_yx_cell(ptr, yy, xx, cell)
+              if len.negative?
+                out << unpooled.bind_call(@plane, ptr, yy, xx)
+                next
+              end
+
+              egc = FFI.nccell_extended_gcluster(ptr, cell)
+              out << egc if len.positive? && egc != "\n" # la cella che ncplane_put lascia dopo un a capo
+            end
+          end
+        ensure
+          FFI.nccell_release(ptr, cell)
+        end
+        out.force_encoding(Encoding::UTF_8)
+      end
+    end
+
     # Controlla la vista prima di un'operazione che il C ridisegna: stesse
     # dimensioni della copia nascosta, niente scrolling né autogrow, cursore
     # dove l'ha lasciato il reader (il C lo usa per proiettare la copia
@@ -417,7 +473,7 @@ module Notcurses
 
       egc = " " if egc == "\t" && last
       rc = FFI.ncreader_write_egc(ptr, egc)
-      @cursor = @plane.cursor
+      @cursor = view_cursor
       rc
     end
 
@@ -431,7 +487,7 @@ module Notcurses
         FFI.ncplane_cursor_move_yx(Util.ptr_of(@plane, Plane, "plane"), y, x)
         next unless @manage_cursor
 
-        ay, ax = @plane.abs_yx
+        ay, ax = view_abs_yx
         FFI.notcurses_cursor_enable(@context.to_ptr, ay + y, ax + x) # come ncreader_redraw, esito ignorato
       end
     end
@@ -471,7 +527,7 @@ module Notcurses
         [text, Util.ptr_of(@plane, Plane, "plane")].each { |plane| FFI.ncplane_cursor_move_yx(plane, y, col) }
         next unless @manage_cursor
 
-        ay, ax = @plane.abs_yx
+        ay, ax = view_abs_yx
         FFI.notcurses_cursor_enable(@context.to_ptr, ay + y, ax + col) # come ncreader_redraw, esito ignorato
       end
     end
@@ -542,7 +598,7 @@ module Notcurses
 
     # Esito di uno spostamento (-1 = nessuno spostamento possibile, non un errore).
     def moved?(rc)
-      @cursor = @plane.cursor
+      @cursor = view_cursor
       rc.zero?
     end
   end

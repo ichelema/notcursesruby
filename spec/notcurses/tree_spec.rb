@@ -151,6 +151,20 @@ RSpec.describe Notcurses::Tree do
     described_class.new(new_plane(rows: rows, cols: cols), items: items, indent: indent, &block || drawer(log))
   end
 
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
   # Valori visitati in pre-ordine dalla prima voce.
   def walk(tree)
     tree.goto([0])
@@ -897,6 +911,36 @@ RSpec.describe Notcurses::Tree do
       end
       tree.close
       targets.each(&:close)
+    end
+  end
+
+  # ICH-789: initialize, redraw e add leggevano dim_x/dim_y con plane.dim_x e @plane.dim_x: un to_ptr ridefinito
+  # sul piano ricevuto girava (e poteva restituire al C un puntatore liberato). Ora la misura è FFI diretta.
+  describe "piano con to_ptr ridefinito (ICH-789)" do
+    it "new legge dim_x con la FFI diretta, senza to_ptr" do
+      plane = watch_to_ptr(new_plane)
+      tree = described_class.new(plane, items: items, indent: 2, &drawer)
+      expect(to_ptr_calls(plane)).to be_empty
+      tree.close
+      expect { described_class.new(plane, items: items) { 1 } }.to raise_error(Notcurses::ClosedError)
+    end
+
+    it "redraw legge dim_x e dim_y con la FFI diretta, senza to_ptr" do
+      plane = new_plane
+      tree = described_class.new(plane, items: items, indent: 2, &drawer)
+      watch_to_ptr(plane)
+      expect(tree.redraw).to equal(tree)
+      expect(to_ptr_calls(plane)).to be_empty
+      tree.close
+    end
+
+    it "add legge dim_x con la FFI diretta, senza to_ptr" do
+      plane = new_plane
+      tree = described_class.new(plane, items: items, indent: 2, &drawer)
+      watch_to_ptr(plane)
+      expect(tree.add([0], "z")).to equal(tree)
+      expect(to_ptr_calls(plane)).to be_empty
+      tree.close
     end
   end
 

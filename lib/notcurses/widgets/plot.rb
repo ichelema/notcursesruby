@@ -152,14 +152,14 @@ module Notcurses
         claim_plane!(plane)
         ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("Plot.new", WidgetError)
-        cols = plane.dim_x
+        cols = FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane"))
         if @label_ticks && cols <= FFI::NCPREFIXCOLUMNS
           raise WidgetError,
             "label_ticks: richiede un piano di almeno #{FFI::NCPREFIXCOLUMNS + 1} colonne (ne ha #{cols})"
         end
 
         @blitter = resolve_blitter(ctx, plane, requested, no_degrade)
-        width = (@blitter == FFI::NCBLIT_PIXEL) ? plane.pixel_geom[:cell_pixel_x] : BLITTER_WIDTHS.fetch(@blitter)
+        width = (@blitter == FFI::NCBLIT_PIXEL) ? pixel_geom(plane)[:cell_pixel_x] : BLITTER_WIDTHS.fetch(@blitter)
         @slot_count = slot_count_for(cols, width, opts[:rangex])
         opts[:gridtype] = @blitter
         # il blitter è già scelto: con NODEGRADE il C non può sceglierne un altro (e un altro numero di slot)
@@ -336,6 +336,18 @@ module Notcurses
     # +ncuplot_destroy+ / +ncdplot_destroy+: distruggono anche il piano.
     def destroy_native = Guard.run { @double ? FFI.ncdplot_destroy(to_ptr) : FFI.ncuplot_destroy(to_ptr) }
 
+    # Geometria in pixel del piano, misurata con la FFI diretta sul puntatore
+    # di Util.ptr_of: pixel_geom è un metodo che l'utente può ridefinire (ICH-789).
+    def pixel_geom(plane)
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        ptrs = Array.new(6) { ::FFI::MemoryPointer.new(:uint) }
+        FFI.ncplane_pixel_geom(ptr, *ptrs)
+        y, x, cy, cx, my, mx = ptrs.map(&:read_uint)
+        {pixel_y: y, pixel_x: x, cell_pixel_y: cy, cell_pixel_x: cx, max_bitmap_y: my, max_bitmap_x: mx}.freeze
+      end
+    end
+
     # Valore del tipo del grafico (Integer uint64 o Float finito).
     def value!(value, name) = @double ? Util.float!(value, name) : Util.uint64!(value, name)
 
@@ -402,7 +414,7 @@ module Notcurses
     # Pixel solo con le dimensioni in pixel della cella: con 0 il numero di
     # slot sarebbe 0 e il C dividerebbe per zero (x % slotcount).
     def pixel_plot?(ctx, plane)
-      geom = plane.pixel_geom
+      geom = pixel_geom(plane)
       ctx.pixel_support != :none && geom[:cell_pixel_x].positive? && geom[:cell_pixel_y].positive?
     end
 

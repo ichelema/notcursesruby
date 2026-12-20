@@ -77,6 +77,20 @@ RSpec.describe Notcurses::Menu do
     Notcurses::Channels.new(value: channels.read_uint64).fg_rgb24
   end
 
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
   describe "con un contesto aperto" do
     include_context "con un contesto notcurses"
 
@@ -1095,6 +1109,50 @@ RSpec.describe Notcurses::Menu do
       parent.create_child(rows: 1, cols: 1, resize: ->(_p) { described_class.new(std, sections: sections) })
       expect { parent.resize(4, 4) }.to raise_error(Notcurses::WidgetError, /callback/)
       parent.family_destroy
+    end
+
+    # ICH-789: mirror_sections e underline_in_name! chiamavano check_zero_width!, check_text! e piece_column su
+    # parent, e mouse_selected/offer_input/item_under translate_abs, dim_y e dims su @plane: metodi di Plane che
+    # chiamano to_ptr sul piano ricevuto. Ora le letture e le operazioni usano Util.ptr_of e la FFI diretta.
+    describe "piani con to_ptr ridefinito (ICH-789)" do
+      it "new controlla nome e pezzi con la FFI diretta, senza to_ptr su parent" do
+        parent = watch_to_ptr(std.create_child(rows: 10, cols: 30))
+        menu = described_class.new(parent, sections: [{name: "a\u{301}\u{301}\u{301}", items: ["x"]}])
+        expect(to_ptr_calls(parent)).to be_empty
+        menu.close
+        parent.close
+      end
+
+      it "new con una scorciatoia su un nome non ASCII legge piece_column senza to_ptr su parent" do
+        parent = watch_to_ptr(std.create_child(rows: 10, cols: 30))
+        shortcut = ev("x".ord, modifiers: [:alt])
+        menu = described_class.new(parent, sections: [{name: "X \u{930}\u{93E}", shortcut: shortcut, items: ["x"]}])
+        expect(to_ptr_calls(parent)).to be_empty
+        menu.close
+        parent.close
+      end
+
+      it "mouse_selected e offer_input leggono il piano del menu con la FFI diretta, senza to_ptr" do
+        menu = described_class.new(std, sections: sections)
+        menu.unroll(0)
+        menu_plane = watch_to_ptr(menu.plane)
+        expect(menu.mouse_selected(click(4, 4)).desc).to eq("Quit")
+        expect(menu.offer_input(click(4, 4))).to be(true)
+        expect(to_ptr_calls(menu_plane)).to be_empty
+        menu.close
+      end
+
+      it "offer_input con bottom: true legge dim_y del piano del menu senza to_ptr" do
+        parent = std.create_child(rows: 10, cols: 30)
+        menu = described_class.new(parent, sections: [{name: "File", items: ["New"]}], bottom: true)
+        menu.unroll(0)
+        bar_y = menu.plane.abs_y + menu.plane.dim_y - 1
+        menu_plane = watch_to_ptr(menu.plane)
+        expect(menu.offer_input(click(bar_y, 3))).to be(true)
+        expect(to_ptr_calls(menu_plane)).to be_empty
+        menu.close
+        parent.close
+      end
     end
   end
 
