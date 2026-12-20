@@ -223,7 +223,7 @@ module Notcurses
 
     # @param other [Object] oggetto da confrontare
     # @return [Boolean] stesso EGC, stili e colori
-    def ==(other) = other.is_a?(Cell) && [egc, styles, channels] == [other.egc, other.styles, other.channels]
+    def ==(other) = Cell === other && [egc, styles, channels] == [other.egc, other.styles, other.channels]
     alias_method :eql?, :==
 
     # @return [Integer]
