@@ -721,6 +721,28 @@ RSpec.describe Notcurses::Plane do
           expect(raw_put(p, 1, 0, big("y"))).to eq(1)
         end
       end
+
+      # Un gestore trap che ridimensiona il piano mentre resize_region legge il framebuffer (qui un TracePoint al
+      # ritorno della prima read_bytes): il C rifiuta il primo passo, e l'indirizzo del framebuffer letto prima del
+      # gestore faceva credere al wrapper che il primo passo fosse riuscito. Il secondo passo toglieva la riga 0.
+      it "resize_region in due passi non fa il secondo passo se un gestore ridimensiona il piano durante la lettura" do
+        with_parent(rows: 4, cols: 6) do |p|
+          4.times { |y| raw_put(p, y, 0, "r#{y}") }
+          raw_put(p, 0, 4, "e\u0301\u0302") # un EGC nel pool: il wrapper legge il framebuffer
+          armed = true
+          trace = TracePoint.new(:c_return) do |tp|
+            next unless armed && tp.method_id == :read_bytes
+
+            armed = false
+            p.resize(6, 5)
+          end
+          expect { trace.enable { p.resize_region(rows: 4, cols: 5, keep_x: 1, keep_rows: 4, keep_cols: 5) } }
+            .to raise_error(Notcurses::PlaneError)
+          expect(armed).to be(false)
+          expect(p.dims).to eq([6, 5])
+          expect(Array.new(4) { |y| p.contents(y: y, rows: 1)[0, 2] }).to eq(%w[r0 r1 r2 r3])
+        end
+      end
     end
 
     # Un resize che taglia un glifo largo lascia una metà orfana sul bordo: la
