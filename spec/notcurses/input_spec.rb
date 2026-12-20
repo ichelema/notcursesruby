@@ -124,6 +124,15 @@ RSpec.describe Notcurses::Input do
   # che si dichiara Input arrivava a ncinput_equal_p. synthesize non è un bypass (Util.string! copia il core), ma i
   # suoi nil? sono codice dell'utente.
   describe "oggetti dell'utente (ICH-789)" do
+    # finding 5 della review della PR #98: modifiers_mask chiamava reduce dell'Array dell'utente
+    it "synthesize copia modifiers: senza chiamare reduce di una sottoclasse di Array" do
+      list = Class.new(Array) do
+        def reduce(*) = raise("reduce dell'utente")
+      end.new([:ctrl])
+      expect(described_class.synthesize(65, modifiers: list).modifiers)
+        .to eq(described_class.synthesize(65, modifiers: [:ctrl]).modifiers)
+    end
+
     it "new rifiuta un oggetto che si dichiara NcInput senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       expect { described_class.new(liar) }

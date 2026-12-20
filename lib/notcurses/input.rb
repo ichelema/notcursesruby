@@ -535,7 +535,8 @@ module Notcurses
     def self.modifiers_mask(modifiers)
       case modifiers
       when Integer then Util.uint32!(modifiers, "modifiers")
-      when Array then modifiers.reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
+      # copia del core: il reduce di una sottoclasse di Array è codice dell'utente (ICH-789)
+      when Array then Util.array!(modifiers, "modifiers").reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
       else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{Util.class_name(modifiers)}"
       end
     end
