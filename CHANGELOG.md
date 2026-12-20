@@ -76,6 +76,17 @@ All notable changes to notcursesruby. The format is based on
   the notcurses log. A `:braille` blit on a 20x80 plane with a bitmap takes about 2 ms, 3 ms with the plane full of
   wide glyphs (7 ms before, on a fake sixel terminal). With a notcurses version other than 3.0.18 the halves stay
   orphaned on a plane with a bitmap.
+- `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and the `resize: :maximize` callback
+  now free the space that the grapheme clusters longer than 4 bytes of the lost cells take in the plane's 16 MiB
+  pool (ICH-639). notcurses 3.0.18 freed only the cut cells of row 0, and never the rows that a resize drops or
+  the rows above `keep_y`, so after a few resizes a write of a long cluster could fail with "l'egcpool del piano
+  (16 MiB) non ha spazio" on a plane that showed none. The space is free when the resize returns, also when a
+  child's resize callback raises, but not yet inside the callbacks. The wrapper reads the plane's cells before the
+  resize when the pool holds a long cluster and the resize can lose cells, so the cost grows with the plane area
+  (Ruby 4.0): 1.6 ms instead of 0.3 ms for one column less on a 50x200 plane with one long cluster, and, in the
+  worst case measured, 330 ms instead of 11 ms on a 1000x1000 plane full of 5-byte clusters (640 ms instead of
+  3 ms down to 500x500). Resizes that notcurses does by itself (the standard plane when the terminal shrinks,
+  a `:pixel` blit) still leave those clusters in the pool.
 
 ## [0.2.3] - 2026-12-19
 
