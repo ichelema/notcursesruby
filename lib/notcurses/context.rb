@@ -1127,14 +1127,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         # copia del core: Array(events) chiamerebbe respond_to?, to_ary o to_a di un oggetto dell'utente (ICH-789)
-        list = if Array === events
-          Util.array!(events, "events")
-        elsif NilClass === events
-          []
-        else
-          [events]
-        end
-        mask = list.reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
+        mask = Util.list(events).reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
         Util.check!(FFI.notcurses_mice_enable(ptr, mask), ContextError, "notcurses_mice_enable")
         @mice_enabled = !mask.zero?
         self

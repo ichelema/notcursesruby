@@ -4772,19 +4772,9 @@ module Notcurses
 
     def box_ctlword(hide, gradient, corners)
       ctl = 0
-      box_sides(hide, "hide").each { |side| ctl |= box_side!(side, "hide").first }
-      box_sides(gradient, "gradient").each { |side| ctl |= box_side!(side, "gradient").last }
+      Util.list(hide).each { |side| ctl |= box_side!(side, "hide").first }
+      Util.list(gradient).each { |side| ctl |= box_side!(side, "gradient").last }
       ctl | (Util.integer!(corners, "corners", 0..3) << FFI::NCBOXCORNER_SHIFT)
-    end
-
-    # Lati di hide: e gradient: come copia del core, senza Array() (to_ary dell'argomento, ICH-789).
-    def box_sides(value, name)
-      case value
-      when NilClass then []
-      when Symbol then [value]
-      when Array then Util.array!(value, name)
-      else [value]
-      end
     end
 
     def box_side!(side, name)

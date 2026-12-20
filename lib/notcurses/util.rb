@@ -373,6 +373,19 @@ module Notcurses
       {}.update(value)
     end
 
+    # Come +Array(value)+, senza chiamare +to_ary+ o +to_a+ dell'argomento: un
+    # Array (anche sottoclasse) diventa una copia del core, nil un Array vuoto,
+    # ogni altro valore un Array con quel solo elemento (ICH-789).
+    # @param value [Object] un valore o un Array di valori
+    # @return [Array]
+    def list(value)
+      case value
+      when Array then Array.new(value)
+      when NilClass then []
+      else [value]
+      end
+    end
+
     # @param value [Object] oggetto del wrapper (o +nil+ se nil_ok)
     # @param klass [Class] classe attesa, con {Resource}
     # @param name [String] nome usato nel messaggio d'errore
