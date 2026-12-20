@@ -218,3 +218,18 @@ jobs:
       - name: RuboCop senza offense
         if: matrix.full
         run: bundle exec rubocop
+
+  # check obbligatorio del ruleset di master: un nome stabile al posto dei job della matrice.
+  # always(): un job saltato conta come superato, e con test fallito il merge passerebbe
+  ci-ok:
+    name: ci-ok
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Esito dei job test
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "test: $RESULT"
+          [ "$RESULT" = success ]
