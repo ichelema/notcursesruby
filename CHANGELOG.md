@@ -61,6 +61,21 @@ All notable changes to notcursesruby. The format is based on
   context still waits for the Fiber, so the terminal is left unrestored, as before. The crash came from the input
   thread of notcurses, still running because the stop never happened, waking up after Ruby had unloaded
   `libnotcurses` at exit; the libraries now stay loaded until the process ends.
+- An asynchronous exception (`Thread#raise`, an exception from a `trap` handler) that arrives while the wrapper
+  reads a cell to keep wide glyphs whole, or while a `Reader` looks for a wide glyph before a Backspace, now reaches
+  the caller instead of crashing with SIGSEGV (ICH-745). If it arrived right after the temporary cell was created,
+  the cleanup passed a NULL cell to `nccell_release`. The cell reads behind the wide glyph checks of the blits,
+  `Plane#erase_region`, `#gradient`, `#gradient2x1`, `#polyfill`, `#qrcode`, `#merge_down`, the writes and the
+  resizes could reach it.
+- On a plane with a bitmap (a `:pixel` blit on an existing plane without `child:`, which leaves the cells under the
+  bitmap), a cell blit such as `:braille` that covers half of a wide glyph now clears the other half, as on the
+  other planes, instead of leaving it orphaned (ICH-669). The same holds for `Plane#erase_region`, `#gradient`,
+  `#gradient2x1`, `#polyfill` and `#qrcode`, which use the same check, on such a plane. notcurses refuses to read
+  the cells of a plane with a bitmap (`ncplane_at_yx_cell` fails and logs "invoked on a sprixel plane"), so the
+  wide glyph check found no glyph; it now reads the cells from the framebuffer, and no longer writes that error to
+  the notcurses log. A `:braille` blit on a 20x80 plane with a bitmap takes about 2 ms, 3 ms with the plane full of
+  wide glyphs (7 ms before, on a fake sixel terminal). With a notcurses version other than 3.0.18 the halves stay
+  orphaned on a plane with a bitmap.
 
 ## [0.2.3] - 2026-12-19
 
