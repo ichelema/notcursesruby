@@ -29,6 +29,16 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     plane
   end
 
+  # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper:
+  # se il wrapper li chiama, @user_calls li elenca.
+  def recording_plane(plane, *names)
+    plane.instance_variable_set(:@user_calls, [])
+    plane.singleton_class.module_eval(names.map do |name|
+      "def #{name}(...)\n  @user_calls << #{name.inspect}\n  super\nend\n"
+    end.join, __FILE__, __LINE__)
+    plane
+  end
+
   # Cell dell'utente che registra i metodi chiamati e delega al core.
   def recording_cell_class(names)
     klass = Class.new(Notcurses::Cell) do
@@ -564,14 +574,13 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       expect(fake.calls).to be_empty
     end
 
-    it "rifiuta un fade_setup che restituisce NULL o un non ::FFI::Pointer" do
+    it "rifiuta un ncfadectx_setup che restituisce NULL o un non ::FFI::Pointer" do
       with_parent(rows: 1, cols: 2) do |p|
-        p.singleton_class.module_eval("def fade_setup\n  ::FFI::Pointer::NULL\nend", __FILE__, __LINE__)
+        allow(Notcurses::FFI).to receive(:ncfadectx_setup).and_return(::FFI::Pointer::NULL)
         expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::PlaneError, /ncfadectx_setup/)
 
         hostile = NcHelpers::Hostile.new(null?: false)
-        p.instance_variable_set(:@raw_fake, hostile)
-        p.singleton_class.module_eval("def fade_setup\n  @raw_fake\nend", __FILE__, __LINE__)
+        allow(Notcurses::FFI).to receive(:ncfadectx_setup).and_return(hostile)
         expect { Notcurses::FadeContext.new(p) }.to raise_error(TypeError, /non è ::FFI::Pointer/)
         expect(hostile.calls).to be_empty
       end
@@ -581,6 +590,60 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       p = std.create_child(rows: 1, cols: 2)
       p.close
       expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    # ICH-789: FadeContext#initialize chiamava plane.fade_setup, che rileggeva to_ptr del piano (e closed? via
+    # Resource#to_ptr): un to_ptr ridefinito sul piano girava prima di ncfadectx_setup. Ora il setup usa il
+    # puntatore di Util.ptr_of in un metodo del wrapper che riceve ptr.
+    it "new non chiama to_ptr, closed? né fade_setup ridefiniti sul piano" do
+      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+
+      with_parent(rows: 1, cols: 2) do |p|
+        p.set_fg_rgb24(0x102030)
+        recording_plane(p, :to_ptr, :closed?, :fade_setup)
+        fc = Notcurses::FadeContext.new(p)
+        begin
+          expect(p.instance_variable_get(:@user_calls)).to be_empty
+          expect(fc.iterations).to be_between(1, 255)
+        ensure
+          fc.close
+        end
+      end
+    end
+
+    # ICH-789: fadeout e fadein chiamavano @plane.to_ptr del piano ricevuto, che può essere ridefinito (e chiuso
+    # prima della chiamata C). Ora il puntatore si legge con Util.ptr_of.
+    it "fadeout e fadein non chiamano to_ptr né closed? ridefiniti sul piano" do
+      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+
+      with_parent(rows: 1, cols: 2) do |p|
+        p.set_fg_rgb24(0x102030)
+        fc = Notcurses::FadeContext.new(p)
+        begin
+          recording_plane(p, :to_ptr, :closed?)
+          expect(fc.fadeout(0)).to equal(fc)
+          expect(fc.fadein(0)).to equal(fc)
+          expect(p.instance_variable_get(:@user_calls)).to be_empty
+        ensure
+          fc.close
+        end
+      end
+    end
+
+    it "con il piano chiuso dà ClosedError su new, fadeout e fadein" do
+      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+
+      p = std.create_child(rows: 1, cols: 2)
+      p.set_fg_rgb24(0x102030)
+      fc = Notcurses::FadeContext.new(p)
+      p.close
+      begin
+        expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::ClosedError)
+        expect { fc.fadeout(0) }.to raise_error(Notcurses::ClosedError)
+        expect { fc.fadein(0) }.to raise_error(Notcurses::ClosedError)
+      ensure
+        fc.close
+      end
     end
   end
 
