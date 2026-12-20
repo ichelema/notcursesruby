@@ -6,6 +6,8 @@ voce.
 - **`spec/notcurses/subprocess_spec.rb:176` di nuovo rosso nella CI del rilascio 0.2.3** (2026-12-19, commit
   `dbfe141`, job «Ruby 3.2.11, ordine normale», run 50439317703): `Timeout::Error` in `pop` da 5 s; il rilancio del
   job (`gh run rerun 50439317703 --failed`) è verde. Stesso sintomo del punto sugli esempi instabili della PR #84.
+  Di nuovo nella CI della PR #101 (2026-12-20, commit `5b3049e`, stesso job, run 50588648259), con l'esempio alla
+  riga 227 dopo le spec di ICH-789: «close dal blocco restituisce lo stato senza aspettare se stesso».
 
 - **Blocco raro in `Context#close` su macOS, causa ignota.** Una volta in 62 suite con `--order rand:2026` rspec si è
   fermato fino al timeout di 600 s. Lo stack mostra `notcurses_stop → free_terminfo_cache → stop_inputlayer →
