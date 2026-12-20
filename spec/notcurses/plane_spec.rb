@@ -743,6 +743,22 @@ RSpec.describe Notcurses::Plane do
           expect(Array.new(4) { |y| p.contents(y: y, rows: 1)[0, 2] }).to eq(%w[r0 r1 r2 r3])
         end
       end
+
+      # Il trampolino :maximize non raddrizza le righe dopo uno scroll, e a colonne invariate il C prende il ramo
+      # realloc (notcurses.c:902-917), che rilascia le righe logiche da keepleny in giù ma tronca le righe fisiche in
+      # fondo: con logrow diverso da 0 sono righe diverse, e gli EGC delle righe fisiche troncate restavano nel pool.
+      it "il resize :maximize di un figlio che ha fatto scroll rilascia gli EGC delle righe troncate (prima: pool pieno)" do
+        rows, cols = nc.dims
+        with_parent do |p|
+          child = p.create_child(rows: rows + 3, cols: cols, vscroll: true, resize: :maximize)
+          child.move_cursor(rows + 2, 0)
+          child.putstr("\n\n\n") # logrow 3: le righe logiche rows - 3 e rows - 2 stanno nelle fisiche rows e rows + 1
+          fill_lost(child, [[rows - 3, 0], [rows - 2, 0]])
+          p.resize(10, 21)
+          expect(child.dims).to eq([rows, cols])
+          expect_pool_free(child, [[0, 1], [0, 2]])
+        end
+      end
     end
 
     # Un resize che taglia un glifo largo lascia una metà orfana sul bordo: la
