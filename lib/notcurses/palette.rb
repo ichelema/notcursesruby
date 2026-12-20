@@ -38,9 +38,7 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def initialize(context)
       Guard.run do
-        raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
-
-        raw = FFI.ncpalette_new(context.to_ptr)
+        raw = FFI.ncpalette_new(Util.ptr_of(context, Context, "context"))
         raise ContextError, "ncpalette_new ha restituito NULL" if raw.null?
 
         @context = context
@@ -133,7 +131,7 @@ module Notcurses
     # @raise [ClosedError] se la palette o il contesto sono chiusi
     def use
       Guard.run do
-        Util.check!(FFI.ncpalette_use(@context.to_ptr, struct!), ContextError, "ncpalette_use")
+        Util.check!(FFI.ncpalette_use(Util.ptr_of(@context, Context, "context"), struct!), ContextError, "ncpalette_use")
         self
       end
     end

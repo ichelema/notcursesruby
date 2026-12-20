@@ -18,6 +18,19 @@ module ReelSpecHelpers
   end
 end
 
+# Evento vero, sottoclasse di Input, che esegue un hook in release? (ICH-789).
+class ReelHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def release?
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Reel do
   include_context "con un contesto notcurses"
   include ReelSpecHelpers
@@ -34,6 +47,20 @@ RSpec.describe Notcurses::Reel do
     (1..count).each { |i| reel.add(&writer("t#{i}", lines)) }
     reel
   end
+
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
   # Righe dello schermo dopo un render, con i bordi in ASCII.
   def screen(rows = 12, cols = 16)
@@ -115,6 +142,39 @@ RSpec.describe Notcurses::Reel do
       expect(plane).not_to be_widget_plane
       reel.close
       plane.close
+    end
+
+    # ICH-789: mask! passava i lati a SIDES.fetch: hash ed eql? dell'argomento decidevano la chiave e un non Symbol
+    # passava come :top. Ora Symbol === prima di fetch e il messaggio mostra la classe senza chiamare metodi.
+    it "border_mask: rifiuta un lato che non è Symbol senza chiamarne i metodi (ICH-789)" do
+      plane = new_plane
+      side = NcHelpers::Hostile.new
+      expect { described_class.new(plane, border_mask: [side]) }
+        .to raise_error(ArgumentError, "border_mask: lato #<NcHelpers::Hostile> non valido: usa :top, :right, :bottom o :left")
+      expect(side.calls).to be_empty
+      expect(plane).not_to be_closed
+      plane.close
+    end
+
+    # ICH-789: un Array di lati dell'utente (sottoclasse con reduce ridefinito) si copia col core prima di reduce.
+    it "border_mask: copia l'Array dell'utente senza chiamarne reduce (ICH-789)" do
+      array_class = Class.new(Array) do
+        def reduce(*) = raise("reduce dell'utente")
+      end
+      mask = array_class.new
+      mask << :top
+      reel = described_class.new(new_plane(rows: 4, cols: 6), border_mask: mask)
+      expect(reel.tablet_count).to eq(0)
+      reel.close
+    end
+
+    # ICH-789: add chiedeva after.nil?: un oggetto che risponde true saltava index_of (Tablet ===).
+    it "add rifiuta after che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+      reel = new_reel
+      hostile = NcHelpers::Hostile.new(nil?: true)
+      expect { reel.add(after: hostile) { 1 } }.to raise_error(TypeError, /after deve essere Notcurses::Tablet/)
+      expect(hostile.calls).to be_empty
+      reel.close
     end
 
     it "open con un blocco chiude il reel e il piano" do
@@ -310,6 +370,57 @@ RSpec.describe Notcurses::Reel do
       empty = new_reel
       expect(empty.offer_input(key.call(Notcurses::Key::DOWN))).to be(true)
       empty.close
+    end
+
+    # ICH-789: offer_input usava input.is_a?(Input): un oggetto che si dichiara Input passava; ora Input ===.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      reel = new_reel
+      hostile = NcHelpers::Hostile.new(is_a?: true, class: "finta")
+      expect { reel.offer_input(hostile) }
+        .to raise_error(TypeError, "input deve essere Notcurses::Input, non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+      reel.close
+    end
+
+    # ICH-789: release? e id dell'evento girano prima della rilettura del puntatore; idle! dà ClosedError.
+    it "offer_input rilegge il puntatore dopo l'evento e una chiusura in release? dà ClosedError (ICH-789)" do
+      reel = new_reel
+      event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61, evtype: :release).to_ffi, -> { reel.close })
+      expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    # finding 4 della review della PR #98 (ICH-789): offer_input leggeva release? e id prima di idle!, così con un
+    # reel chiuso l'errore dell'evento usciva prima di ClosedError.
+    it "offer_input su un reel chiuso dà ClosedError senza leggere l'evento (ICH-789)" do
+      reel = new_reel
+      reel.close
+      called = false
+      event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, lambda do
+        called = true
+        raise "release? dell'utente"
+      end)
+      expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
+      expect(called).to be(false)
+    end
+  end
+
+  # ICH-789: New, layout!, geometry, draw_border e measure usavano erase, dims, dim_y, dim_x, perimeter e
+  # create_child sul piano ricevuto: metodi di Plane che chiamano to_ptr. Ora usano Util.ptr_of e la FFI diretta.
+  describe "piano con to_ptr ridefinito (ICH-789)" do
+    it "new cancella e disegna il bordo con la FFI diretta, senza to_ptr" do
+      plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
+      reel = described_class.new(plane)
+      expect(to_ptr_calls(plane)).to be_empty
+      reel.close
+      expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    it "add crea i piani dei tablet con la FFI diretta, senza to_ptr sul piano del reel" do
+      plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
+      reel = described_class.new(plane)
+      expect(reel.add { |_tablet, _from_top| 1 }).to be_a(Notcurses::Tablet)
+      expect(to_ptr_calls(plane)).to be_empty
+      reel.close
     end
   end
 

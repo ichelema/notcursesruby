@@ -106,11 +106,12 @@ module Notcurses
     # @param reset [Boolean] true = +notcurses_stats_reset+ (copia, poi azzera
     #   i contatori cumulativi), false = +notcurses_stats+
     # @return [Stats]
+    # @raise [TypeError] se context non è un Context
     # @raise [ContextError] se +notcurses_stats_alloc+ restituisce NULL
     # @raise [ClosedError] se il contesto è chiuso
     def self.collect(context, reset:)
       Guard.run do
-        ptr = context.to_ptr
+        ptr = Util.ptr_of(context, Context, "context")
         st = FFI.notcurses_stats_alloc(ptr)
         raise ContextError, "notcurses_stats_alloc ha restituito NULL" if st.null?
 
@@ -128,7 +129,7 @@ module Notcurses
     # @param st [FFI::NcStats]
     # @raise [TypeError] se st non è un FFI::NcStats
     def initialize(st)
-      raise TypeError, "st deve essere Notcurses::FFI::NcStats, non #{st.class}" unless st.is_a?(FFI::NcStats)
+      raise TypeError, "st deve essere Notcurses::FFI::NcStats, non #{Util.class_name(st)}" unless FFI::NcStats === st
 
       @renders = st[:renders]
       @writeouts = st[:writeouts]
@@ -189,7 +190,7 @@ module Notcurses
 
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
-    def ==(other) = other.is_a?(Stats) && other.to_h == to_h
+    def ==(other) = Stats === other && other.to_h == to_h
     alias_method :eql?, :==
 
     # @return [Integer]

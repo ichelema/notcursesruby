@@ -129,7 +129,7 @@ module Notcurses
     # @raise [ThreadError] se il thread non si può creare
     def initialize(plane, io, follow: false, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
-      raise TypeError, "io deve essere un IO, non #{io.class}" unless io.is_a?(IO)
+      raise TypeError, "io deve essere un IO, non #{Util.class_name(io)}" unless IO === io
       raise ArgumentError, "io è chiuso" if io.closed?
 
       start!(plane, io, Util.bool!(follow, "follow"), callbacks)
@@ -190,10 +190,10 @@ module Notcurses
       raise ArgumentError, "passa il blocco dei dati oppure on_data:, non entrambi" if on_data && block
 
       data = on_data || block
-      raise ArgumentError, "serve un blocco per i dati (oppure on_data:)" if data.nil?
-      raise TypeError, "on_data: deve rispondere a call, non #{data.class}" unless data.respond_to?(:call)
-      unless on_done.nil? || on_done.respond_to?(:call)
-        raise TypeError, "on_done: deve rispondere a call, non #{on_done.class}"
+      raise ArgumentError, "serve un blocco per i dati (oppure on_data:)" if NilClass === data
+      raise TypeError, "on_data: deve rispondere a call, non #{Util.class_name(data)}" unless data.respond_to?(:call)
+      unless NilClass === on_done || on_done.respond_to?(:call)
+        raise TypeError, "on_done: deve rispondere a call, non #{Util.class_name(on_done)}"
       end
 
       [data, on_done]
@@ -201,9 +201,13 @@ module Notcurses
 
     # Registra l'oggetto nel contesto e avvia il thread di lettura.
     def start!(plane, io, follow, (on_data, on_done))
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{plane.class}" unless plane.is_a?(Plane)
+      raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
-      plane.scrolling = true # come ncfdplane_create (fd.c:108)
+      # lo scrolling sul puntatore di Util.ptr_of: plane.scrolling= chiamerebbe to_ptr del piano ricevuto (ICH-789)
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        FFI.ncplane_set_scrolling(ptr, 1) # 1 = true, come ncfdplane_create (fd.c:108)
+      end
       @io = io
       @follow = follow
       @on_data = on_data
@@ -211,7 +215,7 @@ module Notcurses
       @errors = []
       @result = nil
       @stopping = false
-      attach!(plane.to_ptr, plane, owns_plane: false)
+      attach!(Util.ptr_of(plane, Plane, "plane"), plane, owns_plane: false)
       begin
         @thread = Thread.new { run }
       rescue Exception # rubocop:disable Lint/RescueException

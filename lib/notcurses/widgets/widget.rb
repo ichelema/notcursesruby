@@ -112,10 +112,16 @@ module Notcurses
         # Plane === e non is_a?: un oggetto che mente arriverebbe fino al suo to_ptr (ICH-780)
         raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
-        plane.to_ptr
-        raise WidgetError, "lo stdplane non si può dare a un widget" if plane.stdplane?
-        raise WidgetError, "il piano appartiene già a un widget" if plane.widget_plane?
-        raise WidgetError, "il piano non è posseduto dal wrapper (preso in prestito?)" unless plane.owned?
+        # lo stato del piano (puntatore, stdplane, widget, posseduto) si legge senza metodi del piano: un metodo
+        # singleton di stdplane?, widget_plane? o owned? potrebbe mentire (ICH-789)
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        ctx = Util.context_of(plane)
+        stdptr = FFI.notcurses_stdplane(Util.ptr_of(ctx, Context, "context"))
+        raise WidgetError, "lo stdplane non si può dare a un widget" if ptr.address == stdptr.address
+
+        ivar = Kernel.instance_method(:instance_variable_get)
+        raise WidgetError, "il piano appartiene già a un widget" if ivar.bind_call(plane, :@widget_plane) == true
+        raise WidgetError, "il piano non è posseduto dal wrapper (preso in prestito?)" unless ivar.bind_call(plane, :@owned)
 
         plane
       end
@@ -128,7 +134,7 @@ module Notcurses
     # @param owns_plane [Boolean] true se il distruttore C distrugge il piano
     def attach!(ptr, plane, owns_plane: true)
       @ptr = ptr
-      @context = plane.context
+      @context = Util.context_of(plane)
       @owner = @context
       @closed = false
       @callbacks ||= []
@@ -140,7 +146,7 @@ module Notcurses
 
     # Creazione fallita dopo la quale il C ha distrutto il piano ricevuto.
     def plane_destroyed_on_failure!(plane)
-      ctx = plane.context
+      ctx = Util.context_of(plane)
       plane.invalidate!
       ctx.planes_destroyed!
     end
@@ -152,10 +158,21 @@ module Notcurses
     def text!(value, name)
       text = Util.string!(value, name)
       if text.match?(/\p{Cc}/) || FFI.ncstrwidth(text, nil, nil).negative?
-        raise ArgumentError, "#{name} = #{value.inspect} contiene caratteri di controllo o non stampabili"
+        raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo o non stampabili"
       end
 
       text
+    end
+
+    # Voci di items come Array del core: un Hash diventa le sue coppie. Copie
+    # del core, perché i metodi di una sottoclasse di Array o Hash sono codice
+    # dell'utente (ICH-789).
+    def item_list(items)
+      case items
+      when Hash then Util.hash!(items, "items").to_a
+      when Array then Util.array!(items, "items")
+      else raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
+      end
     end
 
     # MemoryPointer di un testo già validato (tenuta in keep fino al ritorno
@@ -171,9 +188,15 @@ module Notcurses
     # del timeout di notcurses_get, o (uint32_t)-1), da non offrire al C: per
     # esempio un id 0 apre la prima sezione di un menu (menu.c:746).
     def input_struct(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
+      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 
-      input.to_ffi unless input.id.zero? || input.id == 0xffff_ffff
+      id = input.id
+      return nil if id.zero? || (Integer === id && id == 0xffff_ffff)
+
+      ni = input.to_ffi
+      raise TypeError, "input.to_ffi deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ni)}" unless FFI::NcInput === ni
+
+      ni
     end
   end
 end

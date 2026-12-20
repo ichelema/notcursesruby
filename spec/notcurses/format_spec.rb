@@ -151,6 +151,120 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
     end
   end
 
+  # ICH-789: metric chiamava base == 1000 con include?, base.to_i e passava base (to_int di ruby-ffi) a ncnmetric;
+  # i messaggi di parse_blitter, parse_scale e strwidth chiamavano inspect dell'argomento; ucs32_to_utf8 validava
+  # con each dell'utente e scriveva l'Array vero.
+  describe "oggetti dell'utente (ICH-789)" do
+    it "metric rifiuta una base che non è un numero senza chiamarne i metodi" do
+      evil_class = Class.new do
+        attr_reader :calls
+
+        def initialize
+          @calls = []
+        end
+
+        def ==(other)
+          @calls << [:==, other]
+          true
+        end
+
+        def to_i
+          @calls << :to_i
+          1000
+        end
+
+        def to_int
+          @calls << :to_int
+          7
+        end
+
+        def inspect
+          @calls << :inspect
+          "#<EvilBase>"
+        end
+      end
+      evil = evil_class.new
+      expect(Notcurses::FFI).not_to receive(:ncnmetric)
+      expect { Notcurses.metric(1500, base: evil) }.to raise_error(ArgumentError, /non valida: usa 1000 o 1024/)
+      expect(evil.calls).to be_empty
+    end
+
+    # finding 7 della review della PR #98: una base non numerica dava TypeError, su master ArgumentError
+    it "metric tiene ArgumentError per una base non numerica" do
+      expect { Notcurses.metric(1500, base: "x") }.to raise_error(ArgumentError, 'base = "x" non valida: usa 1000 o 1024')
+      expect { Notcurses.metric(1500, base: nil) }.to raise_error(ArgumentError, "base = nil non valida: usa 1000 o 1024")
+    end
+
+    it "metric rifiuta una base Integer non valida mostrandola senza chiamarne inspect" do
+      expect { Notcurses.metric(1500, base: 10) }.to raise_error(ArgumentError, "base = 10 non valida: usa 1000 o 1024")
+    end
+
+    it "parse_blitter e parse_scale mostrano la String originale senza chiamarne inspect" do
+      name = NcHelpers::RecordingString.new("nope")
+      expect { Notcurses.parse_blitter(name) }
+        .to raise_error(ArgumentError, 'blitter "nope" sconosciuto (notcurses_lex_blitter)')
+      expect(name.calls).to be_empty
+      scale = NcHelpers::RecordingString.new("nope")
+      expect { Notcurses.parse_scale(scale) }
+        .to raise_error(ArgumentError, 'scala "nope" sconosciuta (notcurses_lex_scalemode)')
+      expect(scale.calls).to be_empty
+    end
+
+    it "parse_blitter e parse_scale mostrano i byte originali di una String BINARY" do
+      expect { Notcurses.parse_blitter("\xC3\xA9".b) }
+        .to raise_error(ArgumentError, 'blitter "\xC3\xA9" sconosciuto (notcurses_lex_blitter)')
+      expect { Notcurses.parse_scale("\xC3\xA9".b) }
+        .to raise_error(ArgumentError, 'scala "\xC3\xA9" sconosciuta (notcurses_lex_scalemode)')
+    end
+
+    it "strwidth mostra il testo originale senza chiamarne inspect" do
+      text = NcHelpers::RecordingString.new("a\u0001")
+      expect { Notcurses.strwidth(text) }
+        .to raise_error(ArgumentError, /text = "a\\u0001": notcurses non riesce a misurare/)
+      expect(text.calls).to be_empty
+    end
+
+    # finding 3 della review della PR #98: il messaggio mostrava la copia UTF-8 di Util.string!
+    it "strwidth mostra i byte originali di una String BINARY" do
+      expect { Notcurses.strwidth("\xC3\xA9\x01".b) }
+        .to raise_error(ArgumentError, 'text = "\xC3\xA9\x01": notcurses non riesce a misurare il testo dal byte 2')
+    end
+
+    it "ucs32_to_utf8 valida e scrive la stessa copia del core senza chiamare each o size della sottoclasse" do
+      evil_class = Class.new(Array) do
+        attr_reader :calls
+
+        def initialize(real, validated)
+          super(real)
+          @validated = validated
+          @calls = []
+        end
+
+        def each(&block)
+          @calls << :each
+          @validated.each(&block)
+        end
+
+        def size
+          @calls << :size
+          super
+        end
+      end
+      evil = evil_class.new([0x42], [0x110000])
+      expect(Notcurses.ucs32_to_utf8(evil)).to eq("B")
+      expect(evil.calls).to be_empty
+      zero = Class.new(Array) { def size = 0 }.new([0x41])
+      expect(Notcurses.ucs32_to_utf8(zero)).to eq("A")
+    end
+
+    it "ucs32_to_utf8 rifiuta un oggetto che si dichiara Array senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { Notcurses.ucs32_to_utf8(liar) }
+        .to raise_error(TypeError, "codepoints deve essere Array, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+  end
+
   # ICH-590: Kitty 0.51 disegna largo 1 colonna un coniugato che notcurses e Ghostty contano largo 2.
   describe ".break_conjuncts" do
     zwnj = "\u200C"

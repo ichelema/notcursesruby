@@ -389,7 +389,7 @@ module Notcurses
     # @param ncinput [FFI::NcInput] struct compilata da notcurses
     # @raise [TypeError] se ncinput non è un FFI::NcInput
     def initialize(ncinput)
-      raise TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non #{ncinput.class}" unless ncinput.is_a?(FFI::NcInput)
+      raise TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ncinput)}" unless FFI::NcInput === ncinput
 
       @id = ncinput[:id]
       @y = ncinput[:y]
@@ -428,7 +428,7 @@ module Notcurses
       ni[:id] = id
       ni[:y] = Util.int!(y, "y")
       ni[:x] = Util.int!(x, "x")
-      text = utf8.nil? ? default_utf8(id) : Util.string!(utf8, "utf8")
+      text = (NilClass === utf8) ? default_utf8(id) : Util.string!(utf8, "utf8")
       raise ArgumentError, "utf8 = #{text.inspect} supera 4 byte" if text.bytesize > 4
 
       ni[:utf8].to_ptr.put_bytes(0, text.b)
@@ -437,7 +437,7 @@ module Notcurses
       # il mouse senza coordinate in pixel ha -1, la tastiera 0
       ni[:ypx] = Key.mouse?(id) ? -1 : 0
       ni[:xpx] = Key.mouse?(id) ? -1 : 0
-      effective = eff_text.nil? ? default_eff_text(id) : Util.string!(eff_text, "eff_text").codepoints
+      effective = (NilClass === eff_text) ? default_eff_text(id) : Util.string!(eff_text, "eff_text").codepoints
       max = FFI::NCINPUT_MAX_EFF_TEXT_CODEPOINTS
       raise ArgumentError, "eff_text supera #{max} codepoint" if effective.size > max
 
@@ -516,7 +516,7 @@ module Notcurses
     # modificatori (CapsLock e NumLock esclusi); :unknown e :press equivalgono.
     # @param other [Object] oggetto da confrontare
     # @return [Boolean]
-    def ==(other) = other.is_a?(Input) && FFI.ncinput_equal_p(to_ffi, other.to_ffi)
+    def ==(other) = Input === other && FFI.ncinput_equal_p(to_ffi, other.to_ffi)
     alias_method :eql?, :==
 
     # @return [Integer] coerente con {#==}
@@ -535,8 +535,9 @@ module Notcurses
     def self.modifiers_mask(modifiers)
       case modifiers
       when Integer then Util.uint32!(modifiers, "modifiers")
-      when Array then modifiers.reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
-      else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{modifiers.class}"
+      # copia del core: il reduce di una sottoclasse di Array è codice dell'utente (ICH-789)
+      when Array then Util.array!(modifiers, "modifiers").reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
+      else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{Util.class_name(modifiers)}"
       end
     end
 

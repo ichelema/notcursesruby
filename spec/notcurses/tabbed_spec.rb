@@ -4,6 +4,57 @@
 
 require_relative "../support/nc_helpers"
 
+# Tab finto che si dichiara Notcurses::Tab e chiude il widget quando risponde (ICH-789).
+class TabbedFakeTab
+  attr_reader :calls
+
+  def initialize(tabbed, ptr = ::FFI::Pointer::NULL, &hook)
+    @tabbed = tabbed
+    @ptr = ptr
+    @hook = hook
+    @calls = []
+  end
+
+  def nil? = false
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Tab || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Tab
+
+  def closed?
+    @calls << :closed?
+    @hook&.call
+    false
+  end
+
+  def tabbed
+    @calls << :tabbed
+    @tabbed
+  end
+
+  def to_ptr
+    @calls << :to_ptr
+    @ptr
+  end
+end
+
+# String con inspect che chiude il Tabbed: i messaggi di label! non devono chiamarlo (ICH-789).
+class TabbedInspectingString < NcHelpers::RecordingString
+  def initialize(str, hook)
+    @hook = hook
+    super(str)
+  end
+
+  def inspect
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::Tabbed do
   include_context "con un contesto notcurses"
 
@@ -14,6 +65,20 @@ RSpec.describe Notcurses::Tabbed do
   let(:draw) { ->(tab, content) { content.erase.putstr("contenuto #{tab.name}", y: 0, x: 0) } }
 
   def new_plane(rows: 4, cols: 20) = std.create_child(rows: rows, cols: cols)
+
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
   def names(tabbed) = tabbed.tabs.map(&:name)
 
@@ -91,6 +156,27 @@ RSpec.describe Notcurses::Tabbed do
       expect { described_class.new(borrowed) }.to raise_error(Notcurses::WidgetError, /prestito/)
       expect(plane).not_to be_closed
       expect(plane).not_to be_widget_plane
+      plane.close
+    end
+
+    # ICH-789: separator.nil? e Tabbed.label! chiamavano metodi dell'argomento: un separator che si dichiara nil
+    # passava NULL al C, e inspect in un messaggio è codice dell'utente (qui chiudeva il piano).
+    it "new rifiuta un separator finto senza chiamarne i metodi e mostra i byte originali (ICH-789)" do
+      plane = new_plane
+      hostile = NcHelpers::Hostile.new(nil?: true)
+      expect { described_class.new(plane, separator: hostile) }
+        .to raise_error(TypeError, "separator deve essere String, non NcHelpers::Hostile")
+      expect(hostile.calls).to be_empty
+      expect(plane).not_to be_closed
+      calls = []
+      evil = TabbedInspectingString.new("\t", lambda do
+        calls << :inspect
+        plane.close
+      end)
+      expect { described_class.new(plane, separator: evil) }
+        .to raise_error(ArgumentError, 'separator = "\t" contiene caratteri di controllo')
+      expect([evil.calls, calls]).to eq([[], []])
+      expect(plane).not_to be_closed
       plane.close
     end
 
@@ -177,6 +263,59 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
+    # ICH-789: member_ptr legge l'appartenenza senza metodi del Tab; un tab di un altro Tabbed o cancellato non
+    # arriva al C. I mock tengono il C fuori anche se il controllo mancasse (in quel caso il C riceverebbe un tab
+    # estraneo o liberato e il processo andrebbe in crash).
+    it "add, delete e select con un tab estraneo o cancellato non chiamano il C (ICH-789)" do
+      tabbed = abc
+      a, b, = tabbed.tabs
+      other = described_class.new(new_plane)
+      foreign = other.add("o")
+      tabbed.delete(b)
+      %i[nctabbed_add nctabbed_del nctabbed_select].each { |c| expect(Notcurses::FFI).not_to receive(c) }
+      [foreign, b].each do |tab|
+        expect { tabbed.add("x", after: tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+        expect { tabbed.delete(tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+        expect { tabbed.select(tab) }.to raise_error(ArgumentError, /non è un tab aperto/)
+      end
+      expect(tabbed.tabs).to include(a)
+      RSpec::Mocks.space.proxy_for(Notcurses::FFI).reset
+      other.close
+      tabbed.close
+    end
+
+    # ICH-789: member_ptr usava tab.is_a?(Tab), tab.closed?, tab.tabbed e tab.to_ptr (metodi dell'utente). Un Tab
+    # finto arrivava al C dopo aver chiuso il widget; ora Tab === lo rifiuta e le letture sono legate.
+    it "add, delete e select rifiutano un Tab finto senza chiamarne i metodi (ICH-789)" do
+      described_class.open(new_plane) do |tb|
+        fake = TabbedFakeTab.new(tb) { tb.close }
+        expect(Notcurses::FFI).not_to receive(:nctabbed_add)
+        expect { tb.add("x", after: fake) }
+          .to raise_error(TypeError, "after deve essere Notcurses::Tab, non TabbedFakeTab")
+        expect(fake.calls).to be_empty
+        expect(tb).not_to be_closed
+        expect(Notcurses::FFI).not_to receive(:nctabbed_del)
+        expect { tb.delete(fake) }.to raise_error(TypeError, "tab deve essere Notcurses::Tab, non TabbedFakeTab")
+        expect(fake.calls).to be_empty
+        expect(Notcurses::FFI).not_to receive(:nctabbed_select)
+        expect { tb.select(fake) }.to raise_error(TypeError, "tab deve essere Notcurses::Tab, non TabbedFakeTab")
+        expect(fake.calls).to be_empty
+        expect(tb).not_to be_closed
+      end
+    end
+
+    # ICH-789: member_ptr non chiama closed? e tabbed ridefiniti sul Tab: legge lo stato col metodo legato e
+    # l'appartenenza per indirizzo in @tabs.
+    it "member_ptr non chiama closed? e tabbed ridefiniti del Tab (ICH-789)" do
+      described_class.open(new_plane) do |tb|
+        a = tb.add("A")
+        a.instance_variable_set(:@hook, -> { tb.close || true })
+        a.singleton_class.module_eval("def closed? = @hook.call\ndef tabbed = raise(\"tabbed dell'utente\")", __FILE__, __LINE__)
+        expect(tb.add("B", after: a).name).to eq("B")
+        expect(tb).not_to be_closed
+      end
+    end
+
     it "un nome BINARY con UTF-8 valido diventa UTF-8" do
       tabbed = described_class.new(new_plane)
       tab = tabbed.add("Bé".b)
@@ -209,6 +348,23 @@ RSpec.describe Notcurses::Tabbed do
       expect(screen_row(1)).to eq("nuovo")
       expect { tab.callback = 5 }.to raise_error(TypeError, /call/)
       tabbed.close
+    end
+
+    # ICH-789: Tabbed.label! chiamava inspect della String passata: con un carattere di controllo e una
+    # sottoclasse con inspect che chiude il widget, il Tabbed restava chiuso. Ora mostra i byte originali.
+    it "name= mostra i byte originali senza chiamare inspect dell'argomento (ICH-789)" do
+      described_class.open(new_plane) do |tabbed|
+        tab = tabbed.add("Uno")
+        calls = []
+        evil = TabbedInspectingString.new("\n", lambda do
+          calls << :inspect
+          tabbed.close
+        end)
+        expect { tab.name = evil }
+          .to raise_error(ArgumentError, 'name = "\n" contiene caratteri di controllo')
+        expect([evil.calls, calls]).to eq([[], []])
+        expect(tabbed).not_to be_closed
+      end
     end
 
     it "un tab senza blocco non disegna il contenuto" do
@@ -372,6 +528,32 @@ RSpec.describe Notcurses::Tabbed do
       expect(names(tabbed)).to eq(%w[a b c])
       expect(names(other)).to eq(%w[o])
       other.close
+      tabbed.close
+    end
+
+    # ICH-789: move chiedeva after.nil? e before.nil? e member_ptr leggeva is_a?/closed?/tabbed/to_ptr del Tab.
+    it "move rifiuta un after finto e un Tab che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+      described_class.open(new_plane) do |tabbed|
+        a = tabbed.add("A")
+        fake = TabbedFakeTab.new(tabbed) { tabbed.close }
+        expect(Notcurses::FFI).not_to receive(:nctab_move)
+        expect { a.move(after: fake) }.to raise_error(TypeError, "after deve essere Notcurses::Tab, non TabbedFakeTab")
+        expect(fake.calls).to be_empty
+        hostile = NcHelpers::Hostile.new(nil?: true)
+        expect { a.move(before: hostile) }
+          .to raise_error(TypeError, "before deve essere Notcurses::Tab, non NcHelpers::Hostile")
+        expect(hostile.calls).to be_empty
+        expect(tabbed).not_to be_closed
+      end
+    end
+
+    # ICH-789: move confrontava target.equal?(self) chiamando equal? dell'argomento; ora usa BasicObject#equal? legato.
+    it "move non chiama equal? ridefinito dell'argomento (ICH-789)" do
+      tabbed = abc
+      a, b, = tabbed.tabs
+      def b.equal?(_other) = true
+      expect(a.move(after: b)).to equal(a)
+      expect(names(tabbed)).to eq(%w[b a c])
       tabbed.close
     end
 
@@ -553,6 +735,26 @@ RSpec.describe Notcurses::Tabbed do
       tabbed.close
     end
 
+    # ICH-789: separator= chiedeva separator.nil? (un oggetto che risponde true dava ArgumentError) e label! usava
+    # inspect dell'argomento nel messaggio.
+    it "separator= rifiuta un nil finto e mostra i byte originali senza chiamarne metodi (ICH-789)" do
+      described_class.open(new_plane) do |tabbed|
+        hostile = NcHelpers::Hostile.new(nil?: true)
+        expect { tabbed.separator = hostile }
+          .to raise_error(TypeError, "separator deve essere String, non NcHelpers::Hostile")
+        expect(hostile.calls).to be_empty
+        calls = []
+        evil = TabbedInspectingString.new("\n", lambda do
+          calls << :inspect
+          tabbed.close
+        end)
+        expect { tabbed.separator = evil }
+          .to raise_error(ArgumentError, 'separator = "\n" contiene caratteri di controllo')
+        expect([evil.calls, calls]).to eq([[], []])
+        expect(tabbed).not_to be_closed
+      end
+    end
+
     it "separator e separator=" do
       tabbed = described_class.new(new_plane)
       expect(tabbed.separator).to be_nil
@@ -649,6 +851,44 @@ RSpec.describe Notcurses::Tabbed do
       end
       tabbed.close
       targets.each(&:close)
+    end
+  end
+
+  # ICH-789: initialize, redraw e fit_header! leggevano dim_y/dims con metodi di Plane sul piano ricevuto, che
+  # chiamano to_ptr (e closed?): un to_ptr ridefinito dall'utente girava. Ora la misura è FFI diretta.
+  describe "piano con to_ptr ridefinito (ICH-789)" do
+    it "new legge dim_y e dims con la FFI diretta, senza to_ptr" do
+      plane = watch_to_ptr(new_plane)
+      tabbed = described_class.new(plane)
+      expect(to_ptr_calls(plane)).to be_empty
+      tabbed.close
+      expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    it "redraw e fit_header! leggono dims con la FFI diretta, senza to_ptr" do
+      plane = new_plane
+      tabbed = described_class.new(plane, separator: "|")
+      tabbed.add("a", &draw)
+      watch_to_ptr(plane)
+      expect(tabbed.redraw).to equal(tabbed)
+      expect(to_ptr_calls(plane)).to be_empty
+      tabbed.close
+    end
+
+    # ICH-789: il registro dei piani del contesto (Context#tracked_planes) chiedeva closed? a ogni piano, anche a
+    # quello ricevuto con un closed? ridefinito.
+    it "new e redraw non chiamano un closed? ridefinito sul piano" do
+      plane = new_plane
+      calls = []
+      plane.define_singleton_method(:closed?) do
+        calls << :closed?
+        super()
+      end
+      tabbed = described_class.new(plane, separator: "|")
+      tabbed.add("a", &draw)
+      tabbed.redraw
+      expect(calls).to be_empty
+      tabbed.close
     end
   end
 

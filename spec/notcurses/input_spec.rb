@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/nckeys.h
 # frozen_string_literal: true
 
-require "notcurses"
+require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Input do
   let(:key) { Notcurses::Key }
@@ -118,6 +118,73 @@ RSpec.describe Notcurses::Input do
     expect(described_class.synthesize(key::BUTTON1)).to be_synthesized
     expect(described_class.synthesize(65)).not_to be_mouse
     expect(described_class.synthesize(65)).not_to be_synthesized
+  end
+
+  # ICH-789: Input.new, Input#== e i messaggi chiamavano is_a?, nil?, class o to_ffi dell'argomento; un oggetto
+  # che si dichiara Input arrivava a ncinput_equal_p. synthesize non è un bypass (Util.string! copia il core), ma i
+  # suoi nil? sono codice dell'utente.
+  describe "oggetti dell'utente (ICH-789)" do
+    # finding 5 della review della PR #98: modifiers_mask chiamava reduce dell'Array dell'utente
+    it "synthesize copia modifiers: senza chiamare reduce di una sottoclasse di Array" do
+      list = Class.new(Array) do
+        def reduce(*) = raise("reduce dell'utente")
+      end.new([:ctrl])
+      expect(described_class.synthesize(65, modifiers: list).modifiers)
+        .to eq(described_class.synthesize(65, modifiers: [:ctrl]).modifiers)
+    end
+
+    it "new rifiuta un oggetto che si dichiara NcInput senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(liar) }
+        .to raise_error(TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "== rifiuta un oggetto che si dichiara Input senza chiamarne i metodi" do
+      input = described_class.synthesize(65)
+      fake_class = Class.new do
+        attr_reader :calls
+
+        def initialize(ni)
+          @ni = ni
+          @calls = []
+        end
+
+        def is_a?(klass)
+          @calls << [:is_a?, klass]
+          klass == Notcurses::Input || super
+        end
+
+        def to_ffi
+          @calls << :to_ffi
+          @ni
+        end
+      end
+      fake = fake_class.new(input.to_ffi)
+      expect(input == fake).to be(false)
+      expect(fake.calls).to be_empty
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect(input == liar).to be(false)
+      expect(liar.calls).to be_empty
+    end
+
+    it "synthesize rifiuta utf8 ed eff_text che si dichiarano nil senza chiamarne nil?" do
+      liar = NcHelpers::Hostile.new(nil?: true)
+      expect { described_class.synthesize(65, utf8: liar) }
+        .to raise_error(TypeError, "utf8 deve essere String, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+      liar2 = NcHelpers::Hostile.new(nil?: true)
+      expect { described_class.synthesize(65, eff_text: liar2) }
+        .to raise_error(TypeError, "eff_text deve essere String, non NcHelpers::Hostile")
+      expect(liar2.calls).to be_empty
+    end
+
+    it "synthesize rifiuta modifiers di tipo sbagliato senza chiamarne class" do
+      liar = NcHelpers::Hostile.new(class: "finta")
+      expect { described_class.synthesize(65, modifiers: liar) }
+        .to raise_error(TypeError, "modifiers deve essere Integer o Array di Symbol, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
   end
 end
 

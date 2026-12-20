@@ -6,6 +6,48 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
+# Evento finto che si dichiara Notcurses::Input e chiude il widget quando risponde (ICH-789).
+class MultiSelectorFakeInput
+  attr_reader :calls
+
+  def initialize(&hook)
+    @hook = hook
+    @calls = []
+  end
+
+  def is_a?(klass)
+    @calls << [:is_a?, klass]
+    klass == Notcurses::Input || super
+  end
+
+  def kind_of?(klass) = is_a?(klass)
+  def class = Notcurses::Input
+
+  def id
+    @calls << :id
+    @hook&.call
+    0x61
+  end
+
+  def to_ffi
+    @calls << :to_ffi
+    Notcurses::Input.synthesize(0x61).to_ffi
+  end
+end
+
+# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+class MultiSelectorHookedInput < Notcurses::Input
+  def initialize(ncinput, hook)
+    @hook = hook
+    super(ncinput)
+  end
+
+  def id
+    @hook.call
+    super
+  end
+end
+
 RSpec.describe Notcurses::MultiSelector do
   let(:key) { Notcurses::Key }
   let(:space) { ev(" ".ord) }
@@ -148,6 +190,81 @@ RSpec.describe Notcurses::MultiSelector do
         expect(ms.offer_input(ev(key::BUTTON1, evtype: :release, y: 0, x: 0))).to be false
         expect { ms.offer_input("a") }.to raise_error(TypeError)
       end
+    end
+
+    # ICH-789: title, secondary e footer chiedevano nil? all'argomento: un oggetto che risponde true saltava text! e
+    # arrivava NULL al C. Ora si usa NilClass === e il messaggio mostra la classe senza chiamare metodi.
+    it "rifiuta titolo, secondary e footer che si dichiarano nil senza chiamarne i metodi (ICH-789)" do
+      %i[title secondary footer].each do |field|
+        plane = new_plane(rows: 10, cols: 30)
+        hostile = NcHelpers::Hostile.new(nil?: true)
+        created = nil
+        error = nil
+        begin
+          created = described_class.new(plane, items: ["uno"], **{field => hostile})
+        rescue TypeError => e
+          error = e
+        end
+        created&.close
+        expect(error).to be_a(TypeError)
+          .and have_attributes(message: match(/#{field} deve essere String, non NcHelpers::Hostile/))
+        expect(hostile.calls).to be_empty
+        expect(plane).not_to be_closed
+        plane.close
+      end
+    end
+
+    # ICH-789: items Hash/Array dell'utente (sottoclassi con to_a/each_with_index ridefiniti) ora si copiano col core.
+    it "copia items Hash e Array dell'utente senza chiamarne i metodi (ICH-789)" do
+      hash_class = Class.new(Hash) do
+        def to_a = raise("to_a dell'utente")
+      end
+      items = hash_class.new
+      items["x"] = "ics"
+      described_class.open(new_plane(rows: 10, cols: 30), items: items) do |ms|
+        expect(ms.selected).to eq([false])
+      end
+      array_class = Class.new(Array) do
+        def each_with_index = raise("each_with_index dell'utente")
+      end
+      list = array_class.new
+      list << "a"
+      described_class.open(new_plane(rows: 10, cols: 30), items: list) do |ms|
+        expect(ms.selected).to eq([false])
+      end
+    end
+
+    # ICH-789: la terza voce (selezionata) si controllava con on.nil?: un oggetto che mente saltava bool! e arrivava
+    # al C come true/false. Ora NilClass === e boolean! rifiutano senza chiamare metodi dell'argomento.
+    it "rifiuta la voce selezionata che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+      plane = new_plane(rows: 10, cols: 30)
+      hostile = NcHelpers::Hostile.new(nil?: true)
+      expect { described_class.new(plane, items: [["a", nil, hostile]]) }
+        .to raise_error(TypeError, "items[0] (selezionata) deve essere true o false, non #<NcHelpers::Hostile>")
+      expect(hostile.calls).to be_empty
+      expect(plane).not_to be_closed
+      plane.close
+    end
+
+    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+      described_class.open(new_plane(rows: 10, cols: 30), items: ["uno"]) do |ms|
+        fake = MultiSelectorFakeInput.new { ms.close }
+        expect(Notcurses::FFI).not_to receive(:ncmultiselector_plane)
+        expect { ms.offer_input(fake) }
+          .to raise_error(TypeError, "input deve essere Notcurses::Input, non MultiSelectorFakeInput")
+        expect(fake.calls).to be_empty
+        expect(ms).not_to be_closed
+      end
+    end
+
+    # ICH-789: un Input vero con id ridefinito girava dopo ptr = to_ptr: chiudendo il widget, ncmultiselector_plane
+    # riceveva il puntatore liberato. Ora l'evento si legge prima e il puntatore si rilegge dopo.
+    it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
+      ms = described_class.new(new_plane(rows: 10, cols: 30), items: ["uno"])
+      event = MultiSelectorHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { ms.close })
+      expect(Notcurses::FFI).not_to receive(:ncmultiselector_plane)
+      expect { ms.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
 
     it "rifiuta items vuoto o non valido prima della chiamata C" do

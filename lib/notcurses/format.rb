@@ -25,15 +25,19 @@ module Notcurses
     def metric(value, decimal: 1, base: 1000, omit_decimal: false, suffix: nil)
       Util.uint64!(value, "value")
       Util.integer!(decimal, "decimal", 1..(Util::UINT64.max / 10))
-      # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL
-      raise ArgumentError, "base = #{base.inspect} non valida: usa 1000 o 1024" unless [1000, 1024].include?(base)
+      # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL. Integer/Float === prima del
+      # confronto: base == 1000, to_i e to_int (ruby-ffi la chiama nella conversione a :uintmax_t) sarebbero codice
+      # dell'utente, e una base non valida arriverebbe a ncnmetric (ICH-789)
+      valid = (Integer === base || Float === base) && (base == 1000 || base == 1024)
+      raise ArgumentError, "base = #{Util.shown(base)} non valida: usa 1000 o 1024" unless valid
 
       # 1000.0 e 1024.0 passano il controllo sopra: il C riceve la base intera
-      check_metric_overflow!(value, decimal, base.to_i)
+      base = base.to_i
+      check_metric_overflow!(value, decimal, base)
 
       omit = Util.c_bool(omit_decimal, "omit_decimal")
       uprefix = 0
-      unless suffix.nil?
+      unless NilClass === suffix
         text = Util.string!(suffix, "suffix")
         raise ArgumentError, "suffix deve essere un carattere ASCII stampabile" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
 
@@ -103,7 +107,7 @@ module Notcurses
     def parse_blitter(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_blitter(Util.string!(name, "name"), out)
-      raise ArgumentError, "blitter #{name.inspect} sconosciuto (notcurses_lex_blitter)" if rc.negative?
+      raise ArgumentError, "blitter #{Util.shown(name)} sconosciuto (notcurses_lex_blitter)" if rc.negative?
 
       Util.enum_symbol(Util::BLITTERS, out.read_int)
     end
@@ -115,7 +119,7 @@ module Notcurses
     # @raise [ArgumentError] se blitter non è valido
     def blitter_name(blitter)
       name = FFI.notcurses_str_blitter(Util.blitter_value(blitter))
-      raise ArgumentError, "blitter #{blitter.inspect} senza nome (notcurses_str_blitter)" if name.nil?
+      raise ArgumentError, "blitter #{Util.shown(blitter)} senza nome (notcurses_str_blitter)" if name.nil?
 
       Util.utf8(name)
     end
@@ -130,7 +134,7 @@ module Notcurses
     def parse_scale(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_scalemode(Util.string!(name, "name"), out)
-      raise ArgumentError, "scala #{name.inspect} sconosciuta (notcurses_lex_scalemode)" if rc.negative?
+      raise ArgumentError, "scala #{Util.shown(name)} sconosciuta (notcurses_lex_scalemode)" if rc.negative?
 
       Util.enum_symbol(Util::SCALES, out.read_int)
     end
@@ -142,7 +146,7 @@ module Notcurses
     # @raise [ArgumentError] se scale non è valido
     def scale_name(scale)
       name = FFI.notcurses_str_scalemode(Util.scale_value(scale))
-      raise ArgumentError, "scala #{scale.inspect} senza nome (notcurses_str_scalemode)" if name.nil?
+      raise ArgumentError, "scala #{Util.shown(scale)} senza nome (notcurses_str_scalemode)" if name.nil?
 
       Util.utf8(name)
     end
@@ -155,13 +159,13 @@ module Notcurses
     # @raise [TypeError] se codepoints non è un Array di Integer
     # @raise [ArgumentError] se un codepoint non è valido
     def ucs32_to_utf8(codepoints)
-      raise TypeError, "codepoints deve essere un Array, non #{codepoints.class}" unless codepoints.is_a?(Array)
-      return +"" if codepoints.empty?
+      list = Util.array!(codepoints, "codepoints")
+      return +"" if list.empty?
 
-      codepoints.each_with_index { |cp, i| Util.integer!(cp, "codepoints[#{i}]", 0..0x10ffff) }
-      count = Util.uint!(codepoints.size, "codepoints.size")
+      list.each_with_index { |cp, i| Util.integer!(cp, "codepoints[#{i}]", 0..0x10ffff) }
+      count = Util.uint!(list.size, "codepoints.size")
       src = ::FFI::MemoryPointer.new(:uint32, count)
-      src.write_array_of_uint32(codepoints)
+      src.write_array_of_uint32(list)
       # 4 byte per codepoint bastano sempre: con un buffer piccolo il C perderebbe memoria
       buflen = 4 * count
       buf = ::FFI::MemoryPointer.new(:uchar, buflen)
@@ -196,6 +200,7 @@ module Notcurses
     #   carattere che notcurses rifiuta (per esempio un carattere di controllo)
     def strwidth(text)
       str = Util.string!(text, "text")
+      # il testo originale solo per il messaggio: Util.shown ne mostra i byte senza chiamarne metodi (ICH-789)
       Util.segments_width(text, Util.zwj_segments(str))
     end
 

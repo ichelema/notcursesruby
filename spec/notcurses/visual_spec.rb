@@ -1773,12 +1773,18 @@ RSpec.describe Notcurses::Visual do
       # Il controllo dei glifi larghi (Plane#keeping_glyphs_whole) legge le misure del piano dopo la geometria; con y:
       # oltre il piano il blit non tocca celle del piano e il disegno parte subito. Con un rettangolo sul piano
       # keep_glyphs_whole leggerebbe prima le celle con il puntatore letto prima di dims: è un limite accettato
-      # (commento delle decisioni su ICH-765), non coperto dalla rilettura.
+      # (commento delle decisioni su ICH-765), non coperto dalla rilettura. Dal lotto 62 (ICH-789) il controllo legge
+      # le misure con la FFI e non con dims del piano: la chiusura si inietta dopo quella lettura C, nello stesso punto.
       it "blit(plane:) e i Visual.blit_* con il piano chiuso dopo la geometria: ClosedError, nessun disegno",
         :aggregate_failures do
         calls = {blit: ->(p) { visual.blit(plane: p, blitter: :ascii, y: 10) }, **buffer_blits(y: 10)}
         expect_closed_without_c(calls, lambda do |plane|
-          allow(plane).to receive(:dims).and_wrap_original { |m| m.call.tap { plane.close } }
+          allow(ffi).to receive(:ncplane_dim_yx).and_wrap_original do |m, *args|
+            m.call(*args).tap do
+              from_check = caller_locations.any? { |l| l.path.end_with?("/plane.rb") && l.base_label == "keeping_glyphs_whole" }
+              plane.close if from_check && !plane.closed?
+            end
+          end
         end)
       end
 
@@ -1843,6 +1849,700 @@ RSpec.describe Notcurses::Visual do
             .to raise_error(Notcurses::ClosedError, /Plane/)
         end
         expect(reached).to be_empty
+      end
+    end
+
+    # ICH-789: il wrapper legge il puntatore, lo stato chiuso e il contesto del piano ricevuto con i metodi del wrapper
+    # (Util.ptr_of, Util.context_of), non con i metodi dell'oggetto; gli argomenti String, Array e Channel si copiano
+    # o si leggono nel core; Util.float! gira prima del puntatore usato dal C. Gli oggetti dell'utente chiudono il
+    # bersaglio o registrano le chiamate: senza il fix il C riceveva memoria liberata o metodi dell'utente.
+    describe "oggetti dell'utente (ICH-789)" do
+      let(:rgb) { rgbw.unpack("C*").each_slice(4).flat_map { |px| px.first(3) }.pack("C*") }
+      let(:channel) { Notcurses::Channel.rgb(10, 20, 30) }
+
+      def raw_visual
+        buf = ::FFI::MemoryPointer.new(:uint8, rgbw.bytesize)
+        buf.put_bytes(0, rgbw)
+        ffi.ncvisual_from_rgba(buf, 4, 8, 2)
+      end
+
+      def pixel_blits(plane)
+        {
+          blit_rgba: -> { described_class.blit_rgba(rgbw, plane: plane, rows: 4, cols: 2, blitter: :ascii) },
+          blit_bgrx: -> { described_class.blit_bgrx(rgbw, plane: plane, rows: 4, cols: 2, blitter: :ascii) },
+          blit_rgb_loose: -> { described_class.blit_rgb_loose(rgbw, plane: plane, rows: 4, cols: 2, blitter: :ascii) },
+          blit_rgb_packed: -> { described_class.blit_rgb_packed(rgb, plane: plane, rows: 4, cols: 2, blitter: :ascii) }
+        }
+      end
+
+      def recording_class(superclass, names)
+        Class.new(superclass) do
+          attr_reader :calls
+
+          def initialize(...)
+            @calls = []
+            super
+          end
+
+          module_eval(names.map do |name|
+            "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
+          end.join)
+        end
+      end
+
+      # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper.
+      def recording_plane(plane, *names)
+        plane.instance_variable_set(:@user_calls, [])
+        plane.singleton_class.module_eval(names.map do |name|
+          "def #{name}(...)\n  @user_calls << #{name.inspect}\n  super\nend\n"
+        end.join, __FILE__, __LINE__)
+        plane
+      end
+
+      describe "Visual.new" do
+        it "rifiuta un puntatore che non è FFI::Pointer senza chiamarne i metodi" do
+          fake = NcHelpers::Hostile.new(nil?: false, null?: false)
+          expect { described_class.new(fake, nc) }
+            .to raise_error(TypeError, "ncvisual*: NcHelpers::Hostile non è ::FFI::Pointer")
+          expect(fake.calls).to be_empty
+          expect { described_class.new(::FFI::Pointer::NULL, nc) }
+            .to raise_error(Notcurses::VisualError, "ncvisual* ha restituito NULL")
+        end
+
+        it "rifiuta un contesto che non è Context senza chiamarne i metodi" do
+          ptr = raw_visual
+          fake = NcHelpers::Hostile.new
+          begin
+            expect { described_class.new(ptr, fake) }
+              .to raise_error(TypeError, "context deve essere Notcurses::Context, non NcHelpers::Hostile")
+            expect(fake.calls).to be_empty
+          ensure
+            ffi.ncvisual_destroy(ptr)
+          end
+        end
+      end
+
+      describe ".from_plane" do
+        it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi né il C" do
+          fake = NcHelpers::Hostile.new(is_a?: true)
+          expect(ffi).not_to receive(:ncvisual_from_plane)
+          expect { described_class.from_plane(fake, blitter: :half) }
+            .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          expect(fake.calls).to be_empty
+        end
+
+        it "legge puntatore e contesto con i metodi del wrapper, senza chiamare to_ptr né context" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            4.times { |y| plane.putstr("    ", y: y, x: 0) }
+            saved = plane.to_ptr
+            calls = []
+            ctx = nc
+            plane.define_singleton_method(:to_ptr) do
+              calls << :to_ptr
+              close
+              saved
+            end
+            plane.define_singleton_method(:context) do
+              calls << :context
+              close
+              ctx
+            end
+            allow(ffi).to receive(:ncvisual_from_plane).and_wrap_original do |m, *args|
+              raise "ncvisual_from_plane con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            described_class.from_plane(plane, blitter: :half) { |v| expect(v.context).to equal(ctx) }
+            expect(calls).to be_empty
+            expect(plane).not_to be_closed
+          end
+        end
+      end
+
+      # ICH-789: il controllo dei glifi larghi del blit gira sul piano ricevuto (Plane#keeping_glyphs_whole), che
+      # leggeva to_ptr e dims con i metodi del piano: un to_ptr singleton che chiude il piano dava SIGSEGV.
+      describe ".blit_rgba e #blit su un piano ricevuto" do
+        it "non chiama un to_ptr singleton nel controllo dei glifi larghi" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            saved = plane.to_ptr
+            hits = 0
+            plane.define_singleton_method(:to_ptr) do
+              hits += 1
+              close
+              saved
+            end
+            allow(ffi).to receive(:ncplane_dim_yx).and_wrap_original do |m, *args|
+              raise "ncplane_dim_yx con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            described_class.blit_rgba(rgba([1, 2, 3, 255]), plane: plane, rows: 1, cols: 1, blitter: :ascii, y: 0, x: 0)
+            visual.blit(plane: plane, blitter: :ascii)
+            expect(hits).to eq(0)
+            expect(plane).not_to be_closed
+          end
+        end
+
+        it "con il piano chiuso dà ClosedError e non chiama il C" do
+          plane = nc.stdplane.create_child(rows: 4, cols: 4)
+          plane.close
+          expect(ffi).not_to receive(:ncvisual_from_plane)
+          expect { described_class.from_plane(plane, blitter: :half) }.to raise_error(Notcurses::ClosedError, /Plane/)
+        end
+      end
+
+      # ICH-789: nel ramo :pixel di Internal.keeping_glyphs_whole il piano ricevuto si misura e si sposta con la FFI
+      # sul puntatore di Util.ptr_of, e lo stato chiuso con Plane#closed? legato al piano: dims, yx, move_rel,
+      # to_ptr e closed? ridefiniti sul piano non girano (prima clear_cut_lefts! chiamava to_ptr del piano).
+      describe "blit :pixel su un piano ricevuto" do
+        # Geometria :pixel simulata come nelle spec di ICH-764: ncvisual_geom risolve in :pixel e ncvisual_blit
+        # lascia il piano com'è restituendone il puntatore.
+        def pixel_blit_plane
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
+            rc = m.call(*args)
+            args.last[:blitter] = ffi::NCBLIT_PIXEL
+            args.last[:cdimy] = 16
+            args.last[:cdimx] = 8
+            rc
+          end
+          nc.stdplane.create_child(rows: 2, cols: 6) do |plane|
+            saved = plane.to_ptr
+            allow(ffi).to receive(:ncvisual_blit) { saved }
+            yield plane
+          end
+        end
+
+        it "con y: simbolico non chiama dims, yx, to_ptr né closed? ridefiniti sul piano" do
+          pixel_blit_plane do |plane|
+            recording_plane(plane, :to_ptr, :closed?, :dims, :yx)
+            expect(visual.blit(plane: plane, blitter: :pixel, y: :center)).to equal(plane)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          end
+        end
+
+        it "non chiama to_ptr né closed? ridefiniti sul piano nell'ensure (clear_cut_lefts!)" do
+          pixel_blit_plane do |plane|
+            recording_plane(plane, :to_ptr, :closed?)
+            expect(visual.blit(plane: plane, blitter: :pixel)).to equal(plane)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          end
+        end
+
+        # ICH-789: con to_ptr ridefinito che restituisce NULL, clear_cut_lefts! nell'ensure del ramo :pixel
+        # riceveva NULL (FFI::NullPointerError o crash). Il caso che può fare crash gira in un processo figlio.
+        it "con un to_ptr singleton che restituisce NULL non lo chiama e il blit riesce" do
+          script = <<~RUBY
+            require "notcurses"
+            Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true,
+                                    drain_input: true) do |nc|
+              orig_geom = Notcurses::FFI.method(:ncvisual_geom)
+              Notcurses::FFI.define_singleton_method(:ncvisual_geom) do |ctx, src, vopts, geom|
+                rc = orig_geom.call(ctx, src, vopts, geom)
+                geom[:blitter] = Notcurses::FFI::NCBLIT_PIXEL
+                geom[:cdimy] = 16
+                geom[:cdimx] = 8
+                rc
+              end
+              nc.stdplane.create_child(rows: 2, cols: 6) do |plane|
+                saved = plane.to_ptr
+                Notcurses::FFI.define_singleton_method(:ncvisual_blit) { |*_args| saved }
+                plane.define_singleton_method(:to_ptr) { ::FFI::Pointer::NULL }
+                pixel = [255, 0, 0, 255].pack("C*")
+                Notcurses::Visual.from_rgba(pixel, rows: 1, cols: 1) do |v|
+                  v.blit(plane: plane, blitter: :pixel)
+                end
+                puts "ok"
+              end
+            end
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("ok")
+        end
+      end
+
+      # ICH-789: moved_since, align_in! e stream_aligner leggono misure, posizione e stato chiuso con la FFI sul
+      # puntatore di Util.ptr_of e con Plane#closed? legato: dims, yx, move_rel, to_ptr e closed? ridefiniti sul
+      # piano non girano.
+      it "moved_since, align_in! e stream_aligner non chiamano i metodi ridefiniti del piano" do
+        internal = described_class.const_get(:Internal)
+        nc.stdplane.create_child(rows: 30, cols: 40) do |parent|
+          plane = recording_plane(parent.create_child(rows: 4, cols: 10, y: 2, x: 3),
+            :to_ptr, :closed?, :dims, :yx, :move_rel)
+          aligns = [Notcurses::FFI::NCALIGN_CENTER, Notcurses::FFI::NCALIGN_RIGHT]
+          begin
+            expect(internal.moved_since(plane, [1, 1], aligns)).to eq([1, 2])
+            expect(internal.align_in!(plane, [10, 20], aligns, [0, 0])).to eq([3, 10])
+            realign = visual.send(:stream_aligner, plane, internal.options(nc, plane, y: :bottom))
+            realign.call(:frame)
+            realign.call(:block_done)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          ensure
+            plane.close
+          end
+        end
+      end
+
+      # ICH-789: Internal.pixel_buffer usava data.is_a?(String), data.bytesize e data.byteslice: un oggetto che si
+      # dichiara String passava e i suoi metodi giravano.
+      describe "pixel come String dell'utente" do
+        it "i costruttori e i Visual.blit_* rifiutano un finto String senza chiamarne i metodi né il C" do
+          visual # creato prima delle spie: l'after del gruppo lo chiude senza richiamare ncvisual_from_rgba
+          fake = NcHelpers::Hostile.new(is_a?: true)
+          %i[ncvisual_from_rgba ncvisual_from_rgb_packed ncvisual_from_rgb_loose ncvisual_from_bgra
+            ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
+          expect { described_class.from_rgba(fake, rows: 1, cols: 1) }
+            .to raise_error(TypeError, "data deve essere String, non NcHelpers::Hostile")
+          expect { described_class.from_rgb_packed(fake, rows: 1, cols: 1) }
+            .to raise_error(TypeError, /data deve essere String/)
+          expect { described_class.from_rgb_loose(fake, rows: 1, cols: 1) }
+            .to raise_error(TypeError, /data deve essere String/)
+          expect { described_class.from_bgra(fake, rows: 1, cols: 1) }
+            .to raise_error(TypeError, /data deve essere String/)
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            expect { described_class.blit_rgba(fake, plane: plane, rows: 1, cols: 1) }
+              .to raise_error(TypeError, /data deve essere String/)
+            expect { described_class.blit_bgrx(fake, plane: plane, rows: 1, cols: 1) }
+              .to raise_error(TypeError, /data deve essere String/)
+            expect { described_class.blit_rgb_loose(fake, plane: plane, rows: 1, cols: 1) }
+              .to raise_error(TypeError, /data deve essere String/)
+            expect { described_class.blit_rgb_packed(fake, plane: plane, rows: 1, cols: 1) }
+              .to raise_error(TypeError, /data deve essere String/)
+          end
+          expect(fake.calls).to be_empty
+        end
+
+        it "i costruttori e i Visual.blit_* accettano una sottoclasse di String senza chiamarne i metodi" do
+          {
+            from_rgba: [rgbw, ->(s) { described_class.from_rgba(s, rows: 4, cols: 2) { |v| expect(v.dims).to eq([4, 2]) } }],
+            from_rgb_packed: [rgb, lambda do |s|
+              described_class.from_rgb_packed(s, rows: 4, cols: 2) { |v| expect(v.dims).to eq([4, 2]) }
+            end],
+            from_rgb_loose: [rgbw, lambda do |s|
+              described_class.from_rgb_loose(s, rows: 4, cols: 2) { |v| expect(v.dims).to eq([4, 2]) }
+            end],
+            from_bgra: [rgbw, ->(s) { described_class.from_bgra(s, rows: 4, cols: 2) { |v| expect(v.dims).to eq([4, 2]) } }]
+          }.each do |name, (data, call)|
+            str = NcHelpers::RecordingString.new(data)
+            call.call(str)
+            expect(str.calls).to be_empty, name.to_s
+          end
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            {
+              blit_rgba: [rgbw, ->(s) { described_class.blit_rgba(s, plane: plane, rows: 4, cols: 2, blitter: :ascii) }],
+              blit_bgrx: [rgbw, ->(s) { described_class.blit_bgrx(s, plane: plane, rows: 4, cols: 2, blitter: :ascii) }],
+              blit_rgb_loose: [rgbw, lambda do |s|
+                described_class.blit_rgb_loose(s, plane: plane, rows: 4, cols: 2, blitter: :ascii)
+              end],
+              blit_rgb_packed: [rgb, lambda do |s|
+                described_class.blit_rgb_packed(s, plane: plane, rows: 4, cols: 2, blitter: :ascii)
+              end]
+            }.each do |name, (data, call)|
+              str = NcHelpers::RecordingString.new(data)
+              call.call(str)
+              expect(str.calls).to be_empty, name.to_s
+            end
+          end
+        end
+      end
+
+      # ICH-789: from_palidx usava palette.is_a?(Array), channel.is_a?(Channel) e i metodi del canale dell'utente.
+      describe ".from_palidx" do
+        it "rifiuta palette e canali che si dichiarano Array o Channel senza chiamarne i metodi" do
+          palette = NcHelpers::Hostile.new(is_a?: true)
+          expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: palette) }
+            .to raise_error(TypeError, "palette deve essere Array, non NcHelpers::Hostile")
+          expect(palette.calls).to be_empty
+          channel_fake = NcHelpers::Hostile.new(is_a?: true)
+          expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [channel_fake]) }
+            .to raise_error(TypeError, "palette[0] deve essere Notcurses::Channel, non NcHelpers::Hostile")
+          expect(channel_fake.calls).to be_empty
+        end
+
+        it "copia una sottoclasse di Array senza chiamarne i metodi" do
+          evil = recording_class(Array, %i[size each_with_index map []]).new([channel])
+          described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: evil) do |v|
+            expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(10, 20, 30))
+          end
+          expect(evil.calls).to be_empty
+        end
+
+        it "usa una sottoclasse di Channel senza chiamarne value, palindex?, default?, rgb né alpha" do
+          evil_class = recording_class(Notcurses::Channel, %i[value palindex? default? rgb alpha])
+          channels = [evil_class.new(value: channel.value), evil_class.new(value: Notcurses::Channel.default.value)]
+          described_class.from_palidx("\x00\x01".b, rows: 1, cols: 2, palette: channels) do |v|
+            expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(10, 20, 30))
+            expect(v.at(0, 1)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
+          end
+          expect(channels.map(&:calls)).to eq([[], []])
+        end
+
+        it "valida il valore di una sottoclasse di Channel senza chiamarne i metodi" do
+          hostile = NcHelpers::Hostile.new
+          bad = Class.new(Notcurses::Channel) do
+            def initialize(value)
+              @value = value
+            end
+          end.new(hostile)
+          expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [bad]) }
+            .to raise_error(TypeError, /value deve essere Integer/)
+          expect(hostile.calls).to be_empty
+        end
+      end
+
+      describe "Visual.blit_*" do
+        it "rifiutano un oggetto che si dichiara Plane senza chiamarne i metodi né il C" do
+          visual # creato prima delle spie: l'after del gruppo lo chiude senza richiamare ncvisual_from_rgba
+          fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+          %i[ncvisual_from_rgba ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
+          pixel_blits(fake).each do |name, call|
+            expect { call.call }
+              .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile"), name.to_s
+          end
+          expect(fake.calls).to be_empty
+        end
+
+        it "non chiamano context del piano: un singleton che chiude il piano non viene eseguito" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            calls = 0
+            ctx = nc
+            plane.define_singleton_method(:context) do
+              calls += 1
+              close
+              ctx
+            end
+            allow(ffi).to receive(:ncvisual_blit).and_wrap_original do |m, *args|
+              raise "ncvisual_blit con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            %i[ncblit_bgrx ncblit_rgb_loose].each do |c|
+              allow(ffi).to receive(c).and_wrap_original do |m, *args|
+                raise "#{c} con il piano chiuso" if plane.closed?
+                m.call(*args)
+              end
+            end
+            pixel_blits(plane).each do |name, call|
+              expect(call.call).to equal(plane), name.to_s
+              expect(plane).not_to be_closed, name.to_s
+            end
+            expect(calls).to eq(0)
+          end
+        end
+      end
+
+      describe "#geometry" do
+        it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi né il C" do
+          fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+          expect(ffi).not_to receive(:ncvisual_geom)
+          expect { visual.geometry(plane: fake, blitter: :half) }
+            .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          expect(fake.calls).to be_empty
+        end
+
+        it "legge puntatore e contesto con i metodi del wrapper, senza chiamare to_ptr né context" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            saved = plane.to_ptr
+            calls = []
+            ctx = nc
+            plane.define_singleton_method(:to_ptr) do
+              calls << :to_ptr
+              saved
+            end
+            plane.define_singleton_method(:context) do
+              calls << :context
+              ctx
+            end
+            expect(visual.geometry(plane: plane, blitter: :half).rcelly).to eq(2)
+            expect(calls).to be_empty
+          end
+        end
+
+        it "con un to_ptr singleton che chiude il piano: il piano resta aperto e il puntatore è quello vero" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            saved = plane.to_ptr
+            hits = 0
+            plane.define_singleton_method(:to_ptr) do
+              hits += 1
+              close if hits == 1
+              saved
+            end
+            allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
+              raise "ncvisual_geom con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            expect(visual.geometry(plane: plane, blitter: :half).rcelly).to eq(2)
+            expect(hits).to eq(0)
+            expect(plane).not_to be_closed
+          end
+        end
+
+        it "rifiuta un transcolor che si dichiara nil senza chiamarne nil?" do
+          liar = NcHelpers::Hostile.new(nil?: true, is_a?: true)
+          expect { visual.geometry(transcolor: liar) }.to raise_error(TypeError, /transcolor deve essere Integer/)
+          expect(liar.calls).to be_empty
+        end
+
+        it "Geometry.new e Geometry#== rifiutano oggetti che si dichiarano NcVgeom o Geometry senza chiamarli" do
+          fake = NcHelpers::Hostile.new(is_a?: true)
+          expect { described_class::Geometry.new(fake) }
+            .to raise_error(TypeError, "geom deve essere Notcurses::FFI::NcVgeom, non NcHelpers::Hostile")
+          expect(fake.calls).to be_empty
+          geometry = visual.geometry(blitter: :ascii)
+          liar = NcHelpers::Hostile.new(is_a?: true)
+          expect(geometry == liar).to be(false)
+          expect(liar.calls).to be_empty
+        end
+      end
+
+      describe "#blit" do
+        it "rifiuta un piano che si dichiara nil o Plane senza chiamarne i metodi né il C" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            expected = []
+            fake_nil = Object.new
+            fake_nil.define_singleton_method(:nil?) do
+              expected << :nil?
+              true
+            end
+            fake_nil.define_singleton_method(:to_ptr) do
+              expected << :to_ptr
+              plane.to_ptr
+            end
+            fake_plane = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+            expect(ffi).not_to receive(:ncvisual_blit)
+            expect { visual.blit(plane: fake_nil, blitter: :ascii) }
+              .to raise_error(TypeError, /plane deve essere Notcurses::Plane, non Object/)
+            expect { visual.blit(plane: fake_plane, blitter: :ascii) }
+              .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+            expect(expected).to be_empty
+            expect(fake_plane.calls).to be_empty
+          end
+        end
+
+        it "non chiama context del piano" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
+            calls = 0
+            ctx = nc
+            plane.define_singleton_method(:context) do
+              calls += 1
+              close
+              ctx
+            end
+            expect(visual.blit(plane: plane, blitter: :half)).to equal(plane)
+            expect(calls).to eq(0)
+            expect(plane).not_to be_closed
+          end
+        end
+
+        it "non chiama to_ptr del parent con child: true" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |parent|
+            saved = parent.to_ptr
+            hits = 0
+            parent.define_singleton_method(:to_ptr) do
+              hits += 1
+              close if hits == 1
+              saved
+            end
+            allow(ffi).to receive(:ncvisual_blit).and_wrap_original do |m, *args|
+              raise "ncvisual_blit con il parent chiuso" if parent.closed?
+              m.call(*args)
+            end
+            child = visual.blit(plane: parent, child: true, blitter: :half)
+            child.close
+            expect(hits).to eq(0)
+            expect(parent).not_to be_closed
+          end
+        end
+      end
+
+      describe "#create_plane" do
+        it "rifiuta un parent che si dichiara Plane senza chiamarne i metodi né il C" do
+          fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+          %i[ncplane_create ncpile_create ncvisual_blit].each { |c| expect(ffi).not_to receive(c) }
+          expect { visual.create_plane(parent: fake, rows: 4, cols: 2, blitter: :ascii) }
+            .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          expect(fake.calls).to be_empty
+        end
+
+        it "non chiama context del parent" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |parent|
+            calls = 0
+            ctx = nc
+            parent.define_singleton_method(:context) do
+              calls += 1
+              close
+              ctx
+            end
+            plane = visual.create_plane(parent: parent, rows: 4, cols: 2, blitter: :ascii)
+            plane.close
+            expect(calls).to eq(0)
+            expect(parent).not_to be_closed
+          end
+        end
+
+        it "non chiama to_ptr del parent" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |parent|
+            saved = parent.to_ptr
+            hits = 0
+            parent.define_singleton_method(:to_ptr) do
+              hits += 1
+              close if hits == 1
+              saved
+            end
+            allow(ffi).to receive(:ncplane_create).and_wrap_original do |m, *args|
+              raise "ncplane_create con il parent chiuso" if parent.closed?
+              m.call(*args)
+            end
+            plane = visual.create_plane(parent: parent, rows: 4, cols: 2, blitter: :ascii)
+            plane.close
+            expect(hits).to eq(0)
+            expect(parent).not_to be_closed
+          end
+        end
+      end
+
+      describe "#rotate" do
+        it "chiama il to_f di radians prima del puntatore: chiudere il visual in to_f dà ClosedError" do
+          expect(ffi).not_to receive(:ncvisual_geom)
+          expect(ffi).not_to receive(:ncvisual_resize_noninterpolative)
+          described_class.from_rgba(rgbw, rows: 4, cols: 2) do |v|
+            rad = NcHelpers::Hostile.new({is_a?: true, real?: true, to_f: Math::PI / 2}) do |name|
+              v.close if name == :to_f
+            end
+            expect { v.rotate(rad) }.to raise_error(Notcurses::ClosedError)
+          end
+        end
+
+        it "con il visual chiuso dà ClosedError prima degli errori su radians" do
+          v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
+          v.close
+          expect { v.rotate(Object.new) }.to raise_error(Notcurses::ClosedError)
+        end
+      end
+
+      describe "#stream" do
+        it "chiama il to_f di timescale prima del puntatore: chiudere il visual in to_f dà ClosedError" do
+          expect(ffi).not_to receive(:ncvisual_geom)
+          expect(ffi).not_to receive(:ncvisual_stream)
+          described_class.open(mkv) do |v|
+            timescale = NcHelpers::Hostile.new({is_a?: true, real?: true, to_f: 0.01}) do |name|
+              v.close if name == :to_f
+            end
+            expect { v.stream(timescale: timescale) { :stop } }.to raise_error(Notcurses::ClosedError)
+          end
+        end
+
+        it "il messaggio di timescale usa il Float convertito senza chiamare to_s dell'argomento" do
+          timescale = NcHelpers::Hostile.new({is_a?: true, real?: true, to_f: 0.0, to_s: "x"})
+          described_class.open(mkv) do |v|
+            expect { v.stream(timescale: timescale) { :stop } }
+              .to raise_error(ArgumentError, "timescale = 0.0 deve essere > 0")
+          end
+          expect(timescale.calls).not_to include(:to_s)
+        end
+
+        it "tiene i controlli di stato prima di timescale: VisualError senza file, ClosedError se chiuso" do
+          v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
+          expect { v.stream(timescale: "x") }.to raise_error(Notcurses::VisualError, /non viene da un file/)
+          v.close
+          expect { v.stream(timescale: "x") }.to raise_error(Notcurses::ClosedError)
+        end
+
+        it "rifiuta un piano che si dichiara Plane senza chiamarne i metodi né il C" do
+          fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+          expect(ffi).not_to receive(:ncvisual_geom)
+          expect(ffi).not_to receive(:ncvisual_stream)
+          described_class.open(mkv) do |v|
+            expect { v.stream(plane: fake, blitter: :ascii, timescale: 0.01) { :stop } }
+              .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          end
+          expect(fake.calls).to be_empty
+        end
+
+        it "non chiama to_ptr del piano" do
+          nc.stdplane.create_child(rows: 5, cols: 10) do |plane|
+            saved = plane.to_ptr
+            calls = []
+            plane.define_singleton_method(:to_ptr) do
+              calls << :to_ptr
+              saved
+            end
+            described_class.open(mkv) do |v|
+              expect(v.stream(plane: plane, blitter: :half, timescale: 0.01) { :stop }).to be(false)
+            end
+            expect(calls).to be_empty
+          end
+        end
+
+        it "con un to_ptr singleton che chiude il piano: il piano resta aperto e il C usa il puntatore vero" do
+          nc.stdplane.create_child(rows: 5, cols: 10) do |plane|
+            saved = plane.to_ptr
+            hits = 0
+            plane.define_singleton_method(:to_ptr) do
+              hits += 1
+              close if hits == 1
+              saved
+            end
+            allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
+              raise "ncvisual_geom con il piano chiuso" if plane.closed?
+              m.call(*args)
+            end
+            described_class.open(mkv) do |v|
+              expect(v.stream(plane: plane, blitter: :half, timescale: 0.01) { :stop }).to be(false)
+            end
+            expect(hits).to eq(0)
+            expect(plane).not_to be_closed
+          end
+        end
+      end
+
+      describe "#subtitle_plane" do
+        it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi né il C" do
+          fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
+          expect(ffi).not_to receive(:ncvisual_subtitle_plane)
+          expect { visual.subtitle_plane(fake) }
+            .to raise_error(TypeError, "parent deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          expect(fake.calls).to be_empty
+        end
+
+        it "non chiama context del parent" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |parent|
+            calls = 0
+            ctx = nc
+            parent.define_singleton_method(:context) do
+              calls += 1
+              close
+              ctx
+            end
+            expect(visual.subtitle_plane(parent)).to be_nil
+            expect(calls).to eq(0)
+            expect(parent).not_to be_closed
+          end
+        end
+
+        it "non chiama to_ptr del parent" do
+          nc.stdplane.create_child(rows: 4, cols: 4) do |parent|
+            saved = parent.to_ptr
+            hits = 0
+            parent.define_singleton_method(:to_ptr) do
+              hits += 1
+              close if hits == 1
+              saved
+            end
+            allow(ffi).to receive(:ncvisual_subtitle_plane).and_wrap_original do |m, *args|
+              raise "ncvisual_subtitle_plane con il parent chiuso" if parent.closed?
+              m.call(*args)
+            end
+            expect(visual.subtitle_plane(parent)).to be_nil
+            expect(hits).to eq(0)
+            expect(parent).not_to be_closed
+          end
+        end
+
+        it "con il parent chiuso dà ClosedError e non chiama il C" do
+          parent = nc.stdplane.create_child(rows: 4, cols: 4)
+          parent.close
+          expect(ffi).not_to receive(:ncvisual_subtitle_plane)
+          expect { visual.subtitle_plane(parent) }.to raise_error(Notcurses::ClosedError, /Plane/)
+        end
       end
     end
 

@@ -63,6 +63,62 @@ RSpec.describe Notcurses::Stats do
     expect(Notcurses::Util.take_string(Notcurses::FFI.strdup("kitty 0.35.2"))).to eq("kitty 0.35.2")
   end
 
+  # ICH-789: Stats.collect chiamava context.to_ptr senza controllo: un oggetto qualsiasi con to_ptr arrivava a
+  # notcurses_stats_alloc/notcurses_stats (SIGSEGV con un puntatore invalido). I controlli e i messaggi non
+  # devono chiamare metodi dell'argomento.
+  describe "oggetti dell'utente (ICH-789)" do
+    it "collect rifiuta un contesto finto senza chiamarne i metodi né arrivare al C" do
+      fake_class = Class.new do
+        attr_reader :calls
+
+        def initialize(ptr)
+          @ptr = ptr
+          @calls = []
+        end
+
+        def is_a?(klass)
+          @calls << [:is_a?, klass]
+          klass == Notcurses::Context || super
+        end
+
+        def to_ptr
+          @calls << :to_ptr
+          @ptr
+        end
+
+        def class
+          @calls << :class
+          super
+        end
+      end
+      fake = fake_class.new(nc.to_ptr)
+      expect(Notcurses::FFI).not_to receive(:notcurses_stats_alloc)
+      expect { described_class.collect(fake, reset: false) }
+        .to raise_error(TypeError, /context deve essere Notcurses::Context, non /)
+      expect(fake.calls).to be_empty
+    end
+
+    it "collect rifiuta un oggetto che si dichiara Context senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.collect(liar, reset: false) }
+        .to raise_error(TypeError, "context deve essere Notcurses::Context, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "new rifiuta un oggetto che si dichiara NcStats senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect { described_class.new(liar) }
+        .to raise_error(TypeError, "st deve essere Notcurses::FFI::NcStats, non NcHelpers::Hostile")
+      expect(liar.calls).to be_empty
+    end
+
+    it "== rifiuta un oggetto che si dichiara Stats senza chiamarne i metodi" do
+      liar = NcHelpers::Hostile.new(is_a?: true)
+      expect(nc.stats == liar).to be(false)
+      expect(liar.calls).to be_empty
+    end
+  end
+
   # Struct ncstats con i valori di stats (per provare il costruttore).
   def stats_struct(stats)
     st = Notcurses::FFI::NcStats.new

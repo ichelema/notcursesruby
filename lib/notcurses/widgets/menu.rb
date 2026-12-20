@@ -125,10 +125,10 @@ module Notcurses
     # @raise [ClosedError] se parent è chiuso
     def initialize(parent, sections:, bottom: false, header_channels: 0, section_channels: 0)
       Guard.run do
-        raise TypeError, "parent deve essere Notcurses::Plane, non #{parent.class}" unless parent.is_a?(Plane)
+        raise TypeError, "parent deve essere Notcurses::Plane, non #{Util.class_name(parent)}" unless Plane === parent
 
-        parent_ptr = parent.to_ptr
-        ctx = parent.context
+        Util.ptr_of(parent, Plane, "parent") # ClosedError prima degli errori delle sezioni (ICH-789)
+        ctx = Util.context_of(parent)
         ctx.check_not_in_callback!("Menu.new", WidgetError)
         @sections = mirror_sections(parent, sections)
         keep = [] # MemoryPointer di stringhe e vettori: il C li copia durante la chiamata
@@ -148,7 +148,8 @@ module Notcurses
         opts[:headerchannels] = Util.channels_value(header_channels, "header_channels")
         opts[:sectionchannels] = Util.channels_value(section_channels, "section_channels")
         opts[:flags] = Util.flag(bottom, FFI::NCMENU_OPTION_BOTTOM, "bottom")
-        ptr = Util.check_ptr!(FFI.ncmenu_create(parent_ptr, opts), WidgetError, "ncmenu_create")
+        # il puntatore del parent si rilegge dopo le sezioni, che eseguono codice dell'utente (ICH-789)
+        ptr = Util.check_ptr!(FFI.ncmenu_create(Util.ptr_of(parent, Plane, "parent"), opts), WidgetError, "ncmenu_create")
         # il piano del menu lo crea il C e lo distrugge ncmenu_destroy
         attach!(ptr, Plane.new(FFI.ncmenu_plane(ptr), owned: false, context: ctx))
         @bottom = bottom
@@ -298,11 +299,12 @@ module Notcurses
     # @raise [ClosedError] se il menu è chiuso
     def mouse_selected(click)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(click)
+        ptr = to_ptr
         return nil unless ni && button1_release?(ni)
 
-        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        y, x, inside = translate_abs(ni[:y], ni[:x])
         sec, index = item_under(ptr, y, x) if inside
         sec && sec[:items][index]
       end
@@ -339,14 +341,15 @@ module Notcurses
     # @raise [ClosedError] se il menu è chiuso
     def offer_input(input)
       Guard.run do
-        ptr = to_ptr
+        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
         ni = input_struct(input)
+        ptr = to_ptr
         return false if ni.nil?
         return FFI.ncmenu_offer_input(ptr, ni) unless button1_release?(ni)
 
-        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        y, x, inside = translate_abs(ni[:y], ni[:x])
         return false unless inside # come il C (menu.c:715-717)
-        return FFI.ncmenu_offer_input(ptr, ni) if y == (@bottom ? @plane.dim_y - 1 : 0) # barra
+        return FFI.ncmenu_offer_input(ptr, ni) if y == (@bottom ? plane_dims[0] - 1 : 0) # barra
 
         sec, index = item_under(ptr, y, x)
         return false if sec.nil?
@@ -391,12 +394,12 @@ module Notcurses
         si, ii = locate!(section, item)
         divider = @sections.index(nil)
         if divider && si > divider
-          raise WidgetError, "set_item_enabled: la sezione #{section.inspect} viene dopo il divisore " \
+          raise WidgetError, "set_item_enabled: la sezione #{Util.shown(section)} viene dopo il divisore " \
                              "(notcurses 3.0.18 andrebbe in segfault)"
         end
         sec = @sections[si]
         if sec[:items].first(ii).include?(nil)
-          raise WidgetError, "set_item_enabled: la voce #{item.inspect} viene dopo un separatore " \
+          raise WidgetError, "set_item_enabled: la voce #{Util.shown(item)} viene dopo un separatore " \
                              "(notcurses 3.0.18 andrebbe in segfault)"
         end
         return self if sec[:enabled][ii] == enabled
@@ -428,6 +431,120 @@ module Notcurses
 
     def destroy_native = Guard.run { FFI.ncmenu_destroy(to_ptr) }
 
+    # Controlli del nome di una sezione sulla barra: check_zero_width! e
+    # check_text! di Plane chiamano to_ptr, ridefinibile dall'utente sul parent
+    # ricevuto (ICH-789). Si usa il puntatore di Util.ptr_of e i metodi di Plane
+    # che ricevono il puntatore (nc_pieces, output_text!).
+    def check_name!(parent, text, name)
+      Guard.run do
+        ptr = Util.ptr_of(parent, Plane, "parent")
+        check_zero_width!(parent, ptr, text, name)
+        Plane.instance_method(:output_text!).bind_call(parent, ptr, text, Util.string!(name, "name"))
+      end
+    end
+
+    # Rifiuta un testo con un pezzo che notcurses scrive largo zero, in una
+    # cella propria, anche quando {Plane#check_text!} non lo vede. {Plane#check_text!}
+    # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
+    # cambiano con la versione di Ruby e non contengono, per esempio, il
+    # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
+    # notcurses (egcpool.h:134): se un codepoint ha +wcwidth+ zero o negativo,
+    # notcurses divide in pezzi il testo intero (+nccell_load+), non un
+    # grapheme di Ruby per volta, perché decide dove finisce un pezzo dal suo
+    # primo carattere
+    # (egcpool.h:123) e può staccare un jamo finale da una sillaba che per
+    # Ruby è un grapheme solo. Menu lo usa per un nome che il C scrive
+    # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
+    # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint. Se un
+    # solo codepoint ha +wcwidth+ zero o negativo, costa anche una chiamata a
+    # +nccell_load+ per pezzo di tutto il testo, e ogni chiamata riceve il
+    # resto del testo: il tempo cresce con il quadrato della lunghezza. Non è
+    # per le scritture, né per testi lunghi. Misurato su Ruby 4.0.7, con
+    # l'egcpool del piano lontano dal limite di 16 MiB e un testo di 1 MiB:
+    # niente per un testo ASCII; 0,04 s per 349.525 glifi CJK (nessuna
+    # +nccell_load+); 1,8 s per 349.525 lettere con un accento combinante;
+    # 5,2 s nel caso peggiore, una lettera con un accento combinante e poi
+    # lettere ASCII (1.048.574 pezzi; 1,3 s a 512 KiB, 0,4 s a 256 KiB). Un
+    # testo di 6 byte con un accento costa 0,1 ms. Con l'egcpool del piano
+    # quasi pieno il costo è un altro: ogni pezzo di più di 4 byte cerca il
+    # suo posto nel pool un byte per volta (egcpool.c:56-90). Con 8 byte
+    # liberi su 16 MiB, 2.000 pezzi da 5 byte (10 KB) costano 15,9 s, cioè
+    # 8 ms per pezzo; con 64 byte liberi 0,8 ms per pezzo; con 2 MB liberi
+    # 0,01 s in tutto.
+    # Lavora sul puntatore già letto con Util.ptr_of: un to_ptr ridefinito sul
+    # piano ricevuto non gira (ICH-789).
+    def check_zero_width!(plane, ptr, text, name)
+      return if text.ascii_only? || text.each_codepoint.all? { |cp| FFI.wcwidth(cp).positive? }
+
+      read = Plane.instance_method(:nc_pieces).bind_call(plane, ptr, text) do |piece, width|
+        next unless width.zero?
+
+        codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
+        raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 scrive #{codes} come un " \
+                             "carattere di larghezza zero, in una cella propria"
+      end
+      raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
+    end
+
+    # Colonna, dall'inizio di +text+, del pezzo che notcurses scrive per il
+    # carattere al byte +byte+. I pezzi sono quelli di una scrittura di tutto
+    # il testo (egcpool.h:104-154), e ognuno occupa le colonne del suo primo
+    # carattere largo: un carattere dentro un pezzo sta nella colonna del
+    # pezzo. Serve a {Menu.new} per sapere in quale cella notcurses scrive la
+    # lettera di una scorciatoia. Divide il testo come {#check_zero_width!},
+    # fino al pezzo del byte, e il tempo cresce con il quadrato dei pezzi
+    # prima del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del
+    # piano lontano dal limite e un nome di 1 MiB: 0,14 s con la lettera
+    # all'inizio di un nome in hindi; 5,4-6,0 s con 1 MiB di lettere ASCII che
+    # finisce con la lettera e una consonante indiana con un segno vocalico,
+    # in un ordine o nell'altro (prima di ICH-684 Menu.new rifiutava quel nome
+    # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
+    # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
+    # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
+    # ICH-684 rifiutava quel nome in 5,4-5,7 s).
+    # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
+    # {#check_zero_width!}.
+    # Legge il piano con Util.ptr_of: un to_ptr ridefinito sul piano ricevuto
+    # non gira (ICH-789).
+    def piece_column(plane, text, byte, name)
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "parent")
+        col = 0
+        off = 0
+        reached = Plane.instance_method(:nc_pieces).bind_call(plane, ptr, text) do |piece, width|
+          break true if off + piece.bytesize > byte
+
+          col += width
+          off += piece.bytesize
+        end
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" unless reached == true
+
+        col
+      end
+    end
+
+    # Traduce un punto assoluto nelle coordinate del piano del menu: translate_abs
+    # di Plane chiama to_ptr (ICH-789).
+    def translate_abs(y, x)
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        yp = ::FFI::MemoryPointer.new(:int)
+        xp = ::FFI::MemoryPointer.new(:int)
+        yp.write_int(Util.int!(y, "y"))
+        xp.write_int(Util.int!(x, "x"))
+        inside = FFI.ncplane_translate_abs(ptr, yp, xp)
+        [yp.read_int, xp.read_int, inside]
+      end
+    end
+
+    # Righe e colonne del piano del menu, con la FFI diretta (ICH-789).
+    def plane_dims
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        [FFI.ncplane_dim_y(ptr), FFI.ncplane_dim_x(ptr)]
+      end
+    end
+
     # Specchio Ruby delle sezioni: nil per il divisore; per le altre
     # { name:, shortcut:, items: [Item o nil], enabled: [Boolean o nil],
     # xoff:, bodycols: }. xoff e bodycols sono quelli che calcola il C
@@ -440,14 +557,19 @@ module Notcurses
     # ncmenu_create li libera di nuovo (menu.c:432-436). Il processo termina
     # (ICH-640).
     def mirror_sections(parent, sections)
-      raise TypeError, "sections deve essere un Array, non #{sections.class}" unless sections.is_a?(Array)
+      raise TypeError, "sections deve essere un Array, non #{Util.class_name(sections)}" unless Array === sections
+
+      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
+      sections = Util.array!(sections, "sections")
       raise ArgumentError, "sections deve avere almeno una sezione" if sections.empty?
-      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count(:right) > 1
-      raise ArgumentError, "il divisore :right non può essere l'unica sezione" if sections == [:right]
+      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count { |s| :right.equal?(s) } > 1
+      if sections.size == 1 && :right.equal?(sections[0])
+        raise ArgumentError, "il divisore :right non può essere l'unica sezione"
+      end
 
       # ogni sezione dopo il divisore prende xoff = -(colonne + 2) (menu.c:207-208): write_header scrive
       # la seconda da dimx - 2, e un nome scritto a metà è un errore (menu.c:316-336, notcurses.h:2283-2285)
-      divider = sections.index(:right)
+      divider = sections.index { |s| :right.equal?(s) }
       if divider && sections.size - divider > 2
         raise ArgumentError, "sections ammette una sola sezione dopo il divisore :right, non " \
                              "#{sections.size - divider - 1}: notcurses 3.0.18 scrive le altre sopra il bordo " \
@@ -458,17 +580,19 @@ module Notcurses
       right = false
       bytes = 0
       sections.each_with_index.map do |sec, si|
-        if sec == :right
+        if :right.equal?(sec)
           right = true
           next nil
         end
 
         where = "sections[#{si}]"
-        raise TypeError, "#{where} deve essere un Hash o :right, non #{sec.inspect}" unless sec.is_a?(Hash)
+        raise TypeError, "#{where} deve essere un Hash o :right, non #{Util.shown(sec)}" unless Hash === sec
 
-        extra = sec.keys - %i[name items shortcut]
-        raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
-
+        sec = Util.hash!(sec, where)
+        extra = sec.keys.reject { |k| Symbol === k && (k == :name || k == :items || k == :shortcut) }
+        unless extra.empty?
+          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+        end
         name_at = "#{where}[:name]"
         name = text!(sec[:name], name_at)
         bytes += name.bytesize
@@ -479,10 +603,10 @@ module Notcurses
         # un pezzo di larghezza zero occupa una cella (notcurses.c:1957) che ncstrwidth non conta: il nome
         # di una sezione a destra esce dal bordo. check_text! sceglie i caratteri da misurare con le categorie
         # Unicode di Ruby e non vede, per esempio, U+3164: check_zero_width! li sceglie con wcwidth
-        parent.check_zero_width!(name, name_at)
-        parent.check_text!(name, name_at)
+        check_name!(parent, name, name_at)
         items = sec[:items]
-        raise TypeError, "#{where}[:items] deve essere un Array, non #{items.class}" unless items.is_a?(Array)
+        raise TypeError, "#{where}[:items] deve essere un Array, non #{Util.class_name(items)}" unless Array === items
+        items = Util.array!(items, "#{where}[:items]")
         raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
@@ -500,7 +624,7 @@ module Notcurses
     # Con una scorciatoia write_header sottolinea nel nome la cella del suo
     # carattere (menu.c:337-345), alla colonna che ncmenu_create conta per
     # codepoint ({#find_letter}). La cella giusta è la prima del pezzo che
-    # notcurses scrive per quel carattere ({Plane#piece_column}): con un'altra
+    # notcurses scrive per quel carattere ({#piece_column}): con un'altra
     # colonna il C sottolinea un'altra cella o, fuori dal piano, fallisce e
     # libera due volte il menu (ICH-640). Il C decodifica il nome con mbrtowc
     # secondo il locale (menu.c:50): con un contesto aperto il locale è UTF-8,
@@ -520,7 +644,7 @@ module Notcurses
       widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
       return if FFI.wcwidth(char.ord).positive? && widths.sum == cols && widths.none?(&:negative?)
 
-      col = parent.piece_column(name, byte, where)
+      col = piece_column(parent, name, byte, where)
       return if col == by_codepoint
 
       raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 cerca la scorciatoia nel nome per " \
@@ -576,7 +700,7 @@ module Notcurses
       return nil if FFI.ncmenu_selected(ptr, selected).nil?
 
       sec = @sections[selected[:ypx]]
-      dimy, dimx = @plane.dims
+      dimy, dimx = plane_dims
       body = sec[:bodycols]
       left = sec[:xoff].negative? ? dimx + sec[:xoff] - 2 : sec[:xoff]
       left = dimx - (body + 4) if left + body + 2 >= dimx
@@ -594,11 +718,14 @@ module Notcurses
       when nil then nil
       when String then Item.new(section, text!(item, where), nil)
       when Hash
-        extra = item.keys - %i[desc shortcut]
-        raise ArgumentError, "#{where}: chiavi sconosciute #{extra.inspect}" unless extra.empty?
+        item = Util.hash!(item, where)
+        extra = item.keys.reject { |k| Symbol === k && (k == :desc || k == :shortcut) }
+        unless extra.empty?
+          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+        end
 
         Item.new(section, text!(item[:desc], "#{where}[:desc]"), shortcut!(item[:shortcut], "#{where}[:shortcut]", item: true))
-      else raise TypeError, "#{where} deve essere una String, un Hash o nil (separatore), non #{item.class}"
+      else raise TypeError, "#{where} deve essere una String, un Hash o nil (separatore), non #{Util.class_name(item)}"
       end
     end
 
@@ -606,8 +733,8 @@ module Notcurses
     # lettera ASCII minuscola resa maiuscola con Ctrl, Shift o CapsLock,
     # evtype :press, y = x = ypx = xpx = 0 (Input.synthesize).
     def shortcut!(input, where, item:)
-      return nil if input.nil?
-      raise TypeError, "#{where} deve essere Notcurses::Input o nil, non #{input.class}" unless input.is_a?(Input)
+      return nil if NilClass === input
+      raise TypeError, "#{where} deve essere Notcurses::Input o nil, non #{Util.class_name(input)}" unless Input === input
 
       id = input.id
       raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
@@ -615,9 +742,10 @@ module Notcurses
         raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
                              "(notcurses 3.0.18 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
       end
-      upcase = input.modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
+      modifiers = input.modifiers
+      upcase = modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
       id -= 0x20 if upcase && id.between?(0x61, 0x7a)
-      Input.synthesize(id, modifiers: input.modifiers)
+      Input.synthesize(id, modifiers: modifiers)
     end
 
     # Vettore C delle voci di una sezione. Ogni voce porta in ypx/xpx della
@@ -686,10 +814,10 @@ module Notcurses
       name = Util.string!(section, "section")
       desc = Util.string!(item, "item")
       si = @sections.index { |sec| sec && sec[:name] == name }
-      raise ArgumentError, "sezione #{section.inspect} inesistente" if si.nil?
+      raise ArgumentError, "sezione #{Util.shown(section)} inesistente" if si.nil?
 
       ii = @sections[si][:items].index { |entry| entry&.desc == desc }
-      raise ArgumentError, "voce #{item.inspect} inesistente nella sezione #{section.inspect}" if ii.nil?
+      raise ArgumentError, "voce #{Util.shown(item)} inesistente nella sezione #{Util.shown(section)}" if ii.nil?
 
       [si, ii]
     end
