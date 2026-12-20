@@ -164,6 +164,17 @@ module Notcurses
       text
     end
 
+    # Voci di items come Array del core: un Hash diventa le sue coppie. Copie
+    # del core, perché i metodi di una sottoclasse di Array o Hash sono codice
+    # dell'utente (ICH-789).
+    def item_list(items)
+      case items
+      when Hash then Util.hash!(items, "items").to_a
+      when Array then Util.array!(items, "items")
+      else raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
+      end
+    end
+
     # MemoryPointer di un testo già validato (tenuta in keep fino al ritorno
     # del C), NULL per nil.
     def c_text(text, keep)
