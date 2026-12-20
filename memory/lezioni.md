@@ -40,6 +40,13 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   di un figlio può riallargare il piano mentre il blit è ancora nel C. Per questo i resize Ruby controllano i bordi
   anche prima del resize C (`settle_cut_glyphs!`), ma non su un piano con il bitmap attaccato: lì ogni
   `ncplane_at_yx_cell` fallisce e scrive «invoked on a sprixel plane» nel log del C (review della PR #56, lotto 27).
+- Su un piano con un bitmap il controllo dei glifi larghi di `keep_glyphs_whole` legge le metà dal framebuffer
+  privato (`Plane#fb_half`), non con `half_at`: i blitter di celle, `polyfill` e `gradient` scrivono le celle anche
+  sotto il bitmap (`blit.c:1107-1215`, `fill.c:36-41`). `half_at` deve restare `nil` su quei piani: `kept_glyph`
+  conta su quel `nil` (con una metà letta, una scrittura lunga fallita svuoterebbe mezzo glifo su sixel e su Kitty
+  arriverebbe a `ncplane_at_yx` → `strdup(NULL)`), e `clear_cut_glyphs!` comincerebbe a svuotare i bordi a ogni
+  `putstr`, con il rischio di `ncplane_erase` su un piano 1x1 (piano di ICH-669 rivisto da `trinity:deep-reasoner`,
+  lotto 63). Il costo del blit `:braille` su un piano 20x80 con un bitmap è sceso da 7 a 2-3 ms.
 - Per sapere se notcurses scrive un pezzo di larghezza zero non scegliere i caratteri con le categorie Unicode di
   Ruby e non misurare un grapheme di Ruby per volta (lotto 35, review della PR #71). notcurses sceglie con `wcwidth`
   di libc (`egcpool.h:134`): U+3164 e U+FFA0 sono lettere (`Lo`) con `wcwidth` 0, e un segno di Unicode 14-16 non è
@@ -336,6 +343,12 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   `dup2` in `direct_spec.rb` (lotto 37). Gli helper condivisi sono in `spec/support/nc_helpers.rb`:
   `NcHelpers.raise_at_c_return` ferma un thread al primo ritorno di un metodo e gli manda `Thread#raise`,
   `NcHelpers.with_other_thread_inside` esegue il blocco mentre un altro thread è dentro una `Guard.run`.
+- Su Ruby 4.0 `Class#new` non dà `c_call` né `c_return`: per sollevare al ritorno di `FFI::NcCell.new` la
+  `TracePoint` guarda il `c_return` di `initialize` con `tp.self` di quella classe, e filtra il metodo bersaglio con
+  `caller_locations` (`NcHelpers.cell_interrupt_script`, lotto 63). Uno stress di `Thread#raise` dal thread
+  principale con `sleep` brevi sembra fermo: dopo ogni `sleep` il principale aspetta il GVL fino a un quanto (100 ms)
+  del worker, quindi 3000 `raise` durano circa 5 minuti; con 150 lo stress del verify del lotto 63 ha colpito la
+  finestra di un solo punto di `half_at` 3 volte su 3 su `master`.
 - Per far fallire una funzione FFI in un processo figlio: `prepend` di un modulo sulla `singleton_class` di
   `Notcurses::FFI`. Il finto chiama la funzione vera con un argomento non valido (per `dup2`, `super(-1, to)`: `EBADF`
   senza toccare il fd 1) e non restituisce -1 da solo: `::FFI.errno` resterebbe quello di un'altra chiamata
