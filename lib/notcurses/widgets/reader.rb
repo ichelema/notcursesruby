@@ -514,7 +514,7 @@ module Notcurses
       cell = FFI::NcCell.new
       FFI.ncplane_at_yx_cell(plane, y, x, cell) >= 0 && FFI.nccell_wide_right_p(cell)
     ensure
-      FFI.nccell_release(plane, cell)
+      FFI.nccell_release(plane, cell) if cell
     end
 
     # Dopo un Backspace che ha cancellato un glifo largo, iniziato nella

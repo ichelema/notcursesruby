@@ -919,4 +919,14 @@ RSpec.describe Notcurses::Reader do
       end
     end
   end
+
+  # ICH-745: la stessa forma di Plane#half_at; il caso gira in un processo figlio (regola 11).
+  it "un'eccezione asincrona alla creazione della cella di wide_right_cell? arriva a chi chiama (prima: SIGSEGV)" do
+    skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+
+    script = NcHelpers.cell_interrupt_script("wide_right_cell?",
+      "begin; rd.send(:wide_right_cell?, pl.to_ptr, 0, 1); ensure; rd.close; end",
+      setup: "pl.putstr('漢', y: 0, x: 0); rd = Notcurses::Reader.open(nc.stdplane.create_child(rows: 1, cols: 6))")
+    expect(NcHelpers.heap_check(script)).to eq([0, "interrotto\n"])
+  end
 end

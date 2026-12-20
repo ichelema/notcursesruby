@@ -3847,4 +3847,22 @@ RSpec.describe Notcurses::Plane do
       end
     end
   end
+
+  # ICH-745: un'eccezione asincrona al ritorno di FFI::NcCell.new lasciava cell a nil, e l'ensure passava NULL a
+  # nccell_release (SIGSEGV). Il caso gira in un processo figlio (regola 11).
+  describe "eccezione asincrona alla creazione della cella di lettura (ICH-745)" do
+    before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+
+    it "half_at lascia arrivare l'eccezione a chi chiama (prima: SIGSEGV)" do
+      script = NcHelpers.cell_interrupt_script("half_at", "pl.send(:half_at, pl.to_ptr, 0, 1)",
+        setup: "pl.putstr('漢', y: 0, x: 0)")
+      expect(NcHelpers.heap_check(script)).to eq([0, "interrotto\n"])
+    end
+
+    it "stale_right_half? lascia arrivare l'eccezione a chi chiama (prima: SIGSEGV)" do
+      script = NcHelpers.cell_interrupt_script("stale_right_half?", "pl.send(:stale_right_half?, pl.to_ptr, 0, 1)",
+        setup: "pl.putstr('漢', y: 0, x: 0)")
+      expect(NcHelpers.heap_check(script)).to eq([0, "interrotto\n"])
+    end
+  end
 end
