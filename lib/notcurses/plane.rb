@@ -2381,100 +2381,6 @@ module Notcurses
       output_text!(ptr, text, Util.string!(name, "name")).first
     }
 
-    # Rifiuta un testo con un pezzo che notcurses scrive largo zero, in una
-    # cella propria, anche quando {#check_text!} non lo vede. {#check_text!}
-    # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
-    # cambiano con la versione di Ruby e non contengono, per esempio, il
-    # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
-    # notcurses (egcpool.h:134): se un codepoint ha +wcwidth+ zero o negativo,
-    # notcurses divide in pezzi il testo intero (+nccell_load+), non un
-    # grapheme di Ruby per volta, perché decide dove finisce un pezzo dal suo
-    # primo carattere
-    # (egcpool.h:123) e può staccare un jamo finale da una sillaba che per
-    # Ruby è un grapheme solo. I widget lo usano per un testo che il C scrive
-    # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
-    # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint. Se un
-    # solo codepoint ha +wcwidth+ zero o negativo, costa anche una chiamata a
-    # +nccell_load+ per pezzo di tutto il testo, e ogni chiamata riceve il
-    # resto del testo: il tempo cresce con il quadrato della lunghezza. Non è
-    # per le scritture, né per testi lunghi. Misurato su Ruby 4.0.7, con
-    # l'egcpool del piano lontano dal limite di 16 MiB e un testo di 1 MiB:
-    # niente per un testo ASCII; 0,04 s per 349.525 glifi CJK (nessuna
-    # +nccell_load+); 1,8 s per 349.525 lettere con un accento combinante;
-    # 5,2 s nel caso peggiore, una lettera con un accento combinante e poi
-    # lettere ASCII (1.048.574 pezzi; 1,3 s a 512 KiB, 0,4 s a 256 KiB). Un
-    # testo di 6 byte con un accento costa 0,1 ms. Con l'egcpool del piano
-    # quasi pieno il costo è un altro: ogni pezzo di più di 4 byte cerca il
-    # suo posto nel pool un byte per volta (egcpool.c:56-90). Con 8 byte
-    # liberi su 16 MiB, 2.000 pezzi da 5 byte (10 KB) costano 15,9 s, cioè
-    # 8 ms per pezzo; con 64 byte liberi 0,8 ms per pezzo; con 2 MB liberi
-    # 0,01 s in tutto.
-    # @api private
-    # @param text [String] testo UTF-8 valido, senza caratteri di controllo
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [String] il testo
-    # @raise [ArgumentError] se notcurses scrive un pezzo del testo largo zero,
-    #   o non lo accetta
-    # @raise [ClosedError] se il piano è chiuso
-    def check_zero_width!(text, name)
-      Guard.run do
-        ptr = to_ptr
-        next text if text.ascii_only? || text.each_codepoint.all? { |cp| FFI.wcwidth(cp).positive? }
-
-        read = nc_pieces(ptr, text) do |piece, width|
-          next unless width.zero?
-
-          codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
-          raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 scrive #{codes} come un " \
-                               "carattere di larghezza zero, in una cella propria"
-        end
-        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
-
-        text
-      end
-    end
-
-    # Colonna, dall'inizio di +text+, del pezzo che notcurses scrive per il
-    # carattere al byte +byte+. I pezzi sono quelli di una scrittura di tutto
-    # il testo (egcpool.h:104-154), e ognuno occupa le colonne del suo primo
-    # carattere largo: un carattere dentro un pezzo sta nella colonna del
-    # pezzo. Serve a {Menu.new} per sapere in quale cella notcurses scrive la
-    # lettera di una scorciatoia. Divide il testo come {#check_zero_width!},
-    # fino al pezzo del byte, e il tempo cresce con il quadrato dei pezzi
-    # prima del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del
-    # piano lontano dal limite e un nome di 1 MiB: 0,14 s con la lettera
-    # all'inizio di un nome in hindi; 5,4-6,0 s con 1 MiB di lettere ASCII che
-    # finisce con la lettera e una consonante indiana con un segno vocalico,
-    # in un ordine o nell'altro (prima di ICH-684 Menu.new rifiutava quel nome
-    # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
-    # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
-    # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
-    # ICH-684 rifiutava quel nome in 5,4-5,7 s).
-    # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
-    # {#check_zero_width!}.
-    # @api private
-    # @param text [String] testo UTF-8 valido, senza caratteri di controllo
-    # @param byte [Integer] offset in byte di un carattere di text
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Integer] colonna del pezzo che contiene byte
-    # @raise [ArgumentError] se notcurses non accetta un pezzo prima di byte
-    # @raise [ClosedError] se il piano è chiuso
-    def piece_column(text, byte, name)
-      Guard.run do
-        col = 0
-        off = 0
-        reached = nc_pieces(to_ptr, text) do |piece, width|
-          break true if off + piece.bytesize > byte
-
-          col += width
-          off += piece.bytesize
-        end
-        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" unless reached == true
-
-        col
-      end
-    end
-
     # --- stile e colori dell'output ---
 
     # @return [Array<Symbol>] stili delle scritture successive (+ncplane_styles+)
@@ -3212,21 +3118,6 @@ module Notcurses
       Util.with_resource(FadeContext.new(self), &block)
     end
 
-    # Fotografia dei colori per {FadeContext} (+ncfadectx_setup+). Il C legge i
-    # colori nell'ordine che si vede (fade.c:36-38) e i passi li scrivono
-    # nell'ordine della memoria (fade.c:122, 185): su un piano che ha fatto
-    # scroll il wrapper porta logrow a 0 per la sola lettura, così i due
-    # ordini coincidono (ICH-214). Uno scroll fatto da un gestore trap durante
-    # la chiamata sposta logrow: il ripristino lo somma a quello di prima.
-    #
-    # @api private
-    # @return [::FFI::Pointer] ncfadectx*, NULL se il terminale non permette le
-    #   dissolvenze
-    # @raise [ClosedError] se il piano è chiuso
-    def fade_setup
-      Guard.run { fade_setup_ptr(to_ptr) }
-    end
-
     # --- registro interno ---
 
     # @api private
@@ -3353,8 +3244,16 @@ module Notcurses
 
     private
 
-    # Fotografia dei colori sul puntatore ptr (il corpo di {#fade_setup}): {FadeContext} lo chiama sul puntatore del
-    # piano letto con Util.ptr_of, senza il to_ptr del piano (ICH-789).
+    # Fotografia dei colori per {FadeContext} (+ncfadectx_setup+), sul
+    # puntatore del piano letto con Util.ptr_of: un to_ptr ridefinito sul piano
+    # non gira (ICH-789). Il C legge i colori nell'ordine che si vede
+    # (fade.c:36-38) e i passi li scrivono nell'ordine della memoria (fade.c:122,
+    # 185): su un piano che ha fatto scroll il wrapper porta logrow a 0 per la
+    # sola lettura, così i due ordini coincidono (ICH-214). Uno scroll fatto da
+    # un gestore trap durante la chiamata sposta logrow: il ripristino lo somma
+    # a quello di prima.
+    # @return [::FFI::Pointer] ncfadectx*, NULL se il terminale non permette le
+    #   dissolvenze
     def fade_setup_ptr(ptr)
       st = internals(ptr)
       top = st ? st[:logrow] : 0
@@ -4949,8 +4848,8 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def initialize(plane)
       Guard.run do
-        # Plane ===, stato chiuso e @ptr senza metodi dell'utente; il setup lavora su questo puntatore e non chiama
-        # fade_setup o to_ptr del piano (ICH-789)
+        # Plane ===, stato chiuso e @ptr senza metodi dell'utente; il setup lavora su questo puntatore, con il
+        # metodo privato legato, e non chiama to_ptr del piano (ICH-789)
         ptr = Util.ptr_of(plane, Plane, "plane")
         raw = Plane.instance_method(:fade_setup_ptr).bind_call(plane, ptr)
         raise TypeError, "ncfadectx_setup: #{Util.class_name(raw)} non è ::FFI::Pointer" unless ::FFI::Pointer === raw

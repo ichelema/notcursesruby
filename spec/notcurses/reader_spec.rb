@@ -585,6 +585,23 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
+    # ICH-789: contents legge la vista con la FFI (non con Plane#contents); una cella che ncplane_at_yx_cell non copia
+    # (egcpool pieno, ICH-490) si legge con ncplane_at_yx, come in Plane#contents.
+    it "contents legge con ncplane_at_yx una cella che ncplane_at_yx_cell non copia" do
+      new_reader(rows: 1, cols: 4) do |reader|
+        reader.write("ab")
+        failed = false
+        allow(Notcurses::FFI).to receive(:ncplane_at_yx_cell).and_wrap_original do |m, *args|
+          next m.call(*args) if failed
+
+          failed = true
+          -1
+        end
+        expect(reader.contents).to eq("ab")
+        expect(failed).to be(true)
+      end
+    end
+
     it "uno spostamento fallito del cursore della vista solleva WidgetError prima della chiamata C" do
       new_reader(rows: 1, cols: 8) do |reader|
         reader.write("abc")
