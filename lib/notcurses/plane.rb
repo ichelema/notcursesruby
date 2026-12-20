@@ -528,7 +528,7 @@ module Notcurses
     def self.resize_kind(resize)
       case resize
       when nil then nil
-      when :maximize, :realign, :marginalized, :placewithin then resize
+      when *RESIZE_CALLBACKS then resize
       when Symbol
         raise ArgumentError,
           "resize = #{Util.shown(resize)} non valido: usa #{RESIZE_CALLBACKS.map(&:inspect).join(", ")} o un oggetto con call"
