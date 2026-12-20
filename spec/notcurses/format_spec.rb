@@ -218,6 +218,12 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect(text.calls).to be_empty
     end
 
+    # finding 3 della review della PR #98: il messaggio mostrava la copia UTF-8 di Util.string!
+    it "strwidth mostra i byte originali di una String BINARY" do
+      expect { Notcurses.strwidth("\xC3\xA9\x01".b) }
+        .to raise_error(ArgumentError, 'text = "\xC3\xA9\x01": notcurses non riesce a misurare il testo dal byte 2')
+    end
+
     it "ucs32_to_utf8 valida e scrive la stessa copia del core senza chiamare each o size della sottoclasse" do
       evil_class = Class.new(Array) do
         attr_reader :calls

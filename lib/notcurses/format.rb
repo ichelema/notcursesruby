@@ -200,7 +200,8 @@ module Notcurses
     #   carattere che notcurses rifiuta (per esempio un carattere di controllo)
     def strwidth(text)
       str = Util.string!(text, "text")
-      Util.segments_width(str, Util.zwj_segments(str))
+      # il testo originale solo per il messaggio: Util.shown ne mostra i byte senza chiamarne metodi (ICH-789)
+      Util.segments_width(text, Util.zwj_segments(str))
     end
 
     # Il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante
