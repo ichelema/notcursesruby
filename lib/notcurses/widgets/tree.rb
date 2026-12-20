@@ -143,7 +143,7 @@ module Notcurses
         @pass = {} # lo stesso, per il disegno in corso
         @nodes = {}
         @roots = build_nodes(items, "items")
-        check_indent!(max_depth(@roots), plane.dim_x, ArgumentError)
+        check_indent!(max_depth(@roots), FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane")), ArgumentError)
         fn = ::FFI::Function.new(:int, %i[pointer pointer int]) { |pl, curry, dist| draw_item(pl, curry, dist) }
         @callbacks = [fn]
         keep = []
@@ -185,7 +185,8 @@ module Notcurses
     def redraw
       Guard.run do
         ptr = idle!
-        check_indent!(max_depth(@roots), @plane.dim_x, WidgetError)
+        cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane"))
+        check_indent!(max_depth(@roots), cols, WidgetError)
         rc = draw_pass(ptr)
         unless rc.zero? || @nodes.empty?
           # la riga attiva del C può essere oltre il piano dopo un resize (tree.c:522)
@@ -198,7 +199,7 @@ module Notcurses
         focus = focused_node(ptr).id
         close_top_gap(ptr, focus)
         # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
-        free = @plane.dim_y - @frontier_bottom
+        free = FFI.ncplane_dim_y(Util.ptr_of(@plane, Plane, "plane")) - @frontier_bottom
         if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
           Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, "nctree_redraw")
           close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
@@ -322,7 +323,7 @@ module Notcurses
       Guard.run do
         idle! # ClosedError prima degli errori del percorso (ICH-789)
         p = path!(path, insert: true)
-        cols = @plane.dim_x # letto prima del puntatore usato dal C (ICH-789)
+        cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane")) # letto prima del puntatore usato dal C (ICH-789)
         check_indent!(p.size, cols, ArgumentError)
         ptr = idle! # riletto dopo il percorso e la larghezza dell'utente (ICH-789)
         focus_id = @nodes.empty? ? nil : focused_node(ptr).id

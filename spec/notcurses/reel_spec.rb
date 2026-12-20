@@ -48,6 +48,20 @@ RSpec.describe Notcurses::Reel do
     reel
   end
 
+  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
+  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
+  # che il metodo dell'utente non giri.
+  def watch_to_ptr(plane)
+    real = plane.to_ptr
+    plane.instance_variable_set(:@user_to_ptr_calls, [])
+    plane.instance_variable_set(:@real_ptr, real)
+    plane.singleton_class.module_eval("def to_ptr\n  @user_to_ptr_calls << :to_ptr\n  @real_ptr\nend",
+      __FILE__, __LINE__ - 1)
+    plane
+  end
+
+  def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
+
   # Righe dello schermo dopo un render, con i bordi in ASCII.
   def screen(rows = 12, cols = 16)
     nc.render
@@ -368,12 +382,45 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    # ICH-789: release? e id dell'evento giravano dopo idle! (puntatore letto): un release? che chiude il reel ora
-    # viene letto prima, e idle! dà ClosedError.
-    it "offer_input legge l'evento prima di idle! e una chiusura in release? dà ClosedError (ICH-789)" do
+    # ICH-789: release? e id dell'evento girano prima della rilettura del puntatore; idle! dà ClosedError.
+    it "offer_input rilegge il puntatore dopo l'evento e una chiusura in release? dà ClosedError (ICH-789)" do
       reel = new_reel
       event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61, evtype: :release).to_ffi, -> { reel.close })
       expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    # finding 4 della review della PR #98 (ICH-789): offer_input leggeva release? e id prima di idle!, così con un
+    # reel chiuso l'errore dell'evento usciva prima di ClosedError.
+    it "offer_input su un reel chiuso dà ClosedError senza leggere l'evento (ICH-789)" do
+      reel = new_reel
+      reel.close
+      called = false
+      event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, lambda do
+        called = true
+        raise "release? dell'utente"
+      end)
+      expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
+      expect(called).to be(false)
+    end
+  end
+
+  # ICH-789: New, layout!, geometry, draw_border e measure usavano erase, dims, dim_y, dim_x, perimeter e
+  # create_child sul piano ricevuto: metodi di Plane che chiamano to_ptr. Ora usano Util.ptr_of e la FFI diretta.
+  describe "piano con to_ptr ridefinito (ICH-789)" do
+    it "new cancella e disegna il bordo con la FFI diretta, senza to_ptr" do
+      plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
+      reel = described_class.new(plane)
+      expect(to_ptr_calls(plane)).to be_empty
+      reel.close
+      expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
+    end
+
+    it "add crea i piani dei tablet con la FFI diretta, senza to_ptr sul piano del reel" do
+      plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
+      reel = described_class.new(plane)
+      expect(reel.add { |_tablet, _from_top| 1 }).to be_a(Notcurses::Tablet)
+      expect(to_ptr_calls(plane)).to be_empty
+      reel.close
     end
   end
 

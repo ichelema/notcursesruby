@@ -1547,12 +1547,16 @@ module Notcurses
     # @return [Plane, nil] il piano tracciato e aperto con questo indirizzo
     def tracked_plane(addr)
       plane = @planes[addr]
-      plane if plane && !plane.closed?
+      # closed? del wrapper legato: un closed? ridefinito su un piano dell'utente non gira (ICH-789)
+      plane if plane && !Plane.instance_method(:closed?).bind_call(plane)
     end
 
     # @api private
     # @return [Array<Plane>] piani conosciuti e ancora aperti
-    def tracked_planes = @planes.values.reject(&:closed?)
+    def tracked_planes
+      closed = Plane.instance_method(:closed?) # legato, come in tracked_plane (ICH-789)
+      @planes.values.reject { |plane| closed.bind_call(plane) }
+    end
 
     # Registra una distruzione di piani: i piani presi in prestito diventano
     # invalidi.

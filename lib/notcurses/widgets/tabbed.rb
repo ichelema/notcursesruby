@@ -75,7 +75,8 @@ module Notcurses
       Guard.run do
         claim_plane!(plane)
         Util.context_of(plane).check_not_in_callback!("Tabbed.new", WidgetError)
-        raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{plane.dim_y})" if plane.dim_y < 2
+        rows = FFI.ncplane_dim_y(Util.ptr_of(plane, Plane, "plane"))
+        raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
 
         opts = FFI::NcTabbedOptions.new
         opts[:selchan] = Util.channels_value(selected_channels, "selected_channels")
@@ -165,7 +166,9 @@ module Notcurses
     def redraw
       Guard.run do
         ptr = idle!
-        rows, cols = @plane.dims
+        view = Util.ptr_of(@plane, Plane, "plane")
+        rows = FFI.ncplane_dim_y(view)
+        cols = FFI.ncplane_dim_x(view)
         raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
 
         fit_header!
@@ -508,7 +511,9 @@ module Notcurses
     # glifo largo tagliato dal nuovo bordo.
     def fit_header!
       Guard.run do
-        rows, cols = @plane.dims
+        view = Util.ptr_of(@plane, Plane, "plane")
+        rows = FFI.ncplane_dim_y(view)
+        cols = FFI.ncplane_dim_x(view)
         # un Plane in prestito risulta chiuso appena il contesto distrugge un altro piano (Plane#closed?):
         # ne serve uno nuovo a ogni chiamata
         header = @context.plane_for(@header)

@@ -304,7 +304,7 @@ module Notcurses
         ptr = to_ptr
         return nil unless ni && button1_release?(ni)
 
-        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        y, x, inside = translate_abs(ni[:y], ni[:x])
         sec, index = item_under(ptr, y, x) if inside
         sec && sec[:items][index]
       end
@@ -347,9 +347,9 @@ module Notcurses
         return false if ni.nil?
         return FFI.ncmenu_offer_input(ptr, ni) unless button1_release?(ni)
 
-        y, x, inside = @plane.translate_abs(ni[:y], ni[:x])
+        y, x, inside = translate_abs(ni[:y], ni[:x])
         return false unless inside # come il C (menu.c:715-717)
-        return FFI.ncmenu_offer_input(ptr, ni) if y == (@bottom ? @plane.dim_y - 1 : 0) # barra
+        return FFI.ncmenu_offer_input(ptr, ni) if y == (@bottom ? plane_dims[0] - 1 : 0) # barra
 
         sec, index = item_under(ptr, y, x)
         return false if sec.nil?
@@ -431,6 +431,73 @@ module Notcurses
 
     def destroy_native = Guard.run { FFI.ncmenu_destroy(to_ptr) }
 
+    # Controlli del nome di una sezione sulla barra: check_zero_width! e
+    # check_text! di Plane chiamano to_ptr, ridefinibile dall'utente sul parent
+    # ricevuto (ICH-789). Si usa il puntatore di Util.ptr_of e i metodi di Plane
+    # che ricevono il puntatore (nc_pieces, output_text!).
+    def check_name!(parent, text, name)
+      Guard.run do
+        ptr = Util.ptr_of(parent, Plane, "parent")
+        check_zero_width!(parent, ptr, text, name)
+        Plane.instance_method(:output_text!).bind_call(parent, ptr, text, Util.string!(name, "name"))
+      end
+    end
+
+    # Come Plane#check_zero_width!, sul puntatore già letto (ICH-789).
+    def check_zero_width!(plane, ptr, text, name)
+      return if text.ascii_only? || text.each_codepoint.all? { |cp| FFI.wcwidth(cp).positive? }
+
+      read = Plane.instance_method(:nc_pieces).bind_call(plane, ptr, text) do |piece, width|
+        next unless width.zero?
+
+        codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
+        raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 scrive #{codes} come un " \
+                             "carattere di larghezza zero, in una cella propria"
+      end
+      raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
+    end
+
+    # Come Plane#piece_column, sul puntatore di Util.ptr_of (piece_column
+    # chiama to_ptr, ICH-789); usa nc_pieces di Plane.
+    def piece_column(plane, text, byte, name)
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "parent")
+        col = 0
+        off = 0
+        reached = Plane.instance_method(:nc_pieces).bind_call(plane, ptr, text) do |piece, width|
+          break true if off + piece.bytesize > byte
+
+          col += width
+          off += piece.bytesize
+        end
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" unless reached == true
+
+        col
+      end
+    end
+
+    # Traduce un punto assoluto nelle coordinate del piano del menu: translate_abs
+    # di Plane chiama to_ptr (ICH-789).
+    def translate_abs(y, x)
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        yp = ::FFI::MemoryPointer.new(:int)
+        xp = ::FFI::MemoryPointer.new(:int)
+        yp.write_int(Util.int!(y, "y"))
+        xp.write_int(Util.int!(x, "x"))
+        inside = FFI.ncplane_translate_abs(ptr, yp, xp)
+        [yp.read_int, xp.read_int, inside]
+      end
+    end
+
+    # Righe e colonne del piano del menu, con la FFI diretta (ICH-789).
+    def plane_dims
+      Guard.run do
+        ptr = Util.ptr_of(@plane, Plane, "plane")
+        [FFI.ncplane_dim_y(ptr), FFI.ncplane_dim_x(ptr)]
+      end
+    end
+
     # Specchio Ruby delle sezioni: nil per il divisore; per le altre
     # { name:, shortcut:, items: [Item o nil], enabled: [Boolean o nil],
     # xoff:, bodycols: }. xoff e bodycols sono quelli che calcola il C
@@ -489,8 +556,7 @@ module Notcurses
         # un pezzo di larghezza zero occupa una cella (notcurses.c:1957) che ncstrwidth non conta: il nome
         # di una sezione a destra esce dal bordo. check_text! sceglie i caratteri da misurare con le categorie
         # Unicode di Ruby e non vede, per esempio, U+3164: check_zero_width! li sceglie con wcwidth
-        parent.check_zero_width!(name, name_at)
-        parent.check_text!(name, name_at)
+        check_name!(parent, name, name_at)
         items = sec[:items]
         raise TypeError, "#{where}[:items] deve essere un Array, non #{Util.class_name(items)}" unless Array === items
         items = Util.array!(items, "#{where}[:items]")
@@ -531,7 +597,7 @@ module Notcurses
       widths = name.each_codepoint.map { |cp| FFI.wcwidth(cp) }
       return if FFI.wcwidth(char.ord).positive? && widths.sum == cols && widths.none?(&:negative?)
 
-      col = parent.piece_column(name, byte, where)
+      col = piece_column(parent, name, byte, where)
       return if col == by_codepoint
 
       raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 cerca la scorciatoia nel nome per " \
@@ -587,7 +653,7 @@ module Notcurses
       return nil if FFI.ncmenu_selected(ptr, selected).nil?
 
       sec = @sections[selected[:ypx]]
-      dimy, dimx = @plane.dims
+      dimy, dimx = plane_dims
       body = sec[:bodycols]
       left = sec[:xoff].negative? ? dimx + sec[:xoff] - 2 : sec[:xoff]
       left = dimx - (body + 4) if left + body + 2 >= dimx
