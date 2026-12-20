@@ -245,7 +245,9 @@ module Notcurses
     CELL_BYTES = FFI::NcCell.size
     # unpack del byte width di ogni cella di una copia del framebuffer.
     CELL_WIDTH = "x#{FFI::NcCell.offset_of(:width)}Cx#{CELL_BYTES - FFI::NcCell.offset_of(:width) - 1}".freeze
-    private_constant :CELL_BYTES, :CELL_WIDTH
+    # unpack di gcluster e width di una cella (fb_half).
+    CELL_HALF = "Lx#{FFI::NcCell.offset_of(:width) - FFI::NcCell.offset_of(:gcluster) - 4}C".freeze
+    private_constant :CELL_BYTES, :CELL_WIDTH, :CELL_HALF
 
     # @return [Context] contesto a cui appartiene il piano
     attr_reader :context
@@ -3181,7 +3183,9 @@ module Notcurses
     # notcurses 3.0.18 il wrapper copia dal framebuffer, una riga alla volta,
     # le celle del rettangolo e chiede al C solo le celle larghe (ICH-556); con
     # un'altra versione o su un piano con un bitmap legge ogni cella, e il costo
-    # è proporzionale all'area. La parte del rettangolo fuori dal piano
+    # è proporzionale all'area. Su un piano con un bitmap legge le celle dal
+    # framebuffer, perché il C non le legge (ICH-669); con un'altra versione,
+    # lì, non vede i glifi. La parte del rettangolo fuori dal piano
     # non conta.
     # @api private
     # @param top [Integer] prima riga del rettangolo
@@ -3735,7 +3739,8 @@ module Notcurses
     end
 
     # :left o :right se (y, x) è una metà di un glifo largo, :none se no, nil se
-    # la cella non si può leggere (piano con un bitmap). ncplane_at_yx_cell
+    # la cella non si può leggere (piano con un bitmap: kept_glyph conta su quel
+    # nil, e keep_glyphs_whole lì legge con fb_half). ncplane_at_yx_cell
     # duplica l'EGC nell'egcpool, quindi fallisce anche con il pool pieno, ma
     # solo per gli EGC di più di 4 byte, che stanno nel pool: quelle celle le
     # legge unreadable_half.
@@ -3842,12 +3847,17 @@ module Notcurses
     # di 4 byte): allora nel dubbio si svuotano le due metà. La pulizia gira
     # anche se il blocco solleva: il C può fallire dopo aver già cambiato celle
     # (egcpool pieno), e in quel caso cerca anche le metà destre orfane nel
-    # rettangolo.
+    # rettangolo. Su un piano con un bitmap le metà si leggono dal framebuffer
+    # (fb_half, ICH-669): lì ncplane_at_yx_cell fallisce sempre, ma i blitter
+    # di celle, polyfill e gradient scrivono le celle (blit.c:1107-1215,
+    # fill.c:36-41). Senza internals (libreria diversa dalla 3.0.18) il
+    # controllo non vede i glifi e le metà restano.
     def keep_glyphs_whole(ptr, top, left, height, width, all: false, long_fill: false)
       ys = top...(top + height)
       xs = all ? ((left - 1)...(left + width)) : [left - 1, left + width - 1]
+      bitmap = bitmap_internals(ptr)
       wide = wide_cells(ptr, ys, xs) if all
-      glyphs = ys.flat_map { |y| (wide ? wide[y] : xs).select { |x| glyph_at?(ptr, y, x) }.map { |x| [y, x] } }
+      glyphs = ys.flat_map { |y| (wide ? wide[y] : xs).select { |x| glyph_at?(ptr, y, x, bitmap) }.map { |x| [y, x] } }
       done = false
       rc = yield
       done = true
@@ -3859,8 +3869,8 @@ module Notcurses
       glyphs&.each do |y, x|
         next if y >= rows || x + 1 >= cols
 
-        left_half = half_at(ptr, y, x) || (long_fill ? nil : :left)
-        right_half = half_at(ptr, y, x + 1)
+        left_half = glyph_half(ptr, y, x, bitmap) || (long_fill ? nil : :left)
+        right_half = glyph_half(ptr, y, x + 1, bitmap)
         next if left_half == :left && right_half == :right
 
         [(x if left_half != :none), (x + 1 if right_half == :right)].compact.each do |cx|
@@ -3902,10 +3912,39 @@ module Notcurses
     end
 
     # true se (y, x + 1) è una metà destra e (y, x) la sua metà sinistra, o una
-    # cella che notcurses non riesce a leggere.
-    def glyph_at?(ptr, y, x)
+    # cella che notcurses non riesce a leggere. bitmap come in glyph_half.
+    def glyph_at?(ptr, y, x, bitmap)
       # misura con la FFI e ptr: dim_x del piano sarebbe un metodo ridefinito su un piano ricevuto (ICH-789)
-      x >= 0 && x + 1 < FFI.ncplane_dim_x(ptr) && wide_right?(ptr, y, x + 1) && half_at(ptr, y, x) != :none
+      x >= 0 && x + 1 < FFI.ncplane_dim_x(ptr) && glyph_half(ptr, y, x + 1, bitmap) == :right &&
+        glyph_half(ptr, y, x, bitmap) != :none
+    end
+
+    # Campi privati di ptr (Internals) se il piano ha un bitmap, nil altrimenti o senza internals: per
+    # keep_glyphs_whole, che su un piano con un bitmap legge le metà con fb_half (ICH-669).
+    def bitmap_internals(ptr)
+      st = internals(ptr)
+      st unless st.nil? || st[:sprite].null?
+    end
+
+    # half_at, o fb_half se bitmap (bitmap_internals) c'è.
+    def glyph_half(ptr, y, x, bitmap) = bitmap ? fb_half(bitmap, y, x) : half_at(ptr, y, x)
+
+    # half_at letto dal framebuffer di st (Internals), senza ncplane_at_yx_cell, che su un piano con un bitmap
+    # fallisce e scrive un errore nel log del C (notcurses.c:273-277): width >= 2 e gcluster diverso da 0 è una
+    # metà sinistra, uguale a 0 una metà destra, come nccell_wide_left_p e nccell_wide_right_p. La riga y sta nella
+    # riga fisica (y + logrow) % leny (internal.h:486-495). Le dimensioni si rileggono prima della copia della
+    # cella: un gestore trap che ridimensiona il piano fra il controllo e la copia resta possibile, come in
+    # wide_cells. nil fuori dal piano.
+    def fb_half(st, y, x)
+      rows = st[:leny]
+      cols = st[:lenx]
+      return nil unless y >= 0 && y < rows && x >= 0 && x < cols
+
+      offset = ((((y + st[:logrow]) % rows) * cols) + x) * CELL_BYTES
+      gcluster, width = st[:fb].get_bytes(offset, CELL_BYTES).unpack(CELL_HALF)
+      return :none if width < 2
+
+      gcluster.zero? ? :right : :left
     end
 
     # Su uno stdplane che scorre ogni a capo ("\n" o a capo automatico) fa un

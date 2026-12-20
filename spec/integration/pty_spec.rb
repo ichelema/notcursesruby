@@ -1158,16 +1158,19 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   # Review di ICH-556 (decisione del piano confermata dall'utente): su un piano con un bitmap il controllo dei glifi
   # larghi di polyfill resta quello cella per cella, senza la copia del framebuffer. Lo script conta le letture:
-  # glyph_at? legge ogni cella che ha una cella a destra, cioè righe x (colonne - 1) celle.
+  # glyph_at? legge ogni cella che ha una cella a destra, cioè righe x (colonne - 1) celle. Da ICH-669 su un piano con
+  # un bitmap le letture sono quelle di fb_half, non di ncplane_at_yx_cell, che lì fallisce.
   def bitmap_polyfill_script = pixel_terminal_script(kitty: false) + <<~'RUBY'
     module CountReads
       READS = [0]
-      def ncplane_at_yx_cell(*args)
+      private
+
+      def fb_half(*args)
         READS[0] += 1
         super
       end
     end
-    Notcurses::FFI.singleton_class.prepend(CountReads)
+    Notcurses::Plane.prepend(CountReads)
     Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
       host = nc.stdplane.create_child(rows: 5, cols: 8)
       rgba = "\xff".b * (64 * 64 * 4)
@@ -1205,6 +1208,86 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(out).to include("pixel kitty_animated", "at Notcurses::PlaneError", "contents Notcurses::PlaneError",
       "erase_region ok", "gradient ok", "polyfill ok", "putstr Notcurses::PlaneError", "fine")
     expect(status.exitstatus).to eq(0), out
+  end
+
+  # ICH-669. Un blit :pixel su un piano esistente non scrive celle (ICH-550): i glifi larghi restano nel framebuffer,
+  # sotto il bitmap. braille_blit li sovrascrive cella per cella (blit.c:1107-1215), ma su un piano con un bitmap
+  # ncplane_at_yx_cell fallisce sempre (notcurses.c:273-277) e il controllo dei glifi larghi non li vedeva: un blit
+  # largo 2 celle in colonna 1 lasciava orfane la metà sinistra in colonna 0 e la metà destra in colonna 3. Lo script
+  # legge le metà dal framebuffer privato, riga logica y nella riga fisica (y + logrow) % leny (internal.h:486-495):
+  # L sinistra, R destra, n cella stretta, . cella vuota. Il piano che scorre ha logrow 1 dopo scrollup, e
+  # erase_region, gradient e polyfill usano lo stesso controllo dei blit.
+  def bitmap_braille_script(kitty:) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true,
+                            loglevel: :error) do |nc|
+      puts "pixel #{nc.pixel_support}"
+      ffi = Notcurses::FFI
+      read = lambda do |pl, y|
+        st = pl.send(:internals, pl.to_ptr)
+        cols = st[:lenx]
+        row = (y + st[:logrow]) % st[:leny]
+        (0...cols).map do |x|
+          c = ffi::NcCell.new(st[:fb] + (((row * cols) + x) * ffi::NcCell.size))
+          next(c[:gcluster].zero? ? 'R' : 'L') if c[:width] >= 2
+
+          c[:gcluster].zero? ? '.' : 'n'
+        end.join
+      end
+      sprite = ->(pl) { pl.send(:internals, pl.to_ptr)[:sprite].null? ? 'staccato' : 'attaccato' }
+      bitmap = lambda do |rows, rows_px, scroll: false, &setup|
+        pl = nc.stdplane.create_child(rows: rows, cols: 10, vscroll: scroll)
+        setup.call(pl)
+        rgba = "\xff".b * (rows_px * 80 * 4)
+        Notcurses::Visual.from_rgba(rgba, rows: rows_px, cols: 80) { |v| v.blit(plane: pl, blitter: :pixel, scale: :none) }
+        nc.render if KITTY
+        pl
+      end
+      braille = lambda do |pl|
+        rgba = "\x80\x80\x80\xff".b * (4 * 4)
+        Notcurses::Visual.from_rgba(rgba, rows: 4, cols: 4) { |v| v.blit(plane: pl, blitter: :braille, y: 0, x: 1, scale: :none) }
+      end
+
+      pl = bitmap.call(4, 32) { |p| p.putstr('漢字漢字ab', y: 0, x: 0) }
+      before = read.call(pl, 0)
+      braille.call(pl)
+      puts "braille prima #{before} dopo #{read.call(pl, 0)} bitmap #{sprite.call(pl)}"
+
+      # riga 1 con i glifi, poi uno scroll: la riga logica 0 è la riga fisica 1
+      pl = bitmap.call(2, 32, scroll: true) do |p|
+        p.putstr('abcdefghij', y: 0, x: 0)
+        p.putstr('漢字漢字ab', y: 1, x: 0)
+      end
+      pl.scrollup
+      logrow = pl.send(:internals, pl.to_ptr)[:logrow]
+      before = read.call(pl, 0)
+      braille.call(pl)
+      puts "scroll logrow #{logrow} prima #{before} dopo #{read.call(pl, 0)} bitmap #{sprite.call(pl)}"
+
+      # i riempimenti su una metà destra: polyfill da (0, 1) riempie tutte le metà destre, celle con EGC ""
+      {erase_region: ->(p) { p.erase_region(0, 1, 1, 1) },
+       gradient: ->(p) { p.gradient('g', 0, 0, 0, 0, x: 1, rows: 1, cols: 1) },
+       polyfill: ->(p) { p.polyfill('x', y: 0, x: 1) }}.each do |name, fill|
+        pl = bitmap.call(4, 32) { |p| p.putstr('漢字漢字ab', y: 0, x: 0) }
+        fill.call(pl)
+        puts "#{name} dopo #{read.call(pl, 0)} bitmap #{sprite.call(pl)}"
+      end
+    end
+    puts 'fine'
+  RUBY
+
+  [false, true].each do |kitty|
+    it "su un piano con un bitmap #{kitty ? "kitty" : "sixel"} un blit :braille su metà glifo svuota l'altra metà (prima: orfana)" do
+      out, status, timed_out = run_child(bitmap_braille_script(kitty: kitty), timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(out).to include(kitty ? "pixel kitty_animated" : "pixel sixel",
+        "braille prima LRLRLRLRnn dopo .nn.LRLRnn bitmap attaccato",
+        "scroll logrow 1 prima LRLRLRLRnn dopo .nn.LRLRnn bitmap attaccato",
+        "erase_region dopo ..LRLRLRnn bitmap attaccato", "gradient dopo .nLRLRLRnn bitmap attaccato",
+        "polyfill dopo .n.n.n.nnn bitmap attaccato", "fine")
+      # il controllo non chiede più le celle a ncplane_at_yx_cell, che le rifiuta (notcurses.c:273-277)
+      expect(out).not_to include("invoked on a sprixel plane")
+      expect(status.exitstatus).to eq(0), out
+    end
   end
 
   # ICH-214. Su un piano che ha fatto scroll il wrapper raddrizza le righe con due resize del C prima di un resize
