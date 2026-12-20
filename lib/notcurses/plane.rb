@@ -57,8 +57,8 @@ module Notcurses
   # piano con un bitmap non viene raddrizzato.
   #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
-  # {#contents}, {#resize_region}, il controllo dei glifi larghi tagliati,
-  # l'ordine delle righe dopo uno scroll)
+  # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
+  # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
   # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
   # altrimenti non fanno nulla e il bug resta.
@@ -688,6 +688,31 @@ module Notcurses
     # prima del resize il wrapper le raddrizza con due resize in più, il primo
     # con una colonna in più (vedi "Righe dopo uno scroll" nella classe).
     #
+    # Bug di 3.0.18 aggirato: un resize che perde celle non rilascia
+    # dall'egcpool gli EGC di più di 4 byte delle colonne tagliate dopo la riga
+    # 0 e delle righe tolte insieme a un cambio di colonne (a colonne invariate
+    # il C rilascia le righe tolte, ma per riga logica: dopo uno scroll quelle
+    # sbagliate), e dopo qualche resize una scrittura di un EGC lungo falliva
+    # per pool pieno. Prima della chiamata C il wrapper legge dal
+    # framebuffer gli EGC nel pool e, al ritorno, rilascia quelli che nessuna
+    # cella usa più, anche se un callback di un figlio ha sollevato. Lo spazio
+    # torna libero al ritorno del resize, non dentro i callback di resize dei
+    # figli. Restano nel pool gli EGC persi nei resize che il C fa da solo: lo
+    # stdplane quando il terminale si restringe e il blit :pixel. Il workaround
+    # legge i campi privati del piano (vedi "Campi privati" nella classe): con
+    # una libreria diversa dalla 3.0.18 il bug resta. Un gestore
+    # trap che fra la lettura e il rilascio riscrive il piano può far
+    # rilasciare l'EGC di una cella appena scritta: il controllo prima di ogni
+    # rilascio restringe la finestra, non la chiude.
+    #
+    # La lettura costa con l'area del piano, non con le celle perse (Ruby 4.0,
+    # mediane di più resize): niente senza EGC nel pool o se il resize non
+    # perde celle; 1,6 ms invece di 0,3 per una colonna in meno su un piano
+    # 50x200 con un solo EGC lungo; 6 ms invece di 0,2 portando a 25x100 un
+    # piano 50x200 pieno di EGC da 5 byte; nel caso peggiore misurato, un
+    # piano 1000x1000 pieno di EGC da 5 byte, 330 ms invece di 11 per una riga
+    # e una colonna in meno e 640 ms invece di 3 portandolo a 500x500.
+    #
     # @param rows [Integer] nuove righe, >= 1
     # @param cols [Integer] nuove colonne, >= 1
     # @return [self]
@@ -705,7 +730,11 @@ module Notcurses
         @context.check_not_rotating!("Plane#resize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
+        # dimensioni di adesso: i callback dei figli nei resize di straighten_rows! le possono cambiare
+        loses = rows < FFI.ncplane_dim_y(ptr) || cols < FFI.ncplane_dim_x(ptr)
+        lost = loses ? pooled_before_resize(ptr) : []
         rc |= FFI.ncplane_resize_simple(ptr, rows, cols)
+        release_unused!(ptr, lost)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_resize_simple")
@@ -736,8 +765,10 @@ module Notcurses
     # Un callback che nel primo passo ridimensiona il piano lavora
     # sul piano intermedio: ne può togliere le righe conservate invece di
     # quelle vuote in più, e il secondo passo allora fallisce (PlaneError).
-    # Il resize in due passi costa di più: circa 2 ms invece di 0,2 su un
-    # piano 50x200.
+    # Costo del resize in due passi su un piano 50x200 (Ruby 4.0, mediane):
+    # 0,25 ms senza EGC nel pool, 2,5 ms con un solo EGC lungo, 3,3 ms con il
+    # piano pieno di EGC da 5 byte, il caso peggiore misurato (lettura del
+    # framebuffer prima di ogni passo, vedi sotto).
     #
     # Bug di 3.0.18 aggirato: un resize che non conserva niente (keep_rows 0)
     # svuota l'egcpool, e la cella base con un EGC di più di 4 byte finiva su
@@ -747,6 +778,11 @@ module Notcurses
     # sue scritture a fallire, non la base. Se il callback cambia la base, il
     # wrapper lascia la sua. Se il resize fallisce senza cambiare il piano, la
     # base resta com'era.
+    #
+    # Bug di 3.0.18 aggirato, come in {#resize} (stessi limiti e costo): gli EGC
+    # di più di 4 byte delle celle perse (righe o colonne fuori dalla regione)
+    # tornano liberi nell'egcpool al ritorno del resize. Nel resize in due passi
+    # anche l'EGC che un callback scrive nelle righe in più del primo passo.
     #
     # Un glifo largo tagliato che resta sul bordo del piano diventa una cella
     # vuota, come in {#resize}: con keep_x dentro un glifo largo ne resterebbe
@@ -815,8 +851,13 @@ module Notcurses
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
         # un figlio (che può anche aver spostato il piano)
         two_steps = extra.positive? && address != @context.stdplane.address && inside
+        # senza regione il C svuota il pool (notcurses.c:956-960); con la regione uguale al piano intero non perde
+        # celle. Dimensioni di adesso: i callback dei figli nei resize di straighten_rows! le possono cambiare
+        whole = keep_y.zero? && keep_x.zero? && keep_rows == FFI.ncplane_dim_y(ptr) && keep_cols == FFI.ncplane_dim_x(ptr)
+        lost = (keep_rows.zero? || whole) ? [] : pooled_before_resize(ptr)
+        # fb dopo la lettura del framebuffer, subito prima della chiamata C: un gestore trap che durante la lettura
+        # ridimensiona il piano cambia l'indirizzo, e con fb letto prima un primo passo rifiutato sembrerebbe riuscito
         st = two_steps && internals(ptr)
-        old = st && fb_bytes(st)
         fb = st && st[:fb].address
         rc = keeping_base_cell(keep_rows.zero?) do
           FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
@@ -827,9 +868,11 @@ module Notcurses
           # il C scrive il framebuffer nuovo in ordine logico ma lascia logrow (bug di ICH-214): su un piano che
           # ha già fatto scroll il secondo passo leggerebbe le righe sbagliate e ne perderebbe una
           st[:logrow] = 0 if st
+          # il secondo passo perde le righe in più, dove un callback del primo passo può aver scritto
+          lost |= pooled_before_resize(ptr)
           rc |= FFI.ncplane_resize(ptr, extra, 0, rows, cols, 0, 0, rows, cols)
         end
-        release_unused!(ptr, pooled(old)) if old
+        release_unused!(ptr, lost)
         clear_cut_glyphs!(ptr, force: true) # con keep_x > 0 il contenuto si sposta anche a dimensioni invariate
         @context.raise_callback_errors!
         Util.check!(rc | straight, PlaneError, "ncplane_resize")
@@ -842,7 +885,11 @@ module Notcurses
     # misura è la pila, non il genitore. Un glifo largo tagliato dal nuovo bordo
     # diventa una cella vuota, come in {#resize}. Su un piano che ha fatto
     # scroll le righe restano nell'ordine che si vede, come in {#resize}; non
-    # sullo stdplane, che il wrapper non può raddrizzare.
+    # sullo stdplane, che il wrapper non può raddrizzare. Gli EGC di più di 4
+    # byte delle celle perse tornano liberi nell'egcpool, come in {#resize}
+    # (stessi limiti); vale anche per i figli con resize: :maximize. Il wrapper
+    # non conosce la misura della pila: se il piano ha EGC nel pool legge il
+    # framebuffer anche quando il resize non perde celle.
     #
     # @return [self]
     # @raise [PlaneError] se il resize fallisce, se il piano è in rotazione
@@ -854,7 +901,9 @@ module Notcurses
         @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
+        lost = pooled_before_resize(ptr) # la misura della pila (notcurses.c:2751-2753) il wrapper non la legge
         rc |= FFI.ncplane_resize_maximize(ptr)
+        release_unused!(ptr, lost)
         clear_cut_glyphs!(ptr, force: true)
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_resize_maximize")
@@ -870,7 +919,10 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
-        Util.check!(FFI.ncplane_resize_maximize(ptr), PlaneError, "ncplane_resize_maximize")
+        lost = pooled_before_resize(ptr) # come resize_maximize (ICH-639)
+        rc = FFI.ncplane_resize_maximize(ptr)
+        release_unused!(ptr, lost)
+        Util.check!(rc, PlaneError, "ncplane_resize_maximize")
       end
     end
 
@@ -3571,33 +3623,55 @@ module Notcurses
 
     # Rilascia dall'egcpool di ptr gli EGC dei gcluster dati. Prima di ogni rilascio rilegge il pool da st
     # (Internals di ptr): un gestore trap che ha svuotato il piano lo lascia NULL (SIGSEGV in nccell_release).
-    # Restringe la finestra, non la chiude: il trap può girare anche fra il controllo e il rilascio.
+    # Con un blocco rilascia solo i gcluster per cui il blocco, chiamato subito prima, dà true. Restringe la
+    # finestra, non la chiude: il trap può girare anche fra il controllo e il rilascio.
     def release_gclusters!(ptr, st, gclusters)
       cell = FFI::NcCell.new
       gclusters.each do |gcluster|
         cell[:gcluster] = gcluster
-        FFI.nccell_release(ptr, cell) if !st[:pool].null? && (gcluster & 0xffffff) < st[:poolsize]
+        next if st[:pool].null? || (gcluster & 0xffffff) >= st[:poolsize] || (block_given? && !yield(gcluster))
+
+        FFI.nccell_release(ptr, cell)
       end
     end
 
-    # Rilascia gli EGC dei gcluster dati (copie vecchie di merge_down, celle scartate dal resize in due passi
-    # di resize_region) che nessuna cella usa più. Salta quelli ancora nel framebuffer e quelli che il C ha
-    # già rilasciato (primo byte 0: egcpool_release, egcpool.h:172-180, toglierebbe comunque un byte da
+    # Rilascia gli EGC dei gcluster dati (copie vecchie di merge_down, celle perse da un resize, ICH-215 e
+    # ICH-639) che nessuna cella usa più. Salta quelli ancora nel framebuffer e quelli che il C ha già
+    # rilasciato (primo byte 0: egcpool_release, egcpool.h:172-180, toglierebbe comunque un byte da
     # poolused); rilascia solo da un inizio di EGC (byte prima 0). I callback di resize dei figli e i gestori
     # trap possono svuotare o riscrivere il pool (Plane#erase, set_base): salta un pool vuoto, gli offset
-    # oltre il pool di adesso e la cella base, che non sta nel framebuffer.
+    # oltre il pool di adesso e la cella base, che non sta nel framebuffer. I controlli sul pool girano subito
+    # prima di ogni rilascio, dopo la lettura del framebuffer: un trap che nel frattempo riscrive il piano può
+    # aver riusato l'offset (restringe la finestra, non la chiude).
     def release_unused!(ptr, gclusters)
+      return if gclusters.empty?
+
       st = internals(ptr)
       return if st.nil?
 
       unused = gclusters - pooled(fb_bytes(st)) - [st[:basecell][:gcluster]]
-      release_gclusters!(ptr, st, unused.select do |g|
+      release_gclusters!(ptr, st, unused) do |g|
         idx = g & 0xffffff
         # pool riletto per ogni cella: un trap lo può liberare. != 0 e non nonzero?, che chiama zero? sotto la
         # guardia di ricorsione di Ruby: un trap che lì chiama nonzero? sullo stesso intero riceve NameError
         pool = st[:pool]
         !pool.null? && idx < st[:poolsize] && pool.get_uint8(idx) != 0 && (idx.zero? || pool.get_uint8(idx - 1) == 0)
-      end)
+      end
+    end
+
+    # gcluster delle celle di ptr che tengono l'EGC nell'egcpool, letti subito prima di una chiamata C di resize
+    # che conserva celle e può perderne (ICH-639): ncplane_resize_internal non rilascia gli EGC delle celle perse,
+    # salvo le colonne tagliate della riga 0 (il ciclo di notcurses.c:998-1000 usa l'indice del framebuffer nuovo
+    # come colonna di quello vecchio) e le righe del ramo realloc (notcurses.c:902-917, per riga logica: con
+    # logrow diverso da 0 sono righe sbagliate). Dopo la chiamata, e quindi dopo i callback dei figli, il
+    # chiamante passa la lista a release_unused!, che decide sullo stato di allora: la lista dà solo i
+    # candidati. Vuota senza campi privati, con il pool vuoto o senza EGC nel pool (poolused 0): lì non c'è
+    # niente da perdere, e il framebuffer non si legge.
+    def pooled_before_resize(ptr)
+      st = internals(ptr)
+      return [] if st.nil? || st[:pool].null? || st[:poolused].zero?
+
+      pooled(fb_bytes(st))
     end
 
     # Annulla merge_down: rilascia le copie nuove (fresh) e riscrive il framebuffer di prima (old). Se un
