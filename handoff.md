@@ -27,9 +27,6 @@ Aggiornato il 2026-12-20. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- Il ruleset `master-auto-merge` (creato il 2026-12-20) richiede, oltre a `ci-ok`, lo stato `trinity/review`, che
-  nessuno script pubblica: nel lotto 63 l'utente l'ha pubblicato a mano prima del merge. Da decidere chi lo pubblica
-  (a mano dopo la review, o un'automazione di Trinity), e se scriverlo nella regola «Merge» di `CLAUDE.md`.
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
 - Quando conviene: un rilascio con le voci di `[Unreleased]` (`/trinity:github-pr-release`).
