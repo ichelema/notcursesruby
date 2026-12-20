@@ -45,7 +45,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   di libc (`egcpool.h:134`): U+3164 e U+FFA0 sono lettere (`Lo`) con `wcwidth` 0, e un segno di Unicode 14-16 non è
   `Mn` per Ruby 3.1-3.4. notcurses decide dove finisce un pezzo confrontando ogni carattere con il primo del pezzo
   (`egcpool.h:123`): in `U+115F U+0E33 U+AC00 U+11A8` unisce i primi tre e stacca il jamo finale, mentre Ruby divide
-  in `U+115F U+0E33` e `U+AC00 U+11A8`, con Unicode 13.0, 15.0 e 17.0. `Plane#check_zero_width!` sceglie con
+  in `U+115F U+0E33` e `U+AC00 U+11A8`, con Unicode 13.0, 15.0 e 17.0. `Menu#check_zero_width!` sceglie con
   `wcwidth` e fa dividere a notcurses il testo intero. Un confronto con la segmentazione di notcurses su 260.879 nomi
   ha trovato 4 falsi negativi nella versione per grapheme: per un controllo che deve prevedere il C, scrivi prima
   l'oracolo (lo stesso C sul testo intero) e confrontalo su nomi casuali.
@@ -178,10 +178,10 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   l'ultima rilettura la chiamata C riceve solo valori calcolati prima: un oggetto dell'utente passato al C esegue il
   suo `to_int` dentro la conversione di ruby-ffi, dopo la rilettura (dal lotto 57, ICH-773, `Util.integer!` e gli
   altri controlli rifiutano gli interi finti, e `blit_bgrx` e `blit_rgb_loose` passano al C `cols * 4` e `alpha` già
-  validati; dal lotto 60, ICH-780, anche i controlli condivisi e i casi provati: vedi «Scelte di design chiuse»; le
-  altre vie sono in ICH-789). Le spec intercettano la chiamata C con uno stub che solleva se riceve il
-  piano chiuso: lo stub vede gli argomenti Ruby prima della conversione, quindi un `to_int` che chiude si prova
-  controllando che gli argomenti siano `Integer` veri.
+  validati; dal lotto 60, ICH-780, anche i controlli condivisi e i casi provati: vedi «Scelte di design chiuse»; dal
+  lotto 62, ICH-789, gli oggetti del wrapper con metodi ridefiniti). Le spec intercettano la chiamata C con uno stub
+  che solleva se riceve il piano chiuso: lo stub vede gli argomenti Ruby prima della conversione, quindi un `to_int`
+  che chiude si prova controllando che gli argomenti siano `Integer` veri.
 - Uno stato che dice «il C può aver rotto X» (lotto 50, ICH-748, il segno `@frame_spent` di `Visual`) si scrive
   prima della chiamata C che può romperlo, e lo toglie solo chi l'ha scritto: un oggetto nuovo per chiamata, e
   `frame_restored(mark)` lo toglie solo se è ancora quello. Un booleano scritto dopo il C, o tolto senza guardare chi
@@ -614,7 +614,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   - Regola della scorciatoia (lotto 38, ICH-684, PR #74, scelte dell'utente del 2026-12-11). Il lotto 35 rifiutava
     ogni nome con colonne per codepoint diverse da `ncstrwidth`, anche un nome in hindi con Alt+F. Ora
     `Menu#find_letter` rifà `mbstr_find_codepoint` con `FFI.towlower` (aggiunta al layer FFI con l'approvazione
-    dell'utente, regola 1) e `Plane#piece_column` dà la colonna del pezzo della lettera: il nome è rifiutato solo se
+    dell'utente, regola 1) e `Menu#piece_column` dà la colonna del pezzo della lettera: il nome è rifiutato solo se
     le due colonne sono diverse. Passano un nome ASCII, un nome senza la lettera e una lettera con la colonna per
     codepoint negativa (un codepoint con `wcwidth` -1 prima: il C non sottolinea niente, scelta dopo la review).
     Nessun ramo per i locale non UTF-8: notcurses parte solo con UTF-8 o ASCII, e nel locale ASCII `Widget#text!`
@@ -624,7 +624,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
     in Ruby in `offer_input` (si perde la sottolineatura); un ramo per il locale non UTF-8 (irraggiungibile, e il
     consiglio «shortcut: nil» non vale lì); `nc_pieces` lineare (servirebbe un cambio FFI: il costo è nello YARD).
     Fuori perimetro: il genitore più stretto della barra (ICH-689) e le scorciatoie delle voci (ICH-690).
-  - Il costo di `Plane#check_zero_width!` è quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
+  - Il costo di `Menu#check_zero_width!` è quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
     scriverlo nello YARD e di non rendere lineare la misura.
 - Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
   - Chiusura (ICH-459): `Component#close`, `Dialog#close` e `Container#close_parts` usano `Util.run_steps`: ogni
@@ -898,7 +898,7 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   un `NoMethodError` diventa `TypeError` solo se ha l'argomento come destinatario e il nome del metodo chiesto
   (`Util.missing_on?`). Scartati nelle review della PR #93: `Numeric ===` (accettava una sottoclasse che nega
   `is_a?(Numeric)`), `Kernel ===` (rifiutava i `Delegator`) e `Kernel#respond_to?` legato (rifiutava un `to_f` servito
-  da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C sono in ICH-789.
+  da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C le tratta il lotto 62 (ICH-789).
 - Dal lotto 60 (ICH-780, scelte dell'utente del 2026-12-19) i controlli condivisi non chiamano metodi dell'argomento:
   `NilClass ===` al posto di `nil?` (un `nil?` che mente saltava la validazione, e `y || -1` passava l'oggetto al C),
   `String ===`, `Cell ===`, `Plane ===` e `klass ===` al posto di `is_a?`. `Util.string!` restituisce sempre una
@@ -911,7 +911,22 @@ in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). L
   un Ractor non principale non le legge, e un errore di contratto diventava `Ractor::IsolationError` nei job di
   `EventLoop#background`; il prezzo è che un `prepend` globale dell'utente su `String#inspect` gira nei messaggi
   (scartato: serve una monkey patch del core). `Klass ===` prova la classe, non i metodi: le sottoclassi di `Cell` e
-  i `Plane` con metodi singleton restano in ICH-789.
+  i `Plane` con metodi singleton li tratta il lotto 62 (voce sotto).
+- Dal lotto 62 (ICH-789, PR #98, scelte dell'utente del 2026-12-20) un oggetto del wrapper ricevuto come argomento, o
+  salvato da un argomento (il piano di un widget, di `FadeContext`, di `FdPlane`), si legge senza i suoi metodi: il
+  puntatore con `Util.ptr_of` (`klass ===` e poi `Resource#to_ptr` legato), il contesto con `Util.context_of`, e le
+  misure e le operazioni con la FFI diretta su quel puntatore (`ncplane_dim_yx`, non `plane.dims`). Così un `to_ptr`,
+  un `closed?` o un `dim_x` ridefiniti non girano (SIGSEGV provati con un `to_ptr` che chiude o dà NULL).
+  `Context#tracked_planes` legge `closed?` legato; le `Cell` passano da `Cell.own!` (sottoclassi convertite in
+  valori); le liste e gli hash dell'utente da `Util.array!` e `Util.hash!`; i messaggi mostrano i byte originali con
+  `Util.shown`, senza `inspect` dell'argomento. Ogni metodo tiene la classe del suo primo errore di prima.
+  Limite nello YARD di `Resource` («Metodi ridefiniti»): gli altri metodi ridefiniti sugli argomenti (per esempio
+  `transfer_to`: due `ProgBar.new` con `def plane.transfer_to(_) = nil` danno ancora SIGSEGV) e ogni metodo
+  ridefinito su self, sul contesto e sul proprietario. Scartati: le letture legate senza FFI diretta (il `to_ptr` di
+  self girava dentro `dims` e `dim_x`) e la difesa anche su self (circa 440 siti, costo su ogni scrittura). Costo
+  misurato: `putc` passa da 48 a 60 ms su 12 000 chiamate, 108 ms con una sottoclasse di `Cell`. Restano da valutare,
+  senza issue: i piani dei widget restituiti all'utente (`Tabbed#content_plane`, `Tablet#plane`), `Plane#==` (chiama
+  `other.closed?`), `Input#==` (non valida il ritorno di `to_ffi`) ed `EventLoop#key_id` (`key.ord`).
 - Librerie fissate al caricamento (ICH-737, lotto 61, scelte dell'utente del 2026-12-19). Con lo stop rinviato
   all'uscita (Fiber sospeso in un callback chiamato dal C, ICH-541) il thread di input di notcurses resta in `ppoll`
   (`in.c:2562`); la pulizia finale di Ruby libera gli handle di ffi, che chiama `dlclose` (ffi 1.17.4
@@ -1053,13 +1068,13 @@ Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Q
   `EnterWorktree` nel worktree di implementazione isola anche i subagenti in corso, e la shell del reviewer rifiuta
   ogni comando (round 2 della PR #65: la review ha verificato una parte dei punti solo leggendo il codice).
 - Un «caso peggiore» della regola 27 si cerca dalla struttura del codice, non fra gli input già misurati (lotto 35,
-  tre giri di review sulla PR #71). Il primo numero di `Plane#check_zero_width!` veniva dall'input con più segni
+  tre giri di review sulla PR #71). Il primo numero di `Menu#check_zero_width!` veniva dall'input con più segni
   combinanti; il caso peggiore è quello con più pezzi, cioè pezzi da 1 byte dopo un solo codepoint non largo, ed è 3
   volte più lento. Il secondo numero non diceva lo stato del piano: con l'egcpool quasi pieno il costo è di un altro
   ordine. Prima di scrivere un costo chiedi: quale ciclo gira più volte, e quale stato (egcpool, scroll, bitmap)
   cambia il costo di un giro. Nomina l'input con le parole che lo riproducono alla lettera. Nel lotto 38 il caso
   peggiore di `Menu.new` era il doppio di quello scritto: un carattere largo zero all'inizio del nome attiva anche la
-  divisione di `check_zero_width!`, oltre a quella di `Plane#piece_column`. Se più passate leggono lo stesso input,
+  divisione di `check_zero_width!`, oltre a quella di `Menu#piece_column`. Se più passate leggono lo stesso input,
   il caso peggiore è quello che le attiva tutte.
 - Un commento che spiega un dato Unicode (quanti grapheme, quale larghezza) si controlla con uno script sulle tre
   versioni di Ruby prima del commit, come il codice: nel lotto 35 il commento di una spec e il messaggio del suo
