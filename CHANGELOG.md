@@ -70,12 +70,12 @@ All notable changes to notcursesruby. The format is based on
 - On a plane with a bitmap (a `:pixel` blit on an existing plane without `child:`, which leaves the cells under the
   bitmap), a cell blit such as `:braille` that covers half of a wide glyph now clears the other half, as on the
   other planes, instead of leaving it orphaned (ICH-669). The same holds for `Plane#erase_region`, `#gradient`,
-  `#gradient2x1` and `#polyfill` on such a plane. notcurses refuses to read the cells of a plane with a
-  bitmap (`ncplane_at_yx_cell` fails and logs "invoked on a sprixel plane"), so the wide glyph check found no glyph;
-  it now reads the cells from the framebuffer, and no longer writes that error to the notcurses log. A `:braille`
-  blit on a 20x80 plane with a bitmap takes about 2 ms, 3 ms with the plane full of wide glyphs (7 ms before, on a
-  fake sixel terminal). With a notcurses version other than 3.0.18 the halves stay orphaned on a plane with a
-  bitmap.
+  `#gradient2x1`, `#polyfill` and `#qrcode`, which use the same check, on such a plane. notcurses refuses to read
+  the cells of a plane with a bitmap (`ncplane_at_yx_cell` fails and logs "invoked on a sprixel plane"), so the
+  wide glyph check found no glyph; it now reads the cells from the framebuffer, and no longer writes that error to
+  the notcurses log. A `:braille` blit on a 20x80 plane with a bitmap takes about 2 ms, 3 ms with the plane full of
+  wide glyphs (7 ms before, on a fake sixel terminal). With a notcurses version other than 3.0.18 the halves stay
+  orphaned on a plane with a bitmap.
 
 ## [0.2.3] - 2026-12-19
 
