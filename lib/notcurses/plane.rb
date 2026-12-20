@@ -845,12 +845,14 @@ module Notcurses
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
         # un figlio (che può anche aver spostato il piano)
         two_steps = extra.positive? && address != @context.stdplane.address && inside
-        st = two_steps && internals(ptr)
-        fb = st && st[:fb].address
         # senza regione il C svuota il pool (notcurses.c:956-960); con la regione uguale al piano intero non perde
         # celle. Dimensioni di adesso: i callback dei figli nei resize di straighten_rows! le possono cambiare
         whole = keep_y.zero? && keep_x.zero? && keep_rows == FFI.ncplane_dim_y(ptr) && keep_cols == FFI.ncplane_dim_x(ptr)
         lost = (keep_rows.zero? || whole) ? [] : pooled_before_resize(ptr)
+        # fb dopo la lettura del framebuffer, subito prima della chiamata C: un gestore trap che durante la lettura
+        # ridimensiona il piano cambia l'indirizzo, e con fb letto prima un primo passo rifiutato sembrerebbe riuscito
+        st = two_steps && internals(ptr)
+        fb = st && st[:fb].address
         rc = keeping_base_cell(keep_rows.zero?) do
           FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
         end
