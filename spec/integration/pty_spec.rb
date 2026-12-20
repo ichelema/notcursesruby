@@ -1210,6 +1210,37 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-639 (regola 23): il rilascio degli EGC delle celle perse legge il framebuffer anche su un piano con un
+  # bitmap, dove le celle stanno sotto lo sprixel. gradient le scrive anche lì (fill.c:36-41); il resize stacca il
+  # bitmap (notcurses.c:875-877), e dopo ncplane_putstr_yx scrive. Due EGC da 6 MB nella colonna tagliata: dopo
+  # il resize due altri devono entrare nei 16 MiB del pool.
+  def bitmap_resize_script(kitty:) = pixel_terminal_script(kitty: kitty) + <<~'RUBY'
+    Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true,
+                            loglevel: :error) do |nc|
+      puts "pixel #{nc.pixel_support}"
+      host = nc.stdplane.create_child(rows: 5, cols: 8)
+      rgba = "\xff".b * (64 * 64 * 4)
+      bm = Notcurses::Visual.from_rgba(rgba, rows: 64, cols: 64) { |v| v.blit(plane: host, blitter: :pixel, child: true) }
+      nc.render if KITTY
+      big = ->(c) { "#{c}#{"\u0301" * 3_000_000}" }
+      rows, cols = bm.dims
+      %w[a b].each_with_index { |c, y| bm.gradient(big.(c), 0, 0, 0, 0, y: y + 1, x: cols - 1, rows: 1, cols: 1) }
+      bm.resize(rows, cols - 1)
+      free = %w[A B].each_with_index.map { |c, x| Notcurses::FFI.ncplane_putstr_yx(bm.to_ptr, 0, x, big.(c)) }
+      puts "colonne #{bm.dims[1]} scritture #{free.inspect}"
+    end
+    puts 'fine'
+  RUBY
+
+  [false, true].each do |kitty|
+    it "su un piano con un bitmap #{kitty ? "Kitty" : "sixel"} il resize rilascia gli EGC delle celle perse (prima: pool pieno)" do
+      out, status, timed_out = run_child(bitmap_resize_script(kitty: kitty), timeout: 60)
+      expect(timed_out).to be(false), out
+      expect(out).to include(kitty ? "pixel kitty_animated" : "pixel sixel", "colonne 7 scritture [1, 1]", "fine")
+      expect(status.exitstatus).to eq(0), out
+    end
+  end
+
   # ICH-669. Un blit :pixel su un piano esistente non scrive celle (ICH-550): i glifi larghi restano nel framebuffer,
   # sotto il bitmap. braille_blit li sovrascrive cella per cella (blit.c:1107-1215), ma su un piano con un bitmap
   # ncplane_at_yx_cell fallisce sempre (notcurses.c:273-277) e il controllo dei glifi larghi non li vedeva: un blit

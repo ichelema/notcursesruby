@@ -577,6 +577,190 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-639. Un resize che perde celle non rilascia dall'egcpool gli EGC di più di 4 byte di quelle celle: il ciclo
+    # di notcurses.c:998-1000 usa un indice del framebuffer nuovo come colonna di quello vecchio (rilascia solo nella
+    # riga 0) e non visita le righe vecchie non copiate. Gli esempi mettono EGC da 6 MB in celle che il resize perde:
+    # dopo il resize due altre scritture da 6 MB devono entrare nei 16 MiB del pool (con un EGC rimasto ne entra una).
+    context "con EGC di più di 4 byte nelle celle perse (ICH-639)" do
+      def big(char) = NcHelpers.big_egc(char)
+
+      # Preparazione con la FFI: un EGC da 6 MB per cella.
+      def fill_lost(plane, cells)
+        cells.each_with_index { |(y, x), i| expect(raw_put(plane, y, x, big((97 + i).chr))).to eq(1) }
+      end
+
+      # Due scritture da 6 MB (con la FFI, per il costo): entrano solo se il pool non tiene altri EGC da 6 MB.
+      def expect_pool_free(plane, cells)
+        cells.each_with_index { |(y, x), i| expect(raw_put(plane, y, x, big((65 + i).chr))).to eq(1), "cella #{[y, x]}" }
+      end
+
+      it "resize che toglie colonne rilascia gli EGC tagliati nelle righe dopo la 0 (prima: la scrittura da 6 MB falliva)" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[1, 6], [2, 6]])
+          p.resize(4, 5)
+          expect { p.putstr(big("z"), y: 3, x: 0) }.not_to raise_error
+          expect(raw_put(p, 3, 1, big("y"))).to eq(1)
+        end
+      end
+
+      it "resize_region che toglie colonne rilascia gli EGC tagliati nelle righe dopo la 0 (prima: pool pieno)" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[1, 6], [2, 6]])
+          p.resize_region(rows: 4, cols: 5, keep_rows: 4, keep_cols: 5)
+          expect_pool_free(p, [[3, 0], [3, 1]])
+        end
+      end
+
+      it "resize che toglie righe e cambia le colonne rilascia gli EGC delle righe tolte (prima: pool pieno)" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[2, 0], [3, 0]])
+          p.resize(2, 8)
+          expect_pool_free(p, [[0, 0], [1, 0]])
+        end
+      end
+
+      it "resize_region con keep_y rilascia gli EGC delle righe sopra la regione (prima: pool pieno)" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[0, 0], [1, 0]])
+          p.resize_region(rows: 2, cols: 7, keep_y: 2, keep_rows: 2, keep_cols: 7)
+          expect_pool_free(p, [[0, 0], [1, 0]])
+        end
+      end
+
+      it "resize_maximize di un piano più largo della pila rilascia gli EGC tagliati (prima: pool pieno)" do
+        cols = nc.dims[1]
+        with_parent(rows: 4, cols: cols + 3, y: 0, x: 0) do |p|
+          fill_lost(p, [[1, cols + 1], [2, cols + 1]])
+          p.resize_maximize
+          expect(p.dims[1]).to eq(cols)
+          expect_pool_free(p, [[3, 0], [3, 1]])
+        end
+      end
+
+      it "il resize :maximize di un figlio più largo della pila rilascia gli EGC tagliati (prima: pool pieno)" do
+        cols = nc.dims[1]
+        with_parent do |p|
+          child = p.create_child(rows: 4, cols: cols + 3, resize: :maximize)
+          fill_lost(child, [[1, cols + 1], [2, cols + 1]])
+          p.resize(10, 21)
+          expect(child.dims[1]).to eq(cols)
+          expect_pool_free(child, [[3, 0], [3, 1]])
+        end
+      end
+
+      # Nel resize in due passi di resize_region (ICH-215) il primo passo aggiunge una riga vuota in alto e il secondo
+      # la toglie: un EGC che il callback di un figlio scrive lì fra i due passi va rilasciato.
+      it "resize_region in due passi rilascia l'EGC che un callback scrive nella riga temporanea (prima: pool pieno)" do
+        with_parent(rows: 4, cols: 8) do |p|
+          fill_lost(p, [[1, 0]])
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda do |_|
+            seen << p.dims
+            expect(raw_put(p, 0, 0, big("b"))).to eq(1) if seen.size == 1
+          end)
+          p.resize_region(rows: 4, cols: 6, keep_x: 2, keep_rows: 4, keep_cols: 6)
+          expect(seen).to eq([[5, 6], [4, 6]])
+          expect_pool_free(p, [[3, 0], [3, 1]])
+        end
+      end
+
+      it "rilascia gli EGC delle celle perse anche se il callback di un figlio solleva (prima: pool pieno)" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[1, 6], [2, 6]])
+          p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "dal callback" })
+          expect { p.resize(4, 5) }.to raise_error(ArgumentError, "dal callback")
+          expect(p.dims).to eq([4, 5])
+          expect_pool_free(p, [[3, 0], [3, 1]])
+        end
+      end
+
+      it "conserva le celle rimaste, con EGC di più di 4 byte e glifi larghi, e svuota il glifo largo tagliato" do
+        with_parent(rows: 4, cols: 7) do |p|
+          marked = Array.new(5) { |i| "#{(97 + i).chr}\u0301\u0302" }
+          p.putstr(marked.join, y: 0, x: 0)
+          p.putstr("漢", y: 2, x: 0)
+          expect(raw_put(p, 1, 4, "漢#{"\u0301" * 3_000_000}")).to eq(2) # colonne 4-5: il resize taglia fra le due
+          fill_lost(p, [[3, 6]])
+          p.resize(4, 5)
+          expect(Array.new(5) { |x| p.at(y: 0, x: x).egc }).to eq(marked)
+          expect([p.at(y: 2, x: 0).egc, p.at(y: 2, x: 0).width]).to eq(["漢", 2])
+          expect(p.at(y: 1, x: 4).egc).to eq("")
+          expect_pool_free(p, [[3, 0], [3, 1]])
+        end
+      end
+
+      it "un resize che il C rifiuta lascia il piano com'era, anche lo stdplane" do
+        with_parent(rows: 4, cols: 7) do |p|
+          fill_lost(p, [[1, 6], [2, 6]])
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.resize_region(rows: 4, cols: 5, keep_y: 3, keep_rows: 2, keep_cols: 5) }
+            .to raise_error(Notcurses::PlaneError)
+          expect(NcHelpers.plane_snapshot(p)).to eq(before)
+        end
+        before = NcHelpers.plane_snapshot(std)
+        expect { std.resize(std.dims[0], std.dims[1] - 1) }.to raise_error(Notcurses::PlaneError)
+        expect(NcHelpers.plane_snapshot(std)).to eq(before)
+      end
+
+      # Il C rilascia l'EGC tagliato nella riga 0, e il callback di un figlio può riusarne l'offset nel pool per una
+      # cella rimasta o per la cella base: il wrapper non deve rilasciarli.
+      it "non rilascia un EGC che il callback di un figlio scrive in una cella rimasta o nella base" do
+        with_parent(rows: 2, cols: 7) do |p|
+          fill_lost(p, [[0, 6], [1, 6]])
+          callback = ->(_) { expect(raw_put(p, 0, 0, big("c"))).to eq(1) }
+          child = p.create_child(rows: 1, cols: 1, resize: callback)
+          p.resize(2, 5)
+          expect(Notcurses::Util.take_string(Notcurses::FFI.ncplane_at_yx(p.to_ptr, 0, 0, nil, nil))).to eq(big("c"))
+          expect(raw_put(p, 1, 0, big("y"))).to eq(1)
+
+          p.erase
+          fill_lost(p, [[0, 4], [1, 4]])
+          child.set_resize_callback(callback: ->(_) { p.set_base(egc: big("d")) })
+          p.resize(2, 3)
+          expect(p.base.egc).to eq(big("d"))
+          expect(raw_put(p, 1, 0, big("y"))).to eq(1)
+        end
+      end
+
+      # Un gestore trap che ridimensiona il piano mentre resize_region legge il framebuffer (qui un TracePoint al
+      # ritorno della prima read_bytes): il C rifiuta il primo passo, e l'indirizzo del framebuffer letto prima del
+      # gestore faceva credere al wrapper che il primo passo fosse riuscito. Il secondo passo toglieva la riga 0.
+      it "resize_region in due passi non fa il secondo passo se un gestore ridimensiona il piano durante la lettura" do
+        with_parent(rows: 4, cols: 6) do |p|
+          4.times { |y| raw_put(p, y, 0, "r#{y}") }
+          raw_put(p, 0, 4, "e\u0301\u0302") # un EGC nel pool: il wrapper legge il framebuffer
+          armed = true
+          trace = TracePoint.new(:c_return) do |tp|
+            next unless armed && tp.method_id == :read_bytes
+
+            armed = false
+            p.resize(6, 5)
+          end
+          expect { trace.enable { p.resize_region(rows: 4, cols: 5, keep_x: 1, keep_rows: 4, keep_cols: 5) } }
+            .to raise_error(Notcurses::PlaneError)
+          expect(armed).to be(false)
+          expect(p.dims).to eq([6, 5])
+          expect(Array.new(4) { |y| p.contents(y: y, rows: 1)[0, 2] }).to eq(%w[r0 r1 r2 r3])
+        end
+      end
+
+      # Il trampolino :maximize non raddrizza le righe dopo uno scroll, e a colonne invariate il C prende il ramo
+      # realloc (notcurses.c:902-917), che rilascia le righe logiche da keepleny in giù ma tronca le righe fisiche in
+      # fondo: con logrow diverso da 0 sono righe diverse, e gli EGC delle righe fisiche troncate restavano nel pool.
+      it "il resize :maximize di un figlio che ha fatto scroll rilascia gli EGC delle righe troncate (prima: pool pieno)" do
+        rows, cols = nc.dims
+        with_parent do |p|
+          child = p.create_child(rows: rows + 3, cols: cols, vscroll: true, resize: :maximize)
+          child.move_cursor(rows + 2, 0)
+          child.putstr("\n\n\n") # logrow 3: le righe logiche rows - 3 e rows - 2 stanno nelle fisiche rows e rows + 1
+          fill_lost(child, [[rows - 3, 0], [rows - 2, 0]])
+          p.resize(10, 21)
+          expect(child.dims).to eq([rows, cols])
+          expect_pool_free(child, [[0, 1], [0, 2]])
+        end
+      end
+    end
+
     # Un resize che taglia un glifo largo lascia una metà orfana sul bordo: la
     # metà sinistra, larga 2, nell'ultima colonna, o la metà destra in colonna
     # 0. Prima del fix la scrittura successiva su quella cella cancellava una
