@@ -1890,6 +1890,15 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
+      # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper.
+      def recording_plane(plane, *names)
+        plane.instance_variable_set(:@user_calls, [])
+        plane.singleton_class.module_eval(names.map do |name|
+          "def #{name}(...)\n  @user_calls << #{name.inspect}\n  super\nend\n"
+        end.join, __FILE__, __LINE__)
+        plane
+      end
+
       describe "Visual.new" do
         it "rifiuta un puntatore che non è FFI::Pointer senza chiamarne i metodi" do
           fake = NcHelpers::Hostile.new(nil?: false, null?: false)
@@ -1977,6 +1986,99 @@ RSpec.describe Notcurses::Visual do
           plane.close
           expect(ffi).not_to receive(:ncvisual_from_plane)
           expect { described_class.from_plane(plane, blitter: :half) }.to raise_error(Notcurses::ClosedError, /Plane/)
+        end
+      end
+
+      # ICH-789: nel ramo :pixel di Internal.keeping_glyphs_whole il piano ricevuto si misura e si sposta con la FFI
+      # sul puntatore di Util.ptr_of, e lo stato chiuso con Plane#closed? legato al piano: dims, yx, move_rel,
+      # to_ptr e closed? ridefiniti sul piano non girano (prima clear_cut_lefts! chiamava to_ptr del piano).
+      describe "blit :pixel su un piano ricevuto" do
+        # Geometria :pixel simulata come nelle spec di ICH-764: ncvisual_geom risolve in :pixel e ncvisual_blit
+        # lascia il piano com'è restituendone il puntatore.
+        def pixel_blit_plane
+          allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
+            rc = m.call(*args)
+            args.last[:blitter] = ffi::NCBLIT_PIXEL
+            args.last[:cdimy] = 16
+            args.last[:cdimx] = 8
+            rc
+          end
+          nc.stdplane.create_child(rows: 2, cols: 6) do |plane|
+            saved = plane.to_ptr
+            allow(ffi).to receive(:ncvisual_blit) { saved }
+            yield plane
+          end
+        end
+
+        it "con y: simbolico non chiama dims, yx, to_ptr né closed? ridefiniti sul piano" do
+          pixel_blit_plane do |plane|
+            recording_plane(plane, :to_ptr, :closed?, :dims, :yx)
+            expect(visual.blit(plane: plane, blitter: :pixel, y: :center)).to equal(plane)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          end
+        end
+
+        it "non chiama to_ptr né closed? ridefiniti sul piano nell'ensure (clear_cut_lefts!)" do
+          pixel_blit_plane do |plane|
+            recording_plane(plane, :to_ptr, :closed?)
+            expect(visual.blit(plane: plane, blitter: :pixel)).to equal(plane)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          end
+        end
+
+        # ICH-789: con to_ptr ridefinito che restituisce NULL, clear_cut_lefts! nell'ensure del ramo :pixel
+        # riceveva NULL (FFI::NullPointerError o crash). Il caso che può fare crash gira in un processo figlio.
+        it "con un to_ptr singleton che restituisce NULL non lo chiama e il blit riesce" do
+          script = <<~RUBY
+            require "notcurses"
+            Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true,
+                                    drain_input: true) do |nc|
+              orig_geom = Notcurses::FFI.method(:ncvisual_geom)
+              Notcurses::FFI.define_singleton_method(:ncvisual_geom) do |ctx, src, vopts, geom|
+                rc = orig_geom.call(ctx, src, vopts, geom)
+                geom[:blitter] = Notcurses::FFI::NCBLIT_PIXEL
+                geom[:cdimy] = 16
+                geom[:cdimx] = 8
+                rc
+              end
+              nc.stdplane.create_child(rows: 2, cols: 6) do |plane|
+                saved = plane.to_ptr
+                Notcurses::FFI.define_singleton_method(:ncvisual_blit) { |*_args| saved }
+                plane.define_singleton_method(:to_ptr) { ::FFI::Pointer::NULL }
+                pixel = [255, 0, 0, 255].pack("C*")
+                Notcurses::Visual.from_rgba(pixel, rows: 1, cols: 1) do |v|
+                  v.blit(plane: plane, blitter: :pixel)
+                end
+                puts "ok"
+              end
+            end
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("ok")
+        end
+      end
+
+      # ICH-789: moved_since, align_in! e stream_aligner leggono misure, posizione e stato chiuso con la FFI sul
+      # puntatore di Util.ptr_of e con Plane#closed? legato: dims, yx, move_rel, to_ptr e closed? ridefiniti sul
+      # piano non girano.
+      it "moved_since, align_in! e stream_aligner non chiamano i metodi ridefiniti del piano" do
+        internal = described_class.const_get(:Internal)
+        nc.stdplane.create_child(rows: 30, cols: 40) do |parent|
+          plane = recording_plane(parent.create_child(rows: 4, cols: 10, y: 2, x: 3),
+            :to_ptr, :closed?, :dims, :yx, :move_rel)
+          aligns = [Notcurses::FFI::NCALIGN_CENTER, Notcurses::FFI::NCALIGN_RIGHT]
+          begin
+            expect(internal.moved_since(plane, [1, 1], aligns)).to eq([1, 2])
+            expect(internal.align_in!(plane, [10, 20], aligns, [0, 0])).to eq([3, 10])
+            realign = visual.send(:stream_aligner, plane, internal.options(nc, plane, y: :bottom))
+            realign.call(:frame)
+            realign.call(:block_done)
+            expect(plane.instance_variable_get(:@user_calls)).to be_empty
+          ensure
+            plane.close
+          end
         end
       end
 

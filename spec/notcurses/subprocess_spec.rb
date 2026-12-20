@@ -173,6 +173,30 @@ RSpec.describe Notcurses::Subprocess do
       expect(sub.close).to be_a(Process::Status).or be_nil
     end
 
+    # ICH-789: Subprocess passa da FdPlane#start!, che attivava lo scrolling con plane.scrolling = true e chiamava
+    # to_ptr (e closed?) ridefiniti sul piano ricevuto; ora la chiamata C usa il puntatore di Util.ptr_of.
+    it "new non chiama to_ptr né closed? ridefiniti sul piano" do
+      calls = []
+      plane.instance_variable_set(:@user_calls, calls)
+      plane.singleton_class.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+        def to_ptr(...)
+          @user_calls << :to_ptr
+          super
+        end
+
+        def closed?(...)
+          @user_calls << :closed?
+          super
+        end
+      RUBY
+      sub = described_class.new(plane, "true") { nil }
+      begin
+        expect(calls).to be_empty
+      ensure
+        sub.close
+      end
+    end
+
     it "close con il figlio vivo lo uccide, lo raccoglie e chiude i fd in meno di un secondo" do
       before = open_fds
       sub = described_class.new(plane, "sleep", "30") { nil }

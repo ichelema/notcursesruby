@@ -1727,17 +1727,22 @@ module Notcurses
     # quello fatto dentro il C da un callback di resize non conta sugli assi
     # simbolici, come nel blit. nil se y: e x: non sono simbolici.
     def stream_aligner(plane, vopts)
-      aligns = Internal.unalign!(vopts)
-      return if aligns.all?(FFI::NCALIGN_UNALIGNED)
+      Guard.run do
+        aligns = Internal.unalign!(vopts)
+        next if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
-      area, last = plane.dims, plane.yx
-      shift = [0, 0]
-      lambda do |phase|
-        next if plane.closed?
-        next last = plane.yx if phase == :block_done
+        area = Internal.plane_dims(Util.ptr_of(plane, Plane, "plane"))
+        last = Internal.plane_yx(Util.ptr_of(plane, Plane, "plane"))
+        shift = [0, 0]
+        lambda do |phase|
+          Guard.run do
+            next if Internal.plane_closed?(plane)
+            next last = Internal.plane_yx(Util.ptr_of(plane, Plane, "plane")) if phase == :block_done
 
-        moved = Internal.moved_since(plane, last, aligns)
-        shift = Internal.align_in!(plane, area, aligns, shift.zip(moved).map(&:sum))
+            moved = Internal.moved_since(plane, last, aligns)
+            shift = Internal.align_in!(plane, area, aligns, shift.zip(moved).map(&:sum))
+          end
+        end
       end
     end
 
@@ -1899,6 +1904,26 @@ module Notcurses
         vopts[:flags] |= FFI::NCVISUAL_OPTION_CHILDPLANE
       end
 
+      # Dimensioni [righe, colonne] di un piano sul puntatore dato (ncplane_dim_yx): Visual non chiama dims di un piano
+      # ricevuto, che rilegge to_ptr del piano (ICH-789).
+      def plane_dims(ptr)
+        rows = ::FFI::MemoryPointer.new(:uint)
+        cols = ::FFI::MemoryPointer.new(:uint)
+        FFI.ncplane_dim_yx(ptr, rows, cols)
+        [rows.read_uint, cols.read_uint]
+      end
+
+      # Posizione [riga, colonna] di un piano sul puntatore dato (ncplane_yx): come {plane_dims} (ICH-789).
+      def plane_yx(ptr)
+        y = ::FFI::MemoryPointer.new(:int)
+        x = ::FFI::MemoryPointer.new(:int)
+        FFI.ncplane_yx(ptr, y, x)
+        [y.read_int, x.read_int]
+      end
+
+      # Stato chiuso di un piano ricevuto: Plane#closed? del wrapper, non un closed? ridefinito sul piano (ICH-789).
+      def plane_closed?(plane) = Plane.instance_method(:closed?).bind_call(plane)
+
       # Esegue il blocco, che disegna il ncvisual* src su plane con vopts,
       # dentro {Plane#keeping_glyphs_whole} sul rettangolo di celle del blit
       # (ICH-549). Il rettangolo viene da ncvisual_geom, la funzione con cui
@@ -1943,14 +1968,21 @@ module Notcurses
             check_pixel_fit!(geom, FFI.ncplane_dim_x(ptr))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
-            area, origin = plane.dims, plane.yx if symbolic
+            if symbolic
+              # misure e posizione con la FFI sul puntatore di Util.ptr_of: dims e yx del piano ricevuto sono
+              # metodi ridefinibili (ICH-789)
+              area = plane_dims(Util.ptr_of(plane, Plane, "plane"))
+              origin = plane_yx(Util.ptr_of(plane, Plane, "plane"))
+            end
             begin
               result = yield
               drawn = result.is_a?(Integer) ? !result.negative? : !result.null?
-              align_in!(plane, area, aligns, moved_since(plane, origin, aligns)) if symbolic && drawn && !plane.closed?
+              if symbolic && drawn && !plane_closed?(plane)
+                align_in!(plane, area, aligns, moved_since(plane, origin, aligns))
+              end
               next result
             ensure
-              plane.clear_cut_lefts! unless plane.closed?
+              plane.clear_cut_lefts! unless plane_closed?(plane)
             end
           end
 
@@ -2040,7 +2072,11 @@ module Notcurses
       # chiamata C, che sugli assi simbolici non conta (vale l'area di prima).
       # @return [Array(Integer, Integer)]
       def moved_since(plane, before, aligns)
-        plane.yx.zip(before, aligns).map { |now, was, align| (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - was }
+        Guard.run do
+          plane_yx(Util.ptr_of(plane, Plane, "plane")).zip(before, aligns).map do |now, was, align|
+            (align == FFI::NCALIGN_UNALIGNED) ? 0 : now - was
+          end
+        end
       end
 
       # Sposta plane, appena ridotto al bitmap, dove gli allineamenti di
@@ -2053,14 +2089,19 @@ module Notcurses
       # resta).
       # @return [Array(Integer, Integer)] lo spostamento dall'inizio dell'area
       def align_in!(plane, area, aligns, shift)
-        return shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
+        Guard.run do
+          next shift if aligns.all?(FFI::NCALIGN_UNALIGNED)
 
-        offset = plane.dims.zip(area, aligns).map do |size, avail, align|
-          (align == FFI::NCALIGN_UNALIGNED) ? 0 : [FFI.notcurses_align(avail, align, size), 0].max
+          offset = plane_dims(Util.ptr_of(plane, Plane, "plane")).zip(area, aligns).map do |size, avail, align|
+            (align == FFI::NCALIGN_UNALIGNED) ? 0 : [FFI.notcurses_align(avail, align, size), 0].max
+          end
+          dy, dx = offset.zip(shift).map { |now, before| now - before }
+          unless dy.zero? && dx.zero?
+            ptr = Util.ptr_of(plane, Plane, "plane")
+            Util.check!(FFI.ncplane_move_rel(ptr, dy, dx), PlaneError, "ncplane_move_rel")
+          end
+          offset
         end
-        dy, dx = offset.zip(shift).map { |now, before| now - before }
-        plane.move_rel(dy, dx) unless dy.zero? && dx.zero?
-        offset
       end
 
       # Dimensioni in pixel tali che ogni dimensione in byte del C (righe di

@@ -203,7 +203,11 @@ module Notcurses
     def start!(plane, io, follow, (on_data, on_done))
       raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
-      plane.scrolling = true # come ncfdplane_create (fd.c:108)
+      # lo scrolling sul puntatore di Util.ptr_of: plane.scrolling= chiamerebbe to_ptr del piano ricevuto (ICH-789)
+      Guard.run do
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        FFI.ncplane_set_scrolling(ptr, 1) # 1 = true, come ncfdplane_create (fd.c:108)
+      end
       @io = io
       @follow = follow
       @on_data = on_data

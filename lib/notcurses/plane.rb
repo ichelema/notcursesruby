@@ -3224,19 +3224,7 @@ module Notcurses
     #   dissolvenze
     # @raise [ClosedError] se il piano è chiuso
     def fade_setup
-      Guard.run do
-        ptr = to_ptr
-        st = internals(ptr)
-        top = st ? st[:logrow] : 0
-        return FFI.ncfadectx_setup(ptr) if top.zero?
-
-        st[:logrow] = 0
-        begin
-          FFI.ncfadectx_setup(ptr)
-        ensure
-          st[:logrow] = (st[:logrow] + top) % st[:leny]
-        end
-      end
+      Guard.run { fade_setup_ptr(to_ptr) }
     end
 
     # --- registro interno ---
@@ -3346,7 +3334,8 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def clear_cut_lefts!
       Guard.run do
-        ptr = to_ptr
+        # il puntatore con i metodi del wrapper, senza to_ptr del piano che Visual riceve come argomento (ICH-789)
+        ptr = Util.ptr_of(self, Plane, "plane")
         st = internals(ptr)
         next if st.nil?
 
@@ -3363,6 +3352,21 @@ module Notcurses
     end
 
     private
+
+    # Fotografia dei colori sul puntatore ptr (il corpo di {#fade_setup}): {FadeContext} lo chiama sul puntatore del
+    # piano letto con Util.ptr_of, senza il to_ptr del piano (ICH-789).
+    def fade_setup_ptr(ptr)
+      st = internals(ptr)
+      top = st ? st[:logrow] : 0
+      return FFI.ncfadectx_setup(ptr) if top.zero?
+
+      st[:logrow] = 0
+      begin
+        FFI.ncfadectx_setup(ptr)
+      ensure
+        st[:logrow] = (st[:logrow] + top) % st[:leny]
+      end
+    end
 
     # {#close} eseguito subito.
     def close_now
@@ -4945,8 +4949,10 @@ module Notcurses
     # @raise [ClosedError] se il piano è chiuso
     def initialize(plane)
       Guard.run do
-        Util.ptr_of(plane, Plane, "plane") # Plane ===, stato chiuso e @ptr senza metodi dell'utente (ICH-789)
-        raw = plane.fade_setup
+        # Plane ===, stato chiuso e @ptr senza metodi dell'utente; il setup lavora su questo puntatore e non chiama
+        # fade_setup o to_ptr del piano (ICH-789)
+        ptr = Util.ptr_of(plane, Plane, "plane")
+        raw = Plane.instance_method(:fade_setup_ptr).bind_call(plane, ptr)
         raise TypeError, "ncfadectx_setup: #{Util.class_name(raw)} non è ::FFI::Pointer" unless ::FFI::Pointer === raw
         if ::FFI::Pointer.instance_method(:null?).bind_call(raw)
           raise PlaneError, "ncfadectx_setup ha restituito NULL: il terminale non permette le dissolvenze"
@@ -4983,7 +4989,8 @@ module Notcurses
     # @raise [ClosedError] se la fotografia o il piano sono chiusi
     def fadeout(iteration)
       Guard.run do
-        rc = FFI.ncplane_fadeout_iteration(@plane.to_ptr, to_ptr, iteration!(iteration), NOOP_FADER, nil)
+        plane_ptr = Util.ptr_of(@plane, Plane, "plane")
+        rc = FFI.ncplane_fadeout_iteration(plane_ptr, to_ptr, iteration!(iteration), NOOP_FADER, nil)
         Util.check!(rc, PlaneError, "ncplane_fadeout_iteration")
         self
       end
@@ -4999,7 +5006,8 @@ module Notcurses
     # @raise [ClosedError] se la fotografia o il piano sono chiusi
     def fadein(iteration)
       Guard.run do
-        rc = FFI.ncplane_fadein_iteration(@plane.to_ptr, to_ptr, iteration!(iteration), NOOP_FADER, nil)
+        plane_ptr = Util.ptr_of(@plane, Plane, "plane")
+        rc = FFI.ncplane_fadein_iteration(plane_ptr, to_ptr, iteration!(iteration), NOOP_FADER, nil)
         Util.check!(rc, PlaneError, "ncplane_fadein_iteration")
         self
       end

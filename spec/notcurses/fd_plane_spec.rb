@@ -121,6 +121,35 @@ RSpec.describe Notcurses::FdPlane do
       expect(done.calls).to eq([:respond_to?])
     end
 
+    # ICH-789: start! attivava lo scrolling con plane.scrolling = true, che chiamava to_ptr del piano ricevuto (e
+    # closed? via Resource#to_ptr): un to_ptr ridefinito girava e poteva chiudere il piano prima della chiamata C.
+    # Ora la chiamata C usa il puntatore di Util.ptr_of.
+    it "new non chiama to_ptr né closed? ridefiniti sul piano" do
+      reader, writer = IO.pipe
+      calls = []
+      plane.instance_variable_set(:@user_calls, calls)
+      plane.singleton_class.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+        def to_ptr(...)
+          @user_calls << :to_ptr
+          super
+        end
+
+        def closed?(...)
+          @user_calls << :closed?
+          super
+        end
+      RUBY
+      fdp = described_class.new(plane, reader) { nil }
+      begin
+        expect(calls).to be_empty
+      ensure
+        fdp.close
+      end
+    ensure
+      writer&.close
+      reader&.close unless reader&.closed?
+    end
+
     it "con follow: rilegge dopo la fine del file senza consumare CPU" do
       file = Tempfile.new("fdplane")
       file.write("a")
