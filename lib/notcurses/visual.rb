@@ -486,7 +486,12 @@ module Notcurses
     # del piano, circa 1 ms su un piano 60x200 senza glifi larghi (ICH-556),
     # più le letture di celle di ogni glifo largo nel rettangolo; con
     # un'altra versione, o su un piano con un bitmap, cella per cella, con un
-    # costo proporzionale all'area del blit.
+    # costo proporzionale all'area del blit. Su un piano con un bitmap (un
+    # blit :pixel senza child:, che lascia le celle sotto il bitmap) notcurses
+    # non legge le celle: il wrapper le legge dal framebuffer (ICH-669), circa
+    # 2 ms per un blit su un piano 20x80, 3 ms con il piano pieno di glifi
+    # larghi. Con una libreria diversa dalla 3.0.18 su un piano con un bitmap
+    # il controllo non vede i glifi, e le metà restano orfane.
     #
     # @param data [String] pixel R, G, B, A; almeno rows * rowstride byte
     # @param plane [Plane] piano su cui disegnare (non se ne crea uno nuovo)
