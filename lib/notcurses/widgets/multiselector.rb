@@ -156,12 +156,7 @@ module Notcurses
     #   descrizione, selezionata]; la descrizione nil diventa "" (con NULL il
     #   create va in segfault, selector.c:942, 951)
     def item_entries(items)
-      unless Array === items || Hash === items
-        raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
-      end
-
-      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
-      items = (Hash === items) ? Util.hash!(items, "items").to_a : Util.array!(items, "items")
+      items = item_list(items)
       raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.18)" if items.empty?
 
       items.each_with_index.map do |item, i|

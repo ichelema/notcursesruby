@@ -180,13 +180,7 @@ module Notcurses
     # @return [Array<Array(String, String)>] coppie validate [opzione,
     #   descrizione o nil]
     def item_pairs(items)
-      unless Array === items || Hash === items
-        raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
-      end
-
-      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
-      items = (Hash === items) ? Util.hash!(items, "items").to_a : Util.array!(items, "items")
-      items.each_with_index.map do |item, i|
+      item_list(items).each_with_index.map do |item, i|
         item = [item] if String === item
         item = Util.array!(item, "items[#{i}]") if Array === item
         unless Array === item && item.size.between?(1, 2)
