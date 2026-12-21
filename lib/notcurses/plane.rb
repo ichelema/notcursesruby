@@ -4233,16 +4233,22 @@ module Notcurses
     # essere molto più lungo di un grapheme di Ruby, perché dopo un carattere
     # Prepend (U+0600) il C unisce tutto il resto (egcpool.h:123). Un segmento
     # ASCII ha solo pezzi da 1 byte. Quando il resto del segmento sta nel
-    # limite, nessun pezzo può più superarlo.
+    # limite, nessun pezzo può più superarlo. I pezzi si caricano su un piano
+    # temporaneo: l'egcpool di ptr non cresce fino a 16 MiB per un testo
+    # rifiutato (resterebbe così fino a un erase), e se è quasi pieno non
+    # rallenta la ricerca del posto (egcpool.c:56-90).
     # @raise [ArgumentError] se un pezzo supera il limite (da {#nc_pieces})
     def long_pieces!(ptr, seg)
       rest = seg.bytesize
       return if rest <= Util::MAX_EGC_BYTES || seg.ascii_only?
 
-      nc_pieces(ptr, seg) do |piece, _width|
+      spare = spare_plane(ptr)
+      nc_pieces(spare, seg) do |piece, _width|
         rest -= piece.bytesize
         break if rest <= Util::MAX_EGC_BYTES
       end
+    ensure
+      FFI.ncplane_destroy(spare) if spare
     end
 
     # true se str ha un codepoint da cui notcurses può ricavare un pezzo largo
@@ -4418,8 +4424,8 @@ module Notcurses
       end
     end
 
-    # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces}: il
-    # chiamante lo distrugge prima che arrivi un render.
+    # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces} e
+    # {#long_pieces!}: il chiamante lo distrugge prima che arrivi un render.
     def spare_plane(ptr)
       opts = FFI::NcPlaneOptions.new
       opts[:rows] = 1

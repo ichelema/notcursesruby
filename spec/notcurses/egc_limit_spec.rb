@@ -133,6 +133,26 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
+    # Il controllo carica i pezzi su un piano temporaneo: l'egcpool del piano resta com'era.
+    it "un rifiuto non fa crescere l'egcpool del piano (ICH-794)", :aggregate_failures do
+      limit(16)
+      long = "\u1100" * 6
+      poolsize = ->(p) { p.send(:internals, p.to_ptr)[:poolsize] }
+      {"check_text!" => ->(p) { p.check_text!(long, "t") }, "putstr" => ->(p) { p.putstr(long, y: 0, x: 0) },
+       "puttext" => ->(p) { p.puttext("uno\n#{long}", y: 0) }}.each do |name, call|
+        with_plane do |p|
+          expect { call.call(p) }.to raise_error(ArgumentError, /egcpool/), name
+          expect(poolsize.call(p)).to eq(0), name
+        end
+      end
+      with_plane do |p|
+        Notcurses::Reader.open(p) do |reader|
+          expect { reader.write(long) }.to raise_error(ArgumentError, /egcpool/)
+          expect(poolsize.call(p)).to eq(0)
+        end
+      end
+    end
+
     # La forma NFC di U+0344 (2 byte) è U+0308 U+0301 (4 byte): può superare il limite quando l'EGC ci sta.
     it "CellError consiglia la forma composta solo se sta nel limite (ICH-794)", :aggregate_failures do
       cell = Notcurses::Cell.new(egc: "\u1100\u1161\u11A8" + "\u0344" * 4) # 17 byte, 19 in NFC
