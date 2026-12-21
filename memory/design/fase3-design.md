@@ -1,19 +1,19 @@
 # Fase 3 — design: ciclo degli eventi, focus, resize e widget composti
 
-- Data: 2026-10-26. Base: commit `e710a92` (Parte 0 applicata).
-- Stato: **approvato** e implementato (commit `6c55106`…`692c455`). Le scelte con due
-  letture valide (D1–D7) sono nella sezione 9, e il testo le applica. Le decisioni prese durante
-  l'implementazione sono nel codice e in [lezioni.md](../conoscenza/lezioni.md); la storia della Fase 3 è in git.
+- Data: 2026-10-26.
+- Stato: **approvato** e implementato (commit `6c55106`…`692c455`). Il testo descrive il framework di oggi, con le
+  aggiunte dei lotti successivi (scheduler, `queue_limit:`, drag). Le scelte D1–D7 sono nella sezione 9; le altre
+  decisioni prese durante l'implementazione sono nel codice e in [lezioni.md](../conoscenza/lezioni.md).
 
 ## Principi
 
-1. Le classi nuove usano l'API pubblica della Fase 2 (regola 11 della Fase 3). Il design non prevede chiamate FFI
-   dirette.
-2. Un solo thread chiama notcurses: quello che esegue `run` (regola 13 della Fase 3), più il thread di input del
+1. Le classi nuove usano l'API pubblica della Fase 2 e non chiamano funzioni C: da `Notcurses::FFI` usano solo
+   costanti (`NCKEY_MOD_*`, `ISIG`).
+2. Un solo thread chiama notcurses: quello che esegue `run`, più il thread di input del
    contesto, che durante `run` legge i tasti (sezione 1). Gli altri thread e i `trap` passano dal ciclo con `post`.
 3. I widget composti sono Ruby puro sopra `Plane`, come `Reel`. A ogni layout ridisegnano tutto dal proprio stato:
-   non dipendono dal contenuto di un piano dopo un resize (bug `logrow`) e non copiano celle fra piani (causa di
-   A4-01).
+   non dipendono dal contenuto di un piano dopo un resize (bug `logrow`) e non copiano celle fra piani, come fa
+   `ncreader_redraw` ([bug-notcurses.md](../conoscenza/bug-notcurses.md), tabella «Widget A»).
 4. Le opzioni con un default sono keyword (regola 7). `spec/notcurses/api_spec.rb` controlla per riflessione anche il
    modulo nuovo.
 
@@ -62,11 +62,11 @@ end
 | `background(job, *args, on_error: nil, &block)` → Job | ciclo | `job.call(*args)` in un Ractor; il blocco riceve il risultato nel thread del ciclo (sezione 5) |
 | `after(seconds, &block)` → Timer | ciclo | blocco una volta, dopo `seconds` |
 | `every(seconds, &block)` → Timer | ciclo | blocco ogni `seconds` |
-| `on_key(key, ctrl:, alt:, shift:, &block)` → self | ciclo | tasto globale (D5); il blocco riceve l'`Input` |
+| `on_key(key, ctrl: false, alt: false, shift: false, &block)` → self | ciclo | tasto globale (D5); il blocco riceve l'`Input` |
 | `on_input(&block)` → self | ciclo | input non consumato da nessun altro passo |
 | `on_resize(&block)` → self | ciclo | nuove dimensioni del terminale `(rows, cols)` |
 | `dispatch(input)` → Boolean | ciclo | consegna un `Input` come se arrivasse dal terminale (eventi sintetici, test) |
-| `running?` → Boolean | qualsiasi | true durante `run` |
+| `running?` → Boolean | ciclo | true durante `run` |
 | `Timer#cancel` → self, `#active?`, `#interval` | ciclo | ferma il timer; `interval` è nil per `after` |
 
 Gli handler sono blocchi che ricevono i valori già esistenti: `Input`, `(rows, cols)`, `Timer` (D2).
@@ -79,9 +79,10 @@ con `drain_input`. Lo studio ICH-600 tiene questo percorso: lo scheduler dei Fib
 
 ```text
 run
-  ├─ prepara: pipe di risveglio (IO.pipe), trap('WINCH') e trap('CONT') se il contesto non ha il gestore di
-  │           notcurses, thread di input (Context#input_reader_start, salvo drain_input), render iniziale,
-  │           Scheduler come Fiber scheduler (se non c'è già quello di un run esterno)
+  ├─ prepara: IXON e ISIG secondo no_flow_control e no_linesigs, pipe di risveglio (IO.pipe), trap('WINCH') e
+  │           trap('CONT') se il contesto non ha il gestore di notcurses, thread di input
+  │           (Context#input_reader_start, salvo drain_input), render iniziale, Scheduler come Fiber scheduler
+  │           (se non c'è già quello di un run esterno)
   └─ cycle, finché non c'è uno stop (il primo giro non attende):
        1. IO.select([input, risveglio] + gli IO dei task, timeout = select_timeout: 0 con un resize da
           applicare, blocchi in coda o un task pronto, altrimenti la scadenza del prossimo timer)
@@ -92,8 +93,10 @@ run
        5. run_posted: blocchi di post presenti all'inizio del passo
        6. run_timers: timer scaduti, per scadenza
        7. Scheduler#resume_ready: riprende i task la cui attesa è finita
-       8. render_frame, se il giro ha consegnato qualcosa e, con un task ancora pronto, se è passato 1/max_fps
-  ensure: toglie lo scheduler, ripristina i trap, ferma il thread di input, chiude il pipe
+       8. render_frame, se c'è stato lavoro dall'ultimo render (resize, eventi, blocchi, timer o task) e, con un
+          task ancora pronto, se è passato 1/max_fps dall'ultimo render
+  ensure: toglie lo scheduler, cancella i job, ferma il thread di input, ripristina i trap, chiude i pipe,
+          rimette IXON e ISIG
 ```
 
 Fatti del C che il ciclo rispetta (verificati in `notcurses/src/lib/in.c` e con esperimenti):
@@ -101,11 +104,11 @@ Fatti del C che il ciclo rispetta (verificati in `notcurses/src/lib/in.c` e con 
 - Ogni `notcurses_get` svuota tutto il pipe di prontezza, anche se in coda restano altri eventi (`in.c:2751-2757`). Il
   passo 4 legge quindi fino al primo `nil`: altrimenti gli eventi rimasti aspetterebbero l'input successivo.
 - A fine stdin il thread di input scrive un byte sul pipe e `get` restituisce `Key::EOF` senza svuotarlo
-  (`in.c:2610-2616`, `2702-2710`): dopo l'EOF il fd resta leggibile per sempre, quindi il ciclo si ferma.
+  (`in.c:2610-2616`, `2700-2707`): dopo l'EOF il fd resta leggibile per sempre, quindi il ciclo si ferma.
 - Con `drain_input: true` il fd diventa leggibile a fine stdin, ma `get` solleva sempre `InputError` (provato su
   `/dev/null`). Il ciclo non ascolta l'input di un contesto che scarta l'input: lo sa da `Context#drain_input?` (D6).
 - `render` e `refresh` leggono le nuove dimensioni del terminale e ridimensionano lo stdplane
-  (`notcurses_resize_internal`, `render.c:62-114`).
+  (`notcurses_resize_internal`, `render.c:62-117`).
 
 Uscita e errori:
 
@@ -123,7 +126,7 @@ in ritardo di più di un intervallo, i giri persi saltano (nessuna raffica). A p
 `post`: `Queue#push` più un byte sul pipe con `write_nonblock(exception: false)`. Dentro un `trap` `Queue#push` e
 `write_nonblock` funzionano, `Mutex` no (provato su Ruby 4.0.7 e 3.1.7): il ciclo non usa lock. Il passo 5 esegue solo
 i blocchi presenti all'inizio del passo, quindi un blocco che si ripubblica non ferma il ciclo. Un `post` fatto quando
-`run` non gira resta in coda e parte al `run` successivo. Con `queue_limit:` (ICH-231, lotto 13) la coda è una
+`run` non gira resta in coda e parte al `run` successivo. Con `queue_limit:` (ICH-231) la coda è una
 `SizedQueue`: la scelta e i suoi limiti sono in [lezioni.md](../conoscenza/lezioni.md), «Scelte di design chiuse».
 
 ## 2. Focus e consegna degli eventi: `App`
@@ -131,7 +134,7 @@ i blocchi presenti all'inizio del passo, quindi un blocco che si ripubblica non 
 `App < EventLoop` aggiunge i componenti, il focus e le finestre modali.
 
 ```ruby
-Notcurses::Context.open do |nc|
+text = Notcurses::Context.open do |nc|
   app = Notcurses::UI::App.new(nc)
   form = Notcurses::UI::Container.new(app.root, border: true, title: 'Accesso')
   Notcurses::UI::Label.new(form, text: 'Nome:', size: 1)
@@ -139,8 +142,9 @@ Notcurses::Context.open do |nc|
   Notcurses::UI::Button.new(form, 'Entra', size: 3) { app.stop }
   app.on_key('x', ctrl: true) { app.stop } # Ctrl+Q non arriva: il terminale lo usa per il controllo di flusso
   app.run
-  puts name.text
+  name.text
 end
+puts text # dopo il blocco: la chiusura esce dallo schermo alternativo
 ```
 
 | Metodo | Effetto |
@@ -155,18 +159,20 @@ end
 | `dispatch(input)` → Boolean | consegna con il focus (sotto) |
 | `close` → nil | chiude finestre modali e `root`; idempotente |
 
-**Chi ha il focus.** Un solo componente alla volta, o nessuno. Il primo componente focusabile che nasce prende il
-focus se nessuno lo ha. Quando il componente con il focus si chiude o diventa invisibile (spazio esaurito, sezione 4),
-il focus passa al successivo. Se nessun candidato è visibile, il focus resta a nessuno e `App` lo ridà dopo un resize o
-una chiusura al componente che lo aveva perso (se è aperto, visibile e nella radice attiva), altrimenti al primo
-candidato visibile. Un `App#focus(nil)` esplicito resta dopo layout e resize finché un componente non prende il focus;
-dentro un `Dialog` aperto non vale e torna alla sua chiusura (`App#restore_focus`, YARD di `App`).
+**Chi ha il focus.** Un solo componente alla volta, o nessuno. Il primo componente focusabile e visibile che nasce
+nella radice attiva prende il focus, se nessuno lo ha. Quando il componente con il focus si chiude o diventa
+invisibile (spazio esaurito, sezione 4), il focus passa al successivo. Se nessun candidato è visibile, il focus resta a
+nessuno e `App` lo ridà dopo un resize o una chiusura al componente che lo aveva perso (se è aperto, visibile e nella
+radice attiva), altrimenti al primo candidato visibile. Un `App#focus(nil)` esplicito resta dopo layout e resize
+finché un componente non prende il focus (`App#restore_focus`). Dentro un `Dialog` aperto non vale: `App` lo salva
+all'apertura e lo rimette alla chiusura.
 
 **Ordine di Tab e Shift+Tab.** L'ordine dell'albero dei componenti, in profondità (pre-order), dalla radice attiva:
 la finestra modale in cima, se c'è, altrimenti `root`. Dentro un contenitore conta l'ordine di creazione. Contano
 solo i componenti focusabili e visibili.
 
-**Componenti non focusabili.** `Container` e `Label`. `Button`, `TextInput` e `ListView` sono focusabili.
+**Componenti non focusabili.** `Container` (anche `Dialog`), `Label` e `LogView`. `Button`, `TextInput` e `ListView`
+sono focusabili.
 
 **Consegna di un evento** (`dispatch`):
 
@@ -174,9 +180,10 @@ solo i componenti focusabili e visibili.
 mouse   → component_at(y, x) nella radice attiva
             pressione di BUTTON1..3 su un componente focusabile → focus
             offer_input al componente, poi ai contenitori sopra di lui
-drag    → (pressione con lo stesso tasto già premuto, o rilascio) componente della prima pressione
+drag    → (pressione o rilascio di un tasto già premuto) componente della prima pressione
             movimento: offer_drag, rilascio: offer_input, poi ai contenitori sopra di lui; focus invariato
-tastiera → offer_input al componente con il focus (alla radice attiva se nessuno lo ha), poi ai contenitori sopra
+tastiera → offer_input al componente con il focus (alla radice attiva se nessuno lo ha), poi ai contenitori sopra;
+            un rilascio non arriva ai componenti
 non consumato → on_key (il primo che corrisponde) → Tab / Shift+Tab → on_input
 ```
 
@@ -184,33 +191,37 @@ La risalita si ferma alla radice attiva: da una finestra modale un evento non ar
 `dispatch` restituisce true se un componente, un tasto `on_key` o Tab lo ha consumato.
 
 **Mouse.** `component_at` scende la pila dello stdplane dall'alto (`Context#top`, `Plane#below`) e prende il primo
-piano che contiene il punto (`Plane#translate_abs`) e appartiene a un componente della radice attiva, o il cui antenato
-più vicino appartiene a un componente. I piani che non sono di un componente non fermano la ricerca. Gli eventi del
+piano che contiene il punto (`Plane#translate_abs`) e che appartiene, da sé o con l'antenato più vicino, a un
+componente visibile della radice attiva. I piani che non sono di un componente non fermano la ricerca. Gli eventi del
 mouse arrivano solo dopo `Context#mice_enable`, che serve un tty e l'applicazione chiama da sé; gli eventi sintetici
 (`Input.synthesize(Key::BUTTON1, y:, x:)`) funzionano anche su `/dev/null`.
 
-**Drag del mouse** (cattura del puntatore, ICH-457). notcurses 3.0.18 perde il bit
-del movimento (`in.c:610-620`): il movimento con un tasto premuto arriva come una nuova pressione dello stesso tasto.
-`App` tiene in `@held` i tasti BUTTON1..3 premuti, ognuno con il componente della sua prima pressione (ICH-283). Una
-pressione con il tasto già premuto va a `Component#offer_drag` di quel componente e dei suoi contenitori (default
-false), il rilascio a `offer_input`; gli altri componenti non li vedono e il focus non cambia. Un movimento che nessuno
-consuma arriva a `on_input`. Se il componente si chiude, si nasconde o esce dalla radice attiva (un `Dialog` aperto),
-o se la pressione non cade su un componente, il resto del drag, rilascio compreso, va solo a `on_input`, anche se il
-componente torna visibile prima del movimento dopo: `App#release_capture` fa cadere la cattura subito, da
-`Component#layout(0, 0)` prima del resize del piano (che può sollevare) e da `release_focus` (chiuso), e così
-l'apertura di un `Dialog`; `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della
-risalita: il movimento e il rilascio si fermano se un callback fa cadere la cattura, anche se poi la ripristina (il
-rilascio tiene la sua cattura in un elenco dei rilasci in consegna, dove `release_capture` e l'apertura di un `Dialog`
-la trovano: ICH-659, lotto 40). Ogni pressione ha una cattura sua (`App::Capture`, ICH-658, lotto 40): nasce prima del cambio di
-focus della pressione, l'apertura di un `Dialog` e `release_capture` la fanno cadere anche durante il ridisegno, ed è
-pronta solo alla fine (se il ridisegno solleva, il tasto resta premuto senza cattura); un rilascio e una pressione
-mandati dal ridisegno ne creano un'altra, che resta. Il movimento sale solo finché il tasto ha la stessa cattura. Se
-alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione e il resto del drag
-vanno solo a `on_input` (la cattura cade anche se il componente torna visibile). Il rilascio libera il tasto prima dei callback (una pressione che
-mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
-`offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
-autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si
-riconosce.
+**Drag del mouse** (cattura del puntatore, ICH-457). notcurses 3.0.18 perde il bit del movimento (`in.c:610-620`):
+il movimento con un tasto premuto arriva come una nuova pressione dello stesso tasto.
+
+- `App` tiene in `@held` i tasti BUTTON1..3 premuti, ognuno con il componente della sua prima pressione (ICH-283).
+  Una pressione con il tasto già premuto va a `Component#offer_drag` di quel componente e dei suoi contenitori
+  (default false), il rilascio a `offer_input`; gli altri componenti non li vedono e il focus non cambia. Un
+  movimento che nessuno consuma arriva a `on_input`.
+- Se il componente si chiude, si nasconde o esce dalla radice attiva (un `Dialog` aperto), o se la pressione non cade
+  su un componente, il resto del drag, rilascio compreso, va solo a `on_input`, anche se il componente torna visibile
+  prima del movimento dopo. `App#release_capture` fa cadere la cattura subito: lo chiamano `Component#layout(0, 0)`,
+  prima del resize del piano (che può sollevare), e `release_focus` (componente chiuso); l'apertura di un `Dialog` fa
+  lo stesso.
+- `App` ricontrolla il componente (`visible?` e `in_tree?`) prima di ogni passo della risalita: il movimento e il
+  rilascio si fermano se un callback fa cadere la cattura, anche se poi la ripristina. Il rilascio tiene la sua
+  cattura in un elenco dei rilasci in consegna, dove `release_capture` e l'apertura di un `Dialog` la trovano
+  (ICH-659).
+- Ogni pressione ha una cattura sua (`App::Capture`, ICH-658). La cattura nasce prima del cambio di focus della
+  pressione ed è pronta solo alla fine: se il ridisegno solleva, il tasto resta premuto senza cattura. L'apertura di
+  un `Dialog` e `release_capture` la fanno cadere anche durante il ridisegno; un rilascio e una pressione mandati dal
+  ridisegno creano un'altra cattura, che resta. Il movimento sale solo finché il tasto ha la stessa cattura.
+- Se alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione e il resto del
+  drag vanno solo a `on_input`: la cattura cade anche se il componente torna visibile.
+- Il rilascio libera il tasto prima dei callback: una pressione che mandano è un clic nuovo. Un rilascio perso costa
+  un clic. Sulla console Linux (gpm, senza rilasci) il drag non si riconosce.
+- Scartati: un predicato sull'evento dentro `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un
+  indice negativo) e l'evtype `:repeat` (vuol dire autorepeat della tastiera).
 
 **Cursore del terminale.** Prima del render `App` chiede `focused.cursor` (posizione nel piano del componente, o nil)
 e chiama `Context#cursor_enable` o `#cursor_disable` solo quando la posizione cambia. Senza un tty
@@ -270,18 +281,17 @@ del contenitore (o dello stdplane per `root` e `Dialog`), creato con `Plane#crea
 | `cursor` → [y, x], nil | posizione del cursore del terminale quando il componente ha il focus. Default nil |
 | `close` → nil | idempotente: chiude i figli, toglie il componente dal contenitore (che rifà il layout) e da `App`, chiude il piano |
 
-Differenza dal prompt: niente metodi di notifica `focus`/`blur`. `App` chiama `redraw` sul componente che perde e su
-quello che prende il focus, e ogni componente disegna lo stato di focus da `focused?`. `focus` chiede il focus, come
-`Element#focus` del DOM.
+Niente metodi di notifica `focus`/`blur`: `App` chiama `redraw` sul componente che perde e su quello che prende il
+focus, e ogni componente disegna lo stato di focus da `focused?`. `focus` chiede il focus, come `Element#focus` del
+DOM.
 
-Costruzione: `Classe.new(parent, ..., size: nil, weight: nil)`. `parent` è un `Container` (o `App` per `root` e
-`Dialog`). `size:` è la dimensione fissa lungo l'asse del contenitore (righe in uno verticale, colonne in uno
-orizzontale); `weight:` è la quota dello spazio restante (default 1). Il componente nasce già disposto: il
-contenitore rifà subito il layout. Le keyword interne `layout_size` e `layout_weight` hanno nomi intenzionali: `size`
-nei widget navigabili è il numero di elementi, non lo spazio assegnato dal contenitore. I rilasci dei tasti non
-arrivano ai componenti, quelli del mouse sì; i widget ignorano i rilasci anche quando li ricevono da `offer_input`.
-Il testo che il widget dichiara passa da `Text.check!`, che usa `Plane#check_text!` alla costruzione e nel setter;
-`LogView` riceve byte qualsiasi e al disegno scrive `"?"` per un grapheme che notcurses divide diversamente da Ruby.
+Costruzione: `Classe.new(parent, ..., size: nil, weight: nil)`. `parent` è un `Container`, o l'`App` per `root`;
+`Dialog.new(app, text:, ...)` non ha `size:` né `weight:`, perché si centra da sé. `size:` è la dimensione fissa lungo
+l'asse del contenitore (righe in uno verticale, colonne in uno orizzontale); `weight:` è la quota dello spazio
+restante (default 1). Il componente nasce già disposto: il contenitore rifà subito il layout. I lettori interni si
+chiamano `layout_size` e `layout_weight` (`@api private`), perché `size` nei widget navigabili (`Tree`, `Tabbed`,
+`Reel`) è il numero di elementi, non lo spazio assegnato dal contenitore. I rilasci dei tasti non arrivano ai
+componenti, quelli del mouse sì; i widget ignorano i rilasci anche quando li ricevono da `offer_input`.
 
 Un componente nascosto (0 righe o colonne) ha il piano 1×1 spostato fuori dallo schermo: niente disegni sovrapposti
 quando il terminale è troppo piccolo; Tab e mouse lo saltano.
@@ -292,9 +302,9 @@ quindi `Context#close` chiama `App#close` prima di `notcurses_stop`. `App#close`
 componenti risultano chiusi.
 
 Componenti dell'utente: una classe che include `Component`, chiama `attach_component!(parent, size:, weight:)` alla
-fine di `initialize` e implementa il disegno privato `draw`. Il design lo documenta con un esempio YARD.
+fine di `initialize` e implementa il disegno privato `draw`. Lo YARD di `Component` ha un esempio.
 
-### Widget proposti (D3)
+### Widget (D3)
 
 | Widget | Descrizione | Base |
 | --- | --- | --- |
@@ -313,7 +323,7 @@ ripulisce il testo solo al disegno, e solo per le righe visibili (UTF-8 non vali
 `logrow`.
 
 Perché `TextInput` e `ListView` in Ruby (D3): `Reader` non scorre in orizzontale (con `HORSCROLL` due glifi larghi
-terminano il processo), solleva `WidgetError` dopo un resize e accende il cursore del terminale a ogni ridisegno;
+terminano il processo) e solleva `WidgetError` dopo un resize;
 `Selector` decide da sé le dimensioni del proprio piano, non cancella voci (`ncselector_delitem` va in segfault) e con
 un genitore troppo piccolo distrugge il piano. Dentro un layout che si ridimensiona i due widget C andrebbero ricreati
 a ogni resize.
@@ -321,16 +331,19 @@ a ogni resize.
 Colori: ogni widget ha `channels:` (colori normali) e i focusabili anche `focused_channels:`, con default leggibili su
 sfondo chiaro e scuro (`ListView` usa `focused_channels:` per la voce selezionata).
 
-Testo: `Label`, `Button`, `ListView` e `Dialog` controllano il testo alla creazione e nei setter con le regole di
-`Plane#putstr` (niente TAB, caratteri di controllo, U+2028/U+2029, caratteri di larghezza zero), così un errore esce
-subito e non durante un layout successivo.
+Testo: `Label`, `Button`, `TextInput`, `ListView`, `Dialog` e il titolo di `Container` controllano il testo alla
+creazione e, dove ci sono, nei setter. `Text.check!` applica le regole di `Plane#putstr` (niente TAB, caratteri di
+controllo, U+2028/U+2029, caratteri di larghezza zero o indicatori regionali isolati) e per il testo non ASCII usa
+`Plane#check_text!`: così un errore esce subito e non durante un layout successivo. `LogView` riceve byte qualsiasi e
+al disegno scrive `"?"` per un grapheme che notcurses divide diversamente da Ruby.
 
 ## 5. Thread
 
 - Solo il thread che esegue `run` chiama notcurses, tranne il thread di input del contesto, che durante `run` legge i
   tasti con `notcurses_getvec` e alza i segnali di Ctrl+C, Ctrl+Z e Ctrl+\ anche con un handler impegnato (D1 di
   [studio-fiber.md](studio-fiber.md)). `App`, i componenti, `on_*`, `after` ed `every` si usano dal thread del ciclo (o
-  prima di `run`). Il wrapper non aggiunge lock (regola 3): lo dice il YARD.
+  prima di `run`). Il ciclo non aggiunge lock e il wrapper non serializza i metodi (regola 3): lo dice il YARD di
+  `EventLoop`.
 - `post`, `try_post` e `stop` sono gli unici metodi per gli altri thread e per i `trap`.
 - Un timer è una scadenza controllata a ogni giro: il timeout di `IO.select` è il tempo che manca al primo timer.
 - `trap('WINCH')` e `trap('CONT')` impostano un flag e scrivono sul pipe; non chiamano notcurses.
@@ -366,10 +379,10 @@ subito e non durante un layout successivo.
 | `spec/notcurses/ui/event_loop_spec.rb` | contesto di test su `/dev/null` (input scartato: il ciclo non ascolta l'input): `post` da un altro thread sveglia il ciclo, `stop` da un thread e da un `trap`, `after`/`every`/`cancel` e il loro ordine, un render per giro (`Context#stats.renders`), eccezioni dei blocchi, `run` annidato, `on_key` (Ctrl con le maiuscole di notcurses, Shift+Tab, rilasci ignorati), `trap('WINCH')` installato e ripristinato |
 | `spec/notcurses/ui/app_spec.rb` | `dispatch` con `Input.synthesize`: focus iniziale, Tab e Shift+Tab, risalita ai contenitori, precedenza di `on_key`, mouse (`component_at` con piani sovrapposti), finestra modale, chiusura del componente con il focus, cursore |
 | `spec/notcurses/ui/scheduler_spec.rb`, `task_spec.rb`, `background_spec.rb` | lo scheduler dei Fiber di `run`, `EventLoop#async` e `Task`, `EventLoop#background` e `Job` |
-| `spec/notcurses/ui/container_spec.rb`, `label_spec.rb`, `button_spec.rb`, `text_input_spec.rb`, `list_view_spec.rb`, `log_view_spec.rb`, `dialog_spec.rb` | layout (dimensioni e posizioni dei piani), disegno (`Plane#contents`, `Context#at` dopo un render), input, ciclo di vita, glifi larghi, byte grezzi e UTF-8 spezzato (`LogView`) |
-| `spec/integration/ui_pty_spec.rb` | ciclo completo in un processo figlio con un pty, come `pty_spec.rb`: tasti veri (testo, Tab, Invio), clic SGR, resize con `winsize` e SIGWINCH, dati di un `FdPlane` e di un `Subprocess` passati con `post`, Ctrl-C (`:interrupt`), EOF (`:eof`), `no_flow_control` e `no_linesigs`, protocollo kitty (testo con Shift, Ctrl+C come segnale), resize con il gestore SIGWINCH di notcurses |
+| `spec/notcurses/ui/container_spec.rb`, `label_spec.rb`, `button_spec.rb`, `text_input_spec.rb`, `list_view_spec.rb`, `log_view_spec.rb`, `dialog_spec.rb` | layout (dimensioni e posizioni dei piani), disegno (`Plane#contents`, `Plane#at`), input, ciclo di vita, glifi larghi, byte grezzi e UTF-8 spezzato (`LogView`) |
+| `spec/integration/ui_pty_spec.rb` | ciclo completo in un processo figlio con un pty, come `pty_spec.rb`: tasti veri (testo, Tab, Invio), clic e drag SGR, resize con `winsize` e SIGWINCH, dati di un `FdPlane` e di un `Subprocess` passati con `post`, Ctrl-C (`:interrupt`), EOF (`:eof`), `no_flow_control` e `no_linesigs`, protocollo kitty (testo con Shift, Ctrl+C come segnale), resize con il gestore SIGWINCH di notcurses |
 
-## 7. Cambi all'API della Fase 2 (regola 12 della Fase 3)
+## 7. Cambi all'API della Fase 2
 
 | Cambio | Perché |
 | --- | --- |
@@ -388,8 +401,7 @@ scelta riguardava le regioni lette da un piano.
 - `run` gira nel thread principale per ricevere `Interrupt`; in un altro thread Ctrl-C arriva al thread principale.
 - Con `no_winch_sighandler: false` il resize arriva con il tasto successivo (limite del C, sezione 3).
 - Esclusi: i widget C della Fase 2 come componenti (si ospitano in un componente dell'utente), `TextArea` a più righe,
-  temi globali, scorciatoie per contenitore, incolla con bracketed paste. Il drag del mouse non è più escluso: dal
-  lotto 13b (ICH-457) un componente lo riceve con `offer_drag` (paragrafo «Drag del mouse», sezione 2).
+  temi globali, scorciatoie per contenitore, incolla con bracketed paste.
 - `post` senza limite di coda, salvo `queue_limit:` (sezione 5).
 
 ## 9. Decisioni
@@ -405,8 +417,8 @@ scelta riguardava le regioni lette da un piano.
 | D7 | Ctrl-C | `run` restituisce `:interrupt` | `run` rilancia `Interrupt` dopo la pulizia |
 
 Regole di `on_key` (D5): il blocco scatta per le pressioni e le ripetizioni, non per i rilasci. `key` è un carattere
-(String di un grapheme) o un Integer (codepoint o costante `Key`). Con `ctrl: true` una lettera ASCII corrisponde
-anche in maiuscolo, perché notcurses consegna Ctrl+c come `'C'` con Ctrl (`in.c`, `load_ncinput`). Shift conta solo
-per le costanti `Key` (Tab e Shift+Tab sono diversi: notcurses consegna Shift+Tab, `kcbt`, come `'\t'` con Shift,
-`in.c:190`); per i caratteri è già nel carattere (`'Q'`). CapsLock e NumLock
-non contano; Meta, Super e Hyper devono mancare.
+(String di un codepoint) o un Integer (codepoint o costante `Key`). Con `ctrl: true` una lettera ASCII corrisponde
+anche in maiuscolo, perché notcurses consegna Ctrl+c come `'C'` con Ctrl (`in.c:490-498`, `load_ncinput`). Shift
+conta solo per i codici non stampabili (Tab e Shift+Tab sono diversi: notcurses consegna Shift+Tab, `kcbt`, come
+`'\t'` con Shift, `in.c:190`); per un carattere stampabile è già nel carattere (`'Q'`). CapsLock e NumLock non
+contano; Meta, Super e Hyper devono mancare.
