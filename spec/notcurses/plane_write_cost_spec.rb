@@ -21,7 +21,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       scrolling: %i[ncplane_scrolling_p],
       autogrow: %i[ncplane_autogrow_p],
       width: %i[ncstrwidth],
-      load: %i[nccell_load]
+      load: %i[nccell_load nccell_load_ptr]
     }
   end
 

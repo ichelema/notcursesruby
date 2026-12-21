@@ -2368,6 +2368,101 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-683: notcurses scrive U+3164 e U+FFA0 (larghezza zero per wcwidth, lettere Lo per Ruby) in una cella
+    # propria non contata da ncstrwidth; oggi il controllo li sceglie con le categorie Unicode di Ruby e li accetta.
+    it "putstr, puttext e check_text! rifiutano U+3164 e U+FFA0 con larghezza zero (ICH-683)" do
+      with_parent(rows: 3, cols: 10) do |p|
+        ["a\u3164b", "a\uFFA0b"].each do |text|
+          NcHelpers.occupy_row(p, 1)
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.putstr(text, y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
+
+          NcHelpers.occupy_row(p, 1)
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.puttext(text, y: 1) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
+
+          expect { p.check_text!(text, "text") }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+        end
+      end
+      # a fine riga il C scrive il pezzo largo zero oltre il bordo: oggi putstr scrive "abcde" e solleva PlaneError
+      with_parent(rows: 2, cols: 5) do |p|
+        NcHelpers.occupy_row(p, 1)
+        before = NcHelpers.plane_snapshot(p)
+        expect { p.putstr("abcde\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
+    # ICH-683: U+00AD (Cf) e U+0897 (Mn solo da Unicode 16) si misurano con wcwidth anche su Ruby 3.1-3.4, che non
+    # conoscono il segno: per le loro categorie Unicode non è un segno combinante.
+    it "putstr rifiuta U+00AD U+0897 con larghezza zero su ogni versione di Ruby (ICH-683)" do
+      with_parent(rows: 2, cols: 10) do |p|
+        expect { p.putstr("a\u00AD\u0897b", y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+      end
+    end
+
+    # ICH-683: il C unisce U+08CA alla a; Ruby 3.1 non conosce il segno e lo stacca dalla a, ma il testo resta
+    # largo 2 colonne.
+    it "putstr accetta U+08CA unito alla a e scrive 2 colonne su ogni versione di Ruby (ICH-683)" do
+      with_parent(rows: 2, cols: 10) do |p|
+        expect(p.putstr("a\u08CAb", y: 0, x: 0)).to eq(2)
+        expect(p.cursor).to eq([0, 2])
+      end
+    end
+
+    # ICH-683: puttext controlla ogni riga prima di scrivere la prima.
+    it "puttext rifiuta U+3164 con larghezza zero e lascia il piano invariato (ICH-683)" do
+      with_parent(rows: 4, cols: 6) do |p|
+        NcHelpers.occupy_row(p, 1)
+        before = NcHelpers.plane_snapshot(p)
+        expect { p.puttext("ab c\u3164d", y: 1) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
+    # ICH-683: il candidato largo zero in coda a un segmento lungo si misura sul segmento intero.
+    it "putstr rifiuta U+3164 in coda a 50 caratteri con larghezza zero e lascia il piano invariato (ICH-683)" do
+      with_parent(rows: 1, cols: 80) do |p|
+        NcHelpers.occupy_row(p, 0, cursor: [0, 0])
+        before = NcHelpers.plane_snapshot(p)
+        expect { p.putstr("a" * 50 + "\u3164") }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
+    # ICH-683: un EGC largo zero solleva ArgumentError, non il PlaneError del rifiuto di ncplane_putegc_yx.
+    it "putegc rifiuta U+3164 con larghezza zero e lascia il piano invariato (ICH-683)" do
+      with_parent(rows: 2, cols: 5) do |p|
+        NcHelpers.occupy_row(p, 1)
+        before = NcHelpers.plane_snapshot(p)
+        expect { p.putegc("\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
+    # ICH-683: nel locale C notcurses non accetta U+0301; check_text! lo rifiuta con ArgumentError.
+    it "check_text! in locale C rifiuta un accento combinante con ArgumentError (ICH-683)" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          begin
+            nc.stdplane.check_text!("e\u0301", "t")
+            puts "accettato"
+          rescue ArgumentError
+            puts "rifiutato"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30,
+        env: {"TERM" => "xterm-256color", "LC_ALL" => "C", "LANG" => "C"})
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("rifiutato")
+    end
+
     # ICH-533: il controllo dei caratteri di larghezza zero carica l'EGC nell'egcpool (nccell_load) e con il pool pieno
     # sollevava ArgumentError ("notcurses non accetta"), come per un testo non valido; senza segni combinanti il C
     # falliva con un messaggio che non nominava il pool (putegc: CellError "divide").
@@ -2531,7 +2626,7 @@ RSpec.describe Notcurses::Plane do
 
     it "un EGC che notcurses rifiuta con spazio nel pool solleva ancora ArgumentError" do
       with_parent(rows: 1, cols: 4) do |p|
-        allow(Notcurses::FFI).to receive(:nccell_load).and_return(-1)
+        allow(Notcurses::FFI).to receive(:nccell_load_ptr).and_return(-1)
         expect { p.putstr("e\u0301", y: 0, x: 0) }.to raise_error(ArgumentError, /non accetta/)
         expect(p.contents).to eq("")
       end
