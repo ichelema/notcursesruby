@@ -121,7 +121,8 @@ module Notcurses
     #   selezionata li inverte)
     # @raise [WidgetError] se +ncmenu_create+ fallisce, o dentro un callback
     #   chiamato da notcurses
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
+    # @raise [TypeError, ArgumentError] se un'opzione non è valida (anche una
+    #   voce di più di 16.777.213 byte, che può non entrare nell'egcpool)
     # @raise [ClosedError] se parent è chiuso
     def initialize(parent, sections:, bottom: false, header_channels: 0, section_channels: 0)
       Guard.run do
