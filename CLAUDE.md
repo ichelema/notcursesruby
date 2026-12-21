@@ -105,7 +105,7 @@ sono in [memory/regole.md](memory/regole.md).
   - le pagine del bank che toccano il lotto, di solito «Decisions» e «Conventions» (sezione
     «Hindsight», «Pagine»), e cosa dicono per queste issue.
 
-  Copia questi fatti nel prompt dei subagenti (sezione «Hindsight»).
+  Copia questi fatti nel prompt dei subagenti.
 
 - **Prima di una domanda all'utente** (regole 14 e 16): controlla se la memoria risponde già.
   1. Cerca la risposta in «Scelte di design chiuse» di [memory/lezioni.md](memory/lezioni.md) e
@@ -243,13 +243,12 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
 
 - Il bank è `notcursesruby`: lo shim MCP lo ricava dal remote `origin`. Usa i tool
   `mcp__hindsight__*`, non comandi shell. Le eccezioni sono due: la lettura completa di un periodo
-  con `curl` in GET, descritta nella skill, e la configurazione del bank (punto «Configurazione»).
-- Recall e retain automatici sono spenti: li chiami tu. All'avvio un hook mostra solo il mental
-  model «Apprendimenti ricorrenti e criticità»: è un consiglio, come il recall.
-- **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sul
-  codice e sui componenti del lotto; alla ripresa solo nei casi del passo 4 di «Come riprendere il
-  lavoro». Riportane l'esito nel piano di `2_work-issue` (regola del workflow «Memoria nel
-  piano»):
+  con `curl` in GET, descritta nella skill, e la configurazione del bank.
+- All'avvio un hook mostra solo il mental model «Apprendimenti ricorrenti e criticità»: è un
+  consiglio, come il recall.
+- **Recall** (`mcp__hindsight__recall`) quando lo chiedono il passo 4 di «Come riprendere il lavoro»
+  e le regole del workflow «Memoria nel piano», «Fallimento inatteso» e «Prima di una domanda
+  all'utente». All'inizio di un lotto la query nomina le issue, il codice e i componenti del lotto:
 
   ```json
   {
@@ -259,10 +258,6 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
     "tags_match": "any"
   }
   ```
-
-  Fai un recall anche davanti a un fallimento inatteso (regola del workflow «Fallimento inatteso»),
-  con una query sul sintomo, e prima di una domanda all'utente solo nei casi della regola del
-  workflow «Prima di una domanda all'utente», con una query sul tema della domanda.
 
 - **Pagine**: le 5 pagine di conoscenza del bank non vengono iniettate all'avvio; si leggono con
   `mcp__hindsight__get_page` e il loro id:
@@ -280,13 +275,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   correggi questa tabella. È testo già sintetizzato, senza chiamate LLM; come il recall, è un
   consiglio da controllare sul codice.
 
-- **Retain e reflect**: il retain (`mcp__hindsight__retain`) al passo 6 della chiusura e alla fine
-  di ogni task significativo fuori dai lotti; il reflect (`mcp__hindsight__reflect`) negli studi di
-  design e negli approfondimenti chiesti dall'utente. Prima di chiamarli leggi
-  `.claude/skills/hindsight-notcursesruby/SKILL.md`: formato di `context`, `content` e `tags`, cosa
-  non salvare e quando il reflect serve.
-- **Configurazione**: `hindsight.config.json` non arriva da solo nel bank. Dopo ogni modifica del
-  file applicala al bank come dice «Configurazione del bank» di
+- **Retain, reflect e configurazione**: il retain (`mcp__hindsight__retain`) al passo 6 della
+  chiusura e alla fine di ogni task significativo fuori dai lotti; il reflect
+  (`mcp__hindsight__reflect`) negli studi di design e negli approfondimenti chiesti dall'utente.
+  Prima di chiamarli, e dopo ogni modifica di `hindsight.config.json`, leggi
   `.claude/skills/hindsight-notcursesruby/SKILL.md`.
-- I subagenti non leggono Hindsight: copia nel loro prompt i fatti utili, con la data o la fonte.
-- Se il server non risponde, prosegui e dillo in una riga.
