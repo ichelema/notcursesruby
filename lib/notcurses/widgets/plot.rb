@@ -371,7 +371,7 @@ module Notcurses
       text = Util.string!(title, "title")
       raise ArgumentError, "title = #{Util.shown(title)} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
 
-      text
+      Util.widget_bytes!(text, "title")
     end
 
     # Blitter scelto da +lookup_blitset+ (blit.c:1297-1375) per le capacità

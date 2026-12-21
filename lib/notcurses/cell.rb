@@ -67,7 +67,8 @@ module Notcurses
     # @raise [TypeError] se un argomento non è del tipo giusto
     # @raise [ArgumentError] se egc non è UTF-8 valido, contiene NUL, più di un
     #   grapheme cluster, un carattere di controllo o un indicatore regionale
-    #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2)
+    #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2),
+    #   o se occupa 16 MiB o più: non entra nell'egcpool di nessun piano
     # @raise [RangeError] se il codepoint non è valido
     def initialize(egc: " ", styles: [], channels: 0)
       text = Cell.egc!(egc)
@@ -135,7 +136,7 @@ module Notcurses
       # Integer === e non is_a?: Plane#putegc arriva qui dopo la lettura del puntatore, e il chr di un intero finto
       # sarebbe codice dell'utente (ICH-773)
       value = value.chr(Encoding::UTF_8) if Integer === value
-      text = Util.string!(value, name)
+      text = Util.egc_bytes!(Util.string!(value, name), name) # prima dei grapheme: su un testo enorme costano secondi
       graphemes = text.grapheme_clusters if text.length > 1
       # i messaggi mostrano i byte originali della String passata, con String#inspect legato: l'inspect di una
       # sottoclasse sarebbe codice dell'utente (ICH-780, ICH-789)
@@ -173,7 +174,8 @@ module Notcurses
 
       message = "#{head}, e #{Util.egc_label(zero)} è largo 0 colonne: non entra in una cella e Plane#putstr lo rifiuta"
       composed = egc.unicode_normalize(:nfc)
-      if composed != egc && split_error(plane_ptr, composed).nil?
+      # la forma composta può essere più lunga (U+0344): oltre il limite Cell.new la rifiuta
+      if composed != egc && composed.bytesize <= Util::MAX_EGC_BYTES && split_error(plane_ptr, composed).nil?
         message += "; usa la forma composta #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
       end
       CellError.new(message)
@@ -208,7 +210,10 @@ module Notcurses
     #   oppure per un EGC che notcurses divide (il chiamante lo distingue)
     # @raise [CellError] se notcurses non legge l'EGC come un solo carattere
     #   (il messaggio dice in quali pezzi lo divide, vedi {Cell})
+    # @raise [ArgumentError] se l'EGC non entra in nessun egcpool: Cell.new lo
+    #   rifiuta già, ma le ivar di una copia non congelata possono cambiare
     def load_into(plane_ptr, nccell)
+      Util.egc_bytes!(@egc, "egc")
       mask = Util.styles_value(@styles)
       rc = FFI.nccell_prime(plane_ptr, nccell, @egc, mask, @channels.value & Util::CHANNELS_MASK)
       return nccell if rc == @egc.bytesize
