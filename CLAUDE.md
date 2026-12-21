@@ -90,10 +90,10 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 Queste regole hanno un nome (regola del workflow «Merge»); le regole con un numero (regola 14)
 sono in [memory/regole.md](memory/regole.md).
 
-- **Passo 0**: prima del worktree, per ogni issue spiega in modo
-  chiaro il problema, la causa, i dati misurati e le scelte aperte. Aggiungi un esempio (codice,
-  sequenza di eventi o figura) quando l'esempio rende la spiegazione più chiara. Le domande della
-  regola 14 vengono dentro `2_work-issue`, prima del piano (non al passo 0).
+- **Passo 0**: prima del worktree, per ogni issue spiega in modo chiaro il problema, la causa, i dati
+  misurati e le scelte aperte. Aggiungi un esempio (codice, sequenza di eventi o figura) quando
+  l'esempio rende la spiegazione più chiara. Al passo 0 non fare le domande sulle scelte aperte: le
+  fai dentro `2_work-issue`, prima del piano.
 - **Memoria nel piano**: aggiungi al piano di `2_work-issue` una sezione «Memoria consultata», come
   la riga «Percorso C letto» della regola 20. Scrivi nella sezione:
   - la query del recall in Hindsight (sezione «Hindsight») e i fatti utili trovati, con la data,
