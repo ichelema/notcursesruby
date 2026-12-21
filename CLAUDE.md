@@ -85,9 +85,12 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
 | — | `/trinity:github-pr-release` | Rilascio: fuori dai lotti, solo quando l'utente lo chiede (sezione «Rilascio») |
 
-### Regole
+### Regole del workflow
 
-- **Passo 0** (scelta dell'utente del 2026-11-18): prima del worktree, per ogni issue spiega in modo
+Queste regole hanno un nome (regola «Merge»); le regole con un numero (regola 14) sono in
+[memory/regole.md](memory/regole.md).
+
+- **Passo 0**: prima del worktree, per ogni issue spiega in modo
   chiaro il problema, la causa, i dati misurati e le scelte aperte. Aggiungi un esempio (codice,
   sequenza di eventi o figura) quando l'esempio rende la spiegazione più chiara. Le domande della
   regola 14 vengono dentro `2_work-issue`, prima del piano (non al passo 0).
