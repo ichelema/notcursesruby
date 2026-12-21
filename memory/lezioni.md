@@ -120,10 +120,9 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `\X` (`grapheme_clusters`, `each_grapheme_cluster`, `[/\A\X/]`, `scan(/\X/)`), anche su `"hello"`; lì
   `match?(/\p{Cc}/)` non la consegna. Da Ruby 3.2 (3.2.11, 3.3.13, 3.4.12, 4.0.7) una ricerca con una regex da 127
   caratteri in su, anche ASCII, e la divisione di un cluster da circa 114 segni combinanti. `each_char` e le
-  chiamate FFI non la consegnano. Un fatto del 2026-10-26 in Hindsight («`scan` e `match?` non consegnano mai») è
-  falso per i testi lunghi da Ruby 3.2. Un metodo che scrive più volte fa quindi tutte le ricerche e le divisioni
-  prima della prima scrittura (`Plane#text_plan`), e un controllo ripetuto a metà scrittura usa i grapheme già
-  calcolati o `each_char` (`Plane#narrow_plane_text!`, finding N1 della review della PR #60).
+  chiamate FFI non la consegnano. Un metodo che scrive più volte fa quindi tutte le ricerche e le divisioni prima
+  della prima scrittura (`Plane#text_plan`), e un controllo ripetuto a metà scrittura usa i grapheme già calcolati o
+  `each_char` (`Plane#narrow_plane_text!`, finding N1 della review della PR #60).
 - Un'interruzione che arriva in un callback Ruby chiamato dal C salta i frame C sopra di lui: dopo un `kill` nel
   callback di resize chiamato da `scroll_down` il piano è già cresciuto ma il cursore è rimasto sulla riga vecchia
   (`notcurses.c:1766` eseguita, `1771` saltata; lotto 12).

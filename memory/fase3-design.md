@@ -189,7 +189,7 @@ più vicino appartiene a un componente. I piani che non sono di un componente no
 mouse arrivano solo dopo `Context#mice_enable`, che serve un tty e l'applicazione chiama da sé; gli eventi sintetici
 (`Input.synthesize(Key::BUTTON1, y:, x:)`) funzionano anche su `/dev/null`.
 
-**Drag del mouse** (cattura del puntatore, ICH-457). notcurses 3.0.17 perde il bit
+**Drag del mouse** (cattura del puntatore, ICH-457). notcurses 3.0.18 perde il bit
 del movimento (`in.c:610-620`): il movimento con un tasto premuto arriva come una nuova pressione dello stesso tasto.
 `App` tiene in `@held` i tasti BUTTON1..3 premuti, ognuno con il componente della sua prima pressione (ICH-283). Una
 pressione con il tasto già premuto va a `Component#offer_drag` di quel componente e dei suoi contenitori (default
@@ -236,7 +236,7 @@ gli handler `on_resize`.
 
 Ctrl+Z e fg: nella modalità A `run` installa anche `trap('CONT')`, con le stesse regole di WINCH (notcurses senza il
 proprio gestore non ridisegna dopo la ripresa): il ciclo chiama `Context#refresh` e gli handler di resize partono solo
-se le dimensioni sono cambiate. Nella modalità B arriva `Key::SIGNAL` a `on_input`. notcurses 3.0.17 non gestisce
+se le dimensioni sono cambiate. Nella modalità B arriva `Key::SIGNAL` a `on_input`. notcurses 3.0.18 non gestisce
 SIGTSTP (YARD di `EventLoop`, «Ctrl+Z e fg»).
 
 Limiti del C, nello stato di oggi:

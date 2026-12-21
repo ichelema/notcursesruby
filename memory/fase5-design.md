@@ -12,7 +12,7 @@ binding. Risultati delle prove della Parte 1, ambiente e problemi: [comandi.md](
 | --- | --- |
 | Forma delle prove grafiche | spec in `spec/graphics/`, gruppo con `if: ENV["NC_GRAPHICS"] == "1"`: senza la variabile RSpec esclude il gruppo in silenzio (nessun pending nella suite normale e in CI) |
 | Cosa controllano | blitter e capacità; `Direct#render_image :pixel` e `Direct#stream`; tasti del lotto 7 con `kitty @ send-key` (solo Kitty); pausa facoltativa per il controllo a vista |
-| Attese | tabella esatta per terminale (valori di notcurses 3.0.17); un rilevamento diverso fa fallire l'esempio; un terminale che non è Kitty né Ghostty va in skip |
+| Attese | tabella esatta per terminale (valori di notcurses 3.0.18); un rilevamento diverso fa fallire l'esempio; un terminale che non è Kitty né Ghostty va in skip |
 | `Util.timespec` (punto aperto 1) | rimosso nella PR della Parte 2, con una voce in `CHANGELOG.md` |
 | Flusso di lavoro (dal prompt) | branch `test/fase5-linux` e `test/fase5-macos`, una PR per parte; merge confermato dall'utente |
 
@@ -82,8 +82,8 @@ Fuori dalle spec, con il motivo:
   già.
 - Sixel: nessuno dei due terminali lo supporta.
 
-La tabella delle attese vale per notcurses 3.0.17. Un aggiornamento di notcurses che cambia le euristiche
-(`termdesc.c`) fa fallire la spec: è il segnale voluto (utente).
+La tabella delle attese vale per notcurses 3.0.18. Un aggiornamento di notcurses che cambia le euristiche
+(`termdesc.c`) fa fallire la spec: è il segnale voluto.
 
 ### 2.4 Come si avvia
 

@@ -32,7 +32,7 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 | `license` | `Apache-2.0` | utente; `inline_reimpl.rb` contiene il C di notcurses nei commenti |
 | `required_ruby_version` | `>= 3.1` | regola 10 |
 | dipendenze runtime | solo `ffi`, `~> 1.16` | regola 10, stessa versione del `Gemfile` |
-| `requirements` | `notcurses 3.0.17 (libnotcurses.so.3, libnotcurses-core.so.3)` | il layer FFI chiama `attach_function` al caricamento: con una 3.0.x più vecchia un simbolo può mancare e il `require` fallisce |
+| `requirements` | `notcurses 3.0.18 (libnotcurses.so.3, libnotcurses-core.so.3)` | il layer FFI chiama `attach_function` al caricamento: con una 3.0.x più vecchia un simbolo può mancare e il `require` fallisce |
 | `metadata` | `source_code_uri`, `changelog_uri`, `rubygems_mfa_required = 'true'` | `homepage_uri` coincide con `source_code_uri` e RubyGems avvisa che mostrerà solo il primo, quindi è omesso e `spec.homepage` copre il campo; niente `documentation_uri` (nessuna pubblicazione) |
 | `files` | `Dir.glob` con `base: __dir__`: `lib/**/*.rb`, `examples/*.rb`, `README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `.yardopts` | vedi sotto |
 
@@ -71,10 +71,10 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
   workflow YAML con `#`. `LICENSE`, `NOTICE` e `.yardopts` non hanno una sintassi per i commenti: nessuna
   intestazione.
 - **Dipendenze di sistema nel README:**
-  - Arch Linux: `pacman -S notcurses` (provato, 3.0.17-3);
-  - Debian e Ubuntu: `libnotcurses3` e `libnotcurses-core3` solo dove la versione è 3.0.17 (Ubuntu 26.04 LTS); Ubuntu
-    24.04 ha 3.0.7, non supportata; il pacchetto Debian non contiene `libnotcurses-ffi.so.3`, che serve solo alla
-    spec differenziale;
+  - Arch Linux: `pacman -S notcurses` (provato, 3.0.18-1);
+  - Ubuntu: `apt install libnotcurses3 libnotcurses-core3` (27.04, non provata; Ubuntu 26.04 LTS e 26.10 hanno la
+    3.0.17, non supportata); Ubuntu 24.04 ha 3.0.7, non supportata; il pacchetto Debian non contiene
+    `libnotcurses-ffi.so.3`, che serve solo alla spec differenziale;
   - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in
     [fase5-design.md](fase5-design.md);
   - Windows: non supportato (nomi `.dll` assenti in `ffi_lib`).
@@ -167,7 +167,7 @@ File `.github/workflows/ci.yml`.
 | Punto | Scelta | Motivo |
 | --- | --- | --- |
 | Runner | `ubuntu-24.04` con `container: archlinux:base` fissato per digest | setup-ruby non gira su Arch; il container dà lo stesso ambiente della macchina di sviluppo |
-| Pacchetti | `pacman.conf` sullo snapshot `https://archive.archlinux.org/repos/2026/10/26/`, poi `pacman -Syuu` | lo snapshot contiene `notcurses 3.0.17-3` e `ffmpeg 2:9.0.2-2`, gli stessi della macchina di sviluppo; `-Syuu` porta l'immagine alla data dello snapshot |
+| Pacchetti | `pacman.conf` sullo snapshot `https://archive.archlinux.org/repos/2026/12/14/`, poi `pacman -Syuu` | lo snapshot contiene `notcurses 3.0.18-1`, la versione della macchina di sviluppo, e `ffmpeg 2:9.1-2`; `-Syuu` porta l'immagine alla data dello snapshot |
 | notcurses | `pacman -S notcurses` | contiene `libnotcurses-ffi.so.3`; assert attivi (`CMAKE_BUILD_TYPE=None`) come in locale |
 | Altri pacchetti | `git`, `mise`, `base-devel` (per Ruby 3.1), `libyaml`, `openssl`, `zlib`, `libffi` | elenco esatto nello step «Pacchetti dello snapshot» di `ci.yml` |
 | Ruby 3.2–4.0 | `mise install ruby@X` con i binari precompilati `jdx/ruby`: 3.2.11, 3.3.13, 3.4.12, 4.0.9 | versioni esatte per chiavi di cache stabili; in locale c'è 4.0.7 |
