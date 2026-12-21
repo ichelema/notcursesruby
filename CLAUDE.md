@@ -215,9 +215,11 @@ sono in [memory/regole.md](memory/regole.md).
   sull'ultimo commit della PR (regola 17), nessun `FAIL` o `BLOCKED` aperto del verify, nessun
   finding BLOCKER o HIGH aperto della review. Se un fix arrivato dopo il verify cambia quello che si
   vede (schermo, messaggi, consigli della regola 22), rilancia prima `2_work-verify` sull'ultimo
-  commit. Il classificatore dei permessi blocca il merge fatto dal modello («Merge Without Review»)
-  anche con il sì dell'utente: chiedi all'utente di eseguire `gh pr merge <n> --merge`. Dopo il
-  merge Linear porta le issue a Done.
+  commit. Nel lavoro interattivo nessun comando attiva l'auto-merge, e il classificatore dei permessi
+  blocca il merge fatto dal modello («Merge Without Review») anche con il sì dell'utente: chiedi
+  all'utente di eseguire `gh pr merge <n> --merge`. Questa richiesta prevale su «Non proporre comandi
+  di merge» di `3_independent-review` e `4_review-fix-loop`. Dopo il merge Linear porta le issue a
+  Done.
 - **Acceptance criteria**: se un criterio si rivela sbagliato o impossibile, non cambiarlo da solo.
   Proponi il testo nuovo all'utente e, dopo la conferma, aggiorna la issue su Linear.
 - **Review di una macchina a stati** (scelta dell'utente del 2026-12-13): se il lotto aggiunge o cambia una macchina
