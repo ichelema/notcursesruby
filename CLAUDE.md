@@ -116,8 +116,7 @@ sono in [memory/regole.md](memory/regole.md).
      sessione copriva già il tema.
   3. Se una scelta chiusa risponde per questo caso, applicala e dillo all'utente in una riga, con la
      fonte. Altrimenti chiedi, e scrivi nella domanda cosa hai trovato oppure «niente in memoria».
-- **Un lotto alla volta**: ogni lotto parte da `master` aggiornato, dopo il merge del lotto
-  precedente.
+- **Un lotto alla volta**: apri un lotto solo dopo il merge del precedente, da `master` aggiornato.
 - **Implementazione con `implementer`** (prevale sulla sezione «Implementazione» di `2_work-issue`):
   in `2_work-issue`, nel piano dichiara una riga «Chi implementa: `litellm-bridge:implementer`»
   oppure «Chi implementa: sessione (<motivo>)», così l'utente può cambiarla dando l'ok. Resta nella
