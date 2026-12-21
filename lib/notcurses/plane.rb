@@ -2396,7 +2396,9 @@ module Notcurses
           next if line.empty?
 
           line_graphemes = write_graphemes(line, (graphemes if line == str))
-          long_pieces!(ptr, text_segments(line, line_graphemes).map(&:first)) if line.bytesize > Util::MAX_EGC_BYTES
+          if line.bytesize > Util::MAX_EGC_BYTES
+            text_segments(line, line_graphemes).each { |seg, _| long_pieces!(ptr, seg) }
+          end
           if !line.ascii_only? && zero_width_candidate?(line)
             columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
           end
@@ -4218,7 +4220,7 @@ module Notcurses
 
       if str.bytesize > Util::MAX_EGC_BYTES
         graphemes = write_graphemes(str, graphemes)
-        long_pieces!(ptr, text_segments(str, graphemes).map(&:first))
+        text_segments(str, graphemes).each { |seg, _| long_pieces!(ptr, seg) }
       end
       return [str, graphemes, nil] unless zero_width_candidate?(str)
 
@@ -4226,22 +4228,20 @@ module Notcurses
       [str, graphemes, zero_width_segments!(ptr, text_segments(str, graphemes), name)]
     end
 
-    # Rifiuta un testo con un pezzo che non entra nell'egcpool (ICH-794).
-    # segments sono le String che la scrittura passa al C ({#text_segments}): il
-    # pezzo del C può essere molto più lungo di un grapheme di Ruby, perché
-    # dopo un carattere Prepend (U+0600) il C unisce tutto il resto
-    # (egcpool.h:123). Un segmento ASCII ha solo pezzi da 1 byte. Quando il
-    # resto del segmento sta nel limite, nessun pezzo può più superarlo.
+    # Rifiuta seg, una String che la scrittura passa al C ({#text_segments}),
+    # se un suo pezzo non entra nell'egcpool (ICH-794). Il pezzo del C può
+    # essere molto più lungo di un grapheme di Ruby, perché dopo un carattere
+    # Prepend (U+0600) il C unisce tutto il resto (egcpool.h:123). Un segmento
+    # ASCII ha solo pezzi da 1 byte. Quando il resto del segmento sta nel
+    # limite, nessun pezzo può più superarlo.
     # @raise [ArgumentError] se un pezzo supera il limite (da {#nc_pieces})
-    def long_pieces!(ptr, segments)
-      segments.each do |seg|
-        rest = seg.bytesize
-        next if rest <= Util::MAX_EGC_BYTES || seg.ascii_only?
+    def long_pieces!(ptr, seg)
+      rest = seg.bytesize
+      return if rest <= Util::MAX_EGC_BYTES || seg.ascii_only?
 
-        nc_pieces(ptr, seg) do |piece, _width|
-          rest -= piece.bytesize
-          break if rest <= Util::MAX_EGC_BYTES
-        end
+      nc_pieces(ptr, seg) do |piece, _width|
+        rest -= piece.bytesize
+        break if rest <= Util::MAX_EGC_BYTES
       end
     end
 

@@ -274,8 +274,8 @@ module Notcurses
           view = Util.ptr_of(@plane, Plane, "plane")
           if str.bytesize > Util::MAX_EGC_BYTES
             # il testo intero prima della prima scrittura: un pezzo troppo lungo non lascia scritto quello che precede
-            long = str.each_grapheme_cluster.select { |g| g.bytesize > Util::MAX_EGC_BYTES }
-            Plane.instance_method(:long_pieces!).bind_call(@plane, view, long)
+            check = Plane.instance_method(:long_pieces!).bind(@plane)
+            str.each_grapheme_cluster { |g| check.call(view, g) }
           end
           cell = FFI::NcCell.new
           str.each_grapheme_cluster do |g|
