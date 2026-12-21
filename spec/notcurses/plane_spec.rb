@@ -2450,6 +2450,37 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-683, review mirata della PR #102: la misura dei pezzi larghi zero passa a nccell_load un EGC da 16 MiB + 1
+    # byte, che non entra nell'egcpool; con il pool vuoto egcpool_stash legge pool->pool NULL (egcpool.c:50-66) e il
+    # processo termina con SIGSEGV. In un processo figlio, con il timeout (regola 11).
+    it "la misura dei pezzi larghi zero rifiuta con PlaneError un EGC che non entra nell'egcpool, senza crash (ICH-683)" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          p = nc.stdplane.create_child(rows: 2, cols: 1, y: 0, x: 0)
+          p.putstr("X", y: 0, x: 0)
+          big = "a" + "\u0301" * 8_388_608 # 16 MiB + 1 byte, un solo EGC largo 1
+          # 16 MiB con segni di 3 byte: il limite del C cade a metà di un carattere
+          big3 = "e" + "\u20D0" * 5_592_405
+          { "puttext" => -> { p.puttext("漢\n" + big, y: 0) },
+            "putstr" => -> { p.putstr(big3, y: 0, x: 0) },
+            "check_text" => -> { p.check_text!(big, "t") } }.each do |name, call|
+            call.call
+            puts "#{name}: accettato"
+          rescue Notcurses::PlaneError => e
+            puts "#{name}: PlaneError #{e.message[/egcpool[^(]*/]}"
+          end
+          puts "cella #{p.at(y: 0, x: 0).egc} cursore #{p.cursor.inspect}"
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 60)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out).to include("puttext: PlaneError egcpool", "putstr: PlaneError egcpool")
+      expect(out).to include("check_text: PlaneError egcpool", "cella X cursore [0, 1]")
+    end
+
     # ICH-683: il candidato largo zero in coda a un segmento lungo si misura sul segmento intero.
     it "putstr rifiuta U+3164 in coda a 50 caratteri con larghezza zero e lascia il piano invariato (ICH-683)" do
       with_parent(rows: 1, cols: 80) do |p|
