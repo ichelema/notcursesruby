@@ -3,8 +3,7 @@
 - Data: 2026-10-26. Base: commit `e710a92` (Parte 0 applicata).
 - Stato: **approvato dall'utente il 2026-10-26** e implementato (commit `6c55106`…`692c455`). Le scelte con due
   letture valide (D1–D7) sono decise dall'utente (sezione 9) e il testo le applica. Le decisioni prese durante
-  l'implementazione sono nel codice e in [lezioni.md](lezioni.md); la storia della Fase 3 è in git
-  ([indice.md](indice.md), «Fuori da `memory/`»).
+  l'implementazione sono nel codice e in [lezioni.md](lezioni.md); la storia della Fase 3 è in git.
 
 ## Principi
 

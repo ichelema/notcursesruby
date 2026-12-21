@@ -1,8 +1,7 @@
 # Lezioni dei lotti
 
 Insidie del codice, dei test e delle review emerse dai lotti, da applicare ai lotti futuri. La storia di ogni lotto è
-in git, nelle PR e in Linear ([indice.md](indice.md), «Fuori da `memory/`»). Le lezioni diventate regole sono in
-[regole.md](regole.md) (regole 20–22 e 26–28).
+in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](regole.md) (regole 20–22 e 26–28).
 
 ## Glifi larghi, egcpool e celle
 

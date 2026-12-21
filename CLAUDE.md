@@ -1,10 +1,7 @@
 # CLAUDE.md — notcursesruby
 
 notcursesruby è il binding Ruby completo di notcurses 3.0.18, in Ruby puro sulla gem `ffi`: layer
-FFI raw, wrapper idiomatico e framework `Notcurses::UI`. Questo file contiene il workflow dei lotti
-e le procedure operative; le regole numerate su codice, API, test e qualità sono in
-[memory/regole.md](memory/regole.md). Il prossimo passo è in [handoff.md](handoff.md), i fatti del
-progetto sono in [memory/indice.md](memory/indice.md).
+FFI raw, wrapper idiomatico e framework `Notcurses::UI`. 
 
 ## Struttura delle cartelle
 
@@ -280,9 +277,7 @@ Trinity, collegato nel PATH come `git-bumpversion`).
 - Aggiorna il file del tema e non creare duplicati. Per un tema nuovo crea un file e aggiungi la sua
   riga all'indice.
 - Quando un fatto cambia, correggi la riga: la storia resta in git.
-- La storia dei lotti sta in git, nelle PR e in Linear: `memory/` tiene solo fatti durevoli. Come
-  leggere i file di storia rimossi è in [memory/indice.md](memory/indice.md), sezione «Fuori da
-  `memory/`».
+- La storia dei lotti sta in git, nelle PR e in Linear: `memory/` tiene solo fatti durevoli.
 - Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le procedure del workflow (vanno
   in questo file) e i segreti. Le regole numerate su codice, API, test e qualità stanno solo in
   `memory/regole.md`.

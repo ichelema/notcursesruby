@@ -78,8 +78,7 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
     spec differenziale;
   - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in [ambiente.md](ambiente.md);
   - Windows: non supportato (nomi `.dll` assenti in `ffi_lib`).
-- `RICONSEGNA.md` era la documentazione interna; è stato rimosso il 2026-11-23 (`git show 50e9edb:RICONSEGNA.md`,
-  [indice.md](indice.md), «Fuori da `memory/`»).
+- `RICONSEGNA.md` era la documentazione interna; è stato rimosso il 2026-11-23 (`git show 50e9edb:RICONSEGNA.md`).
 
 ## 3. YARD generato
 

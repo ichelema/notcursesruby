@@ -34,19 +34,6 @@ scrive la sezione «Metriche» di `/trinity:workflow:5_remove-worktree`, con un 
 
 ## Fuori da `memory/`
 
-- `RICONSEGNA.md`, rimosso il 2026-11-23: esito delle fasi 1–5, delle correzioni della revisione e dei lotti fino
-  all'8c. Il testo si legge con `git show 50e9edb:RICONSEGNA.md`.
-- Storia dei lotti e delle fasi, rimossa il 2026-11-24: cosa è successo in ogni lotto sta in git, nelle PR e in Linear.
-  I file si leggono con `git show f5ade53:<percorso>`, dove `f5ade53` è l'ultimo commit che li contiene.
-  - `memory/backlog-issue.md`: i capitoli dei lotti 1–9c e dello studio ICH-600.
-  - `memory/correzioni-review.md`: i 17 lotti della revisione del 2026-11-06 e ICH-465.
-  - `memory/review-2026-11-06.md`: la revisione completa, con ogni finding e la sua issue Linear.
-  - `memory/fase1-ffi-raw.md`: la Fase 1, layer FFI raw.
-  - `memory/fase2-wrapper-idiomatico.md`: la Fase 2, wrapper idiomatico.
-  - `memory/fase2-review.md`: la review della Fase 2.
-  - `memory/fase3-ui.md`: la Fase 3, `Notcurses::UI`.
-  - `memory/fase4-pacchetto-ci.md`: la Fase 4, pacchetto, YARD, coverage e CI.
-  - `memory/fase5-terminali-macos.md`: la Fase 5, Kitty, Ghostty e macOS.
 - [CHANGELOG.md](../CHANGELOG.md): una voce per ogni fix in `[Unreleased]`; al rilascio le voci passano sotto la
   versione (`CLAUDE.md`, «Rilascio»).
 - [.claude/skills/verify/SKILL.md](../.claude/skills/verify/SKILL.md): ricetta del verify con `ncvt` e dello script
