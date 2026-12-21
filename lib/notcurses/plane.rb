@@ -2387,8 +2387,7 @@ module Notcurses
         measured = lines.map do |line|
           next if line.empty?
 
-          line_graphemes = (graphemes if line == str)
-          line_graphemes ||= line.grapheme_clusters if !line.ascii_only? && line.match?(GRAPHEME_JOINERS)
+          line_graphemes = write_graphemes(line, (graphemes if line == str))
           if !line.ascii_only? && zero_width_candidate?(line)
             columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
           end
@@ -4352,12 +4351,22 @@ module Notcurses
     # @return [Array] [grapheme cluster o nil, pezzi, colonne dei pezzi, cols]
     # @raise [PlaneError] se cols è 1 e str ha un carattere largo 2
     def text_plan(str, graphemes, columns, cols)
-      graphemes ||= str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS)
+      graphemes = write_graphemes(str, graphemes)
       narrow_plane_text!(str, graphemes) if cols == 1
       segments = text_segments(str, graphemes)
       # le colonne di un grapheme già misurato da output_text! non si misurano di nuovo
       widths = segments.map { |seg, single| (single && columns&.[](seg)) || Util.segments_width(seg, [seg]) }
       [graphemes, segments, widths, cols]
+    end
+
+    # I grapheme cluster con cui {#text_segments} divide str per la
+    # scrittura: graphemes, se il chiamante li ha già, oppure quelli di str se
+    # ha caratteri che si legano; nil se ogni codepoint è un grapheme cluster.
+    # Una regola sola per {#text_plan} e per la misura delle righe di
+    # {#puttext}, che deve vedere gli stessi segmenti della scrittura
+    # (ICH-683).
+    def write_graphemes(str, graphemes)
+      graphemes || (str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS))
     end
 
     # Rifiuta str su un piano largo 1 colonna, se ha un carattere largo 2.
