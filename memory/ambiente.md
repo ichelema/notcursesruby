@@ -23,8 +23,7 @@
   macchine Linux x86_64: la VPS `infomaniak` (Arch Linux, hostname `ov-beb073`) e la macchina Linux locale (CachyOS).
   Il 2026-11-23 la sessione gira sulla VPS.
 - L'utente può indicare un percorso della VPS con il prefisso `/Infomaniak`, come lo vede da un'altra macchina: sulla
-  VPS `/Infomaniak/Dati/AI/Claude/hindsight-mod` è `/Dati/AI/Claude/hindsight-mod` (correzione dell'utente del
-  2026-11-23).
+  VPS `/Infomaniak/Dati/AI/Claude/hindsight-mod` è `/Dati/AI/Claude/hindsight-mod`.
 - notcurses 3.0.18 di sistema, con `/usr/lib/libnotcurses-ffi.so.3` (sulla VPS dal `pacman -Syu` del 2026-12-15). Ruby
   4.0.7 da mise. Una macchina ancora alla 3.0.17 (per esempio la CachyOS locale prima dell'aggiornamento) ha la suite
   rossa: i workaround dei campi privati si spengono.
@@ -66,7 +65,7 @@
   Per controllare il link usa `test -L <worktree>/notcurses/data`. Nei worktree i sorgenti C non ci sono: si
   leggono dal checkout principale (`<repo>/notcurses/src/`), in sola lettura.
 - notcurses 3.0.18 (uscita il 2026-12-05, pacchetto Arch `3.0.18-1` in `extra` dal 2026-12-13) è la sola versione
-  supportata dal lotto 47 (ICH-755, scelta dell'utente del 2026-12-15). `Plane#internals`, `Visual::Internal.buffer`
+  supportata dal lotto 47 (ICH-755). `Plane#internals`, `Visual::Internal.buffer`
   e `Reader#text_area` confrontano `Notcurses.lib_version_components` con `[3, 0, 18]`: con un'altra versione
   restituiscono `nil`, i workaround che leggono i campi privati si spengono senza avviso e `Visual#rotate` passa al
   percorso pixel per pixel. Le struct private (`internal.h`, `visual-details.h`, `reader.c`) sono uguali da `v3.0.17`
@@ -146,7 +145,7 @@
 - Container `archlinux:base` fissato per digest, snapshot `2026/12/14` dell'Arch Linux Archive (notcurses 3.0.18-1,
   ffmpeg 9.1-2; fino al lotto 46 `2026/10/26`, con la 3.0.17-3), Ruby da mise, matrice
   3.1.7, 3.2.11, 3.3.13, 3.4.12, 4.0.9 per due suite (`suite: [normal, random]`): 10 job, ognuno con una sola suite,
-  in parallelo (scelta dell'utente del 2026-11-28: una run dura quanto il job più lento con una suite, al posto di
+  in parallelo (una run dura quanto il job più lento con una suite, al posto di
   circa 10 minuti con le due suite in fila). Coverage, gem, YARD e RuboCop solo nel job «4.0.9, ordine normale».
 - Per una versione nuova di notcurses cambia in `ci.yml` `ARCH_SNAPSHOT` e il digest dell'immagine `archlinux:base`:
   la chiave della cache dei pacchetti cambia da sola. Insieme aggiorna lo SHA di `codecov/codecov-action` e il
@@ -170,7 +169,7 @@
 - La CI gira solo su Linux: l'utente ha escluso un job macOS (Fase 5). Dopo un cambio a `notcurses_stop` o a
   `Context#close`, esegui la suite a mano su macOS: i 2 esempi della chiusura del contesto passano su Linux anche
   senza il fix.
-- Non provati su macOS, per scelta dell'utente del 2026-12-13 (nessuna prova a mano prevista): il ripiego di ICH-610
+- Non provati su macOS (nessuna prova a mano prevista): il ripiego di ICH-610
   (`O_NONBLOCK` spento dopo l'init), `dup2` di ICH-630 e `towlower` di ICH-684, quest'ultimo neanche su musl.
 - Una CI rossa in circa 30 secondi su tutti i job indica di solito un guasto dell'infrastruttura, non il codice (lotto
   8b: `archive.archlinux.org` giù). Conferma con `gh run view <id> --log-failed` e controlla il servizio con `curl`.
@@ -219,7 +218,7 @@
   processo, ma non la propria riga.
 - Blast Radius (`~/.claude/mods/blast-radius`) lascia passare senza conferma un `rm -rf` sotto `~/.claude/tmp/`,
   anche su una variabile, se la variabile riceve un percorso letterale nella stessa riga di comando, all'inizio o
-  dopo `;` (modifica dell'utente del 2026-12-12; `V=$(mktemp …)`, `&&`, `|` e subshell restano in attesa). Un
+  dopo `;` (`V=$(mktemp …)`, `&&`, `|` e subshell restano in attesa). Un
   comando in attesa che l'utente conferma più tardi parte quando lui preme Yes, anche a lavoro andato avanti.
 - La finestra di AskUserQuestion copre il testo della risposta sopra: l'utente non vede una tabella scritta prima
   della domanda (lotto 46: due volte la risposta è stata «mostrami la tabella dei finding»). Una domanda che rimanda

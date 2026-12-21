@@ -84,7 +84,7 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
   nessun render mostra. Prima di ICH-605 ogni `append` ridisegnava la vista: 128 disegni per MB. Dopo, durante
   `App#run`, la vista si ridisegna una volta per render. `benchmark/fiber/run.rb pipe` con i default (16 MB, 5
   ripetizioni), handler `append`, prima e dopo: `threads` da 426 a 90 ms di CPU per MB (da 2,3 a 11,1 MB/s), `fibers`
-  da 385 a 9,0 ms per MB (da 2,6 a 110 MB/s). Obiettivo scelto dall'utente: `threads` ≤ 200 e `fibers` ≤ 20 ms per
+  da 385 a 9,0 ms per MB (da 2,6 a 110 MB/s). Obiettivo: `threads` ≤ 200 e `fibers` ≤ 20 ms per
   MB. Con i thread resta un disegno per render: i 90 ms per MB dipendono da circa 5 blocchi per giro del ciclo (387
   render per 2049 blocchi), e con un blocco per giro il costo torna verso 400 ms per MB.
 
@@ -127,4 +127,4 @@ ICH-602 (GVL delle scritture sul terminale, [studio-gvl.md](studio-gvl.md)) ([pi
   i modelli fanno 1,9–2,6 MB/s. Tasto → handler, mediane: 74–122 µs senza task e 81–106 µs con un task che dorme,
   sempre con il thread di input. Ctrl+C di kitty con un handler occupato: 100,5–101,9 ms con e senza task, come prima dello scheduler (D1).
 - La gem `async` 2.46.0 chiede Ruby ≥ 3.3; l'ultima versione per Ruby 3.1 è la 2.24.0. `async` e `io-event` sono MIT.
-  Scelta dell'utente del 2026-11-24: Async non diventa una dipendenza, lo studio sui Fiber la legge solo come spunto.
+  Async non diventa una dipendenza, lo studio sui Fiber la legge solo come spunto.

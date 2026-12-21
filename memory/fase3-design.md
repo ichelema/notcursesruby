@@ -1,8 +1,8 @@
 # Fase 3 — design: ciclo degli eventi, focus, resize e widget composti
 
 - Data: 2026-10-26. Base: commit `e710a92` (Parte 0 applicata).
-- Stato: **approvato dall'utente il 2026-10-26** e implementato (commit `6c55106`…`692c455`). Le scelte con due
-  letture valide (D1–D7) sono decise dall'utente (sezione 9) e il testo le applica. Le decisioni prese durante
+- Stato: **approvato** e implementato (commit `6c55106`…`692c455`). Le scelte con due
+  letture valide (D1–D7) sono nella sezione 9, e il testo le applica. Le decisioni prese durante
   l'implementazione sono nel codice e in [lezioni.md](lezioni.md); la storia della Fase 3 è in git.
 
 ## Principi
@@ -189,7 +189,7 @@ più vicino appartiene a un componente. I piani che non sono di un componente no
 mouse arrivano solo dopo `Context#mice_enable`, che serve un tty e l'applicazione chiama da sé; gli eventi sintetici
 (`Input.synthesize(Key::BUTTON1, y:, x:)`) funzionano anche su `/dev/null`.
 
-**Drag del mouse** (cattura del puntatore, ICH-457, scelte dell'utente del 2026-12-06). notcurses 3.0.17 perde il bit
+**Drag del mouse** (cattura del puntatore, ICH-457). notcurses 3.0.17 perde il bit
 del movimento (`in.c:610-620`): il movimento con un tasto premuto arriva come una nuova pressione dello stesso tasto.
 `App` tiene in `@held` i tasti BUTTON1..3 premuti, ognuno con il componente della sua prima pressione (ICH-283). Una
 pressione con il tasto già premuto va a `Component#offer_drag` di quel componente e dei suoi contenitori (default
@@ -206,7 +206,7 @@ focus della pressione, l'apertura di un `Dialog` e `release_capture` la fanno ca
 pronta solo alla fine (se il ridisegno solleva, il tasto resta premuto senza cattura); un rilascio e una pressione
 mandati dal ridisegno ne creano un'altra, che resta. Il movimento sale solo finché il tasto ha la stessa cattura. Se
 alla fine del cambio di focus il componente non è più visibile o nella radice attiva, la pressione e il resto del drag
-vanno solo a `on_input` (scelta dell'utente del 2026-12-13; la cattura cade anche se il componente torna visibile). Il rilascio libera il tasto prima dei callback (una pressione che
+vanno solo a `on_input` (la cattura cade anche se il componente torna visibile). Il rilascio libera il tasto prima dei callback (una pressione che
 mandano è un clic nuovo). Review della PR #62. Scartati: un predicato sull'evento dentro
 `offer_input` (ogni widget deve ignorarlo; `ListView` accetterebbe un indice negativo) e l'evtype `:repeat` (vuol dire
 autorepeat della tastiera). Un rilascio perso costa un clic. Sulla console Linux (gpm, senza rilasci) il drag non si
@@ -376,12 +376,12 @@ subito e non durante un layout successivo.
 | `Context#drain_input?` (nuovo) | il ciclo non deve leggere l'input di un contesto che lo scarta (`get` solleva `InputError`) |
 | `Context#no_winch_sighandler?` (nuovo) | il ciclo installa `trap('WINCH')` solo se notcurses non ha il proprio gestore |
 
-Scelta dell'utente (D6): predicati in `Context`. L'alternativa scartata erano due keyword di `EventLoop.new`
+Decisione D6: predicati in `Context`. L'alternativa scartata erano due keyword di `EventLoop.new`
 (`input:`, `trap_winch:`) da tenere coerenti a mano con le opzioni del contesto.
 
 La regione condivisa vale per `Visual.from_plane` e `Plane#as_rgba` (`y:`, `x:`, `rows:`, `cols:`). `Visual#blit`,
 `#geometry` e `#create_plane` tengono `begy:`, `begx:`, `leny:`, `lenx:` in pixel (`0` = fino al bordo), perché la
-scelta dell'utente riguardava le regioni lette da un piano.
+scelta riguardava le regioni lette da un piano.
 
 ## 8. Limiti e cose escluse
 
@@ -392,7 +392,7 @@ scelta dell'utente riguardava le regioni lette da un piano.
   lotto 13b (ICH-457) un componente lo riceve con `offer_drag` (paragrafo «Drag del mouse», sezione 2).
 - `post` senza limite di coda, salvo `queue_limit:` (sezione 5).
 
-## 9. Decisioni dell'utente (2026-10-26)
+## 9. Decisioni
 
 | Id | Scelta | Decisione | Alternativa scartata |
 | --- | --- | --- | --- |

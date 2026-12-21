@@ -1,7 +1,7 @@
 # Studio ICH-600 — Fiber al posto dei thread in `Notcurses::UI`
 
 - Data: 2026-11-24. Base: `master` `6923f2c`. Branch: `improvments/ICH-600-opus`.
-- Stato: **approvato dall'utente il 2026-11-24**, con le scelte D1–D6; D7 è del 2026-11-27 (ICH-606), D8 e D9
+- Stato: **approvato**, con le scelte D1–D6; D7 è di ICH-606, D8 e D9
   sono di ICH-607 (sezione 6). Il codice finale lo scrivono le issue di implementazione (sezione 7).
 - Prototipo e misure: `benchmark/fiber/` (`run.rb`, `app.rb`, `scheduler.rb`, `hook.rb`). ICH-606 ha tolto
   `fiber_app.rb` (si legge con `git show b855f39:benchmark/fiber/fiber_app.rb`), e da allora `run.rb` misura lo
@@ -243,7 +243,7 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
   `task.rb:298-304`): da provare nel lotto dello scheduler.
 - Le misure girano su un pty finto, non su Kitty o Ghostty.
 
-## 6. Decisioni dell'utente (2026-11-24)
+## 6. Decisioni
 
 | Id | Scelta | Decisione | Alternativa scartata |
 | --- | --- | --- | --- |
@@ -259,13 +259,13 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
 
 ## 7. Issue di implementazione
 
-Create in Linear il 2026-11-24 con la conferma dell'utente, in Backlog, priorità Low, collegate a ICH-600:
+Create in Linear il 2026-11-24, in Backlog, priorità Low, collegate a ICH-600:
 
 | Issue | Label | Contenuto | Relazioni |
 | --- | --- | --- | --- |
 | ICH-604 | Improvement | Guardia «blocking» dei callback C sincroni (punto 5). Fatta: PR #39, merge `185cb82` | blocca ICH-606 |
 | ICH-606 | Improvement | Scheduler di `EventLoop` (punti 1, 2, 7; D1, D4–D6), con `benchmark/fiber/run.rb` adattato al codice finale. Fatta: PR #40, merge `e524c00` | bloccata da ICH-604, blocca ICH-607 |
-| ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte dell'utente sono D8 e D9 (sezione 6) | bloccata da ICH-606 |
+| ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte sono D8 e D9 (sezione 6) | bloccata da ICH-606 |
 | ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio. Fatta: lotto 19, PR #48, merge `41a9e16` ([prestazioni.md](prestazioni.md)) | — |
 
 Su ICH-602 un commento riporta la misura dell'hook `blocking_operation_wait` (sezione 2).

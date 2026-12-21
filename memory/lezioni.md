@@ -62,14 +62,14 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   temporaneo) deve distinguere la fine naturale di un pezzo dal taglio: la review ha trovato un falso rifiuto
   quando il pezzo finiva proprio al taglio (`piece_ends_at?`). Con l'egcpool del piano quasi pieno ogni
   pezzo di più di 4 byte cerca il posto nel pool un byte per volta (`egcpool.c:56-90`): 8 ms per pezzo con 8 byte
-  liberi su 16 MiB, 0,8 ms con 64 byte liberi (lotto 35). Per `Menu` l'utente ha scelto di scrivere il costo nello
-  YARD e di non cambiare il codice.
+  liberi su 16 MiB, 0,8 ms con 64 byte liberi (lotto 35). Per `Menu` il costo è scritto nello YARD, senza cambi al
+  codice.
 
 ## Gestori trap, segnali e thread
 
 - Un gestore `trap` gira anche al ritorno dei metodi C e dentro i blocchi, e `Thread.handle_interrupt` non lo
   rinvia. I workaround che leggono i campi privati restringono le finestre, e lo YARD lo dice: per questo la regola 23
-  chiede di non rincorrere ogni finestra in review (decisione dell'utente nel lotto 2).
+  chiede di non rincorrere ogni finestra in review.
 - Nei filtri non usare `nonzero?` (guardia di ricorsione: `NameError` con un trap che lo chiama), ma `!= 0`.
 - In uno stato senza lock (`Guard`) un'eccezione di un `trap` arriva dopo ogni chiamata C, anche fuori dalle attese e
   dentro l'ensure. Scrivi il flag locale subito prima della chiamata C che descrive, mai dopo, e tieni la chiamata
@@ -84,7 +84,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
 - Prima di Ruby 3.4 `Thread.handle_interrupt` non rinvia l'`Interrupt` di SIGINT, e Ruby consegna le interruzioni al
   ritorno dei metodi C. Per un'operazione che deve sopravvivere a un secondo Ctrl+C serve uno stato condiviso
   recuperabile, non una variabile locale (schema `@claims` di `release_native!`) (lotto 5).
-- Con kitty `run` spegne il flag dei segnali di notcurses e lo lascia spento dopo `run` (scelta dell'utente, lotto 3).
+- Con kitty `run` spegne il flag dei segnali di notcurses e lo lascia spento dopo `run` (lotto 3).
 - Con la coda di input piena (8192 eventi) notcurses scarta il tasto nuovo (`in.c:523`). Sotto carico della CPU anche
   il Ctrl+C dopo 10000 tasti si è perso, di rado (commento su ICH-536, lotto 3).
 - Dopo uno scroll non riordinare il framebuffer da Ruby copiandolo e riscrivendolo: fra la copia e la scrittura un
@@ -235,7 +235,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `putstr` con gli accenti, e il benchmark completo da solo non distingueva il commit dal rumore.
 - Se subito dopo un push `gh run list --commit <sha>` è vuoto, aspetta che compaia la run (i command di Trinity la
   aspettano al massimo 10 minuti). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un
-  commit vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti
+  commit vuoto (`ci: retrigger CI`) l'ha fatta partire. Un job che fallisce al passo «Pacchetti
   dello snapshot» per un timeout di `archive.archlinux.org`, o al passo «Initialize containers» per il pull
   dell'immagine `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), o al passo «Submodule notcurses» per un
   timeout del clone da GitHub (lotto 59, `Connection timed out after 300100 milliseconds`), non dipende dal codice:
@@ -516,9 +516,9 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
 - Le scritture brevi non rilasciano il GVL, per non aprire altre occasioni di ingresso concorrente nel C (Fase 2). La
   scrittura del frame (`Context#render`, `#refresh`, `Plane#render_pile`, e `Plane#scrollup` e `#scrollup_child`
   sullo stdplane) lo rilascia dalla porta esclusiva di `Guard`, attiva di default e spenta da
-  `Context.new(release_gvl: false)` (ICH-609, scelte dell'utente del 2026-11-30; design in
+  `Context.new(release_gvl: false)` (ICH-609; design in
   [studio-gvl.md](studio-gvl.md), sezioni 4 e 6). La porta si chiude solo attorno a C che non può chiamare un callback
-  Ruby dell'utente (review della PR #50, scelta dell'utente del 2026-11-30 dopo il parere di `trinity:deep-reasoner`):
+  Ruby dell'utente (review della PR #50):
   un callback di resize che aspetta un altro thread che usa il wrapper bloccava il processo. `ncpile_render` gira
   fuori dalla porta; `refresh` e lo scroll dello stdplane tengono il GVL dopo il primo callback dell'utente
   (`Context#user_resize!`, flag monotono), e il rasterize anche con il gestore di SIGWINCH di notcurses
@@ -532,16 +532,16 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   scritture lunghe di `Direct` passano dalla porta dal lotto 25 (voce su ICH-612, più sotto).
 - Le righe che fanno scorrere lo stdplane rilasciano il GVL solo nell'EGC che va a capo, in una chiamata C sua (ciclo
   per EGC di `Plane#put_breaking_lines`; gemelle `_nogvl` di `putegc_yx`, `putc_yx` e `hline_interp`), e solo se
-  nessun altro thread ha lo stato `"run"` (ICH-611, scelta dell'utente del 2026-11-30, opzione (b), dopo il parere di
-  `trinity:deep-reasoner`). Scartati: il rilascio per ogni EGC (nessun vantaggio in più) e il rilascio anche con un
+  nessun altro thread ha lo stato `"run"` (ICH-611).
+  Scartati: il rilascio per ogni EGC (nessun vantaggio in più) e il rilascio anche con un
   thread che calcola, opzione (a): ogni a capo torna solo al turno del GVL, circa 5 s per 50 righe. Limite
   documentato, ICH-624: un thread appena creato o svegliato (`Queue#push`, `Thread#wakeup`) ha lo stato `"run"` e
   fa tenere il GVL alla riga. Un'eccezione asincrona arriva subito dopo l'EGC che va a capo: il testo resta scritto
   fino a lì; per il testo intero lo YARD consiglia `Thread.handle_interrupt(Object => :never) { plane.putstr(text) }`. Nel figlio di un `fork` la porta riparte vuota (hook di `Process._fork`, scelto al posto del
   controllo `Thread#alive?` nel ciclo di attesa).
 - Le scritture lunghe di `Direct` (`putstr` e `print_aligned` oltre `Direct::LONG_WRITE`, 1024 byte) rilasciano il
-  GVL senza una gemella `_nogvl` (ICH-612, scelte dell'utente del 2026-12-01, dopo il parere di
-  `trinity:deep-reasoner`): `Direct#write_text` chiama `ncdirect_putstr` con `""` per i colori, `ncdirect_flush`, poi
+  GVL senza una gemella `_nogvl` (ICH-612):
+  `Direct#write_text` chiama `ncdirect_putstr` con `""` per i colori, `ncdirect_flush`, poi
   `IO#write` sul fd dato da `fileno` (Fase 1, approvato), dentro `Guard.exclusive` e alla condizione di ICH-611
   (nessun altro thread in `"run"`). La keyword è `Direct.new(release_gvl: true)`. Una `SignalException` interrompe
   subito la scrittura (`SignalException => :immediate` attorno all'attesa e a `IO#write`): senza, da Ruby 3.4 un
@@ -549,11 +549,11 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   approvato: Ruby non li distingue senza `trap`). Scartati, con le misure in [studio-gvl.md](studio-gvl.md),
   sezione 10: la gemella `_nogvl` di `ncdirect_putstr` (perde testo con EINTR), un open separato dell'output senza
   `fileno` (su un file regolare sovrascrive il testo), `pthread_sigmask` attorno alla gemella, i pezzi con
-  `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati
-  per scelta dell'utente, secondo la regola 23 ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»).
+  `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati,
+  secondo la regola 23 ([bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati»).
 - `FFI.free` è `ncpalette_free` di libnotcurses-core (`attach_function :free, :ncpalette_free, [:pointer], :void`;
-  ICH-483, scelta dell'utente del 2026-12-06: cambio della Fase 1 approvato, dopo i pareri di
-  `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). `ncpalette_free` è solo `free(p)`
+  ICH-483: cambio della Fase 1 approvato).
+  `ncpalette_free` è solo `free(p)`
   (`notcurses.c:2594-2596`; nel binario è `jmp *free@GOT`), quindi arriva all'allocatore del processo anche con
   `LD_PRELOAD`; la `free` cercata con `dlsym()` nell'handle di libc è sempre quella di glibc. Così le note `ALLOC` del
   layer FFI («liberare con free()») e la convenzione «`char*` del chiamato da liberare con `FFI.free`» sono vere.
@@ -562,15 +562,15 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `ncwcsrtombs`) e `FFI.free` come metodo Ruby (`NcPalette.new(nil)` alloca una struct, e cambiano i conteggi di
   `coverage_spec`). Trappola: `coverage_spec.rb` vede `free` «usata» solo per il testo `FFI.free` nel commento di
   `Util.free`; se il testo sparisce, la spec fallisce.
-- `Direct#close` scarica gli stream della libc con `fflush(NULL)` prima di spostare il fd 1 su `/dev/null` (ICH-560,
-  scelte dell'utente del 2026-12-02: cambio della Fase 1 approvato per `attach_function :fflush`). Scartato
+- `Direct#close` scarica gli stream della libc con `fflush(NULL)` prima di spostare il fd 1 su `/dev/null` (ICH-560:
+  cambio della Fase 1 approvato per `attach_function :fflush`). Scartato
   `fflush(stdout)`: serve anche il simbolo `stdout`, che su macOS si chiama `__stdoutp`. Limiti scritti nello YARD di
   `Direct#close`, non corretti per scelta: il testo si perde se lo stdout rifiuta la scrittura; `close` aspetta con il
   GVL se uno stream è fermo (2,8 s misurati con una pipe piena; un SIGINT fa uscire `close` con `Interrupt` e quel
   testo si perde); `fflush(NULL)` tocca anche gli stream che `Direct` non usa, e se uno rifiuta la scrittura glibc
   ne scarta il buffer (finding della review, corretto solo nel testo).
-- `Direct#mute_stdout!` e `#unmute_stdout!` spostano il fd 1 con `dup2` della libc, non con `IO#reopen` (ICH-630,
-  scelta dell'utente del 2026-12-10: cambio della Fase 1 approvato per `attach_function :dup2`). Prototipo con uno
+- `Direct#mute_stdout!` e `#unmute_stdout!` spostano il fd 1 con `dup2` della libc, non con `IO#reopen` (ICH-630:
+  cambio della Fase 1 approvato per `attach_function :dup2`). Prototipo con uno
   scrittore fermo sul fd 1, 20 corse per versione: `IOError` in 20 su 20 con `IO#reopen` su Ruby 3.1.7 e 3.4.12, 0
   su 4.0.7; con `dup2` 0 su tutte. Scartato: il limite scritto nello YARD. Un -1 di `dup2` diventa `SystemCallError`
   (`Direct#dup2!`): ignorato nello spostamento (lo stop avviene con il fd 1 al suo posto), esce da `close` nel
@@ -578,16 +578,16 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   della PR #73). Un fd 1 in sola lettura resta com'è, come prima. Il rollback dell'init (`undo` di
   `Direct#initialize`) ha ancora l'ordine vecchio: ICH-688.
 - `Direct#stream` con `:pixel` e frame di altezze diverse ha un esito definito e documentato, senza cambi al codice
-  (ICH-567, scelta dell'utente del 2026-12-02): dopo un frame alto quanto lo schermo i frame successivi partono
+  (ICH-567): dopo un frame alto quanto lo schermo i frame successivi partono
   dalla riga 0 dello schermo, sui due modelli di terminale. Scartato: riportare i frame bassi sulla riga di contenuto
   del primo. `stream` non può sapere di quanto è scorso lo schermo, perché dopo un bitmap sull'ultima riga il cursore
   è nello stesso punto sui terminali che scorrono e su quelli che non scorrono. Il ritorno sulle righe del primo
   frame non è garantito, ma capita (dalla riga 0 senza scorrimento).
-- Ordine delle righe dopo uno scroll (ICH-214, lotto 28, scelte dell'utente del 2026-12-02 e del 2026-12-03): il
+- Ordine delle righe dopo uno scroll (ICH-214, lotto 28): il
   wrapper corregge l'ordine, non rifiuta l'operazione, e non aggiunge `PlaneError` per i piani che hanno fatto
   scroll. Usa funzioni pubbliche del C e scrive solo interi nei campi privati: `logrow` e, dal giro di fix della
-  review, la colonna `x` del cursore (nessuna funzione pubblica rimette il cursore a `x == colonne`; scrittura
-  confermata dall'utente il 2026-12-13, ICH-638 chiusa). Il framebuffer non viene copiato né
+  review, la colonna `x` del cursore (nessuna funzione pubblica rimette il cursore a `x == colonne`; ICH-638
+  chiusa). Il framebuffer non viene copiato né
   riscritto da Ruby e la Fase 1 non cambia. Prima di un resize e di `autogrow = true` il wrapper fa due resize del C,
   il primo con una colonna in più: i callback di resize dei figli girano due volte in più e vedono la larghezza
   intermedia (approvato). `FadeContext` lega i colori alle righe in memoria: dopo uno scroll la riga nuova prende i
@@ -604,7 +604,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   (ICH-735) e piani che il C crea durante la chiamata, come il piano temporaneo `copy` della rotazione (ICH-734).
   Una spec con un callback di resize controlla che il callback sia partito: un piano R x 2R ruota nelle stesse
   dimensioni e il C non chiama i callback (`notcurses.c:870-873`).
-- Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58, scelte dell'utente del 2026-12-03):
+- Widget `Tabbed`, `Tree` e `Menu` (lotto 10, PR #58):
   - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
     wrapper non mette un callback di resize sul piano del chiamante.
   - `Tree` (ICH-221), riga del fuoco: scorrimento minimo. Il fuoco resta nella riga dell'ultimo disegno; se lì non
@@ -618,7 +618,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
     sezioni a destra, `offer_input` per le sezioni a destra e le sezioni a sinistra che il C sposta perché non
     entrano (due criteri aggiunti alla issue). Un clic su un separatore, su una voce disabilitata o fuori dalle voci
     restituisce `false` senza chiamare il C.
-- Sezioni di `Menu.new` (lotto 35, ICH-640, PR #71, scelte dell'utente del 2026-12-09). `Menu.new` solleva
+- Sezioni di `Menu.new` (lotto 35, ICH-640, PR #71). `Menu.new` solleva
   `ArgumentError` prima della chiamata C per le sezioni che fanno fallire `write_header`
   ([bug-notcurses.md](bug-notcurses.md), tabella «Widget A»):
   - Una sola sezione dopo `:right`. Scartati: ammettere altre sezioni che entrano in 2 colonne (nomi attaccati, e il
@@ -626,7 +626,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   - Tre controlli sui nomi delle sezioni, non sulle voci: nessun pezzo di larghezza zero, la lettera della
     scorciatoia nella colonna del suo grapheme, al massimo 1 MiB in tutto (`Menu::SECTION_NAMES_MAX_BYTES`).
     Scartata la prova di `write_header` su un piano gemello: circa 40 righe del C da rifare in Ruby.
-  - Regola della scorciatoia (lotto 38, ICH-684, PR #74, scelte dell'utente del 2026-12-11). Il lotto 35 rifiutava
+  - Regola della scorciatoia (lotto 38, ICH-684, PR #74). Il lotto 35 rifiutava
     ogni nome con colonne per codepoint diverse da `ncstrwidth`, anche un nome in hindi con Alt+F. Ora
     `Menu#find_letter` rifà `mbstr_find_codepoint` con `FFI.towlower` (aggiunta al layer FFI con l'approvazione
     dell'utente, regola 1) e `Menu#piece_column` dà la colonna del pezzo della lettera: il nome è rifiutato solo se
@@ -639,9 +639,9 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
     in Ruby in `offer_input` (si perde la sottolineatura); un ramo per il locale non UTF-8 (irraggiungibile, e il
     consiglio «shortcut: nil» non vale lì); `nc_pieces` lineare (serviva un cambio FFI: fatto nel lotto 65).
     Fuori perimetro: il genitore più stretto della barra (ICH-689) e le scorciatoie delle voci (ICH-690).
-  - Il costo di `Menu#check_zero_width!` era quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
-    scriverlo nello YARD. Dal lotto 65 `nc_pieces` è lineare (1,5 s invece di 11,3 s per un nome di 1 MiB).
-- Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
+  - Il costo di `Menu#check_zero_width!` era quadratico se un codepoint ha `wcwidth` ≤ 0, e lo YARD lo diceva.
+    Dal lotto 65 `nc_pieces` è lineare (1,5 s invece di 11,3 s per un nome di 1 MiB).
+- Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59):
   - Chiusura (ICH-459): `Component#close`, `Dialog#close` e `Container#close_parts` usano `Util.run_steps`: ogni
     passo e ogni figlio si chiudono anche dopo un'eccezione, anche `Interrupt` e `SystemExit`, o un `throw`. Vince la
     prima uscita: la prima eccezione, anche se dopo dei passi escono con `throw`; senza eccezioni prima, il primo
@@ -666,15 +666,15 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `from:` in `Plane` l'inizio della sfumatura; `Direct#print_aligned` resta separato, perché `Direct#putstr` rispecchia
   la primitiva non allineata (review della Fase 2).
 - Durante `App#run` `LogView#append` e `#clear` non disegnano: segnano la vista (`App#redraw_later`) e
-  `App#render_frame` la ridisegna una volta prima del render (ICH-605, scelta dell'utente del 2026-11-28, dopo il
-  parere di due deep-reasoner). Scartati: un timer di 60 draw al secondo dentro `LogView` (seconda politica di frame)
+  `App#render_frame` la ridisegna una volta prima del render (ICH-605).
+  Scartati: un timer di 60 draw al secondo dentro `LogView` (seconda politica di frame)
   e un draw più economico senza rinvio (al massimo il 20%: il 75% del draw è `ncplane_putstr_yx`). Il limite dei render
-  senza un task pronto è ICH-614, che riapre la scelta di ICH-606: politica scelta dall'utente il 2026-12-13, ogni
+  senza un task pronto è ICH-614, che riapre la scelta di ICH-606: ogni
   render rispetta `max_fps` e un render rimandato parte anche senza eventi nuovi (timer).
 - Il callback FFI può riprendere il GVL, ma `rb_rescue2` di ruby-ffi intercetta le eccezioni e non i trasferimenti
   `throw`, `break`, `return`: l'`ensure` del trampolino resta obbligatorio (review della Fase 2).
-- `EventLoop#background` (ICH-608, scelte dell'utente del 2026-11-29; ICH-619, lotto 36, scelte del 2026-12-09 e
-  del 2026-12-10): il job controlla la cancellazione leggendo un byte di memoria nativa (`Job.cancelled?`), senza un
+- `EventLoop#background` (ICH-608; ICH-619, lotto 36):
+  il job controlla la cancellazione leggendo un byte di memoria nativa (`Job.cancelled?`), senza un
   secondo thread nel suo Ractor. Il job scrive il suo id in un pipe per processo e restituisce il risultato come
   valore finale del Ractor, che passa senza copia; il thread di consegna, uno per processo, lo prende con `take` su
   Ruby 3.x, solo a Ractor finito (`inspect` finisce con `terminated>`, ripiego dopo 1 s), e con `value` su 4.0.
@@ -684,7 +684,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   toglie dai due registri e non libera più il byte (`Job#abandon`, `autorelease = false`). Scartati: la maschera
   `handle_interrupt` (su 3.1–3.3 non rinvia l'Interrupt di un segnale), la classe dell'eccezione come prova
   dell'avvio, il solo byte nel registro fino all'id ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D5–D9).
-- `FdPlane#close` e i metodi di testo (ICH-227, lotto 12, scelte dell'utente del 2026-12-05). `Plane#puttext` fa
+- `FdPlane#close` e i metodi di testo (ICH-227, lotto 12). `Plane#puttext` fa
   tutti i controlli del testo prima della prima scrittura C, come `Plane#putstr`: una `close` li ferma prima che
   scrivano, mai a metà testo. Scartate: una maschera `Thread.handle_interrupt(Object => :never)` nei thread di
   lettura di `FdPlane` e `Subprocess`, e la sola correzione dello YARD. `Reader`, `Cell` e `box` restano senza
@@ -692,14 +692,14 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   l'autogrow mentre il callback di resize Ruby di un figlio aspetta (quell'attesa è del blocco). Per il secondo,
   dopo il parere di `trinity:deep-reasoner`, scartate la crescita del piano prima della scrittura (per `putstr`
   serve scrivere il testo due volte) e il rinvio del `kill` attorno al callback (`close` fa `join` senza scadenza);
-  la strada che lo toglierebbe, il rinvio dei callback dell'utente a fine scrittura (ICH-647), è scartata
-  dall'utente il 2026-12-13: cambia un comportamento approvato, e il limite resta. Dentro
+  la strada che lo toglierebbe, il rinvio dei callback dell'utente a fine scrittura (ICH-647), è scartata:
+  cambia un comportamento approvato, e il limite resta. Dentro
   `handle_interrupt(:never)` `close` aspetta anche un callback di resize che aspetta: lo YARD lo dice. La larghezza
   che il piano ha alla chiamata è il vincolo di `puttext`: una riga più larga è rifiutata prima di scrivere, anche
   se un callback di resize allargherebbe il piano durante la scrittura (su `master` in quel caso la riga entrava).
   `wrap_lines` misura la parola intera e la scrittura i pezzi di `text_plan`: per pochi testi Unicode le due misure
   non coincidono, e vale quella della scrittura.
-- Limite della coda di `EventLoop#post` (ICH-231, lotto 13, PR #61, scelte dell'utente del 2026-12-05). Keyword
+- Limite della coda di `EventLoop#post` (ICH-231, lotto 13, PR #61). Keyword
   `queue_limit:` di `EventLoop.new` e `App.new`, da 1 a 2**31 - 1, default `nil` (nessun limite). Con il limite la
   coda è una `SizedQueue`: `post` da un altro thread attende un posto, anche con `run` fermo (fino al run
   successivo); dal thread del ciclo (quello dell'ultimo `run`, anche dopo la sua fine) e in un gestore `trap`, in
@@ -715,7 +715,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   scritti nello YARD: un thread che riempie la coda prima di chiamare `run` si blocca; mentre arrivano blocchi oltre
   il limite, un altro thread può accodare per un momento oltre il limite (26 blocchi su 70658 su Ruby 3.1.7, 0 su
   3.4.12 e 4.0.7, review della PR #61).
-- Drag del mouse con cattura del puntatore (ICH-457, lotto 13b, PR #62, scelte dell'utente del 2026-12-06; design in
+- Drag del mouse con cattura del puntatore (ICH-457, lotto 13b, PR #62; design in
   [fase3-design.md](fase3-design.md), sezione 2, «Drag del mouse»). Metodo separato `Component#offer_drag`, default
   false; il rilascio va a `offer_input` del componente catturato; una cattura interrotta (chiuso, nascosto, `Dialog`
   aperto) manda il resto del drag solo a `on_input`, anche se il componente torna visibile; un movimento consumato non
@@ -727,14 +727,14 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   non uno `Struct`: l'elenco dei rilasci in consegna la toglie con `Array#delete`, che confronta con `==`). Nasce
   prima di `change_focus`, è pronta solo dopo, e il rilascio la tiene raggiungibile durante i callback: così il
   codice dell'utente che gira in mezzo (il `draw` del cambio di focus, il callback del rilascio) non può farla
-  tornare dopo averla fatta cadere. Scelta dell'utente del 2026-12-13: se dopo `change_focus` il componente della
+  tornare dopo averla fatta cadere. Se dopo `change_focus` il componente della
   pressione non è più visibile o nella radice attiva, pressione e drag vanno solo a `on_input`. Lezioni delle 3
   review della PR #76: un controllo che scarta un evento fa cadere anche lo stato legato a quell'evento (la cattura
   della pressione scartata), non solo il destinatario; dopo `change_focus` un metodo pubblico restituisce il focus
   reale (`@focused`), perché i ridisegni dell'utente possono chiudere o cambiare il candidato (`focus_next` e
   `focus_prev`), mentre Tab resta consumato se c'era un candidato (`focus_key` chiama `cycle_focus`).
-- Chiusure da un gestore `trap` e Fiber sospesi (ICH-540 e ICH-541, lotto 31, PR #66, scelte dell'utente del
-  2026-12-07 dopo il parere di `trinity:deep-reasoner`). ICH-540, «Rinvio + errore»: da un gestore che ha interrotto
+- Chiusure da un gestore `trap` e Fiber sospesi (ICH-540 e ICH-541, lotto 31, PR #66).
+  ICH-540, «Rinvio + errore»: da un gestore che ha interrotto
   un'operazione del thread principale (`Guard.deferral` risponde `:fiber`, dal lotto 42; prima era
   `Guard.interrupting?`: sonda `Mutex.new.synchronize` più `running_here?`),
   `Plane#close`, `Plane#family_destroy` e `Widget#close` vanno in coda (`Guard.later`) e girano nella forma immediata
@@ -751,8 +751,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   Fiber in `@ops` (un Fiber antenato riprende su memoria liberata, +48–50 ns per `Guard.run`); `Fiber#kill` (solo
   da Ruby 3.3); lo stop nell'hook `at_exit`; per `Reel`, una `Guard.run` solo attorno ai passi C (double free a metà
   di `wipe`). Lo stesso difetto in altri metodi che distruggono è ICH-671.
-- Distruzione del visual all'uscita di `visual_guard` (ICH-668, lotto 34, PR #70, scelta dell'utente del 2026-12-09
-  dopo i pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). L'`ensure` di `visual_guard` rinvia
+- Distruzione del visual all'uscita di `visual_guard` (ICH-668, lotto 34, PR #70).
+  L'`ensure` di `visual_guard` rinvia
   `ncvisual_destroy` con `Guard.defer` quando il thread è dentro un'altra operazione del wrapper
   (`Guard.running_here?(own: own_runs)`), e non rimette in coda un visual già distrutto. `running_here?(own:)` non
   conta le `own` `Guard.run` del chiamante: `Visual#stream` passa `own_runs: 1`, perché apre la sua `Guard.run`
@@ -765,8 +765,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `Visual#close`: dentro un'altra operazione del thread la distruzione va in coda anche se quell'operazione non usa
   il visual. Il Fiber nuovo nel gestore e il trap mentre un altro thread usa il visual li chiude ICH-682 (voce
   sotto).
-- Ogni metodo di `Visual` occupa il visual (ICH-682, lotto 41, PR #77, scelta dell'utente del 2026-12-13 dopo i
-  pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). Strada «PIN completo»: ogni metodo d'istanza
+- Ogni metodo di `Visual` occupa il visual (ICH-682, lotto 41, PR #77).
+  Strada «PIN completo»: ogni metodo d'istanza
   che usa il puntatore lo legge solo dentro `visual_guard`, dentro la sua `Guard.run` (`decode` e `decode_loop` usano
   solo `visual_guard`, senza `Guard.run`); un `close` da un altro thread,
   da un gestore `trap`, o da un Fiber o un thread creato dal gestore, trova `@in_use` non vuoto e lascia la
@@ -783,8 +783,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   YARD; l'opzione B, `own_runs: 1` nei pin nuovi (indeboliva 6 esempi di ICH-668). Limite nello YARD: un Fiber
   sospeso dentro un metodo del visual tiene il visual e il close del contesto fino alla ripresa. Lo stesso difetto
   per `Plane#close` lo chiude ICH-725 (voce sotto).
-- Chiusure di piani e widget con un'operazione di altri in corso (ICH-725, lotto 42, PR #78, scelte dell'utente del
-  2026-12-13 dopo i pareri di `trinity:deep-reasoner` e `litellm-bridge:deep-reasoner`). Strada «Rinvio, due code»:
+- Chiusure di piani e widget con un'operazione di altri in corso (ICH-725, lotto 42, PR #78).
+  Strada «Rinvio, due code»:
   `Guard.deferral` risponde `nil` (chiusura subito), `:fiber` (gestore con la `run` interrotta sulla sua pila: va in
   `Guard.later`, come ICH-540) o `:idle` (un'operazione in corso non è sulla pila del chiamante, e il chiamante è in
   un trap o in un thread non principale: `Guard.defer_idle` mette un `Guard::IdleJob` nella coda `@pending`, eseguito
@@ -800,7 +800,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   stderr: chi svuota la coda è un'operazione estranea. Ordine fra le due code: un lavoro aspetta solo le chiamate di
   `later` chieste prima di lui (`IdleJob#after`, non riscritto da una richiesta ripetuta), e `Guard.resume` esegue i
   lavori pronti dopo ogni chiamata di `later`. Costo: `putegc("x")` invariato (36,3–36,7 ms sul branch, 35,1–36,5 ms
-  su `master` con `benchmark/plane_writes.rb`). Limiti nello YARD, accettati dall'utente: un Fiber o un Enumerator
+  su `master` con `benchmark/plane_writes.rb`). Limiti nello YARD: un Fiber o un Enumerator
   creato fuori dal gestore e ripreso dentro chiude subito; un gestore diretto chiude alla fine della sua operazione
   anche se un altro thread usa il piano (resta ICH-540); un thread può entrare in un'operazione fra il controllo e
   la distruzione; con un altro thread dentro un'operazione un `Widget#close` chiesto prima da un Fiber nuovo aspetta
@@ -810,21 +810,20 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `drop_planes` che solleva per ogni operazione di altri (28 `ContextError` su 40 da un thread in un'app che
   disegna); l'errore della distruzione a riposo che esce dall'operazione che svuota la coda. La stessa finestra
   nella pulizia di `Widget#close_now` è ICH-733.
-- `Context#drop_planes` lascia aperti i `Visual` (ICH-726, lotto 46, PR #82, scelta dell'utente del 2026-12-15):
+- `Context#drop_planes` lascia aperti i `Visual` (ICH-726, lotto 46, PR #82):
   `close_children(except: Visual)` chiude solo i figli con un piano (widget e `UI::App`); un `ncvisual` non tiene
   piani (`visual-details.h:22-29`), e `Context#close` lo distrugge ancora prima di `notcurses_stop`. Limite nello
-  YARD, accettato dall'utente: un altro thread che chiama `drop_planes` mentre un visual disegna su un piano diverso
+  YARD: un altro thread che chiama `drop_planes` mentre un visual disegna su un piano diverso
   dallo stdplane (`Visual#blit`, o `Visual#stream` con `plane:` fra due frame) fa disegnare il C su un piano
   distrutto; prima la chiusura del visual lo trasformava in `ClosedError`, per caso. Scartati: il solo YARD che dice
   che `drop_planes` chiude anche i visual; un `ContextError` di `drop_planes` con un visual in uso (copre solo i
   visual e lascia aperta la corsa).
-- Glifo di arrivo dopo una scrittura fallita con l'egcpool pieno (ICH-591, lotto 29, PR #64, scelta dell'utente del
-  2026-12-06). Strada B: `Plane#restore_glyph!` riscrive un EGC di più di 4 byte con una sola copia nel pool
+- Glifo di arrivo dopo una scrittura fallita con l'egcpool pieno (ICH-591, lotto 29, PR #64).
+  Strada B: `Plane#restore_glyph!` riscrive un EGC di più di 4 byte con una sola copia nel pool
   (`Plane#put_egc_colored`; [bug-notcurses.md](bug-notcurses.md), tabella «Piani»), e non costa niente quando la
   scrittura riesce. Scartata la prova su una copia del piano con `Plane#rehearse!`: +20% su un EGC da 6 MB e circa
   3 volte su 50 emoji ZWJ in un piano 60x200 (misure su `master` del 2026-12-06).
-- Coniugati indiani su Kitty e limite in byte delle righe di `LogView` (ICH-590 e ICH-596, lotto 32, PR #67, scelte
-  dell'utente del 2026-12-07):
+- Coniugati indiani su Kitty e limite in byte delle righe di `LogView` (ICH-590 e ICH-596, lotto 32, PR #67):
   - ICH-590: limite documentato più un metodo esplicito, `Notcurses.break_conjuncts(text)`, che l'applicazione
     chiama solo su Kitty (su Ghostty peggiora il testo: lo YARD lo dice); nessuna scrittura del wrapper cambia il
     testo da sola ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»). Scartati: ZWNJ automatico solo su Kitty,
@@ -835,20 +834,20 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
     `trinity:deep-reasoner`). Oltre il limite restano gli ultimi byte del testo dopo l'ultimo `"\r"`; scartato
     tenere l'inizio della riga.
 - Blit e stream `:pixel` su un piano esistente (lotti 43 e 44, PR #79 e #80):
-  - ICH-681 (scelte dell'utente del 2026-12-13 e del 2026-12-14): sul piano in rotazione il blit `:pixel` è
+  - ICH-681: sul piano in rotazione il blit `:pixel` è
     rifiutato prima del C con il `PlaneError` di `Context#check_not_rotating!`
     (`Visual::Internal.keeping_glyphs_whole`); scartato documentare il limite come non supportato. `Visual#stream`
     è nel fix, anche se la issue nominava solo `Visual#blit`, con la sua guardia
     (`Visual::Internal.stream_not_rotating!`). Restano permessi i blitter di celle e il blit `:pixel` con
     `child: true` ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
-  - ICH-636 (scelte dell'utente del 2026-12-14): perimetro «dentro il piano». `y:` e `x:` simbolici allineano il
+  - ICH-636: perimetro «dentro il piano». `y:` e `x:` simbolici allineano il
     bitmap dentro l'area che il piano aveva prima del blit, come i blitter di celle e `child: true`
     ([bug-notcurses.md](bug-notcurses.md), tabella «Visual»); per allineare nel genitore serve `child: true` sul
     genitore. Scartati: correggere solo `:top` e `:left`; l'allineamento nel genitore, come dice il commento del C
     (`visual.c:1044-1047`). Se un callback di resize di un figlio sposta il piano durante il blit o un frame dello
     stream, sugli assi simbolici vale l'area di prima (`Visual::Internal.moved_since`); scartato: il move del
     callback ridefinisce l'origine.
-- Margini dei piani con notcurses 3.0.18 (lotto 49, PR #85, scelte dell'utente del 2026-12-15):
+- Margini dei piani con notcurses 3.0.18 (lotto 49, PR #85):
   - ICH-757: `Plane.build_options` passa `NCPLANE_OPTION_MARGINALIZED` al C, che calcola dimensioni e posizione e
     scrive `margin_b` e `margin_r` nel piano; scartato tenere il calcolo in Ruby. `@margins` resta per
     `Plane#resize_marginalized` e `Plane#duplicate` (`ncplane_dup` crea la copia senza il flag). Con la 3.0.17 il piano
@@ -860,7 +859,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
     oggi (scambia il difetto della radice di ICH-759 con un altro, prima del primo render); il callback nativo
     (SIGSEGV durante la rotazione, scelta di ICH-637). Chi vuole la semantica del C la ottiene con un callback suo
     ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
-- Fine del media di un visual da file (ICH-748, lotto 50, PR #86, scelte dell'utente del 2026-12-15). Strada B:
+- Fine del media di un visual da file (ICH-748, lotto 50, PR #86). Strada B:
   `Visual#blit`, `#create_plane`, `#resize` e `#stream` disegnano l'ultimo frame, che il wrapper rimette valido con
   `ncvisual_resize_noninterpolative` alle stesse misure (copia esatta, una volta: circa 6 ms per 1920x1080, 25 ms
   per 3840x2160), come prometteva già lo YARD di `decode`. Scartati: un `VisualError` prima del C (cambiava la
@@ -869,7 +868,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   rgba), dove il C libera anche i pixel a fine media, li corregge ICH-763 (voce sotto). Uno stream
   fermato dal blocco, da un'eccezione o da un errore di un callback non copia il frame: la copia azzera la durata
   del frame e anticipa lo stream successivo.
-- Pixel del decoder (ICH-763, lotto 53, PR #89, scelta dell'utente del 2026-12-17). Strada: copia. Se il campo
+- Pixel del decoder (ICH-763, lotto 53, PR #89). Strada: copia. Se il campo
   privato `owndata` è falso, `Visual#own_pixels!` copia i pixel con `ncvisual_resize_noninterpolative` alle stesse
   misure prima di ogni `decode` e `decode_loop` e dopo ogni frame di `stream` che continua (mai con uno stream
   fermato dal blocco). Ordine: copia, poi il segno di ICH-748, poi il C: con il segno prima, un gestore `trap` che
@@ -879,7 +878,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   buffer di ffmpeg (`av_buffer_ref`: Fase 1 e layout privati di ffmpeg) e un `VisualError` dopo la fine (contro la
   scelta di ICH-748). Finestre `trap` nello YARD di `decode` (regola 23): un gestore che durante la copia decodifica
   lo stesso visual fino all'ultimo frame, o che lo ridimensiona o ruota (la copia usa le misure lette prima).
-- Controllo `:pixel` di `Visual#create_plane` (ICH-764, lotto 54, PR #90, scelte dell'utente del 2026-12-18). Strada:
+- Controllo `:pixel` di `Visual#create_plane` (ICH-764, lotto 54, PR #90). Strada:
   Fase 2. `create_plane` non chiama più `ncvisualplane_create` (crea il piano e fa subito il blit) ma ne esegue i
   passi: `ncplane_create` o `ncpile_create`, `ncvisual_geom` sul piano nuovo e sulla regione ritagliata,
   `check_pixel_fit!` se il blitter è `:pixel`, `refresh_frame!`, `ncvisual_blit`. Senza un blit riuscito l'`ensure`
@@ -890,8 +889,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   larghezza solo con lo scaling (`:stretch`, `:scale`, `:scale_hires`, che il C tratta come `:scale`,
   `visual.c:352`, `373`): senza scaling (`:none`, `:none_hires`) `ncvisual_geom` rifiuta un bitmap che non entra
   nel piano, contando una riga in più con `pxoffy` e una colonna in più con `pxoffx` (`visual.c:327-339`).
-- Geometria rifiutata nei disegni su un piano esistente (ICH-769, lotto 56, PR #92, scelte dell'utente del
-  2026-12-18). `Visual::Internal.keeping_glyphs_whole` solleva `VisualError` con `Visual::Internal::GEOMETRY_FAILED`,
+- Geometria rifiutata nei disegni su un piano esistente (ICH-769, lotto 56, PR #92).
+  `Visual::Internal.keeping_glyphs_whole` solleva `VisualError` con `Visual::Internal::GEOMETRY_FAILED`,
   il testo di `create_plane`, quando `ncvisual_geom` fallisce, e il disegno C non parte: `ncvisual_blit` (anche
   dentro `ncblit_bgrx` e `ncblit_rgb_loose`, `blit.c:1408-1467`) rifarebbe lo stesso calcolo e ripeterebbe la riga
   di log. Vale per `Visual#blit(plane:)` senza `child:` e per i quattro `Visual.blit_*`. Un messaggio per percorso:
@@ -904,8 +903,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   Fuori dal lotto: `Visual#stream` senza `plane:` ha lo stesso difetto (ICH-775).
 - I controlli dei valori dell'utente usano `Integer ===`, `Float ===`, `Symbol ===` e `NilClass ===` (`Module#===`,
   che un oggetto non può ingannare), non `is_a?`: un oggetto che ridefinisce `is_a?(Integer)` arrivava al C, e
-  ruby-ffi ne chiama `to_int` nella conversione degli argomenti, dopo la lettura dei puntatori (lotto 57, ICH-773,
-  scelta dell'utente del 2026-12-18; scartato restituire `Integer(value)`, perché i chiamanti che ignorano il ritorno
+  ruby-ffi ne chiama `to_int` nella conversione degli argomenti, dopo la lettura dei puntatori (lotto 57, ICH-773;
+  scartato restituire `Integer(value)`, perché i chiamanti che ignorano il ritorno
   passerebbero ancora il finto al C). I messaggi d'errore di questi controlli leggono la classe con `Util.class_name`
   (`Kernel#class` e `Module#to_s` con `bind_call`) e mostrano una `String` con `String#inspect` legato, senza chiamare
   metodi dell'argomento. `Util.float!` resta duck-typed (accetta `ActiveSupport::Duration` e un `Delegator` che si
@@ -914,7 +913,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   (`Util.missing_on?`). Scartati nelle review della PR #93: `Numeric ===` (accettava una sottoclasse che nega
   `is_a?(Numeric)`), `Kernel ===` (rifiutava i `Delegator`) e `Kernel#respond_to?` legato (rifiutava un `to_f` servito
   da `method_missing`). Le altre vie in cui codice dell'utente gira fra `to_ptr` e il C le tratta il lotto 62 (ICH-789).
-- Dal lotto 60 (ICH-780, scelte dell'utente del 2026-12-19) i controlli condivisi non chiamano metodi dell'argomento:
+- Dal lotto 60 (ICH-780) i controlli condivisi non chiamano metodi dell'argomento:
   `NilClass ===` al posto di `nil?` (un `nil?` che mente saltava la validazione, e `y || -1` passava l'oggetto al C),
   `String ===`, `Cell ===`, `Plane ===` e `klass ===` al posto di `is_a?`. `Util.string!` restituisce sempre una
   copia fatta con `String.new(value)`, che non chiama metodi dell'argomento (provato su Ruby 3.1.7 e 4.0.7 con
@@ -927,7 +926,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `EventLoop#background`; il prezzo è che un `prepend` globale dell'utente su `String#inspect` gira nei messaggi
   (scartato: serve una monkey patch del core). `Klass ===` prova la classe, non i metodi: le sottoclassi di `Cell` e
   i `Plane` con metodi singleton li tratta il lotto 62 (voce sotto).
-- Dal lotto 62 (ICH-789, PR #98, scelte dell'utente del 2026-12-20) un oggetto del wrapper ricevuto come argomento, o
+- Dal lotto 62 (ICH-789, PR #98) un oggetto del wrapper ricevuto come argomento, o
   salvato da un argomento (il piano di un widget, di `FadeContext`, di `FdPlane`), si legge senza i suoi metodi: il
   puntatore con `Util.ptr_of` (`klass ===` e poi `Resource#to_ptr` legato), il contesto con `Util.context_of`, e le
   misure e le operazioni con la FFI diretta su quel puntatore (`ncplane_dim_yx`, non `plane.dims`). Così un `to_ptr`,
@@ -939,11 +938,11 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `transfer_to`: due `ProgBar.new` con `def plane.transfer_to(_) = nil` danno ancora SIGSEGV) e ogni metodo
   ridefinito su self, sul contesto e sul proprietario. Scartati: le letture legate senza FFI diretta (il `to_ptr` di
   self girava dentro `dims` e `dim_x`) e la difesa anche su self (circa 440 siti, costo su ogni scrittura). Costo
-  misurato: `putc` passa da 48 a 60 ms su 12 000 chiamate, 108 ms con una sottoclasse di `Cell`. Non diventano issue
-  (scelta dell'utente del 2026-12-20): le note dei reviewer sui piani dei widget restituiti all'utente
+  misurato: `putc` passa da 48 a 60 ms su 12 000 chiamate, 108 ms con una sottoclasse di `Cell`. Non diventano issue:
+  le note dei reviewer sui piani dei widget restituiti all'utente
   (`Tabbed#content_plane`, `Tablet#plane`), su `Plane#==` (chiama `other.closed?`), su `Input#==` (non valida il
   ritorno di `to_ffi`) e su `EventLoop#key_id` (`key.ord`).
-- Librerie fissate al caricamento (ICH-737, lotto 61, scelte dell'utente del 2026-12-19). Con lo stop rinviato
+- Librerie fissate al caricamento (ICH-737, lotto 61). Con lo stop rinviato
   all'uscita (Fiber sospeso in un callback chiamato dal C, ICH-541) il thread di input di notcurses resta in `ppoll`
   (`in.c:2562`); la pulizia finale di Ruby libera gli handle di ffi, che chiama `dlclose` (ffi 1.17.4
   `DynamicLibrary.c` `library_free`, non su Apple), e poi chiude gli IO: l'hangup di un pty posseduto dal processo

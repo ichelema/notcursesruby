@@ -1,11 +1,10 @@
 # Fase 4 — design: pacchetto, YARD generato, coverage e CI
 
-Data: 2026-10-27. Base: `f8a23a5` (dopo ICH-229, merge `4906a35`). Stato: **approvato dall'utente il 2026-10-27**.
+Data: 2026-10-27. Base: `f8a23a5` (dopo ICH-229, merge `4906a35`). Stato: **approvato**.
 
-La Fase 4 rende il progetto installabile e controllato in automatico. Non aggiunge funzionalità al binding. Le scelte
-segnate con «utente» sono state decise dall'utente con AskUserQuestion il 2026-10-27.
+La Fase 4 rende il progetto installabile e controllato in automatico. Non aggiunge funzionalità al binding.
 
-## 0. Scelte dell'utente
+## 0. Scelte
 
 | Scelta | Decisione |
 | --- | --- |
@@ -16,7 +15,7 @@ segnate con «utente» sono state decise dall'utente con AskUserQuestion il 2026
 | Test grafici su un terminale vero | in una fase successiva |
 | Documentazione YARD | artifact della CI, nessuna pubblicazione |
 | `examples/` nella gem | sì |
-| Coverage (richiesta aggiunta dall'utente) | SimpleCov come in Switchyard; report come artifact, riepilogo del job e Codecov |
+| Coverage | SimpleCov come in Switchyard; report come artifact, riepilogo del job e Codecov |
 | Layer FFI nella coverage | escluso dal totale |
 | Soglie della coverage | come Switchyard: righe 98 %, ogni file 90 %; spec nuove per superare 98 % |
 | Codecov | l'utente attiva il repository su Codecov e crea il secret `CODECOV_TOKEN`; il workflow ha solo lo step |
@@ -47,7 +46,7 @@ submodule, `spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.
 configurazione del repository.
 
 **`Notcurses::VERSION`:** cambia da `'0.2.0'` a `'0.1.0'` in `lib/notcurses/version.rb`. È l'unico cambio di
-comportamento in `lib/`, approvato dall'utente con la scelta della versione. Nessuna spec confronta la stringa
+comportamento in `lib/`, approvato con la scelta della versione. Nessuna spec confronta la stringa
 `0.2.0`; `handoff.md` la cita e va aggiornato.
 
 ### Controllo automatico del pacchetto
@@ -117,7 +116,7 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
 
 ## 4. Coverage
 
-Richiesta dell'utente, sul modello di Switchyard (`simplecov` 0.22, `simplecov-cobertura` 3.0, Codecov).
+Sul modello di Switchyard (`simplecov` 0.22, `simplecov-cobertura` 3.0, Codecov).
 
 - **Dipendenze:** `simplecov ~> 0.22` e `simplecov-cobertura ~> 3.0` nel gruppo `:test` del `Gemfile` (regola 12).
 - **Avvio:** file nuovo `spec/support/coverage.rb`, caricato solo con `bundle exec rspec --require

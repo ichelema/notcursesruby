@@ -64,8 +64,8 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   LC_ALL=C.UTF-8 timeout -k 5 -s KILL 300 $G/bin/rspec -I lib spec/... < /dev/null
 ```
 
-- Il gate esegue la suite con la coverage e la suite casuale **in parallelo** (scelta dell'utente del 2026-11-24).
-  Dal 2026-12-13 (scelta dell'utente) `bin/pspec` divide ogni suite in processi: con 4
+- Il gate esegue la suite con la coverage e la suite casuale **in parallelo**.
+  `bin/pspec` divide ogni suite in processi: con 4
   processi la suite passa da 408 s a 107–113 s (5 corse su 5 verdi in ordine casuale, 4 CPU), perché molte spec
   aspettano pty, processi figli e terminali lenti con la CPU libera; il limite è `plane_spec.rb` (108 s da solo). La
   coverage dei processi si unisce con `SimpleCov.collate` (profilo `notcurses` di

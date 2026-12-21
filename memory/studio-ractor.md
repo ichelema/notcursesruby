@@ -1,7 +1,7 @@
 # Studio ICH-601 — calcolo parallelo in Ractor per le applicazioni di `Notcurses::UI`
 
 - Data: 2026-11-28. Base: `master` `223d451`. Branch: `improvments/ICH-601-opus`.
-- Stato: scelte D1–D5 **approvate dall'utente il 2026-11-28** (sezione 6). Implementato da ICH-608 (lotto 20, PR #49,
+- Stato: scelte D1–D5 **approvate** (sezione 6). Implementato da ICH-608 (lotto 20, PR #49,
   merge `4519af5`) in `lib/notcurses/ui/job.rb` e `EventLoop#background`, con due cambi del 2026-11-29: la
   cancellazione usa un byte di memoria nativa (punto 4) e il risultato passa per copia, non con `move: true` (punto 5).
   ICH-619 (lotto 36, PR #72, merge `c532d4f`) ha cambiato il canale e il risultato: pipe e valore finale del Ractor,
@@ -221,7 +221,7 @@ thread di input (InputReader, invariato)
    riceveva un secondo thread nel Ractor del job, e quel thread costa (fatti 13–17): il flag si alza entro un quanto
    (fino a 100 ms), l'`exit` del processo con un job al lavoro dura circa 1 s, ogni Ractor resta vivo circa 1 s dopo
    la consegna, e su Ruby 3.x il job non può attendere un suo Ractor annidato; `kill` e `join` del thread si bloccano
-   su 3.4.12 (fatto 16). **Scelta di ICH-608 (utente, 2026-11-29):** un byte di memoria nativa, senza secondo thread.
+   su 3.4.12 (fatto 16). **Scelta di ICH-608:** un byte di memoria nativa, senza secondo thread.
    `Job#cancel` scrive in un `FFI::MemoryPointer` di 1 byte nel Ractor principale; il job legge lo stesso byte con
    `Ractor.make_shareable(FFI::Pointer.new(address))`, in sola lettura (una scrittura solleva `invalid memory
    write`). Il registro dei job tiene vivo il byte fino al messaggio finale del job. Misure (ffi 1.17.4 su 3.1.7,
@@ -275,7 +275,7 @@ thread di input (InputReader, invariato)
 - Il flag nativo della cancellazione con ffi 1.16.0 e su architetture diverse da x86_64.
 - La causa nella VM del blocco di ICH-619 (senza `ptrace` non c'è lo stack dei processi fermi).
 
-## 6. Decisioni dell'utente (2026-11-28)
+## 6. Decisioni
 
 | Id | Scelta | Decisione | Alternativa scartata |
 | --- | --- | --- | --- |
@@ -283,15 +283,15 @@ thread di input (InputReader, invariato)
 | D2 | Versioni | Ruby 3.1–4.0 con un solo codice; lo YARD scrive le differenze di tempo su 3.x | solo Ruby 4.0, con un errore su 3.x |
 | D3 | Errori del job | `on_error:` facoltativo, solo `StandardError`, nel thread del ciclo; senza `on_error:` esce da `run`; dopo `cancel` si scarta. Consigliata da `trinity:deep-reasoner` e `gpt-bridge:deep-reasoner` in modo indipendente | esce sempre da `run`; il blocco riceve `\|risultato, errore\|` |
 | D4 | Chiusura | all'uscita di `run` i job ricevono `cancel` e il risultato si scarta; `run` non li attende | `run` attende i job |
-| D5 (2026-12-09, ICH-619) | Canale | id in un pipe per processo e valore finale del Ractor: `take` su 3.x a Ractor finito, `value` su 4.0 | `Ractor::Port` su 4.0 e coda di `Ractor.main` su 3.x (scelta del 2026-11-28); pipe con `Marshal`; `take` subito dopo l'id |
+| D5 (2026-12-09, ICH-619) | Canale | id in un pipe per processo e valore finale del Ractor: `take` su 3.x a Ractor finito, `value` su 4.0 | `Ractor::Port` su 4.0 e coda di `Ractor.main` su 3.x (scelta precedente); pipe con `Marshal`; `take` subito dopo l'id |
 | D6 (2026-11-29) | Cancellazione | byte di memoria nativa letto dal job con `Notcurses::UI::Job.cancelled?` | secondo thread del prototipo con i limiti nello YARD; nessun controllo nel job |
-| D7 (2026-12-09, ICH-619) | Risultato | valore finale senza copia; Thread, IO, Mutex e memoria nativa non supportati | per copia su tutte le versioni (scelta del 2026-11-29); `move` su 4.0 |
+| D7 (2026-12-09, ICH-619) | Risultato | valore finale senza copia; Thread, IO, Mutex e memoria nativa non supportati | per copia su tutte le versioni (scelta precedente); `move` su 4.0 |
 | D8 (2026-11-29) | Blocco su 3.3/3.4 | limite in YARD e `CHANGELOG`, canale nuovo in ICH-619 (fatto nel lotto 36) | canale con pipe nella PR #49 |
 | D9 (2026-12-10, ICH-619) | Avvio interrotto | ogni eccezione dell'avvio annulla il job, lo toglie dai due registri e non libera più il byte della cancellazione | maschera `handle_interrupt` (su 3.1–3.3 non rinvia l'Interrupt di un segnale); «uno `StandardError` lo toglie, un'interruzione lo annulla»; solo il byte nel registro fino all'id |
 
 ## 7. Issue di implementazione
 
-Creata in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, priorità Low, collegata a ICH-601:
+Creata in Linear il 2026-11-28, in Backlog, priorità Low, collegata a ICH-601:
 
 | Issue | Label | Contenuto |
 | --- | --- | --- |

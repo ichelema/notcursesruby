@@ -35,7 +35,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 5. Nomi Ruby: `snake_case`, suffisso `?` per i predicati, nessun prefisso `nc` o `notcurses_`.
 6. Ogni ritorno C che indica un errore (-1 o NULL) diventa un'eccezione con un messaggio chiaro.
 7. Le opzioni con un default sono keyword arguments. `spec/notcurses/api_spec.rb` controlla le regole 5 e 7.
-8. `define_method` e `method_missing` sono vietati, anche in `spec/` (scelta dell'utente del 2026-12-19): nelle spec
+8. `define_method` e `method_missing` sono vietati, anche in `spec/`: nelle spec
    i metodi generati si scrivono come testo con `module_eval`, come in `spec/integration/gvl_spec.rb`.
 9. Ogni metodo pubblico ha un commento YARD con `@param`, `@return` e `@raise`.
 10. Dipendenze runtime: solo la gem `ffi`. Ruby >= 3.1.
@@ -91,12 +91,11 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 23. Una review prova l'egcpool pieno (EGC da 6 MB), i piani con bitmap su un pty finto (sixel e Kitty:
     `bitmap_plane_script` in `spec/integration/pty_spec.rb`), i piani che hanno fatto scroll, le metà sinistre
     orfane, i callback di resize che cambiano il piano e i gestori `trap`. Non rincorre ogni finestra dei gestori
-    `trap`: i workaround che leggono i campi privati restringono le finestre, e lo YARD lo dice (decisione
-    dell'utente nel lotto 2).
+    `trap`: i workaround che leggono i campi privati restringono le finestre, e lo YARD lo dice.
 24. Un reviewer esegue rspec con `mise -C "<rev-path>" x -- bundle exec rspec ...`, senza `cd`, scrive i file di
     appoggio solo in `<rev-path>/.review-tmp/` e non usa `rm`. Non esegue la suite completa: esegue le spec dei file
     del diff e quelle del codice che li usa, anche con Ruby 3.1.7 e 3.4.12 quando il diff tocca Fiber, thread o
-    Unicode. La suite completa l'hanno già eseguita il gate e la CI (scelta dell'utente del 2026-11-28). Prima di
+    Unicode. La suite completa l'hanno già eseguita il gate e la CI. Prima di
     rimuovere un worktree di review in cui sono girati script su terminali muti, chi lo rimuove controlla con
     `pgrep` i processi orfani fermi nell'init.
 25. Dopo una prova su un terminale vero, per esempio Kitty, il terminale torna pulito: modo del tty, schermo normale,

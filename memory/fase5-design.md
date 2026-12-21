@@ -1,13 +1,12 @@
 # Fase 5 — design: blitter su un terminale vero e macOS
 
-Data: 2026-11-15. Base: `667e5bc`. Stato: **approvato dall'utente il 2026-11-15**.
+Data: 2026-11-15. Base: `667e5bc`. Stato: **approvato**.
 
 La Fase 5 prova i blitter grafici su un terminale vero e porta il binding su macOS. Non aggiunge funzionalità al
 binding. Risultati delle prove della Parte 1, ambiente e problemi: [ambiente.md](ambiente.md), [comandi.md](comandi.md)
-e [punti-aperti.md](punti-aperti.md). Le scelte segnate
-con «utente» sono state decise dall'utente con AskUserQuestion il 2026-11-15.
+e [punti-aperti.md](punti-aperti.md).
 
-## 0. Scelte dell'utente
+## 0. Scelte
 
 | Scelta | Decisione |
 | --- | --- |

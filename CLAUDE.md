@@ -159,7 +159,7 @@ sono in [memory/regole.md](memory/regole.md).
   cambiate anche con `bin/spec31` (regola 21). Prova sulla superficie ogni consiglio
   nuovo nei messaggi d'errore, nello YARD o nel `CHANGELOG` (regola 22): elenca nel piano di
   `2_work-issue` i consigli e come provarli.
-- **Dopo un round di fix della review** (scelta dell'utente del 2026-12-13): niente gate locale. In locale
+- **Dopo un round di fix della review**: niente gate locale. In locale
   esegui le spec dei file del diff del round e quelle del codice che li usa (come la regola 24),
   `bin/mutate` sui mutanti dei fix con un confine (regola 28), `bin/spec31` se il round tocca grapheme
   o Unicode (regola 21) e `bundle exec rubocop`; poi fai il push. Il gate del round è la CI (suite con
@@ -180,7 +180,7 @@ sono in [memory/regole.md](memory/regole.md).
   e il classificatore dei permessi blocca il merge fatto dal modello («Merge Without Review») anche
   con il sì dell'utente: chiedi all'utente di eseguire `gh pr merge <n> --merge`. Questa richiesta
   prevale su «Non proporre comandi di merge» di `3_independent-review` e `4_review-fix-loop`.
-- **Review di una macchina a stati** (scelta dell'utente del 2026-12-13): se il lotto aggiunge o cambia una macchina
+- **Review di una macchina a stati**: se il lotto aggiunge o cambia una macchina
   a stati, la prima review è `4_review-fix-loop`, al posto di `3_independent-review` (lotto 40: 3 giri di fix con la
   review mirata).
 - **Review**: `4_review-fix-loop` lancia di default una review con `trinity:reviewer` (Fable) e una
@@ -190,7 +190,7 @@ sono in [memory/regole.md](memory/regole.md).
   [memory/regole.md](memory/regole.md).
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un
   worktree di lotto usa `--force` solo se il worktree ha in più il submodule `notcurses` e
-  `git status` è vuoto (scelta dell'utente del 2026-11-08); negli altri casi chiedi conferma
+  `git status` è vuoto; negli altri casi chiedi conferma
   all'utente. Con il link di `notcurses/data` ([memory/ambiente.md](memory/ambiente.md)) il
   submodule nei worktree non serve. Nei worktree di review rimuovi con `git worktree remove`,
   senza `--force`.

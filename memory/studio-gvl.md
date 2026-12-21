@@ -4,7 +4,7 @@
 - Stato: implementato da ICH-609 (lotto 21, PR #50), ICH-611 (lotto 22, PR #51), ICH-610 (lotto 23, PR #52) e
   ICH-612 (lotto 25, PR #54). Le sezioni 1–7 sono lo studio e il design di partenza; il codice finale è descritto nelle
   sezioni 8–10, che prevalgono dove si contraddicono.
-- Perimetro (scelta dell'utente del 2026-11-28): tutte le scritture sul terminale, anche quelle di `Direct`.
+- Perimetro: tutte le scritture sul terminale, anche quelle di `Direct`.
 - Prototipo e misure: `benchmark/gvl/` (`term.rb`, `run.rb`, `app.rb`, `facts.rb`, `facts_app.rb`, `scroll.rb`,
   `scroll_app.rb`; uso nell'intestazione di ogni file). `gate.rb` ha solo i contatori della porta di
   `lib/notcurses/guard.rb` (sezione 8). Nello studio nessun cambio in `lib/`: il modo `blocking` ridichiara le funzioni
@@ -282,7 +282,7 @@ esclusiva (`gvl_spec.rb`, «un fork mentre un altro thread scrive il frame senza
 figlio»; `Guard.reset_gate_after_fork`).
 - Kitty, Ghostty, ssh e macOS: le misure girano su un pty finto su Linux.
 
-## 6. Decisioni dell'utente (2026-11-28)
+## 6. Decisioni
 
 | Id | Scelta | Decisione | Alternativa scartata |
 | --- | --- | --- | --- |
@@ -294,7 +294,7 @@ figlio»; `Guard.reset_gate_after_fork`).
 
 ## 7. Issue di implementazione
 
-Create in Linear il 2026-11-28 con la conferma dell'utente, in Backlog, collegate a ICH-602:
+Create in Linear il 2026-11-28, in Backlog, collegate a ICH-602:
 
 | Issue | Label | Priorità | Contenuto | Relazioni |
 | --- | --- | --- | --- | --- |
