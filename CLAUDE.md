@@ -52,8 +52,8 @@ Quando l'utente chiede di riprendere:
 
 ## Workflow di un lotto
 
-Un lotto è un gruppo di issue corrette in un worktree, un branch e una PR. Le issue sono nel
-progetto Linear `notcursesruby` (team `ICH`): per leggerle e cambiarle usa la skill
+Un lotto è un gruppo di issue risolte insieme, con un solo worktree, un solo branch e una sola PR.
+Le issue sono nel progetto Linear `notcursesruby` (team `ICH`): per leggerle e cambiarle usa la skill
 `trinity:linear`. L'ordine dei lotti e i gruppi sono in [memory/piano.md](memory/piano.md); i
 criteri per comporre un lotto e le note delle issue in
 [memory/fase-backlog.md](memory/fase-backlog.md). Le regole vincolanti sono in
