@@ -238,8 +238,8 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
 - Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
   controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
   issue.
-- Dopo il merge con `Refs` l'automazione di Linear ha lasciato la issue a In Progress (per ICH-463 l'aveva portata a
-  Done): lo stato Blocked l'ha messo la sessione.
+- Dopo il merge con `Refs` l'automazione di Linear ha lasciato la issue a In Progress (ICH-463 era andata a Done per
+  la frase «close ICH-463» nel corpo della PR #27): lo stato Blocked l'ha messo la sessione.
 
 ## Consegne della fase
 

@@ -191,8 +191,10 @@
 - Le issue della revisione (ICH-441…ICH-475) hanno `Problem`, `Acceptance criteria` e `Required tests`; per
   ICH-214…ICH-232 il formato non è controllato.
 - L'automazione GitHub → Linear cambia lo stato delle issue citate da una PR. Con un `Refs ICH-<n>` nel corpo una
-  issue fuori dal lotto va a In Progress (lotto 2 della revisione; lotto 6 con ICH-542). ICH-463, con l'ID nel nome
-  del branch, è andata a In Progress e a Done anche con `Refs` (lotto 4).
+  issue fuori dal lotto va a In Progress (lotto 2 della revisione; lotto 6 con ICH-542). Con l'ID nel nome del
+  branch e solo `Refs` la issue non si chiude (PR #55, ICH-542: collegamento `contributes`). ICH-463 è andata a
+  Done al merge della PR #27 (lotto 4) per la frase «close ICH-463» nel corpo: Linear legge una magic word anche
+  dentro la prosa (controllo in Linear del 2026-12-21).
 - Una regola di `.claude/settings.local.json` permette le mutation di Linear (`issueCreate`, `issueUpdate`,
   `issueRelationCreate`, `commentCreate`) se il comando inizia esattamente con
   `python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation`, senza variabili prima e
