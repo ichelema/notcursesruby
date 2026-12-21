@@ -187,15 +187,11 @@ sono in [memory/regole.md](memory/regole.md).
   `gh pr checks <n> --watch`. Prima di mostrare il report della review guarda l'esito: un check
   rosso va nel report insieme ai finding, e il round di fix lo corregge (regola «Fallimento
   inatteso»). Prima di chiedere il merge segui la CI fino alla fine. `2_work-verify` non la aspetta.
-- **Merge**: chiedi il merge all'utente (regola 13) solo quando valgono tre condizioni: CI verde
-  sull'ultimo commit della PR (regola 17), nessun `FAIL` o `BLOCKED` aperto del verify, nessun
-  finding BLOCKER o HIGH aperto della review. Se un fix arrivato dopo il verify cambia quello che si
-  vede (schermo, messaggi, consigli della regola 22), rilancia prima `2_work-verify` sull'ultimo
-  commit. Nel lavoro interattivo nessun comando attiva l'auto-merge, e il classificatore dei permessi
-  blocca il merge fatto dal modello («Merge Without Review») anche con il sì dell'utente: chiedi
-  all'utente di eseguire `gh pr merge <n> --merge`. Questa richiesta prevale su «Non proporre comandi
-  di merge» di `3_independent-review` e `4_review-fix-loop`. Dopo il merge Linear porta le issue a
-  Done.
+- **Merge**: quando valgono le «Condizioni di merge» di `3_independent-review` e la regola 17,
+  chiedi il merge all'utente (regola 13). Nel lavoro interattivo nessun comando attiva l'auto-merge,
+  e il classificatore dei permessi blocca il merge fatto dal modello («Merge Without Review») anche
+  con il sì dell'utente: chiedi all'utente di eseguire `gh pr merge <n> --merge`. Questa richiesta
+  prevale su «Non proporre comandi di merge» di `3_independent-review` e `4_review-fix-loop`.
 - **Review di una macchina a stati** (scelta dell'utente del 2026-12-13): se il lotto aggiunge o cambia una macchina
   a stati, la prima review è `4_review-fix-loop`, al posto di `3_independent-review` (lotto 40: 3 giri di fix con la
   review mirata).
