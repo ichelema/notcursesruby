@@ -102,7 +102,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
     rimuovere un worktree di review in cui sono girati script su terminali muti, chi lo rimuove controlla con
     `pgrep` i processi orfani fermi nell'init.
 25. Dopo una prova su un terminale vero, per esempio Kitty, il terminale torna pulito: modo del tty, schermo normale,
-    cursore visibile, immagini kitty cancellate (regola 16 della Fase 5).
+    cursore visibile, immagini kitty cancellate.
 26. Una modifica di `2_work-simplify` che cambia come il wrapper legge o scrive memoria C (campi privati,
     `get_bytes`, `put_bytes`, `read_bytes`, framebuffer, egcpool, buffer di un `ncvisual`) confronta prima e dopo:
     quante letture dello stato C, quale codice Ruby sta fra una lettura e l'uso del dato (lì gira un gestore

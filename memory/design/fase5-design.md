@@ -14,7 +14,7 @@ binding. Risultati delle prove della Parte 1, ambiente e problemi: [comandi.md](
 | Cosa controllano | blitter e capacità; `Direct#render_image :pixel` e `Direct#stream`; tasti del lotto 7 con `kitty @ send-key` (solo Kitty); pausa facoltativa per il controllo a vista |
 | Attese | tabella esatta per terminale (valori di notcurses 3.0.18); un rilevamento diverso fa fallire l'esempio; un terminale che non è Kitty né Ghostty va in skip |
 | `Util.timespec` (punto aperto 1) | rimosso nella PR della Parte 2, con una voce in `CHANGELOG.md` |
-| Flusso di lavoro (dal prompt) | branch `test/fase5-linux` e `test/fase5-macos`, una PR per parte; merge confermato dall'utente |
+| Flusso di lavoro | branch `test/fase5-linux` e `test/fase5-macos`, una PR per parte; merge confermato dall'utente |
 
 ## 1. Come si controlla l'esito
 
@@ -109,7 +109,7 @@ rimozione: suite completa, coverage, `yard stats --list-undoc` al 100 %.
 5. Prove grafiche: `NC_GRAPHICS=1 bundle exec rspec spec/graphics` in Kitty e Ghostty; controllo a vista con
    `NC_GRAPHICS_HOLD`; i controlli manuali del lotto 7 (Shift+1) con gli script della Parte 1.
 6. Suite completa con `gtimeout` (o il `PATH` di coreutils); le spec legate a Linux vanno in skip con il motivo o
-   diventano portabili (regola 17 della Fase 5).
+   diventano portabili.
 
 Rischio noto per macOS: notcurses spegne sestanti e ottanti se `wcwidth` della libc non conosce i glifi
 (`termdesc.c:1065-1075`). Se la libc di macOS non conosce U+1FB38, i sestanti risultano assenti anche in Kitty e
