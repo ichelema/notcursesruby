@@ -247,6 +247,11 @@ Trinity, collegato nel PATH come `git-bumpversion`).
 - Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le procedure del workflow (vanno
   in questo file) e i segreti. Le regole numerate su codice, API, test e qualità stanno solo in
   `memory/regole.md`.
+- Scrivi una regola o una decisione senza dire chi l'ha presa e quando: niente «scelta dell'utente
+  del <data>», «confermato dall'utente il <data>» o «dopo i pareri di …», in `memory/` e in questo
+  file. Come fonte basta il rimando a lotto, issue, PR o commento su Linear. Restano le date di
+  misure e controlli e le conferme che una regola chiede, come «con la conferma dell'utente
+  (regola 16)».
 - Bug nuovi e lavoro futuro vanno in Linear, con la conferma dell'utente (regola 16). In
   [memory/punti-aperti.md](memory/punti-aperti.md) stanno solo i difetti sospetti che non sono
   ancora issue: quando un punto diventa una issue o si chiude, rimuovi la sua voce.
