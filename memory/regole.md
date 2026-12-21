@@ -57,6 +57,9 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
 15. Lingua: commit, titolo e corpo delle PR, voci di `CHANGELOG.md` e note delle GitHub Release in inglese
     (label di progetto `git:en`, per esempio `fix(plane): ...`); issue e commenti su Linear in italiano (label
     `lang:it`). `handoff.md`, `CLAUDE.md` e `memory/` restano in italiano.
+    Ogni lotto scrive le sue voci in `[Unreleased]` di `CHANGELOG.md`, sotto `Added`, `Changed`, `Removed`,
+    `Fixed` o `Known limitations`. Nelle voci le citazioni (messaggi d'errore del wrapper, anche in italiano, e di
+    altre librerie) restano alla lettera tra virgolette ASCII `"…"`, e i decimali hanno il punto.
 16. Un lotto tocca solo il codice delle sue issue. Se un fix richiede un cambio che appartiene a un altro lotto o a
     un'altra issue, fermati e chiedi all'utente. Un difetto nuovo trovato in review diventa una issue nuova in
     Backlog, con la conferma dell'utente.

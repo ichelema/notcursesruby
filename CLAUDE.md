@@ -21,9 +21,9 @@ FFI raw, wrapper idiomatico e framework `Notcurses::UI`.
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
 | `handoff.md` | Cosa fare nella prossima sessione |
 | `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
-| `CHANGELOG.md` | Una voce per ogni fix in `[Unreleased]` (regola 11); al rilascio le voci passano sotto la versione (sezione «Rilascio») |
+| `CHANGELOG.md` | Una voce per ogni fix in `[Unreleased]` (regole 11 e 15); al rilascio le voci passano sotto la versione (sezione «Rilascio») |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
-| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
+| `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `rilascio` (regole del progetto per `trinity:github-pr-release`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
 | `.claude/rules/context7.md` | Quando usare Context7 |
 | `.claude/worktrees/` | Worktree del workflow: dei lotti, creati da `1_create-worktree`, e delle review (`review+…`, temporanei e senza branch), creati da `3_independent-review` e `4_review-fix-loop` |
 
@@ -203,31 +203,8 @@ quando l'utente chiude la sessione.
 
 Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo chiede, con
 «rilascia» o con `/trinity:github-pr-release`, da `master` e senza lotti aperti. Lo guida la skill
-`trinity:github-pr-release`, con lo script `git bumpversion` (`scripts/bin/git-bumpversion.mjs` di
-Trinity, collegato nel PATH come `git-bumpversion`).
-
-- **Voci**: le scrive ogni lotto in `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md) (regola 11), in
-  inglese (regola 15), sotto `Added`, `Changed`, `Removed`, `Fixed` o `Known limitations`. Non si
-  generano dai commit. `git bumpversion --publish` copia la sezione della versione nelle note della
-  GitHub Release. Le citazioni (messaggi d'errore del wrapper, anche in italiano, e di altre
-  librerie) restano alla lettera tra virgolette ASCII `"…"`, e i decimali hanno il punto.
-- **Numero**: `git bumpversion --dry-run` lo propone dai tipi dei commit dopo l'ultimo tag: un
-  `feat` porta al MINOR, il resto al PATCH, e in `0.x` anche un cambio incompatibile porta al
-  MINOR. Lo conferma l'utente (regola 13). La versione sta solo in `lib/notcurses/version.rb`.
-- **Prima del bump**: CI di `master` verde sull'ultimo commit con codice, `git status` vuoto.
-- **Bump**: `git bumpversion <X.Y.Z>` aggiorna versione e changelog, crea il commit
-  `chore(release): X.Y.Z` e il tag `vX.Y.Z`, tutto in locale. Poi esegui
-  `bundle exec rspec spec/gemspec_spec.rb`: controlla che la versione e la prima voce del
-  changelog coincidano.
-- **Pubblicazione**: `git bumpversion --publish` fa il push di `master` e del tag, crea la GitHub
-  Release con le voci della versione e il tag `vX.Y.Z` avvia `.github/workflows/release.yml`, che
-  pubblica la gem su RubyGems.org con il trusted publisher. Serve una seconda conferma esplicita
-  dell'utente (regola 13). Il commit di bump contiene codice: non ha `[skip ci]`, e dopo il push
-  la CI di `master` e la run `Release` del tag si seguono fino alla fine. Se il classificatore
-  dei permessi blocca il push, lo lancia l'utente.
-- **Firma**: la gem è firmata con la chiave privata indicata da `ENV["GEM_SIGNING_KEY"]` e il
-  certificato pubblico `certs/gems.pem`, pubblicato su https://ichelema.it/gems.pem. In CI sono i
-  secret `GEM_SIGNING_KEY` e `GEM_PRIVATE_KEY_PASSPHRASE`; la chiave privata non sta nel repository.
+`trinity:github-pr-release`. Prima di cominciare leggi per intero
+`.claude/skills/rilascio/SKILL.md`: contiene le regole del progetto per i passi della skill.
 
 ## Memoria del progetto
 
