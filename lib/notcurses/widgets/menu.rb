@@ -434,38 +434,37 @@ module Notcurses
     # Controlli del nome di una sezione sulla barra: check_zero_width! e
     # check_text! di Plane chiamano to_ptr, ridefinibile dall'utente sul parent
     # ricevuto (ICH-789). Si usa il puntatore di Util.ptr_of e i metodi di Plane
-    # che ricevono il puntatore (nc_pieces, output_text!).
+    # che ricevono il puntatore (nc_pieces, output_text!). I pezzi larghi 0 li
+    # cerca solo check_zero_width! sul nome intero, come lo scrive il C
+    # (menu.c:334): output_text! li cercherebbe nei pezzi di Plane#putstr, e
+    # rifiuterebbe un nome che il C scrive bene (ICH-683).
     def check_name!(parent, text, name)
       Guard.run do
         ptr = Util.ptr_of(parent, Plane, "parent")
         check_zero_width!(parent, ptr, text, name)
-        Plane.instance_method(:output_text!).bind_call(parent, ptr, text, Util.string!(name, "name"))
+        Plane.instance_method(:output_text!).bind_call(parent, ptr, text, Util.string!(name, "name"), measure: false)
       end
     end
 
     # Rifiuta un testo con un pezzo che notcurses scrive largo zero, in una
-    # cella propria, anche quando {Plane#check_text!} non lo vede. {Plane#check_text!}
-    # sceglie i grapheme da misurare con le categorie Unicode di Ruby, che
-    # cambiano con la versione di Ruby e non contengono, per esempio, il
-    # riempitivo hangul U+3164. Qui la scelta la fa +wcwidth+, come in
-    # notcurses (egcpool.h:134): se un codepoint ha +wcwidth+ zero o negativo,
-    # notcurses divide in pezzi il testo intero (+nccell_load+), non un
-    # grapheme di Ruby per volta, perché decide dove finisce un pezzo dal suo
-    # primo carattere
+    # cella propria. La scelta la fa +wcwidth+, come in notcurses
+    # (egcpool.h:134): se un codepoint ha +wcwidth+ zero o negativo,
+    # notcurses divide in pezzi il testo intero (+nccell_load+), non i pezzi
+    # di {Plane#putstr} né un grapheme di Ruby per volta, perché il C scrive
+    # il nome intero e decide dove finisce un pezzo dal suo primo carattere
     # (egcpool.h:123) e può staccare un jamo finale da una sillaba che per
     # Ruby è un grapheme solo. Menu lo usa per un nome che il C scrive
     # in uno spazio calcolato con +ncstrwidth+, dove una cella in più esce dal
     # piano (ICH-640). Costa una chiamata a +wcwidth+ per codepoint. Se un
     # solo codepoint ha +wcwidth+ zero o negativo, costa anche una chiamata a
-    # +nccell_load+ per pezzo di tutto il testo, e ogni chiamata riceve il
-    # resto del testo: il tempo cresce con il quadrato della lunghezza. Non è
-    # per le scritture, né per testi lunghi. Misurato su Ruby 4.0.7, con
-    # l'egcpool del piano lontano dal limite di 16 MiB e un testo di 1 MiB:
-    # niente per un testo ASCII; 0,04 s per 349.525 glifi CJK (nessuna
-    # +nccell_load+); 1,8 s per 349.525 lettere con un accento combinante;
-    # 5,2 s nel caso peggiore, una lettera con un accento combinante e poi
-    # lettere ASCII (1.048.574 pezzi; 1,3 s a 512 KiB, 0,4 s a 256 KiB). Un
-    # testo di 6 byte con un accento costa 0,1 ms. Con l'egcpool del piano
+    # +nccell_load+ per pezzo di tutto il testo (+Plane#nc_pieces+). Misurato
+    # su Ruby 4.0.7, con l'egcpool del piano lontano dal limite di 16 MiB e un
+    # testo di 1 MiB: niente per un testo ASCII; 0,04 s per 349.525 glifi CJK
+    # (nessuna +nccell_load+); 0,16 s per 349.525 lettere con un accento
+    # combinante; 0,45 s nel caso peggiore, una lettera con un accento
+    # combinante e poi lettere ASCII (1.048.574 pezzi; 0,23 s a 512 KiB, 0,11 s
+    # a 256 KiB). Un testo di 6 byte con un accento costa meno di 0,1 ms. Con
+    # l'egcpool del piano
     # quasi pieno il costo è un altro: ogni pezzo di più di 4 byte cerca il
     # suo posto nel pool un byte per volta (egcpool.c:56-90). Con 8 byte
     # liberi su 16 MiB, 2.000 pezzi da 5 byte (10 KB) costano 15,9 s, cioè
@@ -492,16 +491,15 @@ module Notcurses
     # carattere largo: un carattere dentro un pezzo sta nella colonna del
     # pezzo. Serve a {Menu.new} per sapere in quale cella notcurses scrive la
     # lettera di una scorciatoia. Divide il testo come {#check_zero_width!},
-    # fino al pezzo del byte, e il tempo cresce con il quadrato dei pezzi
-    # prima del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del
-    # piano lontano dal limite e un nome di 1 MiB: 0,14 s con la lettera
-    # all'inizio di un nome in hindi; 5,4-6,0 s con 1 MiB di lettere ASCII che
-    # finisce con la lettera e una consonante indiana con un segno vocalico,
-    # in un ordine o nell'altro (prima di ICH-684 Menu.new rifiutava quel nome
-    # in 0,3 s). Il caso peggiore è lo stesso nome con un carattere largo zero
-    # all'inizio, per esempio una e con U+0301: {Menu.new} lo divide due
-    # volte, in {#check_zero_width!} e qui, e impiega 10,6-11,2 s (prima di
-    # ICH-684 rifiutava quel nome in 5,4-5,7 s).
+    # fino al pezzo del byte, e il tempo cresce con il numero dei pezzi prima
+    # del byte. Misurato su Ruby 4.0.7 in {Menu.new}, con l'egcpool del piano
+    # lontano dal limite, un nome di 1 MiB e la scorciatoia Alt+X: 0,25 s con
+    # la X all'inizio di un nome in hindi; 1,0-1,2 s con 1 MiB di lettere
+    # ASCII che finisce con la X e una consonante indiana con un segno
+    # vocalico, in un ordine o nell'altro (con la X dopo il segno Menu.new
+    # rifiuta il nome). Il caso peggiore è lo stesso nome con un carattere
+    # largo zero all'inizio, per esempio una e con U+0301: {Menu.new} lo divide
+    # due volte, in {#check_zero_width!} e qui, e impiega 1,5 s.
     # Con l'egcpool quasi pieno ogni pezzo di più di 4 byte costa come in
     # {#check_zero_width!}.
     # Legge il piano con Util.ptr_of: un to_ptr ridefinito sul piano ricevuto
@@ -601,8 +599,7 @@ module Notcurses
                                "tutto (#{name_at} porta il totale a #{bytes})"
         end
         # un pezzo di larghezza zero occupa una cella (notcurses.c:1957) che ncstrwidth non conta: il nome
-        # di una sezione a destra esce dal bordo. check_text! sceglie i caratteri da misurare con le categorie
-        # Unicode di Ruby e non vede, per esempio, U+3164: check_zero_width! li sceglie con wcwidth
+        # di una sezione a destra esce dal bordo. check_zero_width! misura il nome intero, come lo scrive il C
         check_name!(parent, name, name_at)
         items = sec[:items]
         raise TypeError, "#{where}[:items] deve essere un Array, non #{Util.class_name(items)}" unless Array === items

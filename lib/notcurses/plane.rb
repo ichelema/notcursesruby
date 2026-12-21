@@ -94,11 +94,6 @@ module Notcurses
     }.freeze
     private_constant :BOX_SIDES
 
-    # Caratteri con wcwidth 0, da cui notcurses può ricavare un EGC di
-    # larghezza zero.
-    ZERO_WIDTH_CANDIDATES = /[\p{Mn}\p{Me}\p{Cf}ᅠ-ᇿힰ-퟿]/
-    private_constant :ZERO_WIDTH_CANDIDATES
-
     # Caratteri che si legano al carattere vicino nello stesso grapheme
     # cluster (UAX #29). Un EGC di più di 4 byte, che notcurses copia
     # nell'egcpool, ha più di un codepoint e quindi ne contiene almeno uno:
@@ -114,6 +109,12 @@ module Notcurses
     # Spazi tra le parole per {#puttext} (senza gli spazi non separabili).
     WORD_SPACES = /[\p{Zs}&&[^   ]]+/
     private_constant :WORD_SPACES
+
+    # Byte di un pezzo che il C carica nell'egcpool senza rischi: con il NUL
+    # finale un pezzo più lungo supera POOL_MAXIMUM_BYTES (16 MiB,
+    # egcpool.h:36), che egcpool_grow rifiuta (egcpool.h:61-63).
+    MAX_EGC_BYTES = (1 << 24) - 1
+    private_constant :MAX_EGC_BYTES
 
     # Caratteri che output_text! controlla uno per uno: controlli (tranne
     # "\n"), U+2028, U+2029 e indicatori regionali. Una sola scansione del
@@ -2172,9 +2173,17 @@ module Notcurses
     #   riga (espandili prima, per esempio con String#gsub);
     # - caratteri rifiutati se notcurses li scrive come un EGC di larghezza zero
     #   (U+200B, un segno combinante isolato, il keycap U+20E3 di "1️⃣", le
-    #   vocali hangul separate): il C li mette in una cella propria e, con il
-    #   cursore a fine riga, fuori dalla riga; U+2028 e U+2029 (il C li tronca a
-    #   un byte);
+    #   vocali hangul separate, i riempitivi hangul U+3164 e U+FFA0): quando li
+    #   scrive nella riga, il C li mette in una cella propria, che
+    #   {Notcurses.strwidth} non conta; con il cursore a fine riga li rifiuta
+    #   dopo aver scritto il testo che li precede; U+2028 e U+2029 (il C li
+    #   tronca a un byte). Il controllo fa
+    #   dividere al C i pezzi che la scrittura gli passa, che seguono i
+    #   grapheme cluster di Ruby: un grapheme di più di 4 byte va al C da solo.
+    #   Così lo stesso testo può avere un esito diverso fra versioni di Ruby:
+    #   "a\u0897\u0300" si scrive su Ruby 4.0, dove è un grapheme solo, ed è
+    #   rifiutato su Ruby 3.1-3.4, che non conoscono U+0897 e lo staccano
+    #   dalla "a";
     # - un indicatore regionale da solo: notcurses lo conta largo 1 colonna,
     #   Ghostty 1.4 e Kitty 0.51 lo disegnano largo 2, e il testo dopo si
     #   sposta sullo schermo. Una bandiera (due indicatori) si scrive in due
@@ -2210,8 +2219,11 @@ module Notcurses
     # @raise [PlaneError] se il testo non entra nel piano, se l'egcpool del
     #   piano (16 MiB) non ha spazio per un EGC di più di 4 byte del testo (il
     #   C scrive gli EGC prima e si ferma lì; il glifo dove si ferma e il
-    #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), o
-    #   se notcurses rifiuta la scrittura (per esempio su un piano con un
+    #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), se
+    #   il controllo dei pezzi larghi 0 trova un pezzo che notcurses
+    #   caricherebbe come un carattere di 16 MiB o più (prima di scrivere; un
+    #   grapheme più lungo che notcurses divide in pezzi più corti si scrive),
+    #   o se notcurses rifiuta la scrittura (per esempio su un piano con un
     #   bitmap)
     # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
     #   che prima della scrittura lo porta alle dimensioni del terminale
@@ -2366,32 +2378,44 @@ module Notcurses
     # @raise [PlaneError] se il testo non entra nel piano (prima di scrivere),
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
-    #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
+    #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool),
+    #   o se il controllo dei pezzi larghi 0 trova un pezzo che notcurses
+    #   caricherebbe come un carattere di 16 MiB o più (prima di scrivere
+    #   qualsiasi riga)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
       Guard.run do
         ptr = to_ptr
-        str, graphemes, columns = output_text!(ptr, text, "text")
+        # i pezzi larghi 0 si cercano nelle righe, che la scrittura passa al C: wrap_lines toglie lo spazio dove va a
+        # capo, e un segno che nel testo si legava a quello spazio apre la riga da solo
+        str, graphemes, = output_text!(ptr, text, "text", measure: false)
         raise ArgumentError, "align = #{Util.shown(align)} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
 
         state = WriteState.new(ptr)
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
-        lines = wrap_lines(str, cols)
+        lines, too_wide = wrap_lines(str, cols)
+        # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227). I grapheme di una riga sono
+        # quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
+        measured = lines.map do |line|
+          next if line.empty?
+
+          line_graphemes = write_graphemes(line, (graphemes if line == str))
+          if !line.ascii_only? && zero_width_candidate?(line)
+            columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
+          end
+          [line_graphemes, columns]
+        end
+        raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
         unless row + lines.size <= rows || state.scrolling?
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
-        # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227)
-        plans = lines.map do |line|
+        plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
           next if line.empty?
 
-          # wrap_lines toglie lo spazio dove va a capo: un segno combinante o uno ZWJ che nel testo si
-          # legava a quello spazio apre la riga da solo, e output_text! non lo ha controllato così
-          zero_width_egc!(ptr, [line[/\A\X/]], "text") if ZERO_WIDTH_CANDIDATES.match?(line[0])
-          # le righe sono pezzi del testo già controllato: una riga che è tutto il testo ne riusa i grapheme
-          plan = text_plan(line, (graphemes if line == str), columns, cols)
+          plan = text_plan(line, line_graphemes, columns, cols)
           # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
           # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
           total = plan[2].sum
@@ -2428,6 +2452,9 @@ module Notcurses
     # @return [String] il testo, UTF-8
     # @raise [ArgumentError, TypeError] se {#putstr} rifiuterebbe il testo
     #   (caratteri rifiutati); lo spazio nell'egcpool non è controllato
+    # @raise [PlaneError] se il controllo dei pezzi larghi 0 trova un pezzo
+    #   che notcurses caricherebbe come un carattere di 16 MiB o più, che non
+    #   entra mai nell'egcpool
     # @raise [ClosedError] se il piano è chiuso
     def check_text!(text, name) = Guard.run {
       ptr = to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
@@ -4175,11 +4202,14 @@ module Notcurses
     # zero): chi scrive riusa i grapheme (ICH-594). Una sola scansione cerca i
     # caratteri rifiutati; se ne trova uno sospetto, i controlli in ordine
     # dicono quale.
+    # Con measure: false salta la ricerca dei pezzi larghi 0: la fa chi passa
+    # al C pezzi diversi da quelli di {#putstr} ({#puttext} per riga, Menu
+    # sul nome intero).
     # @return [Array(String, Array<String>, Hash)] il testo, i suoi grapheme
     #   cluster e le colonne dei grapheme che ha misurato (vedi
-    #   {#zero_width_egc!}); nil al posto degli ultimi due se il testo non li ha
-    #   richiesti
-    def output_text!(ptr, text, name, graphemes = nil)
+    #   {#zero_width_segments!}); nil al posto degli ultimi due se il testo
+    #   non li ha richiesti
+    def output_text!(ptr, text, name, graphemes = nil, measure: true)
       str = Util.string!(text, name)
       ascii = str.ascii_only?
       if (ascii ? str : str.b).match?(TEXT_SUSPECTS)
@@ -4190,39 +4220,92 @@ module Notcurses
         graphemes ||= str.grapheme_clusters if str.match?(Util::REGIONAL_INDICATOR)
         Util.lone_regional_indicator!(str, name, graphemes)
       end
-      return [str, graphemes, nil] if ascii || !str.match?(ZERO_WIDTH_CANDIDATES)
+      return [str, graphemes, nil] if ascii || !measure || !zero_width_candidate?(str)
 
       graphemes ||= str.grapheme_clusters
-      [str, graphemes, zero_width_egc!(ptr, graphemes, name)]
+      [str, graphemes, zero_width_segments!(ptr, text_segments(str, graphemes), name)]
     end
 
-    # Rifiuta i caratteri che notcurses scrive come EGC di larghezza zero: il
-    # C li mette in una cella propria e, con il cursore a fine riga
-    # (x == colonne), scrive fuori dalla riga (sull'ultima riga fuori dal
-    # framebuffer). La segmentazione è quella di notcurses (+nccell_load+),
-    # che può dividere un grapheme di Ruby. Un grapheme corto già controllato
-    # nella chiamata non si ricarica (ICH-594).
-    # @return [Hash{String => Integer}] le colonne di ogni grapheme controllato,
-    #   cioè la somma dei suoi pezzi: ncstrwidth le somma allo stesso modo
-    #   (notcurses.c:3304-3326), e chi scrive non rimisura il grapheme
-    def zero_width_egc!(ptr, graphemes, name)
+    # true se str ha un codepoint da cui notcurses può ricavare un pezzo largo
+    # 0: un pezzo ha le colonne del suo primo carattere con wcwidth diverso da
+    # 0, e un wcwidth negativo vale 1 (egcpool.h:134-150), quindi un pezzo
+    # largo 0 ha solo caratteri con wcwidth 0. Con wcwidth, come il C, e non
+    # con le categorie Unicode di Ruby, che non contengono U+3164 e U+FFA0
+    # (lettere con wcwidth 0) e cambiano con la versione di Ruby (ICH-683).
+    # Anche wcwidth negativo, per il locale ASCII: lì ogni carattere non ASCII
+    # vale -1, e nccell_load lo rifiuta. I caratteri ASCII si saltano: un
+    # controllo ha wcwidth -1, ma il testo arriva senza controlli tranne "\n".
+    def zero_width_candidate?(str)
+      str.each_codepoint.any? { |cp| cp >= 0x80 && !FFI.wcwidth(cp).positive? }
+    end
+
+    # Byte di str dopo l'ultimo codepoint candidato (vedi
+    # {#zero_width_candidate?}), nil se non ce n'è. Cerca dalla fine: di
+    # solito l'ultimo candidato è vicino alla fine del segmento.
+    def zero_width_end(str)
+      tail = 0
+      str.reverse.each_codepoint do |cp|
+        size = case cp
+        when 0...0x80 then 1
+        when 0x80...0x800 then 2
+        when 0x800...0x10000 then 3
+        else 4
+        end
+        return str.bytesize - tail if cp >= 0x80 && !FFI.wcwidth(cp).positive?
+
+        tail += size
+      end
+      nil
+    end
+
+    # Rifiuta un testo che notcurses scrive con un pezzo largo 0: quando lo
+    # scrive nella riga, il C lo mette in una cella propria e sposta il
+    # cursore di una colonna (notcurses.c:1957), che ncstrwidth non conta; con
+    # il cursore a fine riga
+    # (x == colonne) un pezzo largo 0 non va a capo (notcurses.c:1876-1890) e
+    # ncplane_cursor_move_yx lo rifiuta (notcurses.c:1903 e 749), dopo che il
+    # testo prima è già scritto. segments sono i pezzi di
+    # {#text_segments} che la scrittura passa al C: il C li divide uno per uno
+    # dal primo byte (notcurses.h:2277-2296), e un pezzo finisce quando un
+    # carattere si stacca dal primo carattere del pezzo, non dal precedente
+    # (egcpool.h:123): un grapheme di Ruby misurato da solo può dare pezzi
+    # diversi. Un segmento senza candidati non si carica; in un segmento di
+    # più grapheme la misura si ferma dopo il pezzo dell'ultimo candidato,
+    # perché un pezzo largo 0 comincia con un candidato. Un segmento di un
+    # solo grapheme corto già misurato nella chiamata non si ricarica
+    # (ICH-594).
+    # @return [Hash{String => Integer}] le colonne di ogni segmento di un solo
+    #   grapheme misurato, cioè la somma dei suoi pezzi: ncstrwidth le somma
+    #   allo stesso modo (notcurses.c:3304-3326), e chi scrive non rimisura il
+    #   grapheme
+    def zero_width_segments!(ptr, segments, name)
       columns = {}
-      graphemes.each do |g|
-        next unless g.match?(ZERO_WIDTH_CANDIDATES)
-        next if g.bytesize <= 32 && columns.key?(g)
+      segments.each do |seg, single|
+        next if seg.ascii_only?
+
+        if single
+          next if seg.bytesize <= 32 && columns.key?(seg)
+          next unless zero_width_candidate?(seg)
+        else
+          last = zero_width_end(seg)
+          next unless last
+        end
 
         cols = 0
-        read = nc_pieces(ptr, g) do |piece, width|
+        off = 0
+        read = nc_pieces(ptr, seg) do |piece, width|
           if width.zero?
-            raise ArgumentError, "#{name}: notcurses 3.0.18 scrive #{Util.egc_label(piece)} (in #{Util.egc_label(g)}) " \
+            raise ArgumentError, "#{name}: notcurses 3.0.18 scrive #{Util.egc_label(piece)} (in #{Util.egc_label(seg)}) " \
                                  "come un carattere di larghezza zero, in una cella propria"
           end
 
           cols += width
+          off += piece.bytesize
+          break off if !single && off >= last
         end
-        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(g)}" if read < g.bytesize
+        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(seg)}" if read < (single ? seg.bytesize : last)
 
-        columns[g] = cols
+        columns[seg] = cols if single
       end
       columns
     end
@@ -4234,15 +4317,31 @@ module Notcurses
     # controlla il C, che prima rilascia gli EGC delle celle che sovrascrive
     # (ICH-533). Il testo arriva UTF-8 valido e senza caratteri di controllo:
     # allora +nccell_load+ fallisce solo in +egcpool_stash+, per un pezzo di
-    # più di 4 byte (+pool_blit_direct+, internal.h:1447-1468).
+    # più di 4 byte (+pool_blit_direct+, internal.h:1447-1468). Il testo si
+    # copia una volta in un buffer con il NUL finale, e ogni +nccell_load+
+    # riceve il puntatore al pezzo successivo: passare il resto del testo
+    # come String lo copierebbe a ogni pezzo, con un tempo che cresce con il
+    # quadrato dei pezzi (ICH-683). Il C vede al più MAX_EGC_BYTES byte per
+    # volta: un pezzo più lungo non entra mai nell'egcpool (egcpool_grow
+    # rifiuta più di 16 MiB, egcpool.h:36 e 61-63), e con il pool vuoto
+    # egcpool_stash, dopo la crescita rifiutata del primo giro, legge
+    # pool->pool NULL (egcpool.c:50-66): il processo terminerebbe con SIGSEGV.
     # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
-    #   un pezzo
+    #   un pezzo; il valore del break, se il blocco esce con break
+    # @raise [PlaneError] se un pezzo non entra nell'egcpool (più di
+    #   MAX_EGC_BYTES byte)
     def nc_pieces(ptr, str)
       cell = FFI::NcCell.new
       target = ptr # la cella si rilascia sul piano dove è caricata
+      buf = ::FFI::MemoryPointer.from_string(str)
       off = 0
       while off < str.bytesize
-        len = FFI.nccell_load(target, cell, str.byteslice(off..))
+        cut = egc_window_end(str, off)
+        len = load_piece(target, cell, buf, off, cut)
+        if cut && len == cut - off && !piece_ends_at?(ptr, str, off, cut)
+          raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per un carattere di #{MAX_EGC_BYTES + 1} " \
+                            "byte o più, che comincia con #{str.byteslice(off, 16).scrub("").inspect}"
+        end
         unless len.positive?
           break unless target.equal?(ptr) && str.bytesize - off > 4
 
@@ -4256,6 +4355,49 @@ module Notcurses
     ensure
       FFI.nccell_release(target, cell) if cell
       FFI.ncplane_destroy(target) unless target.nil? || target.equal?(ptr)
+    end
+
+    # Byte di str dove {#nc_pieces} mette un NUL temporaneo, perché il C veda
+    # al più MAX_EGC_BYTES byte da off: il primo byte di un carattere, così il
+    # C non legge un carattere tagliato. nil se il resto del testo è più corto.
+    def egc_window_end(str, off)
+      return if str.bytesize - off <= MAX_EGC_BYTES
+
+      cut = off + MAX_EGC_BYTES
+      cut -= 1 while (str.getbyte(cut) & 0xC0) == 0x80
+      cut
+    end
+
+    # true se il pezzo che comincia al byte off finisce al byte cut anche senza
+    # il NUL temporaneo. utf8_egc_len (egcpool.h:104-154) decide la fine con
+    # tre dati: il primo carattere del pezzo (prevw), uno ZWJ già visto
+    # (injoin: dopo, ogni carattere si unisce) e un variation selector, che
+    # chiude il pezzo e ne fa parte. La sonda ha il primo carattere, uno ZWJ
+    # se il pezzo ne ha uno nel mezzo, l'ultimo carattere prima di cut e
+    # quello a cut: il C la divide prima dell'ultimo carattere se e solo se
+    # divide lì il pezzo intero. La sonda ha al più 15 byte.
+    def piece_ends_at?(ptr, str, off, cut)
+      first = str.byteslice(off, 4).scrub("")[0]
+      last = str.byteslice(cut - 4, 4).scrub("")[-1]
+      after = str.byteslice(cut, 4).scrub("")[0]
+      middle = str.byteslice(off + first.bytesize, cut - off - first.bytesize - last.bytesize)
+      probe = "#{first}#{"\u200D" if middle.include?("\u200D")}#{last}#{after}"
+      nc_pieces(ptr, probe) { |piece, _| break piece.bytesize == probe.bytesize - after.bytesize } == true
+    end
+
+    # nccell_load del pezzo che comincia al byte off di buf; con cut, il NUL
+    # temporaneo al byte cut ferma il C lì, e il byte torna com'era anche se
+    # la chiamata è interrotta.
+    def load_piece(target, cell, buf, off, cut)
+      return FFI.nccell_load_ptr(target, cell, buf + off) unless cut
+
+      saved = buf.get_uint8(cut)
+      begin
+        buf.put_uint8(cut, 0)
+        FFI.nccell_load_ptr(target, cell, buf + off)
+      ensure
+        buf.put_uint8(cut, saved)
+      end
     end
 
     # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces}: il
@@ -4284,12 +4426,22 @@ module Notcurses
     # @return [Array] [grapheme cluster o nil, pezzi, colonne dei pezzi, cols]
     # @raise [PlaneError] se cols è 1 e str ha un carattere largo 2
     def text_plan(str, graphemes, columns, cols)
-      graphemes ||= str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS)
+      graphemes = write_graphemes(str, graphemes)
       narrow_plane_text!(str, graphemes) if cols == 1
       segments = text_segments(str, graphemes)
       # le colonne di un grapheme già misurato da output_text! non si misurano di nuovo
       widths = segments.map { |seg, single| (single && columns&.[](seg)) || Util.segments_width(seg, [seg]) }
       [graphemes, segments, widths, cols]
+    end
+
+    # I grapheme cluster con cui {#text_segments} divide str per la
+    # scrittura: graphemes, se il chiamante li ha già, oppure quelli di str se
+    # ha caratteri che si legano; nil se ogni codepoint è un grapheme cluster.
+    # Una regola sola per {#text_plan} e per la misura delle righe di
+    # {#puttext}, che deve vedere gli stessi segmenti della scrittura
+    # (ICH-683).
+    def write_graphemes(str, graphemes)
+      graphemes || (str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS))
     end
 
     # Rifiuta str su un piano largo 1 colonna, se ha un carattere largo 2.
@@ -4370,6 +4522,8 @@ module Notcurses
     # @return [Array<Array(String, Boolean)>] [pezzo, true se è un solo grapheme cluster]
     def text_segments(str, graphemes)
       return str.split(/(?=\n)/).map { |seg| [seg, false] } unless graphemes
+      # un grapheme solo, per esempio un EGC da 6 MB: senza copiarlo e senza cercarvi lo ZWJ (ICH-683)
+      return [[graphemes.first, true]] if graphemes.size == 1
 
       segments = []
       seg = +""
@@ -4663,9 +4817,15 @@ module Notcurses
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
-    # Righe del testo a capo sulle parole, per una larghezza di cols colonne.
+    # Righe del testo a capo sulle parole, per una larghezza di cols colonne,
+    # e il primo grapheme più largo di cols (nil se non c'è): chi chiama
+    # solleva l'errore dopo aver cercato nelle righe i pezzi larghi 0, così
+    # un glifo largo in una riga non nasconde il pezzo largo 0 di un'altra
+    # (ICH-683).
+    # @return [Array(Array<String>, String)]
     def wrap_lines(str, cols)
-      str.split("\n").flat_map do |paragraph|
+      too_wide = nil
+      lines = str.split("\n").flat_map do |paragraph|
         lines = [+""]
         width = 0
         paragraph.split(WORD_SPACES).each do |word|
@@ -4684,7 +4844,7 @@ module Notcurses
             width = 0
             word.each_grapheme_cluster do |g|
               gw = Notcurses.strwidth(g)
-              raise PlaneError, "puttext: #{g.inspect} è più largo del piano (#{cols} colonne)" if gw > cols
+              too_wide ||= g if gw > cols
 
               if width + gw > cols
                 lines << +""
@@ -4697,6 +4857,7 @@ module Notcurses
         end
         lines
       end
+      [lines, too_wide]
     end
 
     def rgb8_of

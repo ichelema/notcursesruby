@@ -751,6 +751,18 @@ RSpec.describe Notcurses::Menu do
         end
       end
 
+      # ICH-683: U+0600 è un Prepend: notcurses scrive il nome intero come un solo pezzo largo 1, anche se per Ruby
+      # i grapheme sono "\u0600\u0915\u093F" e "\uFFA0" (largo zero per wcwidth). La misura sul nome intero lo accetta.
+      it "accetta un nome con U+0600 che notcurses scrive in un solo pezzo largo 1 (ICH-683)" do
+        name = "\u{600}\u{915}\u{93F}\u{FFA0}"
+        described_class.open(std, sections: [sec("File"), :right, sec(name)]) do |menu|
+          expect(bar(menu)).to end_with("#{name}  ")
+          expect(menu.unroll(2)).to be true
+          expect(menu.selected.section).to eq(name)
+        end
+        expect(nc.stats.planes).to eq(1)
+      end
+
       it "limita i nomi delle sezioni a SECTION_NAMES_MAX_BYTES byte in tutto" do
         max = described_class::SECTION_NAMES_MAX_BYTES
         expect(max).to eq(1 << 20)

@@ -89,6 +89,24 @@ All notable changes to notcursesruby. The format is based on
   measured, 330 ms instead of 11 ms on a 1000x1000 plane full of 5-byte clusters (640 ms instead of 3 ms down to
   500x500). Resizes that notcurses does by itself (the standard plane when the terminal shrinks, a `:pixel` blit)
   still leave those clusters in the pool, and with a notcurses version other than 3.0.18 the leak stays.
+- `Plane#putstr`, `#printf`, `#puttext`, `#putegc` and `#check_text!` now reject with `ArgumentError`, before
+  writing, the Hangul fillers U+3164 and U+FFA0 and, on Ruby 3.1-3.4, the marks of Unicode 14 and later where
+  notcurses writes them alone (ICH-683). notcurses 3.0.18 wrote them in a cell of their own that
+  `Notcurses.strwidth` does not count, so the text took one cell more than measured, and at the end of a line
+  `putstr` wrote part of the text and raised `PlaneError`; `putegc` raised `PlaneError`. The wrapper now picks the
+  characters to check with `wcwidth`, as notcurses does, instead of the Unicode categories of Ruby, and lets
+  notcurses split the same pieces that the write passes to it (for `puttext`, each line after wrapping), so
+  `"a\u08CAb"` is still written in 2 columns on every Ruby version. The pieces follow the grapheme clusters of
+  Ruby, so the same text can still differ between Ruby versions: `"a\u0897\u0300"` is written on Ruby 4.0 and
+  rejected on Ruby 3.1-3.4. Measured on Ruby 4.0.7: `putstr` of 80 columns costs about the same (0.054 ms
+  instead of 0.052 ms for accented Latin text, 0.12 ms instead of 0.08 ms with a combining accent on every
+  letter); the worst case is a long line with one such character at the end, which notcurses splits up to that
+  character: 0.84 s for 1 MiB of ASCII text and a final U+3164 (master accepted it in 0.015 s). `Menu.new` with
+  a section name of 1 MiB is faster: 1.5 s instead of 11.3 s in the worst case measured, because the pieces are
+  read from one copy of the text instead of a new copy of the rest of the text for each piece. The check shows
+  notcurses at most 16 MiB - 1 byte at a time, so a piece that notcurses would load as one character of 16 MiB or
+  more, in a text with a zero-width character (for example `"a" + "\u0301" * 8_388_608`), now raises `PlaneError` naming the 16 MiB egcpool, instead
+  of ending the process with SIGSEGV in `nccell_load`.
 
 ## [0.2.3] - 2026-12-19
 
