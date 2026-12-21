@@ -233,16 +233,15 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   ICH-594). Per sapere quale commit cambia un tempo, esporta il `lib/` di ogni commit con `git archive` e alterna lo
   stesso micro-benchmark su tutti, per 3 giri: nel lotto 9c una semplificazione con `slice_when` costava il 17 % su
   `putstr` con gli accenti, e il benchmark completo da solo non distingueva il commit dal rumore.
-- Se `gh pr checks --watch` dice "no checks reported" subito dopo un push, aspetta che compaia la run
-  (`gh run list --branch`). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un commit
-  vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti dello
-  snapshot» per un timeout di `archive.archlinux.org`, o al passo «Initialize containers» per il pull dell'immagine
-  `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), o al passo «Submodule notcurses» per un timeout del
-  clone da GitHub (lotto 59, `Connection timed out after 300100 milliseconds`), non dipende dal codice:
-  `gh run rerun <id> --failed`, a run conclusa. Nel
-  lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè oltre il limite dell'attesa di
-  [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un confronto con `headSha` di
-  `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
+- Se subito dopo un push `gh run list --commit <sha>` è vuoto, aspetta che compaia la run (i command di Trinity la
+  aspettano al massimo 10 minuti). Nel lotto 8d GitHub non ha creato la run del `pull_request`: dopo 30 minuti un
+  commit vuoto (`ci: retrigger CI`, scelta dell'utente) l'ha fatta partire. Un job che fallisce al passo «Pacchetti
+  dello snapshot» per un timeout di `archive.archlinux.org`, o al passo «Initialize containers» per il pull
+  dell'immagine `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), o al passo «Submodule notcurses» per un
+  timeout del clone da GitHub (lotto 59, `Connection timed out after 300100 milliseconds`), non dipende dal codice:
+  `gh run rerun <id> --failed`, a run conclusa. Nel lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè
+  oltre il limite dell'attesa di [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un
+  confronto con `headSha` di `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
 
 - Un processo nipote che eredita la pipe dell'output di un figlio tiene la pipe aperta finché vive: chi legge fino
   alla fine della pipe resta fermo anche dopo la morte del figlio. Prima di ICH-593 (lotto 9b) questo fermava

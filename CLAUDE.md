@@ -163,8 +163,8 @@ sono in [memory/regole.md](memory/regole.md).
   esegui le spec dei file del diff del round e quelle del codice che li usa (come la regola 24),
   `bin/mutate` sui mutanti dei fix con un confine (regola 28), `bin/spec31` se il round tocca grapheme
   o Unicode (regola 21) e `bundle exec rubocop`; poi fai il push. Il gate del round è la CI (suite con
-  la coverage e 5 ordini casuali): seguila come dice la regola «CI», insieme alla review successiva e
-  fino alla fine prima del merge. Se la CI è rossa, vale «Fallimento inatteso».
+  la coverage e 5 ordini casuali): la segue la review successiva fino alla fine prima del merge
+  (`commands/ci.md` di Trinity). Se la CI è rossa, vale «Fallimento inatteso».
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non
   spiega, prima del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e
   difetti sospetti), la sezione «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un
@@ -175,18 +175,6 @@ sono in [memory/regole.md](memory/regole.md).
   e `bundle exec rubocop`, senza la suite in ordine casuale: il codice è già passato da un gate
   completo, e la CI prova 5 ordini casuali. Usa il gate completo se la modifica cambia file in `spec/`:
   hook, `let!` e helper condivisi possono creare una dipendenza dall'ordine.
-- **CI** (scelta dell'utente del 2026-12-13: la review parte insieme alla CI): dopo un push non aspettare
-  la CI per chiudere il comando, alla fine di `2_work-issue`, di `2_work-simplify` e dei fix di verify
-  o di review. Scrivi all'utente che la CI è in corso e non verificata, con il link della run, o che
-  la run non c'è ancora. La run continua da sola: un push la cancella solo se è ancora in corso
-  (`cancel-in-progress` in `.github/workflows/ci.yml`). All'inizio di `2_work-simplify` e prima del
-  suo push guarda lo stato senza aspettare (`gh pr checks <n>`: exit 0 verde, 8 in corso, 1 se un
-  check è rosso oppure se la run non è ancora partita): se un check è rosso, fermati e mostralo; se
-  la run non c'è ancora, prosegui. All'inizio della review (`3_independent-review` o
-  `4_review-fix-loop`) lancia subito il reviewer e intanto segui la CI in background con
-  `gh pr checks <n> --watch`. Prima di mostrare il report della review guarda l'esito: un check
-  rosso va nel report insieme ai finding, e il round di fix lo corregge (regola «Fallimento
-  inatteso»). Prima di chiedere il merge segui la CI fino alla fine. `2_work-verify` non la aspetta.
 - **Merge**: quando valgono le «Condizioni di merge» di `3_independent-review` e la regola 17,
   chiedi il merge all'utente (regola 13). Nel lavoro interattivo nessun comando attiva l'auto-merge,
   e il classificatore dei permessi blocca il merge fatto dal modello («Merge Without Review») anche

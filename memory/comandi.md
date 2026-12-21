@@ -228,14 +228,12 @@ git diff origin/master...HEAD -- lib/notcurses/ffi lib/notcurses/ffi.rb
 ```sh
 # workflow: controllo prima del push
 mise x aqua:rhysd/actionlint@1.7.12 -- actionlint -ignore SC2016 .github/workflows/*.yml
-# la review non aspetta la CI (CLAUDE.md, regola «CI»). Questo ciclo serve solo quando `gh pr checks <n> --watch`
-# esce con 1 perché la run non c'è ancora: aspetta la run dell'ultimo commit spinto, al massimo 10 minuti, poi seguila
+# CI della PR: i command di Trinity la seguono come dice commands/ci.md, con le run di GitHub Actions e non
+# con `gh pr checks`, che mostra anche lo status `trinity/review`. Run dell'ultimo commit spinto, attesa al massimo 10 minuti
 sha=$(git -C <checkout> rev-parse HEAD)
 timeout 600 bash -c "until gh run list --commit $sha --limit 1 | grep -q .; do sleep 15; done" || echo "nessuna run per $sha"
-gh pr checks <n> --watch
-# senza aspettare (fine di 2_work-issue, inizio di 2_work-simplify e prima del suo push): exit 0 verde, 8 in corso
-gh pr checks <n>
-gh run list --limit 5
+gh run list --commit $sha --json databaseId,workflowName,status,conclusion,url
+gh run watch <id> --exit-status
 gh run view <id> --log-failed
 ```
 
