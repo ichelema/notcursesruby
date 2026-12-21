@@ -6,58 +6,25 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../handoff.md).
 
 ## Ordine dei lavori
 
-Gruppo H, una issue per lotto (fatto: ICH-604 nel lotto 16, PR #39; ICH-606 nel
-lotto 17, PR #40; ICH-607 nel lotto 18, PR #41), poi studio ICH-601 (fatto: PR #45),
-studio ICH-602 (fatto: PR #47). Poi gruppo I (fatto: ICH-605 nel lotto 19, PR #48),
-gruppo J (fatto: ICH-608 nel lotto 20, PR #49), gruppo K (fatto: ICH-609 nel lotto 21, PR #50; ICH-611 nel lotto 22,
-PR #51; ICH-612 nel lotto 25, PR #54), gruppo L (fatto: ICH-610 nel lotto 23, PR #52), gruppo R (fatto: ICH-628 nel
-lotto 24, PR #53; prima di ICH-612), gruppo A (fatto: ICH-542 nel lotto 26, PR #55; la issue resta in
-Blocked), gruppo T (fatto fuori dai lotti: ICH-634, PR a monte #2958 di `dankamongmen/notcurses`), gruppo B (fatto: ICH-560,
-ICH-567 e ICH-561 nel lotto 27, PR #56), gruppo C (fatto: ICH-214 nel lotto 28, PR #57), lotto 10 (fatto: ICH-220,
-ICH-221 e ICH-219, PR #58), lotto 11 (fatto: ICH-459, ICH-460, ICH-461 e ICH-473, PR #59), lotto 12 (fatto:
-ICH-227, PR #60), lotto 13 (fatto: ICH-231, PR #61), lotto 13b (fatto: ICH-457, PR #62; ICH-231
-e ICH-457 in due lotti separati, in due sessioni), lotto 14 (fatto: ICH-483, PR #63), gruppo D (fatto: ICH-591 e ICH-592 nel lotto 29, PR #64), gruppo E (fatto: ICH-554, ICH-556 e ICH-562 nel lotto 30, PR #65), gruppo F (fatto: ICH-540 e ICH-541 nel lotto 31, PR #66), gruppo G (fatto: ICH-590 e ICH-596 nel lotto 32, PR #67), lotto 15 (fatto: ICH-469 e ICH-470, PR #68), gruppo W (fatto: ICH-637 nel lotto 33, PR #69; il lotto ha aperto
-ICH-681). Poi i bug Medium, un gruppo per lotto: gruppo AF (fatto: ICH-668 nel lotto 34, PR #70; il lotto ha aperto ICH-682), gruppo Z
-(fatto: ICH-640 nel lotto 35, PR #71; il lotto ha aperto ICH-683 e ICH-684), gruppo N (fatto: ICH-619 nel lotto 36, PR #72), gruppo S (fatto: ICH-630 nel lotto 37, PR #73; il lotto ha aperto ICH-688), ICH-684 del gruppo Z (fatto: nel lotto 38, PR #74; il lotto ha aperto ICH-689 e ICH-690), gruppo AQ (fatto: ICH-694 nel lotto 39, PR #75; il lotto ha aperto ICH-711), gruppo AE (fatto: ICH-658 e ICH-659 nel lotto 40, PR #76). Gruppo AR (fatto fuori dai lotti: ICH-711, chiusa il
-2026-12-13 con la prova da tmux; il fix è il commit `d96a886`). Poi l'unico bug Medium, quindi
-le issue Low per file toccato, un gruppo per lotto: gruppo AK (fatto: ICH-682 nel lotto 41,
-PR #77; il lotto ha aperto ICH-725 e ICH-726); poi
-il bug Medium nuovo, gruppo AU (fatto: ICH-725 nel lotto 42, PR #78; il lotto ha aperto ICH-733), prima
-delle issue Low; `visual.rb`: AJ (fatto: ICH-681 nel lotto 43, PR #79; il lotto ha aperto ICH-734, ICH-735,
-ICH-736 e ICH-737, messe nell'ordine con il criterio «issue Low per file toccato»), V (fatto: ICH-636 nel lotto 44, PR #80), AZ (fatto: ICH-736
-nel lotto 45, PR #81; il lotto ha aperto ICH-745, messa nel gruppo AG);
-`context.rb`: AV (fatto: ICH-726 nel lotto 46, PR #82; il lotto ha aperto ICH-748); poi
-BD (fatto: ICH-755 nel lotto 47, PR #83; passaggio a notcurses 3.0.18, che ha chiuso anche ICH-463); subito dopo i workaround che la 3.0.18
-rende superflui, BE (fatto: ICH-756 nel lotto 48, PR #84) e BF (fatto: ICH-757 e ICH-758 nel lotto 49, PR #85; il
-lotto ha aperto ICH-759, ICH-760 e ICH-762, messe nell'ordine con il criterio «issue Low per file toccato»);
-poi BB
-(fatto: ICH-748 nel lotto 50, PR #86; il lotto ha aperto ICH-763, messa nell'ordine con il criterio «issue Low per
-file toccato») e BC (fatto: ICH-750 e ICH-751 nel lotto 51, PR #87; il
-lotto ha aperto ICH-764, messa nell'ordine con il criterio «issue Low per file toccato»),
-poi BI (fatto: ICH-762 nel lotto 52, PR #88; il lotto ha aperto ICH-765, messa
-nell'ordine con il criterio «issue Low per file toccato»), BJ (fatto: ICH-763 nel lotto
-53, PR #89), BK (fatto: ICH-764 nel lotto 54, PR #90; il lotto ha aperto ICH-769, messa nell'ordine con il criterio «issue Low per
-file toccato»), BL (fatto: ICH-765 nel lotto 55, PR #91; il lotto ha aperto ICH-773, messa subito dopo BM), BM (fatto: ICH-769 nel lotto 56, PR #92; il lotto ha aperto ICH-775, messa subito dopo BN), BN (fatto: ICH-773 nel lotto 57, PR #93; il lotto ha aperto ICH-780, messa subito dopo BO), BQ (fatto: ICH-784 nel lotto 58, PR #94; changelog e note delle GitHub Release in inglese, per prima), BO (fatto: ICH-775 nel lotto 59, PR #95), BP (fatto: ICH-780 nel lotto 60, PR #96; il lotto ha aperto ICH-789, messa
-subito dopo BA), BA (fatto: ICH-737 nel lotto 61, PR #97), BR (fatto: ICH-789
-nel lotto 62, PR #98); `plane.rb`: AG (fatto: ICH-669 e ICH-745 nel lotto 63, PR #99), Y (fatto: ICH-639 nel lotto 64, PR #101), AL (fatto: ICH-683 nel lotto 65, PR #102; il lotto ha aperto ICH-794,
-ICH-795, ICH-796 e ICH-797: ICH-794, bug Medium, subito dopo, e le
-altre con il criterio «issue Low per file toccato»), BU (ICH-794), AS (ICH-717), AX
-(ICH-734), BG (ICH-759), BH (ICH-760), BS (ICH-792; aperta dal lotto 64, messa nell'ordine con il criterio «issue
-Low per file toccato»), BT (ICH-793; aperta dal lotto 64,
-messa nell'ordine con lo stesso criterio), BV (ICH-795), BW (ICH-796); `menu.rb`: AO
-(ICH-689), AP (ICH-690), Z (ICH-643), AT (ICH-720); widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY
-(ICH-735); UI: AB (ICH-646), AD
-(ICH-651), AM (ICH-685), M (ICH-614), BX (ICH-797); `direct.rb`: AN (ICH-688), U (ICH-635); GVL: O (ICH-620), P (ICH-621,
-ICH-624), Q (ICH-622); YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675). Il gruppo H e gli
-studi con le loro issue vengono prima dei bug High e Medium. I gruppi prendono i numeri di lotto 16 e seguenti quando
-partono (il prossimo è il 66); i numeri 10–15 restano quelli della storia in git. Fuori dall'ordine: ICH-603 (nata
-nel lotto 9c) aspetta una prova a mano su Ghostty e Kitty con un display;
-ICH-719 (storia pubblica senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente. ICH-647 (gruppo AC, Canceled) e ICH-638 (gruppo X, Done) sono chiuse. ICH-542 è in
-Blocked ([fase-backlog.md](fase-backlog.md)).
+Un gruppo per lotto, in quest'ordine. Prima i bug Medium, poi le issue Low in blocchi per file toccato: una issue
+nuova entra nel blocco del suo file, con la scelta dell'utente.
+
+1. `plane.rb`: BU (ICH-794, bug Medium), AS (ICH-717), AX (ICH-734), BG (ICH-759), BH (ICH-760), BS (ICH-792),
+   BT (ICH-793), BV (ICH-795), BW (ICH-796).
+2. `menu.rb`: AO (ICH-689), AP (ICH-690), Z (ICH-643), AT (ICH-720).
+3. Widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY (ICH-735).
+4. UI: AB (ICH-646), AD (ICH-651), AM (ICH-685), M (ICH-614), BX (ICH-797).
+5. `direct.rb`: AN (ICH-688), U (ICH-635).
+6. GVL: O (ICH-620), P (ICH-621, ICH-624), Q (ICH-622).
+7. YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675).
+
+Fuori dall'ordine: ICH-603 aspetta una prova a mano su Ghostty e Kitty con un display; ICH-719 (storia pubblica
+senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente. ICH-542 è in Blocked
+([fase-backlog.md](fase-backlog.md)).
 
 ## Lotti
 
-Nessun lotto numerato in coda: i gruppi dell'ordine prendono il numero quando partono.
+Nessun lotto numerato in coda: un gruppo dell'ordine prende il numero quando parte. Il prossimo è il 66.
 
 ## Gruppi
 
@@ -91,11 +58,3 @@ Nessun lotto numerato in coda: i gruppi dell'ordine prendono il numero quando pa
 | BV | ICH-795 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Plane#putstr("\u0600hello world")` restituisce 1 e notcurses scrive tutto il testo in una cella, perché `utf8_egc_len` confronta ogni carattere con il primo del pezzo (`egcpool.h:123`) e dopo un carattere Prepend non stacca niente ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»). Da sola; tocca `plane.rb` |
 | BW | ICH-796 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Plane#putc` con `Cell.new(egc: "\u3164")` scrive una cella larga 0 che `Notcurses.strwidth` non conta, perché una `Cell` non passa dal controllo dei pezzi larghi 0 di `Plane#output_text!` (con `wcwidth` dal lotto 65). Da sola; tocca `plane.rb` e `cell.rb` |
 | BX | ICH-797 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Notcurses::UI::Text.wrap` può aprire una riga con un segno combinante che nel testo seguiva uno spazio, e `Label#text=` la rifiuta («carattere di larghezza zero isolato»): `Dialog#place` solleva `ArgumentError` alla creazione o a un resize. Da sola; tocca `ui/component.rb`, `ui/dialog.rb` e `ui/label.rb` |
-
-## Studi di design
-
-| Issue | Studio | Stato |
-| --- | --- | --- |
-| ICH-600 | Fiber al posto dei thread | Fatto: PR #38, merge `e90c5d3`; design in [studio-fiber.md](studio-fiber.md) |
-| ICH-601 | Ractor per il calcolo parallelo | Fatto: PR #45, merge `5be7b06`; design in [studio-ractor.md](studio-ractor.md) |
-| ICH-602 | Rilascio del GVL nelle scritture sul terminale | Fatto: PR #47, merge `0d8754a`; design in [studio-gvl.md](studio-gvl.md) |

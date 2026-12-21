@@ -23,9 +23,7 @@ Windows.
 2. le issue che toccano lo stesso codice stanno nello stesso lotto;
 3. un lotto contiene solo issue dello stesso tipo: `/trinity:workflow:1_create-worktree` ricava un solo prefisso di
    branch, `bug` per un bug e `improvments` per un miglioramento. Il comando guarda prima il tipo della issue, poi la
-   label (`Bug`, `Improvement`), e chiede se nessuno dei due è chiaro;
-4. il lotto di RuboCop (ICH-469, ICH-470, lotto 15) chiude la lista: cambia le virgolette in quasi tutti i file e
-   andrebbe in conflitto con ogni altro lotto.
+   label (`Bug`, `Improvement`), e chiede se nessuno dei due è chiaro.
 
 Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto diviso prende una lettera (8, 8b,
 8c, 8d) e non una rinumerazione: i numeri dei lotti dopo restano quelli citati nei log in git.
