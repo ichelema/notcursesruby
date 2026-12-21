@@ -20,17 +20,19 @@ committare: segnala all'utente che la chiusura resta da fare.
 1. Esegui su `master` i «Controlli finali» di `memory/fase-backlog.md`, compresa la CI della PR e di
    `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI della PR, e la
    run su `master` non si aspetta. Controlla in Linear che le issue del lotto siano a Done, oppure
-   nello stato scelto con l'utente (per esempio Blocked). Nella stessa richiesta chiedi le issue
-   aperte del progetto con la label `Improvement` o `Performance`: servono al passo 6.
+   nello stato scelto con l'utente (per esempio Blocked). Nella stessa richiesta chiedi tutte le
+   issue aperte del progetto, con stato e label: servono ai passi 4 e 6.
 2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
    (regola 11).
 3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
    in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`. Correggi o rimuovi i
    fatti di `memory/` che il lotto smentisce. Se il lotto aggiunge o cambia una regola di
    `memory/regole.md`, fai i controlli scritti in testa a quel file.
-4. In `memory/piano.md` togli il lotto da «Lotti» e il suo gruppo dall'«Ordine dei lavori» e da
-   «Gruppi», senza lasciare una voce «fatto». Metti le issue nuove in «Gruppi» e al loro posto
-   nell'ordine, e aggiorna il numero del prossimo lotto.
+4. In `memory/piano.md` togli il gruppo del lotto dall'«Ordine dei lavori» e da «Gruppi», senza
+   lasciare una voce «fatto», e aggiorna il numero del prossimo lotto. Poi confronta il file con le
+   issue aperte del passo 1. Una issue aperta che manca, nata dal lotto o aperta fuori dai lotti, va
+   in «Gruppi» e al suo posto nell'ordine, oppure fra le issue fuori dall'ordine: il posto lo
+   sceglie l'utente. Una issue chiusa fuori dai lotti esce dall'ordine e da «Gruppi».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
 6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`,
    compreso il paragrafo «Stato del lavoro».

@@ -8,7 +8,7 @@ Leggi questo indice, poi apri solo i file che servono. Le regole d'uso sono in [
 
 | File | Contenuto |
 |---|---|
-| [piano.md](piano.md) | Coda dei lavori della fase «Issue in Backlog»: ordine, lotti e gruppi con ID e titolo |
+| [piano.md](piano.md) | Coda dei lavori della fase «Issue in Backlog»: ordine e gruppi con ID e titolo |
 | [fase-backlog.md](fase-backlog.md) | Fase «Issue in Backlog»: obiettivo, criteri dei lotti, note delle issue senza lotto, ICH-542 in Blocked, consegne e controlli finali |
 | [regole.md](regole.md) | Le regole vincolanti: valgono per ogni lotto e per ogni changeset di codice, anche nelle review; le regole 23–25 sono per le review e le prove |
 | [ambiente.md](ambiente.md) | Progetto, macchine, versioni, submodule, caricamento delle librerie, terminale headless `ncvt`, CI, GitHub, Linear, trappole della shell |

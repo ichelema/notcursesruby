@@ -25,15 +25,17 @@ Windows.
    branch, `bug` per un bug e `improvments` per un miglioramento. Il comando guarda prima il tipo della issue, poi la
    label (`Bug`, `Improvement`), e chiede se nessuno dei due è chiaro.
 
-Una issue nata da un lotto entra in un lotto con la scelta dell'utente. Un lotto diviso prende una lettera (8, 8b,
-8c, 8d) e non una rinumerazione: i numeri dei lotti dopo restano quelli citati nei log in git.
+Una issue nuova, nata da un lotto o aperta fuori dai lotti, entra nell'ordine di [piano.md](piano.md) con la scelta
+dell'utente. Un lotto diviso prende una lettera (8, 8b, 8c, 8d) e non una rinumerazione: i numeri dei lotti dopo
+restano quelli citati nei log in git.
 
 ## Note delle issue senza lotto
+
+Solo le issue fuori dall'ordine di [piano.md](piano.md): una issue nell'ordine ha la sua riga in «Gruppi».
 
 | Issue | Priorità | Label | Problema | Note |
 | --- | --- | --- | --- | --- |
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto solo su `ncvt`: prima del fix serve una prova su Ghostty e Kitty con un display (utente) |
-| ICH-614 | Low | Performance | Con i thread (`FdPlane` più `post`) `EventLoop` fa un render dopo ogni giro con lavoro, e ogni render porta un disegno di `LogView`: 90 ms di CPU per MB contro 9,0 con i task ([prestazioni.md](prestazioni.md)) | Lotto 19. Estende il limite di `max_fps` ai giri senza un task pronto: riapre la scelta di ICH-606. Politica: ogni render rispetta `max_fps`. Il render rimandato deve partire anche senza eventi nuovi |
 | ICH-719 | Low | Improvement | Togliere i file di Claude dalla storia pubblica del repository quando lo strumento `wt` è operativo | Il repository resta pubblico; con `wt` operativo i 33 file di Claude diventano solo locali. La riscrittura della storia è solo pianificata, in `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13). Fuori dall'ordine |
 
 ## Studi di design

@@ -6,8 +6,8 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../handoff.md).
 
 ## Ordine dei lavori
 
-Un gruppo per lotto, in quest'ordine. Prima i bug Medium, poi le issue Low in blocchi per file toccato: una issue
-nuova entra nel blocco del suo file, con la scelta dell'utente.
+Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 66. Prima i bug Medium, poi le issue Low in blocchi
+per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente.
 
 1. `plane.rb`: BU (ICH-794, bug Medium), AS (ICH-717), AX (ICH-734), BG (ICH-759), BH (ICH-760), BS (ICH-792),
    BT (ICH-793), BV (ICH-795), BW (ICH-796).
@@ -22,15 +22,11 @@ Fuori dall'ordine: ICH-603 aspetta una prova a mano su Ghostty e Kitty con un di
 senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente. ICH-542 è in Blocked
 ([fase-backlog.md](fase-backlog.md)).
 
-## Lotti
-
-Nessun lotto numerato in coda: un gruppo dell'ordine prende il numero quando parte. Il prossimo è il 66.
-
 ## Gruppi
 
 | Gruppo | Issue | Nota |
 | --- | --- | --- |
-| M | ICH-614 | Performance Low del lotto 19: limite di `max_fps` anche nei giri di `EventLoop` senza un task pronto. Da sola; solo la label `Performance`, quindi il prefisso è `improvments`. Politica dei render (riapre ICH-606, commento su Linear): ogni render rispetta `max_fps`, e un render rimandato parte anche senza eventi nuovi (timer) |
+| M | ICH-614 | Performance Low del lotto 19: limite di `max_fps` anche nei giri di `EventLoop` senza un task pronto ([prestazioni.md](prestazioni.md)). Da sola; solo la label `Performance`, quindi il prefisso è `improvments`. Politica dei render (riapre ICH-606, commento su Linear): ogni render rispetta `max_fps`, e un render rimandato parte anche senza eventi nuovi (timer) |
 | O | ICH-620 | Bug Low del lotto 21: un gestore `trap` che gira durante la scrittura senza GVL e aspetta un altro thread che usa il wrapper si blocca, su ogni versione di Ruby. Documentato nello YARD di `release_gvl:`; i rimedi non sono studiati. Dal lotto 25 vale anche per le scritture lunghe di `Direct` (verify della PR #54) |
 | P | ICH-621, ICH-624 | Performance Low del lotto 22, sulla condizione «nessun altro thread in `"run"`» (`Plane.computing_elsewhere?`, sezione 9 di [studio-gvl.md](studio-gvl.md)): ICH-621 la valuta anche per render, refresh e `scrollup`; ICH-624 rilascia il GVL nelle righe anche con un thread appena svegliato. Dal lotto 25 la stessa condizione vale per le scritture lunghe di `Direct`: subito dopo `Direct.new` conta il thread interno dell'init, e un `Timeout.timeout` diretto attorno alla scrittura fa tenere il GVL (sezione 10 dello studio) |
 | Q | ICH-622 | Performance Low del lotto 22: il `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre. Da sola |
