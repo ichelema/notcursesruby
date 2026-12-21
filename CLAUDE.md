@@ -195,10 +195,6 @@ sono in [memory/regole.md](memory/regole.md).
   e `bundle exec rubocop`, senza la suite in ordine casuale: il codice è già passato da un gate
   completo, e la CI prova 5 ordini casuali. Usa il gate completo se la modifica cambia file in `spec/`:
   hook, `let!` e helper condivisi possono creare una dipendenza dall'ordine.
-- **PR**: nel corpo scrivi `Fixes ICH-<n>` per ogni issue che la PR risolve, ognuno sulla sua riga.
-  Per una issue del lotto che la PR non risolve usa `Refs ICH-<n>`. Non citare issue fuori dal
-  lotto, neanche con `Refs`: l'automazione GitHub → Linear le sposta a In Progress. Dopo ogni evento
-  della PR controlla lo stato delle issue in Linear.
 - **CI** (scelta dell'utente del 2026-12-13: la review parte insieme alla CI): dopo un push non aspettare
   la CI per chiudere il comando, alla fine di `2_work-issue`, di `2_work-simplify` e dei fix di verify
   o di review. Scrivi all'utente che la CI è in corso e non verificata, con il link della run, o che
