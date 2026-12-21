@@ -94,8 +94,8 @@ sono in [memory/regole.md](memory/regole.md).
   misurati e le scelte aperte. Aggiungi un esempio (codice, sequenza di eventi o figura) quando
   l'esempio rende la spiegazione più chiara. Al passo 0 non fare le domande sulle scelte aperte: le
   fai dentro `2_work-issue`, prima del piano.
-- **Memoria nel piano**: aggiungi al piano di `2_work-issue` una sezione «Memoria consultata», come
-  la riga «Percorso C letto» della regola 20. Scrivi nella sezione:
+- **Memoria nel piano**: aggiungi al piano di `2_work-issue` una sezione «Memoria consultata».
+  Scrivi nella sezione:
   - la query del recall in Hindsight (sezione «Hindsight») e i fatti utili trovati, con la data,
     oppure «nessun fatto utile». Vale anche un recall fatto prima nella stessa sessione, se la query
     copriva le issue del lotto;
