@@ -180,9 +180,6 @@ sono in [memory/regole.md](memory/regole.md).
   e il classificatore dei permessi blocca il merge fatto dal modello («Merge Without Review») anche
   con il sì dell'utente: chiedi all'utente di eseguire `gh pr merge <n> --merge`. Questa richiesta
   prevale su «Non proporre comandi di merge» di `3_independent-review` e `4_review-fix-loop`.
-- **Review di una macchina a stati**: se il lotto aggiunge o cambia una macchina
-  a stati, la prima review è `4_review-fix-loop`, al posto di `3_independent-review` (lotto 40: 3 giri di fix con la
-  review mirata).
 - **Review**: `4_review-fix-loop` lancia di default una review con `trinity:reviewer` (Fable) e una
   con `litellm-bridge:reviewer` (GPT); `model=`, `model2=` e `lastcheck=` cambiano i modelli. Il
   comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la
