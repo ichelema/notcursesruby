@@ -10,10 +10,8 @@
   `notcursesruby`, workflow `release.yml`, ambiente vuoto). L'account ha la MFA attiva. La gem è firmata:
   certificato pubblico in `certs/gems.pem` e su https://ichelema.it/gems.pem (`/srv/ichelema.it/gems.pem`),
   chiave privata in `~/.gem/gem-private_key.pem` dell'utente con passphrase; in CI i secret `GEM_SIGNING_KEY` e
-  `GEM_PRIVATE_KEY_PASSPHRASE`. La 0.2.3 è la prima versione firmata (provata con `--trust-policy HighSecurity`);
-  la 0.2.2 e le versioni precedenti non sono firmate.
-- Repository https://github.com/ichelema/notcursesruby, branch `master`. Il 2026-11-23 `gh api` lo dà pubblico; i
-  documenti di prima lo dicevano privato.
+  `GEM_PRIVATE_KEY_PASSPHRASE`.
+- Repository https://github.com/ichelema/notcursesruby, branch `master`. 
 - GitHub cancella il branch remoto al merge (`delete_branch_on_merge`, attivo dal 2026-11-22). `5_remove-worktree` lo
   trova assente e non fa il push con `--force-with-lease`, che Blast Radius metterebbe in coda.
 
@@ -21,12 +19,8 @@
 
 - Il checkout è in `/Dati/Sviluppo/Progetti/Personali/20261027_notcursesruby` (`/Dati` è un link a `/mnt/data`) su due
   macchine Linux x86_64: la VPS `infomaniak` (Arch Linux, hostname `ov-beb073`) e la macchina Linux locale (CachyOS).
-  Il 2026-11-23 la sessione gira sulla VPS.
-- L'utente può indicare un percorso della VPS con il prefisso `/Infomaniak`, come lo vede da un'altra macchina: sulla
-  VPS `/Infomaniak/Dati/AI/Claude/hindsight-mod` è `/Dati/AI/Claude/hindsight-mod`.
 - notcurses 3.0.18 di sistema, con `/usr/lib/libnotcurses-ffi.so.3` (sulla VPS dal `pacman -Syu` del 2026-12-15). Ruby
-  4.0.7 da mise. Una macchina ancora alla 3.0.17 (per esempio la CachyOS locale prima dell'aggiornamento) ha la suite
-  rossa: i workaround dei campi privati si spengono.
+  4.0.7 da mise.
 - Ruby 3.1.7 locale non ha `rspec` né `ffi`, e con Bundler 4 del lockfile `bundle` non parte: usa
   `bin/spec31 spec/...` dalla radice del checkout o del worktree. Lo script installa la prima volta
   `rspec` 3.13.2 e `ffi` 1.17.4 in `~/.claude/tmp/gems31`, che resta tra le sessioni, ed esegue rspec senza `bundle`.
@@ -46,10 +40,6 @@
   U+1FB38 non disattiva i sestanti: nessuna tabella separata per piattaforma. Sono risultati di quelle versioni.
 - Con la memoria quasi finita il sistema ferma i comandi in background, e le spec dei pty e la coverage si bloccano
   (lotto 8b): prima di una suite lunga controlla `free -h`.
-- Blast Radius mette in coda per la conferma dell'utente ogni comando con `rm` o `rm -rf`, anche sotto
-  `~/.claude/tmp` e anche quando lo chiede `2_work-verify` (lotto 8b). Per ripetere una prova usa una cartella nuova
-  (`mktemp -d`). `git worktree remove` cancella da solo le cartelle ignorate (`doc`, `.yardoc`, `coverage`,
-  `.review-tmp`), senza `--force`: nella pulizia della review non serve `rm -rf` su `.review-tmp`.
 
 ## Submodule e build di notcurses
 
@@ -219,11 +209,10 @@
 - `pgrep -f '<testo>'` trova anche la shell del tool Bash, perché la sua riga di comando contiene lo stesso testo.
   Scrivi il primo carattere tra parentesi quadre (`pgrep -f '[r]spec --format json'`): la regex trova ancora il
   processo, ma non la propria riga.
-- Blast Radius (`~/.claude/mods/blast-radius`) lascia passare senza conferma un `rm -rf` sotto `~/.claude/tmp/`,
-  anche su una variabile, se la variabile riceve un percorso letterale nella stessa riga di comando, all'inizio o
-  dopo `;` (`V=$(mktemp …)`, `&&`, `|` e subshell restano in attesa). Un
-  comando in attesa che l'utente conferma più tardi parte quando lui preme Yes, anche a lavoro andato avanti.
-- La finestra di AskUserQuestion copre il testo della risposta sopra: l'utente non vede una tabella scritta prima
-  della domanda (lotto 46: due volte la risposta è stata «mostrami la tabella dei finding»). Una domanda che rimanda
-  a una tabella va fatta in chat, con la tabella nello stesso messaggio; una domanda con AskUserQuestion contiene
-  già tutti i fatti che servono.
+- Blast Radius (`~/.claude/mods/blast-radius`) lascia passare senza conferma un `rm -rf` sotto `~/.claude/tmp/` e
+  sotto `$CLAUDE_CODE_TMPDIR`, dove stanno gli scratchpad. Lascia passare anche un `rm -rf` di `.review-tmp/` se il
+  comando contiene `.claude/worktrees/review+…/.review-tmp`. Vale anche per `"$V"`, se `V` riceve un percorso
+  letterale o `$(mktemp -d <modello>)`, con il modello in una di queste cartelle, all'inizio della riga di comando,
+  dopo `;` o dopo un a capo. Un'assegnazione dopo `&&`, prima di `|` o dentro una subshell non vale, e il comando
+  resta in attesa. Un comando in attesa che l'utente conferma più tardi parte quando lui preme Yes, anche a lavoro
+  andato avanti.
