@@ -110,6 +110,12 @@ module Notcurses
     WORD_SPACES = /[\p{Zs}&&[^   ]]+/
     private_constant :WORD_SPACES
 
+    # Byte di un pezzo che il C carica nell'egcpool senza rischi: con il NUL
+    # finale un pezzo più lungo supera POOL_MAXIMUM_BYTES (16 MiB,
+    # egcpool.h:36), che egcpool_grow rifiuta (egcpool.h:61-63).
+    MAX_EGC_BYTES = (1 << 24) - 1
+    private_constant :MAX_EGC_BYTES
+
     # Caratteri che output_text! controlla uno per uno: controlli (tranne
     # "\n"), U+2028, U+2029 e indicatori regionali. Una sola scansione del
     # testo dice se serve guardare oltre. Cerca i byte UTF-8 di quei caratteri
@@ -4304,16 +4310,27 @@ module Notcurses
     # copia una volta in un buffer con il NUL finale, e ogni +nccell_load+
     # riceve il puntatore al pezzo successivo: passare il resto del testo
     # come String lo copierebbe a ogni pezzo, con un tempo che cresce con il
-    # quadrato dei pezzi (ICH-683).
+    # quadrato dei pezzi (ICH-683). Il C vede al più MAX_EGC_BYTES byte per
+    # volta: un pezzo più lungo non entra mai nell'egcpool (egcpool_grow
+    # rifiuta più di 16 MiB, egcpool.h:36 e 61-63), e con il pool vuoto
+    # egcpool_stash, dopo la crescita rifiutata del primo giro, legge
+    # pool->pool NULL (egcpool.c:50-66): il processo terminerebbe con SIGSEGV.
     # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
     #   un pezzo; il valore del break, se il blocco esce con break
+    # @raise [PlaneError] se un pezzo non entra nell'egcpool (MAX_EGC_BYTES
+    #   byte o più)
     def nc_pieces(ptr, str)
       cell = FFI::NcCell.new
       target = ptr # la cella si rilascia sul piano dove è caricata
       buf = ::FFI::MemoryPointer.from_string(str)
       off = 0
       while off < str.bytesize
-        len = FFI.nccell_load_ptr(target, cell, buf + off)
+        cut = egc_window_end(str, off)
+        len = load_piece(target, cell, buf, off, cut)
+        if cut && len == cut - off
+          raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per un carattere di #{MAX_EGC_BYTES} byte o più, " \
+                            "che comincia con #{str.byteslice(off, 16).scrub("").inspect}"
+        end
         unless len.positive?
           break unless target.equal?(ptr) && str.bytesize - off > 4
 
@@ -4327,6 +4344,32 @@ module Notcurses
     ensure
       FFI.nccell_release(target, cell) if cell
       FFI.ncplane_destroy(target) unless target.nil? || target.equal?(ptr)
+    end
+
+    # Byte di str dove {#nc_pieces} mette un NUL temporaneo, perché il C veda
+    # al più MAX_EGC_BYTES byte da off: il primo byte di un carattere, così il
+    # C non legge un carattere tagliato. nil se il resto del testo è più corto.
+    def egc_window_end(str, off)
+      return if str.bytesize - off <= MAX_EGC_BYTES
+
+      cut = off + MAX_EGC_BYTES
+      cut -= 1 while (str.getbyte(cut) & 0xC0) == 0x80
+      cut
+    end
+
+    # nccell_load del pezzo che comincia al byte off di buf; con cut, il NUL
+    # temporaneo al byte cut ferma il C lì, e il byte torna com'era anche se
+    # la chiamata è interrotta.
+    def load_piece(target, cell, buf, off, cut)
+      return FFI.nccell_load_ptr(target, cell, buf + off) unless cut
+
+      saved = buf.get_uint8(cut)
+      begin
+        buf.put_uint8(cut, 0)
+        FFI.nccell_load_ptr(target, cell, buf + off)
+      ensure
+        buf.put_uint8(cut, saved)
+      end
     end
 
     # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces}: il
