@@ -4324,8 +4324,8 @@ module Notcurses
     # pool->pool NULL (egcpool.c:50-66): il processo terminerebbe con SIGSEGV.
     # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
     #   un pezzo; il valore del break, se il blocco esce con break
-    # @raise [PlaneError] se un pezzo non entra nell'egcpool (MAX_EGC_BYTES
-    #   byte o più)
+    # @raise [PlaneError] se un pezzo non entra nell'egcpool (più di
+    #   MAX_EGC_BYTES byte)
     def nc_pieces(ptr, str)
       cell = FFI::NcCell.new
       target = ptr # la cella si rilascia sul piano dove è caricata
