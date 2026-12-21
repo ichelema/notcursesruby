@@ -107,16 +107,15 @@ sono in [memory/regole.md](memory/regole.md).
 
   Copia questi fatti nel prompt dei subagenti (sezione «Hindsight»).
 
-- **Prima di una domanda all'utente** (regole 14 e 16): cerca la risposta in «Scelte di design
-  chiuse» di [memory/lezioni.md](memory/lezioni.md) e nella pagina «Decisions» del bank (sezione
-  «Hindsight», «Pagine»); se la sessione le ha già lette per il piano, usa quel testo senza
-  rileggerle. Fai un recall sul tema della domanda solo se la domanda riguarda una scelta che
-  potrebbe essere già stata fatta (una convenzione, una preferenza, un approccio già scartato) e i
-  due file non rispondono. Non farlo per una scelta nuova, nata dai dati del lotto (misure, esiti di
-  uno studio), né se un recall della sessione copriva già il tema. Se una scelta chiusa risponde già
-  per questo caso, applicala e dillo all'utente in una riga, con la fonte. Se la memoria non
-  risponde, o il caso è diverso da quello deciso, chiedi e scrivi nella domanda cosa hai trovato,
-  oppure «niente in memoria».
+- **Prima di una domanda all'utente** (regole 14 e 16): controlla se la memoria risponde già.
+  1. Cerca la risposta in «Scelte di design chiuse» di [memory/lezioni.md](memory/lezioni.md) e
+     nelle pagine «Decisions» e «Conventions» del bank (sezione «Hindsight», «Pagine»). Se la
+     sessione le ha già lette per il piano, usa quel testo.
+  2. Se queste fonti non rispondono, fai un recall sul tema della domanda. Salta il recall per una
+     scelta nuova, nata dai dati del lotto (misure, esiti di uno studio), e quando un recall della
+     sessione copriva già il tema.
+  3. Se una scelta chiusa risponde per questo caso, applicala e dillo all'utente in una riga, con la
+     fonte. Altrimenti chiedi, e scrivi nella domanda cosa hai trovato oppure «niente in memoria».
 - **Un lotto alla volta**: ogni lotto parte da `master` aggiornato, dopo il merge del lotto
   precedente.
 - **Implementazione con `implementer`** (prevale sulla sezione «Implementazione» di `2_work-issue`):
