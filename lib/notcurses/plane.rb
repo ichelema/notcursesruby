@@ -2168,8 +2168,9 @@ module Notcurses
     # - caratteri rifiutati se notcurses li scrive come un EGC di larghezza zero
     #   (U+200B, un segno combinante isolato, il keycap U+20E3 di "1️⃣", le
     #   vocali hangul separate, i riempitivi hangul U+3164 e U+FFA0): il C li
-    #   mette in una cella propria e, con il cursore a fine riga, fuori dalla
-    #   riga; U+2028 e U+2029 (il C li tronca a un byte). Il controllo fa
+    #   mette in una cella propria, che {Notcurses.strwidth} non conta, e con
+    #   il cursore a fine riga li rifiuta dopo aver scritto il testo che li
+    #   precede; U+2028 e U+2029 (il C li tronca a un byte). Il controllo fa
     #   dividere al C i pezzi che la scrittura gli passa, che seguono i
     #   grapheme cluster di Ruby: un grapheme di più di 4 byte va al C da solo.
     #   Così lo stesso testo può avere un esito diverso fra versioni di Ruby:
@@ -4242,9 +4243,11 @@ module Notcurses
     end
 
     # Rifiuta un testo che notcurses scrive con un pezzo largo 0: il C lo
-    # mette in una cella propria, che ncstrwidth non conta, e con il cursore a
-    # fine riga (x == colonne) scrive fuori dalla riga (sull'ultima riga fuori
-    # dal framebuffer; notcurses.c:1957). segments sono i pezzi di
+    # mette in una cella propria e sposta il cursore di una colonna
+    # (notcurses.c:1957), che ncstrwidth non conta; con il cursore a fine riga
+    # (x == colonne) un pezzo largo 0 non va a capo (notcurses.c:1876-1890) e
+    # ncplane_cursor_move_yx lo rifiuta (notcurses.c:1903 e 749), dopo che il
+    # testo prima è già scritto. segments sono i pezzi di
     # {#text_segments} che la scrittura passa al C: il C li divide uno per uno
     # dal primo byte (notcurses.h:2277-2296), e un pezzo finisce quando un
     # carattere si stacca dal primo carattere del pezzo, non dal precedente
