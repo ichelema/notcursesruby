@@ -28,8 +28,7 @@ committare: segnala all'utente che la chiusura resta da fare.
    in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`. Correggi o rimuovi i
    fatti di `memory/` che il lotto smentisce. Se il lotto aggiunge o cambia una regola di
    `memory/regole.md`, fai i controlli scritti in testa a quel file.
-4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi». In
-   `memory/fase-backlog.md` aggiorna «Avanzamento».
+4. In `memory/piano.md` togli il lotto da «Lotti» e metti le issue nuove in «Gruppi».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
 6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`,
    compreso il paragrafo «Stato del lavoro».

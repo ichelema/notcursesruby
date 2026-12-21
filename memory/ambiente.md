@@ -166,7 +166,10 @@
   Non usa `rubygems/release-gem`: quell'azione esegue `bundle exec rake release`, che richiede un `Rakefile` e
   creerebbe di nuovo il tag che `git bumpversion --publish` ha già spinto.
 - I commit di sola documentazione usano `[skip ci]`.
-- La CI gira solo su Linux: l'utente ha escluso un job macOS (Fase 5). Dopo un cambio a `notcurses_stop` o a
+- Il ruleset `master-auto-merge` protegge `master`: chiede una PR e i check `ci-ok` e `trinity/review`, e vieta
+  force push e cancellazione. L'account dei push ha il bypass `always`: un push diretto passa con l'avviso
+  «Bypassed rule violations».
+- La CI gira solo su Linux, senza un job macOS (Fase 5). Dopo un cambio a `notcurses_stop` o a
   `Context#close`, esegui la suite a mano su macOS: i 2 esempi della chiusura del contesto passano su Linux anche
   senza il fix.
 - Non provati su macOS (nessuna prova a mano prevista): il ripiego di ICH-610
