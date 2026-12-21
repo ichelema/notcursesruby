@@ -54,12 +54,15 @@ Quando l'utente chiede di riprendere:
 
 Un lotto è un gruppo di issue risolte insieme, con un solo worktree, un solo branch e una sola PR.
 Le issue sono nel progetto Linear `notcursesruby` (team `ICH`): per leggerle e cambiarle usa la skill
-`trinity:linear`. L'ordine dei lotti e i gruppi sono in [memory/piano.md](memory/piano.md); i
-criteri per comporre un lotto e le note delle issue in
-[memory/fase-backlog.md](memory/fase-backlog.md). Le regole vincolanti sono in
-[memory/regole.md](memory/regole.md): leggile per intero prima di `2_work-issue`. Valgono come
-regole di questo file, anche per le review. I comandi di suite, coverage e prove sono in
-[memory/comandi.md](memory/comandi.md).
+`trinity:linear`. Questi file di `memory/` servono al workflow:
+
+- [memory/piano.md](memory/piano.md): l'ordine dei lotti e i gruppi di issue.
+- [memory/fase-backlog.md](memory/fase-backlog.md): i criteri per comporre un lotto e le note delle
+  issue senza lotto.
+- [memory/regole.md](memory/regole.md): le regole vincolanti. Leggile per intero prima di
+  `2_work-issue`. Le regole valgono come quelle di questo file, anche per le review.
+- [memory/comandi.md](memory/comandi.md): i comandi di suite, coverage, mutanti, script di prova,
+  RuboCop, CI e Linear.
 
 ### Comandi
 
