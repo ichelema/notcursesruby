@@ -104,8 +104,8 @@ All notable changes to notcursesruby. The format is based on
   character: 0.84 s for 1 MiB of ASCII text and a final U+3164 (master accepted it in 0.015 s). `Menu.new` with
   a section name of 1 MiB is faster: 1.5 s instead of 11.3 s in the worst case measured, because the pieces are
   read from one copy of the text instead of a new copy of the rest of the text for each piece. The check shows
-  notcurses at most 16 MiB - 1 byte at a time, so a grapheme cluster of 16 MiB or more with a zero-width
-  character (for example `"a" + "\u0301" * 8_388_608`) now raises `PlaneError` naming the 16 MiB egcpool, instead
+  notcurses at most 16 MiB - 1 byte at a time, so a piece that notcurses would load as one character of 16 MiB or
+  more, in a text with a zero-width character (for example `"a" + "\u0301" * 8_388_608`), now raises `PlaneError` naming the 16 MiB egcpool, instead
   of ending the process with SIGSEGV in `nccell_load`.
 
 ## [0.2.3] - 2026-12-19

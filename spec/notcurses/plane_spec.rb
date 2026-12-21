@@ -2456,10 +2456,20 @@ RSpec.describe Notcurses::Plane do
     it "la misura dei pezzi larghi zero rifiuta con PlaneError un EGC che non entra nell'egcpool, senza crash (ICH-683)" do
       script = <<~'RUBY'
         require 'notcurses'
+        Process.setrlimit(:CORE, 0) # un crash non lascia un core dump
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                                 drain_input: true) do |nc|
           p = nc.stdplane.create_child(rows: 2, cols: 1, y: 0, x: 0)
+          # come NcHelpers.occupy_cell e NcHelpers.plane_snapshot, che il figlio non carica (usano RSpec)
           p.putstr("X", y: 0, x: 0)
+          p.channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
+          p.styles = :bold
+          p.move_cursor(0, 0)
+          snap = lambda do
+            cells = (0..1).map { |y| p.at(y: y, x: 0).then { |c| [c.egc, c.styles, c.channels.value, c.width] } }
+            [cells, p.cursor, p.styles, p.channels.value]
+          end
+          before = snap.call
           big = "a" + "\u0301" * 8_388_608 # 16 MiB + 1 byte, un solo EGC largo 1
           # 16 MiB con segni di 3 byte: il limite del C cade a metà di un carattere
           big3 = "e" + "\u20D0" * 5_592_405
@@ -2467,27 +2477,33 @@ RSpec.describe Notcurses::Plane do
           # (16.777.214 byte, poi "\u0E33"); e un pezzo di 16.777.215 byte a fine testo entra nell'egcpool
           natural = "a" + "\u0301" * 8_388_605 + "\uFE0F" + "\u0E33"
           border = "a" + "\u0301" * 8_388_607
+          # il variation selector U+E0100 (4 byte) chiude un pezzo di 16.777.215 byte, esattamente la finestra,
+          # seguito da un altro pezzo: la sonda lo ammette (prima di dd1e704 era rifiutato)
+          exact = "a" + "\u0301" * 8_388_605 + "\u{E0100}" + "\u0E33"
           { "puttext" => -> { p.puttext("漢\n" + big, y: 0) },
             "puttext riga valida" => -> { p.puttext("Y\n" + big, y: 0) },
             "putstr" => -> { p.putstr(big3, y: 0, x: 0) },
             "check_text" => -> { p.check_text!(big, "t") },
             "confine naturale" => -> { p.check_text!(natural, "t") },
-            "bordo" => -> { p.check_text!(border, "t") } }.each do |name, call|
-            call.call
-            puts "#{name}: accettato"
-          rescue Notcurses::PlaneError => e
-            puts "#{name}: PlaneError #{e.message[/egcpool[^(]*/]}"
+            "bordo" => -> { p.check_text!(border, "t") },
+            "confine esatto" => -> { p.check_text!(exact, "t") } }.each do |name, call|
+            begin
+              call.call
+              puts "#{name}: accettato"
+            rescue Notcurses::PlaneError => e
+              puts "#{name}: PlaneError #{e.message[/egcpool[^(]*/]}"
+            end
+            puts "#{name}: piano #{(snap.call == before) ? "invariato" : "cambiato"}"
           end
-          puts "cella #{p.at(y: 0, x: 0).egc} cursore #{p.cursor.inspect}"
         end
       RUBY
-      out, status, timed_out = NcHelpers.run_child(script, timeout: 60)
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 120)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
       expect(out).to include("puttext: PlaneError egcpool", "puttext riga valida: PlaneError egcpool")
-      expect(out).to include("putstr: PlaneError egcpool")
-      expect(out).to include("check_text: PlaneError egcpool", "cella X cursore [0, 1]")
-      expect(out).to include("confine naturale: accettato", "bordo: accettato")
+      expect(out).to include("putstr: PlaneError egcpool", "check_text: PlaneError egcpool")
+      expect(out).to include("confine naturale: accettato", "bordo: accettato", "confine esatto: accettato")
+      expect(out.scan("piano invariato").size).to eq(7), out
     end
 
     # ICH-683, review mirata della PR #102: la finestra di nc_pieces con un limite piccolo, nello stesso processo
@@ -2513,6 +2529,23 @@ RSpec.describe Notcurses::Plane do
         expect(pieces).to eq([8, 1])
         # 8 byte a fine testo: il C li vede tutti
         expect(p.check_text!("a\u0301\u0302\u20D0", "t")).to be_a(String)
+      end
+    end
+
+    # ICH-683, review mirata della PR #102: con l'egcpool del piano pieno il pezzo si carica sul piano temporaneo
+    # (spare_plane), mentre la sonda di piece_ends_at? riparte dal piano originale: la segmentazione non dipende dal
+    # pool. Una finestra di circa 6 MB (sotto il limite vero) obbliga il pezzo da 6 MB a passare dal piano temporaneo.
+    it "nc_pieces giudica la fine di un pezzo caricato sul piano temporaneo, con il pool pieno (ICH-683)" do
+      with_parent(rows: 2, cols: 4) do |p|
+        NcHelpers.fill_egcpool(p)
+        before = NcHelpers.plane_snapshot(p)
+        text = "a" + "\u0301" * 3_000_000 + "\uFE0F" + "\u0E33" # primo pezzo C: 6.000.004 byte, chiuso da U+FE0F
+        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 6_000_004)
+        expect(p.check_text!(text, "t")).to be_a(String)
+        # con un byte in meno il taglio arretra prima di U+FE0F, e il C unirebbe U+FE0F al pezzo
+        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 6_000_003)
+        expect { p.check_text!(text, "t") }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
