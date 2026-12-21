@@ -60,8 +60,8 @@ un altro thread che fa `sleep 0.001` in un ciclo: 1,1 ms è il passo del ticker,
   qualche escape. Con il buffer pieno aspettano come il frame (fatto 15).
 - `Direct#putstr` di 12 KB non aspetta; 64 KB aspettano dentro `putstr`, non nel `flush` (0,0 ms). Perché il kernel
   accetti più byte da `Direct` che da `Context` non è provato (sezione 5).
-- La misura del 2026-11-24 in [prestazioni.md](prestazioni.md) (131,7 ms, massimo 201 ms) veniva da uno script non
-  committato; queste la sostituiscono.
+- La misura del 2026-11-24 (131,7 ms, massimo 201 ms) veniva da uno script non committato; queste la
+  sostituiscono.
 
 ### Percorsi di scrittura (inventario dal C)
 

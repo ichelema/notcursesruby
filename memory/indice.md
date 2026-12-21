@@ -16,7 +16,7 @@ Leggi questo indice, poi apri solo i file che servono. Le regole d'uso sono in [
 | [lezioni.md](lezioni.md) | Insidie emerse dai lotti, scelte di design chiuse, test e coverage, review |
 | [bug-notcurses.md](bug-notcurses.md) | Registro dei bug e dei limiti di notcurses 3.0.18: file C, riga e gestione nel wrapper, per area; un bug nuovo va qui (regola 11) |
 | [punti-aperti.md](punti-aperti.md) | Difetti sospetti e spec instabili che non sono issue |
-| [prestazioni.md](prestazioni.md) | Costi misurati del wrapper, del render e dei modelli di concorrenza (Thread, Fiber, Ractor, Async), con il metodo di misura |
+| [prestazioni.md](prestazioni.md) | Costi misurati del wrapper, delle scritture, del render e del ciclo di `Notcurses::UI`, con il metodo di misura |
 
 `metriche.jsonl` non è memoria da leggere: è il registro delle metriche delle PR, un record JSON per PR dalla #51. Lo
 scrive la sezione «Metriche» di `/trinity:workflow:5_remove-worktree`, con un commit `chore(metrics)`.
