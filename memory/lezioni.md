@@ -239,7 +239,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   dell'immagine `archlinux` da Docker Hub (lotto 51, `Docker pull failed`), o al passo «Submodule notcurses» per un
   timeout del clone da GitHub (lotto 59, `Connection timed out after 300100 milliseconds`), non dipende dal codice:
   `gh run rerun <id> --failed`, a run conclusa. Nel lotto 27 la run è comparsa più di 10 minuti dopo il push, cioè
-  oltre il limite dell'attesa di [comandi.md](comandi.md), «CI e GitHub»: allo scadere la run può ancora arrivare. Un
+  oltre il limite dell'attesa di `commands/ci.md` di Trinity: allo scadere la run può ancora arrivare. Un
   confronto con `headSha` di `gh run list --json` vuole lo SHA completo: con lo SHA breve non trova niente.
 
 - Un processo nipote che eredita la pipe dell'output di un figlio tiene la pipe aperta finché vive: chi legge fino

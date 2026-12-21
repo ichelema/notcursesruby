@@ -18,7 +18,9 @@ progetto ai suoi passi.
 - **Pubblicazione** (passo 7): il tag `vX.Y.Z` avvia `.github/workflows/release.yml`, che pubblica
   la gem su RubyGems.org con il trusted publisher. Oltre alla CI del commit di bump, segui fino alla
   fine la run `Release` del tag (`gh run list --workflow release.yml --limit 5`). Se il
-  classificatore dei permessi blocca il push, lo lancia l'utente.
+  classificatore dei permessi blocca il push, lo lancia l'utente. Un
+  `gem push notcursesruby-<versione>.gem` a mano serve solo per una versione che il tag non ha
+  pubblicato: con la MFA dell'account RubyGems chiede il codice OTP.
 
 Credenziali: il trusted publisher di RubyGems.org ha owner `ichelema`, repository `notcursesruby`,
 workflow `release.yml` e ambiente vuoto. La gem è firmata con il certificato `certs/gems.pem`, che
