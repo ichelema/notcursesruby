@@ -23,6 +23,8 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
         joined = "\u200D" + "a" * (max - 5)     # max - 2 byte: con gli spazi di " %s " il C carica max byte
         tampered = Notcurses::Cell.new(egc: "x").dup
         tampered.instance_variable_set(:@egc, marks)
+        liar = Notcurses::Cell.new(egc: "x").dup # una String dell'utente che mente sulla sua lunghezza
+        liar.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(marks))
         plane = -> { nc.stdplane.create_child(rows: 6, cols: 20, y: 0, x: 0) }
         { "putstr" => -> { plane.call.putstr(jamo) },
           "puttext" => -> { plane.call.puttext("Y\n" + jamo, y: 0) },
@@ -31,6 +33,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
           "Cell.new" => -> { Notcurses::Cell.new(egc: marks) },
           "set_base" => -> { plane.call.set_base(egc: marks) },
           "putc" => -> { plane.call.putc(tampered) },
+          "bytesize" => -> { plane.call.putc(liar) },
           "hline" => -> { plane.call.hline(tampered, 2) },
           "polyfill" => -> { plane.call.polyfill(tampered, y: 0, x: 0) },
           "Reader" => -> { Notcurses::Reader.new(plane.call).write("ab" + jamo) },
@@ -55,7 +58,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
     out = out.dup.force_encoding(Encoding::UTF_8)
     expect(timed_out).to be(false), out[0, 2000]
     expect([status.termsig, status.exitstatus]).to eq([nil, 0]), out[0, 2000]
-    rejected = %w[putstr puttext check_text! putegc Cell.new set_base putc hline polyfill Reader Selector MultiSelector
+    rejected = %w[putstr puttext check_text! putegc Cell.new set_base putc bytesize hline polyfill Reader Selector MultiSelector
       Tabbed Menu Plot]
     rejected.each { |name| expect(out).to match(/^#{Regexp.escape(name)}: ArgumentError egcpool.*16 MiB$/) }
     expect(out).to include("putstr al limite: accettato", "Selector al limite: accettato", "fine")

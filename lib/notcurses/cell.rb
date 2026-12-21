@@ -213,17 +213,18 @@ module Notcurses
     # @raise [ArgumentError] se l'EGC non entra in nessun egcpool: Cell.new lo
     #   rifiuta già, ma le ivar di una copia non congelata possono cambiare
     def load_into(plane_ptr, nccell)
-      Util.egc_bytes!(@egc, "egc")
+      # copia del core: il bytesize di una sottoclasse di String sarebbe codice dell'utente
+      egc = Util.egc_bytes!(String.new(@egc), "egc")
       mask = Util.styles_value(@styles)
-      rc = FFI.nccell_prime(plane_ptr, nccell, @egc, mask, @channels.value & Util::CHANNELS_MASK)
-      return nccell if rc == @egc.bytesize
+      rc = FFI.nccell_prime(plane_ptr, nccell, egc, mask, @channels.value & Util::CHANNELS_MASK)
+      return nccell if rc == egc.bytesize
 
       # dopo un errore la cella può sembrare la metà destra di un glifo largo
       FFI.nccell_release(plane_ptr, nccell)
       return nil if rc.negative?
 
-      raise Cell.split_error(plane_ptr, @egc) ||
-        CellError.new("notcurses non accetta #{Util.egc_label(@egc)} come un solo carattere (nccell_prime: #{rc})")
+      raise Cell.split_error(plane_ptr, egc) ||
+        CellError.new("notcurses non accetta #{Util.egc_label(egc)} come un solo carattere (nccell_prime: #{rc})")
     end
 
     # @param other [Object] oggetto da confrontare
