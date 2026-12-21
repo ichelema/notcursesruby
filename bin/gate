@@ -100,7 +100,7 @@ report() {
   [ "$status" -eq 0 ] || verdict=FAIL
   echo "$verdict $name (exit $status)"
   if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-    echo "  timeout: l'esempio fermo è quello dopo l'ultimo finito; vedi «Suite ferma fino al timeout» in memory/comandi.md"
+    echo "  timeout: l'esempio fermo è quello dopo l'ultimo finito; vedi «Suite ferma fino al timeout» in memory/workflow/comandi.md"
   fi
   if [ ! -s "$log" ]; then
     echo "  log vuoto: la suite si è fermata prima di scrivere ($log)"

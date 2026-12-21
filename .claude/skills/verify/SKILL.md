@@ -72,7 +72,7 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
   `x*L + L/2 + 1` e `y*A + A/2 + 1` (con 10x20: `"\e[<0;56;71M"` preme il tasto 1 nella cella y=3, x=5, e la `m`
   finale lo rilascia). `verify_input.rb`, in questa cartella, è un esempio completo (un tasto e un clic letti con
   `Context#get`). Per il mouse di `Notcurses::UI` c'è anche il terminale finto su pty di
-  `spec/integration/ui_pty_spec.rb` (`memory/lezioni.md`, «Test e coverage»).
+  `spec/integration/ui_pty_spec.rb` (`memory/conoscenza/lezioni.md`, «Test e coverage»).
 - Lancia lo script con `TERM=xterm-256color LANG=C.UTF-8 LC_ALL=C.UTF-8` e
   `Context.open(termtype: 'xterm-256color', suppress_banners: true)`, senza `output:`.
 - Prendi lo snapshot a widget aperto: la chiusura di un Reader con `cursor: true` spegne il cursore.
@@ -103,9 +103,10 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
 
 ### Prova rapida: `screen`
 
-Per controllare in un minuto cosa vede l'utente, anche durante l'implementazione (regola 22 di `memory/regole.md`: un
-consiglio in un messaggio o nello YARD si prova sullo schermo prima del commit). Lo script di prova usa la lib del
-checkout che contiene `screen` (anche un worktree) e due helper di `snap.rb`, caricato da `screen`:
+Per controllare in un minuto cosa vede l'utente, anche durante l'implementazione (regola 22 di
+`memory/workflow/regole.md`: un consiglio in un messaggio o nello YARD si prova sullo schermo prima del commit). Lo
+script di prova usa la lib del checkout che contiene `screen` (anche un worktree) e due helper di `snap.rb`, caricato da
+`screen`:
 
 ```ruby
 Screen.open do |nc|

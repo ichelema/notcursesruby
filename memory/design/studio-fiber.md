@@ -230,8 +230,8 @@ altri thread e trap ──► post: Queue + un byte sul pipe di risveglio (invar
 8. **ICH-541.** Con gli handler sul Fiber del ciclo e la guardia dei callback, nessuna operazione del wrapper si
    sospende dentro `Guard.run` per colpa dello scheduler della UI. Per i Fiber dell'applicazione fuori dalla UI,
    ICH-541 (lotto 31, PR #66) ha portato fuori da `Guard.run` i blocchi di `Direct#stream` e `Visual.from_plane`;
-   resta il limite dei blocchi dei callback C e dei tablet di `Reel` ([lezioni.md](lezioni.md), «Scelte di design
-   chiuse»).
+   resta il limite dei blocchi dei callback C e dei tablet di `Reel` ([lezioni.md](../conoscenza/lezioni.md), «Scelte di
+   design chiuse»).
 9. **ICH-602.** Il worker pool non serve: l'hook non vede le chiamate FFI, e sposterebbe notcurses su un altro
    thread contro la regola 3.
 
@@ -266,6 +266,6 @@ Create in Linear il 2026-11-24, in Backlog, priorità Low, collegate a ICH-600:
 | ICH-604 | Improvement | Guardia «blocking» dei callback C sincroni (punto 5). Fatta: PR #39, merge `185cb82` | blocca ICH-606 |
 | ICH-606 | Improvement | Scheduler di `EventLoop` (punti 1, 2, 7; D1, D4–D6), con `benchmark/fiber/run.rb` adattato al codice finale. Fatta: PR #40, merge `e524c00` | bloccata da ICH-604, blocca ICH-607 |
 | ICH-607 | Improvement | `app.async` e `Task` (punto 4; D2, D3), con un esempio in `examples/demo.rb`. Fatta: PR #41, merge `84e4cd6`; le scelte sono D8 e D9 (sezione 6) | bloccata da ICH-606 |
-| ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio. Fatta: lotto 19, PR #48, merge `41a9e16` ([prestazioni.md](prestazioni.md)) | — |
+| ICH-605 | Performance | `LogView#append` costa circa 400–510 ms di CPU per MB (2 MB/s) su uno schermo 60x200: difetto trovato dallo studio. Fatta: lotto 19, PR #48, merge `41a9e16` ([prestazioni.md](../conoscenza/prestazioni.md)) | — |
 
 Su ICH-602 un commento riporta la misura dell'hook `blocking_operation_wait` (sezione 2).

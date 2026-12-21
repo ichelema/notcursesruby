@@ -30,8 +30,8 @@ Senza questa frase la pagina «Decisions» può elencare la scelta vecchia come 
 2026-12-18).
 
 Non salvare segreti, stato della sessione, output grezzo dei tool, fatti già nel codice o nella
-storia git, o regole già scritte in `CLAUDE.md` o in `memory/regole.md`. Lo stato del lavoro va
-solo nel paragrafo della sezione «Stato del lavoro».
+storia git, o regole già scritte in `CLAUDE.md` o in `memory/workflow/regole.md`. Lo stato del
+lavoro va solo nel paragrafo della sezione «Stato del lavoro».
 
 ### Stato del lavoro
 
@@ -51,8 +51,8 @@ Ultima versione: v<X.Y.Z> del <AAAA-MM-GG>. [Unreleased] ha voci non rilasciate,
 
 - Gli enhancement pianificati sono le issue aperte del progetto con la label `Improvement` o
   `Performance`: l'elenco viene da Linear, dalla richiesta del passo 1 della chiusura.
-- Il prossimo lotto e le decisioni aperte vengono da `memory/piano.md`; versione e `[Unreleased]`
-  da `lib/notcurses/version.rb` e da `CHANGELOG.md`.
+- Il prossimo lotto e le decisioni aperte vengono da `memory/workflow/piano.md`; versione e
+  `[Unreleased]` da `lib/notcurses/version.rb` e da `CHANGELOG.md`.
 - Scrivi il paragrafo anche nel retain di un rilascio e di una issue chiusa fuori dai lotti: anche
   questi eventi cambiano le righe.
 

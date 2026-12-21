@@ -3,7 +3,7 @@
 - Data: 2026-10-26. Base: commit `e710a92` (Parte 0 applicata).
 - Stato: **approvato** e implementato (commit `6c55106`…`692c455`). Le scelte con due
   letture valide (D1–D7) sono nella sezione 9, e il testo le applica. Le decisioni prese durante
-  l'implementazione sono nel codice e in [lezioni.md](lezioni.md); la storia della Fase 3 è in git.
+  l'implementazione sono nel codice e in [lezioni.md](../conoscenza/lezioni.md); la storia della Fase 3 è in git.
 
 ## Principi
 
@@ -124,7 +124,7 @@ in ritardo di più di un intervallo, i giri persi saltano (nessuna raffica). A p
 `write_nonblock` funzionano, `Mutex` no (provato su Ruby 4.0.7 e 3.1.7): il ciclo non usa lock. Il passo 5 esegue solo
 i blocchi presenti all'inizio del passo, quindi un blocco che si ripubblica non ferma il ciclo. Un `post` fatto quando
 `run` non gira resta in coda e parte al `run` successivo. Con `queue_limit:` (ICH-231, lotto 13) la coda è una
-`SizedQueue`: la scelta e i suoi limiti sono in [lezioni.md](lezioni.md), «Scelte di design chiuse».
+`SizedQueue`: la scelta e i suoi limiti sono in [lezioni.md](../conoscenza/lezioni.md), «Scelte di design chiuse».
 
 ## 2. Focus e consegna degli eventi: `App`
 
@@ -245,8 +245,8 @@ Limiti del C, nello stato di oggi:
   `Tabbed` segue il resize dopo `Tabbed#redraw` (ICH-220). I widget composti non usano i widget C;
 - dopo uno scroll `Plane#resize` e `Plane#duplicate` tengono l'ordine delle righe (`logrow`, ICH-214); i casi che
   restano, per esempio il resize dello stdplane o di un figlio `resize: :maximize`, sono in
-  [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati». I componenti ridisegnano comunque tutto a ogni layout
-  e non fanno mai scorrere i propri piani, e `LogView` tiene il testo in Ruby.
+  [bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati». I componenti ridisegnano comunque tutto a
+  ogni layout e non fanno mai scorrere i propri piani, e `LogView` tiene il testo in Ruby.
 
 ## 4. Widget composti
 

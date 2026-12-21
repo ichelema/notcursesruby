@@ -9,9 +9,9 @@
   `scroll_app.rb`; uso nell'intestazione di ogni file). `gate.rb` ha solo i contatori della porta di
   `lib/notcurses/guard.rb` (sezione 8). Nello studio nessun cambio in `lib/`: il modo `blocking` ridichiara le funzioni
   C con `blocking: true` solo nel processo figlio del prototipo.
-- Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](comandi.md)). Terminale
-  finto in un processo separato, schermo 200x60, che legge a velocità fissa dopo l'init
-  ([prestazioni.md](prestazioni.md), «Metodo»).
+- Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](../workflow/comandi.md)).
+  Terminale finto in un processo separato, schermo 200x60, che legge a velocità fissa dopo l'init
+  ([prestazioni.md](../conoscenza/prestazioni.md), «Metodo»).
 
 ## 1. Risposta breve
 
@@ -125,8 +125,8 @@ intervalli sono quelli osservati nelle corse dello studio e della review, non li
    è fallita in 2 corse su 3). Con `output:` uguale al percorso del tty (un `open` nuovo) la stessa `putstr` aspetta
    330–531 ms e arrivano tutti i byte. notcurses scrive il limite di stdio in `termdesc.h:276-284` e usa
    `blocking_write` solo per `Context`. **Corretto nel lotto 23 (ICH-610, PR #52):** con `output: nil` il wrapper
-   riapre il tty dello stdout, o spegne `O_NONBLOCK` sul fd 1 ([bug-notcurses.md](bug-notcurses.md), tabella
-   «Direct»). Da allora `benchmark/gvl/facts.rb 8` misura il difetto solo con la lib di prima.
+   riapre il tty dello stdout, o spegne `O_NONBLOCK` sul fd 1 ([bug-notcurses.md](../conoscenza/bug-notcurses.md),
+   tabella «Direct»). Da allora `benchmark/gvl/facts.rb 8` misura il difetto solo con la lib di prima.
 9. `Context#close` subito dopo un frame dura 0,5–1,1 ms anche con 8182 byte ancora da leggere: su Linux
    `tcsetattr(TCSAFLUSH)` non aspetta che il terminale legga.
 10. Il costo di `blocking: true` su una scrittura breve: `Plane#putegc` (200 000 chiamate) passa da 2,7–3,0 µs a
@@ -230,9 +230,10 @@ Il prototipo era `benchmark/gvl/gate.rb`; dal lotto 21 il protocollo e gli invar
    durante il render (fatto 2): lo YARD di `EventLoop` lo scrive.
 5. **Thread di input:** aspetta alla porta come oggi aspetta il GVL (fatto 14). notcurses permetterebbe la lettura
    durante il render (`notcurses_input(3)`), ma il vantaggio è piccolo: una lettura per render, oggi come domani.
-6. **Regola 3**: il testo nuovo è nella regola 3 di [regole.md](regole.md), che oggi ha in più il veto dei callback di
-   resize, la condizione «nessun altro thread in `"run"`» e le scritture lunghe di `Direct`. La scelta chiusa della
-   Fase 2 in [lezioni.md](lezioni.md) («le scritture brevi e il render non rilasciano il GVL») cambia allo stesso modo.
+6. **Regola 3**: il testo nuovo è nella regola 3 di [regole.md](../workflow/regole.md), che oggi ha in più il veto dei
+   callback di resize, la condizione «nessun altro thread in `"run"`» e le scritture lunghe di `Direct`. La scelta
+   chiusa della Fase 2 in [lezioni.md](../conoscenza/lezioni.md) («le scritture brevi e il render non rilasciano il
+   GVL») cambia allo stesso modo.
 7. **Documentazione:** il commento «Thread safety» di `lib/notcurses.rb`, lo YARD di `FdPlane` (la promessa resta
    vera, con la porta) e di `Subprocess`, il commento di classe di `InputReader`, lo YARD di `UI::EventLoop`,
    `CHANGELOG.md`.
@@ -325,7 +326,7 @@ Create in Linear il 2026-11-28, in Backlog, collegate a ICH-602:
 - Issue nate dal lotto: ICH-621 (la stessa condizione anche per render, refresh e `scrollup`), ICH-622 (il
   `ncpile_render` in più di `puttext` e `putstr(stained:)` sullo stdplane che scorre), ICH-624.
 - La review della PR #51 ha cambiato `Guard.hand_off` in tre giri: chi cede la porta resta in `@ops` e `exclusive`
-  sottrae `@handing` ([lezioni.md](lezioni.md), «Gestori trap, segnali e thread»).
+  sottrae `@handing` ([lezioni.md](../conoscenza/lezioni.md), «Gestori trap, segnali e thread»).
 
 ## 10. Esito di ICH-612 (lotto 25, PR #54, merge `d2dc550`)
 
@@ -346,7 +347,7 @@ Create in Linear il 2026-11-28, in Backlog, collegate a ICH-602:
   (su un file regolare sovrascrive il testo lungo), `pthread_sigmask` attorno alla gemella (più funzioni della Fase 1,
   non portabile), i pezzi con `wait_writable` (pausa ancora 165–330 ms), `setvbuf`, un thread dedicato.
 - Prima dei colori e del flush il wrapper aspetta con `IO#wait_writable`, solo su un terminale. I limiti che restano
-  sono in [bug-notcurses.md](bug-notcurses.md), «Bug noti non aggirati», e nello YARD di `release_gvl:`.
+  sono in [bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati», e nello YARD di `release_gvl:`.
 - La condizione «nessun altro thread in `"run"`» (ICH-624) pesa anche qui: subito dopo `Direct.new` il thread
   interno dell'init conta, e un `Timeout.timeout` diretto attorno alla scrittura fa tenere il GVL.
 - Verify sull'ultimo commit di codice (`a9f0c82`): con la lib di `master` l'altro thread fa 0–1 giri in 500–660 ms;

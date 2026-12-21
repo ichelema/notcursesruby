@@ -20,7 +20,7 @@ FFI raw, wrapper idiomatico e framework `Notcurses::UI`.
 | `libnotcurses-sys/` | Submodule: binding Rust di notcurses, riferimento della Fase 1 |
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
 | `handoff.md` | Cosa fare nella prossima sessione |
-| `memory/` | Memoria del progetto, con l'indice in `memory/indice.md` |
+| `memory/` | Memoria del progetto: l'indice in `memory/indice.md` e i file nelle cartelle `workflow/`, `conoscenza/` e `design/` |
 | `CHANGELOG.md` | Una voce per ogni fix in `[Unreleased]` (regole 11 e 15); al rilascio le voci passano sotto la versione (sezione «Rilascio») |
 | `hindsight.config.json` | Missioni e pagine del bank Hindsight del progetto |
 | `.claude/skills/` | Skill del progetto: `notcurses-man` (man page e header di notcurses), `verify` (terminale headless `ncvt` e script `screen`), `chiusura-lotto` (chiusura dopo il merge e `handoff.md`), `rilascio` (regole del progetto per `trinity:github-pr-release`), `hindsight-notcursesruby` (retain e reflect), `context7-mcp` |
@@ -42,10 +42,10 @@ Quando l'utente chiede di riprendere:
    lotto è stato fatto basta `mcp__hindsight__list_operations` con `{"type": "retain", "limit": 5}`,
    e i fatti del retain si prendono dal commit della memoria e dalla PR. Negli altri casi fai il
    recall solo se il prossimo passo ne ha bisogno.
-5. Leggi per intero [memory/regole.md](memory/regole.md) e la coda in
-   [memory/piano.md](memory/piano.md). Apri gli altri file solo quando `handoff.md` li cita per il
-   lotto, oppure cerca il tema in [memory/indice.md](memory/indice.md) se ti serve altro. La storia
-   dei lotti sta in git, nelle PR e in Linear.
+5. Leggi per intero [memory/workflow/regole.md](memory/workflow/regole.md) e la coda in
+   [memory/workflow/piano.md](memory/workflow/piano.md). Apri gli altri file solo quando
+   `handoff.md` li cita per il lotto, oppure cerca il tema in [memory/indice.md](memory/indice.md)
+   se ti serve altro. La storia dei lotti sta in git, nelle PR e in Linear.
 6. Esegui il prossimo passo dello stato reale. Di solito è il «Prossimo passo» di `handoff.md`. Se
    al passo 3 lo stato non coincide, ricavalo dallo stato reale: per esempio, con il worktree del
    lotto già creato, il passo del workflow che segue.
@@ -56,20 +56,20 @@ Un lotto è un gruppo di issue risolte insieme, con un solo worktree, un solo br
 Le issue sono nel progetto Linear `notcursesruby` (team `ICH`): per leggerle e cambiarle usa la skill
 `trinity:linear`. Questi file di `memory/` servono al workflow:
 
-- [memory/piano.md](memory/piano.md): l'ordine dei lotti e i gruppi di issue.
-- [memory/fase-backlog.md](memory/fase-backlog.md): i criteri per comporre un lotto e le note delle
-  issue senza lotto.
-- [memory/regole.md](memory/regole.md): le regole vincolanti. Leggile per intero prima di
-  `2_work-issue`. Le regole valgono come quelle di questo file, anche per le review.
-- [memory/comandi.md](memory/comandi.md): i comandi di suite, coverage, mutanti, script di prova,
-  RuboCop, CI e Linear.
+- [memory/workflow/piano.md](memory/workflow/piano.md): l'ordine dei lotti e i gruppi di issue.
+- [memory/workflow/fase-backlog.md](memory/workflow/fase-backlog.md): i criteri per comporre un
+  lotto e le note delle issue senza lotto.
+- [memory/workflow/regole.md](memory/workflow/regole.md): le regole vincolanti. Leggile per intero
+  prima di `2_work-issue`. Le regole valgono come quelle di questo file, anche per le review.
+- [memory/workflow/comandi.md](memory/workflow/comandi.md): i comandi di suite, coverage, mutanti,
+  script di prova, RuboCop, CI e Linear.
 
 ### Comandi
 
 L'utente lancia i comandi della tabella: il modello non può invocarli. Proponi il comando con i suoi
 argomenti in un blocco di codice e fermati. `<ID...>` sono gli ID delle issue del lotto, nell'ordine
-di `memory/piano.md`. I passi 2–6 trovano il worktree da quegli ID, quindi passali sempre nello
-stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numeri>`).
+di `memory/workflow/piano.md`. I passi 2–6 trovano il worktree da quegli ID, quindi passali sempre
+nello stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numeri>`).
 
 <!-- prettier-ignore -->
 | Passo | Comando | Cosa fa |
@@ -88,7 +88,7 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 ### Regole del workflow
 
 Queste regole hanno un nome (regola del workflow «Merge»); le regole con un numero (regola 14)
-sono in [memory/regole.md](memory/regole.md).
+sono in [memory/workflow/regole.md](memory/workflow/regole.md).
 
 - **Passo 0**: prima del worktree, per ogni issue spiega in modo chiaro il problema, la causa, i dati
   misurati e le scelte aperte. Aggiungi un esempio (codice, sequenza di eventi o figura) quando
@@ -101,16 +101,17 @@ sono in [memory/regole.md](memory/regole.md).
     copriva le issue del lotto;
   - i file di `memory/` aperti per il lotto, dai rimandi di `handoff.md` o di
     [memory/indice.md](memory/indice.md), e cosa dicono per queste issue. Apri sempre le sezioni di
-    [memory/lezioni.md](memory/lezioni.md) che toccano il codice del lotto;
+    [memory/conoscenza/lezioni.md](memory/conoscenza/lezioni.md) che toccano il codice del lotto;
   - le pagine del bank che toccano il lotto, di solito «Decisions» e «Conventions» (sezione
     «Hindsight», «Pagine»), e cosa dicono per queste issue.
 
   Copia questi fatti nel prompt dei subagenti.
 
 - **Prima di una domanda all'utente** (regole 14 e 16): controlla se la memoria risponde già.
-  1. Cerca la risposta in «Scelte di design chiuse» di [memory/lezioni.md](memory/lezioni.md) e
-     nelle pagine «Decisions» e «Conventions» del bank (sezione «Hindsight», «Pagine»). Se la
-     sessione le ha già lette per il piano, usa quel testo.
+  1. Cerca la risposta in «Scelte di design chiuse» di
+     [memory/conoscenza/lezioni.md](memory/conoscenza/lezioni.md) e nelle pagine «Decisions» e
+     «Conventions» del bank (sezione «Hindsight», «Pagine»). Se la sessione le ha già lette per il
+     piano, usa quel testo.
   2. Se queste fonti non rispondono, fai un recall sul tema della domanda. Salta il recall per una
      scelta nuova, nata dai dati del lotto (misure, esiti di uno studio), e quando un recall della
      sessione copriva già il tema.
@@ -130,8 +131,8 @@ sono in [memory/regole.md](memory/regole.md).
      modello, né con il parametro `model` né con una riga `[litellm-model: …]`: vale il default
      dell'agente, oggi DeepSeek Flash max. Delega unità coerenti di codice e test, un agente per
      issue o parte indipendente, in parallelo se non toccano gli stessi file. Nel prompt copia le
-     regole di [memory/regole.md](memory/regole.md) che toccano la issue e i comandi di
-     [memory/comandi.md](memory/comandi.md).
+     regole di [memory/workflow/regole.md](memory/workflow/regole.md) che toccano la issue e i
+     comandi di [memory/workflow/comandi.md](memory/workflow/comandi.md).
   4. `trinity:fast-worker` serve solo per piccoli edit meccanici o puntuali.
   5. Il codice del subagente non è nel tuo contesto: rileggi sempre il suo diff contro il piano. Per
      difetti grandi continua lo stesso subagente con `SendMessage`, che conserva contesto e cache;
@@ -166,11 +167,13 @@ sono in [memory/regole.md](memory/regole.md).
   la coverage e 5 ordini casuali): la segue la review successiva fino alla fine prima del merge
   (`commands/ci.md` di Trinity). Se la CI è rossa, vale «Fallimento inatteso».
 - **Fallimento inatteso**: quando una spec, il gate o la CI falliscono per un motivo che il diff non
-  spiega, prima del debug apri [memory/punti-aperti.md](memory/punti-aperti.md) (spec instabili e
-  difetti sospetti), la sezione «Test e coverage» di [memory/lezioni.md](memory/lezioni.md) e fai un
-  recall sul sintomo (nome della spec, messaggio d'errore, job della CI). Se il fallimento è già
-  noto, segui quello che dice la memoria; altrimenti applica la regola del gate sopra (ripetizione
-  con `--rand N`) e la regola 16.
+  spiega, prima del debug apri
+  [memory/conoscenza/punti-aperti.md](memory/conoscenza/punti-aperti.md) (spec instabili e difetti
+  sospetti), la sezione «Test e coverage» di
+  [memory/conoscenza/lezioni.md](memory/conoscenza/lezioni.md) e fai un recall sul sintomo (nome
+  della spec, messaggio d'errore, job della CI). Se il fallimento è già noto, segui quello che dice
+  la memoria; altrimenti applica la regola del gate sopra (ripetizione con `--rand N`) e la
+  regola 16.
 - **Gate leggero**: alla fine di `2_work-simplify` esegui solo la suite con la coverage
   e `bundle exec rubocop`, senza la suite in ordine casuale: il codice è già passato da un gate
   completo, e la CI prova 5 ordini casuali. Usa il gate completo se la modifica cambia file in `spec/`:
@@ -184,13 +187,13 @@ sono in [memory/regole.md](memory/regole.md).
   con `litellm-bridge:reviewer` (GPT); `model=`, `model2=` e `lastcheck=` cambiano i modelli. Il
   comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la
   conferma all'utente (regola 16). Le istruzioni per i reviewer sono le regole 23 e 24 di
-  [memory/regole.md](memory/regole.md).
+  [memory/workflow/regole.md](memory/workflow/regole.md).
 - **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un
   worktree di lotto usa `--force` solo se il worktree ha in più il submodule `notcurses` e
   `git status` è vuoto; negli altri casi chiedi conferma
-  all'utente. Con il link di `notcurses/data` ([memory/ambiente.md](memory/ambiente.md)) il
-  submodule nei worktree non serve. Nei worktree di review rimuovi con `git worktree remove`,
-  senza `--force`.
+  all'utente. Con il link di `notcurses/data`
+  ([memory/conoscenza/ambiente.md](memory/conoscenza/ambiente.md)) il submodule nei worktree non
+  serve. Nei worktree di review rimuovi con `git worktree remove`, senza `--force`.
 
 ### Chiusura del lotto e handoff.md
 
@@ -211,11 +214,12 @@ Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo
 - [memory/indice.md](memory/indice.md) è l'indice: un tema per file, una riga per file. Leggi
   l'indice e apri solo i file che servono.
 - La memoria è un consiglio, non la fonte di verità: controlla ogni fatto mutabile su codice, test,
-  git, CI e Linear. Fa eccezione [memory/regole.md](memory/regole.md): le sue regole sono
-  vincolanti.
+  git, CI e Linear. Fa eccezione [memory/workflow/regole.md](memory/workflow/regole.md): le sue
+  regole sono vincolanti.
 - Scrivi solo fatti durevoli e controllati sul codice o con un test.
-- Aggiorna il file del tema e non creare duplicati. Per un tema nuovo crea un file e aggiungi la sua
-  riga all'indice.
+- Aggiorna il file del tema e non creare duplicati. Per un tema nuovo crea un file nella cartella
+  del suo gruppo (`workflow/`, `conoscenza/` o `design/`: l'indice descrive i gruppi) e aggiungi la
+  sua riga all'indice. Nella radice di `memory/` stanno solo `indice.md` e `metriche.jsonl`.
 - Quando un fatto cambia, correggi la riga. Quando un fatto non vale più o non serve più (workaround
   tolto, bug corretto, scelta sostituita, misura superata), rimuovi la riga: la storia resta in git.
 - Se un controllo su codice, test, git, CI o Linear smentisce un fatto di `memory/`, correggi o
@@ -225,15 +229,16 @@ Un rilascio non fa parte del workflow di un lotto: parte solo quando l'utente lo
 - La storia dei lotti sta in git, nelle PR e in Linear: `memory/` tiene solo fatti durevoli.
 - Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le procedure del workflow (vanno
   in questo file) e i segreti. Le regole numerate su codice, API, test e qualità stanno solo in
-  `memory/regole.md`.
+  `memory/workflow/regole.md`.
 - Scrivi una regola o una decisione senza dire chi l'ha presa e quando: niente «scelta dell'utente
   del <data>», «confermato dall'utente il <data>» o «dopo i pareri di …», in `memory/` e in questo
   file. Come fonte basta il rimando a lotto, issue, PR o commento su Linear. Restano le date di
   misure e controlli e le conferme che una regola chiede, come «con la conferma dell'utente
   (regola 16)».
 - Bug nuovi e lavoro futuro vanno in Linear, con la conferma dell'utente (regola 16). In
-  [memory/punti-aperti.md](memory/punti-aperti.md) stanno solo i difetti sospetti che non sono
-  ancora issue: quando un punto diventa una issue o si chiude, rimuovi la sua voce.
+  [memory/conoscenza/punti-aperti.md](memory/conoscenza/punti-aperti.md) stanno solo i difetti
+  sospetti che non sono ancora issue: quando un punto diventa una issue o si chiude, rimuovi la sua
+  voce.
 
 ## Hindsight
 

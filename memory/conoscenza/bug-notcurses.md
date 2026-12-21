@@ -2,7 +2,7 @@
 
 Registro dei bug e dei limiti di notcurses 3.0.18 trovati dal progetto: per ognuno il file C, la riga e la gestione
 nel wrapper. Un bug nuovo va nella tabella della sua area, con il lotto e la issue (regola 11 di
-[regole.md](regole.md)).
+[regole.md](../workflow/regole.md)).
 
 I numeri di riga C sono quelli del submodule `notcurses/` al tag `v3.0.18` (commit `9a508f418cd4`). Dal lotto 47
 (ICH-755) il progetto usa la 3.0.18 ([ambiente.md](ambiente.md), «Versione nuova di notcurses»). Le citazioni

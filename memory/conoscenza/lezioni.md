@@ -1,7 +1,8 @@
 # Lezioni dei lotti
 
 Insidie del codice, dei test e delle review emerse dai lotti, da applicare ai lotti futuri. La storia di ogni lotto è
-in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](regole.md) (regole 20–22 e 26–28).
+in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](../workflow/regole.md) (regole 20–22 e
+26–28).
 
 ## Glifi larghi, egcpool e celle
 
@@ -290,8 +291,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
 - Le aspettative di rspec-mocks valgono per tutto l'esempio: uno stub `not_to receive` messo per il primo blocco di
   un esempio vale anche per il secondo. Due comportamenti con stub diversi vanno in due esempi.
 - RSpec mette in testa al load path `lib/` e `spec/` della directory corrente: il comando Ruby 3.4.12 di
-  [comandi.md](comandi.md) con `-I <worktree>/lib`, lanciato dal checkout principale, carica il `lib/` di `master` e
-  dà un rosso falso (review del lotto 19). Lancialo dalla radice del worktree da provare, oppure aggiungi
+  [comandi.md](../workflow/comandi.md) con `-I <worktree>/lib`, lanciato dal checkout principale, carica il `lib/` di
+  `master` e dà un rosso falso (review del lotto 19). Lancialo dalla radice del worktree da provare, oppure aggiungi
   `--default-path <worktree>/spec` e lancialo da una directory senza `lib/`. Con `bundle exec` non basta (lotto
   20). La causa non è il `Gemfile`: non ha `gemspec`, e `bundle exec` da solo non mette `lib/` nel load path
   (controllato il 2026-12-08). Per provare che una spec nuova fallisce con la lib di `master` (regola 11) usa l'rspec di Ruby 3.4.12 senza bundle,
@@ -489,8 +490,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   Una spec di distruzione aggancia il distruttore C (`ncvisual_destroy`) e, se conta l'ordine, anche
   `notcurses_stop`, nella stessa lista di eventi (lotto 46: con il solo `closed?` il mutante che saltava i visual in
   `Context#close` sopravviveva alle spec indicate).
-- Un rspec lanciato a mano vuole `< /dev/null`, come i comandi di [comandi.md](comandi.md): il thread di input di
-  notcurses legge il fd 0 (`spec/support/nc_helpers.rb`), e le spec «input da stdin chiuso» di
+- Un rspec lanciato a mano vuole `< /dev/null`, come i comandi di [comandi.md](../workflow/comandi.md): il thread di
+  input di notcurses legge il fd 0 (`spec/support/nc_helpers.rb`), e le spec «input da stdin chiuso» di
   `spec/notcurses/context_spec.rb` si aspettano l'evento EOF, che da `/dev/null` arriva subito.
 - Una spec che legge un campo di una struct C appena allocata (per esempio `margin_b` di un piano nuovo, con
   `Plane::Internals`) può passare anche senza il fix: `malloc` ridà la memoria di un oggetto appena liberato, con i suoi
@@ -516,8 +517,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   scrittura del frame (`Context#render`, `#refresh`, `Plane#render_pile`, e `Plane#scrollup` e `#scrollup_child`
   sullo stdplane) lo rilascia dalla porta esclusiva di `Guard`, attiva di default e spenta da
   `Context.new(release_gvl: false)` (ICH-609; design in
-  [studio-gvl.md](studio-gvl.md), sezioni 4 e 6). La porta si chiude solo attorno a C che non può chiamare un callback
-  Ruby dell'utente (review della PR #50):
+  [studio-gvl.md](../design/studio-gvl.md), sezioni 4 e 6). La porta si chiude solo attorno a C che non può chiamare un
+  callback Ruby dell'utente (review della PR #50):
   un callback di resize che aspetta un altro thread che usa il wrapper bloccava il processo. `ncpile_render` gira
   fuori dalla porta; `refresh` e lo scroll dello stdplane tengono il GVL dopo il primo callback dell'utente
   (`Context#user_resize!`, flag monotono), e il rasterize anche con il gestore di SIGWINCH di notcurses
@@ -545,7 +546,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   (nessun altro thread in `"run"`). La keyword è `Direct.new(release_gvl: true)`. Una `SignalException` interrompe
   subito la scrittura (`SignalException => :immediate` attorno all'attesa e a `IO#write`): senza, da Ruby 3.4 un
   Ctrl-C su un terminale fermo non uscirebbe mai. Un `Thread#raise(Interrupt)` interrompe come un Ctrl-C (limite
-  approvato: Ruby non li distingue senza `trap`). Scartati, con le misure in [studio-gvl.md](studio-gvl.md),
+  approvato: Ruby non li distingue senza `trap`). Scartati, con le misure in [studio-gvl.md](../design/studio-gvl.md),
   sezione 10: la gemella `_nogvl` di `ncdirect_putstr` (perde testo con EINTR), un open separato dell'output senza
   `fileno` (su un file regolare sovrascrive il testo), `pthread_sigmask` attorno alla gemella, i pezzi con
   `wait_writable` (pausa ancora 165–330 ms), `setvbuf` e un thread dedicato. I limiti che restano sono documentati,
@@ -682,7 +683,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   3.4.12). Un'eccezione dell'avvio non dice se il Ractor è partito: un `ensure` di `Job.start` annulla il job, lo
   toglie dai due registri e non libera più il byte (`Job#abandon`, `autorelease = false`). Scartati: la maschera
   `handle_interrupt` (su 3.1–3.3 non rinvia l'Interrupt di un segnale), la classe dell'eccezione come prova
-  dell'avvio, il solo byte nel registro fino all'id ([studio-ractor.md](studio-ractor.md), punti 4 e 5, D5–D9).
+  dell'avvio, il solo byte nel registro fino all'id ([studio-ractor.md](../design/studio-ractor.md), punti 4 e 5,
+  D5–D9).
 - `FdPlane#close` e i metodi di testo (ICH-227, lotto 12). `Plane#puttext` fa
   tutti i controlli del testo prima della prima scrittura C, come `Plane#putstr`: una `close` li ferma prima che
   scrivano, mai a metà testo. Scartate: una maschera `Thread.handle_interrupt(Object => :never)` nei thread di
@@ -715,16 +717,16 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   il limite, un altro thread può accodare per un momento oltre il limite (26 blocchi su 70658 su Ruby 3.1.7, 0 su
   3.4.12 e 4.0.7, review della PR #61).
 - Drag del mouse con cattura del puntatore (ICH-457, lotto 13b, PR #62; design in
-  [fase3-design.md](fase3-design.md), sezione 2, «Drag del mouse»). Metodo separato `Component#offer_drag`, default
-  false; il rilascio va a `offer_input` del componente catturato; una cattura interrotta (chiuso, nascosto, `Dialog`
-  aperto) manda il resto del drag solo a `on_input`, anche se il componente torna visibile; un movimento consumato non
-  arriva a `on_input`. Scartati: un predicato sull'evento dentro `offer_input` e l'evtype `:repeat`. Lezione dei 3
-  giri di review: uno stato che deve cadere a una transizione (nascosto, dialogo aperto) va azzerato nel punto della
-  transizione (`App#release_capture`, da `Component#layout(0, 0)` prima del resize e da `release_focus`; ramo dei
-  dialoghi di `attached`), non controllato al prossimo uso: il controllo pigro non vede un'interruzione già finita.
-  Dal lotto 40 (ICH-658 e ICH-659, PR #76) ogni pressione ha una cattura sua (`App::Capture`, una classe semplice e
-  non uno `Struct`: l'elenco dei rilasci in consegna la toglie con `Array#delete`, che confronta con `==`). Nasce
-  prima di `change_focus`, è pronta solo dopo, e il rilascio la tiene raggiungibile durante i callback: così il
+  [fase3-design.md](../design/fase3-design.md), sezione 2, «Drag del mouse»). Metodo separato `Component#offer_drag`,
+  default false; il rilascio va a `offer_input` del componente catturato; una cattura interrotta (chiuso, nascosto,
+  `Dialog` aperto) manda il resto del drag solo a `on_input`, anche se il componente torna visibile; un movimento
+  consumato non arriva a `on_input`. Scartati: un predicato sull'evento dentro `offer_input` e l'evtype `:repeat`.
+  Lezione dei 3 giri di review: uno stato che deve cadere a una transizione (nascosto, dialogo aperto) va azzerato nel
+  punto della transizione (`App#release_capture`, da `Component#layout(0, 0)` prima del resize e da `release_focus`;
+  ramo dei dialoghi di `attached`), non controllato al prossimo uso: il controllo pigro non vede un'interruzione già
+  finita. Dal lotto 40 (ICH-658 e ICH-659, PR #76) ogni pressione ha una cattura sua (`App::Capture`, una classe
+  semplice e non uno `Struct`: l'elenco dei rilasci in consegna la toglie con `Array#delete`, che confronta con `==`).
+  Nasce prima di `change_focus`, è pronta solo dopo, e il rilascio la tiene raggiungibile durante i callback: così il
   codice dell'utente che gira in mezzo (il `draw` del cambio di focus, il callback del rilascio) non può farla
   tornare dopo averla fatta cadere. Se dopo `change_focus` il componente della
   pressione non è più visibile o nella radice attiva, pressione e drag vanno solo a `on_input`. Lezioni delle 3
@@ -956,12 +958,14 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
 
 ## Review
 
-Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](regole.md). Qui restano i casi e i motivi.
+Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](../workflow/regole.md). Qui restano i casi e i
+motivi.
 
 - La lista dei casi della regola 23 viene dalle review dei lotti 1 e 2, che hanno provato questi casi.
-- `mise -C "<rev-path>"` (regola 24) serve perché rspec carica il `lib/` del cwd ([comandi.md](comandi.md)) e
-  `3_independent-review` vieta il `cd` nel worktree di review. `.review-tmp/` è l'unico posto in cui il comando ammette
-  file; dal 2026-11-22 la cartella è in `.gitignore`. `rm` resta fuori per Blast Radius ([ambiente.md](ambiente.md)).
+- `mise -C "<rev-path>"` (regola 24) serve perché rspec carica il `lib/` del cwd ([comandi.md](../workflow/comandi.md))
+  e `3_independent-review` vieta il `cd` nel worktree di review. `.review-tmp/` è l'unico posto in cui il comando
+  ammette file; dal 2026-11-22 la cartella è in `.gitignore`. `rm` resta fuori per Blast Radius
+  ([ambiente.md](ambiente.md)).
 - Il controllo con `pgrep` (regola 24) viene dal lotto 8c: gli script di prova del reviewer su terminali muti hanno
   lasciato processi orfani fermi nell'init, fermati con SIGTERM e usciti in meno di 3 s.
 - In uno studio di design ogni fatto del documento ha una prova in uno script committato, e la prova usa la stessa

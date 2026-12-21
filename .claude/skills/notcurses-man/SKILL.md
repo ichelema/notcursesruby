@@ -6,7 +6,7 @@ description: Consulta l'API C di notcurses nelle man page e negli header install
 # Man page di notcurses
 
 `Notcurses::FFI` mappa l'API C 1:1 e non ha documentazione YARD: il progetto rimanda
-la semantica alle man page di notcurses (README, `memory/fase4-design.md`).
+la semantica alle man page di notcurses (README, `memory/design/fase4-design.md`).
 Quindi leggi la documentazione C invece di rispondere a memoria: notcurses ha molte
 funzioni quasi identiche (varianti `_yx`, `_aligned`, `_stained`) e dettagli come i
 valori di ritorno in caso di errore o chi libera un puntatore si ricordano male con

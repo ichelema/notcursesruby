@@ -3,8 +3,8 @@
 Data: 2026-11-15. Base: `667e5bc`. Stato: **approvato**.
 
 La Fase 5 prova i blitter grafici su un terminale vero e porta il binding su macOS. Non aggiunge funzionalità al
-binding. Risultati delle prove della Parte 1, ambiente e problemi: [comandi.md](comandi.md),
-[punti-aperti.md](punti-aperti.md) e la skill `verify` («Kitty su Xvfb»).
+binding. Risultati delle prove della Parte 1, ambiente e problemi: [comandi.md](../workflow/comandi.md),
+[punti-aperti.md](../conoscenza/punti-aperti.md) e la skill `verify` («Kitty su Xvfb»).
 
 ## 0. Scelte
 
@@ -87,8 +87,8 @@ La tabella delle attese vale per notcurses 3.0.18. Un aggiornamento di notcurses
 
 ### 2.4 Come si avvia
 
-I comandi e le note per aprire la finestra di Kitty o Ghostty sono in [comandi.md](comandi.md), «Terminale vero
-(Kitty)».
+I comandi e le note per aprire la finestra di Kitty o Ghostty sono in [comandi.md](../workflow/comandi.md), «Terminale
+vero (Kitty)».
 
 ## 3. Rimozione di `Util.timespec`
 
@@ -117,7 +117,7 @@ Ghostty, e la tabella esatta fallisce. In quel caso la tabella riceve una riga p
 spec: è una differenza della libc, non del terminale. Sul macOS 26.5.2 provato U+1FB38 non ha disattivato i sestanti,
 quindi quella riga non è servita. Sullo stesso macOS Homebrew 3.0.17_1 fornisce anche `libnotcurses-ffi.3.dylib`:
 runtime e oracolo si caricano senza `DYLD_FALLBACK_LIBRARY_PATH`, e il `types.conf` arm64-darwin di ffi 1.17.4
-contiene `wchar_t` e `uintmax_t`. Comandi ed esiti delle spec: [comandi.md](comandi.md).
+contiene `wchar_t` e `uintmax_t`. Comandi ed esiti delle spec: [comandi.md](../workflow/comandi.md).
 
 ## 5. Ordine di lavoro e commit
 

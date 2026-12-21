@@ -9,7 +9,7 @@
 - Misure: `benchmark/ractor/` (`jobs.rb`, `compute.rb`, `app.rb`, `run.rb`, `facts.rb`; uso nell'intestazione di ogni
   file), che dopo ICH-608 usano il codice finale. Il prototipo `background.rb` è uscito dal repository con la PR #49:
   i fatti 14–17 sul «corpo di `RUNNER`» descrivono il suo secondo thread, e `facts.rb` li prova senza il prototipo.
-- Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](comandi.md)).
+- Macchina a 4 core, ffi 1.17.4, Ruby 3.1.7, 3.4.12 e 4.0.7 (come eseguirli: [comandi.md](../workflow/comandi.md)).
 
 ## 1. Risposta breve
 

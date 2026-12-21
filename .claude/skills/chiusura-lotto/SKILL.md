@@ -5,7 +5,8 @@ description: Procedura di notcursesruby dopo il merge della PR di un lotto («Ch
 
 # Chiusura di un lotto e handoff.md
 
-I percorsi sono dalla radice del repository. Le regole citate per numero sono in `memory/regole.md`.
+I percorsi sono dalla radice del repository. Le regole citate per numero sono in
+`memory/workflow/regole.md`.
 
 ## Chiusura dopo il merge
 
@@ -17,28 +18,28 @@ checkout principale sia su `master`, allineato a `origin/master`, e che `git sta
 i controlli provano il codice di `origin/master`. Se una condizione manca, non scrivere e non
 committare: segnala all'utente che la chiusura resta da fare.
 
-1. Esegui su `master` i «Controlli finali» di `memory/fase-backlog.md`, compresa la CI della PR e di
-   `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI della PR, e la
-   run su `master` non si aspetta. Controlla in Linear che le issue del lotto siano a Done, oppure
-   nello stato scelto con l'utente (per esempio Blocked). Nella stessa richiesta chiedi tutte le
-   issue aperte del progetto, con stato e label: servono ai passi 4 e 6.
-2. In `memory/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della loro area
-   (regola 11).
+1. Esegui su `master` i «Controlli finali» di `memory/workflow/fase-backlog.md`, compresa la CI
+   della PR e di `master`: con lo stesso albero fra il merge e l'ultimo commit della PR basta la CI
+   della PR, e la run su `master` non si aspetta. Controlla in Linear che le issue del lotto siano a
+   Done, oppure nello stato scelto con l'utente (per esempio Blocked). Nella stessa richiesta chiedi
+   tutte le issue aperte del progetto, con stato e label: servono ai passi 4 e 6.
+2. In `memory/conoscenza/bug-notcurses.md` i bug di notcurses nuovi del lotto, nella tabella della
+   loro area (regola 11).
 3. Le decisioni dell'utente del lotto in un commento sulla issue Linear. L'esito di review e verify
    in un commento sulla PR. Le lezioni durevoli nel file del tema in `memory/`. Correggi o rimuovi i
    fatti di `memory/` che il lotto smentisce. Se il lotto aggiunge o cambia una regola di
-   `memory/regole.md`, fai i controlli scritti in testa a quel file.
-4. In `memory/piano.md` togli il gruppo del lotto dall'«Ordine dei lavori» e da «Gruppi», senza
-   lasciare una voce «fatto», e aggiorna il numero del prossimo lotto. Poi confronta il file con le
-   issue aperte del passo 1. Una issue aperta che manca, nata dal lotto o aperta fuori dai lotti, va
-   in «Gruppi» e al suo posto nell'ordine, oppure fra le issue fuori dall'ordine: il posto lo
-   sceglie l'utente. Una issue chiusa fuori dai lotti esce dall'ordine e da «Gruppi».
+   `memory/workflow/regole.md`, fai i controlli scritti in testa a quel file.
+4. In `memory/workflow/piano.md` togli il gruppo del lotto dall'«Ordine dei lavori» e da «Gruppi»,
+   senza lasciare una voce «fatto», e aggiorna il numero del prossimo lotto. Poi confronta il file
+   con le issue aperte del passo 1. Una issue aperta che manca, nata dal lotto o aperta fuori dai
+   lotti, va in «Gruppi» e al suo posto nell'ordine, oppure fra le issue fuori dall'ordine: il posto
+   lo sceglie l'utente. Una issue chiusa fuori dai lotti esce dall'ordine e da «Gruppi».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
 6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`,
    compreso il paragrafo «Stato del lavoro».
 7. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md» qui sotto).
-8. Se il lotto chiude una fase di `memory/piano.md`, proponi all'utente il rilascio in una riga
-   (`CLAUDE.md`, «Rilascio»). Non avviarlo: parte solo quando l'utente lo chiede.
+8. Se il lotto chiude una fase di `memory/workflow/piano.md`, proponi all'utente il rilascio in una
+   riga (`CLAUDE.md`, «Rilascio»). Non avviarlo: parte solo quando l'utente lo chiede.
 
 ## Come scrivere handoff.md
 

@@ -224,7 +224,7 @@ Il `Gemfile` di oggi è nel file (`ffi ~> 1.16`; i gruppi `:development` e `:tes
 | 3 | `.yardopts`, `yard` nel `Gemfile`, commenti di `format.rb`, `Key`, `Visual::Internal` | `docs(yard): ...` |
 | 3b | `simplecov` nel `Gemfile`, `spec/support/coverage.rb`, spec nuove per la soglia 98 | `test(coverage): ...` |
 | 4 | `.github/workflows/ci.yml`, run fino a una matrice verde | `ci(actions): ...` |
-| 5 | controlli finali, `RICONSEGNA.md` (rimosso il 2026-11-23, [indice.md](indice.md)), Hindsight | `docs(riconsegna): ...` |
+| 5 | controlli finali, `RICONSEGNA.md` (rimosso il 2026-11-23, [indice.md](../indice.md)), Hindsight | `docs(riconsegna): ...` |
 
 ## 9. Controlli di accettazione
 

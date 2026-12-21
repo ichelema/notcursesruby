@@ -2,14 +2,14 @@
 
 Costi misurati del wrapper, delle scritture, del render e del ciclo di `Notcurses::UI`, con il metodo di misura. Ogni
 misura dice data, Ruby e commit o lotto. Le misure e le scelte degli studi di design stanno nei loro file:
-[studio-fiber.md](studio-fiber.md) (ICH-600, Fiber), [studio-ractor.md](studio-ractor.md) (ICH-601, Ractor) e
-[studio-gvl.md](studio-gvl.md) (ICH-602, GVL delle scritture sul terminale).
+[studio-fiber.md](../design/studio-fiber.md) (ICH-600, Fiber), [studio-ractor.md](../design/studio-ractor.md) (ICH-601,
+Ractor) e [studio-gvl.md](../design/studio-gvl.md) (ICH-602, GVL delle scritture sul terminale).
 
 ## Metodo
 
-- Gli script di misura stanno in `benchmark/` (tabella di [CLAUDE.md](../CLAUDE.md)). Un confronto prima e dopo esegue
-  lo stesso script sul `lib/` dei due commit, con la macchina scarica e senza suite in parallelo
-  ([comandi.md](comandi.md), «Benchmark delle scritture»).
+- Gli script di misura stanno in `benchmark/` (tabella di [CLAUDE.md](../../CLAUDE.md)). Un confronto prima e dopo
+  esegue lo stesso script sul `lib/` dei due commit, con la macchina scarica e senza suite in parallelo
+  ([comandi.md](../workflow/comandi.md), «Benchmark delle scritture»).
 - Frame: `ncvt` 200x60 (skill `verify`), `Context.open(termtype: 'xterm-256color', suppress_banners: true)`, mediana
   di 15–40 ripetizioni. Il confronto è con la FFI diretta (`Notcurses::FFI.ncplane_*` su `plane.to_ptr`).
 - Pause del GVL: un thread fa un tick ogni millisecondo e registra la pausa più lunga fra due tick.
@@ -74,7 +74,7 @@ un piano 60x200 con l'output su `/dev/null`, con l'obiettivo di ICH-594.
 - Il render di uno schermo 200x60 cambiato costa circa 0,3–0,6 ms con un terminale veloce (2026-11-24).
 - Dal lotto 21 (ICH-609) il render scrive sul terminale senza il GVL (`release_gvl: true` di default): a 100 KB/s gli
   altri thread si fermano 1,1–1,2 ms invece di circa 120 ms. I casi che tengono ancora il GVL e le misure sono in
-  [studio-gvl.md](studio-gvl.md), sezione 8 e fatto 11.
+  [studio-gvl.md](../design/studio-gvl.md), sezione 8 e fatto 11.
 - Blit con l'output su `/dev/null`: `blit_rgba` 1x1 costa 0,017–0,019 ms su piani da 24x80 a 100x300, perché il
   controllo dei glifi larghi guarda solo il rettangolo; `:half` a piano intero su 60x200 costa 0,11–0,17 ms (lotto 6).
   Un blit `:braille` 60x200 costa circa 1 ms senza glifi larghi e circa 40 ms con il piano pieno di glifi larghi

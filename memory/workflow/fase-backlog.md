@@ -6,12 +6,12 @@ issue è in Linear, progetto `notcursesruby`.
 ## Obiettivo
 
 Correggi le issue aperte in Backlog del progetto, nell'ordine di [piano.md](piano.md). Ogni lotto è un worktree, un
-branch e una PR, con i comandi del workflow di Trinity ([CLAUDE.md](../CLAUDE.md), «Workflow di un lotto»). La fase
+branch e una PR, con i comandi del workflow di Trinity ([CLAUDE.md](../../CLAUDE.md), «Workflow di un lotto»). La fase
 cambia il comportamento della libreria solo per correggere i difetti descritti nelle issue.
 
 Fuori scope, salvo una richiesta esplicita dell'utente: nuove funzionalità o widget non descritti da una issue, la
-causa del blocco raro su macOS ([punti-aperti.md](punti-aperti.md)), la pubblicazione della gem, job macOS in CI,
-Windows.
+causa del blocco raro su macOS ([punti-aperti.md](../conoscenza/punti-aperti.md)), la pubblicazione della gem, job macOS
+in CI, Windows.
 
 ## Avanzamento
 
@@ -41,17 +41,19 @@ Solo le issue fuori dall'ordine di [piano.md](piano.md): una issue nell'ordine h
 ## Studi di design
 
 Creati il 2026-11-24, dopo l'analisi delle prestazioni e della concorrenza
-([prestazioni.md](prestazioni.md)). ICH-600, ICH-601 e ICH-602 sono fatti. Ogni studio produce un design approvato dall'utente, un prototipo misurato e le issue di implementazione.
-Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fiber.md).
+([prestazioni.md](../conoscenza/prestazioni.md)). ICH-600, ICH-601 e ICH-602 sono fatti. Ogni studio produce un design approvato dall'utente, un prototipo misurato e le issue di implementazione.
+Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](../design/studio-fiber.md).
 
 - ICH-601, fatto (PR #45): calcolo parallelo in Ractor; design, fatti e scelte D1–D9 in
-  [studio-ractor.md](studio-ractor.md). Issue di implementazione: ICH-608 (fatta nel lotto 20, PR #49), che ha aperto
-  ICH-619 (fatta nel lotto 36, PR #72). Lezione
-  della review: ogni fatto dello studio ha una prova in `benchmark/ractor/facts.rb` ([lezioni.md](lezioni.md)).
+  [studio-ractor.md](../design/studio-ractor.md). Issue di implementazione: ICH-608 (fatta nel lotto 20, PR #49), che ha
+  aperto ICH-619 (fatta nel lotto 36, PR #72). Lezione
+  della review: ogni fatto dello studio ha una prova in `benchmark/ractor/facts.rb`
+  ([lezioni.md](../conoscenza/lezioni.md)).
 - ICH-602, fatto (PR #47): rilascio del GVL nelle scritture sul terminale; inventario, fatti, porta esclusiva in
-  `Guard` e scelte D1–D5 in [studio-gvl.md](studio-gvl.md). Issue di implementazione: ICH-609, ICH-611 e ICH-612
-  (gruppo K, fatte nei lotti 21, 22 e 25) e il difetto ICH-610 (gruppo L, fatto nel lotto 23). Lezione della review: i costi di una scelta si
-  misurano nella configurazione del design, e i fatti anche nel caso sfavorevole ([lezioni.md](lezioni.md)).
+  `Guard` e scelte D1–D5 in [studio-gvl.md](../design/studio-gvl.md). Issue di implementazione: ICH-609, ICH-611 e
+  ICH-612 (gruppo K, fatte nei lotti 21, 22 e 25) e il difetto ICH-610 (gruppo L, fatto nel lotto 23). Lezione della
+  review: i costi di una scelta si misurano nella configurazione del design, e i fatti anche nel caso sfavorevole
+  ([lezioni.md](../conoscenza/lezioni.md)).
 
 ## ICH-542 in Blocked
 
@@ -76,8 +78,8 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   programma C collegato alla build si prova contro due build con `LD_LIBRARY_PATH`, perché le librerie della build
   hanno `RUNPATH`, non `RPATH`.
 - Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
-  controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
-  issue.
+  controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](../conoscenza/bug-notcurses.md)
+  e chiudi la issue.
 - Dopo il merge con `Refs` l'automazione di Linear ha lasciato la issue a In Progress (ICH-463 era andata a Done per
   la frase «close ICH-463» nel corpo della PR #27): lo stato Blocked l'ha messo la sessione.
 
@@ -85,8 +87,8 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
 
 1. Una PR per lotto, con la CI verde e il merge confermato dall'utente.
 2. Ogni issue della fase a Done, oppure chiusa o lasciata in Backlog con un motivo scritto nella issue.
-3. I bug di notcurses nuovi in [bug-notcurses.md](bug-notcurses.md) e una voce del `CHANGELOG.md` per ogni fix
-   (regola 11).
+3. I bug di notcurses nuovi in [bug-notcurses.md](../conoscenza/bug-notcurses.md) e una voce del `CHANGELOG.md` per ogni
+   fix (regola 11).
 4. La coda aggiornata in [piano.md](piano.md), le decisioni in un commento sulla issue e l'esito di review e verify in
    un commento sulla PR.
 5. Hindsight, bank `notcursesruby`, se il server risponde: decisioni e cause radice.
