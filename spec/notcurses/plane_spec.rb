@@ -2413,11 +2413,25 @@ RSpec.describe Notcurses::Plane do
     end
 
     # ICH-683: puttext controlla ogni riga prima di scrivere la prima.
-    it "puttext rifiuta U+3164 con larghezza zero e lascia il piano invariato (ICH-683)" do
+    # la seconda riga ("c\u3164d") ha il pezzo largo zero non in testa: si rifiuta prima di scrivere la prima ("abcd")
+    it "puttext rifiuta U+3164 in una riga dopo l'a capo e lascia il piano invariato (ICH-683)" do
       with_parent(rows: 4, cols: 6) do |p|
         NcHelpers.occupy_row(p, 1)
         before = NcHelpers.plane_snapshot(p)
-        expect { p.puttext("ab c\u3164d", y: 1) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.puttext("abcd c\u3164d", y: 1) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
+    # R9: gli errori di align: e y: vengono prima, il pezzo largo zero prima di «il testo occupa N righe»
+    it "puttext controlla align: e y: prima dei pezzi larghi zero, e questi prima del numero di righe (ICH-683)" do
+      with_parent(rows: 2, cols: 6) do |p|
+        NcHelpers.occupy_row(p, 0)
+        before = NcHelpers.plane_snapshot(p)
+        expect { p.puttext("a\u3164b", align: :bad) }.to raise_error(ArgumentError, /align/)
+        expect { p.puttext("a\u3164b", y: 7) }.to raise_error(ArgumentError, /\by\b/)
+        expect { p.puttext("abcd abcd abcd c\u3164d", y: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.puttext("abcd abcd abcd", y: 0) }.to raise_error(Notcurses::PlaneError, /occupa 3 righe/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
