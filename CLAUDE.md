@@ -137,11 +137,12 @@ sono in [memory/regole.md](memory/regole.md).
      (eccezione alla regola del workflow «Diff prima del commit»). Per difetti grandi continua lo
      stesso subagente con `SendMessage`, che conserva contesto e cache; per difetti piccoli
      correggi tu.
-- **Commit**: un commit per issue, Conventional Commits in inglese con scope (regola 15). Per ogni
-  issue la spec che fallisce, il fix e la suite completa (regola 11). Se il gate segue subito il fix
-  (ultima issue del lotto), la suite della regola 11 è la suite con la coverage del gate: non eseguire
-  prima la suite senza coverage. Per un round di fix della review vale «Dopo un round di fix della
-  review».
+- **Commit**: un commit non mescola due issue; una issue può avere più commit (fix, spec,
+  refactor). I messaggi seguono Conventional Commits, in inglese e con scope (regola 15). Per ogni
+  issue: prima la spec che fallisce, poi il fix, poi la suite completa (regola 11). Se il gate segue
+  subito il fix (ultima issue del lotto), la suite della regola 11 è quella con la coverage del gate:
+  non eseguire prima la suite senza coverage. Per un round di fix della review vale «Dopo un round di
+  fix della review».
 - **`[skip ci]`**: solo nel messaggio di un commit di sola documentazione o memoria. Su un branch di
   PR GitHub guarda solo l'ultimo commit: con `[skip ci]` lì la CI non parte per tutto il push,
   anche per i commit con codice. Se il push contiene codice, il suo ultimo commit non ha
