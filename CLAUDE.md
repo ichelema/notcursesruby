@@ -239,7 +239,12 @@ Trinity, collegato nel PATH come `git-bumpversion`).
 - Scrivi solo fatti durevoli e controllati sul codice o con un test.
 - Aggiorna il file del tema e non creare duplicati. Per un tema nuovo crea un file e aggiungi la sua
   riga all'indice.
-- Quando un fatto cambia, correggi la riga: la storia resta in git.
+- Quando un fatto cambia, correggi la riga. Quando un fatto non vale più o non serve più (workaround
+  tolto, bug corretto, scelta sostituita, misura superata), rimuovi la riga: la storia resta in git.
+- Se un controllo su codice, test, git, CI o Linear smentisce un fatto di `memory/`, correggi o
+  rimuovi il fatto nello stesso lavoro.
+- Prima di scrivere un fatto cerca lo stesso tema negli altri file di `memory/`: correggi o rimuovi
+  le righe che il fatto nuovo smentisce.
 - La storia dei lotti sta in git, nelle PR e in Linear: `memory/` tiene solo fatti durevoli.
 - Non scrivere in `memory/` il prossimo passo (va in `handoff.md`), le procedure del workflow (vanno
   in questo file) e i segreti. Le regole numerate su codice, API, test e qualità stanno solo in
