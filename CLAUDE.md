@@ -74,21 +74,21 @@ stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID-numer
 <!-- prettier-ignore -->
 | Passo | Comando | Cosa fa |
 |---|---|---|
-| 0 | — | Spiega all'utente le issue del lotto (regola «Passo 0»), poi proponi il passo 1 |
+| 0 | — | Spiega all'utente le issue del lotto (regola del workflow «Passo 0»), poi proponi il passo 1 |
 | 1 | `/trinity:workflow:1_create-worktree master <ID...>` | Crea il branch `<prefisso>/<ID-numeri>` (per esempio `bug/ICH-582-586`) e il worktree in `.claude/worktrees/` |
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
 | 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso: di solito `model=fable-high verify=deepseek` (l'ex `soft`), per modifiche più delicate `model=fable-xhigh verify=gpt-sol-high` (l'ex `hard`). Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5). Gli argomenti facoltativi cambiano reviewer e verify delle due review e il modello del round finale sul diff dei fix; senza, valgono quelli del comando |
-| 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola «Merge» |
+| 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola del workflow «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
 | — | `/trinity:github-pr-release` | Rilascio: fuori dai lotti, solo quando l'utente lo chiede (sezione «Rilascio») |
 
 ### Regole del workflow
 
-Queste regole hanno un nome (regola «Merge»); le regole con un numero (regola 14) sono in
-[memory/regole.md](memory/regole.md).
+Queste regole hanno un nome (regola del workflow «Merge»); le regole con un numero (regola 14)
+sono in [memory/regole.md](memory/regole.md).
 
 - **Passo 0**: prima del worktree, per ogni issue spiega in modo
   chiaro il problema, la causa, i dati misurati e le scelte aperte. Aggiungi un esempio (codice,
@@ -304,7 +304,8 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   model «Apprendimenti ricorrenti e criticità»: è un consiglio, come il recall.
 - **Recall** (`mcp__hindsight__recall`) all'inizio di ogni lotto, con una query sulle issue, sul
   codice e sui componenti del lotto; alla ripresa solo nei casi del passo 4 di «Come riprendere il
-  lavoro». Riportane l'esito nel piano di `2_work-issue` (regola «Memoria nel piano»):
+  lavoro». Riportane l'esito nel piano di `2_work-issue` (regola del workflow «Memoria nel
+  piano»):
 
   ```json
   {
@@ -315,9 +316,9 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   }
   ```
 
-  Fai un recall anche davanti a un fallimento inatteso (regola «Fallimento inatteso»), con una query
-  sul sintomo, e prima di una domanda all'utente solo nei casi della regola «Prima di una domanda
-  all'utente», con una query sul tema della domanda.
+  Fai un recall anche davanti a un fallimento inatteso (regola del workflow «Fallimento inatteso»),
+  con una query sul sintomo, e prima di una domanda all'utente solo nei casi della regola del
+  workflow «Prima di una domanda all'utente», con una query sul tema della domanda.
 
 - **Pagine**: le 5 pagine di conoscenza del bank non vengono iniettate all'avvio; si leggono con
   `mcp__hindsight__get_page` e il loro id:
