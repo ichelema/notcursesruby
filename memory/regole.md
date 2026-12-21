@@ -85,7 +85,7 @@ Quando aggiungi o cambi una regola, prima del commit controlla quattro cose:
     è un'affermazione: prima del commit la provi sulla superficie, cioè sullo schermo con
     `.claude/skills/verify/screen` quando riguarda quello che si vede, con uno script sull'API pubblica negli altri
     casi. Se un acceptance criterion chiede un consiglio, provalo prima di scrivere la spec; se non regge, proponi
-    all'utente il testo nuovo del criterio (regola «Acceptance criteria» del workflow in [CLAUDE.md](../CLAUDE.md)).
+    all'utente il testo nuovo del criterio e, dopo la conferma, aggiorna la issue su Linear.
     `screen` usa `ncvt` (Ghostty): un terminale diverso, per esempio Kitty, si prova solo con un display (lotto 8b: il
     consiglio di `putstr` per le bandiere lasciava residui sullo schermo, trovato solo nel verify dopo la PR).
 23. Una review prova l'egcpool pieno (EGC da 6 MB), i piani con bitmap su un pty finto (sixel e Kitty:
