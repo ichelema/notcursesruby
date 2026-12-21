@@ -143,11 +143,6 @@ sono in [memory/regole.md](memory/regole.md).
   subito il fix (ultima issue del lotto), la suite della regola 11 è quella con la coverage del gate:
   non eseguire prima la suite senza coverage. Per un round di fix della review vale «Dopo un round di
   fix della review».
-- **`[skip ci]`**: solo nel messaggio di un commit di sola documentazione o memoria. Su un branch di
-  PR GitHub guarda solo l'ultimo commit: con `[skip ci]` lì la CI non parte per tutto il push,
-  anche per i commit con codice. Se il push contiene codice, il suo ultimo commit non ha
-  `[skip ci]`, anche quando cambia solo documenti (lotto 39: il commit di memoria che chiudeva i
-  fix della review l'aveva, e la CI dei fix non sarebbe partita).
 - **Diff prima del commit**: non rileggere per intero il diff del codice che hai scritto nella
   sessione, perché le modifiche sono già nel contesto. Per controllare file e perimetro bastano
   `git diff --stat origin/master` (commit e modifiche non committate) e `git status --short` (file
