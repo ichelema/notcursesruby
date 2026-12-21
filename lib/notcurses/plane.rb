@@ -2220,9 +2220,11 @@ module Notcurses
     #   piano (16 MiB) non ha spazio per un EGC di più di 4 byte del testo (il
     #   C scrive gli EGC prima e si ferma lì; il glifo dove si ferma e il
     #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), se
-    #   il controllo dei pezzi larghi 0 trova un EGC di 16 MiB o più (prima
-    #   di scrivere), o se notcurses rifiuta la scrittura (per esempio su un
-    #   piano con un bitmap)
+    #   il controllo dei pezzi larghi 0 trova un pezzo che notcurses
+    #   caricherebbe come un carattere di 16 MiB o più (prima di scrivere; un
+    #   grapheme più lungo che notcurses divide in pezzi più corti si scrive),
+    #   o se notcurses rifiuta la scrittura (per esempio su un piano con un
+    #   bitmap)
     # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
     #   che prima della scrittura lo porta alle dimensioni del terminale
     # @raise [Exception] l'eccezione di un callback Ruby di resize (crescita
@@ -2377,8 +2379,9 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool),
-    #   o se il controllo dei pezzi larghi 0 trova un EGC di 16 MiB o più
-    #   (prima di scrivere qualsiasi riga)
+    #   o se il controllo dei pezzi larghi 0 trova un pezzo che notcurses
+    #   caricherebbe come un carattere di 16 MiB o più (prima di scrivere
+    #   qualsiasi riga)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2449,8 +2452,9 @@ module Notcurses
     # @return [String] il testo, UTF-8
     # @raise [ArgumentError, TypeError] se {#putstr} rifiuterebbe il testo
     #   (caratteri rifiutati); lo spazio nell'egcpool non è controllato
-    # @raise [PlaneError] se il controllo dei pezzi larghi 0 trova un EGC di
-    #   16 MiB o più, che non entra mai nell'egcpool
+    # @raise [PlaneError] se il controllo dei pezzi larghi 0 trova un pezzo
+    #   che notcurses caricherebbe come un carattere di 16 MiB o più, che non
+    #   entra mai nell'egcpool
     # @raise [ClosedError] se il piano è chiuso
     def check_text!(text, name) = Guard.run {
       ptr = to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
