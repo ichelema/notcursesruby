@@ -14,7 +14,7 @@ require_relative "../support/slow_terminal"
 # (SlowTerminal): un frame di 12 KB aspetta il lettore circa 120 ms. Il
 # figlio scrive le sue misure in righe "result NOME JSON". Le soglie sono
 # larghe: le durate alternano circa 80 e 120 ms (studio ICH-602,
-# memory/studio-gvl.md), e la CI gira in un container.
+# memory/design/studio-gvl.md), e la CI gira in un container.
 RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty lento)" do
   # Inizio comune dei figli: il pty come stdin e come output del contesto, un
   # frame di riscaldamento (il primo frame dopo l'init entra nel buffer del
