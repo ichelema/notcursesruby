@@ -2463,9 +2463,16 @@ RSpec.describe Notcurses::Plane do
           big = "a" + "\u0301" * 8_388_608 # 16 MiB + 1 byte, un solo EGC largo 1
           # 16 MiB con segni di 3 byte: il limite del C cade a metà di un carattere
           big3 = "e" + "\u20D0" * 5_592_405
+          # review mirata: il C chiude da solo il primo pezzo al variation selector, proprio dove cade il taglio
+          # (16.777.214 byte, poi "\u0E33"); e un pezzo di 16.777.215 byte a fine testo entra nell'egcpool
+          natural = "a" + "\u0301" * 8_388_605 + "\uFE0F" + "\u0E33"
+          border = "a" + "\u0301" * 8_388_607
           { "puttext" => -> { p.puttext("漢\n" + big, y: 0) },
+            "puttext riga valida" => -> { p.puttext("Y\n" + big, y: 0) },
             "putstr" => -> { p.putstr(big3, y: 0, x: 0) },
-            "check_text" => -> { p.check_text!(big, "t") } }.each do |name, call|
+            "check_text" => -> { p.check_text!(big, "t") },
+            "confine naturale" => -> { p.check_text!(natural, "t") },
+            "bordo" => -> { p.check_text!(border, "t") } }.each do |name, call|
             call.call
             puts "#{name}: accettato"
           rescue Notcurses::PlaneError => e
@@ -2477,8 +2484,36 @@ RSpec.describe Notcurses::Plane do
       out, status, timed_out = NcHelpers.run_child(script, timeout: 60)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("puttext: PlaneError egcpool", "putstr: PlaneError egcpool")
+      expect(out).to include("puttext: PlaneError egcpool", "puttext riga valida: PlaneError egcpool")
+      expect(out).to include("putstr: PlaneError egcpool")
       expect(out).to include("check_text: PlaneError egcpool", "cella X cursore [0, 1]")
+      expect(out).to include("confine naturale: accettato", "bordo: accettato")
+    end
+
+    # ICH-683, review mirata della PR #102: la finestra di nc_pieces con un limite piccolo, nello stesso processo
+    # (la spec sopra gira in un processo figlio, che la coverage non conta). Il C vede al più MAX_EGC_BYTES byte, e
+    # nessun pezzo arriva all'egcpool oltre quel limite: la spec non può terminare il processo.
+    it "nc_pieces rifiuta solo i pezzi più lunghi della finestra, anche con il taglio a metà carattere (ICH-683)" do
+      with_parent(rows: 2, cols: 4) do |p|
+        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 8)
+        # 11 byte in un solo pezzo; con U+20D0 (3 byte) il limite di 8 cade a metà di un carattere
+        ["a" + "\u0301" * 5, "e" + "\u20D0" * 3].each do |text|
+          expect { p.check_text!(text, "t") }.to raise_error(Notcurses::PlaneError, /egcpool del piano \(16 MiB\)/)
+        end
+        # il C chiude da solo il pezzo al variation selector, a 8 byte: poi "\u0E33" è un pezzo nuovo
+        expect(p.check_text!("a" + "\u0301" * 2 + "\uFE0F" + "\u0E33", "t")).to be_a(String)
+        # dopo uno ZWJ il C unisce al pezzo ogni carattere (egcpool.h:130-132), anche le "b". La scrittura passa al C
+        # lo ZWJ e le "b" in segmenti diversi, quindi la spec chiama nc_pieces: lo ZWJ arriva in mezzo a un pezzo
+        # lungo solo se Ruby conosce un carattere che libunistring non conosce (per esempio U+0897 su Ruby 4.0)
+        expect { p.send(:nc_pieces, p.to_ptr, "a\u200D\u0301\u0301" + "bb") { nil } }
+          .to raise_error(Notcurses::PlaneError, /egcpool/)
+        # senza ZWJ il C confronta il carattere a cut con il primo del pezzo: "b" dopo "a" apre un pezzo nuovo
+        pieces = []
+        p.send(:nc_pieces, p.to_ptr, "a\u0301\u0301\u20D0" + "b") { |piece, _| pieces << piece.bytesize }
+        expect(pieces).to eq([8, 1])
+        # 8 byte a fine testo: il C li vede tutti
+        expect(p.check_text!("a\u0301\u0302\u20D0", "t")).to be_a(String)
+      end
     end
 
     # ICH-683: il candidato largo zero in coda a un segmento lungo si misura sul segmento intero.
