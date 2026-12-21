@@ -2436,6 +2436,20 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # un glifo più largo del piano in una riga dopo non nasconde il pezzo largo zero di quella prima
+    it "puttext rifiuta il pezzo largo zero anche con un glifo più largo del piano in un'altra riga (ICH-683)" do
+      with_parent(rows: 2, cols: 1) do |p|
+        NcHelpers.occupy_cell(p)
+        before = NcHelpers.plane_snapshot(p)
+        ["\u3164\n漢", "\u200B\n漢"].each do |text|
+          expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
+        end
+        expect { p.puttext("漢", y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano \(1 colonne\)/)
+        expect(NcHelpers.plane_snapshot(p)).to eq(before)
+      end
+    end
+
     # ICH-683: il candidato largo zero in coda a un segmento lungo si misura sul segmento intero.
     it "putstr rifiuta U+3164 in coda a 50 caratteri con larghezza zero e lascia il piano invariato (ICH-683)" do
       with_parent(rows: 1, cols: 80) do |p|
