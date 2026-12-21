@@ -2219,9 +2219,10 @@ module Notcurses
     # @raise [PlaneError] se il testo non entra nel piano, se l'egcpool del
     #   piano (16 MiB) non ha spazio per un EGC di più di 4 byte del testo (il
     #   C scrive gli EGC prima e si ferma lì; il glifo dove si ferma e il
-    #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), o
-    #   se notcurses rifiuta la scrittura (per esempio su un piano con un
-    #   bitmap)
+    #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), se
+    #   il controllo dei pezzi larghi 0 trova un EGC di 16 MiB o più (prima
+    #   di scrivere), o se notcurses rifiuta la scrittura (per esempio su un
+    #   piano con un bitmap)
     # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
     #   che prima della scrittura lo porta alle dimensioni del terminale
     # @raise [Exception] l'eccezione di un callback Ruby di resize (crescita
@@ -2375,7 +2376,9 @@ module Notcurses
     # @raise [PlaneError] se il testo non entra nel piano (prima di scrivere),
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
-    #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
+    #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool),
+    #   o se il controllo dei pezzi larghi 0 trova un EGC di 16 MiB o più
+    #   (prima di scrivere qualsiasi riga)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2446,6 +2449,8 @@ module Notcurses
     # @return [String] il testo, UTF-8
     # @raise [ArgumentError, TypeError] se {#putstr} rifiuterebbe il testo
     #   (caratteri rifiutati); lo spazio nell'egcpool non è controllato
+    # @raise [PlaneError] se il controllo dei pezzi larghi 0 trova un EGC di
+    #   16 MiB o più, che non entra mai nell'egcpool
     # @raise [ClosedError] se il piano è chiuso
     def check_text!(text, name) = Guard.run {
       ptr = to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
@@ -4329,9 +4334,9 @@ module Notcurses
       while off < str.bytesize
         cut = egc_window_end(str, off)
         len = load_piece(target, cell, buf, off, cut)
-        if cut && len == cut - off
-          raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per un carattere di #{MAX_EGC_BYTES} byte o più, " \
-                            "che comincia con #{str.byteslice(off, 16).scrub("").inspect}"
+        if cut && len == cut - off && !piece_ends_at?(ptr, str, off, cut)
+          raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per un carattere di #{MAX_EGC_BYTES + 1} " \
+                            "byte o più, che comincia con #{str.byteslice(off, 16).scrub("").inspect}"
         end
         unless len.positive?
           break unless target.equal?(ptr) && str.bytesize - off > 4
@@ -4357,6 +4362,23 @@ module Notcurses
       cut = off + MAX_EGC_BYTES
       cut -= 1 while (str.getbyte(cut) & 0xC0) == 0x80
       cut
+    end
+
+    # true se il pezzo che comincia al byte off finisce al byte cut anche senza
+    # il NUL temporaneo. utf8_egc_len (egcpool.h:104-154) decide la fine con
+    # tre dati: il primo carattere del pezzo (prevw), uno ZWJ già visto
+    # (injoin: dopo, ogni carattere si unisce) e un variation selector, che
+    # chiude il pezzo e ne fa parte. La sonda ha il primo carattere, uno ZWJ
+    # se il pezzo ne ha uno nel mezzo, l'ultimo carattere prima di cut e
+    # quello a cut: il C la divide prima dell'ultimo carattere se e solo se
+    # divide lì il pezzo intero. La sonda ha al più 15 byte.
+    def piece_ends_at?(ptr, str, off, cut)
+      first = str.byteslice(off, 4).scrub("")[0]
+      last = str.byteslice(cut - 4, 4).scrub("")[-1]
+      after = str.byteslice(cut, 4).scrub("")[0]
+      middle = str.byteslice(off + first.bytesize, cut - off - first.bytesize - last.bytesize)
+      probe = "#{first}#{"\u200D" if middle.include?("\u200D")}#{last}#{after}"
+      nc_pieces(ptr, probe) { |piece, _| break piece.bytesize == probe.bytesize - after.bytesize } == true
     end
 
     # nccell_load del pezzo che comincia al byte off di buf; con cut, il NUL
