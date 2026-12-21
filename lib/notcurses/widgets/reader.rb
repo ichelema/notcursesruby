@@ -261,7 +261,9 @@ module Notcurses
     #   scritto; se il piano del reader è stato modificato dall'esterno;
     #   se il cursore della vista non torna al suo posto
     #   (+ncplane_cursor_move_yx+ fallisce), prima della chiamata C
-    # @raise [TypeError, ArgumentError] se text non è una String valida
+    # @raise [TypeError, ArgumentError] se text non è una String valida, o se
+    #   notcurses caricherebbe un suo pezzo come un carattere di 16 MiB o più,
+    #   che non entra in nessun egcpool (prima di scrivere)
     # @raise [ClosedError] se il reader è chiuso
     def write(text)
       Guard.run do
@@ -270,6 +272,11 @@ module Notcurses
           raise ArgumentError, "text = #{Util.shown(text)} contiene caratteri di controllo" if str.match?(/[\p{Cc}&&[^\t]]/)
 
           view = Util.ptr_of(@plane, Plane, "plane")
+          if str.bytesize > Util::MAX_EGC_BYTES
+            # il testo intero prima della prima scrittura: un pezzo troppo lungo non lascia scritto quello che precede
+            long = str.each_grapheme_cluster.select { |g| g.bytesize > Util::MAX_EGC_BYTES }
+            Plane.instance_method(:long_pieces!).bind_call(@plane, view, long)
+          end
           cell = FFI::NcCell.new
           str.each_grapheme_cluster do |g|
             off = 0

@@ -464,7 +464,7 @@ module Notcurses
       raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo" if text.match?(CONTROL)
 
       Notcurses.strwidth(text)
-      text
+      Util.widget_bytes!(text, name)
     end
 
     # Piani conosciuti che discendono da plane; rifiuta quelli di un widget

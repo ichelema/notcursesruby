@@ -151,7 +151,8 @@ module Notcurses
       ctx.planes_destroyed!
     end
 
-    # Testo per il C: UTF-8 valido, senza caratteri di controllo. Per questi
+    # Testo per il C: UTF-8 valido, che entra nell'egcpool (vedi
+    # {Util.widget_bytes!}), senza caratteri di controllo. Per questi
     # ncstrwidth restituisce -1, e il C non sempre lo controlla (titoli e
     # descrizioni: larghezza (unsigned)-1 e layout rotto, selector.c:308, 413,
     # 909-913, menu.c:159).
@@ -161,7 +162,7 @@ module Notcurses
         raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo o non stampabili"
       end
 
-      text
+      Util.widget_bytes!(text, name)
     end
 
     # Voci di items come Array del core: un Hash diventa le sue coppie. Copie
