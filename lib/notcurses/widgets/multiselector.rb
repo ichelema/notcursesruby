@@ -52,7 +52,9 @@ module Notcurses
     #   piano è lo stdplane, è già di un widget o non è posseduto; dentro un
     #   callback chiamato da notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida (anche items
-    #   vuoto: con 0 voci lo spazio va in segfault, selector.c:818)
+    #   vuoto: con 0 voci lo spazio va in segfault, selector.c:818; anche un
+    #   testo di più di 16.777.213 byte, che può non entrare nell'egcpool del
+    #   piano)
     # @raise [ClosedError] se il piano è chiuso
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano: il resize fallito fa fallire la creazione
