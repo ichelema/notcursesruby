@@ -72,7 +72,10 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
   `x*L + L/2 + 1` e `y*A + A/2 + 1` (con 10x20: `"\e[<0;56;71M"` preme il tasto 1 nella cella y=3, x=5, e la `m`
   finale lo rilascia). `verify_input.rb`, in questa cartella, è un esempio completo (un tasto e un clic letti con
   `Context#get`). Per il mouse di `Notcurses::UI` c'è anche il terminale finto su pty di
-  `spec/integration/ui_pty_spec.rb` (`memory/conoscenza/lezioni.md`, «Test e coverage»).
+  `spec/integration/ui_pty_spec.rb`: un thread scrive sul master del pty le sequenze SGR in base 1 (`\e[<0;x;yM`
+  pressione, `\e[<32;x;yM` movimento, `\e[<0;x;ym` rilascio), poi un tasto marcatore legato con `on_key`, che dice
+  quando gli eventi prima sono stati consegnati. La preparazione di ogni scenario va in `app.post`, nel thread del
+  ciclo.
 - Lancia lo script con `TERM=xterm-256color LANG=C.UTF-8 LC_ALL=C.UTF-8` e
   `Context.open(termtype: 'xterm-256color', suppress_banners: true)`, senza `output:`.
 - Prendi lo snapshot a widget aperto: la chiusura di un Reader con `cursor: true` spegne il cursore.
@@ -196,12 +199,22 @@ Lo stato del terminale si legge da `slave.echo?`; l'output arriva su `master` (s
 contare quello che il programma ha scritto). Per i casi senza terminale basta
 `output: '/dev/null', termtype: 'xterm-256color'` (con `drain_input: true` per `Context`).
 
+Il verify di un blit `:pixel` si fa sul terminale finto a pixel delle spec (`pixel_terminal_script` in
+`spec/integration/pty_spec.rb`), perché ncvt non ha la grafica a pixel. Per vedere lo schermo lo script salva i byte
+arrivati al master del pty, e `ncvt -c 80 -r 24 -- sh -c "stty -echo; cat <file>"` li riproduce: senza `stty -echo`
+le risposte di Ghostty alle query dell'init finiscono sullo schermo. Una metà sinistra orfana si vede così come un
+glifo largo in più; con `Plane#at` una metà orfana dà l'EGC una volta sola, un glifo intero due volte.
+
 ## Lanciare gli esempi
 
 - Lib del branch: `ruby -I<worktree>/lib esempio.rb`.
 - Confronto con il codice di prima: `git -C <worktree> archive -o <tmp>/old.tar <commit> lib`, estrai l'archivio
   in `<tmp>/old` e lancia `ruby -I<tmp>/old/lib esempio.rb`. Il difetto deve vedersi con la lib vecchia e
   sparire con quella nuova.
+- Una PR che non deve cambiare il comportamento (per esempio di prestazioni): lancia lo stesso script con la lib di
+  `master` e con quella della PR e confronta gli output con `diff`; deve cambiare solo il pid. `screen` usa la lib del
+  checkout che lo contiene: usa lo `screen` di ciascun checkout oppure, per una lib estratta con `git archive`, lancia
+  `ncvt` come fa `screen`, con `ruby -I<lib> -r<skill>/snap.rb` e le stesse variabili d'ambiente.
 - Sempre con un limite di tempo: `timeout -s KILL 30 ruby ...`.
 
 ## Segnali (Ctrl-C)
@@ -261,7 +274,9 @@ comando.
   `\\`).
 - **Processi figli**: lancio da un terminale interattivo in tmux (`SIGTTOU`, sopra); lo stato d'uscita letto, anche
   la morte per segnale (`timeout -s KILL` muore di SIGKILL, non esce con 137); lo stderr salvato per spiegare un
-  errore. Una spec del timeout usa il `timeout` vero con pochi secondi, non uno finto.
+  errore. Una spec del timeout usa il `timeout` vero con pochi secondi, non uno finto. Uno script lanciato sotto
+  `bundle exec` eredita `RUBYOPT=-rbundler/setup` e `BUNDLER_SETUP`: per provare un `BUNDLE_GEMFILE` diverso nel suo
+  `bundle exec`, lo script toglie le due variabili all'avvio, altrimenti si ferma sul Gemfile.
 - **Segnali**: Ctrl-C mentre gira un processo figlio e subito dopo l'esito; exit 130, nessuno stack trace,
   nessun processo e nessuna cartella temporanea rimasti.
 - **Stato**: il checkout non cambia; i file si leggono dalla copia, non dal checkout che può cambiare mentre lo

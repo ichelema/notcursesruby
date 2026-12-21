@@ -10,6 +10,9 @@ Ractor) e [studio-gvl.md](../design/studio-gvl.md) (ICH-602, GVL delle scritture
 - Gli script di misura stanno in `benchmark/` (tabella di [CLAUDE.md](../../CLAUDE.md)). Un confronto prima e dopo
   esegue lo stesso script sul `lib/` dei due commit, con la macchina scarica e senza suite in parallelo
   ([comandi.md](../workflow/comandi.md), «Benchmark delle scritture»).
+- Per trovare il commit che cambia un tempo, esporta il `lib/` di ogni commit con `git archive` e alterna lo stesso
+  micro-benchmark su tutti, per 3 giri: il benchmark completo da solo non distingueva dal rumore un costo del 17 % su
+  `putstr` con gli accenti.
 - Frame: `ncvt` 200x60 (skill `verify`), `Context.open(termtype: 'xterm-256color', suppress_banners: true)`, mediana
   di 15–40 ripetizioni. Il confronto è con la FFI diretta (`Notcurses::FFI.ncplane_*` su `plane.to_ptr`).
 - Pause del GVL: un thread fa un tick ogni millisecondo e registra la pausa più lunga fra due tick.

@@ -24,14 +24,18 @@ git diff origin/master...HEAD | grep -E 'grapheme|\\X|\\p\{|unicode_normalize|st
 bin/spec31 spec/...
 
 # Ruby 3.4.12 senza bundle (ffi e rspec in ~/.claude/tmp/gems34): per un comportamento di Ruby che cambia fra 3.1
-# e 4.0, e per provare una spec nuova con la lib di master (lezioni.md, «Test e coverage»)
+# e 4.0, e per provare che una spec nuova fallisce con la lib di master (regola 11; con bundle exec la spec passava
+# anche su master). rspec mette in testa al load path lib/ e spec/ della directory corrente: lancia il comando dalla
+# radice del checkout da provare, oppure da una directory senza lib/ con -I <lib> e --default-path <checkout>/spec
 G=$HOME/.claude/tmp/gems34
 env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xterm-256color LANG=C.UTF-8 \
   LC_ALL=C.UTF-8 timeout -k 5 -s KILL 300 $G/bin/rspec -I lib spec/... < /dev/null
 ```
 
-- `COLORTERM=truecolor` serve alle spec dei colori RGB, e `TERM` resta fisso anche dentro Kitty o Ghostty.
-  `bin/gate` e `bin/mutate` impostano da soli queste variabili.
+- `COLORTERM=truecolor` serve alle spec dei colori RGB e delle dissolvenze: con la variabile `can_fade?` è vero anche
+  con l'output su `/dev/null` (`termdesc.c:191-192`), e le spec di `fade_context_spec.rb` e dei fade di
+  `plane_spec.rb` non vanno in skip. `TERM` resta fisso anche dentro Kitty o Ghostty. `bin/gate` e `bin/mutate`
+  impostano da soli queste variabili.
 - Fuori dal gate le suite girano una alla volta, anche fra sessioni diverse: con due suite insieme una spec può
   fallire per il carico. `bin/gate` e `bin/mutate` si fermano se gira un'altra suite; prima di `bin/pspec` controlla
   con `pgrep -af '[r]spec'`. Le parentesi quadre escludono la shell del tool Bash, che ha lo stesso testo nella riga
@@ -150,6 +154,17 @@ git diff origin/master...HEAD -- lib/notcurses/ffi lib/notcurses/ffi.rb
 - `gem build` può stampare warning di rdoc dell'installazione locale, non del gemspec: conta che la gem si costruisca.
 - Non aggiungere `-q` a `yard doc`: in YARD 0.9.45 `--quiet` alza il livello a `ERROR`, e il logger scarta il warning
   prima di impostare `warned`, la variabile che controlla `--fail-on-warning`.
+- Un `@` in un commento YARD apre un tag sconosciuto (`@held`), e `--fail-on-warning` fallisce. Il link a una classe
+  annidata si scrive `{Direct::Image#initialize}`.
+- Una correzione «sicura» di `rubocop -a` può cambiare il significato: in RuboCop 1.91.0
+  `Lint/RedundantSplatExpansion` ha trasformato `[*Array.new(4) { r64 }, pick(...), pick(...), rctl]` in
+  `Array.new(4) { r64 }`, togliendo tre argomenti, e le spec di `inline_reimpl_spec.rb` passavano lo stesso. Dopo un
+  `rubocop -a` confronta il bytecode di ogni file cambiato prima e dopo:
+  `RubyVM::InstructionSequence.compile(src, "f.rb", "f.rb", 1).to_a`, senza percorsi, `code_location` e `node_id` e,
+  se la correzione sposta righe, senza numeri di riga ed eventi `RUBY_EVENT_*`. Sono forme equivalenti `alias` →
+  `alias_method`, una coppia `dup`/`pop` per le parentesi attorno a una condizione con `||`,
+  `rescue StandardError` → `rescue` e `.freeze` tolto da un `Range`; ogni altra differenza va letta.
+  `Style/TrivialAccessors` cambia anche YARD: un `attr_reader` passa dai metodi agli attributi.
 - Inventario dell'API C: confronta gli insiemi di nomi, non i conteggi. `gcc -aux-info` dà i prototipi degli header,
   `nm -D --defined-only` dà i simboli (`T` di core e multimedia per gli `attach_function`, `T` di `libnotcurses-ffi`
   per le inline). `spec/coverage_spec.rb` parte dai nomi già in Ruby e non vede una funzione mancante all'origine.
