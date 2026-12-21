@@ -16,8 +16,11 @@ module Notcurses
     # Testo dei componenti: controllo, taglio, a capo e pulizia.
     # @api private
     module Text
-      # Gli stessi candidati di Plane#putstr: caratteri che notcurses può
-      # scrivere come EGC di larghezza zero.
+      # Caratteri che notcurses può scrivere come EGC di larghezza zero, con le
+      # categorie Unicode di Ruby: un primo filtro, con un messaggio proprio.
+      # Non vede U+3164 e U+FFA0 (lettere con wcwidth 0) e, su Ruby 3.1-3.4, i
+      # segni di Unicode 14 e successivi: il controllo esatto, con +wcwidth+ e
+      # i pezzi del C, lo fa {Plane#check_text!} (ICH-683).
       ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}ᅠ-ᇿힰ-퟿]/
 
       module_function

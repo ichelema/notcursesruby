@@ -229,6 +229,10 @@ module Notcurses
 
     # --- nccell (contenuto e stile) ---
     attach_function :nccell_load, [:pointer, NcCell.by_ref, :string], :int
+    # gemella con il testo come puntatore: chi divide un testo lungo in pezzi
+    # avanza nel buffer, senza copiare a ogni chiamata il resto del testo
+    # (ICH-683; ruby-ffi 1.17 rifiuta un FFI::Pointer per un parametro :string)
+    attach_function :nccell_load_ptr, :nccell_load, [:pointer, NcCell.by_ref, :pointer], :int
     attach_function :nccell_duplicate, [:pointer, NcCell.by_ref, NcCell.by_ref], :int
     attach_function :nccell_release, [:pointer, NcCell.by_ref], :void
     attach_function :nccell_extended_gcluster, [:pointer, NcCell.by_ref], :string

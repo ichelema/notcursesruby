@@ -2,7 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Copertura della Fase 1: ogni funzione FFI (396 attach_function e 248
+# Copertura della Fase 1: ogni funzione FFI (397 attach_function e 248
 # reimplementazioni inline) è chiamata dal wrapper idiomatico oppure è esclusa
 # qui, con il motivo.
 RSpec.describe "Copertura delle funzioni FFI" do
@@ -138,9 +138,9 @@ RSpec.describe "Copertura delle funzioni FFI" do
     expect(excluded.values - reasons.keys).to be_empty
   end
 
-  it "conta 644 funzioni, senza nomi doppi" do
-    expect(attached.size).to eq(396)
+  it "conta 645 funzioni, senza nomi doppi" do
+    expect(attached.size).to eq(397)
     expect(inline.size).to eq(248)
-    expect((attached + inline).uniq.size).to eq(644)
+    expect((attached + inline).uniq.size).to eq(645)
   end
 end
