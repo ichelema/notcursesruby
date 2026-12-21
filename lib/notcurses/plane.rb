@@ -2381,7 +2381,7 @@ module Notcurses
         state = WriteState.new(ptr)
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
-        lines = wrap_lines(str, cols)
+        lines, too_wide = wrap_lines(str, cols)
         # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227). I grapheme di una riga sono
         # quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
         measured = lines.map do |line|
@@ -2393,6 +2393,7 @@ module Notcurses
           end
           [line_graphemes, columns]
         end
+        raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
         unless row + lines.size <= rows || state.scrolling?
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
@@ -4742,9 +4743,15 @@ module Notcurses
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
-    # Righe del testo a capo sulle parole, per una larghezza di cols colonne.
+    # Righe del testo a capo sulle parole, per una larghezza di cols colonne,
+    # e il primo grapheme più largo di cols (nil se non c'è): chi chiama
+    # solleva l'errore dopo aver cercato nelle righe i pezzi larghi 0, così
+    # un glifo largo in una riga non nasconde il pezzo largo 0 di un'altra
+    # (ICH-683).
+    # @return [Array(Array<String>, String)]
     def wrap_lines(str, cols)
-      str.split("\n").flat_map do |paragraph|
+      too_wide = nil
+      lines = str.split("\n").flat_map do |paragraph|
         lines = [+""]
         width = 0
         paragraph.split(WORD_SPACES).each do |word|
@@ -4763,7 +4770,7 @@ module Notcurses
             width = 0
             word.each_grapheme_cluster do |g|
               gw = Notcurses.strwidth(g)
-              raise PlaneError, "puttext: #{g.inspect} è più largo del piano (#{cols} colonne)" if gw > cols
+              too_wide ||= g if gw > cols
 
               if width + gw > cols
                 lines << +""
@@ -4776,6 +4783,7 @@ module Notcurses
         end
         lines
       end
+      [lines, too_wide]
     end
 
     def rgb8_of
