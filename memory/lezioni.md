@@ -55,8 +55,12 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   `wcwidth` e fa dividere a notcurses il testo intero. Un confronto con la segmentazione di notcurses su 260.879 nomi
   ha trovato 4 falsi negativi nella versione per grapheme: per un controllo che deve prevedere il C, scrivi prima
   l'oracolo (lo stesso C sul testo intero) e confrontalo su nomi casuali.
-- `nc_pieces` passa a ogni `nccell_load` il resto del testo (`str.byteslice(off..)`): il costo cresce con il quadrato
-  del numero dei pezzi (5,2 s per 1.048.574 pezzi da 1 byte, Ruby 4.0.7). Con l'egcpool del piano quasi pieno ogni
+- Fino al lotto 64 `nc_pieces` passava a ogni `nccell_load` il resto del testo (`str.byteslice(off..)`): il costo
+  cresceva con il quadrato del numero dei pezzi (5,2 s per 1.048.574 pezzi da 1 byte, Ruby 4.0.7). Dal lotto 65 il
+  testo si copia una volta in un `MemoryPointer` e `nccell_load_ptr` riceve il puntatore al pezzo successivo (0,36 s
+  per 1 MiB con un carattere largo 0 in coda). Un controllo che mostra al C solo una finestra del testo (NUL
+  temporaneo) deve distinguere la fine naturale di un pezzo dal taglio: la review ha trovato un falso rifiuto
+  quando il pezzo finiva proprio al taglio (`piece_ends_at?`). Con l'egcpool del piano quasi pieno ogni
   pezzo di più di 4 byte cerca il posto nel pool un byte per volta (`egcpool.c:56-90`): 8 ms per pezzo con 8 byte
   liberi su 16 MiB, 0,8 ms con 64 byte liberi (lotto 35). Per `Menu` l'utente ha scelto di scrivere il costo nello
   YARD e di non cambiare il codice.
@@ -634,10 +638,10 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
     glibc: un falso negativo è un crash); rifiutare solo quando la cella cade fuori dal piano (dipende dalla
     larghezza del genitore); un fix nel C a monte (ICH-684 resterebbe Blocked con la 3.0.17); la scorciatoia gestita
     in Ruby in `offer_input` (si perde la sottolineatura); un ramo per il locale non UTF-8 (irraggiungibile, e il
-    consiglio «shortcut: nil» non vale lì); `nc_pieces` lineare (servirebbe un cambio FFI: il costo è nello YARD).
+    consiglio «shortcut: nil» non vale lì); `nc_pieces` lineare (serviva un cambio FFI: fatto nel lotto 65).
     Fuori perimetro: il genitore più stretto della barra (ICH-689) e le scorciatoie delle voci (ICH-690).
-  - Il costo di `Menu#check_zero_width!` è quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
-    scriverlo nello YARD e di non rendere lineare la misura.
+  - Il costo di `Menu#check_zero_width!` era quadratico se un codepoint ha `wcwidth` ≤ 0: l'utente ha scelto di
+    scriverlo nello YARD. Dal lotto 65 `nc_pieces` è lineare (1,5 s invece di 11,3 s per un nome di 1 MiB).
 - Chiusura e focus di `Notcurses::UI` (lotto 11, PR #59, scelte dell'utente del 2026-12-04):
   - Chiusura (ICH-459): `Component#close`, `Dialog#close` e `Container#close_parts` usano `Util.run_steps`: ogni
     passo e ogni figlio si chiudono anche dopo un'eccezione, anche `Interrupt` e `SystemExit`, o un `throw`. Vince la

@@ -41,6 +41,12 @@ voce.
   sono falliti con `InitError` («un Notcurses::Context è già attivo»). In locale lo stesso seme e lo stesso ordine
   (albero esportato senza `+`, vedi [lezioni.md](lezioni.md), «Test e coverage») con Ruby 3.4.12 danno 1653/0, e la
   spec da sola passa 40 volte su 40. Causa non trovata; il rilancio del job (`gh run rerun <id> --failed`) è verde.
+- **Esempio instabile in `spec/integration/ui_pty_spec.rb:712`** («no_flow_control e no_linesigs: Ctrl+Q, Ctrl+S e
+  Ctrl+C arrivano a on_key…», 2026-12-21, PR #102, run 50706188851, job «Ruby 3.1.7, ordine casuale», seme 40631):
+  il processo figlio va in timeout perché i tasti non arrivano a `on_key` («attesa scaduta: tasti», «attesa scaduta:
+  z»). Il lotto 65 non tocca il controllo di flusso né i segnali del terminale; la spec da sola è verde 5 volte su
+  5 con Ruby 3.1.7, e il rilancio del job (`gh run rerun <id> --failed`) è verde. Causa non trovata; precedenti di
+  spec pty instabili sotto il carico della suite in parallelo: ICH-536, ICH-595.
 - **Tre esempi instabili nella CI della PR #84** (2026-12-15, commit `ea29d28`, run 49593925535, tentativo 1), in file
   che il lotto 48 non tocca. Job «Ruby 3.1.7, ordine normale»: `spec/notcurses/subprocess_spec.rb:176` («close dal
   blocco restituisce lo stato senza aspettare se stesso», `Timeout::Error` nell'helper `pop` da 5 s) e `:259`
