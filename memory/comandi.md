@@ -74,9 +74,10 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   coppie su 10 sono verdi. Se una delle due suite fallisce, ripetila da sola, in serie, con lo stesso seme
   (`--order rand:N`) prima di dichiarare un fallimento vero: un falso rosso per carico passa da solo. Altri tipi di
   suite (spec instabili, `spec31`) restano in serie. Il vincolo vale fra sessioni diverse: prima di una suite
-  controlla con `pgrep -af rspec` che non giri la suite di un'altra sessione, per esempio quella del worktree di un
-  lotto.
-- Prima di una suite lunga controlla `free -h` ([ambiente.md](ambiente.md)).
+  controlla con `pgrep -af '[r]spec'` che non giri la suite di un'altra sessione, per esempio quella del worktree di
+  un lotto. Le parentesi quadre escludono la shell del tool Bash, che ha lo stesso testo nella riga di comando.
+- Prima di una suite lunga controlla `free -h`: con la memoria quasi finita il sistema ferma i comandi in
+  background, e le spec dei pty e la coverage si bloccano (lotto 8b).
 - Le spec che leggono le immagini di `notcurses/data` hanno il tag `:notcurses_data`. Senza la cartella, una run che
   le contiene si ferma subito nel `before(:suite)` di `spec/support/nc_helpers.rb`, con il comando che la crea; una
   run senza quelle spec parte lo stesso (lotto 18: il gate senza il link dava 11 fallimenti dopo 5 minuti).
@@ -182,7 +183,7 @@ TERM=xterm-256color ruby -I"$S/old/lib" benchmark/plane_writes.rb < /dev/null
 
 ## Terminale vero (Kitty)
 
-Solo in una sessione dentro Kitty ([ambiente.md](ambiente.md)). Per una prova a vista chiedi all'utente di confermare
+Solo in una sessione dentro Kitty (controlla `KITTY_WINDOW_ID`). Per una prova a vista chiedi all'utente di confermare
 quello che vede. Dopo la prova il terminale torna pulito (regola 25 di [regole.md](regole.md)). `kitty @ send-key`
 non manda il testo associato ai tasti. Su Linux il Kitty dell'utente ha già `allow_remote_control yes` e
 `listen_on unix:/tmp/kitty-{kitty_pid}` in `~/.config/kitty/userprefs.conf` (Fase 5; il file c'è anche sulla VPS il

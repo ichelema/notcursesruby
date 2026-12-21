@@ -75,7 +75,8 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
   - Debian e Ubuntu: `libnotcurses3` e `libnotcurses-core3` solo dove la versione è 3.0.17 (Ubuntu 26.04 LTS); Ubuntu
     24.04 ha 3.0.7, non supportata; il pacchetto Debian non contiene `libnotcurses-ffi.so.3`, che serve solo alla
     spec differenziale;
-  - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in [ambiente.md](ambiente.md);
+  - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in
+    [fase5-design.md](fase5-design.md);
   - Windows: non supportato (nomi `.dll` assenti in `ffi_lib`).
 - `RICONSEGNA.md` era la documentazione interna; è stato rimosso il 2026-11-23 (`git show 50e9edb:RICONSEGNA.md`).
 
@@ -179,7 +180,7 @@ differenziale andrebbe in skip) e setup-ruby non ha Ruby 3.1; su Ubuntu 24.04 se
 ### Cache, job e minuti
 
 Le chiavi di cache, i passi dei job, i timeout e il numero di job cambiano con `.github/workflows/ci.yml`: lo stato di
-oggi è nel file e nella sezione «CI» di [ambiente.md](ambiente.md). Le scelte che restano:
+oggi è nel file. Le scelte che restano:
 
 - Le cache (pacchetti, Ruby, gem) servono soprattutto al build di Ruby 3.1.7 (circa 3–4 min) e allo snapshot di Arch,
   che spesso non risponde.
@@ -193,7 +194,7 @@ oggi è nel file e nella sezione «CI» di [ambiente.md](ambiente.md). Le scelte
   workflow. Il pty di `ui_pty_spec.rb` (`setsid`, `TIOCSCTTY`) funziona in un container Docker; il container gira come
   root, e nessuna spec dipende dall'utente non root (controllato con una ricerca nelle spec).
 - Quando il design è stato scritto il repository era privato, e la stima dei minuti (2000 al mese con GitHub Free)
-  valeva per quel caso; oggi il repository è pubblico ([ambiente.md](ambiente.md), «Progetto e repository»).
+  valeva per quel caso; oggi il repository è pubblico.
   `concurrency` ferma i run vecchi dello stesso ref.
 
 ## 6. Test grafici su un terminale vero

@@ -20,7 +20,7 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   largo che non entra nel pool la cella di arrivo resta una metà destra ([bug-notcurses.md](bug-notcurses.md),
   `pool_blit_direct`), e la review della PR #64 l'ha trovato solo con un EGC largo. Le spec di una scrittura fallita
   provano un EGC stretto e uno largo (lotto 29).
-- Una misura delle larghezze su `ncvt` vale per Ghostty solo con il modo 2027 acceso ([ambiente.md](ambiente.md)):
+- Una misura delle larghezze su `ncvt` vale per Ghostty solo con il modo 2027 acceso (skill `verify`, «Modo 2027»):
   nel lotto 8b la bandiera larga 4 di `ncvt` sembrava un difetto di Ghostty, e Ghostty 1.4 e Kitty la disegnano
   larga 2 (lotto 8d, ICH-586).
 - Le righe di `Plane#wrap_lines` non sono pezzi contigui del testo: lo spazio dove va a capo sparisce, e un segno
@@ -271,8 +271,8 @@ in git, nelle PR e in Linear. Le lezioni diventate regole sono in [regole.md](re
   pool con la FFI diretta in `NcHelpers.fill_egcpool` (12 usi) ha tolto 2,4 s su 106,7 s, ed è stato scartato
   (2026-12-13).
 - Il mouse di `Notcurses::UI` si verifica dall'API pubblica con il terminale finto di `spec/integration/ui_pty_spec.rb`
-  (su `ncvt` l'input arriva con `-i FILE`, e il mouse vuole anche `-p LxA`: [ambiente.md](ambiente.md), «Terminale
-  headless `ncvt`»). Sul terminale finto un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
+  (su `ncvt` l'input arriva con `-i FILE`, e il mouse vuole anche `-p LxA`: skill `verify`, «ncvt
+  (libghostty-vt)»). Sul terminale finto un thread scrive sul master del pty le sequenze SGR in base 1 (`ESC[<0;x;yM`
   pressione, `ESC[<32;x;yM` movimento, `ESC[<0;x;ym` rilascio) e poi un tasto marcatore legato con `on_key`, che
   dice quando gli eventi prima sono stati consegnati; la preparazione di ogni scenario va in `app.post`, nel thread
   del ciclo (verify del lotto 40).

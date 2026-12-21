@@ -20,4 +20,8 @@ progetto ai suoi passi.
   fine la run `Release` del tag (`gh run list --workflow release.yml --limit 5`). Se il
   classificatore dei permessi blocca il push, lo lancia l'utente.
 
-Trusted publisher, firma della gem e secret della CI sono in `memory/ambiente.md`.
+Credenziali: il trusted publisher di RubyGems.org ha owner `ichelema`, repository `notcursesruby`,
+workflow `release.yml` e ambiente vuoto. La gem è firmata con il certificato `certs/gems.pem`, che
+ha una copia pubblica in https://ichelema.it/gems.pem (`/srv/ichelema.it/gems.pem` sulla VPS). La
+chiave privata è `~/.gem/gem-private_key.pem` dell'utente, con passphrase; in CI chiave e
+passphrase arrivano dai secret `GEM_SIGNING_KEY` e `GEM_PRIVATE_KEY_PASSPHRASE`.

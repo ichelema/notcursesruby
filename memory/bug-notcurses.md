@@ -5,7 +5,7 @@ nel wrapper. Un bug nuovo va nella tabella della sua area, con il lotto e la iss
 [regole.md](regole.md)).
 
 I numeri di riga C sono quelli del submodule `notcurses/` al tag `v3.0.18` (commit `9a508f418cd4`). Dal lotto 47
-(ICH-755) il progetto usa la 3.0.18 ([ambiente.md](ambiente.md), «Submodule e build di notcurses»). Le citazioni
+(ICH-755) il progetto usa la 3.0.18 ([ambiente.md](ambiente.md), «Versione nuova di notcurses»). Le citazioni
 scritte prima usano il checkout `v3.0.17-22-gb26048eeb`: le sezioni 0.1.0 e 0.2.0 di `CHANGELOG.md`, le PR fino alla
 #82, i commenti su Linear e i fatti di Hindsight. Fra i due commit le righe si spostano solo in tre file (`in.c` e
 `selector.c` cambiano righe senza spostarle: `in.c:485`, `in.c:2427`, `selector.c:1006`):

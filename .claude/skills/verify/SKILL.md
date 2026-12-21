@@ -56,7 +56,10 @@ Uso: `~/.claude/tmp/libghostty-vt/harness/ncvt [-c COLONNE] [-r RIGHE] [-t SECON
 [-p LxA] -- comando` (`ncvt` non è nel `PATH`).
 
 - `-s FILE`: lo script crea FILE con un'etichetta nella prima riga; ncvt aspetta che l'output si fermi, stampa lo
-  snapshot, cancella FILE e crea `FILE.done`; lo script aspetta `FILE.done`, lo cancella e prosegue.
+  snapshot, cancella FILE e crea `FILE.done`; lo script aspetta `FILE.done`, lo cancella e prosegue. Crea FILE con
+  un rename, come `snap.rb` e `verify_reader.rb`: con `File.write` ncvt a volte lo legge vuoto e stampa "punto di
+  controllo" al posto dell'etichetta. ncvt aspetta 200 ms senza output: un timer che fa un render a ogni giro blocca
+  lo snapshot fino alla fine del processo.
   `verify_reader.rb`, in questa cartella, è un esempio completo (Reader: colonna 0, metà destre, cursore).
 - Uno snapshot ha la riga `cursor x=.. y=.. visible=0|1 screen=primary|alternate replies=N` (posizione da 0,
   `visible` è il modo 25) e le righe dello schermo numerate da 0. Alla fine stampa uno snapshot e l'exit status.
@@ -232,7 +235,9 @@ Per gli script del progetto, per esempio `bin/mutate`, la superficie è la riga 
   quando una spec apre `/dev/tty`: guarda `ps -o pid,pgid,tpgid,stat,cmd --forest -g <sid>`, dove `T` nella
   colonna `STAT` vuol dire fermo. Alla fine `tmux -L <nome> kill-server`.
 - Ctrl-C da tmux (`send-keys -t v C-c`): controlla il codice d'uscita, lo stderr, i processi rimasti
-  (`pgrep -af '/bin/rspec( |$)'`) e le cartelle temporanee dello script.
+  (`pgrep -af '/bin/rspec( |$)'`) e le cartelle temporanee dello script. Per il codice d'uscita cerca `EXIT=[0-9]`
+  senza `^` nell'output di `capture-pane`: il pannello mostra anche il comando `echo EXIT=$?`, e dopo un Ctrl-C la
+  riga comincia con `^C` (`^CEXIT=0`).
 - Il percorso della suite intera di `bin/mutate` si prova con un mutante che cambia solo un commento di `lib/`:
   circa 2 minuti con `bin/pspec` in 4 processi, in background.
 - Trappole: ogni file di `lib/` viene caricato da `require "notcurses"`, quindi il caso «file non caricato» si

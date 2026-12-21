@@ -67,7 +67,14 @@ Lo studio ICH-600 è il modello: design e misure in [studio-fiber.md](studio-fib
   `gh pr view 2958 -R dankamongmen/notcurses`. La review ha lasciato aperti solo finding LOW e NIT sul test e sul
   testo, non corretti.
 - Se la CI a monte della PR #2958 fallisce o il maintainer chiede modifiche, il lavoro riapre ICH-634 e prosegue nel
-  fork.
+  fork. Per i test C del fork `ctest` vuole doctest, che si installa senza root in un prefisso privato: clone di
+  `doctest/doctest` al tag `v2.4.12` e `cmake --install` con `-DCMAKE_INSTALL_PREFIX=<prefisso>`; per notcurses
+  `-DCMAKE_PREFIX_PATH=<prefisso>` e l'header come in [comandi.md](comandi.md). Tester e `ctest` girano su `ncvt`,
+  almeno 50x24 (`ncvt -c 80 -r 30 -t <secondi> -- ...`); un solo subcase si lancia con
+  `notcurses-tester -p <fork>/data -tc=Fills -sc=<nome> --out=<file>`. Dopo un abort della heap il tester resta
+  fermo, perché notcurses intercetta `SIGABRT` (`unixsig.c`): sul codice senza fix usa un timeout con SIGKILL. Un
+  programma C collegato alla build si prova contro due build con `LD_LIBRARY_PATH`, perché le librerie della build
+  hanno `RUNPATH`, non `RPATH`.
 - Riprendi ICH-542 quando una versione di notcurses con il fix è usabile dalla gem: l'utente sceglie se togliere il
   controllo e disegnare al cursore; poi aggiorna YARD, `CHANGELOG` e [bug-notcurses.md](bug-notcurses.md) e chiudi la
   issue.
