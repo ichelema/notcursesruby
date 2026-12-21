@@ -133,21 +133,15 @@ sono in [memory/regole.md](memory/regole.md).
      regole di [memory/regole.md](memory/regole.md) che toccano la issue e i comandi di
      [memory/comandi.md](memory/comandi.md).
   4. `trinity:fast-worker` serve solo per piccoli edit meccanici o puntuali.
-  5. Il codice del subagente non è nel tuo contesto: rileggi sempre il suo diff contro il piano
-     (eccezione alla regola del workflow «Diff prima del commit»). Per difetti grandi continua lo
-     stesso subagente con `SendMessage`, che conserva contesto e cache; per difetti piccoli
-     correggi tu.
+  5. Il codice del subagente non è nel tuo contesto: rileggi sempre il suo diff contro il piano. Per
+     difetti grandi continua lo stesso subagente con `SendMessage`, che conserva contesto e cache;
+     per difetti piccoli correggi tu.
 - **Commit**: un commit non mescola due issue; una issue può avere più commit (fix, spec,
   refactor). I messaggi seguono Conventional Commits, in inglese e con scope (regola 15). Per ogni
   issue: prima la spec che fallisce, poi il fix, poi la suite completa (regola 11). Se il gate segue
   subito il fix (ultima issue del lotto), la suite della regola 11 è quella con la coverage del gate:
   non eseguire prima la suite senza coverage. Per un round di fix della review vale «Dopo un round di
   fix della review».
-- **Diff prima del commit**: non rileggere per intero il diff del codice che hai scritto nella
-  sessione, perché le modifiche sono già nel contesto. Per controllare file e perimetro bastano
-  `git diff --stat origin/master` (commit e modifiche non committate) e `git status --short` (file
-  nuovi); apri il diff di un solo file solo per un dubbio preciso. Il diff completo lo rileggono
-  `2_work-simplify` e la review.
 - **Piano e diff**: prima della PR, ogni voce del piano approvato (requisiti e modifiche previste) e
   ogni decisione pubblicata su Linear ha il punto del diff che la realizza. Una voce mancante si
   corregge; una voce realizzata in modo diverso torna al piano, oppure l'utente conferma il testo
