@@ -862,8 +862,9 @@ module Notcurses
     # anche se dopo dei passi escono con throw; senza eccezioni prima, il
     # primo throw, e le eccezioni e i throw dei passi rimasti si perdono.
     # Durante un Thread#kill i passi rimasti girano, poi il thread si ferma
-    # (se un passo rimasto non esce a sua volta con throw). Lo usa la
-    # chiusura dei componenti di Notcurses::UI (ICH-459).
+    # (se un passo rimasto non esce a sua volta con throw). Lo usano la
+    # chiusura dei componenti di Notcurses::UI (ICH-459) e
+    # Plane#resize_marginalized (ICH-760).
     # @param steps [Array<#call>] i passi
     # @return [nil]
     # @raise [Exception] la prima eccezione dei passi

@@ -953,6 +953,13 @@ module Notcurses
     # {Context#render}. Con una libreria diversa dalla 3.0.18 l'area è
     # {Context#dims}, che cambia solo con {Context#render} o {Context#refresh}.
     #
+    # Il piano torna in (alto, sinistra) anche se il resize solleva. Dopo
+    # l'eccezione del callback di un figlio il resize è già applicato; se il
+    # resize è rifiutato (piano in rotazione, memoria esaurita) le dimensioni
+    # sono quelle di prima, e una chiamata successiva le corregge. I callback di
+    # resize dei figli girano prima dello spostamento: vedono il piano nella
+    # posizione di prima, e i margini vincono su un loro {#move} del piano.
+    #
     # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
     # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
     # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
@@ -963,8 +970,10 @@ module Notcurses
     # rotazione e l'ordine delle righe dopo uno scroll.
     #
     # @return [self]
-    # @raise [PlaneError] se il piano non è stato creato con margins:, o se il
-    #   resize fallisce
+    # @raise [PlaneError] se il piano non è stato creato con margins:, se il
+    #   resize fallisce, o se il piano è in rotazione e le dimensioni devono
+    #   cambiare (vedi {#rotate_cw})
+    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     # @raise [ClosedError] se il piano è chiuso
     def resize_marginalized
       Guard.run do
@@ -974,8 +983,13 @@ module Notcurses
         parent_ptr = FFI.ncplane_parent(ptr)
         area = (parent_ptr.address == address) ? @context.area_dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
         rows, cols = Plane.marginalized_dims(area, @margins)
-        resize(rows, cols) unless [rows, cols] == dims
-        move(@margins[0], @margins[3])
+        # il move dopo il resize: sprixel_hide salva la posizione del piano come zona del bitmap da ridisegnare
+        # (sprite.c:83-93), e con il move prima sarebbe quella nuova
+        Util.run_steps(
+          -> { resize(rows, cols) unless [rows, cols] == dims },
+          -> { move(@margins[0], @margins[3]) }
+        )
+        self
       end
     end
 
