@@ -5,32 +5,35 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #106 (lotto 69, gruppo BG, ICH-759 e ICH-760), merge `719d322`. Le due issue sono a Done.
-- Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI della PR #106 su `39a6c63` è verde (run `51121617590`), e il merge ha lo stesso albero. I commit
-  dopo il merge sono solo `[skip ci]`.
-- Il lotto 69 ha aperto ICH-816 (Bug Low: con il terminale più piccolo dei margini del contesto il render fallisce o fa
-  abortire il processo), in coda come gruppo CA dopo ICH-792.
+- Ultimo merge su `master`: PR #107 (lotto 70, gruppo BS, ICH-792), merge `dd53431`. La issue è a Done.
+- Nessun lotto in corso: nessun worktree di lotto e nessun branch di lotto.
+- Fuori dai lotti è aperta la PR #108 (`docs/examples-gallery`, una cartella per ogni esempio), con il worktree
+  `docs+examples-gallery`: è di un'altra sessione.
+- Ultima suite: la CI di `master` sul merge `dd53431` è verde (run `51178390271`). I commit dopo il merge sono solo
+  `[skip ci]`.
+- Il lotto 70 ha aperto ICH-817 (Bug Low: `Selector.new` con un contenuto troppo grande fa abortire il processo), in
+  coda come gruppo CB in fondo ai widget.
 - Ultima versione rilasciata: `v0.2.3` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: in
   `Changed` le copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-789, ICH-737,
-  ICH-745, ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759 e ICH-760; in `Known limitations` il limite di un
-  bitmap spostato (ICH-760).
+  ICH-745, ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759, ICH-760 e ICH-792; in `Known limitations` il limite di
+  un bitmap spostato (ICH-760).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 70, gruppo BS (ICH-792, Bug Low; riga BS di
-   [memory/workflow/piano.md](memory/workflow/piano.md)): `Plane#resize(65_536, 65_536)` fa abortire il processo, perché
-   il C calcola l'area del framebuffer in `int`/`unsigned` (`notcurses.c:883-884`). Da fare: trovare il limite esatto
-   anche nella creazione dei piani (`ncplane_new_internal`, `ncpile_create`; regola 20) e rifiutare prima del C in
-   `Plane#resize`, `#resize_region` e nella creazione. Dal lotto 69 anche `Plane.fit_new_root` ridimensiona una radice
-   nuova. Prove in un processo figlio con timeout (regola 11). Poi proponi:
+2. Esegui il passo 0 del lotto 71, gruppo CA (ICH-816, Bug Low; riga CA di
+   [memory/workflow/piano.md](memory/workflow/piano.md)): in un contesto con margini, con il terminale più piccolo dei
+   margini `Context#render` solleva `RenderError` (3x80 con margini `[1, 2, 3, 4]`) o il processo abortisce (3x5),
+   perché `notcurses_resize_internal` sottrae i margini da misure `unsigned` (`render.c:84-91`;
+   [bug-notcurses.md](memory/conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Il comportamento è da scegliere
+   (regola 14): un errore prima del C, o il limite nello YARD. Il controllo deve coprire render, refresh, `render_pile`
+   e lo stdplane che scorre. Prove in un processo figlio con timeout (regola 11). Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-792
+   /trinity:workflow:1_create-worktree master ICH-816
    ```
 
-3. Dopo il lotto 70, il lotto 71 è il gruppo CA (ICH-816).
+3. Dopo il lotto 71, il lotto 72 è il gruppo BT (ICH-793).
 
 ## Decisioni che servono all'utente
 
