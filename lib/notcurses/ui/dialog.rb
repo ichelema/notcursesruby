@@ -48,8 +48,8 @@ module Notcurses
       # @param text [String] testo; "\n" chiude un paragrafo (le regole di {Label})
       # @param title [String, nil] titolo nel bordo
       # @param buttons [Array<String>] etichette dei pulsanti, almeno una
-      # @param channels [Channels, Integer] colori del dialogo e dei pulsanti
-      #   senza il focus
+      # @param channels [Channels, Integer] colori del dialogo; i
+      #   pulsanti hanno i colori di default di {Button}
       # @yieldparam choice [String, nil] l'etichetta del pulsante, nil per Esc
       # @raise [ArgumentError] con un testo o un'etichetta non ammessi, senza
       #   pulsanti, o se channels ha lo sfondo con alpha :highcontrast
@@ -76,7 +76,7 @@ module Notcurses
           row = ButtonRow.new(self, direction: :horizontal, size: 1, channels: channels)
           # i pesi sono le larghezze che place somma: ogni etichetta entra intera
           @buttons.each do |label|
-            Button.new(row, label, channels: channels, weight: Notcurses.strwidth(label) + 5) { finish(label) }
+            Button.new(row, label, weight: Notcurses.strwidth(label) + 7) { finish(label) }
           end
           place(*app.context.dims)
         end
@@ -119,7 +119,7 @@ module Notcurses
       # @api private
       def place(rows, cols)
         text = @text.split("\n").map { |line| Notcurses.strwidth(line) }.max || 0
-        buttons = @buttons.sum { |label| Notcurses.strwidth(label) + 5 }
+        buttons = @buttons.sum { |label| Notcurses.strwidth(label) + 7 }
         title = @title ? Notcurses.strwidth(@title) + 2 : 0
         width = ([text, buttons, title].max + 4).clamp(1, cols)
         lines = Text.wrap(@text, [width - 4, 1].max)
