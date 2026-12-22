@@ -30,6 +30,7 @@ di copertura.
 | `ncpile_rasterize` su una pila mai renderizzata: SIGSEGV | solo `render_pile(rasterize: true)`, che fa render e rasterize |
 | `notcurses_stop` restituisce l'OR di più ritorni | errore solo se diverso da 0 |
 | `notcurses_cursor_disable` non è idempotente: -1 se il cursore è già spento (`render.c:1774-1778`) | stato in Ruby; dopo un `Reader` con `cursor: true` lo stato è "sconosciuto" e il -1 è tollerato |
+| `notcurses_resize_internal` sottrae i margini del contesto da misure `unsigned` e controlla `<= 0` solo dopo (`render.c:84-91`). Con il terminale più piccolo dei margini una misura si riavvolge a circa 2^32: `restripe_lastframe` chiede circa 64 GiB, e il chiamante legge il suo NULL come successo (`render.c:20`, `93`), quindi il render fallisce ma `notcurses_refresh` e lo scroll dello stdplane sembrano riusciti. Con tutte e due sotto i margini il prodotto è piccolo e la `memcpy` scrive oltre il buffer: abort | `Context#check_margins!` prima di ogni chiamata C che disegna: `TerminalTooSmallError` (ICH-816). Legge le misure da un dup dello stesso terminale del C (`get_tty_fd`, `fd.c:455-485`), solo con dei margini. Restano due casi: «Bug noti non aggirati» |
 | `notcurses_cursor_enable` non controlla il limite superiore di y e x (`render.c:1740-1744`) | `Context#cursor_enable` controlla y e x sulle dimensioni dello stdplane prima della chiamata |
 | `notcurses_mice_disable` senza un tty restituisce -1, anche a mouse già spento (`mouse_setup`, `mice.c:20-23`); con un tty e il mouse già spento restituisce 0 (`mice.c:34-37`) | stato in Ruby: a mouse già spento `Context#mice_disable` non chiama il C |
 | `notcurses_get`/`get_blocking`: GVL tenuto, nessun timeout | attesa in Ruby su `inputready_fd`, poi `get_nblock` |
@@ -278,9 +279,17 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
   non vede il cambio: non ridimensiona lo stdplane (resta 20x74 invece di 24x80) e non chiama i callback, fino al
   resize successivo. Con `stdplane.resize_maximize` prima del primo render lo stdplane, e quindi `Context#dims`,
   diventa 24x80 invece di 20x74 (`notcurses.c:2751-2761`), fino al primo `Context#render`.
-- **Terminale più piccolo dei margini del contesto** (ICH-816). `notcurses_resize_internal` sottrae i margini da
-  misure `unsigned` e poi controlla `<= 0` (`render.c:84-91`). Con margini `[1, 2, 3, 4]` un terminale 3x80 dà
-  `RenderError`, uno 3x5 fa abortire il processo in `ncpile_render` («buffer overflow detected»); 4x80 funziona (1x74).
+- **Terminale che scende sotto i margini del contesto durante una chiamata C** (ICH-816). Il controllo del wrapper vale
+  all'ingresso, e l'abort resta (riprodotto con un callback di resize che restringe il pty) con
+  `no_winch_sighandler: false`, perché dopo un SIGWINCH `ncpile_rasterize` chiama `notcurses_refresh`
+  (`render.c:1538-1541`), e con una `Plane#hline` che va a capo più volte sullo stdplane che scorre, una sola chiamata C
+  con un render per ogni a capo. Nello YARD di `TerminalTooSmallError`.
+- **Contesto nuovo dopo un init fallito per i margini** (trovato con ICH-816). Con il terminale non più grande dei
+  margini `notcurses_init` fallisce in `create_initial_ncplane`, e il percorso d'errore (`notcurses.c:1397-1411`) non
+  chiama `free_terminfo_cache`, che ferma il thread di input (`termdesc.c:197-198`): restano 5 fd aperti, e il
+  `Context.open` successivo nello stesso processo resta fermo nell'init (misurato il 2026-12-23 su un pty finto; che il
+  thread rimasto legga le risposte del terminale al suo posto è dedotto). Un init che fallisce prima, per esempio con un
+  `termtype` inesistente, non lascia niente.
 - **Spostamento di un piano con un bitmap, poi un'operazione che stacca o sostituisce il bitmap prima del render**
   (lotto 69). `sprixel_hide` sostituisce la posizione dell'ultimo render con quella dopo lo spostamento
   (`sprite.c:83-93`): la chiamano il resize (`notcurses.c:875-877`), la distruzione (`notcurses.c:491-493`) e
