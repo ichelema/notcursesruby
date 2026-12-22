@@ -257,12 +257,14 @@ module NcHelpers
 
   # --- stati difficili per le spec di «piano invariato» (lezione del lotto 8b) ---
 
-  # Un EGC di circa 6 MB (base e 3 milioni di U+0301): tre non entrano nei
-  # 16 MiB dell'egcpool di un piano (egcpool.h:36).
+  # Un EGC di circa 6 MB (base e 1,5 milioni di U+1D167): tre non entrano nei
+  # 16 MiB dell'egcpool di un piano (egcpool.h:36). Il costo di una scrittura
+  # cresce con i caratteri: un segno combinante di 4 byte riempie il pool con
+  # la metà dei caratteri di U+0301 (ICH-805).
   #
   # @param base [String] carattere di base, diverso per ogni EGC da confrontare
   # @return [String]
-  def big_egc(base = "a") = "#{base}#{"\u0301" * 3_000_000}"
+  def big_egc(base = "a") = "#{base}#{"\u{1D167}" * 1_500_000}"
 
   # Copia non congelata di una Cell, con le stesse ivar: solo allocate la dà, perché dup e clone la congelano.
   #
@@ -319,7 +321,8 @@ module NcHelpers
   # fallire senza cambiarlo: per ogni cella EGC, stili, colori e larghezza
   # (Plane#at legge anche con l'egcpool pieno), poi cursore, stili e colori del
   # piano. Un EGC lungo diventa inizio, byte e hash, così un fallimento non
-  # stampa megabyte.
+  # stampa megabyte. Le celle con l'EGC nell'egcpool si leggono con
+  # {pooled_cell}: Plane#at su un EGC da 6 MB costa 150 ms (ICH-805).
   #
   # @param plane [Notcurses::Plane]
   # @return [Array]
@@ -327,12 +330,44 @@ module NcHelpers
     rows, cols = plane.dims
     cells = Array.new(rows) do |y|
       Array.new(cols) do |x|
-        cell = plane.at(y: y, x: x)
-        egc = (cell.egc.bytesize > 32) ? "#{cell.egc[0, 3].inspect}... (#{cell.egc.bytesize} byte, #{cell.egc.hash})" : cell.egc
-        [egc, cell.styles, cell.channels.value, cell.width]
+        pooled_cell(plane, y, x) || begin
+          cell = plane.at(y: y, x: x)
+          [snapshot_egc(cell.egc), cell.styles, cell.channels.value, cell.width]
+        end
       end
     end
     [cells, plane.cursor, plane.styles, plane.channels.value]
+  end
+
+  # @param egc [String]
+  # @return [String] egc, oppure inizio, byte e hash se supera i 32 byte
+  def snapshot_egc(egc)
+    (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte, #{egc.hash})" : egc
+  end
+
+  # La cella (y, x) di {plane_snapshot} se il suo EGC sta nell'egcpool, letta
+  # dal framebuffer con i campi privati. Plane#at copia quell'EGC nel pool
+  # (half_at, ncplane_at_yx_cell) e cambia lo stato da cui parte la scrittura
+  # provata. La metà destra di un glifo largo dà la cella a sinistra, come
+  # Plane#at. nil per ogni altra cella, che legge Plane#at: EGC fino a 4 byte,
+  # vuota, metà destra orfana in colonna 0 (ncplane_at_yx richiama se stessa
+  # con x -1, il cursore, notcurses.c:247-249), piano con un bitmap, campi
+  # privati non leggibili.
+  #
+  # @return [Array, nil]
+  def pooled_cell(plane, y, x)
+    ptr = plane.to_ptr
+    st = plane.send(:internals, ptr)
+    return if st.nil? || !st[:sprite].null?
+
+    size = Notcurses::FFI::NcCell.size
+    index = (((y + st[:logrow]) % st[:leny]) * st[:lenx]) + x # logical_to_virtual, internal.h:485-489
+    cell = Notcurses::FFI::NcCell.new(st[:fb] + (index * size))
+    return pooled_cell(plane, y, x - 1) if x.positive? && Notcurses::FFI.nccell_wide_right_p(cell)
+    return unless cell[:gcluster] >> 24 == 1 # cell_extended_p, egcpool.h
+
+    egc = Notcurses::FFI.nccell_extended_gcluster(ptr, cell).force_encoding(Encoding::UTF_8)
+    [snapshot_egc(egc), Notcurses::Util.styles_symbols(cell[:stylemask]), cell[:channels], cell[:width]]
   end
 
   # Script per {heap_check}: apre un contesto, esegue setup (codice Ruby con nc
