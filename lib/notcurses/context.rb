@@ -909,9 +909,8 @@ module Notcurses
     # Nuova pila con un piano radice (+ncpile_create+). Il piano restituito è
     # del chiamante. Le opzioni hanno lo stesso significato di
     # {Plane#create_child}, rispetto all'area di rendering (il terminale meno i
-    # margini del contesto) invece che a un genitore. Una
-    # pila nuova non viene disegnata da {#render}: usa {Plane#render_pile} su
-    # uno dei suoi piani.
+    # margini del contesto) invece che a un genitore. Una pila nuova non viene
+    # disegnata da {#render}: usa {Plane#render_pile} su uno dei suoi piani.
     #
     # @param rows [Integer, nil] righe, >= 1 (omesso se margins: è dato)
     # @param cols [Integer, nil] colonne, >= 1 (omesso se margins: è dato)
