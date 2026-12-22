@@ -1241,6 +1241,68 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     end
   end
 
+  # ICH-760. sprixel_hide salva la posizione del piano al momento del resize come zona da ridisegnare
+  # (sprite.c:83-93). resize_marginalized ridimensiona e poi sposta: il render riscrive le righe del bitmap. Con un move
+  # prima del resize il C riscrive quelle sotto la posizione nuova (limite nello YARD di Plane), e serve refresh.
+  # Lo stdplane è pieno di "x"; il marcatore dice quando il lettore del pty ha ricevuto tutto il frame.
+  def bitmap_margins_script(kitty:)
+    capture = pixel_terminal_script(kitty: kitty).sub("data = master.readpartial(65_536)\n", "\\0      seen << data\n")
+    "seen = String.new(encoding: Encoding::BINARY)\n" + capture + <<~'RUBY'
+      frame = lambda do |mark, &draw|
+        from = seen.bytesize
+        draw.call
+        slave.write(mark)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+        until seen.byteslice(from..).include?(mark)
+          abort "marcatore #{mark} non arrivato" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          sleep 0.01
+        end
+        seen.byteslice(from..)
+      end
+      rows = ->(out) { out.scan(/\e\[(\d+);\d+H/n).map { |row, *| row.to_i }.uniq }
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        puts "pixel #{nc.pixel_support}"
+        24.times { |y| nc.stdplane.putstr('x' * 80, y: y, x: 0) }
+        parent = nc.stdplane.create_child(rows: 12, cols: 30)
+        %w[figlio move].each do |how|
+          m = parent.create_child(margins: [1, 2, 3, 4])
+          Notcurses::Visual.from_rgba("\xff".b * (32 * 32 * 4), rows: 32, cols: 32) { |v| v.blit(plane: m, blitter: :pixel) }
+          m.move(10, 5)
+          frame.call("<#{how}1>") { nc.render }
+          height = m.dims.first
+          if how == 'figlio'
+            m.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
+            begin
+              m.resize_marginalized
+            rescue RuntimeError => e
+              puts e.message
+            end
+          else
+            m.move(1, 4)
+            m.resize(8, 24)
+          end
+          drawn = rows.call(frame.call("<#{how}2>") { nc.render })
+          old, new = [11, 2].map { |top| (Array.new(height) { |i| top + i } - drawn).empty? }
+          puts "#{how}: #{m.dims.join('x')} in #{m.yx.join(',')}, righe del bitmap #{old}, righe nuove #{new}"
+          m.family_destroy
+        end
+        puts "refresh: #{frame.call('<refresh>') { nc.refresh }.count('x')} celle"
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  [false, true].each do |kitty|
+    it "resize_marginalized con un figlio che solleva fa ridisegnare le righe del bitmap #{kitty ? "Kitty" : "sixel"} (ICH-760)" do
+      out, status, timed_out = run_child(bitmap_margins_script(kitty: kitty), timeout: 60)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([kitty ? "pixel kitty_animated" : "pixel sixel", "boom",
+        "figlio: 8x24 in 1,4, righe del bitmap true, righe nuove false",
+        "move: 8x24 in 1,4, righe del bitmap false, righe nuove true", "refresh: 1920 celle", "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+  end
+
   # ICH-669. Un blit :pixel su un piano esistente non scrive celle (ICH-550): i glifi larghi restano nel framebuffer,
   # sotto il bitmap. braille_blit li sovrascrive cella per cella (blit.c:1107-1215), ma su un piano con un bitmap
   # ncplane_at_yx_cell fallisce sempre (notcurses.c:273-277) e il controllo dei glifi larghi non li vedeva: un blit

@@ -157,6 +157,15 @@ All notable changes to notcursesruby. The format is based on
   move also runs when the resize is rejected, for example during a rotation of the plane: the plane keeps its size and
   the method raises `PlaneError` as before.
 
+### Known limitations
+
+- When a plane with a bitmap is moved and then resized between two renders, notcurses redraws the cells under the new
+  position instead of the ones the bitmap covered (ICH-760). With sixel the old image can stay on the screen;
+  `Context#refresh` clears the screen and writes every cell again. With the resize before the move the render is
+  right: it is the order of `Plane#resize_marginalized`. It can still happen there when something stops its resize
+  before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and another call follows before
+  the next render.
+
 ## [0.2.3] - 2026-12-19
 
 ### Added
