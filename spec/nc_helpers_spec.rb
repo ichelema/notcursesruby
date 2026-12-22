@@ -4,7 +4,7 @@
 
 require_relative "support/nc_helpers"
 
-# ICH-805: plane_snapshot legge le celle con un EGC lungo dal framebuffer e non con Plane#at. Le spec di «piano
+# ICH-805: plane_snapshot legge le celle con l'EGC nell'egcpool dal framebuffer e non con Plane#at. Le spec di «piano
 # invariato» si fidano di lei: deve vedere ogni differenza che vedeva con Plane#at.
 RSpec.describe NcHelpers, ".plane_snapshot" do
   include_context "con un contesto notcurses"
@@ -93,15 +93,18 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     expect(rows.map { |row| row.first.first }).to eq(["y", described_class.snapshot_egc(long)])
   end
 
-  it "non tocca l'egcpool del piano, che la scrittura provata deve trovare com'era" do
+  # Plane#at copia nell'egcpool l'EGC della cella che legge, anche dalla metà destra di un glifo largo.
+  it "non tocca l'egcpool del piano, che la scrittura provata deve trovare com'era", :aggregate_failures do
     skip "servono i campi privati di notcurses 3.0.18" unless Notcurses::Util.private_layouts?
 
-    nc.stdplane.create_child(rows: 1, cols: 4) do |p|
-      p.putstr(long, y: 0, x: 0)
-      pool = -> { p.send(:internals, p.to_ptr).then { |st| %i[poolsize poolused poolwrite].map { |f| st[f] } } }
-      before = pool.call
-      described_class.plane_snapshot(p)
-      expect(pool.call).to eq(before)
+    {"stretto" => long, "largo" => wide, "da 5 byte" => "a\u{301}\u{302}"}.each do |name, egc|
+      nc.stdplane.create_child(rows: 1, cols: 4) do |p|
+        p.putstr(egc, y: 0, x: 0)
+        pool = -> { p.send(:internals, p.to_ptr).then { |st| [st[:poolsize], st[:poolused], st[:poolwrite]] } }
+        before = pool.call
+        described_class.plane_snapshot(p)
+        expect(pool.call).to eq(before), name
+      end
     end
   end
 
