@@ -1264,10 +1264,7 @@ module Notcurses
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
         # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
-        @context.check_margins!
-        rc = FFI.ncpile_render(ptr)
-        @context.raise_callback_errors!
-        Util.check!(rc, RenderError, "ncpile_render")
+        pile_render!(ptr)
         return self unless rasterize
 
         rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
@@ -4179,12 +4176,18 @@ module Notcurses
     def sync_scrolling_stdplane!(ptr, state)
       return unless scrolling_stdplane?(state) && yield
 
+      pile_render!(ptr)
+      state.forget!
+      clear_cut_glyphs!(ptr, size: state.dims)
+    end
+
+    # +ncpile_render+ della pila di ptr: prima il controllo dei margini del
+    # contesto (ICH-816), poi gli errori dei callback di resize e del C.
+    def pile_render!(ptr)
       @context.check_margins!
       rc = FFI.ncpile_render(ptr)
       @context.raise_callback_errors!
       Util.check!(rc, RenderError, "ncpile_render")
-      state.forget!
-      clear_cut_glyphs!(ptr, size: state.dims)
     end
 
     # true su uno stdplane che scorre: ogni a capo, anche automatico e fuori
