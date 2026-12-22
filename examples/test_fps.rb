@@ -78,7 +78,7 @@ class Planes
       y, x = @limits.map { |limit| random.rand(0..limit) }
       plane = stdplane.create_child(rows: HEIGHT, cols: WIDTH, y: y, x: x)
       plane.set_base(egc: " ", channels: Notcurses::Channels.rgb(255, 255, 255, *Array.new(3) { random.rand(40..200) }))
-      plane.putstr("piano #{i}", y: 1, x: 1)
+      plane.putstr("plane #{i}", y: 1, x: 1)
       [plane, [y, x], [random.rand(0.05..0.4), random.rand(0.1..0.8)]]
     end
   end
@@ -101,7 +101,7 @@ end
 
 # One more line at every frame, as in a log.
 class Text
-  WORDS = %w[apertura lettura scrittura chiusura errore avviso conferma attesa].freeze
+  WORDS = %w[open read write close error warning confirm wait].freeze
 
   def initialize(stdplane, rows, cols, _blitter)
     @plane = stdplane.create_child(rows: rows, cols: cols, y: 0, x: 0)
@@ -113,13 +113,13 @@ class Text
   def draw(count)
     kind = count % WORDS.size
     @plane.channels = @colors[kind]
-    @plane.putstr("\n#{format("%08d  %-10s connessione %d", count, WORDS[kind], count * 7919 % 10_000)[0, @width]}")
+    @plane.putstr("\n#{format("%08d  %-10s connection %d", count, WORDS[kind], count * 7919 % 10_000)[0, @width]}")
   end
 
   def close = @plane.close
 end
 
-SCENES = {"plasma" => Plasma, "piani" => Planes, "testo" => Text}.freeze
+SCENES = {"plasma" => Plasma, "planes" => Planes, "text" => Text}.freeze
 
 # Frames per second and time per frame, updated twice per second.
 class Panel
@@ -166,15 +166,15 @@ class Panel
     @lowest = [@lowest, fps].compact.min
     stats = @context.reset_stats # the numbers since the last update
     count = [stats.renders, 1].max
-    write(1, format("fps %6.0f   min %5.0f   media %5.0f", fps, @lowest, @average))
-    write(2, format("disegno   %9.3f ms", @drawing * 1000 / @frames))
+    write(1, format("fps %6.0f   min %5.0f   avg %5.0f", fps, @lowest, @average))
+    write(2, format("draw      %9.3f ms", @drawing * 1000 / @frames))
     write(3, format("render    %9.3f ms", stats.render_ns / 1e6 / count))
     write(4, format("raster    %9.3f ms", stats.raster_ns / 1e6 / count))
-    write(5, format("scrittura %9.3f ms", stats.writeout_ns / 1e6 / count))
-    write(6, format("dati      %9.1f KB per frame", stats.raster_bytes / 1024.0 / count))
-    write(7, format("celle     %9d per frame", stats.cellemissions / count))
+    write(5, format("write     %9.3f ms", stats.writeout_ns / 1e6 / count))
+    write(6, format("data      %9.1f KB per frame", stats.raster_bytes / 1024.0 / count))
+    write(7, format("cells     %9d per frame", stats.cellemissions / count))
     write(8, format("p99       %9.3f ms", @times.sort[(@times.size * 0.99).ceil - 1] * 1000))
-    write(9, format("oggetti   %9d per frame", @objects / @frames))
+    write(9, format("objects   %9d per frame", @objects / @frames))
     @window = time
     @frames = @objects = 0
     @drawing = 0.0
@@ -193,15 +193,15 @@ error = Notcurses::Context.open(suppress_banners: true) do |context|
 
   loop do
     rows, cols = context.dims
-    break "Il terminale deve avere almeno #{MIN_ROWS} righe e #{MIN_COLS} colonne" if rows < MIN_ROWS || cols < MIN_COLS
+    break "The terminal needs at least #{MIN_ROWS} rows and #{MIN_COLS} columns" if rows < MIN_ROWS || cols < MIN_COLS
 
     limit = LIMITS[limit_index]
     name = SCENES.keys[scene_index]
-    title = "#{name}#{" #{blitter}" if name == "plasma"}, #{limit ? "limite #{limit}" : "senza limite"}, #{cols}x#{rows}"
+    title = "#{name}#{" #{blitter}" if name == "plasma"}, #{limit ? "limit #{limit}" : "no limit"}, #{cols}x#{rows}"
     if title != shown
       [panel, scene].compact.each(&:close)
       context.stdplane.erase
-      context.stdplane.putstr("1 plasma  2 piani  3 testo  b blitter  l limite  q esci"[0, cols], y: rows - 1, x: 0)
+      context.stdplane.putstr("1 plasma  2 planes  3 text  b blitter  l limit  q quit"[0, cols], y: rows - 1, x: 0)
       scene = SCENES[name].new(context.stdplane, rows - 1, cols, blitter)
       panel = Panel.new(context, title) # after the scene, so it stays on top
       shown = title
