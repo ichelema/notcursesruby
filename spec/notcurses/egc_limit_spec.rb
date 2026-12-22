@@ -187,7 +187,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
         NcHelpers.occupy_row(p, 2)
         # 5,5 MB: con i 6 MB della riga 0 entra la copia temporanea, la scrittura no
         cell = NcHelpers.unfrozen_cell(Notcurses::Cell.new(egc: "x"))
-        cell.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(NcHelpers.big_egc("c")[0, 2_750_001]))
+        cell.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(NcHelpers.big_egc("c")[0, 1 + 1_375_000]))
         before = NcHelpers.plane_snapshot(p)
         {putc: -> { p.putc(cell, y: 2, x: 0) }, hline: -> { p.hline(cell, 2, y: 2, x: 0) },
          polyfill: -> { p.polyfill(cell, y: 3, x: 0) }}.each do |name, write|
