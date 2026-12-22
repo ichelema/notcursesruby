@@ -1624,6 +1624,12 @@ module Notcurses
     # preso con {Notcurses::FFI} non è protetto: ridimensionarlo, o usarlo dopo
     # la rotazione, può corrompere la memoria.
     #
+    # Il wrapper lo riconosce dal nome "copy" e dal genitore. Un piano creato
+    # con {Notcurses::FFI}, con quel nome e legato al piano in rotazione, viene
+    # quindi saltato anche lui; uno creato con il wrapper no. Con la memoria
+    # esaurita notcurses può creare il piano temporaneo senza nome
+    # (notcurses.c:622), e in quel caso i metodi non lo saltano.
+    #
     # @return [self]
     # @raise [PlaneError] se la rotazione non è possibile (anche sullo
     #   stdplane), se il piano è già in rotazione, o se un callback di resize

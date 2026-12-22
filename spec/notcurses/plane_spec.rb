@@ -1652,8 +1652,8 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
-      it "i piani creati dal C con un altro nome o un altro genitore restano visibili" do
-        expect_rotation_ok(<<~RUBY, checks: 2)
+      it "dei piani creati con la FFI salta solo quello di nome copy figlio del piano in rotazione" do
+        expect_rotation_ok(<<~RUBY, checks: 3)
           raw = lambda do |parent, name|
             title = FFI::MemoryPointer.from_string(name)
             opts = Notcurses::FFI::NcPlaneOptions.new
@@ -1663,6 +1663,8 @@ RSpec.describe Notcurses::Plane do
           end
           other_name = raw.call(pl, 'altro')
           other_parent = raw.call(sentinel, 'copy')
+          skipped = raw.call(pl, 'copy')
+          seen << (nc.top.to_ptr == skipped) # fuori dalla rotazione resta visibile
           child.set_resize_callback do
             seen << (nc.top.to_ptr == other_parent) << (nc.top.below.to_ptr == other_name)
           end
