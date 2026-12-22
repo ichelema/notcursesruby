@@ -1348,7 +1348,8 @@ module Notcurses
     #   +ncvisual_geom+ fallisce (per esempio, senza scaling, un bitmap :pixel
     #   che non entra nel piano); dopo la fine del media, come in {#blit}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
+    # @raise [TypeError, ArgumentError] se un'opzione non è valida, o con più di
+    #   2^31 - 1 celle, come in {Plane#create_child}
     # @raise [ClosedError] se il visual, parent o il contesto sono chiusi
     def create_plane(rows: nil, cols: nil, parent: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, begy: 0, begx: 0, leny: 0, lenx: 0,
