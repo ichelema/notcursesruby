@@ -1327,7 +1327,8 @@ module Notcurses
     # @param y [Integer, Symbol] riga del piano; simboli come in
     #   {Plane#create_child}, solo con parent:
     # @param x [Integer, Symbol] colonna del piano; simboli solo con parent:
-    # @param margins [Array(Integer, Integer, Integer, Integer), nil] come in {Plane#create_child}
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] come in
+    #   {Plane#create_child}; senza parent: come in {Context#create_pile}
     # @param name [String, nil] nome del piano
     # @param fixed [Boolean] come in {Plane#create_child}
     # @param autogrow [Boolean] come in {Plane#create_child}
@@ -1381,6 +1382,10 @@ module Notcurses
             end
             drawn = false
             begin
+              unless parent || Plane.fit_new_root(ctx, newn, keep[:margins])
+                failed = "ncplane_resize_simple fallita: il piano non ha le misure dei margini"
+                next ::FFI::Pointer::NULL
+              end
               vopts[:n] = newn
               geom = FFI::NcVgeom.new
               if FFI.ncvisual_geom(ctx.to_ptr, src, vopts, geom).negative?

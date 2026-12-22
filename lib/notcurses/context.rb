@@ -237,6 +237,32 @@ module Notcurses
     GETVEC_MAX = 8192
     private_constant :GETVEC_MAX
 
+    # Campi privati di +struct notcurses+ fino a lfdimy (notcurses 3.0.18,
+    # src/lib/internal.h:332-351): l'API pubblica non dà l'area dell'ultimo
+    # frame. Li legge solo {#area_dims}, che controlla la versione della
+    # libreria. rasterstate ed egcpool sono struct annidate: il loro padding
+    # finale lo calcola FFI.
+    #
+    # @api private
+    class Internals < ::FFI::Struct
+      # +rasterstate+ (internal.h:129-165), con i campi di +fbuf+ (fbuf.h:25-29)
+      class RasterState < ::FFI::Struct
+        layout :size, :uint64, :used, :uint64, :buf, :pointer, :y, :int, :x, :int, :lastsrcp, :pointer,
+          :lastr, :uint, :lastg, :uint, :lastb, :uint, :lastbr, :uint, :lastbg, :uint, :lastbb, :uint,
+          :logendy, :int, :logendx, :int, :curattr, :uint16, :fgelidable, :bool, :bgelidable, :bool,
+          :fgpalelidable, :bool, :bgpalelidable, :bool, :fgdefelidable, :bool, :bgdefelidable, :bool
+      end
+
+      # +egcpool+ (egcpool.h:28-33)
+      class EgcPool < ::FFI::Struct
+        layout :pool, :pointer, :poolsize, :int, :poolused, :int, :poolwrite, :int
+      end
+
+      layout :stdplane, :pointer, :rstate, RasterState, :lastframe, :pointer, :last_pile, :pointer,
+        :pool, EgcPool, :lfdimx, :uint, :lfdimy, :uint
+    end
+    private_constant :Internals
+
     # @return [Integer] pid del processo che ha creato il contesto
     # @api private
     attr_reader :pid
@@ -708,6 +734,33 @@ module Notcurses
       end
     end
 
+    # Area di rendering dell'ultimo controllo del terminale: le misure del
+    # terminale meno i margini, lette dal C all'ultimo render di una pila
+    # qualsiasi. {#dims} sono le misure dello stdplane, che cambiano solo con il
+    # render della sua pila: dopo un resize del terminale e il
+    # {Plane#render_pile} di un'altra pila sono vecchie (ICH-759). Le misure
+    # della pila non bastano: prima del suo primo render sono il terminale intero,
+    # senza togliere i margini del contesto (notcurses.c:525-526).
+    #
+    # Ogni render scrive lfdimy e lfdimx (restripe_lastframe, render.c:52-53,
+    # chiamata a render.c:92-96) prima di cambiare le misure della pila e dello
+    # stdplane e di chiamare i callback di resize (render.c:101-115): il valore è
+    # giusto anche dentro un callback. Prima del primo render, o con una
+    # libreria diversa dalla 3.0.18, l'area è {#dims}.
+    #
+    # @api private
+    # @return [Array(Integer, Integer)] [righe, colonne]
+    # @raise [ClosedError] se il contesto è chiuso
+    def area_dims
+      Guard.run do
+        return dims unless Util.private_layouts?
+
+        st = Internals.new(to_ptr)
+        area = [st[:lfdimy], st[:lfdimx]]
+        area.include?(0) ? dims : area
+      end
+    end
+
     # Dimensioni dello stdplane (+notcurses_stddim_yx+): uguali a {#dims}.
     #
     # @return [Array(Integer, Integer)] [righe, colonne]
@@ -855,10 +908,9 @@ module Notcurses
 
     # Nuova pila con un piano radice (+ncpile_create+). Il piano restituito è
     # del chiamante. Le opzioni hanno lo stesso significato di
-    # {Plane#create_child}, rispetto all'area di rendering ({#dims}: il
-    # terminale meno i margini del contesto) invece che a un genitore. Una
-    # pila nuova non viene disegnata da {#render}: usa {Plane#render_pile} su
-    # uno dei suoi piani.
+    # {Plane#create_child}, rispetto all'area di rendering (il terminale meno i
+    # margini del contesto) invece che a un genitore. Una pila nuova non viene
+    # disegnata da {#render}: usa {Plane#render_pile} su uno dei suoi piani.
     #
     # @param rows [Integer, nil] righe, >= 1 (omesso se margins: è dato)
     # @param cols [Integer, nil] colonne, >= 1 (omesso se margins: è dato)
@@ -866,8 +918,9 @@ module Notcurses
     #   ha un genitore)
     # @param x [Integer] colonna
     # @param margins [Array(Integer, Integer, Integer, Integer), nil] [alto,
-    #   destra, basso, sinistra] rispetto alle dimensioni attuali dell'area di
-    #   rendering ({#dims}), non del terminale
+    #   destra, basso, sinistra] rispetto all'area di rendering, non al
+    #   terminale: quella letta all'ultimo render di una pila qualsiasi, come in
+    #   {Plane#resize_marginalized}
     # @param name [String, nil] nome (per il debug)
     # @param fixed [Boolean] NCPLANE_OPTION_FIXED
     # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW
@@ -875,7 +928,8 @@ module Notcurses
     # @param resize [Symbol, #call, nil] callback di resize (vedi {Plane#create_child})
     # @return [Plane] radice della nuova pila; con un blocco, il valore del blocco
     #   (il piano viene distrutto alla fine)
-    # @raise [PlaneError] se +ncpile_create+ fallisce
+    # @raise [PlaneError] se +ncpile_create+ fallisce, o se con margins: fallisce
+    #   il resize alle misure dell'area
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il contesto è chiuso
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
@@ -892,6 +946,16 @@ module Notcurses
         # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il contesto
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
+        begin
+          fitted = Plane.fit_new_root(self, ptr, keep[:margins])
+        ensure
+          unless fitted
+            FFI.ncplane_destroy(ptr)
+            planes_destroyed!
+          end
+        end
+        raise PlaneError, "ncplane_resize_simple fallita: la radice non ha le misure dei margini" unless fitted
+
         plane = Plane.new(ptr, owned: true, context: self)
         plane.adopt_options!(keep)
         plane

@@ -106,8 +106,9 @@ module Notcurses
     }.freeze
 
     # Versione di notcurses dei layout privati che il wrapper legge
-    # (Plane::Internals, Visual::Internals, Reader::Internals): internal.h,
-    # visual-details.h e reader.c di quella versione.
+    # (Context::Internals, Plane::Internals, Visual::Internals,
+    # Reader::Internals): internal.h, egcpool.h, fbuf.h, visual-details.h e
+    # reader.c di quella versione.
     PRIVATE_LAYOUT_VERSION = [3, 0, 18].freeze
 
     # true se la libreria caricata ha i layout privati del wrapper
@@ -861,8 +862,9 @@ module Notcurses
     # anche se dopo dei passi escono con throw; senza eccezioni prima, il
     # primo throw, e le eccezioni e i throw dei passi rimasti si perdono.
     # Durante un Thread#kill i passi rimasti girano, poi il thread si ferma
-    # (se un passo rimasto non esce a sua volta con throw). Lo usa la
-    # chiusura dei componenti di Notcurses::UI (ICH-459).
+    # (se un passo rimasto non esce a sua volta con throw). Lo usano la
+    # chiusura dei componenti di Notcurses::UI (ICH-459) e
+    # Plane#resize_marginalized (ICH-760).
     # @param steps [Array<#call>] i passi
     # @return [nil]
     # @raise [Exception] la prima eccezione dei passi
