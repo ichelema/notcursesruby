@@ -1594,8 +1594,9 @@ RSpec.describe Notcurses::Plane do
     context "con il piano temporaneo della rotazione nella pila (ICH-734)" do
       before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
-      # body gira con std, pl (10x40, in rotazione), child (figlio di pl) e sentinel (in cima alla pila)
-      def expect_rotation_ok(body)
+      # setup vede std, pl (10x40), child (figlio di pl) e sentinel (in cima alla pila) e mette in seen, dal callback di
+      # child, checks confronti che devono essere veri; poi pl ruota
+      def expect_rotation_ok(setup, checks:, call: "rotate_cw")
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1608,7 +1609,9 @@ RSpec.describe Notcurses::Plane do
             child = pl.create_child(rows: 1, cols: 1)
             sentinel = std.create_child(rows: 5, cols: 5)
             seen = []
-            #{body}
+            #{setup}
+            pl.#{call}
+            abort "callback: \#{seen.inspect}" unless seen == [true] * #{checks}
             abort "dims: \#{pl.dims.inspect}" unless pl.dims == [20, 20]
             abort 'celle' unless 20.times.all? { |y| pl.contents(y: y, x: 0, rows: 1, cols: 20) == '█' * 20 }
             GC.start
@@ -1621,42 +1624,36 @@ RSpec.describe Notcurses::Plane do
 
       %w[rotate_cw rotate_ccw].each do |call|
         it "in #{call} il callback vede e ridimensiona il piano sotto quello temporaneo (prima: SIGSEGV)" do
-          expect_rotation_ok(<<~RUBY)
+          expect_rotation_ok(<<~RUBY, checks: 4, call: call)
             child.set_resize_callback do
               seen << nc.top.equal?(sentinel) << pl.pile_top.equal?(sentinel) << sentinel.above.nil?
               nc.top.resize(1, 2)
+              seen << (sentinel.dims == [1, 2])
             end
-            pl.#{call}
-            abort "callback: \#{seen.inspect}" unless seen == [true] * 3
-            abort "sentinel: \#{sentinel.dims.inspect}" unless sentinel.dims == [1, 2]
           RUBY
         end
       end
 
       it "lo salta anche in mezzo e in fondo alla pila, nelle due direzioni" do
-        expect_rotation_ok(<<~'RUBY')
+        expect_rotation_ok(<<~RUBY, checks: 5)
           child.set_resize_callback do
             fresh = std.create_child(rows: 1, cols: 1) # sopra il piano temporaneo
             seen << fresh.below.equal?(sentinel) << sentinel.above.equal?(fresh)
             [std, sentinel, pl, child, fresh].each(&:move_top) # il piano temporaneo resta in fondo
             seen << nc.bottom.equal?(std) << pl.pile_bottom.equal?(std) << std.below.nil?
           end
-          pl.rotate_cw
-          abort "callback: #{seen.inspect}" unless seen == [true] * 5
         RUBY
       end
 
       it "un figlio dell'utente di nome copy resta visibile" do
-        expect_rotation_ok(<<~'RUBY')
+        expect_rotation_ok(<<~RUBY, checks: 2)
           mine = pl.create_child(rows: 1, cols: 1, name: 'copy')
           child.set_resize_callback { seen << nc.top.equal?(mine) << sentinel.above.equal?(mine) }
-          pl.rotate_cw
-          abort "callback: #{seen.inspect}" unless seen == [true] * 2
         RUBY
       end
 
       it "i piani creati dal C con un altro nome o un altro genitore restano visibili" do
-        expect_rotation_ok(<<~'RUBY')
+        expect_rotation_ok(<<~RUBY, checks: 2)
           raw = lambda do |parent, name|
             title = FFI::MemoryPointer.from_string(name)
             opts = Notcurses::FFI::NcPlaneOptions.new
@@ -1669,8 +1666,6 @@ RSpec.describe Notcurses::Plane do
           child.set_resize_callback do
             seen << (nc.top.to_ptr == other_parent) << (nc.top.below.to_ptr == other_name)
           end
-          pl.rotate_cw
-          abort "callback: #{seen.inspect}" unless seen == [true] * 2
         RUBY
       end
     end
