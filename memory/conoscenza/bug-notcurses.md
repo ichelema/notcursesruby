@@ -279,9 +279,13 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
   non vede il cambio: non ridimensiona lo stdplane (resta 20x74 invece di 24x80) e non chiama i callback, fino al
   resize successivo. Con `stdplane.resize_maximize` prima del primo render lo stdplane, e quindi `Context#dims`,
   diventa 24x80 invece di 20x74 (`notcurses.c:2751-2761`), fino al primo `Context#render`.
-- **Terminale che scende sotto i margini del contesto durante una chiamata C** (ICH-816). Il controllo del wrapper vale
-  all'ingresso, e l'abort resta (riprodotto con un callback di resize che restringe il pty) con
-  `no_winch_sighandler: false`, perché dopo un SIGWINCH `ncpile_rasterize` chiama `notcurses_refresh`
+- **Terminale che scende sotto i margini del contesto durante una chiamata C** (ICH-816). Il controllo del wrapper viene
+  subito prima della chiamata, e il C rilegge il terminale da solo pochi microsecondi dopo. Una sola misura sotto i
+  margini in quel tempo si riconosce: `ncpile_render` dà -1 e `notcurses_refresh` una misura oltre 65.535
+  (`Context#margins_crossed!`, stesso errore). Con tutte e due l'abort resta: 2 volte in circa 27.500 resize fra 16x60 e
+  3x5, uno ogni 0,7 o 12 ms, con una `App` (2026-12-23). Dove la `malloc` da 64 GiB riesce, anche una sola misura
+  riempirebbe la memoria (dedotto). Il tempo è più lungo, e l'abort riprodotto con un callback di resize che restringe il
+  pty, con `no_winch_sighandler: false`, perché dopo un SIGWINCH `ncpile_rasterize` chiama `notcurses_refresh`
   (`render.c:1538-1541`), e con una `Plane#hline` che va a capo più volte sullo stdplane che scorre, una sola chiamata C
   con un render per ogni a capo. Nello YARD di `TerminalTooSmallError`.
 - **Contesto nuovo dopo un init fallito per i margini** (trovato con ICH-816). Con il terminale non più grande dei
