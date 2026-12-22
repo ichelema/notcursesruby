@@ -3274,4 +3274,121 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       end
     end
   end
+
+  # Context#dims è la misura dello stdplane, e cambia solo con il render della pila standard; il C chiama il callback
+  # delle radici di una pila una volta sola, al primo render di quella pila dopo il resize del terminale
+  # (render.c:98-115). L'area giusta è quella dell'ultimo frame, che ogni render di ogni pila aggiorna prima dei
+  # callback (render.c:92-96).
+  describe "radici con margins: e resize del terminale (ICH-759)" do
+    # Inizio degli script: contesto a 24x80 con i margini CTX (nil = nessuno) in un processo figlio. MISURE sono righe
+    # e colonne della radice attese per il terminale di adesso. Lo script che segue chiude il blocco.
+    def root_margins_script(ctx) = "CTX = #{ctx.inspect}\n" + <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      master, slave = PTY.open
+      slave.winsize = [24, 80]
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      M = [1, 2, 3, 4].freeze
+      show = lambda do |label, plane|
+        top, right, bottom, left = CTX || [0, 0, 0, 0]
+        rows, cols = slave.winsize
+        want = [rows - top - bottom - 4, cols - left - right - 6]
+        puts "#{label}: #{[plane.dims, plane.yx] == [want, [1, 4]] ? 'ok' : "#{plane.dims} in #{plane.yx}, attese #{want}"}"
+      end
+      opts = CTX ? { margins: CTX } : {}
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+    RUBY
+
+    def expect_lines(script, *lines)
+      out, status, timed_out = run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([*lines, "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
+    {"senza margini del contesto" => nil, "con i margini del contesto" => [1, 2, 3, 4]}.each do |name, ctx|
+      it "la radice con resize: :marginalized segue il terminale se la sua pila viene disegnata per prima, #{name}" do
+        expect_lines(root_margins_script(ctx) + <<~RUBY, "creata: ok", "render_pile: ok", "poi render: ok", "poi render_pile: ok")
+            root = nc.create_pile(margins: M, resize: :marginalized)
+            show.call('creata', root)
+            root.render_pile
+            nc.render
+            slave.winsize = [30, 100]
+            root.render_pile
+            show.call('render_pile', root)
+            nc.render
+            show.call('poi render', root)
+            root.render_pile
+            show.call('poi render_pile', root)
+          end
+          puts 'fine'
+        RUBY
+      end
+
+      it "resize_marginalized di una radice usa l'area dell'ultimo render di qualunque pila, #{name}" do
+        expect_lines(root_margins_script(ctx) + <<~RUBY, "prima del primo render: ok", "dopo render: ok", "dopo render_pile: ok")
+            root = nc.create_pile(margins: M)
+            root.resize_marginalized
+            show.call('prima del primo render', root)
+            slave.winsize = [30, 100]
+            nc.render
+            root.resize_marginalized
+            show.call('dopo render', root)
+            slave.winsize = [26, 70]
+            root.render_pile
+            root.resize_marginalized
+            show.call('dopo render_pile', root)
+          end
+          puts 'fine'
+        RUBY
+      end
+    end
+
+    # Il layout privato di Context::Internals: notcurses_at_yx confronta le coordinate con gli stessi campi
+    # (render.c:1628-1639) e restituisce NULL fuori dall'area.
+    it "area_dims coincide con l'area che legge notcurses_at_yx" do
+      expect_lines(root_margins_script(nil) + <<~'RUBY', "area 24x80", "area 30x100", "dentro: true", "fuori: false false")
+          pile = nc.create_pile(rows: 1, cols: 1)
+          puts "area #{nc.area_dims.join('x')}"
+          slave.winsize = [30, 100]
+          pile.render_pile
+          rows, cols = nc.area_dims
+          puts "area #{rows}x#{cols}"
+          inside = lambda do |y, x|
+            egc = Notcurses::FFI.notcurses_at_yx(nc.to_ptr, y, x, nil, nil)
+            Notcurses::Util.free(egc) unless egc.null?
+            !egc.null?
+          end
+          puts "dentro: #{inside.call(rows - 1, cols - 1)}"
+          puts "fuori: #{inside.call(rows, 0)} #{inside.call(0, cols)}"
+        end
+        puts 'fine'
+      RUBY
+    end
+
+    it "senza i campi privati area_dims è Context#dims" do
+      expect_lines(root_margins_script(nil) + <<~'RUBY', "area 24x80", "dopo render: 30x100")
+          class << Notcurses::Util
+            def private_layouts? = false
+          end
+          pile = nc.create_pile(rows: 1, cols: 1)
+          slave.winsize = [30, 100]
+          pile.render_pile
+          puts "area #{nc.area_dims.join('x')}"
+          nc.render
+          puts "dopo render: #{nc.area_dims.join('x')}"
+        end
+        puts 'fine'
+      RUBY
+    end
+  end
 end

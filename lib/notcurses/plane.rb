@@ -61,7 +61,8 @@ module Notcurses
   # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
   # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
-  # altrimenti non fanno nulla e il bug resta.
+  # altrimenti non fanno nulla e il bug resta. {#resize_marginalized} di una
+  # radice legge un campo privato del contesto C, con la stessa libreria.
   class Plane
     include Resource
 
@@ -927,8 +928,13 @@ module Notcurses
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
-    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o,
-    # per una radice, l'area di {Context#dims}) meno i margini, almeno 1x1.
+    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore meno
+    # i margini, almeno 1x1. Per una radice, al posto del genitore c'è l'area di
+    # rendering letta all'ultimo render di una pila qualsiasi: dopo un resize
+    # del terminale basta il {#render_pile} della sua pila, anche prima di
+    # {Context#render}. Con una libreria diversa dalla 3.0.18 l'area è
+    # {Context#dims}, che cambia solo con {Context#render} o {Context#refresh}.
+    #
     # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
     # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
     # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
@@ -948,7 +954,7 @@ module Notcurses
         raise PlaneError, "resize_marginalized: il piano non è stato creato con margins:" unless @margins
 
         parent_ptr = FFI.ncplane_parent(ptr)
-        area = (parent_ptr.address == address) ? @context.dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
+        area = (parent_ptr.address == address) ? @context.area_dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
         rows, cols = Plane.marginalized_dims(area, @margins)
         resize(rows, cols) unless [rows, cols] == dims
         move(@margins[0], @margins[3])
