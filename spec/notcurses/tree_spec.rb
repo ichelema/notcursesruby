@@ -552,6 +552,61 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
+    # prima del fix: SIGABRT nel processo figlio con 4 righe (2^32 + 80 celle), SIGSEGV al disegno dopo con l'albero
+    # di 1100 righe, dove una riga entra nel limite e tutte quelle libere no (ICH-792)
+    it "una voce spostata troppo a sinistra dà ArgumentError, anche al disegno dopo, e delete la toglie" do
+      script = <<~RUBY
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          rows, moved, drawn = 1, nil, []
+          draw = lambda do |plane, value, _distance|
+            next 0 unless plane
+
+            drawn << [value, plane.x]
+            plane.move(plane.y, moved.last) if moved&.first == value
+            rows
+          end
+          redraw = lambda do |tree|
+            drawn.clear
+            tree.redraw
+            puts "disegnate \#{drawn.uniq.inspect}"
+          rescue ArgumentError => e
+            puts e.message
+          end
+          tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: {'a' => ['b']}, indent: 3, &draw)
+          rows = 4
+          moved = ['b', -(2**30)]
+          redraw.call(tree)
+          moved = nil
+          redraw.call(tree)
+          tree.delete([0, 0])
+          tree.add([0, 0], 'b')
+          redraw.call(tree)
+
+          rows = 1
+          tall = Notcurses::Tree.new(nc.stdplane.create_child(rows: 1100, cols: 20), items: ['a'], &draw)
+          moved = ['a', -(2**22)]
+          redraw.call(tall)
+          redraw.call(tall)
+
+          rows = 4
+          moved = ['a', -(2**30)]
+          begin
+            Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: ['a'], &draw)
+          rescue ArgumentError => e
+            puts "new \#{e.message}"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out.lines.map(&:chomp)).to match([
+        /\A4x1073741844 celle: troppe per il piano di una voce del Tree/, /\A\d+x1073741844 celle: troppe/, 'disegnate [["a", 0], ["b", 3]]',
+        'disegnate [["a", 0]]', /\A1100x4194324 celle: troppe/, /\Anew 4x1073741844 celle: troppe/
+      ]), out
+    end
+
     context "con voci di altezze diverse (ICH-221)" do
       let(:heights) { {"a" => 1, "b" => 3, "c" => 2, "d" => 1, "e" => 3} }
 

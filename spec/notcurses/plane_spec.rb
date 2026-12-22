@@ -257,6 +257,106 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # il motivo del limite è nel commento di Plane.area!
+    describe "area oltre 2^31 - 1 celle (ICH-792)" do
+      # prima del fix: SIGABRT o SIGSEGV nel processo figlio
+      ["p.resize(65_536, 65_536)", "p.resize_region(rows: 65_536, cols: 65_536)",
+        "p.resize_region(rows: 65_536, cols: 65_536, keep_rows: 2, keep_cols: 2)"].each do |call|
+        it "#{call} solleva ArgumentError e il processo continua" do
+          script = <<~RUBY
+            require 'notcurses'
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+              p = nc.stdplane.create_child(rows: 5, cols: 10)
+              begin
+                #{call}
+              rescue ArgumentError => e
+                puts e.message
+              end
+              puts "scritte \#{p.putstr("ciao", y: 4, x: 0)} colonne su \#{p.dims}"
+            end
+          RUBY
+          out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+          expect(timed_out).to be(false), out
+          expect(status.exitstatus).to eq(0), out
+          expect(out).to include("65536x65536 celle: troppe", "al massimo 2147483647", "scritte 4 colonne su [5, 10]")
+        end
+      end
+
+      # il confine si prova qui: attraverso il C un piano da 2^31 - 1 celle chiede 32 GiB
+      it "il limite è esatto" do
+        [[1, (2**31) - 1], [(2**31) - 1, 1], [46_340, 46_341]].each do |rows, cols|
+          expect { described_class.area!(rows, cols) }.not_to raise_error
+        end
+        [[1, 2**31], [2, 2**30], [46_341, 46_341]].each do |rows, cols|
+          expect { described_class.area!(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} celle: troppe/)
+        end
+      end
+
+      # piano che ha fatto scroll, con l'egcpool pieno, un glifo largo e colori non di default, e un figlio con un
+      # callback di resize; il secondo argomento del blocco legge tutto quello che un rifiuto lascia com'era
+      def with_busy_plane
+        with_parent(rows: 4, cols: 8, vscroll: true) do |p|
+          p.putstr("via", y: 0, x: 0)
+          p.scrollup(lines: 1)
+          NcHelpers.fill_egcpool(p)
+          NcHelpers.occupy_row(p, 3)
+          resized = 0
+          p.create_child(rows: 1, cols: 1).set_resize_callback { resized += 1 }
+          yield p, -> { [NcHelpers.plane_snapshot(p), p.yx, resized] }
+        end
+      end
+
+      it "un piano occupato che ha fatto scroll resta com'era, e i callback dei figli non partono" do
+        with_busy_plane do |p, state|
+          before = state.call
+          expect { p.resize(46_341, 46_341) }.to raise_error(ArgumentError, /troppe/)
+          expect { p.resize_region(rows: 46_341, cols: 46_341, keep_rows: 1, keep_cols: 1) }.to raise_error(ArgumentError, /troppe/)
+          expect(state.call).to eq(before)
+        end
+      end
+
+      it "conta righe per colonne in ogni metodo che ridimensiona o crea un piano" do
+        with_parent do |p|
+          Notcurses::Visual.from_rgba("\xff" * 16, rows: 2, cols: 2) do |visual|
+            calls = {
+              resize: ->(rows, cols) { p.resize(rows, cols) },
+              resize_region: ->(rows, cols) { p.resize_region(rows: rows, cols: cols) },
+              create_child: ->(rows, cols) { p.create_child(rows: rows, cols: cols) },
+              create_pile: ->(rows, cols) { nc.create_pile(rows: rows, cols: cols) },
+              create_plane: ->(rows, cols) { visual.create_plane(rows: rows, cols: cols) }
+            }
+            [[2, 2**30], [2**30, 2]].each do |rows, cols|
+              calls.each do |name, call|
+                expect { call.call(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} celle: troppe/), name.to_s
+              end
+            end
+          end
+        end
+      end
+
+      it "su un piano chiuso l'area dà ArgumentError, come ogni misura non valida" do
+        p = std.create_child(rows: 1, cols: 1)
+        p.close
+        expect { p.resize(65_536, 65_536) }.to raise_error(ArgumentError, /troppe/)
+        expect { p.resize(2, 2) }.to raise_error(Notcurses::ClosedError)
+      end
+
+      # 113025455x19 sta nel limite, ma il primo passo ha 113025456 righe in più: 2^32 + 13 celle. Serve un piano da
+      # 32 GiB, quindi le misure di partenza sono finte: senza il controllo il C rifiuta la regione (PlaneError).
+      it "resize_region controlla il piano intermedio del resize in due passi prima di toccare il piano" do
+        with_busy_plane do |p, state|
+          before = state.call
+          region = {keep_x: (2**31) - 2, keep_rows: 1, keep_cols: 1}
+          expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }.to raise_error(Notcurses::PlaneError)
+          allow(p).to receive(:dims).and_return([1, (2**31) - 1])
+          expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }
+            .to raise_error(ArgumentError, /226050911x19 celle: troppe/)
+          allow(p).to receive(:dims).and_call_original
+          expect(state.call).to eq(before)
+        end
+      end
+    end
+
     # Con keep_x > 0 il C di 3.0.18 rilascia dall'egcpool gli EGC di una parte della regione conservata
     # (notcurses.c:998-1000): prima del fix quelle celle restavano vuote (ICH-215).
     context "resize_region con keep_x > 0 e EGC di più di 4 byte nella regione conservata" do

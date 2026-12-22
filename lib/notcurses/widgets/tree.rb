@@ -112,7 +112,8 @@ module Notcurses
     # @yieldparam distance [Integer] distanza dalla voce con il fuoco
     # @yieldreturn [Integer] righe usate
     # @raise [ArgumentError] senza blocco né draw: (o con entrambi), con voci o
-    #   indent non validi, o con un'indentazione che non entra nel piano
+    #   indent non validi, con un'indentazione che non entra nel piano, o se il
+    #   blocco sposta una voce troppo a sinistra (vedi {#redraw})
     # @raise [TypeError] se plane non è un Plane, le voci non sono Array/Hash o
     #   draw: non risponde a call
     # @raise [WidgetError] se il piano non si può dare all'albero (stdplane,
@@ -181,6 +182,12 @@ module Notcurses
     #   stretto per l'indentazione della voce più profonda, o dentro il blocco
     # @raise [Exception] l'eccezione sollevata dal blocco (il disegno si ferma
     #   lì; l'albero resta utilizzabile)
+    # @raise [ArgumentError] se il blocco ha spostato una voce così a sinistra
+    #   che il suo piano, largo fino al bordo destro dell'albero, avrebbe più di
+    #   2^31 - 1 celle (vedi {Plane#resize}) con le righe usate o, nei disegni
+    #   dopo, con quelle libere. La voce resta in quella colonna, e i disegni
+    #   dopo possono fallire allo stesso modo prima di chiamare il blocco:
+    #   {#delete} la toglie
     # @raise [ClosedError] se l'albero è chiuso
     def redraw
       Guard.run do
@@ -529,10 +536,12 @@ module Notcurses
 
     # Anche la larghezza: il C la fissa solo alla creazione del piano (tree.c:456).
     # Almeno 1 colonna: il blocco può aver spostato il piano oltre il bordo destro.
+    # Spostato molto a sinistra, il piano può superare il limite di Plane.area! (ICH-792).
     def resize_item(ptr, rows)
       cols = [FFI.ncplane_dim_x(@tree_plane.address_ptr) - FFI.ncplane_x(ptr), 1].max
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
 
+      Plane.area!(rows, cols, target: "il piano di una voce del Tree")
       rc = FFI.ncplane_resize_simple(ptr, rows, cols)
       Util.check!(rc, WidgetError, "ncplane_resize_simple")
     end
