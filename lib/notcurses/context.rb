@@ -429,8 +429,7 @@ module Notcurses
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
       opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
-      min_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]]
-      @min_dims = min_dims.map { |n| [n, 1].max }
+      @min_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]].map { |n| [n, 1].max }
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
         Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
@@ -472,7 +471,7 @@ module Notcurses
         # rimandate: arrivano a FILE* assegnato, e undo lo chiude
         Thread.handle_interrupt(Object => :never) do
           fp, @own_fp = open_output(output)
-          @tty = size_tty(fp) unless min_dims.all?(&:zero?)
+          @tty = size_tty(fp) unless @min_dims == [1, 1] # ogni terminale li contiene: niente da controllare
         end
         # copia del core: save_init_tty non chiama nil? o is_a? dell'output dell'utente (ICH-789)
         output = Util.string!(output, "output") if String === output
