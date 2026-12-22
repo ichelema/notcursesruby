@@ -210,13 +210,11 @@ module Notcurses
     # @api private
     # @param plane_ptr [::FFI::Pointer] ncplane*
     # @param nccell [FFI::NcCell] cella azzerata o già legata a plane_ptr
-    # @return [FFI::NcCell, nil] nccell; nil se +nccell_prime+ fallisce (-1):
-    #   con l'EGC di Cell.new succede quando l'egcpool del piano non ha spazio,
-    #   oppure per un EGC che notcurses divide (il chiamante lo distingue)
-    # @raise [CellError] se notcurses non legge l'EGC come un solo carattere
-    #   (il messaggio dice in quali pezzi lo divide, vedi {Cell})
+    # @return [FFI::NcCell, nil] nccell; nil se +nccell_prime+ non carica
+    #   l'EGC intero: l'egcpool del piano non ha spazio, oppure notcurses divide
+    #   l'EGC. Il chiamante distingue i due casi con {Plane#unloadable_cell!}
     # @raise [ArgumentError] se l'EGC non entra in nessun egcpool: Cell.new lo
-    #   rifiuta già, ma le ivar di una copia non congelata possono cambiare
+    #   rifiuta già, ma non una Cell costruita con allocate
     def load_into(plane_ptr, nccell)
       # copia del core: il bytesize di una sottoclasse di String sarebbe codice dell'utente
       egc = Util.egc_bytes!(String.new(@egc), "egc")
@@ -226,10 +224,7 @@ module Notcurses
 
       # dopo un errore la cella può sembrare la metà destra di un glifo largo
       FFI.nccell_release(plane_ptr, nccell)
-      return nil if rc.negative?
-
-      raise Cell.split_error(plane_ptr, egc) ||
-        CellError.new("notcurses non accetta #{Util.egc_label(egc)} come un solo carattere (nccell_prime: #{rc})")
+      nil
     end
 
     # @param other [Object] oggetto da confrontare
