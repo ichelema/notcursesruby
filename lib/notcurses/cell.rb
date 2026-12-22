@@ -76,6 +76,14 @@ module Notcurses
         Notcurses.strwidth(text))
     end
 
+    # La copia di {#dup} e {#clone} è congelata come l'originale: una Cell è un
+    # valore immutabile, e le scritture si fidano dei suoi dati (ICH-794).
+    # @api private
+    def initialize_copy(other)
+      super
+      freeze
+    end
+
     # Cell con i dati letti dal C, senza controlli (il C può restituire anche
     # EGC che Cell.new rifiuta). La cella "\n", che ncplane_put di 3.0.18
     # lascia sotto il cursore dopo un a capo e che il C disegna come uno
@@ -106,11 +114,9 @@ module Notcurses
     # Copia una Cell dell'utente in una Cell semplice esatta prima di usarla
     # dopo la lettura di un puntatore: i metodi ridefiniti (sottoclasse o
     # singleton) sono codice dell'utente. Una Cell esatta e congelata senza
-    # metodi singleton è già sicura e torna se stessa; altrimenti si leggono le
-    # ivar con il metodo del core legato e si validano come in {#initialize}
-    # (ICH-789). Della copia non congelata di una Cell esatta (dup) si copia
-    # solo la String: {Plane#at} dà anche EGC che {#initialize} rifiuta, per
-    # esempio metà bandiera (ICH-794).
+    # metodi singleton è già sicura e torna se stessa: {#initialize} e le copie
+    # la congelano (ICH-794). Altrimenti si leggono le ivar con il metodo del
+    # core legato e si validano come in {#initialize} (ICH-789).
     # @api private
     # @param cell [Cell] cella dell'utente
     # @return [Cell] una Cell esatta e congelata
@@ -120,12 +126,11 @@ module Notcurses
       raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
 
       klass = Kernel.instance_method(:class).bind_call(cell)
-      plain = Cell.equal?(klass) && Kernel.instance_method(:singleton_methods).bind_call(cell).empty?
-      return cell if plain && Kernel.instance_method(:frozen?).bind_call(cell)
+      return cell if Cell.equal?(klass) && Kernel.instance_method(:frozen?).bind_call(cell) &&
+        Kernel.instance_method(:singleton_methods).bind_call(cell).empty?
 
       get = Kernel.instance_method(:instance_variable_get)
-      egc = get.bind_call(cell, :@egc)
-      text = plain ? Util.string!(egc, "egc").freeze : egc!(egc)
+      text = egc!(get.bind_call(cell, :@egc))
       styles = Util.styles_symbols(Util.uint16!(Util.styles_value(get.bind_call(cell, :@styles)), "styles"))
       channels = Channels.new(value: Util.channels_value(get.bind_call(cell, :@channels)))
       allocate.instance_exec { assign(text, styles, channels, Notcurses.strwidth(text)) }

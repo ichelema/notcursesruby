@@ -21,10 +21,16 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
         jamo = "\u1100" * 5_592_406     # max + 3 byte, un pezzo largo 2, senza caratteri larghi 0
         marks = "\u00E9" + "\u0301" * 8_388_607 # max + 1 byte, un pezzo largo 1
         joined = "\u200D" + "a" * (max - 5)     # max - 2 byte: con gli spazi di " %s " il C carica max byte
-        tampered = Notcurses::Cell.new(egc: "x").dup
-        tampered.instance_variable_set(:@egc, marks)
-        liar = Notcurses::Cell.new(egc: "x").dup # una String dell'utente che mente sulla sua lunghezza
-        liar.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(marks))
+        # Cell costruite senza Cell.new e congelate: Cell.own! le restituisce, le ferma solo Cell#load_into
+        forge = lambda do |egc|
+          Notcurses::Cell.allocate.tap do |cell|
+            model = Notcurses::Cell.new(egc: "x")
+            model.instance_variables.each { |ivar| cell.instance_variable_set(ivar, model.instance_variable_get(ivar)) }
+            cell.instance_variable_set(:@egc, egc)
+          end.freeze
+        end
+        tampered = forge.call(marks)
+        liar = forge.call(Class.new(String) { def bytesize = 1 }.new(marks)) # mente sulla sua lunghezza
         plane = -> { nc.stdplane.create_child(rows: 6, cols: 20, y: 0, x: 0) }
         { "putstr" => -> { plane.call.putstr(jamo) },
           "puttext" => -> { plane.call.puttext("Y\n" + jamo, y: 0) },
@@ -174,13 +180,13 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    # La copia non congelata di una Cell con una String che mente sulla lunghezza saltava la prova di Plane#rehearse!.
+    # Una Cell non congelata con una String che mente sulla lunghezza saltava la prova di Plane#rehearse!.
     it "una Cell alterata non salta la prova di scrittura: con l'egcpool pieno il piano non cambia (ICH-794)", :aggregate_failures do
       with_plane do |p|
         NcHelpers.fill_egcpool(p, ys: [0])
         NcHelpers.occupy_row(p, 2)
         # 5,5 MB: con i 6 MB della riga 0 entra la copia temporanea, la scrittura no
-        cell = Notcurses::Cell.new(egc: "x").dup
+        cell = NcHelpers.unfrozen_cell(Notcurses::Cell.new(egc: "x"))
         cell.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(NcHelpers.big_egc("c")[0, 2_750_001]))
         before = NcHelpers.plane_snapshot(p)
         {putc: -> { p.putc(cell, y: 2, x: 0) }, hline: -> { p.hline(cell, 2, y: 2, x: 0) },

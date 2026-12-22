@@ -10,6 +10,12 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- `Cell#dup` and `Cell#clone` return a frozen copy, like the original (ICH-794). A `Cell` is documented as an
+  immutable value, but a copy could be changed with `instance_variable_set`, or get singleton methods, and the
+  writes trusted its data. Use `Cell#with` to get a cell with other values.
+
 ### Fixed
 
 - User objects no longer run code between the read of a C pointer and the C call, nor reach the C call
