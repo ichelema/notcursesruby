@@ -10,6 +10,7 @@ Source: notcurses/include/notcurses/notcurses.h
 [![notcurses 3.0.18](https://img.shields.io/badge/notcurses-3.0.18-blue.svg)](https://github.com/dankamongmen/notcurses)
 [![Builds (GitHub Actions)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/ichelema/notcursesruby/branch/master/graph/badge.svg)](https://codecov.io/gh/ichelema/notcursesruby)
+[![ABI: 100%](https://img.shields.io/badge/ABI-100%25-brightgreen.svg)](lib/notcurses/ffi)
 
 notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
 
