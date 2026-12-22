@@ -14,4 +14,8 @@ RSpec.describe Notcurses::Error do
       expect { raise klass, "messaggio" }.to raise_error(described_class, "messaggio")
     end
   end
+
+  it "TerminalTooSmallError è un RenderError: chi lo intercetta già vede anche il terminale troppo piccolo" do
+    expect(Notcurses::TerminalTooSmallError.superclass).to eq(Notcurses::RenderError)
+  end
 end

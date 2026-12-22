@@ -1550,6 +1550,8 @@ module Notcurses
     # @raise [PlaneError] se il blitter è :pixel e il piano è in rotazione
     #   ({Plane#rotate_cw}): all'ingresso, oppure dopo un frame se la rotazione
     #   è cominciata durante lo stream ed è ancora in corso (ICH-681)
+    # @raise [TerminalTooSmallError] senza blocco, se il terminale è più piccolo
+    #   dei margini del contesto
     # @raise [Exception] l'eccezione sollevata dal blocco o da un callback di resize
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il visual, il piano o il contesto sono chiusi,
@@ -1807,7 +1809,9 @@ module Notcurses
     # @return [Integer] 0, o -1 se il render fallisce
     def default_stream_frame(ctx, at)
       Guard.run do
-        return -1 unless FFI.notcurses_render(ctx.to_ptr).zero?
+        ptr = ctx.to_ptr
+        ctx.check_margins!
+        return -1 unless FFI.notcurses_render(ptr).zero?
 
         pause = at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         sleep(pause) if pause.positive?
