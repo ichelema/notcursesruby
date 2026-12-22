@@ -159,6 +159,16 @@ All notable changes to notcursesruby. The format is based on
   the old position until the next call. The first exception still comes out of the method that caused the resize. The
   move also runs when the resize is rejected, for example during a rotation of the plane: the plane keeps its size and
   the method raises `PlaneError` as before.
+- `Plane#resize` and `Plane#resize_region` raise `ArgumentError` for a plane of more than 2^31 - 1 cells
+  (`rows * cols`) before the C call, and the plane stays as it was (ICH-792). notcurses computes the area with 32 bits:
+  from 2^32 cells, for example `resize(65_536, 65_536)`, it wrote past the buffer and the process ended with
+  "buffer overflow detected" or SIGSEGV. The limit also covers the taller plane that `resize_region` goes through when
+  it keeps a region in two steps. `Plane#create_child`, `Context#create_pile` and `Visual#create_plane` have the same
+  limit: with enough free memory (about 32 GiB) the plane was created, and a write near its end crashed. Above the
+  limit, a resize up to 2^32 - 1 cells and a creation without enough memory raised `PlaneError` (`VisualError` for
+  `create_plane`): code that rescues it for a size that is too large must now rescue `ArgumentError`. On a closed
+  plane `Plane#resize` with such a size raises `ArgumentError` instead of `ClosedError`, as with any other invalid
+  size.
 
 ### Known limitations
 
