@@ -909,8 +909,8 @@ module Notcurses
 
     # Nuova pila con un piano radice (+ncpile_create+). Il piano restituito è
     # del chiamante. Le opzioni hanno lo stesso significato di
-    # {Plane#create_child}, rispetto all'area di rendering ({#dims}: il
-    # terminale meno i margini del contesto) invece che a un genitore. Una
+    # {Plane#create_child}, rispetto all'area di rendering (il terminale meno i
+    # margini del contesto) invece che a un genitore. Una
     # pila nuova non viene disegnata da {#render}: usa {Plane#render_pile} su
     # uno dei suoi piani.
     #
@@ -920,8 +920,9 @@ module Notcurses
     #   ha un genitore)
     # @param x [Integer] colonna
     # @param margins [Array(Integer, Integer, Integer, Integer), nil] [alto,
-    #   destra, basso, sinistra] rispetto alle dimensioni attuali dell'area di
-    #   rendering ({#dims}), non del terminale
+    #   destra, basso, sinistra] rispetto all'area di rendering, non al
+    #   terminale: quella letta all'ultimo render di una pila qualsiasi, come in
+    #   {Plane#resize_marginalized}
     # @param name [String, nil] nome (per il debug)
     # @param fixed [Boolean] NCPLANE_OPTION_FIXED
     # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW
@@ -929,7 +930,8 @@ module Notcurses
     # @param resize [Symbol, #call, nil] callback di resize (vedi {Plane#create_child})
     # @return [Plane] radice della nuova pila; con un blocco, il valore del blocco
     #   (il piano viene distrutto alla fine)
-    # @raise [PlaneError] se +ncpile_create+ fallisce
+    # @raise [PlaneError] se +ncpile_create+ fallisce, o se con margins: fallisce
+    #   il resize alle misure dell'area
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     # @raise [ClosedError] se il contesto è chiuso
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
@@ -946,6 +948,16 @@ module Notcurses
         # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il contesto
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
+        begin
+          fitted = keep[:margins].nil? || Plane.fit_new_root(self, ptr, keep[:margins])
+        ensure
+          unless fitted
+            FFI.ncplane_destroy(ptr)
+            planes_destroyed!
+          end
+        end
+        raise PlaneError, "ncplane_resize_simple fallita: la radice non ha le misure dei margini" unless fitted
+
         plane = Plane.new(ptr, owned: true, context: self)
         plane.adopt_options!(keep)
         plane

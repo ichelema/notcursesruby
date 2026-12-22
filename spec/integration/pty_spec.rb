@@ -3353,6 +3353,31 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       end
     end
 
+    # Il C dà a una radice nuova l'area dello stdplane (notcurses.c:595-605) e alla sua pila le misure nuove
+    # (notcurses.c:525-526): senza margini del contesto il callback non parte più, e la misura vecchia resterebbe.
+    {"senza margini del contesto" => nil, "con i margini del contesto" => [1, 2, 3, 4]}.each do |name, ctx|
+      it "create_pile e create_plane con margins: dopo il render di un'altra pila usano l'area nuova, #{name}" do
+        expect_lines(root_margins_script(ctx) + <<~RUBY, "create_pile: ok", "create_plane: ok", "poi render_pile: ok", "poi render: ok")
+            other = nc.create_pile(rows: 1, cols: 1)
+            other.render_pile
+            nc.render
+            slave.winsize = [30, 100]
+            other.render_pile
+            root = nc.create_pile(margins: M, resize: :marginalized)
+            show.call('create_pile', root)
+            Notcurses::Visual.from_rgba("\\xff".b * 16, rows: 2, cols: 2) do |visual|
+              visual.create_plane(margins: M, blitter: :ascii) { |plane| show.call('create_plane', plane) }
+            end
+            root.render_pile
+            show.call('poi render_pile', root)
+            nc.render
+            show.call('poi render', root)
+          end
+          puts 'fine'
+        RUBY
+      end
+    end
+
     # Il layout privato di Context::Internals: notcurses_at_yx confronta le coordinate con gli stessi campi
     # (render.c:1628-1639) e restituisce NULL fuori dall'area.
     it "area_dims coincide con l'area che legge notcurses_at_yx" do
