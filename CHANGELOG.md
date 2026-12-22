@@ -12,6 +12,9 @@ All notable changes to notcursesruby. The format is based on
 
 ### Changed
 
+- `Cell#dup` and `Cell#clone` return a frozen copy, like the original (ICH-794). A `Cell` is documented as an
+  immutable value, but a copy could be changed with `instance_variable_set`, or get singleton methods, and the
+  writes trusted its data. Use `Cell#with` to get a cell with other values.
 - `UI::Button` has the look of the Lip Gloss (Bubble Tea) buttons: the label on one colored row in the middle of the
   plane, with 3 spaces on each side (fewer on a narrow plane), instead of a border or `[ label ]`. The default colors
   are the new `Button::CHANNELS` (cream on gray) and, with the focus, `Button::ACTIVE_CHANNELS` (cream on pink, with
@@ -112,10 +115,22 @@ All notable changes to notcursesruby. The format is based on
   letter); the worst case is a long line with one such character at the end, which notcurses splits up to that
   character: 0.84 s for 1 MiB of ASCII text and a final U+3164 (master accepted it in 0.015 s). `Menu.new` with
   a section name of 1 MiB is faster: 1.5 s instead of 11.3 s in the worst case measured, because the pieces are
-  read from one copy of the text instead of a new copy of the rest of the text for each piece. The check shows
-  notcurses at most 16 MiB - 1 byte at a time, so a piece that notcurses would load as one character of 16 MiB or
-  more, in a text with a zero-width character (for example `"a" + "\u0301" * 8_388_608`), now raises `PlaneError` naming the 16 MiB egcpool, instead
-  of ending the process with SIGSEGV in `nccell_load`.
+  read from one copy of the text instead of a new copy of the rest of the text for each piece.
+- A character of 16 MiB or more no longer ends the process with SIGSEGV: the wrapper rejects it with
+  `ArgumentError`, before the C call, and the message names the 16 MiB egcpool (ICH-794). Such a character never
+  fits in the egcpool of a plane, and with the pool still empty notcurses 3.0.18 read a NULL pointer. The check
+  covers `Plane#putstr`, `#printf`, `#puttext`, `#putegc`, `#check_text!`, `#set_base`, `#gradient`, `Cell.new`
+  (which accepted the character), the writes with a `Cell` (`#putc`, `#hline`, `#vline`, `#box`, `#polyfill`),
+  `Reader#write` and the texts of `Selector`, `MultiSelector`, `Menu`, `Tabbed` and `Plot`. `Plane` and `Reader`
+  look at the pieces that notcurses reads, so a longer text made of shorter characters is still written; after
+  U+0600 notcurses reads all the following letters as one character. The widgets count the whole text, at most
+  16,777,213 bytes. `CellError` suggests the composed form of a character only when that form fits. Measured on
+  Ruby 4.0.7: the writes of 80 columns, and `putc`, `putegc` and `Cell.new` with a short character, cost the same
+  within 1.3 us per call, and `putc` of a 5 MB character does not cost more (53 ms, 57 ms before);
+  `check_text!` of a non-ASCII text over 16 MiB costs more, because notcurses reads it character by character
+  down to the last 16 MiB: in the worst case measured, one `é` and 32 MiB of ASCII letters on one line, 15 s
+  instead of 1.3 s (9.9 s instead of 2.1 s for 32 MiB of `é`, 16 s instead of 11 s for `e` with U+0301).
+  With the system out of memory the same notcurses bug can still end the process, also with a shorter character.
 
 ## [0.2.3] - 2026-12-19
 

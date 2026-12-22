@@ -43,8 +43,8 @@ module Notcurses
       #   "\n" (senza newlines), un altro carattere di controllo, U+2028,
       #   U+2029, un carattere di larghezza zero isolato, un indicatore
       #   regionale da solo (notcurses lo conta largo 1, i terminali lo
-      #   disegnano largo 2) o un grapheme che notcurses scrive con un pezzo
-      #   largo 0
+      #   disegnano largo 2), un grapheme che notcurses scrive con un pezzo
+      #   largo 0 o un carattere di 16 MiB o più ({Plane#check_text!})
       def check!(text, name, plane, newlines: false)
         str = Util.string!(text, name)
         raise ArgumentError, "#{name} contiene un TAB: espandilo prima (per esempio con String#gsub)" if str.include?("\t")

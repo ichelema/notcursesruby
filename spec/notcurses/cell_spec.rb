@@ -269,7 +269,7 @@ RSpec.describe Notcurses::Cell do
     end
 
     it "crea una Cell esatta da una Cell con metodi singleton senza chiamarli" do
-      sneaky = cell.dup
+      sneaky = NcHelpers.unfrozen_cell(cell)
       sneaky.instance_variable_set(:@calls, [])
       sneaky.singleton_class.module_eval(%i[egc width styles channels load_into].map do |name|
         "def #{name}(...)\n  @calls << #{name.inspect}\n  super\nend\n"
@@ -280,6 +280,32 @@ RSpec.describe Notcurses::Cell do
       expect(owned).not_to equal(sneaky)
       expect(owned).to be_frozen
       expect(sneaky.instance_variable_get(:@calls)).to be_empty
+    end
+
+    # Una Cell è un valore immutabile: prima la copia di dup si poteva cambiare, e own! si fidava dei suoi dati
+    # (review mirate della PR #103).
+    it "dup e clone danno una copia congelata, uguale all'originale (ICH-794)", :aggregate_failures do
+      [cell.dup, cell.clone, cell.clone(freeze: false)].each do |copy|
+        expect(copy).to be_frozen
+        expect(copy).to eq(cell)
+        expect { copy.instance_variable_set(:@egc, "x") }.to raise_error(FrozenError)
+      end
+    end
+
+    it "copia una Cell non congelata con una String del core, che non mente sulla lunghezza (ICH-794)", :aggregate_failures do
+      copy = NcHelpers.unfrozen_cell(cell)
+      copy.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new("e#{"\u0301" * 20}"))
+      owned = described_class.own!(copy)
+      expect(owned).to be_frozen
+      expect(owned.egc.class).to equal(String)
+      expect(owned.egc.bytesize).to eq(41)
+      expect(described_class.own!(NcHelpers.unfrozen_cell(cell))).to eq(cell)
+    end
+
+    # Plane#at dà una Cell per ogni metà di una bandiera: Cell.new la rifiuta, ma riscriverla è legittimo.
+    it "accetta la copia di una Cell letta dal piano che Cell.new rifiuterebbe (ICH-794)" do
+      half = described_class.from_c("\u{1F1EE}", 0, 0)
+      expect(described_class.own!(half.dup)).to eq(half)
     end
 
     it "valida le ivar come Cell.new: egc non String, egc non valido e channels ostile" do

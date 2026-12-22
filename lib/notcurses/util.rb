@@ -470,6 +470,39 @@ module Notcurses
     # @return [String] egc.inspect, oppure l'inizio e i byte
     def egc_label(egc) = (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte)" : egc.inspect
 
+    # Byte di un carattere che il C carica nell'egcpool di un piano senza
+    # rischi: con il NUL finale uno più lungo supera POOL_MAXIMUM_BYTES (16 MiB,
+    # egcpool.h:36), che egcpool_grow rifiuta (egcpool.h:61-63), e con il pool
+    # vuoto egcpool_stash legge poi pool->pool NULL (egcpool.c:50-66): SIGSEGV.
+    # @api private
+    MAX_EGC_BYTES = (1 << 24) - 1
+
+    # Rifiuta un testo più lungo di un carattere dell'egcpool. margin sono i
+    # byte che il C può unire al testo nello stesso carattere.
+    # @api private
+    # @param text [String] testo UTF-8
+    # @param name [String] nome usato nel messaggio d'errore
+    # @param margin [Integer]
+    # @return [String] text
+    # @raise [ArgumentError] se text occupa più di MAX_EGC_BYTES - margin byte
+    def egc_bytes!(text, name, margin: 0)
+      limit = MAX_EGC_BYTES - margin
+      return text if text.bytesize <= limit
+
+      raise ArgumentError, "#{name} = #{egc_label(text)} supera #{limit} byte: non entra nell'egcpool di notcurses (16 MiB)"
+    end
+
+    # {egc_bytes!} per un testo che un widget passa intero al C. Conta il testo
+    # e non i suoi caratteri, e lascia 2 byte: il C scrive alcuni testi come
+    # " %s " (selector.c:103, 630, 718), e i due spazi si uniscono a un testo
+    # che comincia con uno ZWJ (egcpool.h:130-132).
+    # @api private
+    # @param text [String] testo UTF-8
+    # @param name [String] nome usato nel messaggio d'errore
+    # @return [String] text
+    # @raise [ArgumentError] se text occupa più di MAX_EGC_BYTES - 2 byte
+    def widget_bytes!(text, name) = egc_bytes!(text, name, margin: 2)
+
     # Indicatori regionali: due in fila formano una bandiera.
     REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/
 

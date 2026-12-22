@@ -2453,7 +2453,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-683, review mirata della PR #102: la misura dei pezzi larghi zero passa a nccell_load un EGC da 16 MiB + 1
     # byte, che non entra nell'egcpool; con il pool vuoto egcpool_stash legge pool->pool NULL (egcpool.c:50-66) e il
     # processo termina con SIGSEGV. In un processo figlio, con il timeout (regola 11).
-    it "la misura dei pezzi larghi zero rifiuta con PlaneError un EGC che non entra nell'egcpool, senza crash (ICH-683)" do
+    it "la misura dei pezzi larghi zero rifiuta con ArgumentError un EGC che non entra nell'egcpool, senza crash (ICH-683)" do
       script = <<~'RUBY'
         require 'notcurses'
         Process.setrlimit(:CORE, 0) # un crash non lascia un core dump
@@ -2490,8 +2490,8 @@ RSpec.describe Notcurses::Plane do
             begin
               call.call
               puts "#{name}: accettato"
-            rescue Notcurses::PlaneError => e
-              puts "#{name}: PlaneError #{e.message[/egcpool[^(]*/]}"
+            rescue ArgumentError => e
+              puts "#{name}: ArgumentError #{e.message[/egcpool[^(]*/]}"
             end
             puts "#{name}: piano #{(snap.call == before) ? "invariato" : "cambiato"}"
           end
@@ -2500,8 +2500,8 @@ RSpec.describe Notcurses::Plane do
       out, status, timed_out = NcHelpers.run_child(script, timeout: 120)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("puttext: PlaneError egcpool", "puttext riga valida: PlaneError egcpool")
-      expect(out).to include("putstr: PlaneError egcpool", "check_text: PlaneError egcpool")
+      expect(out).to include("puttext: ArgumentError egcpool", "puttext riga valida: ArgumentError egcpool")
+      expect(out).to include("putstr: ArgumentError egcpool", "check_text: ArgumentError egcpool")
       expect(out).to include("confine naturale: accettato", "bordo: accettato", "confine esatto: accettato")
       expect(out.scan("piano invariato").size).to eq(7), out
     end
@@ -2511,10 +2511,10 @@ RSpec.describe Notcurses::Plane do
     # nessun pezzo arriva all'egcpool oltre quel limite: la spec non può terminare il processo.
     it "nc_pieces rifiuta solo i pezzi più lunghi della finestra, anche con il taglio a metà carattere (ICH-683)" do
       with_parent(rows: 2, cols: 4) do |p|
-        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 8)
+        stub_const("Notcurses::Util::MAX_EGC_BYTES", 8)
         # 11 byte in un solo pezzo; con U+20D0 (3 byte) il limite di 8 cade a metà di un carattere
         ["a" + "\u0301" * 5, "e" + "\u20D0" * 3].each do |text|
-          expect { p.check_text!(text, "t") }.to raise_error(Notcurses::PlaneError, /egcpool del piano \(16 MiB\)/)
+          expect { p.check_text!(text, "t") }.to raise_error(ArgumentError, /egcpool di notcurses \(16 MiB\)/)
         end
         # il C chiude da solo il pezzo al variation selector, a 8 byte: poi "\u0E33" è un pezzo nuovo
         expect(p.check_text!("a" + "\u0301" * 2 + "\uFE0F" + "\u0E33", "t")).to be_a(String)
@@ -2522,7 +2522,7 @@ RSpec.describe Notcurses::Plane do
         # lo ZWJ e le "b" in segmenti diversi, quindi la spec chiama nc_pieces: lo ZWJ arriva in mezzo a un pezzo
         # lungo solo se Ruby conosce un carattere che libunistring non conosce (per esempio U+0897 su Ruby 4.0)
         expect { p.send(:nc_pieces, p.to_ptr, "a\u200D\u0301\u0301" + "bb") { nil } }
-          .to raise_error(Notcurses::PlaneError, /egcpool/)
+          .to raise_error(ArgumentError, /egcpool/)
         # senza ZWJ il C confronta il carattere a cut con il primo del pezzo: "b" dopo "a" apre un pezzo nuovo
         pieces = []
         p.send(:nc_pieces, p.to_ptr, "a\u0301\u0301\u20D0" + "b") { |piece, _| pieces << piece.bytesize }
@@ -2540,11 +2540,11 @@ RSpec.describe Notcurses::Plane do
         NcHelpers.fill_egcpool(p)
         before = NcHelpers.plane_snapshot(p)
         text = "a" + "\u0301" * 3_000_000 + "\uFE0F" + "\u0E33" # primo pezzo C: 6.000.004 byte, chiuso da U+FE0F
-        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 6_000_004)
+        stub_const("Notcurses::Util::MAX_EGC_BYTES", 6_000_004)
         expect(p.check_text!(text, "t")).to be_a(String)
         # con un byte in meno il taglio arretra prima di U+FE0F, e il C unirebbe U+FE0F al pezzo
-        stub_const("Notcurses::Plane::MAX_EGC_BYTES", 6_000_003)
-        expect { p.check_text!(text, "t") }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        stub_const("Notcurses::Util::MAX_EGC_BYTES", 6_000_003)
+        expect { p.check_text!(text, "t") }.to raise_error(ArgumentError, /egcpool/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
