@@ -552,37 +552,45 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    # prima del fix: SIGABRT nel processo figlio con 4 righe (2^32 + 80 celle); con 2 righe un WidgetError che si
-    # ripeteva a ogni redraw, perché la voce restava nella colonna nuova (ICH-792)
-    it "una voce spostata troppo a sinistra dà ArgumentError, torna nella sua colonna e l'albero si ridisegna" do
+    # prima del fix: SIGABRT nel processo figlio con 4 righe (2^32 + 80 celle), SIGSEGV al disegno dopo con l'albero
+    # di 1100 righe, dove una riga entra nel limite e tutte quelle libere no (ICH-792)
+    it "una voce spostata troppo a sinistra dà ArgumentError, anche al disegno dopo, e delete la toglie" do
       script = <<~RUBY
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
-          rows = 1
-          moved = nil
-          drawn = {}
+          rows, moved, drawn = 1, nil, []
           draw = lambda do |plane, value, _distance|
             next 0 unless plane
 
-            drawn[value] = plane.x
-            plane.move(plane.y, -(2**30)) if value == moved
+            drawn << [value, plane.x]
+            plane.move(plane.y, moved.last) if moved&.first == value
             rows
           end
-          tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: {'a' => ['b']}, indent: 3, &draw)
-          [2, 4].each do |n|
-            rows = n
-            moved = 'b'
-            begin
-              tree.redraw
-            rescue ArgumentError => e
-              puts e.message
-            end
-            moved = nil
+          redraw = lambda do |tree|
             drawn.clear
             tree.redraw
-            puts "colonne \#{drawn.values.inspect}"
+            puts "disegnate \#{drawn.uniq.inspect}"
+          rescue ArgumentError => e
+            puts e.message
           end
-          moved = 'a'
+          tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: {'a' => ['b']}, indent: 3, &draw)
+          rows = 4
+          moved = ['b', -(2**30)]
+          redraw.call(tree)
+          moved = nil
+          redraw.call(tree)
+          tree.delete([0, 0])
+          tree.add([0, 0], 'b')
+          redraw.call(tree)
+
+          rows = 1
+          tall = Notcurses::Tree.new(nc.stdplane.create_child(rows: 1100, cols: 20), items: ['a'], &draw)
+          moved = ['a', -(2**22)]
+          redraw.call(tall)
+          redraw.call(tall)
+
+          rows = 4
+          moved = ['a', -(2**30)]
           begin
             Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: ['a'], &draw)
           rescue ArgumentError => e
@@ -594,31 +602,9 @@ RSpec.describe Notcurses::Tree do
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
       expect(out.lines.map(&:chomp)).to match([
-        /\A2x1073741844 celle: troppe/, "colonne [0, 3]", /\A4x1073741844 celle: troppe/, "colonne [0, 3]",
-        /\Anew 4x1073741844 celle: troppe/
+        /\A4x1073741844 celle: troppe/, /\A\d+x1073741844 celle: troppe/, 'disegnate [["a", 0], ["b", 3]]',
+        'disegnate [["a", 0]]', /\A1100x4194324 celle: troppe/, /\Anew 4x1073741844 celle: troppe/
       ]), out
-    end
-
-    it "se il C rifiuta il resize di una voce spostata, la voce torna nella sua colonna" do
-      moved = false
-      columns = []
-      tree = described_class.new(new_plane, items: ["a"]) do |plane, _value, _distance|
-        next 0 unless plane
-
-        columns << plane.x
-        plane.move(plane.y, -5) if moved
-        1
-      end
-      allow(Notcurses::FFI).to receive(:ncplane_resize_simple).and_wrap_original do |original, ptr, rows, cols|
-        (cols == 25) ? -1 : original.call(ptr, rows, cols)
-      end
-      moved = true
-      expect { tree.redraw }.to raise_error(Notcurses::WidgetError, /ncplane_resize_simple/)
-      moved = false
-      columns.clear
-      tree.redraw
-      expect(columns.uniq).to eq([0])
-      tree.close
     end
 
     context "con voci di altezze diverse (ICH-221)" do

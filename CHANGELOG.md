@@ -172,8 +172,8 @@ All notable changes to notcursesruby. The format is based on
 - `Tree.new` and `Tree#redraw` raise `ArgumentError` when the drawing block moves an item so far to the left that the
   plane of the item, which reaches the right edge of the tree, would have more than 2^31 - 1 cells (ICH-792). From
   2^32 cells, for example `item.move(item.y, -(2**30))` with 4 rows, the process ended with "buffer overflow
-  detected"; below, it was a `WidgetError`. When the resize of an item fails, for this reason or with a `WidgetError`
-  for lack of memory, the item goes back to its previous column: before, every later `redraw` failed in the same way.
+  detected"; below, it was a `WidgetError`. The item stays in that column, as before, and a later `redraw` can fail
+  in the same way before it calls the block: `Tree#delete` removes the item.
 
 ### Known limitations
 
