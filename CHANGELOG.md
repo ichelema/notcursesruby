@@ -15,6 +15,12 @@ All notable changes to notcursesruby. The format is based on
 - `Cell#dup` and `Cell#clone` return a frozen copy, like the original (ICH-794). A `Cell` is documented as an
   immutable value, but a copy could be changed with `instance_variable_set`, or get singleton methods, and the
   writes trusted its data. Use `Cell#with` to get a cell with other values.
+- `UI::Button` has the look of the Lip Gloss (Bubble Tea) buttons: the label on one colored row in the middle of the
+  plane, with 3 spaces on each side (fewer on a narrow plane), instead of a border or `[ label ]`. The default colors
+  are the new `Button::CHANNELS` (cream on gray) and, with the focus, `Button::ACTIVE_CHANNELS` (cream on pink, with
+  the label underlined) instead of `UI::FOCUSED_CHANNELS`; the rest of the plane shows the background of the
+  container. The buttons of a `Dialog` have the same look: the dialog can be wider, and its `channels:` no longer
+  color the buttons.
 
 ### Fixed
 
