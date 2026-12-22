@@ -6,11 +6,11 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../../handoff.md).
 
 ## Ordine dei lavori
 
-Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 67. Prima i bug Medium, poi le issue Low in blocchi
+Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 68. Prima i bug Medium, poi le issue Low in blocchi
 per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente.
 
-1. `plane.rb`: BY (ICH-805), AX (ICH-734), BG (ICH-759, ICH-760), BS (ICH-792),
-   BT (ICH-793), BV (ICH-795), BW (ICH-796).
+1. `plane.rb`: AX (ICH-734), BG (ICH-759, ICH-760), BS (ICH-792), BT (ICH-793),
+   BV (ICH-795), BW (ICH-796), BZ (ICH-806).
 2. `menu.rb`: AO (ICH-689, ICH-690), Z (ICH-643), AT (ICH-720).
 3. Widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY (ICH-735).
 4. UI: AB (ICH-646), AD (ICH-651), AM (ICH-685), M (ICH-614), BX (ICH-797).
@@ -50,4 +50,4 @@ senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'ut
 | BV | ICH-795 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Plane#putstr("\u0600hello world")` restituisce 1 e notcurses scrive tutto il testo in una cella, perché `utf8_egc_len` confronta ogni carattere con il primo del pezzo (`egcpool.h:123`) e dopo un carattere Prepend non stacca niente ([bug-notcurses.md](../conoscenza/bug-notcurses.md), tabella «Piani»). Da sola; tocca `plane.rb` |
 | BW | ICH-796 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Plane#putc` con `Cell.new(egc: "\u3164")` scrive una cella larga 0 che `Notcurses.strwidth` non conta, perché una `Cell` non passa dal controllo dei pezzi larghi 0 di `Plane#output_text!` (con `wcwidth` dal lotto 65). Da sola; tocca `plane.rb` e `cell.rb` |
 | BX | ICH-797 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Notcurses::UI::Text.wrap` può aprire una riga con un segno combinante che nel testo seguiva uno spazio, e `Label#text=` la rifiuta («carattere di larghezza zero isolato»): `Dialog#place` solleva `ArgumentError` alla creazione o a un resize. Da sola; tocca `ui/component.rb`, `ui/dialog.rb` e `ui/label.rb` |
-| BY | ICH-805 | Performance Low, nata da ICH-717: `plane_spec.rb` dura circa 2 minuti (121 s, 287 esempi) per le spec dell'egcpool pieno con EGC da 6 MB. Le misure per operazione sono nella issue: `putegc` fallita 694 ms, `puttext` fallita 662 ms, `plane_snapshot` 316 ms per istantanea. Il primo passo è contare quante volte gira ogni operazione. Prima degli altri lotti di `plane.rb`, perché il file pesa su ogni loro gate. Da sola; solo la label `Performance`, quindi il prefisso è `improvments`; tocca `spec/notcurses/plane_spec.rb` e `spec/support/nc_helpers.rb` |
+| BZ | ICH-806 | Bug Low del lotto 67 (parere di `trinity:deep-reasoner` sul piano di ICH-805), presente anche prima: con un EGC da 6 MB nel piano, `Plane#putstr` di un EGC da 9 MB solleva `PlaneError` «l'egcpool del piano (16 MiB) non ha spazio», ma 15 MB entrano in 16 MiB; nell'ordine inverso riescono. `egcpool_grow` vuole che la sola parte aggiunta contenga l'EGC ([bug-notcurses.md](../conoscenza/bug-notcurses.md), tabella «Piani»). Strada da scegliere (regola 14): correggere il solo messaggio, oppure far riuscire la scrittura. Da sola; tocca `plane.rb` |

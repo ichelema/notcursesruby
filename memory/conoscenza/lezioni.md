@@ -215,9 +215,19 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   `a.push(1)`.
 - `component_at(y, x)` trova sempre `root` sotto ogni punto: confronta con `equal` sul componente atteso oppure usa
   `not_to equal(root)`.
-- Le spec dell'egcpool di `plane_spec.rb` costano per le scritture sotto prova (più EGC da 6 MB con `Plane#putstr`,
-  0,25–0,42 s l'una contro 0,06 s della chiamata C, e le istantanee del piano), non per la preparazione: riempire il
-  pool con la FFI diretta in `NcHelpers.fill_egcpool` toglieva 2,4 s su 106,7 s, ed è scartato (misura del 2026-12-13).
+- Le spec dell'egcpool di `plane_spec.rb` costano per le scritture sotto prova con EGC da 6 MB e per i processi figli
+  (circa 27 s su 75 s), non per la preparazione: riempire il pool con la FFI diretta in `NcHelpers.fill_egcpool` toglieva
+  2,4 s su 106,7 s, ed è scartato (misura del 2026-12-13). Il costo cresce con i caratteri, non con i byte: un EGC da
+  megabyte usa U+1D167 (4 byte), con `NcHelpers.big_egc` nel processo di rspec (ICH-805, da 126 a 79 s). Scartato il
+  pool quasi pieno con EGC da 4 KB: le spec di ICH-582 e ICH-591 dipendono dal rapporto fra spazio libero ed EGC.
+- `Plane#at` copia l'EGC della cella nell'egcpool, anche dalla metà destra di un glifo largo, e può far crescere il pool
+  da 8 a 16 MiB: un helper di spec che legge il piano prima della scrittura provata non deve usarlo per quelle celle.
+  `NcHelpers.plane_snapshot` le legge dal framebuffer (`NcHelpers.pooled_cell`). `ncplane_at_yx` non copia nel pool, ma
+  su una metà destra orfana in colonna 0 richiama se stessa con x -1, il cursore (`notcurses.c:247-249`): la spec di un
+  piano corrotto si bloccherebbe invece di fallire (ICH-805).
+- La spec del limite esatto di 16 MiB (`plane_spec.rb`, «la misura dei pezzi larghi zero…», ICH-683) resta verde anche se
+  i suoi testi diventano più corti di qualche byte: ha conteggi dispari di U+0301, che non si dimezzano per usare un
+  segno da 4 byte. Dopo una modifica dei testi ricalcola i `bytesize`, perché il verde non basta (ICH-805).
 - Per una prova di timer usa un `EventLoop` nuovo per ogni coppia di tasti: i timer di sicurezza dei run precedenti sono
   già scaduti e svegliano il ciclo.
 - La geometria di `scale: :scale` si legge da `ncvisual_geom`: un secondo calcolo con i `Float` di Ruby non dà lo stesso
@@ -310,7 +320,8 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   `--order rand:N` dà un ordine diverso da quello della CI. Per ripetere l'ordine della CI esporta l'albero in una
   directory senza `+` (`git archive <sha> | tar -x -C <dir>`, più il link `notcurses/data`) e lancia da lì
   `bin/pspec --order rand:N`, come la CI; per un solo processo rosso basta il comando rspec che `bin/pspec` stampa nel
-  log («ripeti il processo»).
+  log («ripeti il processo»). Per lo stesso motivo in un worktree con `+` `bin/pspec --write-times` esce con 1 e
+  `NoMethodError` dopo una suite verde: lancialo dalla directory esportata e copia `spec/support/spec_times.tsv`.
 - Con `queue_limit:` una spec che chiama `post` dal thread principale con la coda piena, prima del primo `run`, si
   blocca: il thread principale non è ancora il thread del ciclo, e attende un `run` che lui stesso dovrebbe avviare. Il
   blocco che ferma il ciclo va accodato da un altro thread o da un blocco già in coda. Una spec che attende
