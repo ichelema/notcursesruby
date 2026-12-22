@@ -28,3 +28,6 @@ Da sola ogni spec passa, e il rilancio del job (`gh run rerun <id> --failed`) o 
 - `spec/integration/ui_pty_spec.rb:712` («no_flow_control e no_linesigs…»): i tasti non arrivano a `on_key` e il
   figlio va in timeout («attesa scaduta: tasti»), nella CI con Ruby 3.1.7 in ordine casuale (una volta, il
   2026-12-21).
+- `spec/notcurses/ui/scheduler_spec.rb:173` («kernel_sleep: sleep in un task non ferma il ciclo…»): `:timer` arriva dopo
+  il primo giro di `:a` e `:b` invece che dopo il terzo, nella CI con Ruby 3.3 in ordine normale (una volta, il
+  2026-12-22). Ipotesi: il timer da 0,05 s parte prima di `run`, e su un runner lento scade prima che i task finiscano.
