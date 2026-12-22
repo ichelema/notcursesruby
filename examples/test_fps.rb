@@ -12,13 +12,17 @@
 # half-block cells and pixels, l changes the limit, q or Esc quit and print the
 # averages.
 #
+# p99 is the time that 99% of the last frames stay under, from the start of the
+# drawing to the end of the write: it shows the pauses that an average hides, such
+# as the garbage collector. The objects are the ones Ruby allocates in that time.
+#
 # The frames counted are the ones written to the terminal: a terminal can skip
 # some of them without telling. Over SSH or in a multiplexer the connection can
 # be the limit.
 
 require "notcurses"
 
-MIN_ROWS = 12
+MIN_ROWS = 13
 MIN_COLS = 44
 LIMITS = [nil, 60, 30].freeze # frames per second, nil = no limit
 
@@ -120,12 +124,13 @@ SCENES = {"plasma" => Plasma, "piani" => Planes, "testo" => Text}.freeze
 # Frames per second and time per frame, updated twice per second.
 class Panel
   INTERVAL = 0.5
+  HISTORY = 1000 # frames used for the p99
 
   attr_reader :average
 
   def initialize(context, title)
     @context = context
-    @plane = context.stdplane.create_child(rows: 9, cols: 40, y: 1, x: 2)
+    @plane = context.stdplane.create_child(rows: 11, cols: 40, y: 1, x: 2)
     @plane.set_base(egc: " ", channels: Notcurses::Channels.rgb(0xff, 0xff, 0xff, 0x20, 0x20, 0x30))
     @plane.channels = Notcurses::Channels.rgb(0xff, 0xff, 0xff, 0x20, 0x20, 0x30)
     @plane.perimeter(set: :rounded, channels: Notcurses::Channels.rgb(0xf2, 0x5d, 0x94, 0x20, 0x20, 0x30))
@@ -133,13 +138,19 @@ class Panel
     @start = @window = now
     @total = @frames = 0
     @drawing = 0.0
+    @objects = 0
+    @times = []
     context.reset_stats
   end
 
-  # Counts a frame; drawing is the time of the scene, in seconds.
-  def frame(drawing)
+  # Counts a frame: drawing is the time of the scene and time the one of the whole
+  # frame, in seconds; objects are the ones allocated.
+  def frame(drawing, time, objects)
     @frames += 1
     @drawing += drawing
+    @objects += objects
+    @times.shift if @times.size == HISTORY
+    @times << time
     update if now - @window >= INTERVAL
   end
 
@@ -162,8 +173,10 @@ class Panel
     write(5, format("scrittura %9.3f ms", stats.writeout_ns / 1e6 / count))
     write(6, format("dati      %9.1f KB per frame", stats.raster_bytes / 1024.0 / count))
     write(7, format("celle     %9d per frame", stats.cellemissions / count))
+    write(8, format("p99       %9.3f ms", @times.sort[(@times.size * 0.99).ceil - 1] * 1000))
+    write(9, format("oggetti   %9d per frame", @objects / @frames))
     @window = time
-    @frames = 0
+    @frames = @objects = 0
     @drawing = 0.0
   end
 
@@ -195,11 +208,12 @@ error = Notcurses::Context.open(suppress_banners: true) do |context|
       deadline = now
     end
 
+    objects = GC.stat(:total_allocated_objects)
     start = now
     scene.draw(count)
     drawing = now - start
     context.render
-    panel.frame(drawing)
+    panel.frame(drawing, now - start, GC.stat(:total_allocated_objects) - objects)
     averages[title] = panel.average if panel.average
     count += 1
 
