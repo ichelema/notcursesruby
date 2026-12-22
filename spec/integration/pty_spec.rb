@@ -1241,6 +1241,81 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     end
   end
 
+  # ICH-760. Quando un'operazione stacca il bitmap da un piano, sprixel_hide salva la posizione del piano in quel
+  # momento come zona da ridisegnare (sprite.c:83-93); con sixel un secondo blit cancella lo stato dello spostamento
+  # (sprixel_load, sprite.c:161). Dopo uno spostamento il render non riscrive quindi le righe che il bitmap copriva
+  # (limite nello YARD di Plane); resize_marginalized sposta per ultimo, e le riscrive. Lo stdplane è pieno di "x"; il
+  # marcatore dice quando il lettore del pty ha ricevuto tutto il frame.
+  def bitmap_margins_script(kitty:)
+    capture = pixel_terminal_script(kitty: kitty).sub("data = master.readpartial(65_536)\n", "\\0      seen << data\n")
+    "seen = String.new(encoding: Encoding::BINARY)\n" + capture + <<~'RUBY'
+      frame = lambda do |mark, &draw|
+        from = seen.bytesize
+        draw.call
+        slave.write(mark)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+        until seen.byteslice(from..).include?(mark)
+          abort "marcatore #{mark} non arrivato" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          sleep 0.01
+        end
+        seen.byteslice(from..)
+      end
+      rows = ->(out) { out.scan(/\e\[(\d+);\d+H/n).map { |row, *| row.to_i }.uniq }
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+        puts "pixel #{nc.pixel_support}"
+        24.times { |y| nc.stdplane.putstr('x' * 80, y: y, x: 0) }
+        blit = lambda do |plane|
+          Notcurses::Visual.from_rgba("\xff".b * (32 * 32 * 4), rows: 32, cols: 32) { |v| v.blit(plane: plane, blitter: :pixel) }
+        end
+        try = lambda do |name, &steps|
+          parent = nc.stdplane.create_child(rows: 12, cols: 30)
+          m = parent.create_child(margins: [1, 2, 3, 4])
+          blit.call(m)
+          m.move(10, 5)
+          frame.call("<#{name} 1>") { nc.render }
+          covered = Array.new(m.dims.first) { |i| 11 + i }
+          steps.call(m, parent)
+          drawn = rows.call(frame.call("<#{name} 2>") { nc.render })
+          puts "#{name}: righe #{(covered - drawn).empty? ? 'riscritte' : 'non riscritte'}"
+          parent.family_destroy
+        end
+        try.call('resize_marginalized') do |m|
+          m.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
+          begin
+            m.resize_marginalized
+          rescue RuntimeError => e
+            puts "#{e.message}, #{m.dims.join('x')} in #{m.yx.join(',')}"
+          end
+        end
+        try.call('move, resize') { |m| m.move(1, 4).resize(8, 24) }
+        try.call('move del genitore, resize') { |m, parent| parent.move(3, 0) && m.resize(8, 24) }
+        try.call('move, erase') { |m| m.move(1, 4).erase }
+        try.call('move, distruzione') { |m| m.move(1, 4).family_destroy }
+        try.call('move, blit') { |m| blit.call(m.move(1, 4)) }
+        blit.call(nc.stdplane.create_child(rows: 4, cols: 8, y: 18, x: 40))
+        frame.call('<bitmap>') { nc.render }
+        bitmaps = ->(out) { out.scan(KITTY ? /\e_G(?!a=d)/n : /\eP[0-9;]*q/n).empty? ? 'senza bitmap' : 'con il bitmap' }
+        out = frame.call('<refresh>') { nc.refresh }
+        puts "refresh: #{out.count('x')} celle, #{bitmaps.call(out)}"
+        puts "poi render: #{bitmaps.call(frame.call('<render>') { nc.render })}"
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  [false, true].each do |kitty|
+    it "le righe di un bitmap #{kitty ? "Kitty" : "sixel"} si riscrivono solo se lo spostamento è l'ultimo passo (ICH-760)" do
+      out, status, timed_out = run_child(bitmap_margins_script(kitty: kitty), timeout: 60)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([kitty ? "pixel kitty_animated" : "pixel sixel",
+        "boom, 8x24 in 1,4", "resize_marginalized: righe riscritte", "move, resize: righe non riscritte",
+        "move del genitore, resize: righe non riscritte", "move, erase: righe non riscritte",
+        "move, distruzione: righe non riscritte", "move, blit: righe non riscritte",
+        "refresh: 1920 celle, senza bitmap", "poi render: con il bitmap", "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+  end
+
   # ICH-669. Un blit :pixel su un piano esistente non scrive celle (ICH-550): i glifi larghi restano nel framebuffer,
   # sotto il bitmap. braille_blit li sovrascrive cella per cella (blit.c:1107-1215), ma su un piano con un bitmap
   # ncplane_at_yx_cell fallisce sempre (notcurses.c:273-277) e il controllo dei glifi larghi non li vedeva: un blit
@@ -3272,6 +3347,154 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           "con child: true, un bitmap :pixel senza scaling più grande del genitore?", "piano_uguale true")
         expect(line).not_to include("stdplane")
       end
+    end
+  end
+
+  # Context#dims è la misura dello stdplane, e cambia solo con il render della pila standard; il C chiama il callback
+  # delle radici di una pila una volta sola, al primo render di quella pila dopo il resize del terminale
+  # (render.c:98-115). L'area giusta è quella dell'ultimo frame, che ogni render di ogni pila aggiorna prima dei
+  # callback (render.c:92-96).
+  describe "radici con margins: e resize del terminale (ICH-759)" do
+    # Inizio degli script: contesto a 24x80 con i margini CTX (nil = nessuno) in un processo figlio. show confronta un
+    # piano con margins: M con le misure attese per il terminale di adesso.
+    def root_margins_script(ctx) = "CTX = #{ctx.inspect}\n" + <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      master, slave = PTY.open
+      slave.winsize = [24, 80]
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      M = [1, 2, 3, 4].freeze
+      show = lambda do |label, plane|
+        top, right, bottom, left = CTX || [0, 0, 0, 0]
+        rows, cols = slave.winsize
+        want = [rows - top - bottom - 4, cols - left - right - 6]
+        puts "#{label}: #{[plane.dims, plane.yx] == [want, [1, 4]] ? 'ok' : "#{plane.dims} in #{plane.yx}, attese #{want}"}"
+      end
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, margins: CTX) do |nc|
+    RUBY
+
+    # Esegue body dentro il contesto e confronta le righe che stampa.
+    def expect_lines(ctx, body, *lines)
+      out, status, timed_out = run_child("#{root_margins_script(ctx)}#{body}end\nputs 'fine'\n", timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([*lines, "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
+    {"senza margini del contesto" => nil, "con i margini del contesto" => [1, 2, 3, 4]}.each do |name, ctx|
+      it "la radice con resize: :marginalized segue il terminale se la sua pila viene disegnata per prima, #{name}" do
+        expect_lines(ctx, <<~RUBY, "creata: ok", "render_pile: ok", "poi render: ok", "poi render_pile: ok")
+          root = nc.create_pile(margins: M, resize: :marginalized)
+          show.call('creata', root)
+          root.render_pile
+          nc.render
+          slave.winsize = [30, 100]
+          root.render_pile
+          show.call('render_pile', root)
+          nc.render
+          show.call('poi render', root)
+          root.render_pile
+          show.call('poi render_pile', root)
+        RUBY
+      end
+
+      it "resize_marginalized di una radice usa l'area dell'ultimo render di qualunque pila, #{name}" do
+        expect_lines(ctx, <<~RUBY, "prima del primo render: ok", "dopo render: ok", "dopo render_pile: ok")
+          root = nc.create_pile(margins: M)
+          root.resize_marginalized
+          show.call('prima del primo render', root)
+          slave.winsize = [30, 100]
+          nc.render
+          root.resize_marginalized
+          show.call('dopo render', root)
+          slave.winsize = [26, 70]
+          root.render_pile
+          root.resize_marginalized
+          show.call('dopo render_pile', root)
+        RUBY
+      end
+
+      # Il C dà a una radice nuova l'area dello stdplane (notcurses.c:595-605) e alla sua pila le misure nuove
+      # (notcurses.c:525-526): senza margini del contesto il callback non parte più, e la misura vecchia resterebbe.
+      it "create_pile e create_plane con margins: dopo il render di un'altra pila usano l'area nuova, #{name}" do
+        expect_lines(ctx, <<~RUBY, "create_pile: ok", "create_plane: ok", "poi render_pile: ok", "poi render: ok")
+          other = nc.create_pile(rows: 1, cols: 1)
+          other.render_pile
+          nc.render
+          slave.winsize = [30, 100]
+          other.render_pile
+          root = nc.create_pile(margins: M, resize: :marginalized)
+          show.call('create_pile', root)
+          Notcurses::Visual.from_rgba("\\xff".b * 16, rows: 2, cols: 2) do |visual|
+            visual.create_plane(margins: M, blitter: :ascii) { |plane| show.call('create_plane', plane) }
+          end
+          root.render_pile
+          show.call('poi render_pile', root)
+          nc.render
+          show.call('poi render', root)
+        RUBY
+      end
+    end
+
+    it "l'eccezione del callback di un figlio esce da render_pile e la radice ha misure e posizione nuove (ICH-760)" do
+      expect_lines(nil, <<~'RUBY', "render_pile: boom", "radice: ok", "poi render_pile: ok")
+        root = nc.create_pile(margins: M, resize: :marginalized)
+        root.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
+        root.render_pile
+        root.move(5, 5)
+        slave.winsize = [30, 100]
+        begin
+          root.render_pile
+        rescue RuntimeError => e
+          puts "render_pile: #{e.message}"
+        end
+        show.call('radice', root)
+        root.render_pile
+        show.call('poi render_pile', root)
+      RUBY
+    end
+
+    # Il layout privato di Context::Internals: notcurses_at_yx confronta le coordinate con gli stessi campi
+    # (render.c:1628-1639) e restituisce NULL fuori dall'area.
+    it "area_dims coincide con l'area che legge notcurses_at_yx" do
+      expect_lines(nil, <<~'RUBY', "area 24x80", "area 30x100", "dentro: true", "fuori: false false")
+        pile = nc.create_pile(rows: 1, cols: 1)
+        puts "area #{nc.area_dims.join('x')}"
+        slave.winsize = [30, 100]
+        pile.render_pile
+        rows, cols = nc.area_dims
+        puts "area #{rows}x#{cols}"
+        inside = lambda do |y, x|
+          egc = Notcurses::FFI.notcurses_at_yx(nc.to_ptr, y, x, nil, nil)
+          Notcurses::Util.free(egc) unless egc.null?
+          !egc.null?
+        end
+        puts "dentro: #{inside.call(rows - 1, cols - 1)}"
+        puts "fuori: #{inside.call(rows, 0)} #{inside.call(0, cols)}"
+      RUBY
+    end
+
+    it "senza i campi privati area_dims è Context#dims" do
+      expect_lines(nil, <<~'RUBY', "area 24x80", "dopo render: 30x100")
+        class << Notcurses::Util
+          def private_layouts? = false
+        end
+        pile = nc.create_pile(rows: 1, cols: 1)
+        slave.winsize = [30, 100]
+        pile.render_pile
+        puts "area #{nc.area_dims.join('x')}"
+        nc.render
+        puts "dopo render: #{nc.area_dims.join('x')}"
+      RUBY
     end
   end
 end

@@ -139,6 +139,37 @@ All notable changes to notcursesruby. The format is based on
   `copy`. A plane named `copy` that it does not track (created with `Notcurses::FFI` and not passed to `Plane.new`)
   is skipped too, when it is bound to the rotating plane or is itself the rotating root. With the system out of
   memory the name of the temporary plane can be missing or unreadable, and then that plane is not skipped.
+- A pile root created with `margins:` follows a terminal resize even when its pile is drawn with
+  `Plane#render_pile` before `Context#render` (ICH-759). `Plane#resize_marginalized`, also as the
+  `resize: :marginalized` callback, read the area from `Context#dims`, which changes only when the standard pile is
+  drawn; notcurses calls the callback once, so the root kept the old size (20x74 instead of 26x94 on a terminal going
+  from 24x80 to 30x100). It now reads the area of the last render of any pile from a private field of notcurses
+  3.0.18; with another version of the library it still uses `Context#dims`.
+- `Context#create_pile(margins:)` and `Visual#create_plane(margins:)` without `parent:` use the area of the last
+  render of any pile too (ICH-759). After a terminal resize and the render of another pile, before `Context#render`,
+  the new root had the old size, and in a context without margins its resize callback did not correct it. If the
+  resize to the new area fails, the root is destroyed and they raise `PlaneError` and `VisualError`. If a signal handler
+  closes the context while `create_pile(margins:)` creates the root, it raises `ClosedError`, as `create_plane` already
+  did, instead of returning a closed `Plane`. After a terminal resize and the render of another pile, before
+  `Context#render`, the blit of `create_plane` sees the new size: for example with `blitter: :pixel`, `scale: :scale`
+  and a `pxoffx:` it can now raise the `VisualError` of a bitmap wider than the plane, as it already did after
+  `Context#render`.
+- `Plane#resize_marginalized`, also as the `resize: :marginalized` callback, moves the plane back to its margins even
+  when the resize raises (ICH-760). With an exception in the resize callback of a child the plane had the new size in
+  the old position until the next call. The first exception still comes out of the method that caused the resize. The
+  move also runs when the resize is rejected, for example during a rotation of the plane: the plane keeps its size and
+  the method raises `PlaneError` as before.
+
+### Known limitations
+
+- When a plane with a bitmap is moved, also together with its parent, and before the render another operation detaches
+  or replaces the bitmap (for example `Plane#resize`, `Plane#erase`, destroying the plane or another `:pixel` blit),
+  notcurses does not redraw the cells that the bitmap covered (ICH-760). With sixel the old image can stay on the
+  screen. `Context#refresh` followed by `Context#render` removes it: the refresh clears the screen and writes every
+  cell again, but it also clears the other bitmaps, which the next render draws again. With the move as the last step
+  the render is right: it is the order of `Plane#resize_marginalized`. The wrong order can still happen there when
+  something stops its resize before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and
+  another call follows before the next render.
 
 ## [0.2.3] - 2026-12-19
 

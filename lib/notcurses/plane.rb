@@ -56,12 +56,23 @@ module Notcurses
   # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
   # piano con un bitmap non viene raddrizzato.
   #
+  # Bug noto di 3.0.18 non aggirato: se un piano con un bitmap viene spostato,
+  # anche insieme al genitore, e prima del render un'altra operazione stacca o
+  # sostituisce il bitmap (per esempio {#resize}, {#erase}, la distruzione del
+  # piano o un altro blit +:pixel+), il render non ridisegna le celle che il
+  # bitmap copriva. Con sixel l'immagine vecchia può restare sullo schermo.
+  # {Context#refresh} seguito da {Context#render} la toglie: il refresh pulisce
+  # lo schermo e riscrive ogni cella, ma cancella anche gli altri bitmap, che
+  # il render dopo ridisegna. Con lo spostamento per ultimo il render ridisegna
+  # le celle giuste.
+  #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
   # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
   # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
   # leggono o scrivono campi privati del piano C: lo fanno solo con la
   # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
-  # altrimenti non fanno nulla e il bug resta.
+  # altrimenti non fanno nulla e il bug resta. {#resize_marginalized} di una
+  # radice legge un campo privato del contesto C, con la stessa libreria.
   class Plane
     include Resource
 
@@ -509,6 +520,27 @@ module Notcurses
       [[area_dims[0] - top - bottom, 1].max, [area_dims[1] - left - right, 1].max]
     end
 
+    # Porta una radice appena creata con margins: alle misure di
+    # {Context#area_dims}. Il C le calcola dallo stdplane (notcurses.c:595-605),
+    # che dopo un resize del terminale e il render di un'altra pila è vecchio;
+    # la pila nuova nasce invece con le misure nuove del terminale
+    # (notcurses.c:525-526), e il callback di resize può non partire più
+    # (ICH-759). Con l'area uguale a {Context#dims}, sempre con una libreria
+    # diversa dalla 3.0.18, resta la misura calcolata dal C. Una radice nuova
+    # non ha figli: il resize non chiama callback.
+    # @api private
+    # @param context [Context]
+    # @param ptr [::FFI::Pointer] ncplane* della radice
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] nil = radice
+    #   senza margins:, resta com'è
+    # @return [Boolean] false se il resize fallisce: il chiamante distrugge il piano
+    def self.fit_new_root(context, ptr, margins)
+      return true if margins.nil?
+
+      area = context.area_dims
+      area == context.dims || FFI.ncplane_resize_simple(ptr, *marginalized_dims(area, margins)).zero?
+    end
+
     # Coordinata intera o simbolo di allineamento.
     # @api private
     def self.position(value, name, aligns, flag)
@@ -927,8 +959,24 @@ module Notcurses
     end
 
     # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
-    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore (o,
-    # per una radice, l'area di {Context#dims}) meno i margini, almeno 1x1.
+    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore meno
+    # i margini, almeno 1x1. Per una radice, al posto del genitore c'è l'area di
+    # rendering letta all'ultimo render di una pila qualsiasi: dopo un resize
+    # del terminale basta il {#render_pile} della sua pila, anche prima di
+    # {Context#render}. Con una libreria diversa dalla 3.0.18 l'area è
+    # {Context#dims}, che cambia solo con {Context#render} o {Context#refresh}.
+    #
+    # Il piano torna in (alto, sinistra) anche se il resize solleva. Dopo
+    # l'eccezione del callback di un figlio il resize è già applicato; se il
+    # resize è rifiutato (piano in rotazione, memoria esaurita) le dimensioni
+    # sono quelle di prima, e una chiamata successiva le corregge. I callback di
+    # resize dei figli girano prima dello spostamento: vedono il piano nella
+    # posizione di prima, e i margini vincono su un loro {#move} del piano.
+    # Se il piano ha un bitmap e un'eccezione asincrona (un segnale,
+    # Thread#raise) ferma il resize prima che arrivi al C, il resize della
+    # chiamata successiva segue lo spostamento: vale il bug noto sullo
+    # spostamento di un piano con un bitmap (vedi la descrizione della classe).
+    #
     # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
     # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
     # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
@@ -939,8 +987,10 @@ module Notcurses
     # rotazione e l'ordine delle righe dopo uno scroll.
     #
     # @return [self]
-    # @raise [PlaneError] se il piano non è stato creato con margins:, o se il
-    #   resize fallisce
+    # @raise [PlaneError] se il piano non è stato creato con margins:, se il
+    #   resize fallisce, o se il piano è in rotazione e le dimensioni devono
+    #   cambiare (vedi {#rotate_cw})
+    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     # @raise [ClosedError] se il piano è chiuso
     def resize_marginalized
       Guard.run do
@@ -948,10 +998,15 @@ module Notcurses
         raise PlaneError, "resize_marginalized: il piano non è stato creato con margins:" unless @margins
 
         parent_ptr = FFI.ncplane_parent(ptr)
-        area = (parent_ptr.address == address) ? @context.dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
+        area = (parent_ptr.address == address) ? @context.area_dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
         rows, cols = Plane.marginalized_dims(area, @margins)
-        resize(rows, cols) unless [rows, cols] == dims
-        move(@margins[0], @margins[3])
+        # il move dopo il resize: sprixel_hide salva la posizione del piano come zona del bitmap da ridisegnare
+        # (sprite.c:83-93), e con il move prima sarebbe quella nuova
+        Util.run_steps(
+          -> { resize(rows, cols) unless [rows, cols] == dims },
+          -> { move(@margins[0], @margins[3]) }
+        )
+        self
       end
     end
 

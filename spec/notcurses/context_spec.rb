@@ -238,6 +238,19 @@ RSpec.describe Notcurses::Context do
       expect { closed.create_pile(rows: 1, cols: 1, x: :center) }.to raise_error(ArgumentError, /Integer/)
     end
 
+    # ICH-759: come un close da un gestore trap, rinviato alla fine di create_pile (Guard). Prima tornava un Plane chiuso.
+    it "create_pile con margins: dà ClosedError se il contesto viene chiuso dopo la creazione del piano C" do
+      NcHelpers.open_context do |nc|
+        allow(Notcurses::FFI).to receive(:ncpile_create).and_wrap_original do |original, *args|
+          original.call(*args).tap { nc.close }
+        end
+        expect(Notcurses::FFI).to receive(:ncplane_destroy).once.and_call_original
+        expect { nc.create_pile(margins: [1, 2, 3, 4]) }.to raise_error(Notcurses::ClosedError, /Context/)
+        expect(nc).to be_closed
+      end
+      expect(Notcurses.active_context).to be_nil
+    end
+
     # ICH-758: perché resize_marginalized resta in Ruby. Per una radice la funzione C di 3.0.18 usa le dimensioni
     # della pila, che nascono da quelle del terminale intero (notcurses.c:525-526) e tolgono i margini del contesto
     # solo al primo render (render.c:84-103)
@@ -512,6 +525,45 @@ RSpec.describe Notcurses::Context do
       expect(root.dims).to eq([20, 74])
       expect(root.yx).to eq([1, 4])
       root.close
+    end
+
+    # ICH-759: il C calcola i margini dallo stdplane (notcurses.c:595-605), che dopo il render di un'altra pila può
+    # essere vecchio. Qui il terminale non cambia: area_dims simulata; con un terminale vero spec/integration/pty_spec.rb.
+    describe "create_pile con margins: e un'area diversa da quella dello stdplane" do
+      let(:ffi) { Notcurses::FFI }
+
+      it "porta la radice alle misure dell'area, senza chiamare il suo callback di resize" do
+        allow(nc).to receive(:area_dims).and_return([30, 100])
+        calls = []
+        nc.create_pile(margins: [1, 2, 3, 4], resize: ->(plane) { calls << plane }) do |root|
+          expect([root.dims, root.yx]).to eq([[26, 94], [1, 4]])
+        end
+        nc.create_pile(rows: 2, cols: 3) { |root| expect(root.dims).to eq([2, 3]) }
+        expect(calls).to be_empty
+      end
+
+      it "con l'area dello stdplane lascia la misura calcolata dal C" do
+        expect(ffi).not_to receive(:ncplane_resize_simple)
+        nc.create_pile(margins: [1, 2, 3, 4]) { |root| expect(root.dims).to eq([20, 74]) }
+      end
+
+      it "se il resize fallisce solleva PlaneError e distrugge il piano" do
+        allow(nc).to receive(:area_dims).and_return([30, 100])
+        allow(ffi).to receive(:ncplane_resize_simple).and_return(-1)
+        before = nc.stats.planes
+        generation = nc.generation
+        expect { nc.create_pile(margins: [1, 2, 3, 4]) }.to raise_error(Notcurses::PlaneError, /ncplane_resize_simple/)
+        expect([nc.stats.planes, nc.generation]).to eq([before, generation + 1])
+      end
+
+      it "un'eccezione al ritorno del resize distrugge il piano" do
+        error = Class.new(StandardError)
+        allow(nc).to receive(:area_dims).and_return([30, 100])
+        allow(ffi).to receive(:ncplane_resize_simple).and_wrap_original { |original, *args| original.call(*args).tap { raise error } }
+        before = nc.stats.planes
+        expect { nc.create_pile(margins: [1, 2, 3, 4]) }.to raise_error(error)
+        expect(nc.stats.planes).to eq(before)
+      end
     end
 
     it "drop_planes distrugge tutti i piani tranne lo stdplane, anche le pile di più piani" do
