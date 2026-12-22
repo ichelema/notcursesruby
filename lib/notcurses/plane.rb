@@ -510,6 +510,24 @@ module Notcurses
       [[area_dims[0] - top - bottom, 1].max, [area_dims[1] - left - right, 1].max]
     end
 
+    # Porta una radice appena creata con margins: alle misure di
+    # {Context#area_dims}. Il C le calcola dallo stdplane (notcurses.c:595-605),
+    # che dopo un resize del terminale e il render di un'altra pila è vecchio;
+    # la pila nuova nasce invece con le misure nuove del terminale
+    # (notcurses.c:525-526), e il callback di resize può non partire più
+    # (ICH-759). Con l'area uguale a {Context#dims}, sempre con una libreria
+    # diversa dalla 3.0.18, resta la misura calcolata dal C. Una radice nuova
+    # non ha figli: il resize non chiama callback.
+    # @api private
+    # @param context [Context]
+    # @param ptr [::FFI::Pointer] ncplane* della radice
+    # @param margins [Array(Integer, Integer, Integer, Integer)]
+    # @return [Boolean] false se il resize fallisce: il chiamante distrugge il piano
+    def self.fit_new_root(context, ptr, margins)
+      area = context.area_dims
+      area == context.dims || FFI.ncplane_resize_simple(ptr, *marginalized_dims(area, margins)).zero?
+    end
+
     # Coordinata intera o simbolo di allineamento.
     # @api private
     def self.position(value, name, aligns, flag)

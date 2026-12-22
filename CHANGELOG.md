@@ -145,6 +145,12 @@ All notable changes to notcursesruby. The format is based on
   drawn; notcurses calls the callback once, so the root kept the old size (20x74 instead of 26x94 on a terminal going
   from 24x80 to 30x100). It now reads the area of the last render of any pile from a private field of notcurses
   3.0.18; with another version of the library it still uses `Context#dims`.
+- `Context#create_pile(margins:)` and `Visual#create_plane(margins:)` without `parent:` use the area of the last
+  render of any pile too (ICH-759). After a terminal resize and the render of another pile, before `Context#render`,
+  the new root had the old size, and in a context without margins its resize callback did not correct it. If the
+  resize to the new area fails, the root is destroyed and they raise `PlaneError` and `VisualError`. In that moment a
+  blit sees the new size: for example `create_plane` with `blitter: :pixel`, `scale: :scale` and a `pxoffx:` can now
+  raise the `VisualError` of a bitmap wider than the plane, as it already did after `Context#render`.
 
 ## [0.2.3] - 2026-12-19
 

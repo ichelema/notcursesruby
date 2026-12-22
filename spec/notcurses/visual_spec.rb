@@ -1209,6 +1209,38 @@ RSpec.describe Notcurses::Visual do
             .to raise_error(Notcurses::VisualError, /il piano non è stato creato \(ncpile_create ha restituito NULL\)/)
         end
       end
+
+      # ICH-759, come Context#create_pile: senza parent: il C calcola i margini dallo stdplane. area_dims simulata.
+      context "con margins: e un'area diversa da quella dello stdplane" do
+        before { allow(nc).to receive(:area_dims).and_return([30, 100]) }
+
+        it "senza parent: porta il piano alle misure dell'area prima del blit" do
+          drawn = nil
+          allow(ffi).to receive(:ncvisual_blit).and_wrap_original do |original, *args|
+            drawn = [ffi.ncplane_dim_y(args.last[:n]), ffi.ncplane_dim_x(args.last[:n])]
+            original.call(*args)
+          end
+          visual.create_plane(margins: [1, 2, 3, 4], blitter: :ascii) do |plane|
+            expect([drawn, plane.dims, plane.yx]).to eq([[26, 94], [26, 94], [1, 4]])
+          end
+        end
+
+        it "con parent: lascia la misura calcolata dal genitore" do
+          expect(ffi).not_to receive(:ncplane_resize_simple)
+          visual.create_plane(margins: [1, 2, 3, 4], parent: nc.stdplane, blitter: :ascii) do |plane|
+            expect(plane.dims).to eq([20, 74])
+          end
+        end
+
+        it "se il resize fallisce solleva VisualError, non disegna e distrugge il piano" do
+          allow(ffi).to receive(:ncplane_resize_simple).and_return(-1)
+          expect(ffi).not_to receive(:ncvisual_blit)
+          before = nc.stats.planes
+          expect { visual.create_plane(margins: [1, 2, 3, 4], blitter: :ascii) }
+            .to raise_error(Notcurses::VisualError, /ncplane_resize_simple/)
+          expect(nc.stats.planes).to eq(before)
+        end
+      end
     end
 
     describe "#subtitle_plane" do
