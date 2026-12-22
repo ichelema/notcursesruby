@@ -23,7 +23,7 @@ Lint/ConstantDefinitionInBlock:
 # This cop supports unsafe autocorrection (--autocorrect-all).
 Lint/InterpolationCheck:
   Exclude:
-    - 'examples/demo.rb'
+    - 'examples/demo/app.rb'
 
 # Offense count: 7
 Naming/ConstantName:

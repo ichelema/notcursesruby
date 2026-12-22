@@ -4,7 +4,7 @@
 
 # notcurses-info in Ruby: prints what notcurses knows about the terminal.
 #
-#   ruby -Ilib examples/info.rb [-v]
+#   ruby -Ilib examples/info/app.rb [-v]
 #
 # notcurses itself prints the first lines (versions, size, colors) and the final
 # statistics. Then come the styles, the blitters, the default colors, the pixel

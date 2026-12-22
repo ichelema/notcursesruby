@@ -4,9 +4,9 @@
 
 # Manual test of Notcurses::Menu on a real terminal:
 #
-#   ruby -Ilib examples/menu.rb [--bottom]
+#   ruby -Ilib examples/menu/app.rb [--bottom]
 #
-# Alt+f, Alt+m and Alt+a (or a click) open a section, and so does the down
+# Alt+f, Alt+e and Alt+h (or a click) open a section, and so does the down
 # arrow when the menu is closed. The arrows move the selection, Enter or a
 # click choose, Esc closes the section. Ctrl+n, Ctrl+o and q are the item
 # shortcuts: notcurses shows them, but the application handles them.
@@ -18,15 +18,15 @@ def key(char, *modifiers) = Notcurses::Input.synthesize(char.ord, modifiers: mod
 
 SECTIONS = [
   {name: "File", shortcut: key("f", :alt), items: [
-    {desc: "Nuovo", shortcut: key("N", :ctrl)},
-    {desc: "Apri", shortcut: key("O", :ctrl)},
-    "Salva",
+    {desc: "New", shortcut: key("N", :ctrl)},
+    {desc: "Open", shortcut: key("O", :ctrl)},
+    "Save",
     nil, # separator
-    {desc: "Esci", shortcut: key("q")}
+    {desc: "Quit", shortcut: key("q")}
   ]},
-  {name: "Modifica", shortcut: key("m", :alt), items: %w[Taglia Copia Incolla]},
+  {name: "Edit", shortcut: key("e", :alt), items: %w[Cut Copy Paste]},
   :right,
-  {name: "Aiuto", shortcut: key("a", :alt), items: ["Informazioni"]}
+  {name: "Help", shortcut: key("h", :alt), items: ["About"]}
 ].freeze
 
 SHORTCUTS = SECTIONS.grep(Hash).flat_map { |section| section[:items].grep(Hash) }.freeze
@@ -51,8 +51,8 @@ Notcurses::Context.open(suppress_banners: true) do |context|
   menu = Notcurses::Menu.new(plane, sections: SECTIONS, bottom: bottom,
     header_channels: Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0xf2, 0x5d, 0x94),
     section_channels: Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0x40, 0x40, 0x50))
-  menu.set_item_enabled("File", "Salva", false) # grayed out: navigation skips it
-  plane.putstr("Alt+f, Alt+m, Alt+a o freccia giù: apri   q: esci", y: bottom ? 0 : plane.dim_y - 1, x: 0)
+  menu.set_item_enabled("File", "Save", false) # grayed out: navigation skips it
+  plane.putstr("Alt+f, Alt+e, Alt+h or down arrow: open   q: quit", y: bottom ? 0 : plane.dim_y - 1, x: 0)
 
   loop do
     context.render
@@ -61,12 +61,12 @@ Notcurses::Context.open(suppress_banners: true) do |context|
     next if input.release? && !input.mouse? # a click arrives when the button is released
 
     if (desc = chosen(menu, input))
-      break if desc == "Esci"
+      break if desc == "Quit"
 
       menu.rollup
       row = plane.dim_y / 2
       plane.erase_region(row, 0, 1, plane.dim_x)
-      plane.putstr("Scelta: #{desc}", y: row, align: :center)
+      plane.putstr("Chosen: #{desc}", y: row, align: :center)
     elsif !menu.offer_input(input) && input.id == Notcurses::Key::DOWN
       menu.unroll(0)
     end

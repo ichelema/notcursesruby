@@ -4,7 +4,7 @@
 
 # Manual test of Notcurses::Direct on a real terminal:
 #
-#   ruby -Ilib examples/direct.rb [image]
+#   ruby -Ilib examples/direct/app.rb [image]
 #
 # Direct mode writes colors, lines and images in the normal line output,
 # without the alternate screen: at the end the output stays in the scrollback
@@ -61,27 +61,27 @@ Notcurses::Direct.open do |direct|
 
   direct.print_aligned("Notcurses Direct mode", align: :center, channels: PINK)
   direct.putstr("\n")
-  direct.putstr("Terminale: #{direct.detected_terminal || "sconosciuto"}\n\n", channels: GRAY)
+  direct.putstr("Terminal: #{direct.detected_terminal || "unknown"}\n\n", channels: GRAY)
 
   show_styles(direct)
   direct.hline("━", width, channels: PINK, to: BLUE)
   direct.putstr("\n\n")
-  show_box(direct, "testo in un box")
+  show_box(direct, "text in a box")
   show_progress(direct, width)
 
   if (path = ARGV.first)
     begin
       direct.render_image(path)
     rescue Notcurses::DirectError => e
-      direct.putstr("Immagine non disegnata: #{e.message}\n")
+      direct.putstr("Image not drawn: #{e.message}\n")
     end
   end
 
-  direct.putstr("Premi un tasto (attesa massima 10 s) ")
+  direct.putstr("Press a key (waits up to 10 s) ")
   direct.flush
   # some terminals also report the release of the Enter that started the script
   input = direct.get(timeout: 10)
   input = direct.get(timeout: 10) while input&.release?
-  direct.putstr(input ? "\nTasto: #{input.inspect}\n" : "\nNessun tasto\n")
+  direct.putstr(input ? "\nKey: #{input.inspect}\n" : "\nNo key\n")
   direct.flush
 end

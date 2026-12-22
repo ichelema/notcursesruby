@@ -5,7 +5,7 @@
 # Manual test of gradients with pixel graphics (the Kitty protocol, for
 # example in Kitty or Ghostty):
 #
-#   ruby -Ilib examples/gradient.rb
+#   ruby -Ilib examples/gradient/app.rb
 #
 # The same RGBA image is drawn twice: in pixels on the left, in half-block
 # cells (:half), which work on every terminal, on the right. Arrows or Space
@@ -26,11 +26,11 @@ def mix(from, to, ratio) = from.zip(to).map { |a, b| (a + ((b - a) * ratio)).rou
 
 # Each gradient gives the color [r, g, b] of the point (y, x), with y and x from 0 to 1.
 GRADIENTS = {
-  "Orizzontale" => ->(_y, x) { mix(PINK, BLUE, x) },
-  "Quattro angoli" => ->(y, x) { mix(mix(PINK, YELLOW, x), mix(BLUE, GREEN, x), y) },
-  "Radiale" => ->(y, x) { mix(YELLOW, NIGHT, [Math.hypot(y - 0.5, x - 0.5) * 2, 1].min) },
-  "Arcobaleno" => ->(_y, x) { [0, 1, 2].map { |i| (127.5 * (1 + Math.cos(2 * Math::PI * (x - (i / 3.0))))).round } },
-  "Grigi" => ->(_y, x) { mix([0, 0, 0], [255, 255, 255], x) }
+  "Horizontal" => ->(_y, x) { mix(PINK, BLUE, x) },
+  "Four corners" => ->(y, x) { mix(mix(PINK, YELLOW, x), mix(BLUE, GREEN, x), y) },
+  "Radial" => ->(y, x) { mix(YELLOW, NIGHT, [Math.hypot(y - 0.5, x - 0.5) * 2, 1].min) },
+  "Rainbow" => ->(_y, x) { [0, 1, 2].map { |i| (127.5 * (1 + Math.cos(2 * Math::PI * (x - (i / 3.0))))).round } },
+  "Grays" => ->(_y, x) { mix([0, 0, 0], [255, 255, 255], x) }
 }.freeze
 
 def pixels(gradient)
@@ -54,20 +54,20 @@ def draw(context, name, data)
   height = rows - 5
   width = (cols - 3) / 2
   if height < 1 || width < 1
-    stdplane.putstr("Terminale troppo piccolo"[0, cols], y: 0, x: 0)
+    stdplane.putstr("The terminal is too small"[0, cols], y: 0, x: 0)
     return []
   end
 
-  stdplane.putstr("Sfumatura: #{name}"[0, cols], y: 0, x: 0)
-  stdplane.putstr("Frecce o Spazio: cambia   q: esci"[0, cols], y: rows - 1, x: 0)
+  stdplane.putstr("Gradient: #{name}"[0, cols], y: 0, x: 0)
+  stdplane.putstr("Arrows or Space: change   q: quit"[0, cols], y: rows - 1, x: 0)
   [
-    panel(stdplane, data, x: 1, rows: height, cols: width, title: "Pixel"[0, width], blitter: :pixel),
-    panel(stdplane, data, x: width + 2, rows: height, cols: width, title: "Mezze celle"[0, width], blitter: :half)
+    panel(stdplane, data, x: 1, rows: height, cols: width, title: "Pixels"[0, width], blitter: :pixel),
+    panel(stdplane, data, x: width + 2, rows: height, cols: width, title: "Half-block cells"[0, width], blitter: :half)
   ]
 end
 
 error = Notcurses::Context.open(suppress_banners: true) do |context|
-  next "Il terminale non ha la grafica a pixel: prova con Kitty o Ghostty" unless context.can_pixel?
+  next "The terminal has no pixel graphics: try Kitty or Ghostty" unless context.can_pixel?
 
   images = Hash.new { |cache, name| cache[name] = pixels(GRADIENTS.fetch(name)) }
   names = GRADIENTS.keys

@@ -1,12 +1,12 @@
 # Markdown viewer test
 
-This document tests `examples/markdown.rb`. The text can be **bold**, *italic*,
+This document tests `examples/markdown/app.rb`. The text can be **bold**, *italic*,
 ***both***, ~~struck~~ or `code`, and it wraps by itself at the width of the window.
 A [link](https://github.com/ichelema/notcursesruby) shows its address.
 
 ## Images
 
-![notcurses logo](../notcurses/data/notcurses.png)
+![notcurses logo](../../notcurses/data/notcurses.png)
 
 A small image ![gem](images/gem.png) stays inside its line of text. A taller image takes
 rows of its own:

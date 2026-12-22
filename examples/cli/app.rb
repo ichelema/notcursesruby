@@ -5,7 +5,7 @@
 # Manual test of CLI mode (Notcurses::Context with cli_mode: true) on a real
 # terminal:
 #
-#   ruby -Ilib examples/cli.rb
+#   ruby -Ilib examples/cli/app.rb
 #
 # CLI mode stays on the normal screen, below the lines of the shell, but it
 # has planes, widgets and rendering: here a menu that disappears after the
@@ -23,9 +23,9 @@ GRAY = fg(0x88, 0x8b, 0x7e)
 SPINNER = %w[⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏].freeze
 
 STEPS = {
-  "test" => ["Preparo l'ambiente", "Eseguo le spec", "Leggo la coverage"],
-  "build" => ["Controllo i file", "Costruisco la gem"],
-  "docs" => ["Leggo i commenti YARD", "Scrivo le pagine"]
+  "test" => ["Prepare the environment", "Run the specs", "Read the coverage"],
+  "build" => ["Check the files", "Build the gem"],
+  "docs" => ["Read the YARD comments", "Write the pages"]
 }.freeze
 
 def write(plane, text, channels = 0)
@@ -80,15 +80,15 @@ $stdout.flush
 
 row = Notcurses::Context.open(cli_mode: true, suppress_banners: true) do |context|
   plane = context.stdplane
-  choice = choose(context, "Cosa vuoi eseguire?",
-    [["test", "esegue la suite"], ["build", "costruisce la gem"], ["docs", "genera la documentazione"]])
+  choice = choose(context, "What do you want to run?",
+    [["test", "runs the suite"], ["build", "builds the gem"], ["docs", "writes the documentation"]])
   if choice
-    write(plane, "Scelta: ", GRAY)
+    write(plane, "Choice: ", GRAY)
     write(plane, "#{choice}\n", PINK)
     STEPS.fetch(choice).each { |text| run_step(context, text) }
-    write(plane, "Fatto (dimostrazione: nessun comando eseguito)\n", GRAY)
+    write(plane, "Done (a demo: no command was run)\n", GRAY)
   else
-    write(plane, "Nessuna scelta\n", GRAY)
+    write(plane, "No choice\n", GRAY)
   end
   context.render
   plane.cursor_y

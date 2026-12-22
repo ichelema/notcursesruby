@@ -4,9 +4,9 @@
 
 # A Markdown viewer in the style of glow, without other libraries:
 #
-#   ruby -Ilib examples/markdown.rb [file.md]
+#   ruby -Ilib examples/markdown/app.rb [file.md]
 #
-# Without a file it shows examples/markdown.md. It reads headings, paragraphs,
+# Without a file it shows examples/markdown/markdown.md. It reads headings, paragraphs,
 # lists, tasks, quotes, tables, rules, code blocks and images; Ruby code is
 # highlighted with Ripper, which comes with Ruby. The images are drawn in pixels
 # where the terminal can (Kitty, Ghostty), in half-block cells elsewhere. An
