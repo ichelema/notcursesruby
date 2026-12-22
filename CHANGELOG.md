@@ -184,6 +184,12 @@ All notable changes to notcursesruby. The format is based on
   frame on its plane). The same call works again when the terminal is large enough; call `Context#refresh` first,
   because the terminal can have cut the cells that notcurses believes are still there. A context without margins does
   not read the size of the terminal.
+- `UI::App#run` and `UI::EventLoop#run` no longer end when the user makes the terminal smaller than the margins of the
+  context (ICH-816): it was an error, or the abort of the process. The loop skips the frame, and the input, the timers
+  and the tasks go on; the drawing starts again, with the updates that came in the meantime, when the terminal is large
+  enough. `on_resize` runs only if the size is different from the last one drawn. Until then the screen does not
+  change, but the keys and the clicks still reach the components. A handler that calls `Context#render` or
+  `Context#refresh` itself gets `TerminalTooSmallError`.
 
 ### Known limitations
 
