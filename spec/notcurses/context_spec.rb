@@ -238,6 +238,19 @@ RSpec.describe Notcurses::Context do
       expect { closed.create_pile(rows: 1, cols: 1, x: :center) }.to raise_error(ArgumentError, /Integer/)
     end
 
+    # ICH-759: come un close da un gestore trap, rinviato alla fine di create_pile (Guard). Prima tornava un Plane chiuso.
+    it "create_pile con margins: dà ClosedError se il contesto viene chiuso dopo la creazione del piano C" do
+      NcHelpers.open_context do |nc|
+        allow(Notcurses::FFI).to receive(:ncpile_create).and_wrap_original do |original, *args|
+          original.call(*args).tap { nc.close }
+        end
+        expect(Notcurses::FFI).to receive(:ncplane_destroy).once.and_call_original
+        expect { nc.create_pile(margins: [1, 2, 3, 4]) }.to raise_error(Notcurses::ClosedError, /Context/)
+        expect(nc).to be_closed
+      end
+      expect(Notcurses.active_context).to be_nil
+    end
+
     # ICH-758: perché resize_marginalized resta in Ruby. Per una radice la funzione C di 3.0.18 usa le dimensioni
     # della pila, che nascono da quelle del terminale intero (notcurses.c:525-526) e tolgono i margini del contesto
     # solo al primo render (render.c:84-103)
