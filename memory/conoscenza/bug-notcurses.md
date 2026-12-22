@@ -280,10 +280,14 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
 - **Terminale più piccolo dei margini del contesto** (ICH-816). `notcurses_resize_internal` sottrae i margini da
   misure `unsigned` e poi controlla `<= 0` (`render.c:84-91`). Con margini `[1, 2, 3, 4]` un terminale 3x80 dà
   `RenderError`, uno 3x5 fa abortire il processo in `ncpile_render` («buffer overflow detected»); 4x80 funziona (1x74).
-- **`move` e poi `resize` fra due render su un piano con un bitmap** (lotto 69): `sprixel_hide` sostituisce la
-  posizione dell'ultimo render con quella dopo il `move` (`sprite.c:83-93`), e il render ridisegna le celle sotto la
-  posizione nuova invece di quelle del bitmap (righe 01-06 invece di 05-10, con sixel e con Kitty, su un pty finto).
-  Con il `resize` prima del `move` è giusto: è l'ordine di `Plane#resize_marginalized` (ICH-760).
+- **Spostamento di un piano con un bitmap, poi un'operazione che stacca o sostituisce il bitmap prima del render**
+  (lotto 69). `sprixel_hide` sostituisce la posizione dell'ultimo render con quella dopo lo spostamento
+  (`sprite.c:83-93`): la chiamano il resize (`notcurses.c:875-877`), la distruzione (`notcurses.c:491-493`) e
+  `ncplane_erase` (`notcurses.c:2469-2471`). Con sixel anche un secondo blit perde lo spostamento, perché
+  `sprixel_load` riscrive lo stato (`sprite.c:161`). Vale anche se si sposta il genitore. Il render non riscrive le celle
+  che il bitmap copriva (misurato con sixel e con Kitty su un pty finto). Con lo spostamento per ultimo è giusto: è
+  l'ordine di `Plane#resize_marginalized` (ICH-760). Rimedio: `Context#refresh` e poi `Context#render`; il refresh da
+  solo cancella anche i bitmap ancora validi.
 - **`logrow` dopo il primo scroll, casi che restano** (`notcurses.c:1780`; il resto è aggirato dal lotto 28,
   ICH-214, tabella «Piani»). I resize che il C fa da solo permutano o perdono righe: lo stdplane quando il terminale
   cambia dimensione, un figlio con `resize: :maximize`, un blit `:pixel` su un piano esistente. Un piano con un bitmap

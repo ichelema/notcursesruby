@@ -162,12 +162,14 @@ All notable changes to notcursesruby. The format is based on
 
 ### Known limitations
 
-- When a plane with a bitmap is moved and then resized between two renders, notcurses redraws the cells under the new
-  position instead of the ones the bitmap covered (ICH-760). With sixel the old image can stay on the screen;
-  `Context#refresh` clears the screen and writes every cell again. With the resize before the move the render is
-  right: it is the order of `Plane#resize_marginalized`. It can still happen there when something stops its resize
-  before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and another call follows before
-  the next render.
+- When a plane with a bitmap is moved, also together with its parent, and before the render another operation detaches
+  or replaces the bitmap (for example `Plane#resize`, `Plane#erase`, destroying the plane or another `:pixel` blit),
+  notcurses does not redraw the cells that the bitmap covered (ICH-760). With sixel the old image can stay on the
+  screen. `Context#refresh` followed by `Context#render` removes it: the refresh clears the screen and writes every
+  cell again, but it also clears the other bitmaps, which the next render draws again. With the move as the last step
+  the render is right: it is the order of `Plane#resize_marginalized`. The wrong order can still happen there when
+  something stops its resize before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and
+  another call follows before the next render.
 
 ## [0.2.3] - 2026-12-19
 
