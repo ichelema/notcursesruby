@@ -1645,6 +1645,15 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
+      it "in due rotazioni annidate salta tutti e due i piani temporanei" do
+        expect_rotation_ok(<<~RUBY, checks: 2)
+          q = std.create_child(rows: 4, cols: 12) # non R x 2R: il callback di qchild deve partire (notcurses.c:870-873)
+          qchild = q.create_child(rows: 1, cols: 1)
+          qchild.set_resize_callback { seen << nc.top.equal?(qchild) << qchild.above.nil? }
+          child.set_resize_callback { q.rotate_cw }
+        RUBY
+      end
+
       it "un figlio dell'utente di nome copy resta visibile" do
         expect_rotation_ok(<<~RUBY, checks: 2)
           mine = pl.create_child(rows: 1, cols: 1, name: 'copy')
