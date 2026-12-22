@@ -13,8 +13,8 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
   let(:wide) { "漢#{"\u{1D167}" * 20}" }
 
   # Istantanea di un piano 2x6 nuovo, dopo il blocco.
-  def snapshot_of(**opts)
-    nc.stdplane.create_child(rows: 2, cols: 6, **opts) do |p|
+  def snapshot_of
+    nc.stdplane.create_child(rows: 2, cols: 6) do |p|
       yield p
       described_class.plane_snapshot(p)
     end
