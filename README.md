@@ -110,6 +110,46 @@ A complete example (form, list, child-process log, clock, confirmation dialog) i
 ruby -Ilib examples/demo.rb
 ```
 
+For direct mode (styles, gradients, a box, a progress bar, and an optional image in the normal line output, without the alternate screen):
+
+```sh
+ruby -Ilib examples/direct.rb [image]
+```
+
+For CLI mode (`Context.open(cli_mode: true)`: a menu and steps updated in place, on the normal screen):
+
+```sh
+ruby -Ilib examples/cli.rb
+```
+
+For gradients drawn in pixels next to the same image in half-block cells, on a terminal with pixel graphics (for example Kitty or Ghostty):
+
+```sh
+ruby -Ilib examples/gradient.rb
+```
+
+For what notcurses knows about the terminal, as `notcurses-info` does (styles, blitters, colors, pixel graphics, and a table of glyphs):
+
+```sh
+ruby -Ilib examples/info.rb
+```
+
+For the frame rate, with the time and the data of each frame (a plasma in cells or pixels, moving planes, and scrolling text):
+
+```sh
+ruby -Ilib examples/test_fps.rb
+```
+
+One example per widget, after the programs in `src/poc` of notcurses:
+
+```sh
+ruby -Ilib examples/menu.rb [--bottom]
+ruby -Ilib examples/selector.rb
+ruby -Ilib examples/multiselect.rb
+ruby -Ilib examples/tabbed.rb [--bottom]
+ruby -Ilib examples/tree.rb [directory]
+```
+
 ## How it works
 
 The binding has three layers. `Notcurses::FFI` maps the C API (`notcurses.h` and `direct.h`) function by function, binding or reimplementing every function in Ruby. `Notcurses::Context`, `Plane`, `Visual`, `Direct`, and the widgets wrap it in idiomatic Ruby objects with destructors, exceptions, and keyword arguments. `Notcurses::UI` builds on them with an event loop, focus, resize handling, and composed widgets (`App`, `Container`, `Button`, `TextInput`, `ListView`, `LogView`, `Dialog`).

@@ -2,23 +2,23 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Prova manuale di Notcurses::UI su un terminale vero:
+# Manual test of Notcurses::UI on a real terminal:
 #
 #   ruby -Ilib examples/demo.rb
 #
-# Tab e Shift+Tab spostano il focus; il mouse sceglie le voci e preme i
-# pulsanti; un task (app.async) legge un processo figlio e scrive nel log;
-# "Calcola" disegna un frattale calcolato in un Ractor (app.background),
-# mentre l'interfaccia continua a rispondere; l'orologio usa un timer.
-# Ridimensiona il terminale: il layout segue. Ctrl+X o "Esci" chiedono
-# conferma; Ctrl-C esce subito (:interrupt).
+# Tab and Shift+Tab move the focus; the mouse chooses the items and presses
+# the buttons; a task (app.async) reads a child process and writes to the log;
+# "Calcola" draws a fractal computed in a Ractor (app.background) while the
+# interface keeps responding; the clock uses a timer. Resize the terminal: the
+# layout follows. Ctrl+X or "Esci" ask for confirmation; Ctrl-C quits at once
+# (:interrupt).
 
 require "notcurses"
 require "rbconfig"
 
-# Il job di app.background: un modulo, perché il job deve essere
-# condivisibile fra Ractor. Gira in un Ractor e restituisce pixel RGBA, che
-# il blocco del risultato disegna nel thread del ciclo: il job non chiama
+# The job of app.background: a module, because the job must be shareable
+# between Ractors. It runs in a Ractor and returns RGBA pixels, which the
+# result block draws in the thread of the loop: the job does not call
 # notcurses.
 module Mandelbrot
   def self.call(rows, cols, depth)
@@ -39,7 +39,7 @@ module Mandelbrot
   end
 end
 
-# Disegna i pixel RGBA dell'ultimo risultato, allargati al componente.
+# Draws the RGBA pixels of the last result, stretched to the component.
 class Picture
   include Notcurses::UI::Component
 
@@ -69,7 +69,7 @@ reason = Notcurses::Context.open do |nc|
   begin
     nc.mice_enable
   rescue Notcurses::ContextError
-    nil # terminale senza mouse: la demo funziona con la tastiera
+    nil # terminal without a mouse: the demo works with the keyboard
   end
 
   top = ui::Container.new(app.root, direction: :horizontal)
@@ -96,7 +96,7 @@ reason = Notcurses::Context.open do |nc|
   picture = Picture.new(ui::Container.new(top, border: true, title: "Ractor"))
   job = nil
   ui::Button.new(form, "Calcola", size: 3) do
-    job&.cancel # un nuovo calcolo ferma quello in corso: il suo risultato non arriva
+    job&.cancel # a new computation stops the running one: its result does not arrive
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     job = app.background(Mandelbrot, 240, 360, 400) do |pixels|
       picture.show(pixels, rows: 240, cols: 360)
@@ -106,7 +106,7 @@ reason = Notcurses::Context.open do |nc|
   clock = ui::Label.new(app.root, align: :right, size: 1)
   app.every(1) { clock.text = Time.now.strftime("%T") }
 
-  # un task legge il processo figlio senza thread: readpartial attende senza fermare il ciclo
+  # a task reads the child process without a thread: readpartial waits without stopping the loop
   child = '$stdout.sync = true; 5.times { |i| puts "riga #{i + 1} dal processo figlio"; sleep 1 }'
   app.async do
     IO.popen([RbConfig.ruby, "-e", child]) do |io|
@@ -114,10 +114,10 @@ reason = Notcurses::Context.open do |nc|
     rescue EOFError
       log.append("Fine del processo figlio\n")
     ensure
-      Process.kill("TERM", io.pid) # uscita prima della fine del figlio: la chiusura di io non lo attende
+      Process.kill("TERM", io.pid) # quit before the child ends: closing io does not wait for it
     end
   end
-  app.on_key("x", ctrl: true) { confirm.call } # non Ctrl+Q: il terminale lo usa per il controllo di flusso
+  app.on_key("x", ctrl: true) { confirm.call } # not Ctrl+Q: the terminal uses it for flow control
   app.on_resize { |rows, cols| log.append("Resize: #{rows}x#{cols}\n") }
   app.run
 end
