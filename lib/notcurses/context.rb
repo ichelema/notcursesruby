@@ -948,7 +948,7 @@ module Notcurses
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
         begin
-          fitted = keep[:margins].nil? || Plane.fit_new_root(self, ptr, keep[:margins])
+          fitted = Plane.fit_new_root(self, ptr, keep[:margins])
         ensure
           unless fitted
             FFI.ncplane_destroy(ptr)

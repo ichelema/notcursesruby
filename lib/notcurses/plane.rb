@@ -521,9 +521,12 @@ module Notcurses
     # @api private
     # @param context [Context]
     # @param ptr [::FFI::Pointer] ncplane* della radice
-    # @param margins [Array(Integer, Integer, Integer, Integer)]
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] nil = radice
+    #   senza margins:, resta com'è
     # @return [Boolean] false se il resize fallisce: il chiamante distrugge il piano
     def self.fit_new_root(context, ptr, margins)
+      return true if margins.nil?
+
       area = context.area_dims
       area == context.dims || FFI.ncplane_resize_simple(ptr, *marginalized_dims(area, margins)).zero?
     end
