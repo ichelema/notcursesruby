@@ -310,7 +310,7 @@ fine di `initialize` e implementa il disegno privato `draw`. Lo YARD di `Compone
 | --- | --- | --- |
 | `Container` | figli in righe (`direction: :vertical`) o colonne (`:horizontal`), con `size:` o `weight:`; bordo e titolo facoltativi (`border:`, `title:`) | piani figli |
 | `Label` | testo statico, una riga per `"\n"`, tagliato alla larghezza; `align:`, `styles:`, `channels:`; non focusabile | `putstr` |
-| `Button` | etichetta con bordo (almeno 3 righe e 4 colonne) o `[ etichetta ]` (altrimenti); Invio, Spazio o clic chiamano il blocco | `perimeter`, `putstr` |
+| `Button` | etichetta su una riga colorata, con 3 spazi per lato (meno in un piano stretto), senza bordo: crema su grigio, su rosa e sottolineata con il focus (stile dei pulsanti di Lip Gloss); Invio, Spazio o clic chiamano il blocco | `putstr` |
 | `TextInput` | campo di testo a una riga: inserimento, Backspace, Canc, frecce, Home, Fine, scorrimento orizzontale, glifi larghi; Invio chiama il blocco | Ruby (non `Reader`) |
 | `ListView` | elenco con selezione e scorrimento: frecce, PgUp, PgDn, Home, Fine, rotella, clic; Invio chiama il blocco | Ruby (non `Selector`) |
 | `LogView` | ultime righe di un testo che cresce (`append`), tenute in Ruby (`max_lines:`, default 1000; `max_line_bytes:`, default 65 536, con «\r» che sostituisce la riga) e tagliate alla larghezza; accetta byte grezzi; durante `run` ridisegna una volta per render; non focusabile | Ruby |

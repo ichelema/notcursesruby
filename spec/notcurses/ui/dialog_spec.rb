@@ -21,7 +21,7 @@ RSpec.describe Notcurses::UI::Dialog do
 
   it "è centrato e largo quanto serve al testo, al titolo e ai pulsanti" do
     dialog = described_class.new(app, text: "Uscire davvero?", title: "Conferma", buttons: %w[Sì No])
-    expect(place(dialog)).to eq([[9, 30], [5, 19]]) # testo 15 + 4 colonne; righe: testo, vuota, pulsanti, bordo
+    expect(place(dialog)).to eq([[9, 29], [5, 22]]) # pulsanti 9 + 9, più 4 colonne; righe: testo, vuota, pulsanti, bordo
     expect(dialog.parent).to be_nil
     expect([dialog.text, dialog.buttons, dialog.title]).to eq(["Uscire davvero?", %w[Sì No], "Conferma"])
     expect(dialog.plane.contents(y: 0, rows: 1, cols: 12)).to eq("╭ Conferma ─")
@@ -39,12 +39,12 @@ RSpec.describe Notcurses::UI::Dialog do
   end
 
   it "ogni pulsante ha spazio per tutta l'etichetta; etichette uguali dividono la riga in parti uguali (ICH-293)" do
-    {["Save", "Don't save", "Cancel"] => 39, %w[A B Longest] => 28}.each do |labels, width|
+    {["Save", "Don't save", "Cancel"] => 45, %w[A B Longest] => 34}.each do |labels, width|
       dialog = described_class.new(app, text: "Save?", buttons: labels)
       buttons = buttons_of(dialog)
       expect(dialog.plane.dim_x).to eq(width)
-      expect(buttons.map { |b| b.plane.contents(y: 0, rows: 1).strip }).to eq(labels.map { |l| "[ #{l} ]" })
-      expect(buttons.zip(labels)).to all(satisfy { |b, l| b.plane.dim_x >= Notcurses.strwidth(l) + 4 })
+      expect(buttons.map { |b| b.plane.contents(y: 0, rows: 1).strip }).to eq(labels)
+      expect(buttons.zip(labels)).to all(satisfy { |b, l| b.plane.dim_x >= Notcurses.strwidth(l) + 6 })
       expect(buttons.map(&:label)).to eq(labels)
       dialog.close
     end
@@ -89,7 +89,7 @@ RSpec.describe Notcurses::UI::Dialog do
 
   it "misura e manda a capo il testo con una sequenza ZWJ" do
     dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # un grapheme: 2 colonne
-    dialog = described_class.new(app, text: "#{dev}abc de")
+    dialog = described_class.new(app, text: "#{dev}abc de", buttons: ["K"])
     expect(dialog.plane.dims).to eq([5, 12]) # testo 8 + 4 colonne
     dialog.place(24, 9)
     expect(dialog.children.first.text).to eq("#{dev}abc\nde") # a capo a 5 colonne: la prima parola ne occupa 5
@@ -162,7 +162,7 @@ RSpec.describe Notcurses::UI::Dialog do
     app.post { Process.kill("WINCH", Process.pid) }
     app.after(5) { app.stop }
     app.run
-    expect(place(dialog)).to eq([[12, 44], [5, 11]]) # largo quanto il pulsante: "OK" + 5, più 4
+    expect(place(dialog)).to eq([[12, 43], [5, 13]]) # largo quanto il pulsante: "OK" + 7, più 4
     app.close
     expect(dialog).to be_closed
   end

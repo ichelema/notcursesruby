@@ -4,15 +4,22 @@
 
 module Notcurses
   module UI
-    # Pulsante: l'etichetta dentro un bordo (con almeno 3 righe e 4 colonne)
-    # o fra parentesi, "[ etichetta ]". Invio, Spazio (senza Ctrl e Alt) o un
-    # clic con BUTTON1 chiamano il blocco; un drag non ripete il clic (vedi
-    # {App}). Con il focus usa focused_channels.
+    # Pulsante: l'etichetta su una riga colorata, con 3 spazi per lato (meno in
+    # un piano stretto), al centro del piano; il resto del piano mostra lo
+    # sfondo del contenitore. Invio, Spazio (senza Ctrl e Alt) o un clic con
+    # BUTTON1 chiamano il blocco; un drag non ripete il clic (vedi {App}). Con
+    # il focus usa focused_channels e sottolinea l'etichetta.
     #
     # @example
     #   Notcurses::UI::Button.new(app.root, 'Esci', size: 3) { app.stop }
     class Button
       include Component
+
+      # Colori senza il focus: crema su grigio.
+      CHANNELS = Channels.rgb(0xff, 0xf7, 0xdb, 0x88, 0x8b, 0x7e)
+
+      # Colori con il focus: crema su rosa.
+      ACTIVE_CHANNELS = Channels.rgb(0xff, 0xf7, 0xdb, 0xf2, 0x5d, 0x94)
 
       # @return [String] etichetta
       attr_reader :label
@@ -29,7 +36,7 @@ module Notcurses
       #   sfondo con alpha :highcontrast
       # @raise [TypeError] se un argomento ha il tipo sbagliato
       # @raise [ClosedError] se il contenitore è chiuso
-      def initialize(parent, label, channels: 0, focused_channels: FOCUSED_CHANNELS, size: nil, weight: nil, &block)
+      def initialize(parent, label, channels: CHANNELS, focused_channels: ACTIVE_CHANNELS, size: nil, weight: nil, &block)
         raise ArgumentError, "Button: serve un blocco" unless block
 
         @label = Text.check!(label, "label", Text.host(parent))
@@ -78,15 +85,14 @@ module Notcurses
 
       def draw
         rows, cols = @plane.dims
-        channels = focused? ? @focused_channels : @channels
-        @plane.set_base(egc: " ", channels: channels)
-        @plane.channels = channels
-        if rows >= 3 && cols >= 4
-          @plane.perimeter(set: :rounded, channels: channels)
-          put_text(rows / 2, @label, x: 1, cols: cols - 2, align: :center)
-        else
-          put_text(rows / 2, "[ #{@label} ]", align: :center)
-        end
+        y = rows / 2
+        pad = " " * ((cols - Notcurses.strwidth(@label)) / 2).clamp(0, 3)
+        @plane.set_base(egc: " ", channels: Channels.new.with_bg_alpha(:transparent))
+        @plane.channels = focused? ? @focused_channels : @channels
+        @plane.styles = 0
+        put_text(y, "#{pad}#{@label}#{pad}", align: :center)
+        @plane.styles = :underline if focused?
+        put_text(y, @label, align: :center) # solo l'etichetta è sottolineata, non gli spazi
       end
     end
   end
