@@ -257,12 +257,14 @@ module NcHelpers
 
   # --- stati difficili per le spec di «piano invariato» (lezione del lotto 8b) ---
 
-  # Un EGC di circa 6 MB (base e 3 milioni di U+0301): tre non entrano nei
-  # 16 MiB dell'egcpool di un piano (egcpool.h:36).
+  # Un EGC di circa 6 MB (base e 1,5 milioni di U+1D167): tre non entrano nei
+  # 16 MiB dell'egcpool di un piano (egcpool.h:36). Il costo di una scrittura
+  # cresce con i caratteri: un segno combinante di 4 byte riempie il pool con
+  # la metà dei caratteri di U+0301 (ICH-805).
   #
   # @param base [String] carattere di base, diverso per ogni EGC da confrontare
   # @return [String]
-  def big_egc(base = "a") = "#{base}#{"\u0301" * 3_000_000}"
+  def big_egc(base = "a") = "#{base}#{"\u{1D167}" * 1_500_000}"
 
   # Copia non congelata di una Cell, con le stesse ivar: solo allocate la dà, perché dup e clone la congelano.
   #
