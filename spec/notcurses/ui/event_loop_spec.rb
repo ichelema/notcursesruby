@@ -733,6 +733,21 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(sizes).to be_empty
     end
 
+    it "con il terminale più piccolo dei margini salta il frame e lo ridisegna al giro dopo, senza on_resize (ICH-816)" do
+      ev = new_loop
+      sizes = []
+      ev.on_resize { |rows, cols| sizes << [rows, cols] }
+      small = Notcurses::TerminalTooSmallError
+      frames = []
+      allow(nc).to receive(:render) { ((frames << :chiesto).size < 3) ? raise(small) : frames << :disegnato }
+      allow(nc).to receive(:refresh).and_raise(small)
+      ev.post { Process.kill("WINCH", Process.pid) }
+      ev.after(0.2) { ev.stop }
+      expect(run_loop(ev)).to eq(:stop)
+      expect(sizes).to be_empty
+      expect(frames.first(4)).to eq(%i[chiesto chiesto chiesto disegnato])
+    end
+
     it "con il gestore di SIGWINCH di notcurses non installa trap" do
       allow(nc).to receive(:no_winch_sighandler?).and_return(false)
       expect(Signal).not_to receive(:trap)
