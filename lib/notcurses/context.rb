@@ -237,6 +237,32 @@ module Notcurses
     GETVEC_MAX = 8192
     private_constant :GETVEC_MAX
 
+    # Campi privati di +struct notcurses+ fino a lfdimy (notcurses 3.0.18,
+    # src/lib/internal.h:332-351): l'API pubblica non dà l'area dell'ultimo
+    # frame. Li legge solo {#area_dims}, che controlla la versione della
+    # libreria. rasterstate ed egcpool sono struct annidate: il loro padding
+    # finale lo calcola FFI.
+    #
+    # @api private
+    class Internals < ::FFI::Struct
+      # +rasterstate+ (internal.h:129-165), con i campi di +fbuf+ (fbuf.h:25-29)
+      class RasterState < ::FFI::Struct
+        layout :size, :uint64, :used, :uint64, :buf, :pointer, :y, :int, :x, :int, :lastsrcp, :pointer,
+          :lastr, :uint, :lastg, :uint, :lastb, :uint, :lastbr, :uint, :lastbg, :uint, :lastbb, :uint,
+          :logendy, :int, :logendx, :int, :curattr, :uint16, :fgelidable, :bool, :bgelidable, :bool,
+          :fgpalelidable, :bool, :bgpalelidable, :bool, :fgdefelidable, :bool, :bgdefelidable, :bool
+      end
+
+      # +egcpool+ (egcpool.h:28-33)
+      class EgcPool < ::FFI::Struct
+        layout :pool, :pointer, :poolsize, :int, :poolused, :int, :poolwrite, :int
+      end
+
+      layout :stdplane, :pointer, :rstate, RasterState, :lastframe, :pointer, :last_pile, :pointer,
+        :pool, EgcPool, :lfdimx, :uint, :lfdimy, :uint
+    end
+    private_constant :Internals
+
     # @return [Integer] pid del processo che ha creato il contesto
     # @api private
     attr_reader :pid
@@ -705,6 +731,34 @@ module Notcurses
         cols = ::FFI::MemoryPointer.new(:uint)
         FFI.notcurses_term_dim_yx(to_ptr, rows, cols)
         [rows.read_uint, cols.read_uint]
+      end
+    end
+
+    # Area di rendering dell'ultimo controllo del terminale: le misure del
+    # terminale meno i margini, lette dal C all'ultimo render di una pila
+    # qualsiasi. {#dims} sono le misure dello stdplane, che cambiano solo con il
+    # render della sua pila: dopo un resize del terminale e il
+    # {Plane#render_pile} di un'altra pila sono vecchie (ICH-759). Le misure
+    # della pila non bastano: prima del suo primo render sono il terminale intero,
+    # senza togliere i margini del contesto (notcurses.c:525-526).
+    #
+    # Ogni render scrive lfdimy e lfdimx (restripe_lastframe, render.c:52-53,
+    # chiamata a render.c:92-96) prima di cambiare le misure della pila e dello
+    # stdplane e di chiamare i callback di resize (render.c:101-115): il valore è
+    # giusto anche dentro un callback. Prima del primo render, o con una
+    # libreria diversa dalla 3.0.18, l'area è {#dims}.
+    #
+    # @api private
+    # @return [Array(Integer, Integer)] [righe, colonne]
+    # @raise [ClosedError] se il contesto è chiuso
+    def area_dims
+      Guard.run do
+        ptr = to_ptr
+        return dims unless Util.private_layouts?
+
+        st = Internals.new(ptr)
+        area = [st[:lfdimy], st[:lfdimx]]
+        area.include?(0) ? dims : area
       end
     end
 
