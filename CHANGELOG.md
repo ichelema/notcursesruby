@@ -169,6 +169,11 @@ All notable changes to notcursesruby. The format is based on
   `create_plane`): code that rescues it for a size that is too large must now rescue `ArgumentError`. On a closed
   plane `Plane#resize` with such a size raises `ArgumentError` instead of `ClosedError`, as with any other invalid
   size.
+- `Tree.new` and `Tree#redraw` raise `ArgumentError` when the drawing block moves an item so far to the left that the
+  plane of the item, which reaches the right edge of the tree, would have more than 2^31 - 1 cells (ICH-792). From
+  2^32 cells, for example `item.move(item.y, -(2**30))` with 4 rows, the process ended with "buffer overflow
+  detected"; below, it was a `WidgetError`. When the resize of an item fails, for this reason or with a `WidgetError`
+  for lack of memory, the item goes back to its previous column: before, every later `redraw` failed in the same way.
 
 ### Known limitations
 

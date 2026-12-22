@@ -112,7 +112,8 @@ module Notcurses
     # @yieldparam distance [Integer] distanza dalla voce con il fuoco
     # @yieldreturn [Integer] righe usate
     # @raise [ArgumentError] senza blocco né draw: (o con entrambi), con voci o
-    #   indent non validi, o con un'indentazione che non entra nel piano
+    #   indent non validi, con un'indentazione che non entra nel piano, o se il
+    #   blocco sposta una voce troppo a sinistra (vedi {#redraw})
     # @raise [TypeError] se plane non è un Plane, le voci non sono Array/Hash o
     #   draw: non risponde a call
     # @raise [WidgetError] se il piano non si può dare all'albero (stdplane,
@@ -181,6 +182,10 @@ module Notcurses
     #   stretto per l'indentazione della voce più profonda, o dentro il blocco
     # @raise [Exception] l'eccezione sollevata dal blocco (il disegno si ferma
     #   lì; l'albero resta utilizzabile)
+    # @raise [ArgumentError] se il blocco sposta una voce così a sinistra che il
+    #   suo piano, largo fino al bordo destro dell'albero, avrebbe più di
+    #   2^31 - 1 celle (vedi {Plane#resize}). La voce torna nella colonna di
+    #   prima e l'albero resta utilizzabile
     # @raise [ClosedError] se l'albero è chiuso
     def redraw
       Guard.run do
@@ -529,12 +534,20 @@ module Notcurses
 
     # Anche la larghezza: il C la fissa solo alla creazione del piano (tree.c:456).
     # Almeno 1 colonna: il blocco può aver spostato il piano oltre il bordo destro.
+    # Spostato molto a sinistra, il piano può superare il limite di Plane.area! (ICH-792).
     def resize_item(ptr, rows)
-      cols = [FFI.ncplane_dim_x(@tree_plane.address_ptr) - FFI.ncplane_x(ptr), 1].max
+      tree_cols = FFI.ncplane_dim_x(@tree_plane.address_ptr)
+      cols = [tree_cols - FFI.ncplane_x(ptr), 1].max
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
 
+      Plane.area!(rows, cols)
       rc = FFI.ncplane_resize_simple(ptr, rows, cols)
       Util.check!(rc, WidgetError, "ncplane_resize_simple")
+    rescue ArgumentError, WidgetError
+      # il piano ha ancora la larghezza di prima e torna nella sua colonna: da quella nuova ogni disegno dopo
+      # fallirebbe qui, prima di chiamare il blocco
+      FFI.ncplane_move_yx(ptr, FFI.ncplane_y(ptr), tree_cols - FFI.ncplane_dim_x(ptr))
+      raise
     end
 
     # Voci Ruby dalle voci dell'utente.
