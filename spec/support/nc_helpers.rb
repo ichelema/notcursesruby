@@ -264,6 +264,16 @@ module NcHelpers
   # @return [String]
   def big_egc(base = "a") = "#{base}#{"\u0301" * 3_000_000}"
 
+  # Copia non congelata di una Cell, con le stesse ivar: solo allocate la dà, perché dup e clone la congelano.
+  #
+  # @param cell [Notcurses::Cell]
+  # @return [Notcurses::Cell]
+  def unfrozen_cell(cell)
+    copy = Notcurses::Cell.allocate
+    cell.instance_variables.each { |ivar| copy.instance_variable_set(ivar, cell.instance_variable_get(ivar)) }
+    copy
+  end
+
   # Riempie l'egcpool di plane con due EGC da 6 MB, in colonna 0 delle righe
   # ys: dopo, un altro EGC da 6 MB non entra, se non sovrascrive uno di questi.
   #
