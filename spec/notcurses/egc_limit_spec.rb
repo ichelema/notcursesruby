@@ -153,6 +153,26 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
+    # La copia non congelata di una Cell con una String che mente sulla lunghezza saltava la prova di Plane#rehearse!.
+    it "una Cell alterata non salta la prova di scrittura: con l'egcpool pieno il piano non cambia (ICH-794)", :aggregate_failures do
+      with_plane do |p|
+        NcHelpers.fill_egcpool(p, ys: [0])
+        NcHelpers.occupy_row(p, 2)
+        # 5,5 MB: con i 6 MB della riga 0 entra la copia temporanea, la scrittura no
+        cell = Notcurses::Cell.new(egc: "x").dup
+        cell.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(NcHelpers.big_egc("c")[0, 2_750_001]))
+        before = NcHelpers.plane_snapshot(p)
+        {putc: -> { p.putc(cell, y: 2, x: 0) }, hline: -> { p.hline(cell, 2, y: 2, x: 0) },
+         polyfill: -> { p.polyfill(cell, y: 3, x: 0) }}.each do |name, write|
+          expect { write.call }.to raise_error(Notcurses::PlaneError) { |e|
+            expect(e.message).to match(/egcpool/), name.to_s
+            expect(e.message.bytesize).to be < 300, name.to_s
+          }
+          expect(NcHelpers.plane_snapshot(p)).to eq(before), name.to_s
+        end
+      end
+    end
+
     # La forma NFC di U+0344 (2 byte) è U+0308 U+0301 (4 byte): può superare il limite quando l'EGC ci sta.
     it "CellError consiglia la forma composta solo se sta nel limite (ICH-794)", :aggregate_failures do
       cell = Notcurses::Cell.new(egc: "\u1100\u1161\u11A8" + "\u0344" * 4) # 17 byte, 19 in NFC

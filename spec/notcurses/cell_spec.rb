@@ -282,6 +282,23 @@ RSpec.describe Notcurses::Cell do
       expect(sneaky.instance_variable_get(:@calls)).to be_empty
     end
 
+    # Una copia di dup non è congelata: le sue ivar possono cambiare (review mirata della PR #103).
+    it "copia una Cell non congelata con una String del core, che non mente sulla lunghezza (ICH-794)", :aggregate_failures do
+      copy = cell.dup
+      copy.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new("e#{"\u0301" * 20}"))
+      owned = described_class.own!(copy)
+      expect(owned).to be_frozen
+      expect(owned.egc.class).to equal(String)
+      expect(owned.egc.bytesize).to eq(41)
+      expect(described_class.own!(cell.dup)).to eq(cell)
+    end
+
+    # Plane#at dà una Cell per ogni metà di una bandiera: Cell.new la rifiuta, ma riscriverla è legittimo.
+    it "accetta la copia di una Cell letta dal piano che Cell.new rifiuterebbe (ICH-794)" do
+      half = described_class.from_c("\u{1F1EE}", 0, 0)
+      expect(described_class.own!(half.dup)).to eq(half)
+    end
+
     it "valida le ivar come Cell.new: egc non String, egc non valido e channels ostile" do
       unchecked = Class.new(described_class) do
         def initialize(egc, channels)
