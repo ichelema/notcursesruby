@@ -349,7 +349,7 @@ RSpec.describe Notcurses::Plane do
       # della riga e non rilascia nemmeno gli EGC delle celle scartate: restavano nel pool (review del round 2).
       it "rilascia gli EGC delle celle scartate: ritagli ripetuti non riempiono l'egcpool (prima: ArgumentError al terzo)" do
         with_parent(rows: 1, cols: 4) do |p|
-          big = "a#{"\u{1D167}" * 1_500_000}" # 6 MB: tre copie superano i 16 MiB del pool
+          big = NcHelpers.big_egc("a") # 6 MB: tre copie superano i 16 MiB del pool
           4.times do
             p.putstr("K", y: 0, x: 1)
             p.putstr(big, y: 0, x: 2)
@@ -679,7 +679,7 @@ RSpec.describe Notcurses::Plane do
           marked = Array.new(5) { |i| "#{(97 + i).chr}\u0301\u0302" }
           p.putstr(marked.join, y: 0, x: 0)
           p.putstr("漢", y: 2, x: 0)
-          expect(raw_put(p, 1, 4, "漢#{"\u{1D167}" * 1_500_000}")).to eq(2) # colonne 4-5: il resize taglia fra le due
+          expect(raw_put(p, 1, 4, big("漢"))).to eq(2) # colonne 4-5: il resize taglia fra le due
           fill_lost(p, [[3, 6]])
           p.resize(4, 5)
           expect(Array.new(5) { |x| p.at(y: 0, x: x).egc }).to eq(marked)
@@ -903,7 +903,7 @@ RSpec.describe Notcurses::Plane do
       # di 16 MiB) e la lettura fallisce. Prima del fix il wrapper non riconosceva la metà tagliata (ICH-487).
       context "con un glifo che notcurses non riesce a leggere (egcpool pieno)" do
         it 'la metà sinistra tagliata dal resize diventa una cella vuota: la scrittura lascia intatta la riga sotto (prima: "XY")' do
-          big = "漢#{"\u{1D167}" * 1_500_000}"
+          big = NcHelpers.big_egc("漢")
           with_parent(rows: 3, cols: 4) do |p|
             p.putstr(big, y: 0, x: 0)
             p.putstr(big, y: 1, x: 2)
@@ -916,8 +916,8 @@ RSpec.describe Notcurses::Plane do
         end
 
         it "un glifo stretto nell'ultima colonna e un glifo largo intero nelle ultime due restano dove sono" do
-          narrow = "a#{"\u{1D167}" * 1_500_000}"
-          wide = "漢#{"\u{1D167}" * 1_500_000}"
+          narrow = NcHelpers.big_egc("a")
+          wide = NcHelpers.big_egc("漢")
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr(narrow, y: 0, x: 2)
             p.putstr(wide, y: 1, x: 1)
@@ -1856,7 +1856,7 @@ RSpec.describe Notcurses::Plane do
       # (notcurses.c:998-1000), e quelli delle altre righe restavano nell'egcpool (16 MiB)
       it "gli EGC lunghi scritti da un callback sulla colonna in più non restano nell'egcpool" do
         scrolled do |p|
-          big = ->(base) { "#{base}#{"\u{1D167}" * 1_500_000}" } # 6 MB
+          big = NcHelpers.method(:big_egc) # 6 MB
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
             parent = child.parent
             [1, 2].each { |y| parent.putstr(big.call("x"), y: y, x: 6) } if parent.dims == [4, 7]
@@ -2336,7 +2336,7 @@ RSpec.describe Notcurses::Plane do
     # fallisce; contents sollevava PlaneError anche se il contenuto era intatto e at lo leggeva.
     it "contents legge gli EGC lunghi con l'egcpool pieno, come at (prima: PlaneError)" do
       with_parent(rows: 2, cols: 4) do |p|
-        big = "漢#{"\u{1D167}" * 1_500_000}" # 6 MB, due righe riempiono il pool
+        big = NcHelpers.big_egc("漢") # 6 MB, due righe riempiono il pool
         2.times { |y| p.putstr(big, y: y, x: 0) }
         expect(p.contents).to eq(big * 2)
         expect(p.contents).to eq([0, 1].map { |y| p.at(y: y, x: 0).egc }.join)
@@ -2595,10 +2595,10 @@ RSpec.describe Notcurses::Plane do
     # falliva con un messaggio che non nominava il pool (putegc: CellError "divide").
     it "putstr, putegc e puttext con un EGC che non entra nell'egcpool sollevano PlaneError (prima: ArgumentError)" do
       with_parent(rows: 3, cols: 8) do |p|
-        %w[a b].each_with_index { |c, y| p.putstr("#{c}#{"\u{1D167}" * 1_500_000}", y: y, x: 0) } # 12 MB nel pool
+        NcHelpers.fill_egcpool(p) # 12 MB nel pool
         before = p.contents
         # 6 MB ciascuno: con segni combinanti (Mn) e con soli segni di spaziatura (Mc, nessun candidato)
-        {combinanti: "c#{"\u{1D167}" * 1_500_000}", spaziatura: "क#{"ि" * 2_000_000}"}.each do |kind, egc|
+        {combinanti: NcHelpers.big_egc("c"), spaziatura: "क#{"ि" * 2_000_000}"}.each do |kind, egc|
           {putstr: ->(t) { p.putstr(t, y: 2, x: 0) }, putegc: ->(t) { p.putegc(t, y: 2, x: 0) },
            puttext: ->(t) { p.puttext(t, y: 2) }}.each do |name, write|
             error = begin
@@ -2725,7 +2725,7 @@ RSpec.describe Notcurses::Plane do
     # Review di ICH-533: il C rilascia l'EGC della cella che sovrascrive prima di copiare il nuovo, quindi un EGC lungo
     # su una cella con un EGC lungo entra anche con il pool pieno; il controllo prima della scrittura lo rifiutava.
     it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
-      {combinanti: ->(c) { "#{c}#{"\u{1D167}" * 1_500_000}" }, spaziatura: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
+      {combinanti: NcHelpers.method(:big_egc), spaziatura: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
         .each do |kind, big|
         with_parent(rows: 2, cols: 8) do |p|
           p.putstr(big.call("a"), y: 0, x: 0)
@@ -2741,7 +2741,7 @@ RSpec.describe Notcurses::Plane do
     # Review di ICH-533: il controllo prova un EGC alla volta; con più EGC lunghi nello stesso testo il C si ferma al
     # primo che non entra, e il messaggio non nominava il pool.
     it "con più EGC lunghi che insieme non entrano nell'egcpool il messaggio nomina il pool e l'EGC" do
-      big = ->(c) { "#{c}#{"\u{1D167}" * 1_500_000}" }
+      big = NcHelpers.method(:big_egc)
       with_parent(rows: 2, cols: 8) do |p|
         label = Regexp.escape("#{"c\u{1D167}\u{1D167}".inspect}... (6000001 byte)")
         expect { p.putstr(%w[a b c].map(&big).join(" "), y: 0, x: 0) }
@@ -3218,7 +3218,7 @@ RSpec.describe Notcurses::Plane do
     it "merge_down con un egcpool di dst senza spazio per le copie solleva PlaneError e lascia dst com'era (prima: EGC persi)" do
       with_parent(rows: 2, cols: 4) do |dst|
         src = dst.create_child(rows: 2, cols: 4)
-        big = "a#{"\u{1D167}" * 1_500_000}" # 6 MB
+        big = NcHelpers.big_egc("a") # 6 MB
         2.times { |y| dst.putstr(big, y: y, x: 0) }
         expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /egcpool/)
         expect(Array.new(2) { |y| dst.at(y: y, x: 0).egc.bytesize }).to eq([big.bytesize] * 2) # prima: [0, 0]
@@ -3601,7 +3601,7 @@ RSpec.describe Notcurses::Plane do
       # dst: con due EGC da 6 MB la copia non ci sta (limite di 16 MiB) e la lettura fallisce. Prima del fix
       # quei glifi restavano con la metà destra larga 0 (ICH-485).
       context "che notcurses non riesce a leggere (egcpool pieno)" do
-        let(:big) { "漢#{"\u{1D167}" * 1_500_000}" }
+        let(:big) { NcHelpers.big_egc("漢") }
 
         # dst 3x4 dopo la fusione di un piano con due glifi da 6 MB: "a" e il glifo nella riga 0, "WXYZ"
         # nella riga 1, il glifo nella riga 2. Il blocco gira subito prima della fusione.
@@ -3772,7 +3772,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       it "un riempimento che fallisce a metà svuota lo stesso l'altra metà (prima: \"XYZ\" dopo il PlaneError)" do
-        big = "e" + ("\u{1D167}" * 1_500_000) # le copie superano i 16 MiB dell'egcpool: il C si ferma a metà
+        big = NcHelpers.big_egc("e") # le copie superano i 16 MiB dell'egcpool: il C si ferma a metà
         # [righe con "ab漢", riempimento, riga della scrittura larga]
         {gradient: [1, ->(p) { p.gradient(big, 0, 0, 0, 0, rows: 1, cols: 3) }, 0],
          polyfill: [2, ->(p) { p.polyfill(big, y: 1, x: 2) }, 1]}.each do |name, (glyph_rows, fill, y)|
@@ -3795,7 +3795,7 @@ RSpec.describe Notcurses::Plane do
         polyfill: ->(q) { q.polyfill("x", y: 0, x: 2) }
       }.each do |name, fill|
         it "#{name} su un glifo largo che notcurses non riesce a leggere (egcpool pieno) lascia intatta la riga sotto" do
-          egc = "漢" + ("\u{1D167}" * 1_500_000)
+          egc = NcHelpers.big_egc("漢")
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr(egc, y: 0, x: 0)
             p.putstr(egc, y: 0, x: 2)
@@ -3812,7 +3812,7 @@ RSpec.describe Notcurses::Plane do
         # da ICH-582 la prova su una copia del piano lo rifiuta prima di cambiare il piano
         [
           [->(p) { p.gradient("e" + ("\u{1D167}" * 1_300_000), 0, 0, 0, 0, rows: 1, cols: 3) }, false],
-          [->(p) { p.gradient("e" + ("\u{1D167}" * 1_500_000), 0, 0, 0, 0, rows: 1, cols: 4) }, true]
+          [->(p) { p.gradient(NcHelpers.big_egc("e"), 0, 0, 0, 0, rows: 1, cols: 4) }, true]
         ].each do |fill, raises|
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr("ab漢", y: 0, x: 0)
@@ -4139,7 +4139,7 @@ RSpec.describe Notcurses::Plane do
           end
           # una bandiera con 3 milioni di segni combinanti: il secondo pezzo (6 MB) non entra nel pool, e prima
           # set_base teneva in silenzio il primo indicatore
-          long_flag = "#{flag}#{"\u{1D167}" * 1_500_000}"
+          long_flag = NcHelpers.big_egc(flag)
           [-> { p.putc(Notcurses::Cell.new(egc: long_flag), y: 2, x: 0) }, -> { p.set_base(egc: long_flag) }].each do |write|
             expect { write.call }.to raise_error(Notcurses::CellError) { |e| expect(e.message.bytesize).to be < 300 }
           end
