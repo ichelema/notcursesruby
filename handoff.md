@@ -5,31 +5,36 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #103 (lotto 66, gruppo BU, ICH-794), merge `c919b31`. ICH-794 è a Done, e la chiusura del
-  lotto è fatta. Il lotto non ha aperto issue nuove.
-- Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI della PR #103 sul suo ultimo commit `6a34ef3` è verde (run `50937691461`), e il merge ha lo stesso
-  albero. I commit dopo il merge sono solo `[skip ci]`.
-- Alla chiusura il checkout principale aveva modifiche non committate di un'altra sessione: `CLAUDE.md`, `README.md`,
-  `examples/demo.rb` e file nuovi in `examples/`. La chiusura non le ha toccate.
+- Ultimo merge su `master`: PR #103 (lotto 66, gruppo BU, ICH-794), merge `c919b31`. Dopo il merge `master` ha ricevuto
+  solo commit diretti su `examples/` e sui documenti.
+- ICH-717 è a Canceled: chiusa con le misure, senza codice e senza PR. Il suo commento su Linear ha il profilo e le
+  strade scartate. Dall'analisi è nata ICH-805, che è il lotto 67.
+- Nessun lotto in corso e nessuna PR aperta. Può restare il worktree vuoto `improvments+ICH-717`, senza commit: la
+  chiusura del lavoro è già fatta, manca solo la rimozione.
+- Ultima suite: la CI di `master` su `4f8f73f` è verde (run `50947494867`). I commit dopo sono solo `[skip ci]`.
 - Ultima versione rilasciata: `v0.2.3` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: in
   `Changed` le copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-737, ICH-789,
   ICH-745, ICH-669, ICH-639, ICH-683 e ICH-794.
 
 ## Prossimo passo
 
-1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md). Se
-   `git status` mostra ancora le modifiche in `examples/`, chiedi all'utente prima di toccarle.
-2. Esegui il passo 0 del lotto 67, gruppo AS (ICH-717, Performance Low: il costo di `Plane#putstr` su un testo enorme;
-   riga AS di [memory/workflow/piano.md](memory/workflow/piano.md) e
-   [memory/conoscenza/prestazioni.md](memory/conoscenza/prestazioni.md)). Il lotto 66 ha cambiato quei controlli: misura
-   di nuovo prima di spiegare la issue. Poi proponi:
+1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
+2. Se `git worktree list` mostra ancora `improvments+ICH-717`, proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-717
+   /trinity:workflow:5_remove-worktree improvments+ICH-717
    ```
 
-3. Dopo il lotto 67, il lotto 68 è il gruppo AX (ICH-734, `plane.rb` e `context.rb`).
+3. Esegui il passo 0 del lotto 67, gruppo BY (ICH-805, Performance Low: il tempo delle spec dell'egcpool in
+   `spec/notcurses/plane_spec.rb`; riga BY di [memory/workflow/piano.md](memory/workflow/piano.md) e «Test e coverage»
+   di [memory/conoscenza/lezioni.md](memory/conoscenza/lezioni.md)). Prima di spiegare la issue conta quante volte gira
+   ogni operazione nel file: la issue ha solo il costo di una operazione. Poi proponi:
+
+   ```text
+   /trinity:workflow:1_create-worktree master ICH-805
+   ```
+
+4. Dopo il lotto 67, il lotto 68 è il gruppo AX (ICH-734, `plane.rb` e `context.rb`).
 
 ## Decisioni che servono all'utente
 
