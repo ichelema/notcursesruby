@@ -541,7 +541,7 @@ module Notcurses
       cols = [FFI.ncplane_dim_x(@tree_plane.address_ptr) - FFI.ncplane_x(ptr), 1].max
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
 
-      Plane.area!(rows, cols)
+      Plane.area!(rows, cols, target: "il piano di una voce del Tree")
       rc = FFI.ncplane_resize_simple(ptr, rows, cols)
       Util.check!(rc, WidgetError, "ncplane_resize_simple")
     end
