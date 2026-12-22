@@ -113,11 +113,12 @@ All notable changes to notcursesruby. The format is based on
   look at the pieces that notcurses reads, so a longer text made of shorter characters is still written; after
   U+0600 notcurses reads all the following letters as one character. The widgets count the whole text, at most
   16,777,213 bytes. `CellError` suggests the composed form of a character only when that form fits. Measured on
-  Ruby 4.0.7: the writes of 80 columns, `putc`, `putegc` and `Cell.new` cost the same within 1.3 us per call;
+  Ruby 4.0.7: the writes of 80 columns, and `putc`, `putegc` and `Cell.new` with a short character, cost the same
+  within 1.3 us per call, and `putc` of a 5 MB character does not cost more (53 ms, 57 ms before);
   `check_text!` of a non-ASCII text over 16 MiB costs more, because notcurses reads it character by character
   down to the last 16 MiB: in the worst case measured, one `é` and 32 MiB of ASCII letters on one line, 15 s
-  instead of 1.3 s (9.9 s instead of 2.1 s for 32 MiB of `é`, 16 s instead of 11 s for `e` with U+0301). With the system out of memory the same
-  notcurses bug can still end the process, also with a shorter character.
+  instead of 1.3 s (9.9 s instead of 2.1 s for 32 MiB of `é`, 16 s instead of 11 s for `e` with U+0301).
+  With the system out of memory the same notcurses bug can still end the process, also with a shorter character.
 
 ## [0.2.3] - 2026-12-19
 
