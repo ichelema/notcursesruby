@@ -1661,8 +1661,8 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
-      it "dei piani creati con la FFI salta solo quello di nome copy figlio del piano in rotazione" do
-        expect_rotation_ok(<<~RUBY, checks: 3)
+      it "dei piani creati con la FFI salta solo quello non tracciato, di nome copy e legato al piano in rotazione" do
+        expect_rotation_ok(<<~RUBY, checks: 5)
           raw = lambda do |parent, name|
             title = FFI::MemoryPointer.from_string(name)
             opts = Notcurses::FFI::NcPlaneOptions.new
@@ -1673,10 +1673,28 @@ RSpec.describe Notcurses::Plane do
           other_name = raw.call(pl, 'altro')
           other_parent = raw.call(sentinel, 'copy')
           skipped = raw.call(pl, 'copy')
-          seen << (nc.top.to_ptr == skipped) # fuori dalla rotazione resta visibile
+          tracked = Notcurses::Plane.new(raw.call(pl, 'copy'))
+          seen << (tracked.below.to_ptr == skipped) # fuori dalla rotazione resta visibile
           child.set_resize_callback do
-            seen << (nc.top.to_ptr == other_parent) << (nc.top.below.to_ptr == other_name)
+            seen << nc.top.equal?(tracked) << sentinel.above.above.above.equal?(tracked)
+            seen << (tracked.below.to_ptr == other_parent) << (tracked.below.below.to_ptr == other_name)
           end
+        RUBY
+      end
+
+      # una radice è genitore di sé stessa (notcurses.c:631)
+      it "salta anche una radice non tracciata di nome copy mentre ruota" do
+        expect_rotation_ok(<<~RUBY, checks: 2)
+          title = FFI::MemoryPointer.from_string('copy')
+          opts = Notcurses::FFI::NcPlaneOptions.new
+          opts[:rows] = 10
+          opts[:cols] = 40
+          opts[:name] = title
+          root = Notcurses::Plane.new(Notcurses::FFI.ncpile_create(nc.to_ptr, opts), owned: false, tracked: false)
+          kid = root.create_child(rows: 1, cols: 1)
+          seen << (kid.below.to_ptr == root.to_ptr)
+          kid.set_resize_callback { seen << kid.below.nil? }
+          root.rotate_cw
         RUBY
       end
     end
