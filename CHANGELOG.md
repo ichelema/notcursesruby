@@ -148,7 +148,9 @@ All notable changes to notcursesruby. The format is based on
 - `Context#create_pile(margins:)` and `Visual#create_plane(margins:)` without `parent:` use the area of the last
   render of any pile too (ICH-759). After a terminal resize and the render of another pile, before `Context#render`,
   the new root had the old size, and in a context without margins its resize callback did not correct it. If the
-  resize to the new area fails, the root is destroyed and they raise `PlaneError` and `VisualError`. In that moment a
+  resize to the new area fails, the root is destroyed and they raise `PlaneError` and `VisualError`. If a signal handler
+  closes the context while `create_pile(margins:)` creates the root, it raises `ClosedError`, as `create_plane` already
+  did, instead of returning a closed `Plane`. After a resize of the terminal and before `Context#render` a
   blit sees the new size: for example `create_plane` with `blitter: :pixel`, `scale: :scale` and a `pxoffx:` can now
   raise the `VisualError` of a bitmap wider than the plane, as it already did after `Context#render`.
 - `Plane#resize_marginalized`, also as the `resize: :marginalized` callback, moves the plane back to its margins even
