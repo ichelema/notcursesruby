@@ -5,29 +5,26 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
 
 ## Stato
 
-- Ultimo merge su `master`: PR #103 (lotto 66, gruppo BU, ICH-794), merge `c919b31`. Dopo il merge `master` ha ricevuto
-  solo commit diretti su `examples/` e sui documenti.
-- ICH-717 è a Canceled: chiusa con le misure, senza codice e senza PR. Il suo commento su Linear ha il profilo e le
-  strade scartate. Dall'analisi è nata ICH-805, che è il lotto 67.
+- Ultimo merge su `master`: PR #104 (lotto 67, gruppo BY, ICH-805), merge `3016e9f`. ICH-805 è a Done.
 - Nessun lotto in corso: nessun worktree di lotto, nessun branch di lotto, nessuna PR aperta in questo repository.
-- Ultima suite: la CI di `master` su `4f8f73f` è verde (run `50947494867`). I commit dopo sono solo `[skip ci]`.
+- Ultima suite: la CI di `master` su `3016e9f` è verde (run `51022427660`). I commit dopo sono solo `[skip ci]`.
+- Dal lotto 67 è nata ICH-806 (messaggio «egcpool pieno» impreciso), in fondo al blocco `plane.rb` della coda.
 - Ultima versione rilasciata: `v0.2.3` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: in
   `Changed` le copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-737, ICH-789,
-  ICH-745, ICH-669, ICH-639, ICH-683 e ICH-794.
+  ICH-745, ICH-669, ICH-639, ICH-683 e ICH-794. Il lotto 67 non ha aggiunto voci, perché cambia solo `spec/`.
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 67, gruppo BY (ICH-805, Performance Low: il tempo delle spec dell'egcpool in
-   `spec/notcurses/plane_spec.rb`; riga BY di [memory/workflow/piano.md](memory/workflow/piano.md) e «Test e coverage»
-   di [memory/conoscenza/lezioni.md](memory/conoscenza/lezioni.md)). Prima di spiegare la issue conta quante volte gira
-   ogni operazione nel file: la issue ha solo il costo di una operazione. Poi proponi:
+2. Esegui il passo 0 del lotto 68, gruppo AX (ICH-734, Bug Low: il piano temporaneo della rotazione è fuori dalla
+   guardia, e un resize dal callback dà SIGSEGV; riga AX di [memory/workflow/piano.md](memory/workflow/piano.md)). Tocca
+   `plane.rb` e `context.rb`; la strada è da scegliere con l'utente (regola 14). Poi proponi:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-805
+   /trinity:workflow:1_create-worktree master ICH-734
    ```
 
-3. Dopo il lotto 67, il lotto 68 è il gruppo AX (ICH-734, `plane.rb` e `context.rb`).
+3. Dopo il lotto 68, il lotto 69 è il gruppo BG (ICH-759 e ICH-760, `Plane#resize_marginalized`).
 
 ## Decisioni che servono all'utente
 
