@@ -753,10 +753,9 @@ module Notcurses
     # @raise [ClosedError] se il contesto è chiuso
     def area_dims
       Guard.run do
-        ptr = to_ptr
         return dims unless Util.private_layouts?
 
-        st = Internals.new(ptr)
+        st = Internals.new(to_ptr)
         area = [st[:lfdimy], st[:lfdimx]]
         area.include?(0) ? dims : area
       end
