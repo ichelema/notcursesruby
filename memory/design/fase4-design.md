@@ -40,7 +40,7 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 `git ls-files` includerebbe anche file tracciati che non servono. Un pattern esplicito esclude per costruzione i
 submodule, `spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.md`.
 
-**`examples/demo.rb`:** incluso (utente). Il README lo cita con `gem contents notcursesruby`.
+**`examples/demo.rb`:** incluso (utente). Il README lo cita nella sezione `Examples`, con `ruby -Ilib examples/demo.rb`.
 
 **`.yardopts` nella gem:** incluso, così `yard doc` e `yard server --gems` sulla gem installata usano la stessa
 configurazione del repository.
@@ -62,7 +62,7 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
 
 | File | Contenuto |
 | --- | --- |
-| `README.md` | per gli utenti: dipendenze di sistema, installazione, due esempi (`Context.open` e `Notcurses::UI::App`), limiti noti, compatibilità, come generare la documentazione e la coverage |
+| `README.md` | per gli utenti, breve, sul modello di `wholeable`: funzioni, requisiti, installazione, un esempio per modalità, tabella degli esempi, prestazioni di Fiber e Ractor, sviluppo, test e coverage |
 | `LICENSE` | testo completo di Apache-2.0 |
 | `NOTICE` | attribuzione a notcurses (titolari da `notcurses/COPYRIGHT`, Apache-2.0) per il layer FFI generato dagli header e per il C nei commenti; notcurses non ha un proprio NOTICE. La parte MIT di `notcurses/COPYRIGHT` riguarda solo `src/fetch/ncart.c`, che il binding non usa |
 | `CHANGELOG.md` | formato Keep a Changelog; prima versione 0.1.0 con le Fasi 1–3 e ICH-229 |
@@ -70,13 +70,14 @@ Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
 - Intestazione di due righe: nei file Markdown come commento HTML (`<!-- ... -->`), invisibile nel rendering; nel
   workflow YAML con `#`. `LICENSE`, `NOTICE` e `.yardopts` non hanno una sintassi per i commenti: nessuna
   intestazione.
-- **Dipendenze di sistema nel README:**
+- **Dipendenze di sistema** (il README dà solo le versioni di Ruby e di notcurses):
   - Arch Linux: `pacman -S notcurses` (provato, 3.0.18-1);
   - Ubuntu: `apt install libnotcurses3 libnotcurses-core3` (27.04, non provata; Ubuntu 26.04 LTS e 26.10 hanno la
     3.0.17, non supportata); Ubuntu 24.04 ha 3.0.7, non supportata; il pacchetto Debian non contiene
     `libnotcurses-ffi.so.3`, che serve solo alla spec differenziale;
-  - Fedora e macOS (Homebrew): i nomi e lo stato delle prove sono nel `README.md` e in
-    [fase5-design.md](fase5-design.md);
+  - Fedora: `dnf install notcurses` (rawhide, non provata; Fedora 44 e 45 hanno la 3.0.17, non supportata);
+  - macOS (Homebrew): `brew install notcurses` (3.0.18, non provata; il wrapper precedente è stato provato con la
+    3.0.17_1 su macOS 26.5, Apple Silicon: [fase5-design.md](fase5-design.md));
   - Windows: non supportato (nomi `.dll` assenti in `ffi_lib`).
 - `RICONSEGNA.md` era la documentazione interna; è stato rimosso il 2026-11-23 (`git show 50e9edb:RICONSEGNA.md`).
 

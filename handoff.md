@@ -34,8 +34,6 @@ Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima session
 
 ## Decisioni che servono all'utente
 
-- `README.md` ha modifiche dell'utente non committate nel checkout principale (al 2026-12-22, dopo il lotto 69): non
-  toccarle. Vanno committate o annullate prima della prossima chiusura di un lotto, che chiede `git status` vuoto.
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
 - Quando conviene: un rilascio con le voci di `[Unreleased]` (`/trinity:github-pr-release`).
