@@ -140,6 +140,12 @@ For the frame rate, with the time and the data of each frame (a plasma in cells 
 ruby -Ilib examples/test_fps.rb
 ```
 
+A Markdown viewer in the style of glow, with highlighted Ruby code and inline images. Without a file it shows `examples/markdown.md`:
+
+```sh
+ruby -Ilib examples/markdown.rb [file.md]
+```
+
 One example per widget, after the programs in `src/poc` of notcurses:
 
 ```sh
