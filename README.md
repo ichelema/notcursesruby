@@ -145,6 +145,7 @@ ruby -Ilib examples/demo/app.rb
 | [info](examples/info) | what notcurses knows about the terminal, like `notcurses-info` |
 | [test_fps](examples/test_fps) | the frame rate, with the time and the data of each frame |
 | [markdown](examples/markdown) | a Markdown viewer with highlighted Ruby code and inline images |
+| [video](examples/video) | a video player for every format that FFmpeg reads |
 | [menu](examples/menu), [selector](examples/selector), [multiselect](examples/multiselect), [tabbed](examples/tabbed), [tree](examples/tree) | one widget each |
 
 ## Performance
