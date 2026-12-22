@@ -533,6 +533,87 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # Plane#resize rilancia l'eccezione del callback di un figlio dopo il resize del C: prima del fix il piano restava
+    # con le misure nuove nella posizione vecchia.
+    describe "resize_marginalized con un resize che solleva (ICH-760)" do
+      # genitore 10x20, piano con margini 6x14 portato in (5, 5) e il figlio che riceve il callback
+      def with_marginalized(resize: :marginalized)
+        with_parent do |p|
+          m = p.create_child(margins: [1, 2, 3, 4], resize: resize)
+          yield p, m.move(5, 5), m.create_child(rows: 1, cols: 1)
+        end
+      end
+
+      it "il piano torna ai margini e l'eccezione esce dal metodo che ha causato il resize" do
+        with_marginalized do |p, m, child|
+          child.set_resize_callback { raise "dal figlio" }
+          expect { p.resize(12, 30) }.to raise_error(RuntimeError, "dal figlio")
+          expect([m.dims, m.yx, nc.callback_errors]).to eq([[8, 24], [1, 4], []])
+        end
+        with_marginalized(resize: nil) do |p, m, child|
+          child.set_resize_callback { raise "dal figlio" }
+          p.resize(12, 30)
+          expect { m.resize_marginalized }.to raise_error(RuntimeError, "dal figlio")
+          expect([m.dims, m.yx, nc.callback_errors]).to eq([[8, 24], [1, 4], []])
+        end
+      end
+
+      it "i margini vincono sul move del callback di un figlio, che vede la posizione di prima, con e senza eccezione" do
+        [nil, "dal figlio"].each do |message|
+          with_marginalized do |p, m, child|
+            seen = []
+            child.set_resize_callback do
+              seen << [m.dims, m.yx]
+              m.move(7, 7)
+              raise message if message
+            end
+            message ? expect { p.resize(12, 30) }.to(raise_error(message)) : p.resize(12, 30)
+            expect(seen).to eq([[[8, 24], [5, 5]]])
+            expect([m.dims, m.yx]).to eq([[8, 24], [1, 4]])
+          end
+        end
+      end
+
+      it "se il C rifiuta il resize il piano torna ai margini con la misura di prima, e una seconda chiamata la completa" do
+        with_marginalized(resize: nil) do |p, m, _child|
+          p.resize(12, 30)
+          results = [-1]
+          allow(Notcurses::FFI).to receive(:ncplane_resize_simple).and_wrap_original do |original, *args|
+            results.shift || original.call(*args)
+          end
+          expect { m.resize_marginalized }.to raise_error(Notcurses::PlaneError, /ncplane_resize_simple/)
+          expect([m.dims, m.yx]).to eq([[6, 14], [1, 4]])
+          expect(m.resize_marginalized).to equal(m)
+          expect([m.dims, m.yx]).to eq([[8, 24], [1, 4]])
+        end
+      end
+
+      it "un Interrupt al ritorno del resize non lascia il piano fuori dai margini" do
+        with_marginalized(resize: nil) do |p, m, _child|
+          p.resize(12, 30)
+          allow(Notcurses::FFI).to receive(:ncplane_resize_simple).and_wrap_original do |original, *args|
+            original.call(*args)
+            raise Interrupt
+          end
+          expect { m.resize_marginalized }.to raise_error(Interrupt)
+          expect([m.dims, m.yx]).to eq([[8, 24], [1, 4]])
+        end
+      end
+
+      it "con il piano in rotazione il resize è rifiutato e il piano torna ai margini" do
+        with_marginalized do |p, m, child|
+          resized = false
+          child.set_resize_callback do
+            p.resize(12, 30) unless resized
+            resized = true
+          end
+          expect { m.rotate_cw }.to raise_error(Notcurses::PlaneError, /Plane#resize durante Plane#rotate_cw/)
+          expect([m.dims, m.yx]).to eq([[7, 12], [1, 4]])
+          expect([m.resize_marginalized.dims, m.yx]).to eq([[8, 24], [1, 4]])
+        end
+      end
+    end
+
     it "throw e return nel callback non attraversano il C: LocalJumpError dal metodo che ha causato il resize" do
       with_parent do |p|
         calls = []

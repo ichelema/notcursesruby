@@ -3353,6 +3353,26 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       end
     end
 
+    it "l'eccezione del callback di un figlio esce da render_pile e la radice ha misure e posizione nuove (ICH-760)" do
+      expect_lines(root_margins_script(nil) + <<~'RUBY', "render_pile: boom", "radice: ok", "poi render_pile: ok")
+          root = nc.create_pile(margins: M, resize: :marginalized)
+          root.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
+          root.render_pile
+          root.move(5, 5)
+          slave.winsize = [30, 100]
+          begin
+            root.render_pile
+          rescue RuntimeError => e
+            puts "render_pile: #{e.message}"
+          end
+          show.call('radice', root)
+          root.render_pile
+          show.call('poi render_pile', root)
+        end
+        puts 'fine'
+      RUBY
+    end
+
     # Il C dà a una radice nuova l'area dello stdplane (notcurses.c:595-605) e alla sua pila le misure nuove
     # (notcurses.c:525-526): senza margini del contesto il callback non parte più, e la misura vecchia resterebbe.
     {"senza margini del contesto" => nil, "con i margini del contesto" => [1, 2, 3, 4]}.each do |name, ctx|

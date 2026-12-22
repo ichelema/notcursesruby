@@ -151,6 +151,11 @@ All notable changes to notcursesruby. The format is based on
   resize to the new area fails, the root is destroyed and they raise `PlaneError` and `VisualError`. In that moment a
   blit sees the new size: for example `create_plane` with `blitter: :pixel`, `scale: :scale` and a `pxoffx:` can now
   raise the `VisualError` of a bitmap wider than the plane, as it already did after `Context#render`.
+- `Plane#resize_marginalized`, also as the `resize: :marginalized` callback, moves the plane back to its margins even
+  when the resize raises (ICH-760). With an exception in the resize callback of a child the plane had the new size in
+  the old position until the next call. The first exception still comes out of the method that caused the resize. The
+  move also runs when the resize is rejected, for example during a rotation of the plane: the plane keeps its size and
+  the method raises `PlaneError` as before.
 
 ## [0.2.3] - 2026-12-19
 
