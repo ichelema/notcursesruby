@@ -156,6 +156,16 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
           expect(poolsize.call(p)).to eq(0), name
         end
       end
+      # nccell_prime carica sul piano il primo pezzo (la scrittura vera); i pezzi del messaggio no
+      with_plane do |p|
+        expect { p.putc(Notcurses::Cell.new(egc: divided)) }.to raise_error(Notcurses::CellError, /largo 0/)
+        expect(poolsize.call(p)).to be <= 8192
+      end
+      # un testo lungo di segmenti corti si misura sul piano: al più il primo blocco dell'egcpool (egcpool.h:35)
+      with_plane do |p|
+        expect { p.putstr("a#{"\u0301" * 4_095}\u3164", y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect(poolsize.call(p)).to be <= 8192
+      end
       with_plane do |p|
         Notcurses::Reader.open(p) do |reader|
           expect { reader.write(long) }.to raise_error(ArgumentError, /egcpool/)

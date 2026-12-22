@@ -4347,11 +4347,13 @@ module Notcurses
     # come String lo copierebbe a ogni pezzo, con un tempo che cresce con il
     # quadrato dei pezzi (ICH-683). Il C vede al più {Util::MAX_EGC_BYTES} byte
     # per volta: un pezzo più lungo non entra mai nell'egcpool, e con il pool
-    # vuoto il processo terminerebbe con SIGSEGV. Un testo di SPARE_BYTES byte
+    # vuoto il processo terminerebbe con SIGSEGV. Uno str di SPARE_BYTES byte
     # o più si carica subito sul piano temporaneo: la misura di un testo che
     # poi è rifiutato farebbe crescere l'egcpool di ptr, fino a 16 MiB, e
-    # resterebbe così fino a un erase (ICH-794). Un testo più corto entra nei
-    # primi SPARE_BYTES byte del pool, e non vale il costo di un piano.
+    # resterebbe così fino a un erase (ICH-794). Uno str più corto (anche un
+    # segmento di un testo lungo) entra nei primi SPARE_BYTES byte del pool,
+    # quelli che alloca ogni EGC di più di 4 byte, e non vale il costo di un
+    # piano.
     # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
     #   un pezzo; il valore del break, se il blocco esce con break
     # @raise [ArgumentError] se un pezzo non entra in nessun egcpool (più di
