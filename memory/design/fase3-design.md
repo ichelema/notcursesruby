@@ -30,7 +30,7 @@ Tutto sta in `Notcurses::UI` (D1): il modulo separa il framework Ruby dai wrappe
 | `lib/notcurses/ui/component.rb` | modulo `Component`, costanti `FOCUSED_CHANNELS` e `FIELD_CHANNELS`, helper privato `Text` (controllo, taglio e a capo del testo) |
 | `lib/notcurses/ui/container.rb` | `Container` |
 | `lib/notcurses/ui/label.rb`, `button.rb`, `text_input.rb`, `list_view.rb`, `log_view.rb`, `dialog.rb` | i widget |
-| `examples/demo.rb` | prova manuale su un terminale vero (D4) |
+| `examples/demo/app.rb` | prova manuale su un terminale vero (D4) |
 
 `lib/notcurses.rb` richiede `notcurses/ui` dopo gli altri file.
 
@@ -411,7 +411,7 @@ scelta riguardava le regioni lette da un piano.
 | D1 | Namespace | `Notcurses::UI` | tutto in `Notcurses` |
 | D2 | Handler | blocchi con i valori esistenti (`Input`, `rows, cols`, `Timer`) | classi evento dedicate (`KeyEvent`, `MouseEvent`, `ResizeEvent`) |
 | D3 | Widget | i 6 della sezione 4 in Ruby, più `LogView` | sopra `Reader` (più righe) e `Selector`; un sottoinsieme |
-| D4 | Esempio per la prova manuale | `examples/demo.rb` | nessun esempio |
+| D4 | Esempio per la prova manuale | `examples/demo/app.rb` | nessun esempio |
 | D5 | Notazione dei tasti | keyword: `on_key('c', ctrl: true)`, `on_key(Key::TAB, shift: true)` | stringhe: `on_key('Ctrl+C')`, `'Shift+Tab'`, `'F5'` |
 | D6 | Stato del contesto | `Context#drain_input?` e `#no_winch_sighandler?` (cambio della Fase 2) | keyword `input:` e `trap_winch:` di `EventLoop.new` |
 | D7 | Ctrl-C | `run` restituisce `:interrupt` | `run` rilancia `Interrupt` dopo la pulizia |

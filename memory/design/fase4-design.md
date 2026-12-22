@@ -34,13 +34,14 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 | dipendenze runtime | solo `ffi`, `~> 1.16` | regola 10, stessa versione del `Gemfile` |
 | `requirements` | `notcurses 3.0.18 (libnotcurses.so.3, libnotcurses-core.so.3)` | il layer FFI chiama `attach_function` al caricamento: con una 3.0.x più vecchia un simbolo può mancare e il `require` fallisce |
 | `metadata` | `source_code_uri`, `changelog_uri`, `rubygems_mfa_required = 'true'` | `homepage_uri` coincide con `source_code_uri` e RubyGems avvisa che mostrerà solo il primo, quindi è omesso e `spec.homepage` copre il campo; niente `documentation_uri` (nessuna pubblicazione) |
-| `files` | `Dir.glob` con `base: __dir__`: `lib/**/*.rb`, `examples/*.rb`, `README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `.yardopts` | vedi sotto |
+| `files` | `Dir.glob` con `base: __dir__`: `lib/**/*.rb`, `examples/**/*.rb`, `README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `.yardopts` | vedi sotto |
 
 **Perché `Dir.glob` e non `git ls-files`:** la gem si costruisce anche da un tarball o da una copia senza `.git`, e
 `git ls-files` includerebbe anche file tracciati che non servono. Un pattern esplicito esclude per costruzione i
 submodule, `spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.md`.
 
-**`examples/demo.rb`:** incluso (utente). Il README lo cita nella sezione `Examples`, con `ruby -Ilib examples/demo.rb`.
+**`examples/demo/app.rb`:** incluso (utente). Il README lo cita nella sezione `Examples`, con
+`ruby -Ilib examples/demo/app.rb`. I `README.md`, le GIF e gli script di registrazione degli esempi restano fuori.
 
 **`.yardopts` nella gem:** incluso, così `yard doc` e `yard server --gems` sulla gem installata usano la stessa
 configurazione del repository.
