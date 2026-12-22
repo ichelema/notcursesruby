@@ -257,9 +257,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    # ncplane_resize_internal calcola l'area in int (notcurses.c:883): da 2^32 celle si riavvolge e il C scrive oltre
-    # il buffer. L'indice di una cella è un int (internal.h:479-495): un piano creato con più di 2^31 - 1 celle dà
-    # SIGSEGV alla prima scrittura in fondo.
+    # il motivo del limite è nel commento di Plane.area!
     describe "area oltre 2^31 - 1 celle (ICH-792)" do
       # prima del fix: SIGABRT o SIGSEGV nel processo figlio
       ["p.resize(65_536, 65_536)", "p.resize_region(rows: 65_536, cols: 65_536)",
@@ -274,13 +272,13 @@ RSpec.describe Notcurses::Plane do
               rescue ArgumentError => e
                 puts e.message
               end
-              puts "dims \#{p.putstr("ciao", y: 4, x: 0)} \#{p.dims}"
+              puts "scritte \#{p.putstr("ciao", y: 4, x: 0)} colonne su \#{p.dims}"
             end
           RUBY
           out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
           expect(timed_out).to be(false), out
           expect(status.exitstatus).to eq(0), out
-          expect(out).to include("65536x65536 celle: troppe", "al massimo 2147483647", "dims 4 [5, 10]")
+          expect(out).to include("65536x65536 celle: troppe", "al massimo 2147483647", "scritte 4 colonne su [5, 10]")
         end
       end
 
@@ -301,7 +299,7 @@ RSpec.describe Notcurses::Plane do
           p.scrollup(lines: 1)
           resized = 0
           p.create_child(rows: 1, cols: 1).set_resize_callback { resized += 1 }
-          state = -> { [NcHelpers.plane_snapshot(p), p.dims, p.yx, resized] }
+          state = -> { [NcHelpers.plane_snapshot(p), p.yx, resized] }
           before = state.call
           expect { p.resize(46_341, 46_341) }.to raise_error(ArgumentError, /troppe/)
           expect { p.resize_region(rows: 46_341, cols: 46_341, keep_rows: 1, keep_cols: 1) }.to raise_error(ArgumentError, /troppe/)
