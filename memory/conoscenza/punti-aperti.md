@@ -10,6 +10,12 @@ voce.
   (`in.c:2556-2558`, «FIXME smask?») mentre alcune spec mandano segnali al processo, oppure una gara su Darwin fra
   `pthread_cancel` e `poll`. Alla prossima occorrenza traccia inizio e fine di ogni esempio e prendi `sample <pid> 2`
   durante il blocco.
+- **Celle nuove non azzerate in un resize da almeno 2^28 celle, dedotto dal C.** Nel ramo `realloc` di
+  `ncplane_resize_internal` (colonne invariate e larghezza intera conservata) `tozorch` è un `unsigned`
+  (`notcurses.c:965`): da 4 GiB di celle nuove la misura è troncata e la `memset` ne azzera solo una parte. Con glibc
+  le celle risultano zero, perché le pagine sono nuove (letto con 2^28 + 512 celle, anche con
+  `glibc.malloc.mmap_max=0`, 2026-12-22); con un altro allocatore potrebbero essere sporche. Il limite di `Plane.area!`
+  non lo copre: dipende dalle celle aggiunte, non dall'area.
 
 ## Spec instabili
 
