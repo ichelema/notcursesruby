@@ -131,6 +131,11 @@ All notable changes to notcursesruby. The format is based on
   down to the last 16 MiB: in the worst case measured, one `é` and 32 MiB of ASCII letters on one line, 15 s
   instead of 1.3 s (9.9 s instead of 2.1 s for 32 MiB of `é`, 16 s instead of 11 s for `e` with U+0301).
   With the system out of memory the same notcurses bug can still end the process, also with a shorter character.
+- During `Plane#rotate_cw` and `#rotate_ccw`, a resize callback can no longer reach the temporary plane of
+  notcurses (ICH-734). It was the top of the pile, so `Context#top.resize` in the callback made notcurses read past
+  its framebuffer (SIGSEGV), and a reference kept after the rotation read freed memory. `Context#top`, `#bottom`,
+  `Plane#pile_top`, `#pile_bottom`, `#above` and `#below` now skip it and return the next plane; so does
+  `UI::App#component_at`, which uses them. A plane of yours named `copy` is still returned.
 
 ## [0.2.3] - 2026-12-19
 

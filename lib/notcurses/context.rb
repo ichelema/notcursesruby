@@ -680,15 +680,18 @@ module Notcurses
       end
     end
 
-    # Piano in cima alla pila dello stdplane (+notcurses_top+).
+    # Piano in cima alla pila dello stdplane (+notcurses_top+). Durante una
+    # rotazione salta il piano temporaneo di notcurses (vedi
+    # {Plane#rotate_cw}).
     # @return [Plane]
     # @raise [ClosedError] se il contesto è chiuso
-    def top = Guard.run { plane_for(FFI.notcurses_top(to_ptr)) }
+    def top = Guard.run { plane_in_pile(FFI.notcurses_top(to_ptr), :below) }
 
-    # Piano in fondo alla pila dello stdplane (+notcurses_bottom+).
+    # Piano in fondo alla pila dello stdplane (+notcurses_bottom+). Durante una
+    # rotazione salta il piano temporaneo, come {#top}.
     # @return [Plane]
     # @raise [ClosedError] se il contesto è chiuso
-    def bottom = Guard.run { plane_for(FFI.notcurses_bottom(to_ptr)) }
+    def bottom = Guard.run { plane_in_pile(FFI.notcurses_bottom(to_ptr), :above) }
 
     # Dimensioni dell'area di rendering (+notcurses_term_dim_yx+): il terminale
     # meno i margini, come lo stdplane. Il valore cambia solo con {#render} o
@@ -1501,6 +1504,23 @@ module Notcurses
       tracked_plane(ptr.address) || Plane.new(ptr, owned: false, context: self, tracked: false)
     end
 
+    # Come {#plane_for}, per un puntatore letto dallo z-order: salta i piani
+    # temporanei delle rotazioni in corso (ICH-734). Nel callback di resize di
+    # un figlio il piano temporaneo è nella pila; rotate_merge ne legge poi il
+    # framebuffer con le dimensioni di prima (fill.c:445-451) e il C lo
+    # distrugge (fill.c:512, 540): un resize farebbe leggere oltre il buffer, e
+    # un Plane salvato userebbe memoria liberata.
+    # @api private
+    # @param ptr [::FFI::Pointer] ncplane* o NULL
+    # @param toward [Symbol] :below o :above, il verso in cui cercare il piano successivo
+    # @return [Plane, nil] nil se non ci sono altri piani in quel verso
+    def plane_in_pile(ptr, toward)
+      while rotation_copy?(ptr)
+        ptr = (toward == :below) ? FFI.ncplane_below(ptr) : FFI.ncplane_above(ptr)
+      end
+      plane_for(ptr)
+    end
+
     # Solleva se il piano è in rotazione: un resize o una seconda rotazione
     # dallo stesso piano corromperebbe il framebuffer. Il resize invoca i
     # callback dei figli (notcurses.c:807-815, 1009) e rotate_merge copia con le
@@ -1624,6 +1644,15 @@ module Notcurses
     end
 
     private
+
+    # true per il piano temporaneo di una rotazione in corso: rotate_plane lo
+    # crea figlio del piano in rotazione e di nome "copy" (fill.c:473-481). Un
+    # piano tracciato è dell'utente, anche con quel nome.
+    def rotation_copy?(ptr)
+      return false if @rotating.empty? || ptr.null? || tracked_plane(ptr.address)
+
+      @rotating.key?(FFI.ncplane_parent(ptr).address) && Util.take_string(FFI.ncplane_name(ptr)) == "copy"
+    end
 
     # {#drop_planes} eseguito subito.
     def drop_planes_now
