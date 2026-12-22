@@ -10,6 +10,15 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- `UI::Button` has the look of the Lip Gloss (Bubble Tea) buttons: the label on one colored row in the middle of the
+  plane, with 3 spaces on each side (fewer on a narrow plane), instead of a border or `[ label ]`. The default colors
+  are the new `Button::CHANNELS` (cream on gray) and, with the focus, `Button::ACTIVE_CHANNELS` (cream on pink, with
+  the label underlined) instead of `UI::FOCUSED_CHANNELS`; the rest of the plane shows the background of the
+  container. The buttons of a `Dialog` have the same look: the dialog can be wider, and its `channels:` no longer
+  color the buttons.
+
 ### Fixed
 
 - User objects no longer run code between the read of a C pointer and the C call, nor reach the C call

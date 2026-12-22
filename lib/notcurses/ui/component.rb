@@ -4,8 +4,8 @@
 
 module Notcurses
   module UI
-    # Colori dei componenti con il focus (e della voce scelta di un
-    # {ListView} con il focus): bianco su blu, leggibili su un terminale
+    # Colori dei componenti con il focus, tranne {Button} (e della voce scelta
+    # di un {ListView} con il focus): bianco su blu, leggibili su un terminale
     # chiaro e su uno scuro.
     FOCUSED_CHANNELS = Channels.rgb(0xff, 0xff, 0xff, 0x00, 0x5f, 0xaf)
 
