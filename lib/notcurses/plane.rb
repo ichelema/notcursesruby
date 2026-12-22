@@ -771,8 +771,8 @@ module Notcurses
     #   nativo di un figlio (il resize resta applicato)
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     # @raise [TypeError, ArgumentError] se rows o cols non sono validi, o se il
-    #   piano avrebbe più di 2^31 - 1 celle (rows * cols): il C ne sbaglia l'area
-    #   e scrive oltre il buffer. Il piano resta com'era
+    #   piano avrebbe più di 2^31 - 1 celle (rows * cols): il C calcola l'area in
+    #   un int, e da 2^32 celle scrive oltre il buffer. Il piano resta com'era
     # @raise [ClosedError] se il piano è chiuso
     def resize(rows, cols)
       Guard.run do
