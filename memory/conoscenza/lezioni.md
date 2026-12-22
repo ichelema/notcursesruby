@@ -299,6 +299,11 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 - Una spec che deve vedere il rilascio di un EGC dall'egcpool riempie il pool con due EGC da 6 MB (`NcHelpers.big_egc`)
   e ne scrive un terzo dopo l'operazione: con un solo EGC di pochi byte nel pool la spec resta verde anche senza
   `nccell_release`, perché una cella azzerata sembra rilasciata.
+- `heap_check` (`MALLOC_CHECK_=3`) non segnala una lettura oltre un buffer: con ICH-734 sul codice sbagliato usciva
+  con 0 o in crash secondo lo script, e senza `heap_check` il SIGSEGV arrivava 2 volte su 3. Per una lettura la spec
+  controlla un fatto deterministico, per esempio quale piano vede il callback e su quale cade il resize. Se controlla
+  il contenuto dopo una rotazione, serve un colore di testo non di default: con quello di default `█` ruota in celle
+  vuote (`rotate_output`, `fill.c`).
 - Una spec di una `free` con l'allocatore sbagliato (`heap_check`, `libc_malloc_debug`) libera blocchi oltre i 1032
   byte: sotto la soglia glibc 2.44 mette il blocco nella tcache senza controlli, e l'abort dipende dall'heap. Con 2000
   byte l'abort arriva alla prima `free` (`free(): invalid next size (normal)`), su Ruby 3.1–4.0. Prova la spec anche
@@ -443,8 +448,8 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   `Context#check_not_rotating!` e poi chiama la stessa funzione C; `:realign` resta nativo perché sposta soltanto. Una
   guardia nuova va accompagnata dalla caccia ai percorsi C che la bypassano: resizecb nativi, blit e stream `:pixel`
   (ICH-681), widget (ICH-735) e piani che il C crea durante la chiamata, come il piano temporaneo `copy` della rotazione
-  (ICH-734). Una spec con un callback di resize controlla che il callback sia partito: un piano R x 2R ruota nelle
-  stesse dimensioni e il C non chiama i callback (`notcurses.c:870-873`).
+  (ICH-734, nascosto dal lotto 68). Una spec con un callback di resize controlla che il callback sia partito: un piano
+  R x 2R ruota nelle stesse dimensioni e il C non chiama i callback (`notcurses.c:870-873`).
 - Widget `Tabbed`, `Tree` e `Menu`:
   - `Tabbed` (ICH-220): l'intestazione segue il resize del piano al `redraw` successivo, non al resize stesso. Il
     wrapper non mette un callback di resize sul piano del chiamante.
@@ -620,6 +625,13 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
     `max_partial_bytes:`, che non è mai uscita in una release. Vale per ogni riga, finita o no: due limiti diversi non
     hanno una configurazione coerente, perché la riga non finita è già tagliata a ogni `append`. Oltre il limite restano
     gli ultimi byte del testo dopo l'ultimo `"\r"`; scartato tenere l'inizio della riga.
+- Piano temporaneo `copy` della rotazione (ICH-734): i sei metodi dello z-order lo saltano e danno il piano successivo
+  nella stessa direzione, senza errori. Il wrapper lo riconosce da tre condizioni (non tracciato, genitore C in
+  `@rotating`, nome `"copy"`), quindi salta anche un piano della FFI raw che le soddisfa. Scartati: il `PlaneError` su
+  resize, rotazione e blit di `copy` (un callback che ridimensiona tutti i piani della pila riceve un errore per un
+  piano non suo, e i riferimenti salvati vanno invalidati a ogni rotazione); nascondere e in più rifiutare (chi ha il
+  puntatore FFI può chiamare il C); la guardia su tutti i figli del piano in rotazione (un figlio non ridimensiona più
+  sé stesso).
 - Blit e stream `:pixel` su un piano esistente:
   - ICH-681: sul piano in rotazione il blit `:pixel` è rifiutato prima del C con il `PlaneError` di
     `Context#check_not_rotating!` (`Visual::Internal.keeping_glyphs_whole`), e `Visual#stream` ha la sua guardia
@@ -735,6 +747,9 @@ preparare una review e per correggere i finding.
   Ractor semplice invece che con il corpo del prototipo, senza contesto invece che con il contesto aperto di
   un'applicazione, con una fase fissa invece che variabile. Un fatto detto all'utente durante una scelta va provato
   prima: il backtrace delle eccezioni copiate era dato per presente, ed era vuoto.
+- Un testo che dice quali oggetti segue o salta un metodo (YARD, `CHANGELOG`) scrive la condizione che il codice
+  controlla, non un elenco di esempi: con ICH-734 «creato con il wrapper» e «creato con la FFI» erano falsi per un piano
+  della FFI passato a `Plane.new`, e la frase ha chiesto due giri di fix.
 - I costi di una scelta si misurano nella configurazione del design, e ogni fatto si prova anche nel caso sfavorevole,
   per esempio un buffer pieno o un terminale fermo: nello studio ICH-602 i costi dati all'utente venivano dal modo
   `blocking` e non dal modo `gate`, e l'utente ha dovuto confermare la scelta di nuovo. Dopo ogni decisione dell'utente
