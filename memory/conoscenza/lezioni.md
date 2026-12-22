@@ -174,6 +174,10 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Test e coverage
 
+- La spec di un limite su un prodotto (righe per colonne) usa misure asimmetriche nei due versi, per esempio 2 x 2^30 e
+  2^30 x 2, in ogni metodo che fa il controllo: con le sole misure quadrate restavano verdi 5 mutanti su 7 che passavano
+  due volte lo stesso argomento (ICH-792). Fra 2^31 e 2^32 - 1 celle il C fallisce senza scrivere: quelle misure girano
+  nel processo di rspec anche senza il fix; da 2^32 serve un processo figlio.
 - Una spec di un crash all'uscita del processo dipende da una corsa (ICH-737): il thread C deve girare fra il `dlclose`
   della pulizia e la fine del processo, e sotto carico spesso non ci arriva. La spec ripete il figlio 3 volte, e una
   spec unitaria controlla in modo deterministico il meccanismo del fix (i flag del `dlopen`): il mutante senza
@@ -387,6 +391,12 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Scelte di design chiuse
 
+- Limite dell'area di un piano (ICH-792): 2^31 - 1 celle, con l'`ArgumentError` di `Plane.area!` prima del C. Vale anche
+  nella creazione, dove il C sbaglia l'indice di una cella e non l'area, e nel piano intermedio di
+  `Plane#resize_region`, che vicino al limite può far rifiutare misure finali valide. Scartati: `PlaneError`, perché un
+  argomento sbagliato avrebbe una classe diversa dagli altri; la creazione senza controllo. In `Tree` una voce rifiutata
+  resta nella colonna in cui il blocco l'ha spostata, e la toglie `Tree#delete`: scartato il ripristino della colonna da
+  Ruby ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
 - Testo che non entra in nessun egcpool (16 MiB o più in un pezzo, ICH-794): `ArgumentError` ovunque, prima del C, perché
   l'argomento è sbagliato per ogni piano e `Cell.new` non ha un piano. `PlaneError` resta per l'egcpool pieno in quel
   momento. Scartati: `PlaneError` ovunque (la classe del lotto 65) e una classe per oggetto (`PlaneError`, `CellError`,
@@ -752,6 +762,9 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Review
 
+- Un fix di review non aggiunge un ripristino dello stato che la issue non chiede: nel lotto 70 il ritorno di una voce di
+  `Tree` nella colonna di prima ha dato 4 finding nel round dopo, ed è stato tolto. Prima confronta il ripristino con un
+  limite scritto nello YARD e provato da una spec.
 Le istruzioni per i reviewer sono le regole 23 e 24 di [regole.md](../workflow/regole.md). Qui restano le lezioni per
 preparare una review e per correggere i finding.
 

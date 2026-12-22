@@ -95,6 +95,10 @@ TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout -k 5
   Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true)
   ```
 
+- Un piano vicino a 2^31 celle chiede 32 GiB. Per provare la creazione senza quella memoria carica con `LD_PRELOAD` una
+  `calloc` che oltre 8 GiB fa `mmap` con `MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE` e per il resto chiama
+  `__libc_calloc`; lo script finisce con `exit!`, perché `free` non conosce quel puntatore. I resize usano `malloc` e
+  `realloc`, e non si simulano così (ICH-792).
 - Le prove di un crash o di una heap corrotta girano con `timeout -s KILL 20`: dopo l'abort il gestore `[BUG]` di Ruby
   non esce (lotto 6).
 - Non cambiare `lib/` mentre gira una suite in background: i figli avviati da `heap_check` caricano i sorgenti quando
