@@ -53,7 +53,7 @@ un piano 60x200 con l'output su `/dev/null`, con l'obiettivo di ICH-594.
 | --- | --- | --- |
 | `putegc("x")` | 11,1–11,7x | ≤ 15x |
 | `putegc("é")` / `putegc("漢")`, ripetuti | 11,5x / 10,8x | ≤ 15x |
-| `putc` con una `Cell` | 17,6–19,0x | ≤ 15x |
+| `putc` con una `Cell` | 17,6–19,0x (20,6–21,5x il 2026-12-22, `435cae6`) | ≤ 15x |
 | `putstr` ASCII / CJK | 1,0x / 1,5x | ≤ 2x |
 | `putstr` con un accento combinante su ogni lettera | 2,7–3,0x | ≤ 3x |
 | `hline` / `vline` | 2,8x / 5,1x | ≤ 3x / ≤ 5,5x |
@@ -65,8 +65,12 @@ un piano 60x200 con l'output su `/dev/null`, con l'obiettivo di ICH-594.
 - `Context#checked_egcs` ricorda gli EGC di al massimo 4 byte che hanno passato i controlli: un EGC ripetuto costa
   come `"x"`. Un EGC di 5 byte, che la cache non tiene, costa circa 44x (lotto 60).
 - Caso peggiore di `putstr` (lotto 65, `CHANGELOG`): una riga lunga con un carattere largo 0 alla fine, che notcurses
-  divide fino a quel carattere, costa 0,84 s per 1 MiB di ASCII con un U+3164 finale. Il costo dei testi enormi è
-  ICH-717.
+  divide fino a quel carattere, costa 0,84 s per 1 MiB di ASCII con un U+3164 finale.
+- Un EGC da 6 MB resta a 4,4x (ICH-717, chiusa senza codice): 125 ms sono la divisione in grapheme di Ruby, 56 la
+  misura del pezzo nel C, 54 la scrittura. Scartati: la divisione chiesta al C (2,5x, ma cambia il risultato:
+  [lezioni.md](lezioni.md), «Glifi larghi, egcpool e celle») e il salto per i soli U+0300–036F dopo un ASCII (2,8–2,9x,
+  stesso risultato, solo per un testo sintetico). Un testo lungo con molti accenti su un piano che scorre costa
+  1,1–1,3x il C.
 - Un testo non ASCII oltre 16 MiB si divide nel C un pezzo per volta, finché ne restano 16 MiB (`Plane#long_pieces!`,
   lotto 66): `check_text!` di un `é` e 32 MiB di lettere ASCII su una riga costa 15 s contro 1,3 s prima del merge
   `c919b31`, 32 MiB di `é` 9,9 s contro 2,1 s. Sotto 16 MiB si aggiunge solo un confronto.

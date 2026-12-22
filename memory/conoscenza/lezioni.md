@@ -45,6 +45,10 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   `U+AC00 U+11A8`. `Menu#check_zero_width!` sceglie con `wcwidth` e fa dividere a notcurses il testo intero. Per un
   controllo che deve prevedere il C scrivi prima l'oracolo (lo stesso C sul testo intero) e confrontalo su nomi casuali:
   su 260.879 nomi la versione per grapheme dava 4 falsi negativi.
+- Un pezzo solo per il C non vuol dire un grapheme solo per Ruby: la libunistring di sistema può essere più avanti di
+  Ruby. La 1.5 unisce alla base 37 codepoint che Ruby 4.0.7 stacca, 130 con Ruby 3.4.12 e 285 con 3.1.7 (2026-12-22).
+  Saltare `grapheme_clusters` quando `nccell_load` legge tutto il testo cambia quindi il risultato: con U+05C8 dopo gli
+  accenti 1 cella invece di 2, e su Ruby 3.1 un testo con U+0897 scritto invece che rifiutato (ICH-717).
 - `nc_pieces` passa al C il testo copiato una volta in un `MemoryPointer`: un `nccell_load` con il resto del testo
   (`str.byteslice(off..)`) per ogni pezzo costava il quadrato del numero dei pezzi (5,2 s per 1.048.574 pezzi da 1
   byte). Un controllo che mostra al C solo una finestra del testo (NUL temporaneo) distingue la fine naturale di un
