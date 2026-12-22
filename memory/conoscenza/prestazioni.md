@@ -67,6 +67,9 @@ un piano 60x200 con l'output su `/dev/null`, con l'obiettivo di ICH-594.
 - Caso peggiore di `putstr` (lotto 65, `CHANGELOG`): una riga lunga con un carattere largo 0 alla fine, che notcurses
   divide fino a quel carattere, costa 0,84 s per 1 MiB di ASCII con un U+3164 finale. Il costo dei testi enormi è
   ICH-717.
+- Un testo non ASCII oltre 16 MiB si divide nel C un pezzo per volta, finché ne restano 16 MiB (`Plane#long_pieces!`,
+  lotto 66): `check_text!` di un `é` e 32 MiB di lettere ASCII su una riga costa 15 s contro 1,3 s prima del merge
+  `c919b31`, 32 MiB di `é` 9,9 s contro 2,1 s. Sotto 16 MiB si aggiunge solo un confronto.
 - `vline` ha un costo fisso di circa 6,4 µs per chiamata contro 1,65 µs del C per una linea di 60 celle (lotto 9c):
   costruire la cella, caricarla nel C, leggere le dimensioni e controllare gli argomenti.
 - `Plane#rehearse!` (la prova su una copia del piano con `ncplane_dup`, per gli EGC di più di 4 byte) costa circa

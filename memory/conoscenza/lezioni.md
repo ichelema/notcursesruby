@@ -51,6 +51,14 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   pezzo dal taglio (`piece_ends_at?`). Con l'egcpool del piano quasi pieno ogni pezzo di più di 4 byte cerca il posto
   nel pool un byte per volta (`egcpool.c:56-90`): 8 ms per pezzo con 8 byte liberi su 16 MiB, 0,8 ms con 64 byte liberi.
   Per `Menu` il costo è scritto nello YARD.
+- Un controllo che carica testo nel C lascia una traccia anche quando lo rifiuta: l'egcpool cresciuto resta così fino a
+  un `erase`, e `NcHelpers.plane_snapshot` non lo vede. `nc_pieces` divide i segmenti di almeno 8 KiB su un piano
+  temporaneo, e `Cell#load_into` lascia comporre l'errore a `Plane#unloadable_cell!`, che fa lo stesso. Una spec di
+  «rifiuto senza effetti» legge anche `poolsize` (`p.send(:internals, p.to_ptr)[:poolsize]`). Correggere un chiamante
+  di `nc_pieces` per volta ha richiesto tre giri di review: il fix va nel metodo comune (lotto 66).
+- Il C dei widget aggiunge caratteri al testo dell'utente: `" %s "` in `selector.c:103`, `630` e `718`. Dopo uno ZWJ
+  iniziale `utf8_egc_len` unisce anche i due spazi (`egcpool.h:130-132`): un limite sul testo di un widget lascia 2
+  byte di margine (`Util.widget_bytes!`, lotto 66).
 
 ## Gestori trap, segnali e thread
 
@@ -355,6 +363,14 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Scelte di design chiuse
 
+- Testo che non entra in nessun egcpool (16 MiB o più in un pezzo, ICH-794): `ArgumentError` ovunque, prima del C, perché
+  l'argomento è sbagliato per ogni piano e `Cell.new` non ha un piano. `PlaneError` resta per l'egcpool pieno in quel
+  momento. Scartati: `PlaneError` ovunque (la classe del lotto 65) e una classe per oggetto (`PlaneError`, `CellError`,
+  `WidgetError`). I widget contano il testo intero e non i pezzi.
+- Copie di una `Cell` (ICH-794): `dup` e `clone` danno una copia congelata (`Cell#initialize_copy`), come `Data` di Ruby.
+  `Cell.own!` si fida di una `Cell` esatta e congelata, e valida ogni altra. Limite accettato: una `Cell` costruita con
+  `allocate` e poi congelata può saltare `Plane#rehearse!`, senza crash perché `Cell#load_into` misura una copia della
+  String.
 - Un indirizzo di oggetto Ruby non è stabile, perché il GC compatta: non conservarlo in un `userptr` di notcurses. Per
   lo stesso motivo `nctab_userptr` non serve: i dati stanno in `Tab` e nella closure.
 - Rilascio del GVL (regola 3): le scelte di ICH-609, ICH-611 e ICH-612, le misure, le strade scartate e i limiti aperti
