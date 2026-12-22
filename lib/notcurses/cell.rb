@@ -67,12 +67,21 @@ module Notcurses
     # @raise [TypeError] se un argomento non è del tipo giusto
     # @raise [ArgumentError] se egc non è UTF-8 valido, contiene NUL, più di un
     #   grapheme cluster, un carattere di controllo o un indicatore regionale
-    #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2)
+    #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2),
+    #   o se occupa 16 MiB o più: non entra nell'egcpool di nessun piano
     # @raise [RangeError] se il codepoint non è valido
     def initialize(egc: " ", styles: [], channels: 0)
       text = Cell.egc!(egc)
       assign(text, Util.styles_symbols(Util.styles_value(styles)), Channels.new(value: Util.channels_value(channels)),
         Notcurses.strwidth(text))
+    end
+
+    # La copia di {#dup} e {#clone} è congelata come l'originale: una Cell è un
+    # valore immutabile, e le scritture si fidano dei suoi dati (ICH-794).
+    # @api private
+    def initialize_copy(other)
+      super
+      freeze
     end
 
     # Cell con i dati letti dal C, senza controlli (il C può restituire anche
@@ -104,9 +113,10 @@ module Notcurses
 
     # Copia una Cell dell'utente in una Cell semplice esatta prima di usarla
     # dopo la lettura di un puntatore: i metodi ridefiniti (sottoclasse o
-    # singleton) sono codice dell'utente. Una Cell esatta senza metodi singleton
-    # è già sicura e torna se stessa; altrimenti si leggono le ivar con il
-    # metodo del core legato e si validano come in {#initialize} (ICH-789).
+    # singleton) sono codice dell'utente. Una Cell esatta e congelata senza
+    # metodi singleton è già sicura e torna se stessa: {#initialize} e le copie
+    # la congelano (ICH-794). Altrimenti si leggono le ivar con il metodo del
+    # core legato e si validano come in {#initialize} (ICH-789).
     # @api private
     # @param cell [Cell] cella dell'utente
     # @return [Cell] una Cell esatta e congelata
@@ -116,7 +126,8 @@ module Notcurses
       raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
 
       klass = Kernel.instance_method(:class).bind_call(cell)
-      return cell if Cell.equal?(klass) && Kernel.instance_method(:singleton_methods).bind_call(cell).empty?
+      return cell if Cell.equal?(klass) && Kernel.instance_method(:frozen?).bind_call(cell) &&
+        Kernel.instance_method(:singleton_methods).bind_call(cell).empty?
 
       get = Kernel.instance_method(:instance_variable_get)
       text = egc!(get.bind_call(cell, :@egc))
@@ -135,7 +146,7 @@ module Notcurses
       # Integer === e non is_a?: Plane#putegc arriva qui dopo la lettura del puntatore, e il chr di un intero finto
       # sarebbe codice dell'utente (ICH-773)
       value = value.chr(Encoding::UTF_8) if Integer === value
-      text = Util.string!(value, name)
+      text = Util.egc_bytes!(Util.string!(value, name), name) # prima dei grapheme: su un testo enorme costano secondi
       graphemes = text.grapheme_clusters if text.length > 1
       # i messaggi mostrano i byte originali della String passata, con String#inspect legato: l'inspect di una
       # sottoclasse sarebbe codice dell'utente (ICH-780, ICH-789)
@@ -173,7 +184,8 @@ module Notcurses
 
       message = "#{head}, e #{Util.egc_label(zero)} è largo 0 colonne: non entra in una cella e Plane#putstr lo rifiuta"
       composed = egc.unicode_normalize(:nfc)
-      if composed != egc && split_error(plane_ptr, composed).nil?
+      # la forma composta può essere più lunga (U+0344): oltre il limite Cell.new la rifiuta
+      if composed != egc && composed.bytesize <= Util::MAX_EGC_BYTES && split_error(plane_ptr, composed).nil?
         message += "; usa la forma composta #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
       end
       CellError.new(message)
@@ -203,22 +215,21 @@ module Notcurses
     # @api private
     # @param plane_ptr [::FFI::Pointer] ncplane*
     # @param nccell [FFI::NcCell] cella azzerata o già legata a plane_ptr
-    # @return [FFI::NcCell, nil] nccell; nil se +nccell_prime+ fallisce (-1):
-    #   con l'EGC di Cell.new succede quando l'egcpool del piano non ha spazio,
-    #   oppure per un EGC che notcurses divide (il chiamante lo distingue)
-    # @raise [CellError] se notcurses non legge l'EGC come un solo carattere
-    #   (il messaggio dice in quali pezzi lo divide, vedi {Cell})
+    # @return [FFI::NcCell, nil] nccell; nil se +nccell_prime+ non carica
+    #   l'EGC intero: l'egcpool del piano non ha spazio, oppure notcurses divide
+    #   l'EGC. Il chiamante distingue i due casi con {Plane#unloadable_cell!}
+    # @raise [ArgumentError] se l'EGC non entra in nessun egcpool: Cell.new lo
+    #   rifiuta già, ma non una Cell costruita con allocate
     def load_into(plane_ptr, nccell)
+      # copia del core: il bytesize di una sottoclasse di String sarebbe codice dell'utente
+      egc = Util.egc_bytes!(String.new(@egc), "egc")
       mask = Util.styles_value(@styles)
-      rc = FFI.nccell_prime(plane_ptr, nccell, @egc, mask, @channels.value & Util::CHANNELS_MASK)
-      return nccell if rc == @egc.bytesize
+      rc = FFI.nccell_prime(plane_ptr, nccell, egc, mask, @channels.value & Util::CHANNELS_MASK)
+      return nccell if rc == egc.bytesize
 
       # dopo un errore la cella può sembrare la metà destra di un glifo largo
       FFI.nccell_release(plane_ptr, nccell)
-      return nil if rc.negative?
-
-      raise Cell.split_error(plane_ptr, @egc) ||
-        CellError.new("notcurses non accetta #{Util.egc_label(@egc)} come un solo carattere (nccell_prime: #{rc})")
+      nil
     end
 
     # @param other [Object] oggetto da confrontare

@@ -55,7 +55,8 @@ module Notcurses
     #   distrutto); se il piano è lo stdplane, è già di un widget o non è
     #   posseduto; dentro un callback chiamato da notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida (anche un
-    #   testo con caratteri di controllo, che il C non controlla sempre)
+    #   testo con caratteri di controllo, che il C non controlla sempre, o di
+    #   più di 16.777.213 byte, che può non entrare nell'egcpool del piano)
     # @raise [ClosedError] se il piano è chiuso
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano: il resize fallito fa fallire la creazione
@@ -111,7 +112,8 @@ module Notcurses
     # @param desc [String, nil] descrizione (nil = vuota)
     # @return [self]
     # @raise [WidgetError] se +ncselector_additem+ fallisce
-    # @raise [TypeError, ArgumentError] se un testo non è valido
+    # @raise [TypeError, ArgumentError] se un testo non è valido (anche più di
+    #   16.777.213 byte)
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano
     # @raise [ClosedError] se il selettore è chiuso

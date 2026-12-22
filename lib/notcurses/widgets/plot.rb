@@ -121,7 +121,8 @@ module Notcurses
     #   posseduto; dentro un callback chiamato da notcurses
     # @raise [TypeError, ArgumentError] se un'opzione non è valida: type,
     #   valori del dominio (min == max diverso da 0, max < min,
-    #   detect_max_only con il dominio fisso), blitter
+    #   detect_max_only con il dominio fisso), blitter, un titolo di più di
+    #   16.777.213 byte, che può non entrare nell'egcpool
     # @raise [ClosedError] se il piano è chiuso
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
     #   del piano
@@ -371,7 +372,7 @@ module Notcurses
       text = Util.string!(title, "title")
       raise ArgumentError, "title = #{Util.shown(title)} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
 
-      text
+      Util.widget_bytes!(text, "title")
     end
 
     # Blitter scelto da +lookup_blitset+ (blit.c:1297-1375) per le capacità

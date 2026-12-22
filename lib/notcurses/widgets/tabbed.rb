@@ -61,7 +61,8 @@ module Notcurses
     # @param bottom [Boolean] NCTABBED_OPTION_BOTTOM: intestazione in basso,
     #   sull'ultima riga del piano
     # @raise [ArgumentError] se il separatore contiene caratteri di controllo o
-    #   che notcurses non misura
+    #   che notcurses non misura, o se ha più di 16.777.213 byte, che possono
+    #   non entrare nell'egcpool
     # @raise [TypeError] se un argomento ha il tipo sbagliato
     # @raise [WidgetError] se il piano ha meno di 2 righe (piano intatto), se
     #   il piano non si può dare al widget (stdplane, piano di un widget o con
@@ -214,8 +215,9 @@ module Notcurses
     # @yieldparam tab [Tab] il tab
     # @yieldparam content [Plane] il piano del contenuto
     # @return [Tab]
-    # @raise [ArgumentError] se il nome non è valido, se after o before non
-    #   sono tab aperti di questo widget, o se non sono adiacenti
+    # @raise [ArgumentError] se il nome non è valido (caratteri di controllo, o
+    #   più di 16.777.213 byte), se after o before non sono tab aperti di questo
+    #   widget, o se non sono adiacenti
     # @raise [TypeError] se un argomento ha il tipo sbagliato
     # @raise [WidgetError] se +nctabbed_add+ fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
@@ -399,7 +401,7 @@ module Notcurses
     #
     # @param separator [String] senza caratteri di controllo
     # @raise [ArgumentError] se separator è nil (il C andrebbe in crash) o non
-    #   è valido
+    #   è valido (caratteri di controllo, o più di 16.777.213 byte)
     # @raise [TypeError] se separator non è una String
     # @raise [WidgetError] se la copia fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il widget è chiuso
@@ -464,7 +466,7 @@ module Notcurses
       raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo" if text.match?(CONTROL)
 
       Notcurses.strwidth(text)
-      text
+      Util.widget_bytes!(text, name)
     end
 
     # Piani conosciuti che discendono da plane; rifiuta quelli di un widget
@@ -584,7 +586,7 @@ module Notcurses
     #
     # @param name [String] nome, senza caratteri di controllo
     # @raise [ArgumentError, TypeError] se name non è valido (nil compreso: il
-    #   C andrebbe in crash)
+    #   C andrebbe in crash; anche più di 16.777.213 byte)
     # @raise [WidgetError] se la copia fallisce, o dentro il blocco di un tab
     # @raise [ClosedError] se il tab è chiuso
     def name=(name)
