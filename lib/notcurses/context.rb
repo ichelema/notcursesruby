@@ -930,7 +930,8 @@ module Notcurses
     #   (il piano viene distrutto alla fine)
     # @raise [PlaneError] se +ncpile_create+ fallisce, o se con margins: fallisce
     #   il resize alle misure dell'area
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
+    # @raise [TypeError, ArgumentError] se un'opzione non è valida, o con più di
+    #   2^31 - 1 celle, come in {Plane#create_child}
     # @raise [ClosedError] se il contesto è chiuso
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)

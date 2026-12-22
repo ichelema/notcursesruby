@@ -437,7 +437,8 @@ module Notcurses
     # @return [Plane] il figlio; con un blocco, il valore del blocco (il figlio
     #   viene distrutto alla fine)
     # @raise [PlaneError] se +ncplane_create+ fallisce
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
+    # @raise [TypeError, ArgumentError] se un'opzione non è valida, o se il piano
+    #   avrebbe più di 2^31 - 1 celle (rows * cols)
     # @raise [ClosedError] se il piano è chiuso
     def create_child(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)
@@ -471,6 +472,7 @@ module Notcurses
 
         opts[:rows] = Util.integer!(rows, "rows", 1..Util::UINT32.max)
         opts[:cols] = Util.integer!(cols, "cols", 1..Util::UINT32.max)
+        area!(rows, cols)
         opts[:y], vflag = position(y, "y", %i[top center bottom], FFI::NCPLANE_OPTION_VERALIGNED)
         opts[:x], hflag = position(x, "x", %i[left center right], FFI::NCPLANE_OPTION_HORALIGNED)
         opts[:flags] |= vflag | hflag
@@ -498,6 +500,22 @@ module Notcurses
       keep[:resizecb] = fn
       keep[:resize] = callable
       [opts, keep]
+    end
+
+    # Rifiuta un piano con più di 2^31 - 1 celle (ICH-792). ncplane_resize_internal calcola l'area in int
+    # (notcurses.c:881-884): fino a 2^32 - 1 celle la malloc fallisce, da 2^32 l'area si riavvolge e il C scrive oltre
+    # il buffer. ncplane_new_internal la calcola in size_t (notcurses.c:539-546, 611), ma l'indice di una cella è un
+    # int (nfbcellidx, internal.h:479-495): con abbastanza memoria il piano nasce, e una scrittura in fondo dà SIGSEGV.
+    # @api private
+    # @param rows [Integer] righe, già controllate
+    # @param cols [Integer] colonne, già controllate
+    # @param target [String] che cosa ha quelle misure, per il messaggio
+    # @return [void]
+    # @raise [ArgumentError] se rows * cols supera 2^31 - 1
+    def self.area!(rows, cols, target: "un piano di notcurses")
+      return if rows * cols <= Util::INT32.max
+
+      raise ArgumentError, "#{rows}x#{cols} celle: troppe per #{target} (al massimo #{Util::INT32.max})"
     end
 
     # Margini validati, congelati.
@@ -752,12 +770,15 @@ module Notcurses
     #   il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un callback
     #   nativo di un figlio (il resize resta applicato)
     # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    # @raise [TypeError, ArgumentError] se rows o cols non sono validi
+    # @raise [TypeError, ArgumentError] se rows o cols non sono validi, o se il
+    #   piano avrebbe più di 2^31 - 1 celle (rows * cols): il C calcola l'area in
+    #   un int, e da 2^32 celle scrive oltre il buffer. Il piano resta com'era
     # @raise [ClosedError] se il piano è chiuso
     def resize(rows, cols)
       Guard.run do
         Util.integer!(rows, "rows", 1..Util::UINT32.max)
         Util.integer!(cols, "cols", 1..Util::UINT32.max)
+        Plane.area!(rows, cols)
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize", ptr.address)
         rc = straighten_rows!(ptr)
@@ -837,7 +858,9 @@ module Notcurses
     # @raise [PlaneError] se il resize fallisce (stdplane, regione fuori dal
     #   piano), se il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un
     #   callback nativo di un figlio
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
+    # @raise [TypeError, ArgumentError] se un argomento non è valido, o se il
+    #   piano avrebbe più di 2^31 - 1 celle, come in {#resize}: conta anche il
+    #   piano intermedio del resize in due passi (vedi sopra)
     # @raise [ClosedError] se il piano è chiuso
     def resize_region(rows:, cols:, keep_y: 0, keep_x: 0, keep_rows: 0, keep_cols: 0, y_off: 0, x_off: 0)
       Guard.run do
@@ -850,6 +873,7 @@ module Notcurses
         Util.integer!(keep_cols, "keep_cols", Util::NONNEG_INT)
         Util.integer!(y_off, "y_off", Util::INT32.min..0)
         Util.integer!(x_off, "x_off", Util::INT32.min..0)
+        Plane.area!(rows, cols)
         if keep_rows.zero? != keep_cols.zero?
           raise ArgumentError, "keep_rows e keep_cols devono essere entrambi 0 o entrambi > 0"
         end
@@ -865,19 +889,22 @@ module Notcurses
                                "y_off deve essere 0"
         end
 
-        ptr = to_ptr
-        @context.check_not_rotating!("Plane#resize_region", ptr.address)
-        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima
-        # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
+        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima non
+        # servono né il controllo del piano intermedio né i due resize di straighten_rows!, che chiamano i
+        # callback dei figli
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
-        straight = inside ? straighten_rows!(ptr) : 0
-        settle_cut_glyphs!(ptr)
         # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:998-1000) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
         # vecchio: finché è minore di keep_x + keep_cols rilascia EGC della regione conservata (ICH-215).
         # extra righe vuote in più in alto portano la prima riga copiata oltre quel punto; il secondo resize
         # le toglie (con keep_x == 0 il ciclo non tocca la regione).
         extra = keep_rows.zero? ? 0 : [((keep_x + x_off + cols - 1) / cols) + y_off, 0].max
+        Plane.area!(rows + extra, cols, target: "il piano intermedio di resize_region") if inside
+
+        ptr = to_ptr
+        @context.check_not_rotating!("Plane#resize_region", ptr.address)
+        straight = inside ? straighten_rows!(ptr) : 0
+        settle_cut_glyphs!(ptr)
         # il C rifiuta senza toccare il piano lo stdplane e una regione fuori dal piano (notcurses.c:845-852,
         # 1016), controllati qui, e una malloc fallita (notcurses.c:921), controllata dopo il primo passo: negli
         # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
