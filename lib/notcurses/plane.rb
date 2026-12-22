@@ -56,6 +56,13 @@ module Notcurses
   # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
   # piano con un bitmap non viene raddrizzato.
   #
+  # Bug noto di 3.0.18 non aggirato: se fra due render un piano con un bitmap
+  # viene spostato e poi ridimensionato, il render ridisegna le celle sotto la
+  # posizione nuova invece di quelle che il bitmap copriva. Con sixel
+  # l'immagine vecchia può restare sullo schermo: {Context#refresh} lo pulisce
+  # e riscrive ogni cella. Con il resize prima dello spostamento il render
+  # ridisegna le celle giuste.
+  #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
   # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
   # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
@@ -962,6 +969,10 @@ module Notcurses
     # sono quelle di prima, e una chiamata successiva le corregge. I callback di
     # resize dei figli girano prima dello spostamento: vedono il piano nella
     # posizione di prima, e i margini vincono su un loro {#move} del piano.
+    # Se il piano ha un bitmap e un'eccezione asincrona (un segnale,
+    # Thread#raise) ferma il resize prima che arrivi al C, il resize della
+    # chiamata successiva segue lo spostamento: vale il bug noto su spostamento
+    # e resize di un piano con un bitmap (vedi la descrizione della classe).
     #
     # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
     # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
