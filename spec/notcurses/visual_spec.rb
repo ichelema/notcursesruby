@@ -1240,6 +1240,16 @@ RSpec.describe Notcurses::Visual do
             .to raise_error(Notcurses::VisualError, /ncplane_resize_simple/)
           expect(nc.stats.planes).to eq(before)
         end
+
+        it "un'eccezione al ritorno del resize distrugge il piano una volta sola, senza disegnarlo" do
+          error = Class.new(StandardError)
+          allow(ffi).to receive(:ncplane_resize_simple).and_wrap_original { |original, *args| original.call(*args).tap { raise error } }
+          expect(ffi).not_to receive(:ncvisual_blit)
+          expect(ffi).to receive(:ncplane_destroy).once.and_call_original
+          before = nc.stats.planes
+          expect { visual.create_plane(margins: [1, 2, 3, 4], blitter: :ascii) }.to raise_error(error)
+          expect(nc.stats.planes).to eq(before)
+        end
       end
     end
 
