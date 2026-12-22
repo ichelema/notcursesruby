@@ -1587,6 +1587,94 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-734: durante la rotazione il piano temporaneo "copy" è in cima alla pila (fill.c:473-481, notcurses.c:667-675)
+    # e rotate_merge ne legge il framebuffer con le dimensioni di prima dei callback (fill.c:445-451). Un callback di
+    # resize lo raggiungeva dallo z-order. Il SIGSEGV non è deterministico e MALLOC_CHECK_ non vede una lettura: le
+    # spec controllano quindi quali piani vede il callback e su quale cade il resize.
+    context "con il piano temporaneo della rotazione nella pila (ICH-734)" do
+      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+
+      # body gira con std, pl (10x40, in rotazione), child (figlio di pl) e sentinel (in cima alla pila)
+      def expect_rotation_ok(body)
+        script = <<~RUBY
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            std = nc.stdplane
+            pl = std.create_child(rows: 10, cols: 40)
+            pl.set_fg_rgb24(0xff0000) # con il colore di default la rotazione dà celle vuote
+            10.times { |y| pl.putstr('█' * 40, y: y, x: 0) }
+            child = pl.create_child(rows: 1, cols: 1)
+            sentinel = std.create_child(rows: 5, cols: 5)
+            seen = []
+            #{body}
+            abort "dims: \#{pl.dims.inspect}" unless pl.dims == [20, 20]
+            abort 'celle' unless 20.times.all? { |y| pl.contents(y: y, x: 0, rows: 1, cols: 20) == '█' * 20 }
+            GC.start
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect(NcHelpers.heap_check(script, timeout: 15)).to eq([0, "ok\n"])
+      end
+
+      %w[rotate_cw rotate_ccw].each do |call|
+        it "in #{call} il callback vede e ridimensiona il piano sotto quello temporaneo (prima: SIGSEGV)" do
+          expect_rotation_ok(<<~RUBY)
+            child.set_resize_callback do
+              seen << nc.top.equal?(sentinel) << pl.pile_top.equal?(sentinel) << sentinel.above.nil?
+              nc.top.resize(1, 2)
+            end
+            pl.#{call}
+            abort "callback: \#{seen.inspect}" unless seen == [true] * 3
+            abort "sentinel: \#{sentinel.dims.inspect}" unless sentinel.dims == [1, 2]
+          RUBY
+        end
+      end
+
+      it "lo salta anche in mezzo e in fondo alla pila, nelle due direzioni" do
+        expect_rotation_ok(<<~'RUBY')
+          child.set_resize_callback do
+            fresh = std.create_child(rows: 1, cols: 1) # sopra il piano temporaneo
+            seen << fresh.below.equal?(sentinel) << sentinel.above.equal?(fresh)
+            [std, sentinel, pl, child, fresh].each(&:move_top) # il piano temporaneo resta in fondo
+            seen << nc.bottom.equal?(std) << pl.pile_bottom.equal?(std) << std.below.nil?
+          end
+          pl.rotate_cw
+          abort "callback: #{seen.inspect}" unless seen == [true] * 5
+        RUBY
+      end
+
+      it "un figlio dell'utente di nome copy resta visibile" do
+        expect_rotation_ok(<<~'RUBY')
+          mine = pl.create_child(rows: 1, cols: 1, name: 'copy')
+          child.set_resize_callback { seen << nc.top.equal?(mine) << sentinel.above.equal?(mine) }
+          pl.rotate_cw
+          abort "callback: #{seen.inspect}" unless seen == [true] * 2
+        RUBY
+      end
+
+      it "i piani creati dal C con un altro nome o un altro genitore restano visibili" do
+        expect_rotation_ok(<<~'RUBY')
+          raw = lambda do |parent, name|
+            title = FFI::MemoryPointer.from_string(name)
+            opts = Notcurses::FFI::NcPlaneOptions.new
+            opts[:rows] = opts[:cols] = 1
+            opts[:name] = title
+            Notcurses::FFI.ncplane_create(parent.to_ptr, opts)
+          end
+          other_name = raw.call(pl, 'altro')
+          other_parent = raw.call(sentinel, 'copy')
+          child.set_resize_callback do
+            seen << (nc.top.to_ptr == other_parent) << (nc.top.below.to_ptr == other_name)
+          end
+          pl.rotate_cw
+          abort "callback: #{seen.inspect}" unless seen == [true] * 2
+        RUBY
+      end
+    end
+
     # ICH-214. Dopo uno scroll logrow non è 0 (notcurses.c:1780), e il C di 3.0.18 sbaglia l'ordine delle righe:
     # ncplane_dup copia il framebuffer in ordine fisico (notcurses.c:791), il resize a colonne invariate lo
     # riusa in ordine fisico (notcurses.c:902-917), quello che cambia le colonne, la rotazione e la fusione lo

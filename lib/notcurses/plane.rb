@@ -1150,13 +1150,15 @@ module Notcurses
 
     # --- pila e render ---
 
+    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
     # @return [Plane] piano in cima alla pila di questo piano (+ncpile_top+)
     # @raise [ClosedError] se il piano è chiuso
-    def pile_top = Guard.run { @context.plane_for(FFI.ncpile_top(to_ptr)) }
+    def pile_top = Guard.run { @context.plane_in_pile(FFI.ncpile_top(to_ptr), :below) }
 
+    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
     # @return [Plane] piano in fondo alla pila di questo piano (+ncpile_bottom+)
     # @raise [ClosedError] se il piano è chiuso
-    def pile_bottom = Guard.run { @context.plane_for(FFI.ncpile_bottom(to_ptr)) }
+    def pile_bottom = Guard.run { @context.plane_in_pile(FFI.ncpile_bottom(to_ptr), :above) }
 
     # Disegna la pila di questo piano (+ncpile_render+) e, con rasterize: true,
     # la scrive sul terminale (+ncpile_rasterize+). Serve per le pile diverse
@@ -1476,13 +1478,15 @@ module Notcurses
       end
     end
 
+    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
     # @return [Plane, nil] piano subito sotto nello z-order (+ncplane_below+)
     # @raise [ClosedError] se il piano è chiuso
-    def below = Guard.run { @context.plane_for(FFI.ncplane_below(to_ptr)) }
+    def below = Guard.run { @context.plane_in_pile(FFI.ncplane_below(to_ptr), :below) }
 
+    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
     # @return [Plane, nil] piano subito sopra nello z-order (+ncplane_above+)
     # @raise [ClosedError] se il piano è chiuso
-    def above = Guard.run { @context.plane_for(FFI.ncplane_above(to_ptr)) }
+    def above = Guard.run { @context.plane_in_pile(FFI.ncplane_above(to_ptr), :above) }
 
     # --- scrolling ---
 
@@ -1610,10 +1614,15 @@ module Notcurses
     # sul piano in rotazione ({Visual#blit}, {Visual.blit_rgba} e simili,
     # {Visual#stream}), che ridurrebbe il piano allo sprixel (visual.c:1127):
     # PlaneError prima del C (ICH-681). Non sono coperti, e possono corrompere
-    # la memoria: un resize o un blit +:pixel+ sul piano temporaneo della
-    # rotazione, che dentro il callback è il primo della pila
-    # ({Context#top}) (ICH-734), e i widget che ridimensionano il piano dal C,
-    # per esempio {Tabbed#redraw} sul piano del contenuto (ICH-735).
+    # la memoria, i widget che ridimensionano il piano dal C, per esempio
+    # {Tabbed#redraw} sul piano del contenuto (ICH-735).
+    #
+    # Dentro il callback la pila contiene anche il piano temporaneo della
+    # rotazione, che notcurses distrugge alla fine. {Context#top},
+    # {Context#bottom}, {#pile_top}, {#pile_bottom}, {#above} e {#below} lo
+    # saltano e restituiscono il piano successivo (ICH-734). Il suo puntatore
+    # preso con {Notcurses::FFI} non è protetto: ridimensionarlo, o usarlo dopo
+    # la rotazione, può corrompere la memoria.
     #
     # @return [self]
     # @raise [PlaneError] se la rotazione non è possibile (anche sullo
