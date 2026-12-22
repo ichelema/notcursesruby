@@ -10,6 +10,11 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `examples/video/app.rb`, a video player with `Visual#stream`: pause, speed, size of the image, and pixels, sextants
+  or half-block cells. It plays the files that FFmpeg reads, without sound.
+
 ### Changed
 
 - Each example has its own folder: `examples/demo.rb` is now `examples/demo/app.rb`, and so on for the others. The
