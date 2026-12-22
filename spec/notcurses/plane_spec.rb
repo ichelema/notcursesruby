@@ -4137,7 +4137,7 @@ RSpec.describe Notcurses::Plane do
           cell_writes(p, "1\uFE0F\u20E3").each do |name, write|
             expect { write.call }.to raise_error(Notcurses::CellError, /divide/), name.to_s
           end
-          # una bandiera con 3 milioni di segni combinanti: il secondo pezzo (6 MB) non entra nel pool, e prima
+          # una bandiera con 1,5 milioni di segni combinanti: il secondo pezzo (6 MB) non entra nel pool, e prima
           # set_base teneva in silenzio il primo indicatore
           long_flag = NcHelpers.big_egc(flag)
           [-> { p.putc(Notcurses::Cell.new(egc: long_flag), y: 2, x: 0) }, -> { p.set_base(egc: long_flag) }].each do |write|
