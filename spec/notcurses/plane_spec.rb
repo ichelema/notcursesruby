@@ -292,14 +292,22 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un piano che ha fatto scroll resta com'era, e i callback dei figli non partono" do
-        with_parent(rows: 3, cols: 4, vscroll: true) do |p|
-          raw_put(p, 0, 0, "abcd")
-          raw_put(p, 2, 0, "end")
+      # piano che ha fatto scroll, con l'egcpool pieno, un glifo largo e colori non di default, e un figlio con un
+      # callback di resize; il secondo argomento del blocco legge tutto quello che un rifiuto lascia com'era
+      def with_busy_plane
+        with_parent(rows: 4, cols: 8, vscroll: true) do |p|
+          p.putstr("via", y: 0, x: 0)
           p.scrollup(lines: 1)
+          NcHelpers.fill_egcpool(p)
+          NcHelpers.occupy_row(p, 3)
           resized = 0
           p.create_child(rows: 1, cols: 1).set_resize_callback { resized += 1 }
-          state = -> { [NcHelpers.plane_snapshot(p), p.yx, resized] }
+          yield p, -> { [NcHelpers.plane_snapshot(p), p.yx, resized] }
+        end
+      end
+
+      it "un piano occupato che ha fatto scroll resta com'era, e i callback dei figli non partono" do
+        with_busy_plane do |p, state|
           before = state.call
           expect { p.resize(46_341, 46_341) }.to raise_error(ArgumentError, /troppe/)
           expect { p.resize_region(rows: 46_341, cols: 46_341, keep_rows: 1, keep_cols: 1) }.to raise_error(ArgumentError, /troppe/)
@@ -307,26 +315,44 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "vale per ogni metodo che crea un piano" do
+      it "conta righe per colonne in ogni metodo che ridimensiona o crea un piano" do
         with_parent do |p|
-          big = {rows: 46_341, cols: 46_341}
-          expect { p.create_child(**big) }.to raise_error(ArgumentError, /troppe/)
-          expect { nc.create_pile(**big) }.to raise_error(ArgumentError, /troppe/)
           Notcurses::Visual.from_rgba("\xff" * 16, rows: 2, cols: 2) do |visual|
-            expect { visual.create_plane(**big) }.to raise_error(ArgumentError, /troppe/)
+            calls = {
+              resize: ->(rows, cols) { p.resize(rows, cols) },
+              resize_region: ->(rows, cols) { p.resize_region(rows: rows, cols: cols) },
+              create_child: ->(rows, cols) { p.create_child(rows: rows, cols: cols) },
+              create_pile: ->(rows, cols) { nc.create_pile(rows: rows, cols: cols) },
+              create_plane: ->(rows, cols) { visual.create_plane(rows: rows, cols: cols) }
+            }
+            [[2, 2**30], [2**30, 2]].each do |rows, cols|
+              calls.each do |name, call|
+                expect { call.call(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} celle: troppe/), name.to_s
+              end
+            end
           end
         end
       end
 
+      it "su un piano chiuso l'area dà ArgumentError, come ogni misura non valida" do
+        p = std.create_child(rows: 1, cols: 1)
+        p.close
+        expect { p.resize(65_536, 65_536) }.to raise_error(ArgumentError, /troppe/)
+        expect { p.resize(2, 2) }.to raise_error(Notcurses::ClosedError)
+      end
+
       # 113025455x19 sta nel limite, ma il primo passo ha 113025456 righe in più: 2^32 + 13 celle. Serve un piano da
       # 32 GiB, quindi le misure di partenza sono finte: senza il controllo il C rifiuta la regione (PlaneError).
-      it "resize_region controlla anche il piano intermedio del resize in due passi" do
-        with_parent do |p|
+      it "resize_region controlla il piano intermedio del resize in due passi prima di toccare il piano" do
+        with_busy_plane do |p, state|
+          before = state.call
           region = {keep_x: (2**31) - 2, keep_rows: 1, keep_cols: 1}
           expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }.to raise_error(Notcurses::PlaneError)
           allow(p).to receive(:dims).and_return([1, (2**31) - 1])
           expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }
             .to raise_error(ArgumentError, /226050911x19 celle: troppe/)
+          allow(p).to receive(:dims).and_call_original
+          expect(state.call).to eq(before)
         end
       end
     end
