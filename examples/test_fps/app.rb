@@ -4,7 +4,7 @@
 
 # Frame rate test on a real terminal:
 #
-#   ruby -Ilib examples/test_fps.rb
+#   ruby -Ilib examples/test_fps/app.rb
 #
 # Three scenes: a plasma that changes nearly every cell, many moving planes, and
 # scrolling text. The panel shows the frames per second and where the time of a

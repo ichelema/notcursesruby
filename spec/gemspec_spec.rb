@@ -15,7 +15,7 @@ RSpec.describe "notcursesruby.gemspec" do
   it "contiene ogni file di lib/ e nessun file interno" do
     lib = Dir.glob("lib/**/*.rb", base: root)
     expect(spec.files).to include(*lib)
-    expect(spec.files).to include("README.md", "LICENSE", "NOTICE", "CHANGELOG.md", ".yardopts", "examples/demo.rb")
+    expect(spec.files).to include("README.md", "LICENSE", "NOTICE", "CHANGELOG.md", ".yardopts", "examples/demo/app.rb")
     internal = spec.files.grep(%r{\A(spec|memory|notcurses|libnotcurses-sys|\.github)/|\A(RICONSEGNA|handoff|CLAUDE)})
     expect(internal).to be_empty
     expect(spec.files).not_to include("bin/mutate")

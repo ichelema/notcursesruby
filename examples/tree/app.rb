@@ -4,7 +4,7 @@
 
 # Manual test of Notcurses::Tree on a real terminal:
 #
-#   ruby -Ilib examples/tree.rb [directory]
+#   ruby -Ilib examples/tree/app.rb [directory]
 #
 # Shows the files of a directory (default: lib/ of the project). The arrows,
 # Home and End move the focus; Enter quits and prints the path, q or Esc quit.
@@ -35,13 +35,13 @@ def label(path, cols)
   text
 end
 
-root = ARGV.fetch(0) { File.expand_path("../lib", __dir__) }
-abort "Non è una cartella: #{root}" unless File.directory?(root)
+root = ARGV.fetch(0) { File.expand_path("../../lib", __dir__) }
+abort "Not a directory: #{root}" unless File.directory?(root)
 
 choice = Notcurses::Context.open(suppress_banners: true) do |context|
   stdplane = context.stdplane
   rows, cols = context.dims
-  stdplane.putstr("Frecce: sposta   Invio: scegli   q: esci"[0, cols], y: rows - 1, x: 0)
+  stdplane.putstr("Arrows: move   Enter: choose   q: quit"[0, cols], y: rows - 1, x: 0)
   plane = stdplane.create_child(rows: [rows - 2, 1].max, cols: cols, y: 0, x: 0)
 
   # The block draws an item and returns the rows it used; distance is the

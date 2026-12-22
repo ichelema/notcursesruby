@@ -4,15 +4,15 @@
 
 # Manual test of Notcurses::Tabbed on a real terminal:
 #
-#   ruby -Ilib examples/tabbed.rb [--bottom]
+#   ruby -Ilib examples/tabbed/app.rb [--bottom]
 #
 # The left and right arrows change tab, [ and ] scroll the names, comma and
 # period move the selected tab, a adds a tab, r removes it, q or Esc quit.
 
 require "notcurses"
 
-HELP = "←/→: cambia  [ ]: scorri  , .: sposta  a: aggiungi  r: rimuovi  q: esci"
-NAMES = %w[mela banana ciliegia dattero fico kiwi limone mango noce oliva pera].freeze
+HELP = "←/→: change  [ ]: scroll  , .: move  a: add  r: remove  q: quit"
+NAMES = %w[apple banana cherry date fig kiwi lemon mango walnut olive pear].freeze
 
 # The block of a tab draws the content at every redraw, if the tab is selected.
 def add_tab(tabbed, name, after: nil)
@@ -20,7 +20,7 @@ def add_tab(tabbed, name, after: nil)
   tabbed.add(name, after: after) do |tab, content|
     content.erase
     content.putstr("Tab: #{tab.name}", y: 0, x: 0)
-    content.putstr("Creato alle #{created}", y: 1, x: 0) if content.dim_y > 1
+    content.putstr("Created at #{created}", y: 1, x: 0) if content.dim_y > 1
   end
 end
 
@@ -37,7 +37,7 @@ Notcurses::Context.open(suppress_banners: true) do |context|
   tabbed.content_plane.set_base(egc: " ", channels: colors)
   tabbed.content_plane.channels = colors
   # without after: the new tab goes right after the selected one
-  %w[uno due tre quattro].inject(nil) { |last, name| add_tab(tabbed, name, after: last) }
+  %w[one two three four].inject(nil) { |last, name| add_tab(tabbed, name, after: last) }
   names = NAMES.cycle
 
   loop do
