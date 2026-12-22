@@ -174,6 +174,16 @@ All notable changes to notcursesruby. The format is based on
   2^32 cells, for example `item.move(item.y, -(2**30))` with 4 rows, the process ended with "buffer overflow
   detected"; below, it was a `WidgetError`. The item stays in that column, as before, and a later `redraw` can fail
   in the same way before it calls the block: `Tree#delete` removes the item.
+- With `margins:` in the context, a terminal smaller than the margins no longer aborts the process (ICH-816).
+  notcurses subtracts the margins from unsigned sizes: with margins `[1, 2, 3, 4]`, `Context#render`,
+  `Context#refresh`, `Plane#render_pile` and the writes that scroll the standard plane ended with "buffer overflow
+  detected" on a 3x5 terminal. On a 3x80 one `render` raised a generic `RenderError`, `refresh` returned
+  `[4294967295, 74]` and `Plane#scrollup` seemed to work without drawing. These calls, and `Visual#stream` without a
+  block, now raise the new `TerminalTooSmallError`, a subclass of `RenderError`, before the C call: the message has
+  the size of the terminal and the minimum, and nothing is written or scrolled (`Visual#stream` has already put the
+  frame on its plane). The same call works again when the terminal is large enough; call `Context#refresh` first,
+  because the terminal can have cut the cells that notcurses believes are still there. A context without margins does
+  not read the size of the terminal.
 
 ### Known limitations
 
@@ -185,6 +195,10 @@ All notable changes to notcursesruby. The format is based on
   the render is right: it is the order of `Plane#resize_marginalized`. The wrong order can still happen there when
   something stops its resize before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and
   another call follows before the next render.
+- The check of the margins runs when a call starts (ICH-816). If the terminal shrinks below the margins while the C
+  works, the process can still abort in two cases: with `no_winch_sighandler: false`, which is not the default,
+  because after a resize notcurses reads the size again at the end of the frame; and when a `Plane#hline` wraps more
+  than once on a scrolling standard plane, because notcurses renders at each wrap inside one call.
 
 ## [0.2.3] - 2026-12-19
 

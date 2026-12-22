@@ -20,6 +20,31 @@ module Notcurses
   # +notcurses_refresh+ restituiscono -1.
   class RenderError < Error; end
 
+  # Il terminale è più piccolo dei margini del contesto (margins: di
+  # {Context#initialize}). La sollevano, prima della chiamata C, le operazioni
+  # che disegnano: {Context#render}, {Context#refresh}, {Plane#render_pile} e le
+  # dissolvenze, {Visual#stream} senza blocco e, sullo stdplane che scorre,
+  # {Plane#scrollup}, {Plane#scrollup_child} e le scritture che vanno a capo.
+  # notcurses 3.0.18 sottrarrebbe i margini da misure senza segno
+  # (render.c:84-91), fino all'abort del processo. Un terminale grande quanto i
+  # margini si disegna ancora, in un'area 1x1.
+  #
+  # Quando il terminale torna abbastanza grande la stessa chiamata riesce. Dopo
+  # l'allargamento chiama prima {Context#refresh}: il solo render non riscrive
+  # le celle che per notcurses sono invariate, e il terminale può averle
+  # tagliate. {UI::EventLoop#run} salta il frame e lo fa da solo.
+  #
+  # Il controllo vale all'ingresso della chiamata. Se il terminale si restringe
+  # mentre il C lavora, il processo può ancora abortire:
+  # - con no_winch_sighandler: false, perché dopo un resize il C rilegge le
+  #   misure alla fine del frame (render.c:1538-1541);
+  # - con una {Plane#hline} che va a capo più volte sullo stdplane che scorre:
+  #   il C fa un render a ogni a capo.
+  #
+  # Una scrittura interrotta fra due a capo lascia il testo già scritto, e una
+  # dissolvenza i colori del passo già applicati.
+  class TerminalTooSmallError < RenderError; end
+
   # Operazione su un contesto fallita (cursore, mouse, schermo alternativo,
   # segnali di linea, palette).
   class ContextError < Error; end

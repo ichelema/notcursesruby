@@ -1253,6 +1253,8 @@ module Notcurses
     #
     # @param rasterize [Boolean] false = calcola il frame senza scriverlo
     # @return [self]
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto
     # @raise [RenderError] se il render o la scrittura falliscono
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [TypeError] se rasterize non è true o false
@@ -1262,6 +1264,7 @@ module Notcurses
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
         # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
+        @context.check_margins!
         rc = FFI.ncpile_render(ptr)
         @context.raise_callback_errors!
         Util.check!(rc, RenderError, "ncpile_render")
@@ -1634,6 +1637,8 @@ module Notcurses
     # @param lines [Integer] righe, >= 1
     # @return [self]
     # @raise [PlaneError] se il piano non ha lo scrolling attivo
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize (render dello
     #   stdplane, crescita per autogrow)
     # @raise [TypeError, ArgumentError] se lines non è un intero >= 1
@@ -1659,6 +1664,8 @@ module Notcurses
     # @raise [PlaneError] se child non è un discendente, se è fisso o se il
     #   piano non ha lo scrolling attivo
     # @raise [TypeError] se child non è un Plane
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [ClosedError] se uno dei piani è chiuso
     def scrollup_child(child)
       Guard.run do
@@ -1666,6 +1673,8 @@ module Notcurses
         cptr = same_context_plane!(child, "child")
         # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
+          # il C fa il render solo se child supera il bordo (notcurses.c:1828-1835); lo stdplane comincia alla riga 0
+          @context.check_margins! if on_stdplane? && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
           @context.raise_callback_errors!
           r
@@ -2327,6 +2336,8 @@ module Notcurses
     #   bitmap)
     # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
     #   che prima della scrittura lo porta alle dimensioni del terminale
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize (crescita
     #   per autogrow, render dello stdplane che scorre)
     # @raise [ClosedError] se il piano è chiuso
@@ -2384,6 +2395,8 @@ module Notcurses
     # @raise [PlaneError] se il carattere non entra nel piano, se l'egcpool
     #   del piano (16 MiB) non ha spazio per l'EGC (il piano non cambia), o se
     #   notcurses rifiuta la scrittura
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def putegc(egc, y: nil, x: nil, stained: false)
@@ -2426,6 +2439,8 @@ module Notcurses
     #   piano (16 MiB) non ha spazio per l'EGC (una scrittura con una Cell ne
     #   tiene nel pool anche una copia temporanea; il piano resta com'era, il
     #   messaggio nomina l'egcpool), o se notcurses rifiuta la scrittura
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def putc(cell, y: nil, x: nil)
@@ -2482,6 +2497,8 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2526,6 +2543,8 @@ module Notcurses
 
           plan
         end
+        # prima della prima riga: lo scroll la controllerebbe con il testo già scritto a metà
+        @context.check_margins! if row + lines.size > rows && scrolling_stdplane?(state)
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
@@ -4160,6 +4179,7 @@ module Notcurses
     def sync_scrolling_stdplane!(ptr, state)
       return unless scrolling_stdplane?(state) && yield
 
+      @context.check_margins!
       rc = FFI.ncpile_render(ptr)
       @context.raise_callback_errors!
       Util.check!(rc, RenderError, "ncpile_render")
@@ -4186,8 +4206,9 @@ module Notcurses
     # (notcurses.c:1810-1811): la scrittura del frame, e i callback di resize
     # (veto). release dice se la chiamata può rilasciare il GVL.
     def scroll_lines!(ptr, lines, release)
-      FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
       rc = Guard.exclusive(release, veto: @context.resize_veto) do |free|
+        @context.check_margins! if on_stdplane? # prima del cursore, che senza lo scroll resta dov'era
+        FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
         r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
         @context.raise_callback_errors!
         r
@@ -4229,6 +4250,7 @@ module Notcurses
     # chiama. Gli errori dei callback escono dentro la porta, come lì.
     def line_break_call
       Guard.exclusive(line_release?, veto: @context.resize_veto) do |free|
+        @context.check_margins!
         rc = yield free
         @context.raise_callback_errors!
         rc
