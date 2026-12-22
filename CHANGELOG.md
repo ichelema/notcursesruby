@@ -135,9 +135,10 @@ All notable changes to notcursesruby. The format is based on
   notcurses (ICH-734). It was the top of the pile, so `Context#top.resize` in the callback made notcurses read past
   its framebuffer (SIGSEGV), and a reference kept after the rotation read freed memory. `Context#top`, `#bottom`,
   `Plane#pile_top`, `#pile_bottom`, `#above` and `#below` now skip it and return the next plane; so does
-  `UI::App#component_at`, which uses them. A plane named `copy` that you create with the wrapper is still returned;
-  one that you create with `Notcurses::FFI` and bind to the rotating plane is skipped too. With the system out of
-  memory notcurses can create the temporary plane without a name, and then it is not skipped.
+  `UI::App#component_at`, which uses them. A plane that the wrapper tracks is still returned, even when its name is
+  `copy`. A plane named `copy` that it does not track (created with `Notcurses::FFI` and not passed to `Plane.new`)
+  is skipped too, when it is bound to the rotating plane or is itself the rotating root. With the system out of
+  memory the name of the temporary plane can be missing or unreadable, and then that plane is not skipped.
 
 ## [0.2.3] - 2026-12-19
 
