@@ -319,7 +319,8 @@ module NcHelpers
   # fallire senza cambiarlo: per ogni cella EGC, stili, colori e larghezza
   # (Plane#at legge anche con l'egcpool pieno), poi cursore, stili e colori del
   # piano. Un EGC lungo diventa inizio, byte e hash, così un fallimento non
-  # stampa megabyte.
+  # stampa megabyte, e si legge con {long_cell}: Plane#at su un EGC da 6 MB
+  # costa 150 ms (ICH-805).
   #
   # @param plane [Notcurses::Plane]
   # @return [Array]
@@ -327,12 +328,44 @@ module NcHelpers
     rows, cols = plane.dims
     cells = Array.new(rows) do |y|
       Array.new(cols) do |x|
-        cell = plane.at(y: y, x: x)
-        egc = (cell.egc.bytesize > 32) ? "#{cell.egc[0, 3].inspect}... (#{cell.egc.bytesize} byte, #{cell.egc.hash})" : cell.egc
-        [egc, cell.styles, cell.channels.value, cell.width]
+        long_cell(plane, y, x) || begin
+          cell = plane.at(y: y, x: x)
+          [snapshot_egc(cell.egc), cell.styles, cell.channels.value, cell.width]
+        end
       end
     end
     [cells, plane.cursor, plane.styles, plane.channels.value]
+  end
+
+  # @param egc [String]
+  # @return [String] egc, oppure inizio, byte e hash se supera i 32 byte
+  def snapshot_egc(egc)
+    (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte, #{egc.hash})" : egc
+  end
+
+  # La cella (y, x) di {plane_snapshot} se il suo EGC supera i 32 byte, letta
+  # dal framebuffer con i campi privati: senza copie nell'egcpool, che
+  # cambierebbero lo stato da cui parte la scrittura provata. nil per ogni
+  # altra cella, che legge Plane#at: corta, vuota, metà destra di un glifo
+  # largo (ncplane_at_yx su una metà destra orfana in colonna 0 richiama se
+  # stessa con x -1, il cursore, notcurses.c:247-249), piano con un bitmap,
+  # campi privati non leggibili.
+  #
+  # @return [Array, nil]
+  def long_cell(plane, y, x)
+    ptr = plane.to_ptr
+    st = plane.send(:internals, ptr)
+    return if st.nil? || !st[:sprite].null?
+
+    size = Notcurses::FFI::NcCell.size
+    index = (((y + st[:logrow]) % st[:leny]) * st[:lenx]) + x # logical_to_virtual, internal.h:485-489
+    cell = Notcurses::FFI::NcCell.new(st[:fb] + (index * size))
+    return unless cell[:gcluster] >> 24 == 1 # cell_extended_p, egcpool.h: l'EGC sta nel pool
+
+    egc = Notcurses::FFI.nccell_extended_gcluster(ptr, cell).force_encoding(Encoding::UTF_8)
+    return if egc.bytesize <= 32
+
+    [snapshot_egc(egc), Notcurses::Util.styles_symbols(cell[:stylemask]), cell[:channels], cell[:width]]
   end
 
   # Script per {heap_check}: apre un contesto, esegue setup (codice Ruby con nc
