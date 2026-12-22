@@ -79,7 +79,7 @@ nello stesso ordine; il passo 8 usa invece il nome del worktree (`<prefisso>+<ID
 | 2 | `/trinity:workflow:2_work-issue <ID...>` | Porta le issue a In Progress, scrive il piano, implementa e apre la PR, senza merge |
 | 3 | `/trinity:workflow:2_work-simplify <ID...>` | Semplifica il codice della PR |
 | 4 | `/trinity:workflow:2_work-verify <ID...>` | Prova la PR su un terminale headless con `ncvt` (skill `.claude/skills/verify/`) |
-| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso: di solito `model=fable-high verify=deepseek` (l'ex `soft`), per modifiche più delicate `model=fable-xhigh verify=gpt-sol-high` (l'ex `hard`). Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
+| 5 | `/trinity:workflow:3_independent-review <ID...> model=<reviewer> verify=<verify>` | Review avversaria in sola lettura, con reviewer e verify passati sempre per esteso: di solito `model=fable-high verify=deepseek`, per modifiche più delicate `model=fable-xhigh verify=gpt-sol-high`. Con dei finding, correggi quelli che sceglie l'utente, poi chiedi all'utente di rilanciare lo stesso comando, con gli stessi `model=` e `verify=`, per la review mirata: nel prompt del reviewer elenca i finding del primo giro e i commit che li correggono e chiedi di concentrare l'analisi su quei commit; il changeset resta tutta la PR |
 | 6 | `/trinity:workflow:4_review-fix-loop <ID...> [round=N] [model=…] [model2=…] [lastcheck=…]` | Al posto della review mirata, se l'utente lo sceglie: due review in parallelo e fix in al massimo 3 round (o `round=N`, da 1 a 5). Gli argomenti facoltativi cambiano reviewer e verify delle due review e il modello del round finale sul diff dei fix; senza, valgono quelli del comando |
 | 7 | Merge della PR | Lo fa l'utente, alle condizioni della regola del workflow «Merge» |
 | 8 | `/trinity:workflow:5_remove-worktree <prefisso>+<ID-numeri>` | Rimuove worktree e branch ed esegue la chiusura di `.claude/skills/chiusura-lotto/SKILL.md` |
@@ -150,7 +150,7 @@ sono in [memory/workflow/regole.md](memory/workflow/regole.md).
   script incontra, ognuno con la sua spec.
 - **Prima della PR** (eccezione in «Gate leggero»): suite
   completa con la coverage (vale come esecuzione in ordine normale: non ripeterla senza coverage),
-  una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie rspec) e
+  una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie `bin/pspec`) e
   `bundle exec rubocop`. La CI controlla l'ordine casuale e la soglia della coverage: un controllo
   saltato in locale costa un giro di CI. Il gate si lancia con `bin/gate` (gate leggero:
   `--light`), che in un worktree crea anche il link `notcurses/data`. Se la suite in ordine casuale
