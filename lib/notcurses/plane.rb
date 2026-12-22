@@ -56,12 +56,15 @@ module Notcurses
   # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
   # piano con un bitmap non viene raddrizzato.
   #
-  # Bug noto di 3.0.18 non aggirato: se fra due render un piano con un bitmap
-  # viene spostato e poi ridimensionato, il render ridisegna le celle sotto la
-  # posizione nuova invece di quelle che il bitmap copriva. Con sixel
-  # l'immagine vecchia può restare sullo schermo: {Context#refresh} lo pulisce
-  # e riscrive ogni cella. Con il resize prima dello spostamento il render
-  # ridisegna le celle giuste.
+  # Bug noto di 3.0.18 non aggirato: se un piano con un bitmap viene spostato,
+  # anche insieme al genitore, e prima del render un'altra operazione stacca o
+  # sostituisce il bitmap (per esempio {#resize}, {#erase}, la distruzione del
+  # piano o un altro blit +:pixel+), il render non ridisegna le celle che il
+  # bitmap copriva. Con sixel l'immagine vecchia può restare sullo schermo.
+  # {Context#refresh} seguito da {Context#render} la toglie: il refresh pulisce
+  # lo schermo e riscrive ogni cella, ma cancella anche gli altri bitmap, che
+  # il render dopo ridisegna. Con lo spostamento per ultimo il render ridisegna
+  # le celle giuste.
   #
   # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
   # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
@@ -971,8 +974,8 @@ module Notcurses
     # posizione di prima, e i margini vincono su un loro {#move} del piano.
     # Se il piano ha un bitmap e un'eccezione asincrona (un segnale,
     # Thread#raise) ferma il resize prima che arrivi al C, il resize della
-    # chiamata successiva segue lo spostamento: vale il bug noto su spostamento
-    # e resize di un piano con un bitmap (vedi la descrizione della classe).
+    # chiamata successiva segue lo spostamento: vale il bug noto sullo
+    # spostamento di un piano con un bitmap (vedi la descrizione della classe).
     #
     # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
     # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come

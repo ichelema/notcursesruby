@@ -1241,10 +1241,11 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     end
   end
 
-  # ICH-760. sprixel_hide salva la posizione del piano al momento del resize come zona da ridisegnare
-  # (sprite.c:83-93). resize_marginalized ridimensiona e poi sposta: il render riscrive le righe del bitmap. Con un move
-  # prima del resize il C riscrive quelle sotto la posizione nuova (limite nello YARD di Plane), e serve refresh.
-  # Lo stdplane è pieno di "x"; il marcatore dice quando il lettore del pty ha ricevuto tutto il frame.
+  # ICH-760. Quando un'operazione stacca il bitmap da un piano, sprixel_hide salva la posizione del piano in quel
+  # momento come zona da ridisegnare (sprite.c:83-93); con sixel un secondo blit cancella lo stato dello spostamento
+  # (sprixel_load, sprite.c:161). Dopo uno spostamento il render non riscrive quindi le righe che il bitmap copriva
+  # (limite nello YARD di Plane); resize_marginalized sposta per ultimo, e le riscrive. Lo stdplane è pieno di "x"; il
+  # marcatore dice quando il lettore del pty ha ricevuto tutto il frame.
   def bitmap_margins_script(kitty:)
     capture = pixel_terminal_script(kitty: kitty).sub("data = master.readpartial(65_536)\n", "\\0      seen << data\n")
     "seen = String.new(encoding: Encoding::BINARY)\n" + capture + <<~'RUBY'
@@ -1263,42 +1264,54 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
         puts "pixel #{nc.pixel_support}"
         24.times { |y| nc.stdplane.putstr('x' * 80, y: y, x: 0) }
-        parent = nc.stdplane.create_child(rows: 12, cols: 30)
-        %w[figlio move].each do |how|
-          m = parent.create_child(margins: [1, 2, 3, 4])
-          Notcurses::Visual.from_rgba("\xff".b * (32 * 32 * 4), rows: 32, cols: 32) { |v| v.blit(plane: m, blitter: :pixel) }
-          m.move(10, 5)
-          frame.call("<#{how}1>") { nc.render }
-          height = m.dims.first
-          if how == 'figlio'
-            m.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
-            begin
-              m.resize_marginalized
-            rescue RuntimeError => e
-              puts e.message
-            end
-          else
-            m.move(1, 4)
-            m.resize(8, 24)
-          end
-          drawn = rows.call(frame.call("<#{how}2>") { nc.render })
-          old, new = [11, 2].map { |top| (Array.new(height) { |i| top + i } - drawn).empty? }
-          puts "#{how}: #{m.dims.join('x')} in #{m.yx.join(',')}, righe del bitmap #{old}, righe nuove #{new}"
-          m.family_destroy
+        blit = lambda do |plane|
+          Notcurses::Visual.from_rgba("\xff".b * (32 * 32 * 4), rows: 32, cols: 32) { |v| v.blit(plane: plane, blitter: :pixel) }
         end
-        puts "refresh: #{frame.call('<refresh>') { nc.refresh }.count('x')} celle"
+        try = lambda do |name, &steps|
+          parent = nc.stdplane.create_child(rows: 12, cols: 30)
+          m = parent.create_child(margins: [1, 2, 3, 4])
+          blit.call(m)
+          m.move(10, 5)
+          frame.call("<#{name} 1>") { nc.render }
+          covered = Array.new(m.dims.first) { |i| 11 + i }
+          steps.call(m, parent)
+          drawn = rows.call(frame.call("<#{name} 2>") { nc.render })
+          puts "#{name}: righe #{(covered - drawn).empty? ? 'riscritte' : 'non riscritte'}"
+          parent.family_destroy
+        end
+        try.call('resize_marginalized') do |m|
+          m.create_child(rows: 1, cols: 1).set_resize_callback { raise 'boom' }
+          begin
+            m.resize_marginalized
+          rescue RuntimeError => e
+            puts "#{e.message}, #{m.dims.join('x')} in #{m.yx.join(',')}"
+          end
+        end
+        try.call('move, resize') { |m| m.move(1, 4).resize(8, 24) }
+        try.call('move del genitore, resize') { |m, parent| parent.move(3, 0) && m.resize(8, 24) }
+        try.call('move, erase') { |m| m.move(1, 4).erase }
+        try.call('move, distruzione') { |m| m.move(1, 4).family_destroy }
+        try.call('move, blit') { |m| blit.call(m.move(1, 4)) }
+        blit.call(nc.stdplane.create_child(rows: 4, cols: 8, y: 18, x: 40))
+        frame.call('<bitmap>') { nc.render }
+        bitmaps = ->(out) { out.scan(KITTY ? /\e_G(?!a=d)/n : /\eP[0-9;]*q/n).empty? ? 'senza bitmap' : 'con il bitmap' }
+        out = frame.call('<refresh>') { nc.refresh }
+        puts "refresh: #{out.count('x')} celle, #{bitmaps.call(out)}"
+        puts "poi render: #{bitmaps.call(frame.call('<render>') { nc.render })}"
       end
       puts 'fine'
     RUBY
   end
 
   [false, true].each do |kitty|
-    it "resize_marginalized con un figlio che solleva fa ridisegnare le righe del bitmap #{kitty ? "Kitty" : "sixel"} (ICH-760)" do
+    it "le righe di un bitmap #{kitty ? "Kitty" : "sixel"} si riscrivono solo se lo spostamento è l'ultimo passo (ICH-760)" do
       out, status, timed_out = run_child(bitmap_margins_script(kitty: kitty), timeout: 60)
       expect(timed_out).to be(false), out
-      expect(out.lines(chomp: true)).to eq([kitty ? "pixel kitty_animated" : "pixel sixel", "boom",
-        "figlio: 8x24 in 1,4, righe del bitmap true, righe nuove false",
-        "move: 8x24 in 1,4, righe del bitmap false, righe nuove true", "refresh: 1920 celle", "fine"])
+      expect(out.lines(chomp: true)).to eq([kitty ? "pixel kitty_animated" : "pixel sixel",
+        "boom, 8x24 in 1,4", "resize_marginalized: righe riscritte", "move, resize: righe non riscritte",
+        "move del genitore, resize: righe non riscritte", "move, erase: righe non riscritte",
+        "move, distruzione: righe non riscritte", "move, blit: righe non riscritte",
+        "refresh: 1920 celle, senza bitmap", "poi render: con il bitmap", "fine"])
       expect(status.exitstatus).to eq(0), out
     end
   end
