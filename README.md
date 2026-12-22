@@ -130,22 +130,22 @@ Notcurses::FFI.notcurses_stop(nc)
 
 ## Examples
 
-See the programs in [`examples`](examples). To run the demo from a checkout:
+Each folder in [`examples`](examples) has the source, a recording, and the keys. To run the demo from a checkout:
 
 ```sh
-ruby -Ilib examples/demo.rb
+ruby -Ilib examples/demo/app.rb
 ```
 
-| Program | Shows |
+| Example | Shows |
 | --- | --- |
-| `demo.rb` | a `Notcurses::UI` application: form, list, log, clock, and dialog |
-| `cli.rb` | CLI mode: a menu and steps updated in place |
-| `direct.rb [image]` | direct mode: styles, gradients, a box, a progress bar, and an image |
-| `gradient.rb` | gradients in pixels and in half-block cells |
-| `info.rb` | what notcurses knows about the terminal, like `notcurses-info` |
-| `test_fps.rb` | the frame rate, with the time and the data of each frame |
-| `markdown.rb [file.md]` | a Markdown viewer with highlighted Ruby code and inline images |
-| `menu.rb`, `selector.rb`, `multiselect.rb`, `tabbed.rb`, `tree.rb` | one widget each |
+| [demo](examples/demo) | a `Notcurses::UI` application: form, list, log, clock, and dialog |
+| [cli](examples/cli) | CLI mode: a menu and steps updated in place |
+| [direct](examples/direct) | direct mode: styles, gradients, a box, a progress bar, and an image |
+| [gradient](examples/gradient) | gradients in pixels and in half-block cells |
+| [info](examples/info) | what notcurses knows about the terminal, like `notcurses-info` |
+| [test_fps](examples/test_fps) | the frame rate, with the time and the data of each frame |
+| [markdown](examples/markdown) | a Markdown viewer with highlighted Ruby code and inline images |
+| [menu](examples/menu), [selector](examples/selector), [multiselect](examples/multiselect), [tabbed](examples/tabbed), [tree](examples/tree) | one widget each |
 
 ## Performance
 
