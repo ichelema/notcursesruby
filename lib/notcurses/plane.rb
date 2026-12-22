@@ -110,6 +110,11 @@ module Notcurses
     WORD_SPACES = /[\p{Zs}&&[^   ]]+/
     private_constant :WORD_SPACES
 
+    # Primo blocco che egcpool_grow alloca (POOL_MINIMUM_ALLOC, cioè BUFSIZ di
+    # glibc, egcpool.h:35 e 54-56): vedi {#nc_pieces}.
+    SPARE_BYTES = 8192
+    private_constant :SPARE_BYTES
+
     # Caratteri che output_text! controlla uno per uno: controlli (tranne
     # "\n"), U+2028, U+2029 e indicatori regionali. Una sola scansione del
     # testo dice se serve guardare oltre. Cerca i byte UTF-8 di quei caratteri
@@ -4233,22 +4238,16 @@ module Notcurses
     # essere molto più lungo di un grapheme di Ruby, perché dopo un carattere
     # Prepend (U+0600) il C unisce tutto il resto (egcpool.h:123). Un segmento
     # ASCII ha solo pezzi da 1 byte. Quando il resto del segmento sta nel
-    # limite, nessun pezzo può più superarlo. I pezzi si caricano su un piano
-    # temporaneo: l'egcpool di ptr non cresce fino a 16 MiB per un testo
-    # rifiutato (resterebbe così fino a un erase), e se è quasi pieno non
-    # rallenta la ricerca del posto (egcpool.c:56-90).
+    # limite, nessun pezzo può più superarlo.
     # @raise [ArgumentError] se un pezzo supera il limite (da {#nc_pieces})
     def long_pieces!(ptr, seg)
       rest = seg.bytesize
       return if rest <= Util::MAX_EGC_BYTES || seg.ascii_only?
 
-      spare = spare_plane(ptr)
-      nc_pieces(spare, seg) do |piece, _width|
+      nc_pieces(ptr, seg) do |piece, _width|
         rest -= piece.bytesize
         break if rest <= Util::MAX_EGC_BYTES
       end
-    ensure
-      FFI.ncplane_destroy(spare) if spare
     end
 
     # true se str ha un codepoint da cui notcurses può ricavare un pezzo largo
@@ -4348,20 +4347,24 @@ module Notcurses
     # come String lo copierebbe a ogni pezzo, con un tempo che cresce con il
     # quadrato dei pezzi (ICH-683). Il C vede al più {Util::MAX_EGC_BYTES} byte
     # per volta: un pezzo più lungo non entra mai nell'egcpool, e con il pool
-    # vuoto il processo terminerebbe con SIGSEGV.
+    # vuoto il processo terminerebbe con SIGSEGV. Un testo di SPARE_BYTES byte
+    # o più si carica subito sul piano temporaneo: la misura di un testo che
+    # poi è rifiutato farebbe crescere l'egcpool di ptr, fino a 16 MiB, e
+    # resterebbe così fino a un erase (ICH-794). Un testo più corto entra nei
+    # primi SPARE_BYTES byte del pool, e non vale il costo di un piano.
     # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
     #   un pezzo; il valore del break, se il blocco esce con break
     # @raise [ArgumentError] se un pezzo non entra in nessun egcpool (più di
     #   Util::MAX_EGC_BYTES byte)
     def nc_pieces(ptr, str)
       cell = FFI::NcCell.new
-      target = ptr # la cella si rilascia sul piano dove è caricata
+      target = (str.bytesize < SPARE_BYTES) ? ptr : spare_plane(ptr) # la cella si rilascia sul suo piano
       buf = ::FFI::MemoryPointer.from_string(str)
       off = 0
       while off < str.bytesize
         cut = egc_window_end(str, off)
         len = load_piece(target, cell, buf, off, cut)
-        if cut && len == cut - off && !piece_ends_at?(ptr, str, off, cut)
+        if cut && len == cut - off && !piece_ends_at?(target, str, off, cut)
           raise ArgumentError, "un carattere di #{Util::MAX_EGC_BYTES + 1} byte o più, che comincia con " \
                                "#{str.byteslice(off, 16).scrub("").inspect}, non entra nell'egcpool di notcurses (16 MiB)"
         end
@@ -4425,7 +4428,7 @@ module Notcurses
     end
 
     # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces} e
-    # {#long_pieces!}: il chiamante lo distrugge prima che arrivi un render.
+    # {#single_egc!}: il chiamante lo distrugge prima che arrivi un render.
     def spare_plane(ptr)
       opts = FFI::NcPlaneOptions.new
       opts[:rows] = 1
@@ -4762,7 +4765,10 @@ module Notcurses
       end
       return cols if read == text.bytesize && pieces == 1
 
-      raise Cell.split_error(ptr, text) || CellError.new("notcurses non legge #{Util.egc_label(text)} come un solo carattere")
+      spare = spare_plane(ptr) # i pezzi del messaggio non fanno crescere l'egcpool di ptr
+      raise Cell.split_error(spare, text) || CellError.new("notcurses non legge #{Util.egc_label(text)} come un solo carattere")
+    ensure
+      FFI.ncplane_destroy(spare) if spare
     end
 
     # Copia le Cell in nccell temporanee del piano, esegue il blocco e le

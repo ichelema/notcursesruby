@@ -133,15 +133,26 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    # Il controllo carica i pezzi su un piano temporaneo: l'egcpool del piano resta com'era.
-    it "un rifiuto non fa crescere l'egcpool del piano (ICH-794)", :aggregate_failures do
-      limit(16)
-      long = "\u1100" * 6
+    # I controlli dividono un testo lungo su un piano temporaneo: l'egcpool del piano resta com'era.
+    it "un testo lungo rifiutato non fa crescere l'egcpool del piano (ICH-794)", :aggregate_failures do
+      limit(20_000)
+      long = "\u1100" * 7_000              # 21.000 byte: oltre il limite
+      valid = "a" + "\u0301" * 5_000       # 10.001 byte, un pezzo valido
+      divided = "\u1100\u1161\u11A8" + "\u0301" * 5_000 # un grapheme che notcurses divide, con un pezzo largo 0
       poolsize = ->(p) { p.send(:internals, p.to_ptr)[:poolsize] }
-      {"check_text!" => ->(p) { p.check_text!(long, "t") }, "putstr" => ->(p) { p.putstr(long, y: 0, x: 0) },
-       "puttext" => ->(p) { p.puttext("uno\n#{long}", y: 0) }}.each do |name, call|
+      calls = {
+        "check_text! limite" => ->(p) { p.check_text!(long, "t") },
+        "putstr limite" => ->(p) { p.putstr(long, y: 0, x: 0) },
+        "puttext limite dopo una riga valida" => ->(p) { p.puttext("#{valid}\n#{long}", y: 0) },
+        "check_text! largo 0" => ->(p) { p.check_text!("#{valid}\u3164", "t") },
+        "putstr largo 0" => ->(p) { p.putstr("#{valid}\u3164", y: 0, x: 0) },
+        "putegc diviso" => ->(p) { p.putegc(divided) },
+        "set_base diviso" => ->(p) { p.set_base(egc: divided) },
+        "Menu largo 0" => ->(p) { Notcurses::Menu.new(p, sections: [{name: "#{valid}\u3164", items: ["x"]}]) }
+      }
+      calls.each do |name, call|
         with_plane do |p|
-          expect { call.call(p) }.to raise_error(ArgumentError, /egcpool/), name
+          expect { call.call(p) }.to raise_error(StandardError) { |e| expect([ArgumentError, Notcurses::CellError]).to include(e.class), name }
           expect(poolsize.call(p)).to eq(0), name
         end
       end
