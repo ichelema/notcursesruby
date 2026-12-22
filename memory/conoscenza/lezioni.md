@@ -234,6 +234,10 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   rettangolo del C, che lavora in `float`.
 - L'`open()` di una risorsa in un thread interno non dà la semantica di un'apertura bloccante: Ctrl+C interrompe
   l'attesa del chiamante, non l'`open()` del thread proprietario.
+- In una spec che legge l'output di un pty ogni render, anche quello di preparazione, scrive dopo di sé un marcatore
+  sullo slave e aspetta di leggerlo dal master (`bitmap_margins_script` di `spec/integration/pty_spec.rb`). Un render
+  senza marcatore passava da solo e falliva sotto carico: il suo output finiva nel frame dopo (lotto 69). Una spec così
+  si prova anche con la CPU satura; le misure e le suite che decidono un push girano invece con la CPU libera.
 - Nel test della raffica su pty `Stats#input_errors` distingue una perdita da un ritardo: i timeout sotto carico
   coincidono con eventi scartati, e allungare il timeout non recupera il Ctrl+C perso.
 - Le aspettative di rspec-mocks valgono per tutto l'esempio: uno stub `not_to receive` messo per il primo blocco di un
@@ -654,6 +658,18 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
     come motore con la semantica di oggi (scambia il difetto della radice di ICH-759 con un altro, prima del primo
     render); il callback nativo (SIGSEGV durante la rotazione, scelta di ICH-637). Chi vuole la semantica del C la
     ottiene con un callback suo ([bug-notcurses.md](bug-notcurses.md), tabella «Piani»).
+  - ICH-759: l'area di una radice è quella dell'ultimo frame, `lfdimy` e `lfdimx` di `struct notcurses`
+    (`Context#area_dims`, campi privati), con `Context#dims` come ripiego prima del primo render o senza la 3.0.18.
+    `Plane.fit_new_root` usa la stessa area per `Context#create_pile` e `Visual#create_plane` senza `parent:`. Scartati:
+    le misure della pila nel callback e `Context#dims` nella chiamata diretta (una chiamata dopo `render_pile` riporta
+    la radice alla misura vecchia, e la creazione resta sbagliata); `TIOCGWINSZ` da Ruby; il solo YARD. In
+    `Context::Internals` `rasterstate` ed `egcpool` sono struct annidate: con `egcpool` appiattita FFI non conta i 4 byte
+    di padding finale, e `lfdimy` legge `lfdimx`.
+  - ICH-760: `Plane#resize_marginalized` riporta il piano ai margini dopo il resize in ogni caso, anche con un'eccezione
+    o con il resize rifiutato in rotazione (`Util.run_steps`). Scartati: il `move` prima del `resize` (con un bitmap il C
+    ridisegna le celle sbagliate, e il `move` di un callback vincerebbe sui margini); il `move` solo se il C ha
+    applicato il resize (il -1 è lo stesso per una malloc fallita e per il callback nativo di un figlio); saltare il
+    `move` con il bitmap ancora attaccato: il limite è nello YARD di `Plane`.
 - Fine del media di un visual da file (ICH-748), strada B: `Visual#blit`, `#create_plane`, `#resize` e `#stream`
   disegnano l'ultimo frame, che il wrapper rimette valido con `ncvisual_resize_noninterpolative` alle stesse misure
   (copia esatta, una volta: circa 6 ms per 1920x1080, 25 ms per 3840x2160), come prometteva già lo YARD di `decode`.
@@ -829,6 +845,10 @@ preparare una review e per correggere i finding.
   esempio con tutte le condizioni e rimandano alla misura effettiva (`Visual#geometry`). Una frase provata in un solo
   caso («con `pxoffx: 0` entra», «fino a 2 righe») ha dato un controesempio nuovo a ogni giro di review (ICH-750,
   ICH-751).
+- Un limite del C si descrive dal meccanismo, non dalla sequenza di chiamate che l'ha mostrato: prima di scrivere lo YARD
+  cerca nei sorgenti ogni chiamante della funzione C che sbaglia. Il limite di `sprixel_hide` scritto per `move` e poi
+  `resize` lasciava fuori `erase`, la distruzione, il secondo blit e lo spostamento del genitore, e il rimedio
+  `Context#refresh` cancellava anche i bitmap validi (ICH-760, secondo giro di review).
 - Prima di correggere un controllo di tipo, scrivi la tabella degli input (valori del core, sottoclasse, duck,
   `Delegator`, `BasicObject`, `method_missing`, introspezione che mente, errore nato dentro il metodo) con l'esito
   voluto per ciascuno, e provala tutta nelle spec dello stesso commit: in `Util.float!` ogni fix di un proxy ostile ne
