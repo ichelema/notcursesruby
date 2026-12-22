@@ -602,7 +602,7 @@ RSpec.describe Notcurses::Tree do
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
       expect(out.lines.map(&:chomp)).to match([
-        /\A4x1073741844 celle: troppe/, /\A\d+x1073741844 celle: troppe/, 'disegnate [["a", 0], ["b", 3]]',
+        /\A4x1073741844 celle: troppe per il piano di una voce del Tree/, /\A\d+x1073741844 celle: troppe/, 'disegnate [["a", 0], ["b", 3]]',
         'disegnate [["a", 0]]', /\A1100x4194324 celle: troppe/, /\Anew 4x1073741844 celle: troppe/
       ]), out
     end
