@@ -552,6 +552,75 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
+    # prima del fix: SIGABRT nel processo figlio con 4 righe (2^32 + 80 celle); con 2 righe un WidgetError che si
+    # ripeteva a ogni redraw, perché la voce restava nella colonna nuova (ICH-792)
+    it "una voce spostata troppo a sinistra dà ArgumentError, torna nella sua colonna e l'albero si ridisegna" do
+      script = <<~RUBY
+        require 'notcurses'
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
+          rows = 1
+          moved = nil
+          drawn = {}
+          draw = lambda do |plane, value, _distance|
+            next 0 unless plane
+
+            drawn[value] = plane.x
+            plane.move(plane.y, -(2**30)) if value == moved
+            rows
+          end
+          tree = Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: {'a' => ['b']}, indent: 3, &draw)
+          [2, 4].each do |n|
+            rows = n
+            moved = 'b'
+            begin
+              tree.redraw
+            rescue ArgumentError => e
+              puts e.message
+            end
+            moved = nil
+            drawn.clear
+            tree.redraw
+            puts "colonne \#{drawn.values.inspect}"
+          end
+          moved = 'a'
+          begin
+            Notcurses::Tree.new(nc.stdplane.create_child(rows: 10, cols: 20), items: ['a'], &draw)
+          rescue ArgumentError => e
+            puts "new \#{e.message}"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(status.exitstatus).to eq(0), out
+      expect(out.lines.map(&:chomp)).to match([
+        /\A2x1073741844 celle: troppe/, "colonne [0, 3]", /\A4x1073741844 celle: troppe/, "colonne [0, 3]",
+        /\Anew 4x1073741844 celle: troppe/
+      ]), out
+    end
+
+    it "se il C rifiuta il resize di una voce spostata, la voce torna nella sua colonna" do
+      moved = false
+      columns = []
+      tree = described_class.new(new_plane, items: ["a"]) do |plane, _value, _distance|
+        next 0 unless plane
+
+        columns << plane.x
+        plane.move(plane.y, -5) if moved
+        1
+      end
+      allow(Notcurses::FFI).to receive(:ncplane_resize_simple).and_wrap_original do |original, ptr, rows, cols|
+        (cols == 25) ? -1 : original.call(ptr, rows, cols)
+      end
+      moved = true
+      expect { tree.redraw }.to raise_error(Notcurses::WidgetError, /ncplane_resize_simple/)
+      moved = false
+      columns.clear
+      tree.redraw
+      expect(columns.uniq).to eq([0])
+      tree.close
+    end
+
     context "con voci di altezze diverse (ICH-221)" do
       let(:heights) { {"a" => 1, "b" => 3, "c" => 2, "d" => 1, "e" => 3} }
 
