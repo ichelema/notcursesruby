@@ -889,8 +889,9 @@ module Notcurses
                                "y_off deve essere 0"
         end
 
-        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima
-        # non servono i due resize di straighten_rows!, che chiamano i callback dei figli
+        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima non
+        # servono né il controllo del piano intermedio né i due resize di straighten_rows!, che chiamano i
+        # callback dei figli
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
         # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:998-1000) parte dall'indice nel
         # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
