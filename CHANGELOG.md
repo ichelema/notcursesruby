@@ -201,10 +201,13 @@ All notable changes to notcursesruby. The format is based on
   the render is right: it is the order of `Plane#resize_marginalized`. The wrong order can still happen there when
   something stops its resize before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and
   another call follows before the next render.
-- The check of the margins runs when a call starts (ICH-816). If the terminal shrinks below the margins while the C
-  works, the process can still abort in two cases: with `no_winch_sighandler: false`, which is not the default,
-  because after a resize notcurses reads the size again at the end of the frame; and when a `Plane#hline` wraps more
-  than once on a scrolling standard plane, because notcurses renders at each wrap inside one call.
+- The check of the margins runs right before the C call, and notcurses reads the terminal again by itself a few
+  microseconds later (ICH-816). If only one size goes below the margins in that time, `Context#render`,
+  `Plane#render_pile` and `Context#refresh` raise the same `TerminalTooSmallError`, and `UI::App` skips the frame. If
+  both sizes go below at once, in that instant, the process can still abort. The time is longer in two cases: with
+  `no_winch_sighandler: false`, which is not the default, because after a resize notcurses reads the size again at the
+  end of the frame; and when a `Plane#hline` wraps more than once on a scrolling standard plane, because notcurses
+  renders at each wrap inside one call.
 
 ## [0.2.3] - 2026-12-19
 

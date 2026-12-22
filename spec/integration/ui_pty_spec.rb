@@ -959,6 +959,34 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       RUBY
     end
 
+    # LATE restringe il terminale all'ingresso della funzione C, dopo il controllo: il ciclo salta anche questo frame
+    it "run continua anche se una misura scende sotto i margini fra il controllo e il C, nel render e nel refresh" do
+      expect_small_app(<<~'RUBY', "render: saltato, poi disegnato", "refresh: saltato, poi disegnato", "run stop")
+        LATE = {}
+        module ShrinkLate
+          def ncpile_render(*) = shrink(:render) && super
+          def notcurses_refresh(*) = shrink(:refresh) && super
+          def notcurses_refresh_nogvl(*) = shrink(:refresh) && super
+          def shrink(name) = LATE.delete(name)&.call || true
+        end
+        Notcurses::FFI.singleton_class.prepend(ShrinkLate)
+        play.call(app) do
+          wait_for('primo frame') { seen.include?('PRIMA') }
+          { render: 'UNO', refresh: 'DUE' }.each do |name, text|
+            LATE[name] = -> { slave.winsize = [3, 80] }
+            name == :refresh ? Process.kill('WINCH', Process.pid) : app.post { nil }
+            wait_for('terminale piccolo') { LATE.empty? && slave.winsize == [3, 80] }
+            app.post { label.text = text }
+            sleep 0.1
+            skipped = !seen.include?(text)
+            slave.winsize = [24, 80]
+            wait_for(text) { seen.include?(text) }
+            puts "#{name}: #{skipped ? 'saltato' : 'disegnato'}, poi disegnato"
+          end
+        end
+      RUBY
+    end
+
     it "con un task sempre pronto i tentativi di render restano sotto max_fps" do
       expect_small_app(<<~'RUBY', "sotto max_fps true", "run stop")
         app.async { |task| loop { task.pass } }

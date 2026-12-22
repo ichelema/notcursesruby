@@ -3597,6 +3597,36 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "il terminale è 3x1, ma i margini del contesto chiedono almeno 4x1 (righe x colonne)")
     end
 
+    # Il C rilegge il terminale da solo: fra il controllo e la sua lettura una misura può ancora scendere sotto i
+    # margini. LATE restringe il terminale all'ingresso della funzione C, dopo il controllo.
+    it "se una misura scende sotto i margini dopo il controllo la chiamata solleva lo stesso errore, e poi riesce" do
+      expect_small(<<~'RUBY', "render: ok", "render_pile: ok", "refresh: ok", "20x74")
+        LATE = []
+        module ShrinkLate
+          def ncpile_render(*) = shrink && super
+          def notcurses_refresh(*) = shrink && super
+          def notcurses_refresh_nogvl(*) = shrink && super
+          def shrink = LATE.shift&.call || true
+        end
+        Notcurses::FFI.singleton_class.prepend(ShrinkLate)
+        Notcurses::Context.open(**OPTS) do |nc|
+          pile = nc.create_pile(rows: 2, cols: 4)
+          nc.render
+          { render: -> { nc.render }, render_pile: -> { pile.render_pile }, refresh: -> { nc.refresh } }.each do |name, call|
+            results = [[3, 80], [24, 5]].flat_map do |size|
+              LATE << -> { slave.winsize = size }
+              late = try.call(&call)
+              slave.winsize = [24, 80]
+              [late, try.call(&call)]
+            end
+            say.call("#{name}: #{results == %w[TerminalTooSmallError ok] * 2 ? 'ok' : results}")
+          end
+          nc.render
+          say.call(nc.dims.join('x'))
+        end
+      RUBY
+    end
+
     it "senza margini un terminale 1x1 si disegna" do
       expect_small(<<~RUBY, "1x1")
         Notcurses::Context.open(**OPTS, margins: nil) do |nc|

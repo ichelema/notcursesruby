@@ -4187,6 +4187,7 @@ module Notcurses
       @context.check_margins!
       rc = FFI.ncpile_render(ptr)
       @context.raise_callback_errors!
+      @context.margins_crossed!("ncpile_render") if rc.negative?
       Util.check!(rc, RenderError, "ncpile_render")
     end
 

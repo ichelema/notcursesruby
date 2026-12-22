@@ -784,13 +784,33 @@ module Notcurses
     def check_margins!
       return unless @tty
 
-      dims = @tty.winsize
-      return if dims.any?(&:zero?) || dims.zip(@min_dims).all? { |size, min| size >= min }
+      # il caso normale per primo e senza allocazioni: il C rilegge il terminale da solo, e quello che gira dopo questa
+      # lettura allunga il tempo in cui il terminale può restringersi
+      rows, cols = @tty.winsize
+      min_rows, min_cols = @min_dims
+      return if (rows >= min_rows && cols >= min_cols) || rows.zero? || cols.zero?
 
-      raise TerminalTooSmallError, "il terminale è #{dims.join("x")}, ma i margini del contesto chiedono almeno " \
-                                   "#{@min_dims.join("x")} (righe x colonne)"
+      raise TerminalTooSmallError, "il terminale è #{rows}x#{cols}, ma i margini del contesto chiedono almeno " \
+                                   "#{min_rows}x#{min_cols} (righe x colonne)"
     rescue SystemCallError
       nil
+    end
+
+    # Il terminale è sceso sotto i margini dopo {#check_margins!}, prima che il C
+    # lo leggesse. Con una sola misura riavvolta il C non trova la memoria: è
+    # l'unico errore di +ncpile_render+ (render.c:1550-1586), mentre
+    # +notcurses_refresh+ restituisce la misura riavvolta. Senza margini non fa
+    # nulla.
+    #
+    # @api private
+    # @param name [String] la funzione C, per il messaggio
+    # @return [nil]
+    # @raise [TerminalTooSmallError] in un contesto con margini
+    def margins_crossed!(name)
+      return unless @tty
+
+      raise TerminalTooSmallError, "#{name}: il terminale è sceso sotto i margini del contesto durante la chiamata, " \
+                                   "servono almeno #{@min_dims.join("x")} (righe x colonne)"
     end
 
     # Dimensioni dello stdplane (+notcurses_stddim_yx+): uguali a {#dims}.
@@ -831,12 +851,14 @@ module Notcurses
         # dell'utente, e gira fuori dalla porta, come prima di ICH-609; solo la scrittura del frame passa da lì
         check_margins!
         rc = FFI.ncpile_render(stdn)
-        if rc.zero?
+        rendered = rc.zero?
+        if rendered
           rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
             free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
           end
         end
         raise_callback_errors!
+        margins_crossed!("notcurses_render") unless rendered
         Util.check!(rc, RenderError, "notcurses_render")
         self
       end
@@ -862,8 +884,10 @@ module Notcurses
           raise_callback_errors!
           r
         end
+        dims = [rows.read_uint, cols.read_uint]
+        margins_crossed!("notcurses_refresh") if dims.max > 0xFFFF # le misure di winsize sono unsigned short
         Util.check!(rc, RenderError, "notcurses_refresh")
-        [rows.read_uint, cols.read_uint]
+        dims
       end
     end
 
