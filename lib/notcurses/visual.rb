@@ -1382,7 +1382,7 @@ module Notcurses
             end
             drawn = false
             begin
-              unless parent || keep[:margins].nil? || Plane.fit_new_root(ctx, newn, keep[:margins])
+              unless parent || Plane.fit_new_root(ctx, newn, keep[:margins])
                 failed = "ncplane_resize_simple fallita: il piano non ha le misure dei margini"
                 next ::FFI::Pointer::NULL
               end
