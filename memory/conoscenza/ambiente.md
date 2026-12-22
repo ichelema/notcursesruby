@@ -28,7 +28,7 @@
 
 1. In `ci.yml` cambia `ARCH_SNAPSHOT` e il digest dell'immagine `archlinux:base`: la chiave della cache dei
    pacchetti cambia da sola.
-2. Fai il diff a monte degli header pubblici e di `internal.h`, `visual-details.h` e `reader.c`.
+2. Fai il diff a monte degli header pubblici e di `internal.h`, `egcpool.h`, `fbuf.h`, `visual-details.h` e `reader.c`.
    `spec/ffi_layout_spec.rb` controlla solo gli header pubblici, e solo `sizeof` e offset: non vede le struct
    private né un campo nuovo nel padding finale di una struct.
 3. Esegui sulla libreria nuova le spec dei workaround dei campi privati, con i controlli accesi
