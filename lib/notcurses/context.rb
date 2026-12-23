@@ -77,7 +77,7 @@ module Notcurses
     begin
       ctx.close
     ensure
-      # con lo stop ancora in attesa Ruby aspetterebbe per sempre il thread; con l'init in corso serve ancora
+      # con lo stop ancora in attesa l'uscita aspetterebbe il thread (InitRelay#wake); con l'init in corso serve ancora
       ctx.init_relay&.close unless ctx.pending_init
     end
   rescue => e

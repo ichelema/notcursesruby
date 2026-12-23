@@ -76,9 +76,10 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
   # Esegue script in un processo figlio con un pty come stdin e come output di notcurses.
   # @param answers [Array] scritture (o pause) del terminale a ogni giro di query dell'init
   # @param on [Hash{String => Array}] scritture del terminale quando il figlio stampa quella riga
+  # @param before [String] codice prima del require di notcurses
   # @return [Array] righe del figlio (stdout e stderr), stato d'uscita (nil: fermato al timeout), byte arrivati al
   #   terminale, secondi
-  def run_child(script, answers, on: {}, klass: "Context", timeout: 20)
+  def run_child(script, answers, on: {}, before: "", klass: "Context", timeout: 20)
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     master, slave = PTY.open
     slave.raw!
@@ -86,7 +87,7 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
     screen = "".b
     out_r, out_w = IO.pipe
     pid = spawn({"NC_CLASS" => klass, "NC_TTY" => slave.path}, RbConfig.ruby, "-I", File.expand_path("../../lib", __dir__),
-      "-e", prelude + script, in: slave, out: out_w, err: out_w, pgroup: true)
+      "-e", before + prelude + script, in: slave, out: out_w, err: out_w, pgroup: true)
     out_w.close
     # rubocop:disable ThreadSafety/NewThread -- il terminale, e un limite di tempo per il figlio
     pump = Thread.new { terminal(master, answers, screen) }
@@ -192,6 +193,22 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
           end
         RUBY
         expect([lines.join(" "), status&.exitstatus]).to eq(["true 0 true true 0 true", 0])
+      end
+
+      # Un hook at_exit registrato prima del require gira dopo quello del wrapper, che non vede più il contesto: è il caso
+      # di minitest/autorun, che esegue i test nel suo hook.
+      it "un contesto aperto dopo l'hook at_exit del wrapper, e lasciato aperto, non ferma l'uscita" do
+        lines, status, = run_child("puts 'fine'", whole, before: "at_exit { $nc = open_nc; puts 'aperto' }\n", klass:, timeout: 10)
+        expect([lines, status&.exitstatus]).to eq([%w[fine aperto], 0])
+      end
+
+      it "un init che finisce in un altro thread dopo l'hook at_exit del wrapper non ferma l'uscita" do
+        lines, status, = run_child(<<~RUBY, [0.5, *whole], before: "at_exit { sleep 0.01 until $nc; puts 'aperto' }\n", klass:, timeout: 10)
+          Thread.new { $nc = open_nc }
+          sleep 0.2
+          exit 7
+        RUBY
+        expect([lines, status&.exitstatus]).to eq([["aperto"], 7])
       end
     end
   end
