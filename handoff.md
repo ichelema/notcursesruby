@@ -21,7 +21,11 @@ Aggiornato il 2026-12-23. Questo file dice solo cosa fare nella prossima session
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 72, gruppo CC (ICH-820, Bug Medium; riga CC di
+2. Controlla il retain del lotto 71 con `mcp__hindsight__list_operations`: il 2026-12-23 l'estrazione falliva perché il
+   server non aveva crediti OpenAI (`credit_balance_exhausted`; operazione `4e73da6e`). Se non è `completed` e i crediti
+   ci sono di nuovo, rifai il retain con il testo di `~/.claude/tmp/retain-notcursesruby/lotto-71.md`. Senza crediti
+   prosegui: gli stessi fatti sono in `memory/`.
+3. Esegui il passo 0 del lotto 72, gruppo CC (ICH-820, Bug Medium; riga CC di
    [memory/workflow/piano.md](memory/workflow/piano.md)): all'apertura di `Context` una risposta del terminale spezzata
    fra due letture arriva come tasti, oppure fa fallire l'`assert` di `in.c:2229` e ferma il processo
    ([bug-notcurses.md](memory/conoscenza/bug-notcurses.md), «Input, eventi e segnali»). Leggi i commenti della issue: le
@@ -31,13 +35,14 @@ Aggiornato il 2026-12-23. Questo file dice solo cosa fare nella prossima session
    /trinity:workflow:1_create-worktree master ICH-820
    ```
 
-3. Dopo il lotto 72, il lotto 73 è il gruppo BT (ICH-793).
+4. Dopo il lotto 72, il lotto 73 è il gruppo BT (ICH-793).
 
 ## Decisioni che servono all'utente
 
 - ICH-622: il lotto 71 ha tolto il render in più per una riga allineata, e quello che resta per un `puttext` di più righe
   serve (commento sulla issue). Da scegliere: chiuderla, oppure tenerla per quello che resta.
 - Da fare a mano, quando conviene:
+  - i crediti OpenAI del server Hindsight, senza i quali nessun retain riesce;
   - una prova di ICH-603 su Ghostty con un display (su Kitty il difetto c'è);
   - la rimozione di Ruby 3.2.11 e 3.3.14, installate per errore da un reviewer (724 MB):
     `mise uninstall ruby@3.2.11 ruby@3.3.14`;
