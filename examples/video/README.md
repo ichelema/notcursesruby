@@ -32,6 +32,12 @@ ruby -Ilib examples/video/app.rb [file or URL]
 
 Without a file it plays a part of *The Big Swallow* (1901) by James Williamson, which is in the public domain. There is no sound: notcurses reads only the images.
 
+[`inside_the_terminal.webm`](inside_the_terminal.webm) is a second video, 30 seconds in 3D: a notcurses screen comes off the plane, and each of its cells becomes a block with its character and its color. The first frame is also the last. [`tools/inside_the_terminal`](../../tools/inside_the_terminal) has the programs that make it.
+
+```sh
+ruby -Ilib examples/video/app.rb examples/video/inside_the_terminal.webm
+```
+
 A video in pixels is a lot of data. notcurses compresses it only in Kitty itself, not in Ghostty nor inside Zellij. For *The Big Swallow*, which has 16 frames per second:
 
 | Image | Kitty | Kitty with Zellij |
