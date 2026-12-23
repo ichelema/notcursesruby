@@ -10,8 +10,19 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `examples/video/app.rb`, a video player with `Visual#stream`: pause, speed, size of the image, and pixels, sextants
+  or half-block cells. It plays the files that FFmpeg reads, without sound.
+- `examples/the_big_swallow/app.rb`, a show in five acts with a film of 1901. It runs from a checkout: the gem does not
+  contain the film.
+
 ### Changed
 
+- Each example has its own folder: `examples/demo.rb` is now `examples/demo/app.rb`, and so on for the others. The
+  texts on the screen are in English, and the shortcuts of the `menu` example follow the new names (Alt+e for "Edit",
+  Alt+h for "Help"). In the repository each folder also has a README and a recording; the gem contains only the
+  `app.rb` files.
 - `Cell#dup` and `Cell#clone` return a frozen copy, like the original (ICH-794). A `Cell` is documented as an
   immutable value, but a copy could be changed with `instance_variable_set`, or get singleton methods, and the
   writes trusted its data. Use `Cell#with` to get a cell with other values.
