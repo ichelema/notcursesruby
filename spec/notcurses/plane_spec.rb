@@ -2450,8 +2450,10 @@ RSpec.describe Notcurses::Plane do
     end
 
     # La previsione dell'a capo partiva dalla colonna del cursore anche con align:, che parte da una colonna sua: ogni
-    # riga di puttext dopo la prima faceva un ncpile_render inutile (ICH-622). In un processo figlio, come sopra.
-    it "sullo stdplane che scorre un testo allineato che entra non fa il render prima, uno che può andare a capo sì" do
+    # riga di puttext dopo la prima poteva fare un ncpile_render inutile (ICH-622). Più righe ne fanno uno in tutto,
+    # prima della prima: la finestra può essere cambiata, e il testo la farebbe ridimensionare dal C a metà. In un
+    # processo figlio, come sopra.
+    it "sullo stdplane che scorre una riga allineata che entra non fa il render prima, un testo con un a capo uno solo" do
       script = <<~'RUBY'
         require 'notcurses'
         $renders = 0
@@ -2460,7 +2462,7 @@ RSpec.describe Notcurses::Plane do
                                 drain_input: true) do |nc|
           std = nc.stdplane
           std.scrolling = true
-          { puttext: -> { std.puttext("riga uno\nriga due\nriga tre", y: 1) },
+          { puttext: -> { std.puttext("riga uno\nriga due\nriga tre", y: 1) }, una_riga: -> { std.puttext('riga', y: 1) },
             left: -> { std.putstr('ab', y: 4, align: :left) }, center: -> { std.putstr('ab', y: 5, align: :center) },
             right: -> { std.putstr('ab', y: 6, align: :right) },
             stained: -> { std.putstr('ab', y: 7, align: :right, stained: true) },
@@ -2475,7 +2477,8 @@ RSpec.describe Notcurses::Plane do
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
-      expect(out.lines(chomp: true)).to eq(["puttext 0", "left 0", "center 0", "right 0", "stained 0", "largo 0", "a_capo 1", "newline 1"])
+      expect(out.lines(chomp: true)).to eq(["puttext 1", "una_riga 0", "left 0", "center 0", "right 0", "stained 0", "largo 0",
+        "a_capo 1", "newline 1"])
       expect(status.exitstatus).to eq(0), out
     end
 
