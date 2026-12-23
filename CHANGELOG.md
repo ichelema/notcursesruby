@@ -251,7 +251,8 @@ All notable changes to notcursesruby. The format is based on
 - With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key; a
   child process started in that time gets an internal terminal as its stdin; and a direct call of
   `Notcurses::FFI.notcurses_get_blocking` before the first key never returns, because it holds the GVL (`Context#get`
-  does).
+  does). If notcurses does not run for more than 5 s at the end of the start, the keys typed in the meantime can be
+  lost.
 
 ## [0.2.3] - 2026-12-19
 

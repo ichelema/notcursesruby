@@ -54,9 +54,12 @@ module Notcurses
     # buffer di lettura ne tiene 4096: un blocco che non ci sta si divide.
     ROOM = 3072
     # Secondi di attesa massima perché notcurses legga quello che c'è nel pty:
-    # quando supera ROOM, e prima dello scambio alla fine dell'init.
+    # quando supera ROOM, e prima dello scambio alla fine dell'init. Lo scambio
+    # con dei byte ancora nel pty li perde, e la +read+ che li cercava può
+    # valere per notcurses come la fine dell'input (in.c:2180-2191): la seconda
+    # attesa è lunga, e finisce appena il pty è vuoto.
     DRAIN = 0.05
-    LAST_DRAIN = 0.5
+    LAST_DRAIN = 5
     # Secondi fra due sveglie, se notcurses non è ancora uscito dal ppoll.
     RETRY = 0.01
     # Secondi fra due controlli dell'uscita del processo, dopo l'init.
