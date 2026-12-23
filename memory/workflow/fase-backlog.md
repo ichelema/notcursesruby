@@ -37,6 +37,7 @@ Solo le issue fuori dall'ordine di [piano.md](piano.md): una issue nell'ordine h
 | --- | --- | --- | --- | --- |
 | ICH-603 | Low | Bug | Su uno stdplane che scorre, un "\n" che lo fa scorrere lascia sullo schermo una riga vuota prima dell'ultima; il piano è giusto e `Context#refresh` riallinea lo schermo | Lotto 9c. Anche su `master` e con la FFI diretta. Visto su `ncvt` e su Kitty 0.51.1 in Xvfb (lotto 71): prima del fix serve una prova su Ghostty con un display (utente) |
 | ICH-719 | Low | Improvement | Togliere i file di Claude dalla storia pubblica del repository quando lo strumento `wt` è operativo | Il repository resta pubblico; con `wt` operativo i 33 file di Claude diventano solo locali. La riscrittura della storia è solo pianificata, in `/home/ichelema/.claude/tmp/notcursesruby-file-claude/piano-riscrittura.md`, fuori dal repository: nessuna esecuzione senza una conferma esplicita dell'utente (regola 13). Fuori dall'ordine |
+| ICH-832 | Low | Bug | Dopo l'init una sequenza spezzata fra due letture diventa una serie di tasti, e la successiva può far fallire l'`assert` di `in.c:2229` | Nata dal lotto 72. La correzione è nel C: si prova nel fork di notcurses, poi si propone con un commento sulla PR #2930, con la conferma dell'utente (regola 13). Nessuna PR in questo repository |
 
 ## Studi di design
 

@@ -66,6 +66,14 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Gestori trap, segnali e thread
 
+- Un thread Ruby nato con `Thread.handle_interrupt(Object => :never)` ignora anche il kill dell'uscita, e Ruby lo aspetta
+  per sempre. L'hook `at_exit` del wrapper non basta a fermarlo: gira una volta sola, e non vede un contesto aperto o
+  adottato dopo (i test di `minitest/autorun` girano in un hook più tardo). Il thread aspetta con un limite di tempo e
+  guarda `Thread.main.alive?`, che è falso quando Ruby, finiti gli hook, aspetta gli altri thread: così fanno
+  `InitRelay#wake` e `Util.watch_init` (Ruby 3.1.7, 3.4.12 e 4.0.7; ICH-820).
+- Con altri thread Ruby che calcolano, ogni chiamata che rilascia il GVL costa fino a 100 ms per thread. Per molte
+  scritture brevi su un pty usa `write_nonblock`, che tiene il GVL: ha dimezzato il tempo dell'init (ICH-820).
+- Un `IO` dopo lo splat (`[a, *(io if c)]`) chiama `IO#to_a`, che legge fino alla fine: su un pipe aperto non torna mai.
 - Un gestore `trap` gira anche al ritorno dei metodi C e dentro i blocchi, e `Thread.handle_interrupt` non lo rinvia.
   Per le finestre in review vale la regola 23.
 - Nei filtri non usare `nonzero?` (guardia di ricorsione: `NameError` con un trap che lo chiama), ma `!= 0`.
@@ -174,6 +182,11 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Test e coverage
 
+- Una spec nuova su pty, thread o `fork` si prova anche sotto carico, prima della PR: 4 copie in parallelo sulla stessa
+  CPU (`taskset -c 0`), per almeno 20 corse. Nel lotto 72 due spec passavano il gate in locale e fallivano 3 volte su 20
+  e 1 su 32 così; la prima ha dato una CI rossa. Le cause: un conteggio dei fd che dipendeva da un thread che può finire
+  da solo, e due scritture a 5 ms l'una dall'altra, che un processo sotto carico legge insieme. Una spec che mostra il
+  difetto vecchio (con l'opzione che spegne il fix) deve ammettere ogni effetto noto del difetto, non solo il più comune.
 - La spec di un limite su un prodotto (righe per colonne) usa misure asimmetriche nei due versi, per esempio 2 x 2^30 e
   2^30 x 2, in ogni metodo che fa il controllo: con le sole misure quadrate restavano verdi 5 mutanti su 7 che passavano
   due volte lo stesso argomento (ICH-792). Fra 2^31 e 2^32 - 1 celle il C fallisce senza scrivere: quelle misure girano
@@ -391,6 +404,13 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Scelte di design chiuse
 
+- Risposte del terminale spezzate durante l'init (ICH-820): `InitRelay` (`lib/notcurses/init_relay.rb`) mette un pty
+  interno al posto del fd 0 e un thread Ruby ci scrive solo sequenze intere; a init finito il fd 0 torna il terminale.
+  `reassemble_replies: false` lo spegne. Scartati: il filtro dei tasti in `Context#get` (abort e blocco nascono nel C,
+  dentro `notcurses_init`), la sola segnalazione a monte e il pty attivo fino a `close` (tutto l'input aspetterebbe il
+  GVL, e i processi figli erediterebbero il pty come stdin). Un Esc da solo aspetta 50 ms: per questo una risposta
+  tagliata nei primi 2 byte passa ancora in due pezzi. Alla fine dell'init l'attesa che notcurses svuoti il pty arriva a
+  5 s: un limite corto perde tasti, e senza limite `new` potrebbe non tornare. Dopo l'init il difetto resta (ICH-832).
 - Terminale più piccolo dei margini del contesto (ICH-816): `TerminalTooSmallError`, derivata da `RenderError`, prima
   del C, in ogni chiamata che disegna; `EventLoop#run` salta il frame e continua. Un terminale uguale ai margini resta
   valido. Scartati: il frame saltato in silenzio da `Context` (uno scroll perde righe, e `refresh` non ha misure da

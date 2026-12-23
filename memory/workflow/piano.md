@@ -6,10 +6,11 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../../handoff.md).
 
 ## Ordine dei lavori
 
-Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 72. Prima i bug Medium, poi le issue Low in blocchi
-per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente.
+Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 73. Prima i bug Medium, poi le issue Low in blocchi
+per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente. ICH-833 viene prima perché
+ogni lotto dopo ne ha un vantaggio.
 
-1. Bug Medium: CC (ICH-820).
+1. Repository: CG (ICH-833).
 2. `plane.rb` e `context.rb`: BT (ICH-793), BV (ICH-795), BW (ICH-796), BZ (ICH-806), CD (ICH-821), CE (ICH-823).
 3. `menu.rb`: AO (ICH-689, ICH-690), Z (ICH-643), AT (ICH-720).
 4. Widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY (ICH-735), CB (ICH-817).
@@ -20,7 +21,8 @@ per file toccato: una issue nuova entra nel blocco del suo file, con la scelta d
 
 Fuori dall'ordine: ICH-603 aspetta una prova a mano su Ghostty con un display (su Kitty il difetto c'è, provato in
 Xvfb nel lotto 71); ICH-719 (storia pubblica
-senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente. ICH-542 è in Blocked
+senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'utente; ICH-832 (sequenze spezzate dopo
+l'init) è una proposta a monte, senza una PR in questo repository. ICH-542 è in Blocked
 ([fase-backlog.md](fase-backlog.md)).
 
 ## Gruppi
@@ -50,7 +52,7 @@ senza i file di Claude) parte quando `wt` è operativo e con la conferma dell'ut
 | BX | ICH-797 | Bug Low del lotto 65 (parere di `trinity:deep-reasoner` sul piano di ICH-683), presente anche prima: `Notcurses::UI::Text.wrap` può aprire una riga con un segno combinante che nel testo seguiva uno spazio, e `Label#text=` la rifiuta («carattere di larghezza zero isolato»): `Dialog#place` solleva `ArgumentError` alla creazione o a un resize. Da sola; tocca `ui/component.rb`, `ui/dialog.rb` e `ui/label.rb` |
 | BZ | ICH-806 | Bug Low del lotto 67 (parere di `trinity:deep-reasoner` sul piano di ICH-805), presente anche prima: con un EGC da 6 MB nel piano, `Plane#putstr` di un EGC da 9 MB solleva `PlaneError` «l'egcpool del piano (16 MiB) non ha spazio», ma 15 MB entrano in 16 MiB; nell'ordine inverso riescono. `egcpool_grow` vuole che la sola parte aggiunta contenga l'EGC ([bug-notcurses.md](../conoscenza/bug-notcurses.md), tabella «Piani»). Strada da scegliere (regola 14): correggere il solo messaggio, oppure far riuscire la scrittura. Da sola; tocca `plane.rb` |
 | CB | ICH-817 | Bug Low del lotto 70 (parere di `trinity:deep-reasoner` sul piano di ICH-792), presente anche prima: `Selector.new` fa abortire il processo quando il contenuto chiede un piano da almeno 2^32 celle, perché `ncselector_dim_yx` limita le righe al genitore ma non le colonne (`selector.c:229-250`, `371`). Provato con 65 530 voci e un titolo da 65 536 colonne in un genitore di 70 000 righe; `Selector#add_item` (`selector.c:422`) dedotto dal codice. Il rimedio è il limite di `Plane.area!` prima del C ([bug-notcurses.md](../conoscenza/bug-notcurses.md), tabella «Piani»), con le misure ricavate dal contenuto; spec in un processo figlio con timeout (regola 11). `MultiSelector` rifiuta già le colonne oltre il genitore. Da sola; tocca `widgets/selector.rb` |
-| CC | ICH-820 | Bug Medium, aperto fuori dai lotti e misurato nel lotto 71: all'apertura di `Context` una risposta del terminale spezzata fra due letture arriva come tasti (un Esc, i caratteri di `rgb:…`, anche in un `TextInput`: 6 avvii su 240 in Kitty), oppure fa fallire l'`assert` di `in.c:2229` e ferma il processo (1 avvio su 60 di `examples/cli.rb`; [bug-notcurses.md](../conoscenza/bug-notcurses.md), «Input, eventi e segnali»). Scelte aperte (regola 14): fix nella gem o segnalazione a notcurses, e come distinguere una risposta spezzata da un Esc premuto davvero. Spec con un terminale finto che spezza la risposta OSC 4 in due scritture. Da sola; tocca `context.rb` |
-| CD | ICH-821 | Bug Low del lotto 71, presente anche prima: dopo un init fallito perché il terminale non è più grande dei margini, il `Context.open` successivo nello stesso processo resta bloccato, perché il C lascia vivo il thread di input ([bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Da sola; tocca `context.rb` |
+| CD | ICH-821 | Bug Low del lotto 71, presente anche prima: dopo un init fallito perché il terminale non è più grande dei margini il C lascia vivi il thread di input e 5 fd ([bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Dal lotto 72 il `Context.open` successivo si apre; resta fermo dove `InitRelay` è spento (`reassemble_replies: false`, macOS). La portata nuova è in un commento della issue: fd e thread rimasti, il blocco senza `InitRelay`, una spec per il caso che oggi funziona. Da sola; tocca `context.rb` |
 | CE | ICH-823 | Bug Low del lotto 71 (verify della PR #109), presente anche prima: con `margins:` lo scroll dello stdplane non fa scorrere il terminale, e il render lascia le righe vecchie fino a `Context#refresh` ([bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Workaround o limite nello YARD da scegliere (regola 14). Vicina a ICH-603, con un'altra causa. Da sola; tocca `plane.rb` e `context.rb` |
 | CF | ICH-819 | Bug Low aperto fuori dai lotti: dentro Zellij la conferma di un'immagine kitty arriva dopo `Context#close` e finisce nella shell (`kitty.c:786-799`: `q=2` manca nel primo pezzo). Scelte aperte (regola 14): attesa fissa oppure una domanda al terminale con risposta certa prima di `notcurses_stop`, con un tempo massimo. Da controllare anche `Direct#close`. Da sola; tocca `context.rb` e `direct.rb` |
+| CG | ICH-833 | Improvement Low, aperta fuori dai lotti: togliere il submodule `notcurses`. Le 4 immagini usate da spec, benchmark ed esempi passano in `data/`, e i sorgenti C restano in un clone locale ignorato da git. Scelte aperte (regola 14): dove sta il clone, e le immagini `worldmap.png` e `changes.jpg`, la cui licenza va controllata prima di copiarle. Il clone locale non si cancella: contiene il commit `b26048eeb`, che le citazioni vecchie usano. Da sola, senza altri lotti aperti; tocca `spec/`, `bin/`, la CI, `memory/` e la skill `notcurses-man` |
