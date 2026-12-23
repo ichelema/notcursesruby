@@ -28,9 +28,3 @@ ruby -Ilib examples/markdown/app.rb [file.md]
 ```
 
 Without a file it shows [markdown.md](markdown.md).
-
-To record the GIF again:
-
-```sh
-examples/record_kitty.sh markdown
-```

@@ -23,9 +23,3 @@ From the root of the repository:
 ```sh
 ruby -Ilib examples/gradient/app.rb
 ```
-
-To record the GIF again:
-
-```sh
-examples/record_kitty.sh gradient
-```
