@@ -1,6 +1,6 @@
 # The Big Swallow
 
-A show in five acts, with a film that is 125 years old. It lasts less than 100 seconds: watch it to the end before you read the code.
+A show in five acts, with a film that is 125 years old. It lasts about 100 seconds: watch it to the end before you read the code.
 
 ## What it shows
 
