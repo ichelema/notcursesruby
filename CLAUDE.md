@@ -42,10 +42,18 @@ Quando l'utente chiede di riprendere:
    lotto è stato fatto basta `mcp__hindsight__list_operations` con `{"type": "retain", "limit": 5}`,
    e i fatti del retain si prendono dal commit della memoria e dalla PR. Negli altri casi fai il
    recall solo se il prossimo passo ne ha bisogno.
-5. Leggi per intero [memory/workflow/regole.md](memory/workflow/regole.md) e la coda in
-   [memory/workflow/piano.md](memory/workflow/piano.md). Apri gli altri file solo quando
-   `handoff.md` li cita per il lotto, oppure cerca il tema in [memory/indice.md](memory/indice.md)
-   se ti serve altro. La storia dei lotti sta in git, nelle PR e in Linear.
+5. Leggi per intero [memory/workflow/regole.md](memory/workflow/regole.md). Di
+   [memory/workflow/piano.md](memory/workflow/piano.md) leggi solo l'ordine dei lavori e la riga del
+   gruppo del prossimo lotto (`handoff.md` ne dà la sigla, per esempio `CC`):
+
+   ```bash
+   sed -n '/^## Ordine dei lavori/,/^## Gruppi/p' memory/workflow/piano.md
+   ugrep '^\| <SIGLA> \|' memory/workflow/piano.md
+   ```
+
+   Apri gli altri file solo quando `handoff.md` li cita per il lotto, oppure cerca il tema in
+   [memory/indice.md](memory/indice.md) se ti serve altro. La storia dei lotti sta in git, nelle PR
+   e in Linear.
 6. Esegui il prossimo passo dello stato reale. Di solito è il «Prossimo passo» di `handoff.md`. Se
    al passo 3 lo stato non coincide, ricavalo dallo stato reale: per esempio, con il worktree del
    lotto già creato, il passo del workflow che segue.
@@ -56,7 +64,9 @@ Un lotto è un gruppo di issue risolte insieme, con un solo worktree, un solo br
 Le issue sono nel progetto Linear `notcursesruby` (team `ICH`): per leggerle e cambiarle usa la skill
 `trinity:linear`. Questi file di `memory/` servono al workflow:
 
-- [memory/workflow/piano.md](memory/workflow/piano.md): l'ordine dei lotti e i gruppi di issue.
+- [memory/workflow/piano.md](memory/workflow/piano.md): l'ordine dei lotti e i gruppi di issue. Non
+  leggerlo per intero: usa i comandi del passo 5 di «Come riprendere il lavoro», con le sigle dei
+  gruppi che ti servono.
 - [memory/workflow/fase-backlog.md](memory/workflow/fase-backlog.md): i criteri per comporre un
   lotto e le note delle issue senza lotto.
 - [memory/workflow/regole.md](memory/workflow/regole.md): le regole vincolanti. Leggile per intero
