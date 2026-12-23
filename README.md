@@ -8,6 +8,8 @@ Source: notcurses/include/notcurses/notcurses.h
   <a href="examples/the_big_swallow"><img src="examples/the_big_swallow/finale.gif" width="100%" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
 </p>
 
+<div align="center">
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Gem Version](https://img.shields.io/gem/v/notcursesruby.svg)](https://rubygems.org/gems/notcursesruby)
 [![Ruby >= 3.1](https://img.shields.io/badge/Ruby-%3E%3D%203.1-CC342D.svg)](https://www.ruby-lang.org/)
@@ -15,6 +17,8 @@ Source: notcurses/include/notcurses/notcurses.h
 [![Builds (GitHub Actions)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/ichelema/notcursesruby/branch/master/graph/badge.svg)](https://codecov.io/gh/ichelema/notcursesruby)
 [![ABI: 100%](https://img.shields.io/badge/ABI-100%25-brightgreen.svg)](lib/notcurses/ffi)
+
+</div>
 
 notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
 
