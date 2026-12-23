@@ -198,8 +198,7 @@ module Notcurses
 
     # dup2 di io sul fd, che tiene il suo close_on_exec.
     def redirect(io)
-      raise SystemCallError.new("dup2", ::FFI.errno) if FFI.dup2(io.fileno, @fd) == -1
-
+      Util.dup2!(io.fileno, @fd)
       IO.for_fd(@fd, autoclose: false).close_on_exec = @cloexec
       true
     end

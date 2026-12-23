@@ -1770,7 +1770,7 @@ module Notcurses
       FFI.fflush(nil)
       @muted_cloexec = stdout.close_on_exec?
       @muted_stdout = stdout.dup
-      File.open(File::NULL, "w") { |null| dup2!(null.fileno, 1) }
+      File.open(File::NULL, "w") { |null| Util.dup2!(null.fileno, 1) }
     rescue SystemCallError, IOError
       nil
     end
@@ -1781,16 +1781,11 @@ module Notcurses
         saved = @muted_stdout
         return unless saved
 
-        dup2!(saved.fileno, 1)
+        Util.dup2!(saved.fileno, 1)
         IO.for_fd(1, autoclose: false).close_on_exec = @muted_cloexec # dup2 toglie FD_CLOEXEC
         @muted_stdout = nil
         saved.close
       end
-    end
-
-    # dup2 della libc: un -1 diventa SystemCallError.
-    def dup2!(from, to)
-      raise SystemCallError.new("dup2", ::FFI.errno) if FFI.dup2(from, to) == -1
     end
 
     # Stato Ruby di un contesto chiuso: FILE* chiuso (se fclose), registro libero.
