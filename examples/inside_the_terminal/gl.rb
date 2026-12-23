@@ -4,7 +4,10 @@
 
 require "ffi"
 
-# The parts of EGL, OpenGL 3.3 and FreeType that render.rb needs, with the ffi
+# This computer cannot show the example: the message says why.
+Unsupported = Class.new(StandardError)
+
+# The parts of EGL, OpenGL 3.3 and FreeType that the example needs, with the ffi
 # gem and the libraries of the system.
 module EGL
   extend ::FFI::Library
@@ -12,12 +15,12 @@ module EGL
   ffi_lib "libEGL.so.1"
 
   attach_function :eglGetDisplay, [:pointer], :pointer
+  attach_function :eglGetPlatformDisplay, %i[uint pointer pointer], :pointer
   attach_function :eglInitialize, %i[pointer pointer pointer], :uint
   attach_function :eglBindAPI, [:uint], :uint
   attach_function :eglChooseConfig, %i[pointer pointer pointer int pointer], :uint
   attach_function :eglCreateContext, %i[pointer pointer pointer pointer], :pointer
   attach_function :eglMakeCurrent, %i[pointer pointer pointer pointer], :uint
-  attach_function :eglGetError, [], :int
 
   SURFACE_TYPE = 0x3033
   RENDERABLE_TYPE = 0x3040
@@ -28,31 +31,37 @@ module EGL
   CONTEXT_MINOR_VERSION = 0x30FB
   CONTEXT_PROFILE_MASK = 0x30FD
   CONTEXT_CORE_PROFILE_BIT = 0x0001
+  PLATFORM_SURFACELESS = 0x31DD
 
-  # An OpenGL 3.3 core context without a window and without a surface. Returns
-  # the name of the renderer.
+  # Makes an OpenGL 3.3 core context without a window and without a surface.
+  # The first platform does not need a display, so it also works over SSH; an old
+  # driver has only the default one.
   def self.open
-    display = eglGetDisplay(nil)
-    check(!display.null?, "eglGetDisplay")
-    check(eglInitialize(display, nil, nil) == 1, "eglInitialize")
-    check(eglBindAPI(OPENGL_API) == 1, "eglBindAPI")
+    names = [PLATFORM_SURFACELESS, nil].lazy.filter_map { |platform| start(platform) }
+    name = names.find { |found| !found.match?(/llvmpipe|softpipe/) } and return name
+
+    raise Unsupported, names.first ? "OpenGL renders on the CPU here (#{names.first})" : "EGL gives no OpenGL 3.3 context"
+  end
+
+  # The name of the renderer, or nil.
+  def self.start(platform)
+    display = platform ? eglGetPlatformDisplay(platform, nil, nil) : eglGetDisplay(nil)
+    return if display.null? || eglInitialize(display, nil, nil).zero? || eglBindAPI(OPENGL_API).zero?
+
     config = ::FFI::MemoryPointer.new(:pointer)
     count = ::FFI::MemoryPointer.new(:int)
-    wanted = attributes(SURFACE_TYPE, 0, RENDERABLE_TYPE, OPENGL_BIT)
-    check(eglChooseConfig(display, wanted, config, 1, count) == 1 && count.read_int == 1, "eglChooseConfig")
+    eglChooseConfig(display, attributes(SURFACE_TYPE, 0, RENDERABLE_TYPE, OPENGL_BIT), config, 1, count)
+    return if count.read_int.zero?
+
     version = attributes(CONTEXT_MAJOR_VERSION, 3, CONTEXT_MINOR_VERSION, 3, CONTEXT_PROFILE_MASK, CONTEXT_CORE_PROFILE_BIT)
     context = eglCreateContext(display, config.read_pointer, nil, version)
-    check(!context.null?, "eglCreateContext")
-    check(eglMakeCurrent(display, nil, nil, context) == 1, "eglMakeCurrent")
+    return if context.null? || eglMakeCurrent(display, nil, nil, context).zero?
+
     GL.glGetString(GL::RENDERER)
   end
 
   def self.attributes(*values) = ::FFI::MemoryPointer.new(:int, values.size + 1).write_array_of_int([*values, NONE])
-
-  def self.check(done, name)
-    raise format("%s failed (EGL error 0x%x)", name, eglGetError) unless done
-  end
-  private_class_method :attributes, :check
+  private_class_method :start, :attributes
 end
 
 module GL
@@ -85,6 +94,8 @@ module GL
     glTexSubImage2D: [%i[uint int int int int int uint uint pointer], :void],
     glTexImage3D: [%i[uint int int int int int int uint uint pointer], :void],
     glTexSubImage3D: [%i[uint int int int int int int int uint uint pointer], :void],
+    glDeleteFramebuffers: [%i[int pointer], :void], glDeleteTextures: [%i[int pointer], :void],
+    glDeleteRenderbuffers: [%i[int pointer], :void],
     glGenFramebuffers: [%i[int pointer], :void], glBindFramebuffer: [%i[uint uint], :void],
     glFramebufferTexture2D: [%i[uint uint uint uint int], :void],
     glFramebufferRenderbuffer: [%i[uint uint uint uint], :void], glCheckFramebufferStatus: [[:uint], :uint],
@@ -96,7 +107,6 @@ module GL
   }.each { |name, (arguments, result)| attach_function name, arguments, result }
 
   RENDERER = 0x1F01
-  VERSION = 0x1F02
   FLOAT = 0x1406
   UNSIGNED_BYTE = 0x1401
   TRIANGLES = 0x0004
@@ -152,6 +162,8 @@ module GL
     id.read_uint
   end
 
+  def self.delete(kind, id) = public_send(:"glDelete#{kind}", 1, ::FFI::MemoryPointer.new(:uint).write_uint(id))
+
   def self.floats(values) = ::FFI::MemoryPointer.new(:float, values.size).write_array_of_float(values)
 
   def self.check!(place)
@@ -166,8 +178,7 @@ module GL
 
     attr_reader :id
 
-    def initialize(name, vertex, fragment)
-      @name = name
+    def initialize(vertex, fragment)
       @id = GL.glCreateProgram
       [[VERTEX_SHADER, vertex], [FRAGMENT_SHADER, fragment]].each { |type, source| GL.glAttachShader(@id, compile(type, source)) }
       PLACES.each { |attribute, place| GL.glBindAttribLocation(@id, place, attribute.to_s) }
@@ -215,7 +226,7 @@ module GL
 
       log = ::FFI::MemoryPointer.new(:char, 8192)
       GL.public_send(:"glGet#{kind}InfoLog", id, log.size, nil, log)
-      raise "#{kind} of #{@name}:\n#{log.read_string}"
+      raise "#{kind}: #{log.read_string}"
     end
   end
 
@@ -227,6 +238,7 @@ module GL
     def initialize(width, height, format, samples: 0, texture: true, depth: false)
       @width = width
       @height = height
+      @buffers = []
       @id = GL.create(:Framebuffers)
       GL.glBindFramebuffer(FRAMEBUFFER, @id)
       if texture
@@ -249,10 +261,16 @@ module GL
       GL.glClear(bits)
     end
 
+    def delete
+      @buffers.each { |buffer| GL.delete(:Renderbuffers, buffer) }
+      GL.delete(:Textures, @texture) if @texture
+      GL.delete(:Framebuffers, @id)
+    end
+
     private
 
     def attach(point, format, samples)
-      buffer = GL.create(:Renderbuffers)
+      @buffers << (buffer = GL.create(:Renderbuffers))
       GL.glBindRenderbuffer(RENDERBUFFER, buffer)
       GL.glRenderbufferStorageMultisample(RENDERBUFFER, samples, format, @width, @height)
       GL.glFramebufferRenderbuffer(FRAMEBUFFER, point, RENDERBUFFER, buffer)
@@ -312,11 +330,11 @@ module FreeType
   SLOT_LEFT = 192
 
   class Face
-    def initialize(path, size)
+    def initialize(path, index, size)
       library = ::FFI::MemoryPointer.new(:pointer)
       face = ::FFI::MemoryPointer.new(:pointer)
       check(FreeType.FT_Init_FreeType(library), "FT_Init_FreeType")
-      check(FreeType.FT_New_Face(library.read_pointer, path, 0, face), "FT_New_Face(#{path})")
+      check(FreeType.FT_New_Face(library.read_pointer, path, index, face), "FT_New_Face(#{path})")
       @face = face.read_pointer
       check(FreeType.FT_Set_Pixel_Sizes(@face, 0, size), "FT_Set_Pixel_Sizes")
     end
