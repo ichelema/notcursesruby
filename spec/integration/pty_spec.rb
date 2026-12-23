@@ -3868,7 +3868,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         say.call("close: #{extra.call}")
         failed = try.call { Notcurses::Context.new(**OPTS, termtype: 'inesistente', loglevel: :silent) }
         say.call("init fallito: #{failed} #{extra.call}")
-        Notcurses::Context.open(**OPTS) do |nc|
+        # senza InitRelay, che chiude la sua copia da solo prima o dopo il fork (init_relay_spec.rb)
+        Notcurses::Context.open(**OPTS, reassemble_replies: false) do |nc|
           extra.call
           Process.wait(fork do
             open = count.call
