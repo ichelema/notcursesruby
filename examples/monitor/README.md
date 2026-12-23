@@ -17,7 +17,7 @@ A small `htop` for Linux: charts of the CPU, the memory, and the network, and a 
 | ↑, ↓ | choose a process |
 | c, m | sort by CPU, by memory |
 | Enter | stop the process |
-| q | quit |
+| q, Esc | quit |
 
 ## Usage
 

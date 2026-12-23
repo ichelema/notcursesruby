@@ -9,7 +9,8 @@
 # The charts show the CPU, the memory and the network, one sample per second. In
 # a terminal without pixel graphics they are made of block characters. The arrows
 # and the mouse choose a process, c and m sort by CPU or by memory, Enter asks how
-# to stop the process, b switches the charts between pixels and blocks, q quits.
+# to stop the process, b switches the charts between pixels and blocks, q or Esc
+# quit.
 #
 # If the charts are empty, press b: a multiplexer such as Zellij can say that the
 # terminal has pixel graphics after you attach from one that does not.
@@ -229,7 +230,7 @@ class Monitor
     @app.on_key("c") { sort(:cpu) }
     @app.on_key("m") { sort(:memory) }
     @app.on_key("b") { [@cpu, @memory, @received, @sent].each { |_, chart| chart.switch } }
-    @app.on_key("q") { @app.stop }
+    ["q", Notcurses::Key::ESC].each { |key| @app.on_key(key) { @app.stop } }
     @app.after(0.2) { update } # the first numbers, without waiting for a second
     @app.every(1) { update }
   end
