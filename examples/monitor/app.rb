@@ -91,10 +91,11 @@ class Chart
 
   HISTORY = 1000
 
-  # Without max: the highest sample on the screen is the top of the chart.
-  def initialize(parent, color:, max: 0)
-    colors = Notcurses::Channels.new.with_fg_rgb24(color)
-    @options = {type: :double, max: max, detect_max_only: max.zero?, max_channels: colors, min_channels: colors}
+  # colors: the ones of the lowest and of the highest row, with a gradient between
+  # them. Without max: the highest sample on the screen is the top of the chart.
+  def initialize(parent, colors:, max: 0)
+    low, high = colors.map { |rgb| Notcurses::Channels.new.with_fg_rgb24(rgb) }
+    @options = {type: :double, max: max, detect_max_only: max.zero?, min_channels: low, max_channels: high}
     @samples = []
     attach_component!(parent, size: nil, weight: 1)
   end
@@ -123,9 +124,10 @@ class Monitor
   FRAME = Notcurses::Channels.new.with_fg_rgb(0x88, 0x8b, 0x7e)
   BAR = Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0x40, 0x40, 0x50)
   FOCUS = Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0xf2, 0x5d, 0x94)
-  PINK = 0xf25d94
-  BLUE = 0x5fafff
-  GREEN = 0x00c878
+  # the gradients of the charts, from the lowest row to the highest one
+  PINK = [0xa94168, 0xf25d94].freeze
+  BLUE = [0x396999, 0x5fafff].freeze
+  GREEN = [0x007848, 0x00c878].freeze
 
   HELP = " ↑/↓: choose  c: sort by CPU  m: sort by memory  Enter: stop  q: quit"
   SIGNALS = {"Terminate" => :TERM, "Kill" => :KILL}.freeze
@@ -167,7 +169,7 @@ class Monitor
   end
 
   # A line of text with the current value, and the chart under it.
-  def chart(parent, color, max: 0) = [UI::Label.new(parent, styles: :bold, size: 1), Chart.new(parent, color: color, max: max)]
+  def chart(parent, colors, max: 0) = [UI::Label.new(parent, styles: :bold, size: 1), Chart.new(parent, colors: colors, max: max)]
 
   def update
     @sampler.update

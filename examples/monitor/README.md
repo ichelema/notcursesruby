@@ -6,7 +6,7 @@ A small `htop` for Linux: charts of the CPU, the memory, and the network, and th
 
 ## What it shows
 
-- `Notcurses::Plot` inside a component of `Notcurses::UI`, which follows the size of the terminal
+- `Notcurses::Plot` inside a component of `Notcurses::UI`, which follows the size of the terminal, with a gradient of colors
 - `app.every`: a timer that updates the whole screen
 - a `ListView` whose rows move while the choice stays on the same process
 - a `Dialog` over components that keep changing
