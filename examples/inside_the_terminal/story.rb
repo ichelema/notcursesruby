@@ -79,9 +79,11 @@ module Story
     axes.map { |axis| [*axis, -Vec.dot(axis, eye)] } << [0.0, 0.0, 0.0, 1.0]
   end
 
-  def perspective(fov, near = 0.3, far = 700.0)
-    f = 1 / Math.tan(fov * Math::PI / 360)
-    [[f * 3 / 4, 0.0, 0.0, 0.0], [0.0, f, 0.0, 0.0],
+  # fov is the vertical angle of a 4:3 image: a wider one shows more at the
+  # sides, a narrower one more above and below.
+  def perspective(fov, aspect, near = 0.3, far = 700.0)
+    f = [aspect * 3 / 4, 1.0].min / Math.tan(fov * Math::PI / 360)
+    [[f / aspect, 0.0, 0.0, 0.0], [0.0, f, 0.0, 0.0],
       [0.0, 0.0, (far + near) / (near - far), 2 * far * near / (near - far)], [0.0, 0.0, -1.0, 0.0]]
   end
 
