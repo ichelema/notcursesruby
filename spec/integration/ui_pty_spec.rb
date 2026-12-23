@@ -840,4 +840,166 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     expect(out).to include("reason stop log [[:resize, 30, 100], [:z, [30, 100]]]")
     expect(out).to end_with("fine\n")
   end
+
+  # In un contesto con margini i metodi che disegnano sollevano TerminalTooSmallError se il terminale è più piccolo dei
+  # margini: il ciclo salta il frame e riprende quando il terminale si allarga. Prima run usciva con un errore, e a 3x5
+  # il processo abortiva.
+  describe "con il terminale più piccolo dei margini del contesto (ICH-816)" do
+    # Inizio degli script: il pty è il terminale di controllo, quindi winsize manda SIGWINCH. seen è l'output del
+    # terminale, TRIES conta i render chiesti dal ciclo. play esegue run mentre un altro thread fa la parte dell'utente.
+    def small_app_script(body) = <<~'RUBY' + body + "end\nputs 'fine'\n"
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      ui = Notcurses::UI
+
+      def wait_for(what)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+        sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        raise "attesa scaduta: #{what}" unless yield
+      end
+
+      Process.setsid
+      master, slave = PTY.open
+      slave.ioctl(0x540E, 0) # TIOCSCTTY (Linux): il pty diventa il terminale di controllo
+      slave.winsize = [24, 80]
+      STDIN.reopen(slave)
+      seen = String.new(encoding: Encoding::BINARY)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          seen << data
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      TRIES = []
+      module CountRenders
+        def render
+          TRIES << true
+          super
+        end
+      end
+      Notcurses::Context.prepend(CountRenders)
+      play = lambda do |app, &user|
+        failure = nil
+        thread = Thread.new do
+          wait_for('run') { app.running? }
+          user.call
+        rescue StandardError => e
+          failure = e
+        ensure
+          app.stop
+        end
+        reason = app.run
+        thread.join
+        puts(failure ? "failure #{failure.message}" : "run #{reason}")
+      end
+      Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, margins: [1, 2, 3, 4]) do |nc|
+        app = ui::App.new(nc)
+        label = ui::Label.new(app.root, text: 'PRIMA')
+        sizes = []
+        app.on_resize { |*dims| sizes << dims }
+    RUBY
+
+    def expect_small_app(body, *lines)
+      skip "TIOCSCTTY: solo Linux" unless RUBY_PLATFORM.include?("linux")
+
+      out, status, timed_out = run_child(small_app_script(body), timeout: 30)
+      expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+      expect(out.lines(chomp: true)).to eq([*lines, "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
+    [[3, 5], [3, 80]].each do |size|
+      it "a #{size.join("x")} run continua senza disegnare, e al ritorno lo schermo mostra gli aggiornamenti" do
+        expect_small_app("SIZE = #{size}\n#{<<~'RUBY'}",
+          ticks = 0
+          app.every(0.02) { ticks += 1 }
+          pass = lambda do # il ciclo ha visto il resize e ha fatto altri giri
+            from = ticks
+            wait_for('timer') { ticks > from + 5 }
+          end
+          play.call(app) do
+            wait_for('primo frame') { seen.include?('PRIMA') }
+            slave.winsize = SIZE
+            pass.call
+            app.post { label.text = 'DOPO' }
+            pass.call
+            puts "piccolo: disegnato #{seen.include?('DOPO')} on_resize #{sizes}"
+            slave.winsize = [24, 80]
+            wait_for('DOPO') { seen.include?('DOPO') }
+            pass.call
+            puts "stessa misura: on_resize #{sizes}"
+            slave.winsize = SIZE
+            pass.call
+            slave.winsize = [30, 100]
+            wait_for('on_resize') { sizes.any? }
+            pass.call
+            puts "misura diversa: on_resize #{sizes} radice #{app.root.plane.dims}"
+          end
+        RUBY
+          "piccolo: disegnato false on_resize []", "stessa misura: on_resize []",
+          "misura diversa: on_resize [[26, 94]] radice [26, 94]", "run stop")
+      end
+    end
+
+    # Senza altri eventi: il frame saltato all'avvio deve restare da disegnare, e il ciclo non deve girare a vuoto
+    it "run avviato con il terminale già piccolo disegna appena il terminale si allarga" do
+      expect_small_app(<<~'RUBY', "piccolo: disegnato false, pochi tentativi true", "run stop")
+        slave.winsize = [3, 5]
+        play.call(app) do
+          wait_for('primo tentativo') { TRIES.any? }
+          sleep 0.3
+          puts "piccolo: disegnato #{seen.include?('PRIMA')}, pochi tentativi #{TRIES.size < 5}"
+          slave.winsize = [24, 80]
+          wait_for('PRIMA') { seen.include?('PRIMA') }
+        end
+      RUBY
+    end
+
+    # LATE restringe il terminale all'ingresso della funzione C, dopo il controllo: il ciclo salta anche questo frame
+    it "run continua anche se una misura scende sotto i margini fra il controllo e il C, nel render e nel refresh" do
+      expect_small_app(<<~'RUBY', "render: saltato, poi disegnato", "refresh: saltato, poi disegnato", "run stop")
+        LATE = {}
+        module ShrinkLate
+          def ncpile_render(*) = shrink(:render) && super
+          def notcurses_refresh(*) = shrink(:refresh) && super
+          def notcurses_refresh_nogvl(*) = shrink(:refresh) && super
+          def shrink(name) = LATE.delete(name)&.call || true
+        end
+        Notcurses::FFI.singleton_class.prepend(ShrinkLate)
+        play.call(app) do
+          wait_for('primo frame') { seen.include?('PRIMA') }
+          { render: 'UNO', refresh: 'DUE' }.each do |name, text|
+            LATE[name] = -> { slave.winsize = [3, 80] }
+            name == :refresh ? Process.kill('WINCH', Process.pid) : app.post { nil }
+            wait_for('terminale piccolo') { LATE.empty? && slave.winsize == [3, 80] }
+            app.post { label.text = text }
+            sleep 0.1
+            skipped = !seen.include?(text)
+            slave.winsize = [24, 80]
+            wait_for(text) { seen.include?(text) }
+            puts "#{name}: #{skipped ? 'saltato' : 'disegnato'}, poi disegnato"
+          end
+        end
+      RUBY
+    end
+
+    it "con un task sempre pronto i tentativi di render restano sotto max_fps" do
+      expect_small_app(<<~'RUBY', "sotto max_fps true", "run stop")
+        app.async { |task| loop { task.pass } }
+        play.call(app) do
+          wait_for('primo frame') { seen.include?('PRIMA') }
+          slave.winsize = [3, 5]
+          sleep 0.1
+          from = TRIES.size
+          sleep 0.5
+          tries = TRIES.size - from # 60 al secondo: 30, più il margine di una sleep lunga
+          puts "sotto max_fps #{tries < 100 || tries}"
+        end
+      RUBY
+    end
+  end
 end

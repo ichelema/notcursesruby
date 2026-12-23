@@ -2,6 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
+require "io/console"
 # IO#wait_readable è nel core da Ruby 3.2: su 4.0 require 'io/wait' stampa un avviso.
 require "io/wait" unless IO.method_defined?(:wait_readable)
 require "tempfile"
@@ -318,7 +319,10 @@ module Notcurses
     # @param margins [Array(Integer, Integer, Integer, Integer), String, nil]
     #   margini [alto, destra, basso, sinistra] (come in {Plane#create_child}),
     #   o una String nel formato di +notcurses_lex_margins+ ("1" oppure
-    #   "alto,destra,basso,sinistra"); alternativo a margin_*
+    #   "alto,destra,basso,sinistra"); alternativo a margin_*. Con dei margini,
+    #   se il terminale diventa più piccolo della loro somma le operazioni che
+    #   disegnano sollevano {TerminalTooSmallError}. Con un margine oltre
+    #   2**31 - 1 lo sollevano sempre, anche se l'init riesce
     # @param margin_t [Integer] margine superiore (righe), >= 0
     # @param margin_r [Integer] margine destro (colonne), >= 0
     # @param margin_b [Integer] margine inferiore (righe), >= 0
@@ -426,6 +430,7 @@ module Notcurses
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
       opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
+      @min_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]].map { |n| [n, 1].max }
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
         Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
@@ -442,6 +447,7 @@ module Notcurses
       @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
       old_term = fp = error = nil
       @own_fp = false
+      @tty = nil
       go = Queue.new    # al thread di init: true per partire, poi true se il chiamante ha adottato il contesto
       ready = Queue.new # dal thread di init: il puntatore, o l'eccezione della chiamata C
       adopted = false
@@ -457,13 +463,17 @@ module Notcurses
         ENV["TERM"] = old_term unless ptr.nil? || NilClass === termtype
         Notcurses.release_context(self)
         FFI.fclose(fp) if @own_fp
+        @tty&.close
       end
       begin
         @pending_init = Util.init_thread(go, ready, start, undo)
         Notcurses.acquire_context(self)
         # dopo acquire_context: con un altro contesto attivo il FILE* resterebbe aperto. Con le eccezioni asincrone
         # rimandate: arrivano a FILE* assegnato, e undo lo chiude
-        Thread.handle_interrupt(Object => :never) { fp, @own_fp = open_output(output) }
+        Thread.handle_interrupt(Object => :never) do
+          fp, @own_fp = open_output(output)
+          @tty = size_tty(fp) unless @min_dims == [1, 1] # ogni terminale li contiene: niente da controllare
+        end
         # copia del core: save_init_tty non chiama nil? o is_a? dell'output dell'utente (ICH-789)
         output = Util.string!(output, "output") if String === output
         # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. Le sequenze annullano
@@ -761,6 +771,49 @@ module Notcurses
       end
     end
 
+    # Controlla, subito prima di una chiamata C che disegna, che il terminale
+    # contenga i margini del contesto. notcurses_resize_internal li sottrae da
+    # misure unsigned e controlla lo zero solo dopo (render.c:84-91): una misura
+    # sotto i margini si riavvolge a circa 2^32, e con tutte e due
+    # restripe_lastframe scrive oltre il buffer (render.c:17-29). Passano i casi
+    # in cui il C non arriva alla sottrazione: ioctl fallita o misura a 0
+    # (termdesc.c:1603-1613).
+    #
+    # @api private
+    # @return [nil]
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    def check_margins!
+      return unless @tty
+
+      # il caso normale per primo e senza allocazioni: il C rilegge il terminale da solo, e quello che gira dopo questa
+      # lettura allunga il tempo in cui il terminale può restringersi
+      rows, cols = @tty.winsize
+      min_rows, min_cols = @min_dims
+      return if (rows >= min_rows && cols >= min_cols) || rows.zero? || cols.zero?
+
+      raise TerminalTooSmallError, "il terminale è #{rows}x#{cols}, ma i margini del contesto chiedono almeno " \
+                                   "#{min_rows}x#{min_cols} (righe x colonne)"
+    rescue SystemCallError
+      nil
+    end
+
+    # Il terminale è sceso sotto i margini dopo {#check_margins!}, prima che il C
+    # lo leggesse. Con una sola misura riavvolta il C non trova la memoria: è
+    # l'unico errore di +ncpile_render+ (render.c:1550-1586), mentre
+    # +notcurses_refresh+ restituisce la misura riavvolta. Senza margini non fa
+    # nulla.
+    #
+    # @api private
+    # @param name [String] la funzione C, per il messaggio
+    # @return [nil]
+    # @raise [TerminalTooSmallError] in un contesto con margini
+    def margins_crossed!(name)
+      return unless @tty
+
+      raise TerminalTooSmallError, "#{name}: il terminale è sceso sotto i margini del contesto durante la chiamata, " \
+                                   "servono almeno #{@min_dims.join("x")} (righe x colonne)"
+    end
+
     # Dimensioni dello stdplane (+notcurses_stddim_yx+): uguali a {#dims}.
     #
     # @return [Array(Integer, Integer)] [righe, colonne]
@@ -786,6 +839,8 @@ module Notcurses
     # (vedi {#initialize}).
     #
     # @return [self]
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto
     # @raise [RenderError] se il render fallisce
     # @raise [Exception] l'eccezione sollevata da un callback Ruby (resize)
     #   durante il render
@@ -795,13 +850,16 @@ module Notcurses
         stdn = FFI.notcurses_stdplane(to_ptr)
         # le due metà di notcurses_render (inline_reimpl.rb). ncpile_render chiama i callback di resize, anche
         # dell'utente, e gira fuori dalla porta, come prima di ICH-609; solo la scrittura del frame passa da lì
+        check_margins!
         rc = FFI.ncpile_render(stdn)
-        if rc.zero?
+        rendered = rc.zero?
+        if rendered
           rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
             free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
           end
         end
         raise_callback_errors!
+        margins_crossed!("notcurses_render") unless rendered
         Util.check!(rc, RenderError, "notcurses_render")
         self
       end
@@ -812,6 +870,8 @@ module Notcurses
     #
     # @return [Array(Integer, Integer)] [righe, colonne] dell'area di rendering
     #   (il terminale meno i margini), come {#dims}
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto
     # @raise [RenderError] se il refresh fallisce
     # @raise [ClosedError] se il contesto è chiuso
     def refresh
@@ -820,12 +880,15 @@ module Notcurses
         rows = ::FFI::MemoryPointer.new(:uint)
         cols = ::FFI::MemoryPointer.new(:uint)
         rc = Guard.exclusive(@release_gvl, veto: @resize_veto) do |free|
+          check_margins!
           r = free ? FFI.notcurses_refresh_nogvl(ptr, rows, cols) : FFI.notcurses_refresh(ptr, rows, cols)
           raise_callback_errors!
           r
         end
+        dims = [rows.read_uint, cols.read_uint]
+        margins_crossed!("notcurses_refresh") if dims.max > 0xFFFF # le misure di winsize sono unsigned short
         Util.check!(rc, RenderError, "notcurses_refresh")
-        [rows.read_uint, cols.read_uint]
+        dims
       end
     end
 
@@ -1806,7 +1869,7 @@ module Notcurses
     end
 
     # Stato Ruby di un contesto chiuso: piani invalidi, FILE* chiuso (se
-    # fclose), registro libero.
+    # fclose), registro libero, copia del terminale chiusa.
     # @return [nil]
     def mark_closed!(fclose:)
       @closed = true
@@ -1816,6 +1879,7 @@ module Notcurses
       @children.clear
       FFI.fclose(@fp) if fclose
       Notcurses.release_context(self)
+      @tty&.close # per ultima: solleva se qualcuno ha già chiuso il fd
       nil
     end
 
@@ -1893,6 +1957,24 @@ module Notcurses
         [fp, true]
       else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{Util.class_name(output)}"
       end
+    end
+
+    # Il terminale da cui il C legge le misure (+get_tty_fd+, fd.c:455-485):
+    # l'output se è un tty, altrimenti /dev/tty. È un dup, come nel C: lo
+    # stdout può cambiare dopo l'init. nil senza terminale: allora le misure
+    # del C restano quelle dell'init (notcurses.c:324-333).
+    # @param fp [::FFI::Pointer] il FILE* dell'output, NULL per lo stdout
+    # @return [IO, nil]
+    def size_tty(fp)
+      begin
+        io = IO.for_fd(fp.null? ? 1 : FFI.fileno(fp), autoclose: false)
+        return io.dup if io.tty?
+      rescue SystemCallError
+        nil # stdout chiuso, o FILE* senza fd
+      end
+      File.open("/dev/tty", File::RDWR | File::NOCTTY)
+    rescue SystemCallError
+      nil
     end
 
     def set_margins(opts, margins, top, right, bottom, left)

@@ -1253,6 +1253,8 @@ module Notcurses
     #
     # @param rasterize [Boolean] false = calcola il frame senza scriverlo
     # @return [self]
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto
     # @raise [RenderError] se il render o la scrittura falliscono
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [TypeError] se rasterize non è true o false
@@ -1262,9 +1264,7 @@ module Notcurses
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
         # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
-        rc = FFI.ncpile_render(ptr)
-        @context.raise_callback_errors!
-        Util.check!(rc, RenderError, "ncpile_render")
+        pile_render!(ptr)
         return self unless rasterize
 
         rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
@@ -1634,6 +1634,8 @@ module Notcurses
     # @param lines [Integer] righe, >= 1
     # @return [self]
     # @raise [PlaneError] se il piano non ha lo scrolling attivo
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize (render dello
     #   stdplane, crescita per autogrow)
     # @raise [TypeError, ArgumentError] se lines non è un intero >= 1
@@ -1659,6 +1661,8 @@ module Notcurses
     # @raise [PlaneError] se child non è un discendente, se è fisso o se il
     #   piano non ha lo scrolling attivo
     # @raise [TypeError] se child non è un Plane
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [ClosedError] se uno dei piani è chiuso
     def scrollup_child(child)
       Guard.run do
@@ -1666,6 +1670,7 @@ module Notcurses
         cptr = same_context_plane!(child, "child")
         # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
+          @context.check_margins! if scrollup_child_renders?(ptr, cptr)
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
           @context.raise_callback_errors!
           r
@@ -2327,6 +2332,8 @@ module Notcurses
     #   bitmap)
     # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
     #   che prima della scrittura lo porta alle dimensioni del terminale
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize (crescita
     #   per autogrow, render dello stdplane che scorre)
     # @raise [ClosedError] se il piano è chiuso
@@ -2358,7 +2365,7 @@ module Notcurses
     # @return [Integer] colonne scritte
     # @raise [ArgumentError, TypeError] se il formato o un argomento non sono
     #   validi
-    # @raise [PlaneError] come {#putstr}
+    # @raise [PlaneError, RenderError, TerminalTooSmallError] come {#putstr}
     # @raise [ClosedError] se il piano è chiuso
     def printf(fmt, *args, y: nil, x: nil, align: nil, stained: false)
       putstr(Kernel.format(fmt, *args), y: y, x: x, align: align, stained: stained)
@@ -2384,6 +2391,8 @@ module Notcurses
     # @raise [PlaneError] se il carattere non entra nel piano, se l'egcpool
     #   del piano (16 MiB) non ha spazio per l'EGC (il piano non cambia), o se
     #   notcurses rifiuta la scrittura
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def putegc(egc, y: nil, x: nil, stained: false)
@@ -2426,6 +2435,8 @@ module Notcurses
     #   piano (16 MiB) non ha spazio per l'EGC (una scrittura con una Cell ne
     #   tiene nel pool anche una copia temporanea; il piano resta com'era, il
     #   messaggio nomina l'egcpool), o se notcurses rifiuta la scrittura
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
+    #   terminale è più piccolo dei margini del contesto
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def putc(cell, y: nil, x: nil)
@@ -2463,7 +2474,13 @@ module Notcurses
     # testo che il wrapper rifiuta non lascia righe scritte. Il testo va a
     # capo per la larghezza che il piano ha alla chiamata: una riga più larga
     # di quella larghezza è rifiutata anche se un callback di resize
-    # allargherebbe il piano durante la scrittura.
+    # allargherebbe il piano durante la scrittura. Su uno stdplane che scorre
+    # un testo di più righe porta prima lo stdplane alle dimensioni del
+    # terminale, senza scrivere sul terminale, e va a capo per quella larghezza:
+    # i controlli del testo vengono prima, e di nuovo se la larghezza cambia.
+    # Se il terminale cambia dimensione durante la scrittura, il render di uno
+    # scroll ridimensiona lo stdplane a metà del testo: alcune righe si possono
+    # perdere o finire fuori ordine (bug di notcurses 3.0.18, vedi la classe).
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
@@ -2482,6 +2499,11 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
+    # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
+    #   che prima della scrittura lo porta alle dimensioni del terminale
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il testo
+    #   occupa più righe e il terminale è più piccolo dei margini del contesto
+    #   (prima di scrivere)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2495,37 +2517,17 @@ module Notcurses
         state = WriteState.new(ptr)
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
-        lines, too_wide = wrap_lines(str, cols)
-        # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227). I grapheme di una riga sono
-        # quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
-        measured = lines.map do |line|
-          next if line.empty?
-
-          line_graphemes = write_graphemes(line, (graphemes if line == str))
-          if line.bytesize > Util::MAX_EGC_BYTES
-            text_segments(line, line_graphemes).each { |seg, _| long_pieces!(ptr, seg) }
-          end
-          if !line.ascii_only? && zero_width_candidate?(line)
-            columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
-          end
-          [line_graphemes, columns]
-        end
-        raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
+        lines, plans = puttext_rows!(ptr, str, graphemes, cols)
         unless row + lines.size <= rows || state.scrolling?
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
-        plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
-          next if line.empty?
-
-          plan = text_plan(line, line_graphemes, columns, cols)
-          # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
-          # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
-          total = plan[2].sum
-          raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
-
-          plan
-        end
+        # più righe possono far scorrere lo stdplane, e lo scroll fa un render: se il terminale è cambiato, il C
+        # ridimensionerebbe lo stdplane a metà del testo, con le righe fuori ordine (logrow, notcurses.c:1780). Il
+        # render viene prima, come per un "\n" in putstr, ma dopo i controlli: un testo rifiutato non chiama i callback
+        # di resize. Se la larghezza cambia, il testo va a capo e si controlla di nuovo
+        sync_scrolling_stdplane!(ptr, state) { lines.size > 1 }
+        lines, plans = puttext_rows!(ptr, str, graphemes, state.cols) unless state.cols == cols
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
@@ -2902,7 +2904,8 @@ module Notcurses
     #   tiene una per la linea e una per cella; il piano e il cursore restano
     #   com'erano, il messaggio nomina l'egcpool), o se notcurses rifiuta la
     #   scrittura (la linea può restare disegnata in parte)
-    # @raise [RenderError] su uno stdplane che scorre, come in {#putstr}
+    # @raise [RenderError, TerminalTooSmallError] su uno stdplane che scorre,
+    #   come in {#putstr}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def hline(cell, len, y: nil, x: nil, from: nil, to: nil)
@@ -3235,7 +3238,10 @@ module Notcurses
     # @yieldreturn [Object] :stop per fermare la dissolvenza
     # @return [self]
     # @raise [PlaneError] se il terminale non permette le dissolvenze
-    #   ({Context#can_fade?}), o se un render fallisce
+    #   ({Context#can_fade?})
+    # @raise [RenderError] se un render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
     # @raise [ClosedError] se il piano è chiuso
     def fadeout(seconds, &block)
@@ -3252,8 +3258,10 @@ module Notcurses
     # @yieldparam plane [Plane] il piano, dopo il render di ogni passo
     # @yieldreturn [Object] :stop per fermare la dissolvenza
     # @return [self]
-    # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
-    #   render fallisce
+    # @raise [PlaneError] se il terminale non permette le dissolvenze
+    # @raise [RenderError] se un render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
     # @raise [ClosedError] se il piano è chiuso
     def fadein(seconds, &block)
@@ -3273,8 +3281,10 @@ module Notcurses
     # @yieldreturn [Object] :stop per fermare
     # @return [self]
     # @raise [ArgumentError] senza blocco, o se seconds non è valido
-    # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
-    #   render fallisce
+    # @raise [PlaneError] se il terminale non permette le dissolvenze
+    # @raise [RenderError] se un render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError] se seconds non è un numero
     # @raise [ClosedError] se il piano è chiuso
     def pulse(seconds, &block)
@@ -4160,11 +4170,19 @@ module Notcurses
     def sync_scrolling_stdplane!(ptr, state)
       return unless scrolling_stdplane?(state) && yield
 
-      rc = FFI.ncpile_render(ptr)
-      @context.raise_callback_errors!
-      Util.check!(rc, RenderError, "ncpile_render")
+      pile_render!(ptr)
       state.forget!
       clear_cut_glyphs!(ptr, size: state.dims)
+    end
+
+    # +ncpile_render+ della pila di ptr: prima il controllo dei margini del
+    # contesto (ICH-816), poi gli errori dei callback di resize e del C.
+    def pile_render!(ptr)
+      @context.check_margins!
+      rc = FFI.ncpile_render(ptr)
+      @context.raise_callback_errors!
+      @context.margins_crossed!("ncpile_render") if rc.negative?
+      Util.check!(rc, RenderError, "ncpile_render")
     end
 
     # true su uno stdplane che scorre: ogni a capo, anche automatico e fuori
@@ -4186,13 +4204,23 @@ module Notcurses
     # (notcurses.c:1810-1811): la scrittura del frame, e i callback di resize
     # (veto). release dice se la chiamata può rilasciare il GVL.
     def scroll_lines!(ptr, lines, release)
-      FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
       rc = Guard.exclusive(release, veto: @context.resize_veto) do |free|
+        @context.check_margins! if on_stdplane? # prima del cursore, che senza lo scroll resta dov'era
+        FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
         r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
         @context.raise_callback_errors!
         r
       end
       Util.check!(rc, PlaneError, "ncplane_scrollup")
+    end
+
+    # true se +ncplane_scrollup_child+ arriva al render dello stdplane. Il C
+    # esce prima con un figlio non discendente o fisso, con un figlio che non
+    # supera il bordo e senza lo scrolling (notcurses.c:1798-1837). fixedbound è
+    # un campo privato: con un'altra libreria un figlio fisso vale come gli altri.
+    def scrollup_child_renders?(ptr, cptr)
+      on_stdplane? && FFI.ncplane_scrolling_p(ptr) && FFI.ncplane_descendant_p(cptr, ptr) != 0 &&
+        !internals(cptr)&.[](:fixedbound) && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
     end
 
     # true se l'a capo di una scrittura sullo stdplane che scorre può
@@ -4229,6 +4257,7 @@ module Notcurses
     # chiama. Gli errori dei callback escono dentro la porta, come lì.
     def line_break_call
       Guard.exclusive(line_release?, veto: @context.resize_veto) do |free|
+        @context.check_margins!
         rc = yield free
         @context.raise_callback_errors!
         rc
@@ -4604,8 +4633,11 @@ module Notcurses
       # puntatore non gira codice di x (ICH-773)
       raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
 
+      # con align: il testo parte da una colonna che lo contiene, non dal cursore: se non è più largo del piano non va a
+      # capo e il render non serve (ICH-622). Se è più largo text_target! lo rifiuta, ma dopo il render: il terminale può
+      # essersi allargato
       sync_scrolling_stdplane!(ptr, state) do
-        str.include?("\n") || total > state.cols - (x || state.cursor[1])
+        str.include?("\n") || total > state.cols - (align ? 0 : x || state.cursor[1])
       end
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
         Notcurses.strwidth(graphemes ? graphemes.first : str[0])
@@ -4948,6 +4980,42 @@ module Notcurses
       return unless rc.negative?
 
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
+    end
+
+    # Righe di {#puttext} per una larghezza di cols colonne e, per ognuna, il
+    # piano di scrittura di text_plan (nil per una riga vuota). Fa tutti i
+    # controlli del testo che dipendono dalle righe, prima della prima
+    # scrittura: vedi text_plan (ICH-227).
+    # @return [Array(Array<String>, Array<Array, nil>)]
+    def puttext_rows!(ptr, str, graphemes, cols)
+      lines, too_wide = wrap_lines(str, cols)
+      # i grapheme di una riga sono quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
+      measured = lines.map do |line|
+        next if line.empty?
+
+        line_graphemes = write_graphemes(line, (graphemes if line == str))
+        if line.bytesize > Util::MAX_EGC_BYTES
+          text_segments(line, line_graphemes).each { |seg, _| long_pieces!(ptr, seg) }
+        end
+        if !line.ascii_only? && zero_width_candidate?(line)
+          columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
+        end
+        [line_graphemes, columns]
+      end
+      raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
+
+      plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
+        next if line.empty?
+
+        plan = text_plan(line, line_graphemes, columns, cols)
+        # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
+        # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
+        total = plan[2].sum
+        raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+
+        plan
+      end
+      [lines, plans]
     end
 
     # Righe del testo a capo sulle parole, per una larghezza di cols colonne,

@@ -1061,6 +1061,101 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # Il primo scroll fa il render dentro il C, che ridimensiona lo stdplane con le righe già scritte nel buffer circolare
+  # (logrow, notcurses.c:1780): senza un render prima della prima riga puttext perdeva righe e ne lasciava di vuote.
+  # "entrava" non scorre sulle 6 righe vecchie ma sulle 4 nuove; "già scorso" entra, e lo permutava il render dopo. Con la
+  # prima riga oltre le righe nuove lo scroll viene prima della prima scrittura.
+  it "su uno stdplane che scorre puttext di più righe non perde righe se la finestra è cambiata dopo l'ultimo render" do
+    script = <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      master, slave = PTY.open
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      { 'più stretta' => [[6, 16], 8], 'più alta' => [[8, 20], 8], 'più bassa, entrava' => [[4, 20], 5],
+        'più larga, già scorso' => [[6, 24], 4], 'a capo di nuovo' => [[6, 10], "aaaa bbbb cccc dddd\neeee"],
+        'più bassa, da y: 5' => [[4, 20], 2, 5], 'più bassa, dal cursore' => [[4, 20], 2, nil] }.each do |name, (size, text, *y)|
+        slave.winsize = [6, 20]
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          2.times { std.scrollup } if name.include?('già scorso')
+          nc.render
+          slave.winsize = size
+          std.move_cursor(5, 0)
+          std.puttext(text.is_a?(String) ? text : (1..text).map { |i| "r#{i}" }.join("\n"), y: y.empty? ? 0 : y.first)
+          nc.render
+          puts "#{name}: #{std.dims.join('x')} #{(0...std.dim_y).map { |y| std.contents(y: y, rows: 1).strip }.join('|')}"
+        end
+      end
+    RUBY
+    out, status, timed_out = run_child(script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out.lines(chomp: true)).to eq(["più stretta: 6x16 r3|r4|r5|r6|r7|r8", "più alta: 8x20 r1|r2|r3|r4|r5|r6|r7|r8",
+      "più bassa, entrava: 4x20 r2|r3|r4|r5", "più larga, già scorso: 6x24 r1|r2|r3|r4||",
+      "a capo di nuovo: 6x10 aaaa bbbb|cccc dddd|eeee|||", "più bassa, da y: 5: 4x20 ||r1|r2",
+      "più bassa, dal cursore: 4x20 ||r1|r2"])
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  # Il render prima della prima riga viene dopo i controlli del testo: un rifiuto non chiama i callback di resize, non
+  # ridimensiona lo stdplane e non diventa TerminalTooSmallError. Il segno combinante apre una riga, larga 0, a 20
+  # colonne nei primi due casi, solo a 10 nel terzo: lì il rifiuto viene dopo il render, senza righe scritte.
+  it "su uno stdplane che scorre puttext rifiuta un testo non valido prima del render" do
+    script = <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      $renders = 0
+      Notcurses::FFI.singleton_class.prepend(Module.new { def ncpile_render(*) = ($renders += 1) && super })
+      master, slave = PTY.open
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      bad = "#{'a' * 16} \u0301bbbb"
+      { 'più stretta' => [{}, [6, 20], [6, 16], bad], 'sotto i margini' => [{ margins: [1, 2, 3, 4] }, [10, 26], [3, 5], bad],
+        'rifiutato solo a 10' => [{}, [6, 20], [6, 10], "aaaa bbbb \u0301cccc\nfine"] }.each do |name, (opts, before, after, text)|
+        slave.winsize = before
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          seen = 0
+          std.create_child(rows: 1, cols: 1, resize: ->(_) { seen += 1 })
+          nc.render
+          seen = $renders = 0
+          slave.winsize = after
+          begin
+            error = 'nessun errore'
+            std.puttext(text, y: 0)
+          rescue ArgumentError, Notcurses::Error => e
+            error = e.class.name.split('::').last
+          end
+          puts "#{name}: #{error}, render #{$renders}, callback #{seen}, #{std.dims.join('x')} #{std.contents.strip.inspect}"
+        end
+      end
+    RUBY
+    out, status, timed_out = run_child(script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out.lines(chomp: true)).to eq(["più stretta: ArgumentError, render 0, callback 0, 6x20 \"\"",
+      "sotto i margini: ArgumentError, render 0, callback 0, 6x20 \"\"",
+      "rifiutato solo a 10: ArgumentError, render 1, callback 1, 6x10 \"\""])
+    expect(status.exitstatus).to eq(0), out
+  end
+
   it "su uno stdplane che scorre il render dopo \"\\n\" non corrompe l'heap sull'ultima riga (prima: abort di glibc)" do
     skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
     env = {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
@@ -3494,6 +3589,294 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         puts "area #{nc.area_dims.join('x')}"
         nc.render
         puts "dopo render: #{nc.area_dims.join('x')}"
+      RUBY
+    end
+  end
+
+  # notcurses_resize_internal sottrae i margini da misure unsigned (render.c:84-91): con il terminale più piccolo dei
+  # margini le misure si riavvolgono. Una sola sotto i margini dava un render fallito, o un refresh riuscito con
+  # 4294967295 righe; tutte e due un overflow dell'heap e l'abort del processo. I margini [1, 2, 3, 4] chiedono 4 righe
+  # e 6 colonne.
+  describe "terminale più piccolo dei margini del contesto (ICH-816)" do
+    # Inizio degli script: un pty 24x80 al posto di stdin, OPTS per un contesto con i margini e say, che scrive su
+    # stderr perché uno script può spostare stdout.
+    def small_terminal_script(body) = <<~'RUBY' + body + "say.call('fine')\n"
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      master, slave = PTY.open
+      slave.winsize = [24, 80]
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      OPTS = { output: slave.path, termtype: 'xterm-256color', suppress_banners: true, margins: [1, 2, 3, 4] }.freeze
+      say = ->(line) { STDERR.syswrite("#{line}\n") }
+      try = lambda do |&call|
+        call.call
+        'ok'
+      rescue Notcurses::Error => e
+        e.class.name.split('::').last
+      end
+    RUBY
+
+    # Esegue lo script in un processo figlio e confronta le righe che scrive.
+    def expect_small(body, *lines)
+      out, status, timed_out = run_child(small_terminal_script(body), timeout: 30, env: {"COLORTERM" => "truecolor"}) # can_fade?
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([*lines, "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
+    calls = %w[render refresh render_pile scrollup scrollup_child putstr printf puttext hline putegc putc stream fadeout fadein pulse]
+
+    [[3, 5], [3, 80], [24, 5]].each do |size|
+      it "a #{size.join("x")} ogni chiamata che disegna solleva TerminalTooSmallError senza cambiare lo stdplane" do
+        mkv = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+        expect_small("SIZE = #{size}\nMKV = #{mkv.inspect}\n#{<<~'RUBY'}",
+          Notcurses::Context.open(**OPTS) do |nc|
+            std = nc.stdplane
+            std.scrolling = true
+            pile = nc.create_pile(rows: 2, cols: 4)
+            low = std.create_child(rows: 3, cols: 5, y: 19, x: 0)
+            film = std.create_child(rows: 4, cols: 8, y: 0, x: 40)
+            glow = std.create_child(rows: 1, cols: 8, y: 6, x: 40)
+            text = (['riga'] * 40).join("\n")
+            calls = {
+              render: -> { nc.render }, refresh: -> { nc.refresh }, render_pile: -> { pile.render_pile },
+              scrollup: -> { std.scrollup }, scrollup_child: -> { std.scrollup_child(low) },
+              putstr: -> { std.putstr("a\nb", y: 0, x: 0) }, printf: -> { std.printf("a\n%s", 'b', y: 0, x: 0) },
+              puttext: -> { std.puttext(text, y: 0) },
+              hline: -> { std.hline('-', 100, y: 0, x: 0) },
+              putegc: -> { std.putegc('a') }, putc: -> { std.putc(Notcurses::Cell.new(egc: 'a')) },
+              stream: -> { Notcurses::Visual.from_file(MKV) { |v| v.stream(plane: film, blitter: :ascii, timescale: 0.01) } },
+              fadeout: -> { glow.fadeout(0.01) }, fadein: -> { glow.fadein(0.01) }, pulse: -> { glow.pulse(0.01) { :stop } }
+            }
+            glow.set_fg_rgb(200, 200, 200)
+            glow.putstr('ciao')
+            std.putstr('x' * 74, y: 5, x: 0) # il cursore oltre l'ultima colonna: putegc e putc vanno a capo
+            nc.render
+            state = -> { [std.dims, std.cursor, std.contents] }
+            before = state.call
+            slave.winsize = SIZE
+            calls.each { |name, call| say.call("#{name}: #{try.call(&call)}, #{state.call == before ? 'invariato' : 'cambiato'}") }
+            slave.winsize = [24, 80]
+            say.call("al ritorno: #{calls.map { |_, call| try.call(&call) }.uniq.join(' ')}, #{std.dims.join('x')}")
+          end
+        RUBY
+          *calls.map { |name| "#{name}: TerminalTooSmallError, invariato" }, "al ritorno: ok, 20x74")
+      end
+    end
+
+    it "la soglia è la somma dei margini, e il messaggio dice le misure e il minimo" do
+      expect_small(<<~'RUBY',
+        Notcurses::Context.open(**OPTS) do |nc|
+          nc.render
+          [[4, 6], [4, 5], [3, 6], [0, 80]].each do |size|
+            slave.winsize = size
+            nc.render
+            say.call("#{size.join('x')}: stdplane #{nc.dims.join('x')}")
+          rescue Notcurses::RenderError => e
+            say.call(e.message)
+          end
+        end
+        slave.winsize = [24, 80]
+        Notcurses::Context.open(**OPTS, margins: nil, margin_b: 4) do |nc|
+          slave.winsize = [3, 1]
+          say.call(begin nc.render; rescue Notcurses::RenderError => e; e.message; end)
+        end
+      RUBY
+        "4x6: stdplane 1x1",
+        "il terminale è 4x5, ma i margini del contesto chiedono almeno 4x6 (righe x colonne)",
+        "il terminale è 3x6, ma i margini del contesto chiedono almeno 4x6 (righe x colonne)",
+        "0x80: stdplane 1x1", # il C scarta una misura a 0 e tiene quella di prima (termdesc.c:1609)
+        "il terminale è 3x1, ma i margini del contesto chiedono almeno 4x1 (righe x colonne)")
+    end
+
+    # Il C rilegge il terminale da solo: fra il controllo e la sua lettura una misura può ancora scendere sotto i
+    # margini. LATE restringe il terminale all'ingresso della funzione C, dopo il controllo.
+    it "se una misura scende sotto i margini dopo il controllo la chiamata solleva lo stesso errore, e poi riesce" do
+      expect_small(<<~'RUBY', "render: ok", "render_pile: ok", "refresh: ok", "20x74")
+        LATE = []
+        module ShrinkLate
+          def ncpile_render(*) = shrink && super
+          def notcurses_refresh(*) = shrink && super
+          def notcurses_refresh_nogvl(*) = shrink && super
+          def shrink = LATE.shift&.call || true
+        end
+        Notcurses::FFI.singleton_class.prepend(ShrinkLate)
+        Notcurses::Context.open(**OPTS) do |nc|
+          pile = nc.create_pile(rows: 2, cols: 4)
+          nc.render
+          { render: -> { nc.render }, render_pile: -> { pile.render_pile }, refresh: -> { nc.refresh } }.each do |name, call|
+            results = [[3, 80], [24, 5]].flat_map do |size|
+              LATE << -> { slave.winsize = size }
+              late = try.call(&call)
+              slave.winsize = [24, 80]
+              [late, try.call(&call)]
+            end
+            say.call("#{name}: #{results == %w[TerminalTooSmallError ok] * 2 ? 'ok' : results}")
+          end
+          nc.render
+          say.call(nc.dims.join('x'))
+        end
+      RUBY
+    end
+
+    it "senza margini un terminale 1x1 si disegna" do
+      expect_small(<<~RUBY, "1x1")
+        Notcurses::Context.open(**OPTS, margins: nil) do |nc|
+          slave.winsize = [1, 1]
+          say.call(nc.render.dims.join('x'))
+        end
+      RUBY
+    end
+
+    # Il C legge le misure da un dup dell'output se è un tty, altrimenti da /dev/tty (get_tty_fd, fd.c:455-485)
+    {
+      "dello stdout, anche se riaperto dopo l'init" => "STDOUT.reopen(slave)\nout = nil\n",
+      "di un FILE*" => "out = Notcurses::FFI.fopen(slave.path, 'w')\n",
+      "di controllo, con l'output su un file" => "Process.setsid\nslave.ioctl(0x540E, 0)\nout = '/dev/null'\n"
+    }.each do |name, setup|
+      it "legge le misure dal terminale #{name}" do
+        skip "TIOCSCTTY: solo Linux" if name.start_with?("di controllo") && !RUBY_PLATFORM.include?("linux")
+
+        expect_small("#{setup}#{<<~RUBY}", "TerminalTooSmallError", "ok")
+          Notcurses::Context.open(**OPTS, output: out) do |nc|
+            STDOUT.reopen(File::NULL)
+            nc.render
+            slave.winsize = [3, 5]
+            say.call(try.call { nc.render })
+            slave.winsize = [24, 80]
+            say.call(try.call { nc.render })
+          end
+        RUBY
+      end
+    end
+
+    it "con il terminale chiuso dall'altro lato lascia decidere al C, che tiene le misure di prima" do
+      expect_small(<<~'RUBY', "winsize: EIO", "render: ok")
+        nc = Notcurses::Context.new(**OPTS)
+        nc.render
+        slave.winsize = [3, 5]
+        master.close
+        say.call("winsize: #{begin slave.winsize; rescue SystemCallError => e; e.class.name.split('::').last; end}")
+        say.call("render: #{try.call { nc.render }}")
+        try.call { nc.close }
+      RUBY
+    end
+
+    it "il terminale che si restringe a metà di un putstr lascia il testo già scritto" do
+      expect_small(<<~'RUBY', "TerminalTooSmallError", '"a"', '""')
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          nc.render
+          std.create_child(rows: 1, cols: 1, y: 10).set_resize_callback { slave.winsize = [3, 5] }
+          slave.winsize = [20, 80] # il render prima della scrittura chiama il callback
+          say.call(try.call { std.putstr("a\nb", y: 0, x: 0) })
+          2.times { |y| say.call(std.contents(y: y, rows: 1).strip.inspect) }
+        end
+      RUBY
+    end
+
+    # Le uscite di ncplane_scrollup_child prima del render (notcurses.c:1819-1837)
+    it "scrollup_child controlla il terminale solo se il C disegna: negli altri casi vale il risultato del C" do
+      expect_small(<<~'RUBY', "dentro: ok", "fisso: PlaneError", "non discendente: PlaneError", "senza scrolling: PlaneError",
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          inside = std.create_child(rows: 1, cols: 1)
+          fixed = std.create_child(rows: 3, cols: 5, y: 19, fixed: true)
+          low = std.create_child(rows: 3, cols: 5, y: 19)
+          other = nc.create_pile(rows: 3, cols: 5, y: 19)
+          nc.render
+          slave.winsize = [3, 5]
+          { 'dentro' => inside, 'fisso' => fixed, 'non discendente' => other }.each do |name, child|
+            say.call("#{name}: #{try.call { std.scrollup_child(child) }}")
+          end
+          std.scrolling = false
+          say.call("senza scrolling: #{try.call { std.scrollup_child(low) }}")
+          std.scrolling = true
+          class << Notcurses::Util
+            def private_layouts? = false # un'altra libreria: fixedbound non si legge, e il figlio fisso si controlla
+          end
+          say.call("fisso, senza i campi privati: #{try.call { std.scrollup_child(fixed) }}")
+        end
+      RUBY
+        "fisso, senza i campi privati: TerminalTooSmallError")
+    end
+
+    # Più righe fanno un render prima della prima, anche se entrano; una riga sola no, e il C non disegna
+    it "puttext di più righe controlla il terminale prima della prima riga, una riga sola si scrive" do
+      expect_small(<<~'RUBY', *["una riga: ok", "due righe: TerminalTooSmallError, invariato"] * 2)
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          nc.render
+          slave.winsize = [3, 5]
+          [0, 73].each do |x|
+            std.move_cursor(10, x)
+            say.call("una riga: #{try.call { std.puttext('a' * 60, y: 18, align: :center) }}")
+            std.move_cursor(10, x)
+            before = [std.dims, std.cursor, std.contents]
+            error = try.call { std.puttext("#{'b' * 60} #{'c' * 60}", y: 0, align: :center) }
+            say.call("due righe: #{error}, #{[std.dims, std.cursor, std.contents] == before ? 'invariato' : 'cambiato'}")
+          end
+        end
+      RUBY
+    end
+
+    # Un testo allineato che entra non va a capo: si scrive con le misure dell'ultimo render, come putstr con x: e come
+    # su un piano che non scorre. Uno che non entra fa ancora il render prima, e in un terminale allargato si scrive.
+    it "un testo allineato si scrive con le misure dell'ultimo render; se non entra, prima si aggiornano" do
+      expect_small(<<~'RUBY', "ristretto: ok 20x74, poi 20x54 54", "allargato: ok 20x94", "troppo largo: PlaneError 20x94")
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          nc.render
+          std.move_cursor(0, 73)
+          slave.winsize = [24, 60]
+          result = try.call { std.puttext('a' * 60, y: 1) }
+          before = std.dims.join('x')
+          nc.render
+          say.call("ristretto: #{result} #{before}, poi #{std.dims.join('x')} #{std.contents(y: 1, rows: 1).count('a')}")
+          slave.winsize = [24, 100]
+          say.call("allargato: #{try.call { std.putstr('b' * 90, y: 2, align: :right) }} #{std.dims.join('x')}")
+          say.call("troppo largo: #{try.call { std.putstr('c' * 95, y: 3, align: :left) }} #{std.dims.join('x')}")
+        end
+      RUBY
+    end
+
+    it "il contesto chiude la sua copia del terminale: con close, con un init fallito e in un figlio di fork" do
+      skip "/proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+
+      expect_small(<<~'RUBY', "close: 0", "init fallito: InitError 0", "fork: 1")
+        GC.disable # un IO dimenticato resta aperto
+        count = -> { Dir.children('/proc/self/fd').count { |fd| (File.readlink("/proc/self/fd/#{fd}") rescue nil) == slave.path } }
+        before = count.call
+        # i fd del pty in più; il thread di init chiude il suo poco dopo il ritorno di new
+        extra = lambda do
+          100.times { count.call == before ? break : sleep(0.01) }
+          count.call - before
+        end
+        Notcurses::Context.open(**OPTS) { |nc| nc.render }
+        say.call("close: #{extra.call}")
+        failed = try.call { Notcurses::Context.new(**OPTS, termtype: 'inesistente', loglevel: :silent) }
+        say.call("init fallito: #{failed} #{extra.call}")
+        Notcurses::Context.open(**OPTS) do |nc|
+          extra.call
+          Process.wait(fork do
+            open = count.call
+            nc.close
+            say.call("fork: #{open - count.call}")
+            exit!(0)
+          end)
+        end
       RUBY
     end
   end

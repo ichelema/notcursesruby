@@ -185,6 +185,32 @@ All notable changes to notcursesruby. The format is based on
   2^32 cells, for example `item.move(item.y, -(2**30))` with 4 rows, the process ended with "buffer overflow
   detected"; below, it was a `WidgetError`. The item stays in that column, as before, and a later `redraw` can fail
   in the same way before it calls the block: `Tree#delete` removes the item.
+- With `margins:` in the context, a terminal smaller than the margins no longer aborts the process (ICH-816).
+  notcurses subtracts the margins from unsigned sizes: with margins `[1, 2, 3, 4]`, `Context#render`,
+  `Context#refresh`, `Plane#render_pile` and the writes that scroll the standard plane ended with "buffer overflow
+  detected" on a 3x5 terminal. On a 3x80 one `render` raised a generic `RenderError`, `refresh` returned
+  `[4294967295, 74]` and `Plane#scrollup` seemed to work without drawing. These calls, and `Visual#stream` without a
+  block, now raise the new `TerminalTooSmallError`, a subclass of `RenderError`, before the C call: the message has
+  the size of the terminal and the minimum, and nothing is written or scrolled (`Visual#stream` has already put the
+  frame on its plane). The same call works again when the terminal is large enough; call `Context#refresh` first,
+  because the terminal can have cut the cells that notcurses believes are still there. A context without margins does
+  not read the size of the terminal.
+- `UI::App#run` and `UI::EventLoop#run` no longer end when the user makes the terminal smaller than the margins of the
+  context (ICH-816): it was an error, or the abort of the process. The loop skips the frame, and the input, the timers
+  and the tasks go on; the drawing starts again, with the updates that came in the meantime, when the terminal is large
+  enough. `on_resize` runs only if the size is different from the last one drawn. Until then the screen does not
+  change, but the keys and the clicks still reach the components. A handler that calls `Context#render` or
+  `Context#refresh` itself gets `TerminalTooSmallError`.
+- `Plane#puttext` with more than one row no longer loses rows on a scrolling standard plane when the size of the terminal
+  changed after the last render (ICH-816). The first scroll resized the plane in the middle of the text: some rows were
+  lost or out of order, with empty rows between them, and a row wider than the new terminal raised `PlaneError`. Now
+  `puttext` renders once before the first row, and wraps the text to the new width.
+- An aligned row that fits no longer renders before the write on a scrolling standard plane: `Plane#puttext` with one
+  row, and `Plane#putstr` and `#printf` with `align:` (ICH-622). The wrap was predicted from the column of the cursor,
+  not from the column of the text, so `puttext` could also render before each row. If the terminal became narrower after
+  the last render, the row is now written with the sizes of that render, like `putstr` with `x:` and like the other
+  planes, and the next render cuts it; before, it could raise `PlaneError`. A row wider than the plane still renders
+  first, so it is accepted if the terminal became wider.
 
 ### Known limitations
 
@@ -196,6 +222,14 @@ All notable changes to notcursesruby. The format is based on
   the render is right: it is the order of `Plane#resize_marginalized`. The wrong order can still happen there when
   something stops its resize before the C call, for example an asynchronous exception (a signal, `Thread#raise`), and
   another call follows before the next render.
+- The check of the margins runs right before the C call, and notcurses reads the terminal again by itself a few
+  microseconds later (ICH-816). If only one size goes below the margins in that time, `Context#render`,
+  `Plane#render_pile` and `Context#refresh` raise the same `TerminalTooSmallError`, and `UI::App` skips the frame, as
+  long as the system refuses the 64 GiB or so that notcurses asks for; if it grants them, notcurses starts to fill
+  them. If both sizes go below at once, in that instant, the process can still abort. The time is longer in two cases:
+  with `no_winch_sighandler: false`, which is not the default, because after a resize notcurses reads the size again
+  at the end of the frame; and when a `Plane#hline` wraps more than once on a scrolling standard plane, because
+  notcurses renders at each wrap inside one call.
 
 ## [0.2.3] - 2026-12-19
 
