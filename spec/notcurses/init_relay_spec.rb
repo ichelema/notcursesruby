@@ -59,17 +59,15 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       @fd = @tty.dup
       example.run
     ensure
-      @relay&.finish(false) unless @finished
+      @relay&.finish(false)
       @relay&.close
       [@keyboard, @tty, @fd].each(&:close)
     end
 
     def start = @relay = relay_class.start(fd: @fd.fileno)
 
-    def finish(ready)
-      @finished = true
-      @relay.finish(ready)
-    end
+    # quello che succede mentre l'esempio legge o aspetta
+    def meanwhile(&) = Thread.new(&) # rubocop:disable ThreadSafety/NewThread
 
     # Una lettura come quella di notcurses: aspetta i dati, poi un solo read. nil senza dati per seconds secondi.
     def read_once(seconds = 2) = IO.select([@fd], nil, nil, seconds) && @fd.readpartial(8192)
@@ -100,9 +98,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
         random = Random.new(seed)
         start
         pieces = replies.dup
-        # rubocop:disable ThreadSafety/NewThread -- il terminale scrive mentre l'esempio legge
-        typist = Thread.new { @keyboard.write(pieces.slice!(0, random.rand(1..60))) && sleep(0.0005) until pieces.empty? }
-        # rubocop:enable ThreadSafety/NewThread
+        typist = meanwhile { @keyboard.write(pieces.slice!(0, random.rand(1..60))) && sleep(0.0005) until pieces.empty? }
         chunks = read_all(replies.bytesize)
         typist.join
         expect(chunks.join).to eq(replies)
@@ -110,7 +106,6 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
         @relay.finish(true)
         @relay.close
       end
-      @relay = nil
     end
 
     it "divide una raffica di sequenze in scritture da 1024 byte al massimo" do
@@ -142,23 +137,21 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       start
       expect(File.readlink("/proc/self/fd/#{@fd.fileno}")).not_to eq(@tty.path)
       # un'attesa cominciata prima dello scambio, come il ppoll di notcurses
-      waiter = Thread.new { read_once(5) } # rubocop:disable ThreadSafety/NewThread
+      waiter = meanwhile { read_once(5) }
       sleep 0.01 until waiter.stop?
       @keyboard.write("\e[5;")
       sleep 0.02
-      # rubocop:disable ThreadSafety/NewThread -- il resto della sequenza arriva dopo l'inizio di finish
-      rest = Thread.new do
-        sleep 0.01
+      rest = meanwhile do
+        sleep 0.01 # dopo l'inizio di finish
         @keyboard.write("7R")
       end
-      # rubocop:enable ThreadSafety/NewThread
-      finish(true)
+      @relay.finish(true)
       rest.join
       expect(waiter.value).to eq("\e[5;7R")
       expect(File.readlink("/proc/self/fd/#{@fd.fileno}")).to eq(@tty.path)
       expect(@fd.close_on_exec?).to be(true)
 
-      late = Thread.new { read_once(5) } # rubocop:disable ThreadSafety/NewThread
+      late = meanwhile { read_once(5) }
       @keyboard.write("x")
       expect(late.value).to eq("x")
       # uscito dal pty chi aspettava, il thread finisce da solo, senza close
@@ -173,14 +166,13 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
         @relay.close
         expect(@tty.nonblock?).to be(nonblock)
       end
-      @relay = nil
     end
 
     it "dopo un init fallito scarta il resto della sequenza cominciata, non quello che viene dopo" do
       start
       @keyboard.write("\e]4;1;rgb:0")
       sleep 0.02
-      finish(false)
+      @relay.finish(false)
       @keyboard.write("/0/0\e\\")
       @relay.close
       @keyboard.write("x")
@@ -190,7 +182,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
     it "close e stop si possono ripetere, e non lasciano né fd né thread" do
       fds = NcHelpers.open_fd_count
       start
-      finish(true)
+      @relay.finish(true)
       2.times { @relay.close }
       @relay.stop
       expect([NcHelpers.open_fd_count, relay_threads]).to eq([fds, []])
@@ -198,7 +190,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
 
     it "stop non solleva mentre il thread, finito da solo, chiude i suoi fd" do
       start
-      finish(true)
+      @relay.finish(true)
       stop_w = @relay.instance_variable_get(:@stop_w)
       [Errno::EPIPE, IOError].each do |error|
         allow(stop_w).to receive(:write_nonblock).and_raise(error)
@@ -218,7 +210,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
 
     it "dopo finish, se nessuno aspetta sul pty, il thread finisce da solo" do
       start
-      finish(true)
+      @relay.finish(true)
       expect(relay_threads.map { |t| t.join(2) }).to all(be_a(Thread))
     end
 
@@ -275,7 +267,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
     it "finish non solleva se lo scambio fallisce: il puntatore dell'init non si perde" do
       start
       allow(Notcurses::FFI).to receive(:dup2).and_return(-1)
-      expect { finish(true) }.not_to raise_error
+      expect { @relay.finish(true) }.not_to raise_error
       allow(Notcurses::FFI).to receive(:dup2).and_call_original
       expect(relay_threads.map { |t| t.join(1) }).to all(be_a(Thread))
     end
