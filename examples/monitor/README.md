@@ -22,6 +22,7 @@ A small `htop` for Linux: charts of the CPU, the memory, and the network, and th
 | Enter | stop the process: Terminate sends SIGTERM, Kill sends SIGKILL |
 | Tab, Shift+Tab | choose a button of the dialog |
 | Esc | close the dialog |
+| b | switch the charts between pixels and blocks |
 | q | quit |
 
 ## Usage
@@ -33,3 +34,5 @@ ruby -Ilib examples/monitor/app.rb
 ```
 
 It needs Linux: the numbers come from `/proc`. The mouse works too: click a process or a button.
+
+If the charts are empty, press `b`. A multiplexer such as Zellij can say that the terminal has pixel graphics when it does not, for example after you attach from another terminal.

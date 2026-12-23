@@ -9,7 +9,10 @@
 # The charts show the CPU, the memory and the network, one sample per second. In
 # a terminal without pixel graphics they are made of block characters. The arrows
 # and the mouse choose a process, c and m sort by CPU or by memory, Enter asks how
-# to stop the process, q quits.
+# to stop the process, b switches the charts between pixels and blocks, q quits.
+#
+# If the charts are empty, press b: a multiplexer such as Zellij can say that the
+# terminal has pixel graphics after you attach from one that does not.
 #
 # As in top, 100% of the CPU of a process is one core: the chart is about the
 # whole machine instead.
@@ -95,6 +98,7 @@ class Chart
   def initialize(parent, color:, max: nil)
     @color = color
     @max = max
+    @pixels = true
     @samples = []
     attach_component!(parent, size: nil, weight: 1)
   end
@@ -105,6 +109,11 @@ class Chart
     redraw
   end
 
+  def switch
+    @pixels = !@pixels
+    redraw
+  end
+
   private
 
   def draw
@@ -112,7 +121,7 @@ class Chart
     # a new plane is on top of all the others: move it back under an open dialog
     child = plane.create_child(rows: plane.dim_y, cols: plane.dim_x).move_above(plane)
     @background = context.default_background || 0
-    @chart = context.can_pixel? ? draw_image(child) : draw_plot(child)
+    @chart = (@pixels && context.can_pixel?) ? draw_image(child) : draw_plot(child)
   end
 
   def close_parts = @chart&.close
@@ -123,7 +132,10 @@ class Chart
   def draw_plot(child)
     low, high = [mix(@background, @color, 0.7), @color].map { |rgb| Notcurses::Channels.new.with_fg_rgb24(rgb) }
     plot = Notcurses::Plot.new(child, type: :double, max: @max || 0, detect_max_only: @max.nil?, min_channels: low, max_channels: high)
-    @samples.last(plot.slot_count).each_with_index { |sample, x| plot.add_sample(x, sample) }
+    samples = @samples.last(plot.slot_count)
+    # a low sample keeps half a cell: without it a quiet chart looks empty
+    least = (@max || samples.max || 0) * 1.01 / (child.dim_y * 3)
+    samples.each_with_index { |sample, x| plot.add_sample(x, [sample, least].max) }
     plot
   end
 
@@ -206,7 +218,7 @@ class Monitor
   BLUE = 0x5fafff
   GREEN = 0x00c878
 
-  HELP = " ↑/↓: choose  c: sort by CPU  m: sort by memory  Enter: stop  q: quit"
+  HELP = " c/m: sort  b: blocks  Enter: stop  q: quit"
   SIGNALS = {"Terminate" => :TERM, "Kill" => :KILL}.freeze
 
   def initialize(context)
@@ -216,6 +228,7 @@ class Monitor
     build
     @app.on_key("c") { sort(:cpu) }
     @app.on_key("m") { sort(:memory) }
+    @app.on_key("b") { [@cpu, @memory, @received, @sent].each { |_, chart| chart.switch } }
     @app.on_key("q") { @app.stop }
     @app.after(0.2) { update } # the first numbers, without waiting for a second
     @app.every(1) { update }
