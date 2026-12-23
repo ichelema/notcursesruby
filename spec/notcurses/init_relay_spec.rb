@@ -158,6 +158,17 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(relay_threads.map { |t| t.join(2) }).to all(be_a(Thread))
     end
 
+    it "finish(true) aspetta chi legge in ritardo: i byte nel pty non si perdono" do
+      start
+      @keyboard.write("ab")
+      late = meanwhile do
+        sleep 0.8
+        read_once(0.5)
+      end
+      @relay.finish(true)
+      expect(late.value).to eq("ab")
+    end
+
     it "lascia al terminale O_NONBLOCK come lo ha lasciato l'init" do
       [true, false].each do |nonblock|
         start

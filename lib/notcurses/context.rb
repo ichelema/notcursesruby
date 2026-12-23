@@ -406,7 +406,8 @@ module Notcurses
     #   0,3 a 0,8 secondi, con tre da 0,9 a 2,4. Limiti: un Esc e un altro
     #   tasto battuti durante l'init entro 50 ms diventano Alt+tasto; un
     #   processo figlio lanciato durante l'init eredita il pty come stdin; con
-    #   un init fallito i tasti battuti nel frattempo si possono perdere;
+    #   un init fallito, o se notcurses resta fermo più di 5 secondi alla fine
+    #   dell'init, i tasti battuti nel frattempo si possono perdere;
     #   la funzione raw +notcurses_get_blocking+ chiamata prima del primo tasto
     #   non torna, perché tiene il GVL ({#get} sì). false = l'init legge
     #   direttamente il terminale, come notcurses. Dopo l'init il difetto
