@@ -1,4 +1,5 @@
 size 900 560
+crop 440 104
 background #000000
 once
 start 86

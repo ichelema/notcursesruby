@@ -1,0 +1,25 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    version_gem (1.1.19)
+    yard (0.9.47)
+    yard-galtzo (0.1.1)
+      version_gem (~> 1.1, >= 1.1.17)
+      yard (>= 0.9.34, < 1.0)
+
+PLATFORMS
+  ruby
+  x86_64-linux
+
+DEPENDENCIES
+  yard (~> 0.9)
+  yard-galtzo (~> 0.1.1)
+
+CHECKSUMS
+  bundler (4.1.1) sha256=7a76aebebc2e476cbc1e11314200d7fe83c7398d6930f1d048e4d3dd2d0e93e3
+  version_gem (1.1.19) sha256=96fa369547914e69a9174c7dd0eaf5789ef36f8eb74d8df4a002315feeb34cb0
+  yard (0.9.47) sha256=5da92c42b3846ba34185dc70c78d3be5396d2d62f59521b59674e65a1c33af1f
+  yard-galtzo (0.1.1) sha256=5e71cb7f301441a66a1b3fcb52d3f15896741ca64eef6d949c3fcd60cabfd1ac
+
+BUNDLED WITH
+  4.1.1

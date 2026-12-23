@@ -11,7 +11,7 @@ require "simplecov-cobertura"
 SimpleCov.profiles.define "notcurses" do
   root File.expand_path("../..", __dir__)
   enable_coverage :branch
-  add_filter %r{\A/(spec|notcurses|libnotcurses-sys)/}
+  add_filter %r{\A/(spec|notcurses)/}
   # Layer FFI (Fase 1): le sue righe si eseguono al caricamento e gonfierebbero il totale.
   add_filter %r{\A/lib/notcurses/ffi(/|\.rb\z)}
   add_group("Wrapper (Fase 2)") { |src| !src.project_filename.start_with?("/lib/notcurses/ui") }
