@@ -32,20 +32,12 @@ ruby -Ilib examples/video/app.rb [file or URL]
 
 Without a file it plays [`inside_the_terminal.webm`](inside_the_terminal.webm), 30 seconds in 3D: a notcurses screen comes off the plane, and each of its cells becomes a block with its character and its color, then a tile of a ruby. The first frame is also the last. The example [inside_the_terminal](../inside_the_terminal) draws the same show live, and makes this file.
 
-There is no sound: notcurses reads only the images. For a video with fewer colors and fewer frames, try the film of 1901 of [the_big_swallow](../the_big_swallow):
+A video in pixels is a lot of data. notcurses compresses it only in Kitty itself, not in Ghostty nor inside Zellij. For *Inside the terminal*, which has 24 frames per second:
 
-```sh
-ruby -Ilib examples/video/app.rb examples/the_big_swallow/the_big_swallow.webm
-```
-
-A video in pixels is a lot of data. notcurses compresses it only in Kitty itself, not in Ghostty nor inside Zellij:
-
-| Video | Image | Kitty | Kitty with Zellij |
-| --- | --- | --- | --- |
-| Inside the terminal, 24 frames per second | 640x480 | 11 MB per second | 39 MB per second |
-| Inside the terminal, 24 frames per second | 960x720 | 21 MB per second | 88 MB per second |
-| The Big Swallow, 16 frames per second | 640x480 | 3 MB per second | 26 MB per second |
-| The Big Swallow, 16 frames per second | 960x720 | 4 MB per second | 59 MB per second |
+| Image | Kitty | Kitty with Zellij |
+| --- | --- | --- |
+| 640x480 | 11 MB per second | 39 MB per second |
+| 960x720 | 21 MB per second | 88 MB per second |
 
 Over SSH too much data fills the connection and stops the whole session: leave Zellij, or press ↓ or b. When the terminal is slow, the player skips frames.
 
