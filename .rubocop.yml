@@ -28,7 +28,6 @@ AllCops:
     - '.git/**/*'
     - '.vscode/**/*'
     - 'notcurses/**/*'
-    - 'libnotcurses-sys/**/*'
     - 'coverage/**/*'
   TargetRubyVersion: 3.1
   NewCops: enable
