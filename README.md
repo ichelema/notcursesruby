@@ -2,6 +2,10 @@
 Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
+<p align="center">
+  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+</p>
+
 # notcursesruby
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
@@ -130,22 +134,24 @@ Notcurses::FFI.notcurses_stop(nc)
 
 ## Examples
 
-See the programs in [`examples`](examples). To run the demo from a checkout:
+Each folder in [`examples`](examples) has the source, a recording, and the keys. To run the demo from a checkout:
 
 ```sh
-ruby -Ilib examples/demo.rb
+ruby -Ilib examples/demo/app.rb
 ```
 
-| Program | Shows |
+| Example | Shows |
 | --- | --- |
-| `demo.rb` | a `Notcurses::UI` application: form, list, log, clock, and dialog |
-| `cli.rb` | CLI mode: a menu and steps updated in place |
-| `direct.rb [image]` | direct mode: styles, gradients, a box, a progress bar, and an image |
-| `gradient.rb` | gradients in pixels and in half-block cells |
-| `info.rb` | what notcurses knows about the terminal, like `notcurses-info` |
-| `test_fps.rb` | the frame rate, with the time and the data of each frame |
-| `markdown.rb [file.md]` | a Markdown viewer with highlighted Ruby code and inline images |
-| `menu.rb`, `selector.rb`, `multiselect.rb`, `tabbed.rb`, `tree.rb` | one widget each |
+| [demo](examples/demo) | a `Notcurses::UI` application: form, list, log, clock, and dialog |
+| [cli](examples/cli) | CLI mode: a menu and steps updated in place |
+| [direct](examples/direct) | direct mode: styles, gradients, a box, a progress bar, and an image |
+| [gradient](examples/gradient) | gradients in pixels and in half-block cells |
+| [info](examples/info) | what notcurses knows about the terminal, like `notcurses-info` |
+| [test_fps](examples/test_fps) | the frame rate, with the time and the data of each frame |
+| [markdown](examples/markdown) | a Markdown viewer with highlighted Ruby code and inline images |
+| [video](examples/video) | a video player for every format that FFmpeg reads |
+| [the_big_swallow](examples/the_big_swallow) | a show in five acts, with a film of 1901 |
+| [menu](examples/menu), [selector](examples/selector), [multiselect](examples/multiselect), [tabbed](examples/tabbed), [tree](examples/tree) | one widget each |
 
 ## Performance
 
