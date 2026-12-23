@@ -7,9 +7,9 @@
 #
 #   ruby -Ilib examples/video/app.rb [file or URL]
 #
-# Without a file it plays a part of The Big Swallow (1901) by James Williamson,
-# which is in the public domain. There is no sound: notcurses reads only the
-# images. The first row is the one of ncplayer, the player of notcurses.
+# Without a file it plays Inside the terminal, 30 seconds in 3D made by the example
+# with the same name. There is no sound: notcurses reads only the images. The first
+# row is the one of ncplayer, the player of notcurses.
 #
 # Space pauses, + and - change the speed, the up and down arrows change the size
 # of the image in pixels, q or Esc quit. b changes the blitter: pixels (where the
@@ -140,8 +140,8 @@ class Player
   end
 end
 
-path = ARGV.fetch(0) { File.join(__dir__, "the_big_swallow.webm") }
-abort "The film is not in the gem: give the player a file or a URL" if ARGV.empty? && !File.exist?(path)
+path = ARGV.fetch(0) { File.join(__dir__, "inside_the_terminal.webm") }
+abort "The video is not in the gem: give the player a file or a URL" if ARGV.empty? && !File.exist?(path)
 
 error = Notcurses::Context.open(suppress_banners: true) do |context|
   next "notcurses was built without video support" unless context.can_open_videos?

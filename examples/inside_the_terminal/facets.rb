@@ -122,7 +122,7 @@ module Facets
   end
 end
 
-# What each cell does in the video, as 22 numbers for the vertex shader: its
+# What each cell does in the show, as 22 numbers for the vertex shader: its
 # tile of the gem (position, rotation, 4 corners), 3 random numbers, 1 if it
 # stays out of the gem, and its delays in the wave, the gem and the return.
 module Flights

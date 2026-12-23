@@ -2,20 +2,16 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# The terminal screen of the video "Inside the terminal": draws it with
-# notcurses on a plane of 80x30 cells and reads every cell with Plane#at.
-# render.rb uses it; alone it shows one state in this terminal:
-#
-#   ruby -Ilib tools/inside_the_terminal/screen.rb [STATE]
-#
-# The states are a loop: state STEPS would be equal to state 0.
-
 require "notcurses"
 
+# The terminal of the show: a screen of 80x30 cells that notcurses draws on a
+# plane out of sight, and that Plane#at reads cell by cell. Its states are a
+# loop: state STEPS would be equal to state 0.
 class Screen
   ROWS = 30
   COLS = 80
   STEPS = 360 # 12 per second for 30 seconds
+  LIVE = (19..28) # the rows that change: the prompt and the spectrum
 
   BG = 0x0b0d17
   PANEL = 0x10131f
@@ -66,29 +62,30 @@ class Screen
   ].freeze
 
   def initialize(context)
-    @plane = context.stdplane.create_child(rows: ROWS, cols: COLS)
+    @plane = context.create_pile(rows: ROWS, cols: COLS) # Context#render does not show it
     @plane.set_base(channels: channels(TEXT, BG))
-  end
-
-  def draw(step)
-    @plane.erase
     bar(0, " ◆ notcursesruby", "notcurses 3.0.18 ", 0xffffff, RUBY)
     panel(1, 0, 18, 48, " app.rb ")
     panel(1, 48, 18, 32, " gem.png ")
     code
     picture
-    prompt(step)
-    spectrum(step)
     bar(ROWS - 1, " ▶ RUNNING", "80x30  24 fps ", 0x06141c, 0x35d0c0)
   end
 
-  def cells
-    base = @plane.base
-    Array.new(ROWS * COLS) do |i|
-      cell = @plane.at(y: i / COLS, x: i % COLS)
-      cell = base if cell.empty?
-      raise "wide cell at #{i.divmod(COLS)}" if cell.wide?
+  # The cells of the LIVE rows in a state.
+  def live(step)
+    LIVE.each { |row| put(row, 0, " " * COLS, TEXT, BG) }
+    prompt(step)
+    spectrum(step)
+    cells(LIVE)
+  end
 
+  # Character, styles, and colors of each cell of these rows.
+  def cells(rows)
+    base = @plane.base
+    rows.to_a.product((0...COLS).to_a).map do |y, x|
+      cell = @plane.at(y: y, x: x)
+      cell = base if cell.empty?
       [cell.egc, cell.styles, cell.channels.fg_rgb24, cell.channels.bg_rgb24]
     end
   end
@@ -128,9 +125,8 @@ class Screen
 
   # 30x16 cells of half blocks: an image of 30x32 pixels.
   def picture
-    @picture ||= image(30, 32).pack("C*")
     child = @plane.create_child(rows: 16, cols: 30, y: 2, x: 49)
-    Notcurses::Visual.blit_rgba(@picture, plane: child, rows: 32, cols: 30, blitter: :half)
+    Notcurses::Visual.blit_rgba(image(30, 32).pack("C*"), plane: child, rows: 32, cols: 30, blitter: :half)
     child.merge_down(@plane)
   ensure
     child&.close
@@ -194,12 +190,4 @@ class Screen
   end
 
   def rgb(color) = [color >> 16, (color >> 8) & 0xff, color & 0xff]
-end
-
-if $PROGRAM_NAME == __FILE__
-  Notcurses::Context.open(suppress_banners: true) do |context|
-    Screen.new(context).draw(ARGV.fetch(0, 0).to_i)
-    context.render
-    context.get
-  end
 end

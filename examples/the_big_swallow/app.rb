@@ -17,7 +17,7 @@ require "notcurses"
 class Show
   Quit = Class.new(StandardError)
 
-  FILM = File.join(__dir__, "../video/the_big_swallow.webm")
+  FILM = File.join(__dir__, "the_big_swallow.webm")
   GEM = File.join(__dir__, "../markdown/images/gem.png")
 
   # Frames of the film, from 1.
