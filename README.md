@@ -3,7 +3,7 @@ Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
 <p align="center">
-  <a href="examples/the_big_swallow"><img src="examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
 </p>
 
 # notcursesruby
