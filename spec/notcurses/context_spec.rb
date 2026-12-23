@@ -2,6 +2,8 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
+require "io/console"
+require "pty"
 require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Context do
@@ -733,6 +735,67 @@ RSpec.describe Notcurses::Context do
       expect { Notcurses.align(10, :unaligned, 4) }.to raise_error(ArgumentError)
       expect { Notcurses.align(10, :middle, 4) }.to raise_error(ArgumentError)
       expect { Notcurses.align(2**31, :left, 4) }.to raise_error(ArgumentError)
+    end
+  end
+
+  # I casi veri, con il C che legge il terminale, sono in spec/integration/pty_spec.rb: qui il terminale del controllo è
+  # un pty, e il C disegna su /dev/null.
+  describe "check_margins! e i render che falliscono per i margini (ICH-816)" do
+    let(:ffi) { Notcurses::FFI }
+    let(:pty) { PTY.open }
+    let(:tty) { pty.last }
+    let(:nc) do
+      NcHelpers.open_context(margins: [1, 2, 3, 4]).tap do |ctx|
+        ctx.instance_variable_get(:@tty)&.close
+        ctx.instance_variable_set(:@tty, tty)
+      end
+    end
+
+    before { tty.winsize = [24, 80] }
+
+    after do
+      nc.close
+      pty.each(&:close)
+    end
+
+    it "solleva se una misura è sotto i margini; con la misura giusta, a 0 o illeggibile non solleva" do
+      [[24, 80], [4, 6], [0, 80], [24, 0]].each do |size|
+        tty.winsize = size
+        expect(nc.check_margins!).to be_nil
+      end
+      [[3, 80], [24, 5], [3, 5]].each do |size|
+        tty.winsize = size
+        expect { nc.render }.to raise_error(Notcurses::TerminalTooSmallError,
+          "il terminale è #{size.join("x")}, ma i margini del contesto chiedono almeno 4x6 (righe x colonne)")
+      end
+      pty.first.close # l'altro lato del terminale: la ioctl fallisce con EIO
+      expect(nc.check_margins!).to be_nil
+    end
+
+    it "un render del C fallito dopo il controllo è un terminale sceso sotto i margini, nel contesto e nella pila" do
+      allow(ffi).to receive(:ncpile_render).and_return(-1)
+      message = "%s: il terminale è sceso sotto i margini del contesto durante la chiamata, " \
+                "servono almeno 4x6 (righe x colonne)"
+      expect { nc.render }.to raise_error(Notcurses::TerminalTooSmallError, format(message, "notcurses_render"))
+      expect { nc.stdplane.render_pile }.to raise_error(Notcurses::TerminalTooSmallError, format(message, "ncpile_render"))
+    end
+
+    it "un refresh con misure che nessun terminale può avere solleva, anche se il C dà un errore" do
+      [0, -1].each do |rc|
+        allow(ffi).to receive(:notcurses_refresh_nogvl) do |_, rows, cols|
+          rows.write_uint((2**32) - 1)
+          cols.write_uint(74)
+          rc
+        end
+        expect { nc.refresh }.to raise_error(Notcurses::TerminalTooSmallError, /\Anotcurses_refresh: il terminale è sceso/)
+      end
+    end
+
+    it "senza un fd dell'output il terminale è /dev/tty, se c'è" do
+      allow(ffi).to receive(:fileno).and_return(-1)
+      found = nc.send(:size_tty, ::FFI::Pointer.new(1))
+      expect(found.nil? || found.tty?).to be(true)
+      found&.close
     end
   end
 end

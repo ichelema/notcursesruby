@@ -113,6 +113,16 @@ module Notcurses
     # un render le dimensioni sono cambiate (resize perso), il giro successivo
     # le applica. Gli handler partono solo se le dimensioni cambiano.
     #
+    # Terminale più piccolo dei margini del contesto (margins: di
+    # {Context#initialize}). Il ciclo salta il disegno e continua: input, timer e
+    # task girano, gli handler di {#on_resize} no. Il disegno riprende, con gli
+    # aggiornamenti arrivati nel frattempo, al resize che riallarga il terminale.
+    # Fino ad allora lo schermo resta fermo, ma tasti e clic arrivano ai
+    # componenti: per esempio Invio attiva il {Button} con il focus. Se il codice
+    # dell'utente chiama {Context#render} o {Context#refresh} in un handler, un
+    # timer o un task, {TerminalTooSmallError} esce da {#run} come ogni altra
+    # eccezione.
+    #
     # Ctrl+Z e fg. Senza il gestore di notcurses manca anche quello di SIGCONT,
     # che dopo la ripresa ridisegna tutto lo schermo: {#run} installa allora
     # anche +trap('CONT')+, con le stesse regole di WINCH. Dopo fg il ciclo
@@ -1109,7 +1119,11 @@ module Notcurses
       # @return [Boolean] true se le dimensioni sono cambiate
       def handle_resize(refresh:)
         @resize_requested = false
-        dims = refresh ? @context.refresh : @context.dims
+        begin
+          dims = refresh ? @context.refresh : @context.dims
+        rescue TerminalTooSmallError
+          return false # frame saltato: il resize che riallarga il terminale torna qui
+        end
         return false if dims == @dims
 
         @dims = dims
@@ -1123,11 +1137,17 @@ module Notcurses
       end
 
       def render_frame
-        @context.render
-        @dirty = false
-        @last_render = clock
-        # resize non segnalato (prima di run, o con il gestore di notcurses): lo applica il giro successivo
-        @resize_requested = true if @context.dims != @dims
+        begin
+          @context.render
+          @dirty = false
+          # resize non segnalato (prima di run, o con il gestore di notcurses): lo applica il giro successivo
+          @resize_requested = true if @context.dims != @dims
+        rescue TerminalTooSmallError
+          # frame saltato (ICH-816): resta da disegnare anche al primo render di run, prima del ciclo. Senza
+          # @resize_requested, che toglierebbe l'attesa a ogni giro
+          @dirty = true
+        end
+        @last_render = clock # anche per un frame saltato: max_fps limita pure i tentativi
       end
 
       # @return [Boolean] true se un tasto di on_key ha consumato l'evento
