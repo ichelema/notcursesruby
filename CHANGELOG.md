@@ -17,6 +17,8 @@ All notable changes to notcursesruby. The format is based on
   contain the film.
 - `examples/inside_the_terminal/app.rb`, a show in 3D that the GPU draws live: the cells of a notcurses screen become
   blocks, then the tiles of a ruby. It needs Linux with a GPU.
+- `examples/monitor/app.rb`, a system monitor with `Notcurses::UI`: charts of the CPU, the memory and the network, in
+  pixels or with a `Plot`, and the list of the processes, to sort and stop. It needs Linux.
 - The API documentation of the last release is at <https://ichelema.github.io/notcursesruby/>, with a link from the page
   of the gem on RubyGems.
 - `Context.new` and `Direct.new` have the option `reassemble_replies:`, on by default (ICH-820). See `Fixed`. With
