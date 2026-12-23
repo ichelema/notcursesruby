@@ -2449,6 +2449,36 @@ RSpec.describe Notcurses::Plane do
       expect(out).to include("errore x deve essere Integer, non String", "render 0", 'contenuto ""')
     end
 
+    # La previsione dell'a capo partiva dalla colonna del cursore anche con align:, che parte da una colonna sua: ogni
+    # riga di puttext dopo la prima faceva un ncpile_render inutile (ICH-622). In un processo figlio, come sopra.
+    it "sullo stdplane che scorre un testo allineato che entra non fa il render prima, uno che può andare a capo sì" do
+      script = <<~'RUBY'
+        require 'notcurses'
+        $renders = 0
+        Notcurses::FFI.singleton_class.prepend(Module.new { def ncpile_render(*) = ($renders += 1) && super })
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          { puttext: -> { std.puttext("riga uno\nriga due\nriga tre", y: 1) },
+            left: -> { std.putstr('ab', y: 4, align: :left) }, center: -> { std.putstr('ab', y: 5, align: :center) },
+            right: -> { std.putstr('ab', y: 6, align: :right) },
+            stained: -> { std.putstr('ab', y: 7, align: :right, stained: true) },
+            largo: -> { std.putstr('x' * 80, y: 8, align: :center) },
+            a_capo: -> { std.putstr('ab') }, newline: -> { std.putstr("a\nb", y: 9, x: 0) } }.each do |name, call|
+            std.move_cursor(0, std.dims[1] - 1)
+            before = $renders
+            call.call
+            puts "#{name} #{$renders - before}"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq(["puttext 0", "left 0", "center 0", "right 0", "stained 0", "largo 0", "a_capo 1", "newline 1"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
     # ICH-773, review della PR #93: Cell.egc_with_graphemes! chiedeva egc.is_a?(Integer) e chiamava egc.chr dopo
     # la lettura del puntatore di putegc. Dal lotto 60 (ICH-780) anche egc_to_write! e Util.string! non chiedono più
     # is_a?(String).
