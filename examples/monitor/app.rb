@@ -2,13 +2,14 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# A system monitor for Linux, with Notcurses::UI and Notcurses::Plot:
+# A system monitor for Linux, with Notcurses::UI and charts in pixels:
 #
 #   ruby -Ilib examples/monitor/app.rb
 #
-# The charts show the CPU, the memory and the network, one sample per second.
-# The arrows and the mouse choose a process, c and m sort by CPU or by memory,
-# Enter asks how to stop the process, q or Esc quit.
+# The charts show the CPU, the memory and the network, one sample per second. In
+# a terminal without pixel graphics they are made of block characters. The arrows
+# and the mouse choose a process, c and m sort by CPU or by memory, Enter asks how
+# to stop the process, q quits.
 #
 # As in top, 100% of the CPU of a process is one core: the chart is about the
 # whole machine instead.
@@ -82,20 +83,18 @@ class Sampler
   end
 end
 
-# The last samples as a Notcurses::Plot, one column per sample. A Plot keeps the
-# number of samples it had room for when it was created, and its scale never
-# shrinks: a new one for each redraw follows the size of the terminal and the
-# samples on the screen.
+# The last samples, one per column of cells. On a terminal with pixel graphics
+# the chart is an image: a smooth curve, and under it the color fades into the
+# background. Elsewhere it is a Notcurses::Plot, made of block characters.
 class Chart
   include Notcurses::UI::Component
 
   HISTORY = 1000
 
-  # colors: the ones of the lowest and of the highest row, with a gradient between
-  # them. Without max: the highest sample on the screen is the top of the chart.
-  def initialize(parent, colors:, max: 0)
-    low, high = colors.map { |rgb| Notcurses::Channels.new.with_fg_rgb24(rgb) }
-    @options = {type: :double, max: max, detect_max_only: max.zero?, min_channels: low, max_channels: high}
+  # Without max: the highest sample on the screen is the top of the chart.
+  def initialize(parent, color:, max: nil)
+    @color = color
+    @max = max
     @samples = []
     attach_component!(parent, size: nil, weight: 1)
   end
@@ -109,14 +108,93 @@ class Chart
   private
 
   def draw
-    @plot&.close # with its plane
+    @chart&.close # a Plot closes its plane too
     # a new plane is on top of all the others: move it back under an open dialog
     child = plane.create_child(rows: plane.dim_y, cols: plane.dim_x).move_above(plane)
-    @plot = Notcurses::Plot.new(child, **@options)
-    @samples.last(@plot.slot_count).each_with_index { |sample, x| @plot.add_sample(x, sample) }
+    @background = context.default_background || 0
+    @chart = context.can_pixel? ? draw_image(child) : draw_plot(child)
   end
 
-  def close_parts = @plot&.close
+  def close_parts = @chart&.close
+
+  # A Plot keeps the number of samples it had room for when it was created, and
+  # its scale never shrinks: a new one for each redraw follows the size of the
+  # terminal and the samples on the screen.
+  def draw_plot(child)
+    low, high = [mix(@background, @color, 0.7), @color].map { |rgb| Notcurses::Channels.new.with_fg_rgb24(rgb) }
+    plot = Notcurses::Plot.new(child, type: :double, max: @max || 0, detect_max_only: @max.nil?, min_channels: low, max_channels: high)
+    @samples.last(plot.slot_count).each_with_index { |sample, x| plot.add_sample(x, sample) }
+    plot
+  end
+
+  # The image is made by columns, and transpose turns them into rows: Ruby
+  # computes only the pixels on the edges of the line, and copies the others.
+  def draw_image(child)
+    samples = @samples.last(child.dim_x + 1)
+    return child if samples.size < 2
+
+    cell_height, cell_width = child.pixel_geom.values_at(:cell_pixel_y, :cell_pixel_x)
+    height = child.dim_y * cell_height
+    width = child.dim_x * cell_width
+    @area = Array.new(height) { |y| mix(@background, @color, 0.7 - (0.6 * y / height)) }
+    radius = [cell_width / 8.0, 0.75].max # of the line
+    edges = stroke(curve(samples, cell_width, radius, height - radius), radius)
+    blank = Array.new(height, 0) # transparent
+    filled = @area.map { |rgb| opaque(rgb) }
+    columns = Array.new(width - edges.size, blank) + edges.map { |edge| column(blank, filled, *edge) }
+    rgba = columns.transpose.map { |row| row.pack("N*") }.join
+    Notcurses::Visual.blit_rgba(rgba, plane: child, rows: height, cols: width, scale: :stretch, blitter: :pixel)
+    child
+  end
+
+  # The height of the curve at each pixel. It goes through all the samples, and
+  # between two of them it never goes over or under both (a monotone cubic).
+  def curve(samples, step, top, bottom)
+    max = @max || [samples.max, 1].max
+    points = samples.map { |sample| bottom + ((top - bottom) * (sample.to_f / max).clamp(0, 1)) }
+    rises = points.each_cons(2).map { |a, b| b - a }
+    slopes = [0, *rises.each_cons(2).map { |a, b| (a * b).positive? ? 2 * a * b / (a + b) : 0 }, 0]
+    points.each_cons(2).with_index.flat_map do |(from, to), i|
+      Array.new(step) do |x|
+        t = x / step.to_f
+        s = 1 - t
+        (from * s * s * (1 + (2 * t))) + (to * t * t * (1 + (2 * s))) + (t * s * ((slopes[i] * s) - (slopes[i + 1] * t)))
+      end
+    end
+  end
+
+  # The line that a round brush draws along the curve: for each column, where it
+  # starts and ends, and how many pixels each edge takes to fade.
+  def stroke(curve, radius)
+    reach = radius.floor
+    brush = (-reach..reach).map { |dx| [dx, Math.sqrt((radius**2) - (dx**2))] }
+    last = curve.size - 1
+    top, bottom = [[-1, :min], [1, :max]].map do |side, pick|
+      curve.each_index.map { |x| brush.map { |dx, dy| curve[(x + dx).clamp(0, last)] + (side * dy) }.public_send(pick) }
+    end
+    fades = [top, bottom].map { |edge| edge.each_index.map { |x| [(edge[[x + 1, last].min] - edge[[x - 1, 0].max]).abs / 2, 1].max } }
+    top.zip(bottom, *fades)
+  end
+
+  def column(blank, filled, top, bottom, top_fade, bottom_fade)
+    first = (top - (top_fade / 2)).floor.clamp(0, blank.size)
+    last = (bottom + (bottom_fade / 2)).ceil.clamp(first, blank.size)
+    line = (first...last).map do |y|
+      above = (((top - y - 0.5) / top_fade) + 0.5).clamp(0, 1)
+      below = (((y + 0.5 - bottom) / bottom_fade) + 0.5).clamp(0, 1)
+      opaque(mix(mix(@color, @area[y], below), @background, above))
+    end
+    blank.first(first) + line + filled.drop(last)
+  end
+
+  def opaque(rgb) = (rgb << 8) | 0xff
+
+  # Red and blue in one step, then green: a multiplication by 256 at most does
+  # not make them overlap.
+  def mix(from, to, ratio)
+    part = (ratio * 256).round
+    [0xff00ff, 0x00ff00].sum { |mask| ((from & mask) + ((((to & mask) - (from & mask)) * part) >> 8)) & mask }
+  end
 end
 
 class Monitor
@@ -124,10 +202,9 @@ class Monitor
   FRAME = Notcurses::Channels.new.with_fg_rgb(0x88, 0x8b, 0x7e)
   BAR = Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0x40, 0x40, 0x50)
   FOCUS = Notcurses::Channels.rgb(0xff, 0xf7, 0xdb, 0xf2, 0x5d, 0x94)
-  # the gradients of the charts, from the lowest row to the highest one
-  PINK = [0xa94168, 0xf25d94].freeze
-  BLUE = [0x396999, 0x5fafff].freeze
-  GREEN = [0x007848, 0x00c878].freeze
+  PINK = 0xf25d94
+  BLUE = 0x5fafff
+  GREEN = 0x00c878
 
   HELP = " ↑/↓: choose  c: sort by CPU  m: sort by memory  Enter: stop  q: quit"
   SIGNALS = {"Terminate" => :TERM, "Kill" => :KILL}.freeze
@@ -139,7 +216,7 @@ class Monitor
     build
     @app.on_key("c") { sort(:cpu) }
     @app.on_key("m") { sort(:memory) }
-    ["q", Notcurses::Key::ESC].each { |key| @app.on_key(key) { @app.stop } }
+    @app.on_key("q") { @app.stop }
     @app.after(0.2) { update } # the first numbers, without waiting for a second
     @app.every(1) { update }
   end
@@ -169,7 +246,7 @@ class Monitor
   end
 
   # A line of text with the current value, and the chart under it.
-  def chart(parent, colors, max: 0) = [UI::Label.new(parent, styles: :bold, size: 1), Chart.new(parent, colors: colors, max: max)]
+  def chart(parent, color, max: nil) = [UI::Label.new(parent, styles: :bold, size: 1), Chart.new(parent, color: color, max: max)]
 
   def update
     @sampler.update

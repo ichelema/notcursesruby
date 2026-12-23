@@ -2,11 +2,12 @@
 
 [![System monitor](monitor.gif)](app.rb)
 
-A small `htop` for Linux: charts of the CPU, the memory, and the network, and the list of the processes, which you can sort and stop. As in `top`, 100% of the CPU of a process is one core.
+A small `htop` for Linux: charts of the CPU, the memory, and the network, and the list of the processes, which you can sort and stop. In a terminal with pixel graphics, such as Kitty or Ghostty, the charts are smooth curves; elsewhere they are made of block characters. As in `top`, 100% of the CPU of a process is one core.
 
 ## What it shows
 
-- `Notcurses::Plot` inside a component of `Notcurses::UI`, which follows the size of the terminal, with a gradient of colors
+- a component of `Notcurses::UI` that draws a curve in pixels with `Visual.blit_rgba`, and follows the size of the terminal
+- `Notcurses::Plot` inside the same component, for the terminals without pixel graphics
 - `app.every`: a timer that updates the whole screen
 - a `ListView` whose rows move while the choice stays on the same process
 - a `Dialog` over components that keep changing
@@ -20,7 +21,8 @@ A small `htop` for Linux: charts of the CPU, the memory, and the network, and th
 | m | sort by memory |
 | Enter | stop the process: Terminate sends SIGTERM, Kill sends SIGKILL |
 | Tab, Shift+Tab | choose a button of the dialog |
-| q, Esc | quit; in the dialog, Esc cancels |
+| Esc | close the dialog |
+| q | quit |
 
 ## Usage
 
@@ -31,9 +33,3 @@ ruby -Ilib examples/monitor/app.rb
 ```
 
 It needs Linux: the numbers come from `/proc`. The mouse works too: click a process or a button.
-
-To record the GIF again:
-
-```sh
-vhs examples/monitor/monitor.tape
-```
