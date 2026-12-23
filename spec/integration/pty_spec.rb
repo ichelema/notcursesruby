@@ -1063,7 +1063,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
   # Il primo scroll fa il render dentro il C, che ridimensiona lo stdplane con le righe già scritte nel buffer circolare
   # (logrow, notcurses.c:1780): senza un render prima della prima riga puttext perdeva righe e ne lasciava di vuote.
-  # "entrava" non scorre sulle 6 righe vecchie ma sulle 4 nuove; "già scorso" entra, e lo permutava il render dopo.
+  # "entrava" non scorre sulle 6 righe vecchie ma sulle 4 nuove; "già scorso" entra, e lo permutava il render dopo. Con la
+  # prima riga oltre le righe nuove lo scroll viene prima della prima scrittura.
   it "su uno stdplane che scorre puttext di più righe non perde righe se la finestra è cambiata dopo l'ultimo render" do
     script = <<~'RUBY'
       require 'notcurses'
@@ -1080,7 +1081,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       rescue IOError, Errno::EIO
       end
       { 'più stretta' => [[6, 16], 8], 'più alta' => [[8, 20], 8], 'più bassa, entrava' => [[4, 20], 5],
-        'più larga, già scorso' => [[6, 24], 4], 'a capo di nuovo' => [[6, 10], "aaaa bbbb cccc dddd\neeee"] }.each do |name, (size, text)|
+        'più larga, già scorso' => [[6, 24], 4], 'a capo di nuovo' => [[6, 10], "aaaa bbbb cccc dddd\neeee"],
+        'più bassa, da y: 5' => [[4, 20], 2, 5], 'più bassa, dal cursore' => [[4, 20], 2, nil] }.each do |name, (size, text, *y)|
         slave.winsize = [6, 20]
         Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
           std = nc.stdplane
@@ -1088,7 +1090,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           2.times { std.scrollup } if name.include?('già scorso')
           nc.render
           slave.winsize = size
-          std.puttext(text.is_a?(String) ? text : (1..text).map { |i| "r#{i}" }.join("\n"), y: 0)
+          std.move_cursor(5, 0)
+          std.puttext(text.is_a?(String) ? text : (1..text).map { |i| "r#{i}" }.join("\n"), y: y.empty? ? 0 : y.first)
           nc.render
           puts "#{name}: #{std.dims.join('x')} #{(0...std.dim_y).map { |y| std.contents(y: y, rows: 1).strip }.join('|')}"
         end
@@ -1098,7 +1101,8 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(timed_out).to be(false), out
     expect(out.lines(chomp: true)).to eq(["più stretta: 6x16 r3|r4|r5|r6|r7|r8", "più alta: 8x20 r1|r2|r3|r4|r5|r6|r7|r8",
       "più bassa, entrava: 4x20 r2|r3|r4|r5", "più larga, già scorso: 6x24 r1|r2|r3|r4||",
-      "a capo di nuovo: 6x10 aaaa bbbb|cccc dddd|eeee|||"])
+      "a capo di nuovo: 6x10 aaaa bbbb|cccc dddd|eeee|||", "più bassa, da y: 5: 4x20 ||r1|r2",
+      "più bassa, dal cursore: 4x20 ||r1|r2"])
     expect(status.exitstatus).to eq(0), out
   end
 
