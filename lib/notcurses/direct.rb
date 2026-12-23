@@ -320,13 +320,12 @@ module Notcurses
           FFI.ncdirect_stop(ptr)
         end
       ensure
-        @init_relay&.stop
+        @init_relay&.close # prima di unmute_stdout!, che può sollevare
         unmute_stdout!
         # il C ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
         ENV["TERM"] = old_term unless ptr.nil? || term.nil?
         Notcurses.release_context(self)
         FFI.fclose(fp) if own_fp
-        @init_relay&.close
       end
       begin
         @pending_init = Util.init_thread(go, ready, start, undo)

@@ -495,10 +495,9 @@ module Notcurses
         # anche se lo stop solleva, come in Direct: il registro va liberato comunque
         # notcurses ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
         ENV["TERM"] = old_term unless ptr.nil? || NilClass === termtype
-        @init_relay&.stop
+        @init_relay&.close
         Notcurses.release_context(self)
         FFI.fclose(fp) if @own_fp
-        @init_relay&.close
         @tty&.close
       end
       begin
