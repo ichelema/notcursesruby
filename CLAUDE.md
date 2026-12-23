@@ -18,6 +18,7 @@ FFI raw, wrapper idiomatico e framework `Notcurses::UI`.
 | `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, ognuna in 2 processi, RuboCop, link `notcurses/data` in un worktree. `pspec`: la suite divisa in processi paralleli con i tempi di `spec/support/spec_times.tsv` (4 nella CI e nella suite intera di `mutate`), coverage unita. `spec31`: spec con Ruby 3.1.7 (regola 21). `mutate`: mutanti di un fix da una lista YAML (regola 28) |
 | `notcurses/` | Submodule: sorgenti C di notcurses 3.0.18, per leggere i percorsi C (regola 20) |
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
+| `.github/workflows/docs.yml`, `site/`, `.yard-galtzo.yml` | Sito della documentazione su GitHub Pages, pubblicato a ogni tag `v*`: `site/build.rb` lo genera in `doc/` con YARD e il tema `yard-galtzo` (Gemfile a parte in `site/`, colori e ricerca in `site/templates/`). Fuori dal pacchetto della gem |
 | `handoff.md` | Cosa fare nella prossima sessione |
 | `memory/` | Memoria del progetto: l'indice in `memory/indice.md` e i file nelle cartelle `workflow/`, `conoscenza/` e `design/` |
 | `CHANGELOG.md` | Una voce per ogni fix in `[Unreleased]` (regole 11 e 15); al rilascio le voci passano sotto la versione (sezione «Rilascio») |

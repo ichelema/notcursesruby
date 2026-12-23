@@ -17,7 +17,8 @@ progetto ai suoi passi.
   `CHANGELOG.md` coincidano.
 - **Pubblicazione** (passo 7): il tag `vX.Y.Z` avvia `.github/workflows/release.yml`, che pubblica
   la gem su RubyGems.org con il trusted publisher. Oltre alla CI del commit di bump, segui fino alla
-  fine la run `Release` del tag (`gh run list --workflow release.yml --limit 5`). Se il
+  fine la run `Release` del tag (`gh run list --workflow release.yml --limit 5`) e la run `Docs`
+  dello stesso tag, che pubblica la documentazione su GitHub Pages (`--workflow docs.yml`). Se il
   classificatore dei permessi blocca il push, lo lancia l'utente. Un
   `gem push notcursesruby-<versione>.gem` a mano serve solo per una versione che il tag non ha
   pubblicato: con la MFA dell'account RubyGems chiede il codice OTP.
