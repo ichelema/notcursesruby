@@ -3855,7 +3855,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     it "il contesto chiude la sua copia del terminale: con close, con un init fallito e in un figlio di fork" do
       skip "/proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 
-      expect_small(<<~'RUBY', "close: 0", "init fallito: InitError 0", "fork: 1")
+      expect_small(<<~'RUBY', "close: 0", "init fallito: InitError 0", "fork: 2")
         GC.disable # un IO dimenticato resta aperto
         count = -> { Dir.children('/proc/self/fd').count { |fd| (File.readlink("/proc/self/fd/#{fd}") rescue nil) == slave.path } }
         before = count.call
@@ -3873,7 +3873,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           Process.wait(fork do
             open = count.call
             nc.close
-            say.call("fork: #{open - count.call}")
+            say.call("fork: #{open - count.call}") # la copia per le misure e quella di InitRelay (ICH-820)
             exit!(0)
           end)
         end

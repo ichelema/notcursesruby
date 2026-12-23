@@ -279,15 +279,20 @@ module Notcurses
     #   fallire la chiamata con DirectError prima del testo. false = ogni
     #   scrittura tiene il GVL: gli altri thread Ruby restano fermi fino alla
     #   sua fine
+    # @param reassemble_replies [Boolean] true (default) = durante l'init il
+    #   wrapper ricompone le risposte del terminale spezzate fra due letture:
+    #   costi, limiti e il significato di false sono quelli di
+    #   {Context#initialize}. Dopo l'init il difetto resta: vedi {#cursor_yx}
     # @raise [InitError] se un altro contesto è attivo, se l'output non si apre
     #   o se l'init restituisce NULL (per esempio terminfo non trovata per TERM
     #   o termtype, stdin chiuso)
     # @raise [TypeError, ArgumentError] se un'opzione non è valida
     def initialize(termtype: nil, output: nil, core: false, inhibit_setlocale: false, inhibit_cbreak: false,
       drain_input: false, no_quit_sighandlers: true, verbose: false, very_verbose: false,
-      release_gvl: true)
+      release_gvl: true, reassemble_replies: true)
       Util.bool!(core, "core")
       Util.bool!(release_gvl, "release_gvl")
+      Util.bool!(reassemble_replies, "reassemble_replies")
       term = Util.string_or_nil!(termtype, "termtype")
       flags = Util.flag(inhibit_setlocale, FFI::NCDIRECT_OPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(inhibit_cbreak, FFI::NCDIRECT_OPTION_INHIBIT_CBREAK, "inhibit_cbreak") |
@@ -306,7 +311,8 @@ module Notcurses
       adopted = false
       start = lambda do
         old_term = ENV.fetch("TERM", nil)
-        core ? FFI.ncdirect_core_init(term, fp, flags) : FFI.ncdirect_init(term, fp, flags)
+        @init_relay = InitRelay.start if reassemble_replies
+        InitRelay.around(@init_relay) { core ? FFI.ncdirect_core_init(term, fp, flags) : FFI.ncdirect_init(term, fp, flags) }
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
         if ptr && !ptr.null?
@@ -314,11 +320,13 @@ module Notcurses
           FFI.ncdirect_stop(ptr)
         end
       ensure
+        @init_relay&.stop
         unmute_stdout!
         # il C ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
         ENV["TERM"] = old_term unless ptr.nil? || term.nil?
         Notcurses.release_context(self)
         FFI.fclose(fp) if own_fp
+        @init_relay&.close
       end
       begin
         @pending_init = Util.init_thread(go, ready, start, undo)
@@ -374,6 +382,12 @@ module Notcurses
     # @return [Util::PendingInit, nil]
     # @api private
     attr_reader :pending_init
+
+    # Il passaggio delle risposte dell'init (ICH-820), nil senza. Lo legge
+    # l'hook +at_exit+.
+    # @return [InitRelay, nil]
+    # @api private
+    attr_reader :init_relay
 
     # Ripristina il terminale e libera il contesto (+ncdirect_stop+).
     # Idempotente. Prima dello stop scrive sull'output il ritorno ai colori di
@@ -1006,6 +1020,8 @@ module Notcurses
     # Attende la risposta del terminale alla query senza timeout, con il GVL
     # rilasciato (gli altri thread Ruby girano, ma non devono usare il
     # contesto); un input che somiglia alla risposta può falsare il risultato.
+    # Limite di notcurses 3.0.18: se la risposta arriva spezzata fra due
+    # letture (per esempio da una rete lenta) la chiamata non torna mai.
     #
     # @return [Array(Integer, Integer)] [y, x] a partire da 0
     # @raise [DirectError] se il terminale non riporta il cursore
@@ -1784,7 +1800,9 @@ module Notcurses
       @input_io = nil # il fd è di notcurses: lo chiude ncdirect_stop
       @out = nil # il fd è del FILE*: l'IO non si chiude (output_io)
       FFI.fclose(@fp) if fclose
+      @init_relay&.stop # stop, registro e close in quest'ordine: vedi Context#mark_closed!
       Notcurses.release_context(self)
+      @init_relay&.close
       nil
     end
 
