@@ -447,7 +447,7 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   GVL se uno stream è fermo; `fflush(NULL)` tocca anche gli stream che `Direct` non usa.
 - `Direct#mute_stdout!` e `#unmute_stdout!` spostano il fd 1 con `dup2` della libc, non con `IO#reopen` (ICH-630): con
   uno scrittore fermo sul fd 1 `IO#reopen` dava `IOError` 20 volte su 20 su Ruby 3.1.7 e 3.4.12, `dup2` mai. Scartato:
-  il limite scritto nello YARD. Un -1 di `dup2` diventa `SystemCallError` (`Direct#dup2!`): ignorato nello spostamento
+  il limite scritto nello YARD. Un -1 di `dup2` diventa `SystemCallError` (`Util.dup2!`): ignorato nello spostamento
   (lo stop avviene con il fd 1 al suo posto), esce da `close` nel ripristino, e il registro si libera lo stesso
   (`mark_closed!` in un `ensure` di `release_native!`). Un fd 1 in sola lettura resta com'è. Il rollback dell'init
   (`undo` di `Direct#initialize`) ha ancora l'ordine vecchio: ICH-688.
