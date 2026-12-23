@@ -1,42 +1,44 @@
 # Handoff — prossima sessione
 
-Aggiornato il 2026-12-22. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
+Aggiornato il 2026-12-23. Questo file dice solo cosa fare nella prossima sessione. Le regole di lavoro sono in
 [CLAUDE.md](CLAUDE.md), la memoria del progetto in [memory/indice.md](memory/indice.md).
 
 ## Stato
 
-- Ultimo merge su `master`: PR #107 (lotto 70, gruppo BS, ICH-792), merge `dd53431`. La issue è a Done.
-- Nessun lotto in corso: nessun worktree di lotto e nessun branch di lotto.
-- Fuori dai lotti è aperta la PR #108 (`docs/examples-gallery`, una cartella per ogni esempio), con il worktree
-  `docs+examples-gallery`: è di un'altra sessione.
-- Ultima suite: la CI di `master` sul merge `dd53431` è verde (run `51178390271`). I commit dopo il merge sono solo
-  `[skip ci]`.
-- Il lotto 70 ha aperto ICH-817 (Bug Low: `Selector.new` con un contenuto troppo grande fa abortire il processo), in
-  coda come gruppo CB in fondo ai widget.
+- Ultimo merge su `master`: PR #110 (`examples/inside_the_terminal`, fuori dai lotti), merge `c5786aa`. Subito prima
+  sono entrate la PR #109 (lotto 71, gruppo CA, ICH-816, merge `d08819a`) e la PR #108 (una cartella per ogni esempio,
+  merge `673ce93`).
+- Il lotto 71 è unito ma non chiuso: ICH-816 è a Done, il gruppo CA è ancora in
+  [memory/workflow/piano.md](memory/workflow/piano.md), e restano il worktree `bug+ICH-816` e il branch `bug/ICH-816`.
+- Nessuna PR aperta. Su GitHub c'è solo il branch `master`.
+- Ultima suite: la CI di `master` sul merge `c5786aa` è verde (run `51241217070`).
 - Ultima versione rilasciata: `v0.2.3` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: in
-  `Changed` le copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-789, ICH-737,
-  ICH-745, ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759, ICH-760 e ICH-792; in `Known limitations` il limite di
-  un bitmap spostato (ICH-760).
+  `Added` gli esempi `video`, `the_big_swallow` e `inside_the_terminal`; in `Changed` una cartella per ogni esempio, le
+  copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-789, ICH-737, ICH-745,
+  ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759, ICH-760, ICH-792 e ICH-816; in `Known limitations` i limiti di
+  un bitmap spostato (ICH-760) e del controllo dei margini (ICH-816).
 
 ## Prossimo passo
 
 1. Se non li hai già fatti, esegui i passi 1–5 di «Come riprendere il lavoro» in [CLAUDE.md](CLAUDE.md).
-2. Esegui il passo 0 del lotto 71, gruppo CA (ICH-816, Bug Low; riga CA di
-   [memory/workflow/piano.md](memory/workflow/piano.md)): in un contesto con margini, con il terminale più piccolo dei
-   margini `Context#render` solleva `RenderError` (3x80 con margini `[1, 2, 3, 4]`) o il processo abortisce (3x5),
-   perché `notcurses_resize_internal` sottrae i margini da misure `unsigned` (`render.c:84-91`;
-   [bug-notcurses.md](memory/conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Il comportamento è da scegliere
-   (regola 14): un errore prima del C, o il limite nello YARD. Il controllo deve coprire render, refresh, `render_pile`
-   e lo stdplane che scorre. Prove in un processo figlio con timeout (regola 11). Poi proponi:
+2. Chiudi il lotto 71. Proponi all'utente:
 
    ```text
-   /trinity:workflow:1_create-worktree master ICH-816
+   /trinity:workflow:5_remove-worktree bug+ICH-816
    ```
 
-3. Dopo il lotto 71, il lotto 72 è il gruppo BT (ICH-793).
+3. Poi esegui il passo 0 del lotto 72, gruppo BT (ICH-793; riga BT di
+   [memory/workflow/piano.md](memory/workflow/piano.md)), e proponi:
+
+   ```text
+   /trinity:workflow:1_create-worktree master ICH-793
+   ```
 
 ## Decisioni che servono all'utente
 
+- Il posto nel piano di due bug aperti fuori dai lotti, da scegliere nella chiusura del lotto 71 (passo 4): ICH-819
+  (dentro Zellij la conferma di un'immagine kitty arriva dopo `Context#close` e finisce nella shell) e ICH-820
+  (all'apertura di `Context` una risposta spezzata del terminale arriva come tasto Esc).
 - Da fare a mano, quando conviene: l'aggiornamento a notcurses 3.0.18 della macchina CachyOS, dove fino ad allora la
   suite è rossa.
 - Quando conviene: un rilascio con le voci di `[Unreleased]` (`/trinity:github-pr-release`).
