@@ -130,17 +130,20 @@ sono in [memory/workflow/regole.md](memory/workflow/regole.md).
 - **Un lotto alla volta**: apri un lotto solo dopo il merge del precedente, da `master` aggiornato.
 - **Implementazione con `implementer`** (prevale sulla sezione «Implementazione» di `2_work-issue`):
   1. Nel piano di `2_work-issue` scrivi una riga «Chi implementa», così l'utente può cambiarla
-     prima dell'ok: «`trinity:implementer` (Sonnet)», «sessione (<motivo>)» oppure «sessione per
-     <parte>, `trinity:implementer` (Sonnet) per il resto».
+     prima dell'ok: «`trinity:implementer` (Sonnet, <effort>)», «sessione (<motivo>)» oppure
+     «sessione per <parte>, `trinity:implementer` (Sonnet, <effort>) per il resto».
   2. La sessione implementa da sé le modifiche molto complesse, ad alto impatto o su codice delicato
      (FFI e lifetime, concorrenza, GVL e Ractor, macchine a stati, segnali e lifecycle, sicurezza,
      refactor architetturali, cambi d'API non meccanici). Implementa da sé anche le modifiche
      minime, dove l'handoff costa quanto farle. Se solo una parte è delicata, la sessione tiene
      quella parte e delega il resto (spec, wrapper Ruby, documentazione).
   3. Tutto il resto va a `trinity:implementer`, dopo l'ok sul piano. Lancialo sempre con il
-     parametro `model: "sonnet"`: senza, l'agente eredita il modello della sessione. Delega unità
-     coerenti di codice e test, un agente per issue o parte indipendente, in parallelo se non toccano
-     gli stessi file. Nel prompt copia le regole di
+     parametro `model: "sonnet"`: senza, l'agente eredita il modello della sessione. Passagli anche
+     `effort`, un gradino sopra la stima di `1_create-worktree` (riga «Effort» della tabella o riga
+     `workflow-metrics`): `Low` → `medium`, `Medium` → `high`, `High` → `xhigh`. Se la stima non è
+     nella sessione, falla dal piano con i criteri di «Stima dell'effort» in `1_create-worktree.md`.
+     Delega unità coerenti di codice e test, un agente per issue o parte indipendente, in parallelo
+     se non toccano gli stessi file. Nel prompt copia le regole di
      [memory/workflow/regole.md](memory/workflow/regole.md) che toccano la issue e i comandi di
      [memory/workflow/comandi.md](memory/workflow/comandi.md).
   4. `trinity:fast-worker` serve solo per piccoli edit meccanici o puntuali.
