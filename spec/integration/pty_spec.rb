@@ -1102,6 +1102,56 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # Il render prima della prima riga viene dopo i controlli del testo: un rifiuto non chiama i callback di resize, non
+  # ridimensiona lo stdplane e non diventa TerminalTooSmallError. Il segno combinante apre una riga, larga 0, a 20
+  # colonne nei primi due casi, solo a 10 nel terzo: lì il rifiuto viene dopo il render, senza righe scritte.
+  it "su uno stdplane che scorre puttext rifiuta un testo non valido prima del render" do
+    script = <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      $renders = 0
+      Notcurses::FFI.singleton_class.prepend(Module.new { def ncpile_render(*) = ($renders += 1) && super })
+      master, slave = PTY.open
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      bad = "#{'a' * 16} \u0301bbbb"
+      { 'più stretta' => [{}, [6, 20], [6, 16], bad], 'sotto i margini' => [{ margins: [1, 2, 3, 4] }, [10, 26], [3, 5], bad],
+        'rifiutato solo a 10' => [{}, [6, 20], [6, 10], "aaaa bbbb \u0301cccc\nfine"] }.each do |name, (opts, before, after, text)|
+        slave.winsize = before
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          seen = 0
+          std.create_child(rows: 1, cols: 1, resize: ->(_) { seen += 1 })
+          nc.render
+          seen = $renders = 0
+          slave.winsize = after
+          begin
+            error = 'nessun errore'
+            std.puttext(text, y: 0)
+          rescue ArgumentError, Notcurses::Error => e
+            error = e.class.name.split('::').last
+          end
+          puts "#{name}: #{error}, render #{$renders}, callback #{seen}, #{std.dims.join('x')} #{std.contents.strip.inspect}"
+        end
+      end
+    RUBY
+    out, status, timed_out = run_child(script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out.lines(chomp: true)).to eq(["più stretta: ArgumentError, render 0, callback 0, 6x20 \"\"",
+      "sotto i margini: ArgumentError, render 0, callback 0, 6x20 \"\"",
+      "rifiutato solo a 10: ArgumentError, render 1, callback 1, 6x10 \"\""])
+    expect(status.exitstatus).to eq(0), out
+  end
+
   it "su uno stdplane che scorre il render dopo \"\\n\" non corrompe l'heap sull'ultima riga (prima: abort di glibc)" do
     skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
     env = {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
