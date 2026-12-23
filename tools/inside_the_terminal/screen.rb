@@ -4,13 +4,12 @@
 
 # The terminal screen of the video "Inside the terminal": draws it with
 # notcurses on a plane of 80x30 cells and reads every cell with Plane#at.
+# render.rb uses it; alone it shows one state in this terminal:
 #
-#   ruby -Ilib tools/inside_the_terminal/screen.rb cells.json     # exports the STEPS states of the loop
-#   ruby -Ilib tools/inside_the_terminal/screen.rb --show [STEP]  # shows one state in this terminal
+#   ruby -Ilib tools/inside_the_terminal/screen.rb [STATE]
 #
 # The states are a loop: state STEPS would be equal to state 0.
 
-require "json"
 require "notcurses"
 
 class Screen
@@ -197,21 +196,10 @@ class Screen
   def rgb(color) = [color >> 16, (color >> 8) & 0xff, color & 0xff]
 end
 
-if ARGV[0] == "--show"
+if $PROGRAM_NAME == __FILE__
   Notcurses::Context.open(suppress_banners: true) do |context|
-    Screen.new(context).draw(ARGV.fetch(1, 0).to_i)
+    Screen.new(context).draw(ARGV.fetch(0, 0).to_i)
     context.render
     context.get
-  end
-else
-  Notcurses::Context.open(output: File::NULL, suppress_banners: true) do |context|
-    screen = Screen.new(context)
-    table = {}
-    steps = Array.new(Screen::STEPS) do |step|
-      screen.draw(step)
-      screen.cells.map { |cell| table[cell] ||= table.size }
-    end
-    File.write(ARGV.fetch(0), JSON.generate(rows: Screen::ROWS, cols: Screen::COLS, cells: table.keys, steps: steps))
-    warn "#{steps.size} states, #{table.size} different cells, #{table.keys.map(&:first).uniq.size} characters"
   end
 end
