@@ -2476,7 +2476,8 @@ module Notcurses
     # di quella larghezza è rifiutata anche se un callback di resize
     # allargherebbe il piano durante la scrittura. Su uno stdplane che scorre
     # un testo di più righe porta prima lo stdplane alle dimensioni del
-    # terminale, senza scrivere sul terminale, e va a capo per quella larghezza.
+    # terminale, senza scrivere sul terminale, e va a capo per quella larghezza:
+    # i controlli del testo vengono prima, e di nuovo se la larghezza cambia.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
@@ -2511,45 +2512,17 @@ module Notcurses
         state = WriteState.new(ptr)
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
-        lines, too_wide = wrap_lines(str, cols)
-        # più righe possono far scorrere lo stdplane, e lo scroll fa un render: se il terminale è cambiato, il C
-        # ridimensionerebbe lo stdplane a metà del testo, con le righe fuori ordine (logrow, notcurses.c:1780). Il
-        # render viene prima, come per un "\n" in putstr, e il testo va a capo per la larghezza nuova
-        sync_scrolling_stdplane!(ptr, state) { lines.size > 1 }
-        unless state.cols == cols
-          cols = state.cols
-          lines, too_wide = wrap_lines(str, cols)
-        end
-        # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227). I grapheme di una riga sono
-        # quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
-        measured = lines.map do |line|
-          next if line.empty?
-
-          line_graphemes = write_graphemes(line, (graphemes if line == str))
-          if line.bytesize > Util::MAX_EGC_BYTES
-            text_segments(line, line_graphemes).each { |seg, _| long_pieces!(ptr, seg) }
-          end
-          if !line.ascii_only? && zero_width_candidate?(line)
-            columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
-          end
-          [line_graphemes, columns]
-        end
-        raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
+        lines, plans = puttext_rows!(ptr, str, graphemes, cols)
         unless row + lines.size <= rows || state.scrolling?
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
-        plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
-          next if line.empty?
-
-          plan = text_plan(line, line_graphemes, columns, cols)
-          # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
-          # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
-          total = plan[2].sum
-          raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
-
-          plan
-        end
+        # più righe possono far scorrere lo stdplane, e lo scroll fa un render: se il terminale è cambiato, il C
+        # ridimensionerebbe lo stdplane a metà del testo, con le righe fuori ordine (logrow, notcurses.c:1780). Il
+        # render viene prima, come per un "\n" in putstr, ma dopo i controlli: un testo rifiutato non chiama i callback
+        # di resize. Se la larghezza cambia, il testo va a capo e si controlla di nuovo
+        sync_scrolling_stdplane!(ptr, state) { lines.size > 1 }
+        lines, plans = puttext_rows!(ptr, str, graphemes, state.cols) unless state.cols == cols
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
@@ -5002,6 +4975,42 @@ module Notcurses
       return unless rc.negative?
 
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
+    end
+
+    # Righe di {#puttext} per una larghezza di cols colonne e, per ognuna, il
+    # piano di scrittura di text_plan (nil per una riga vuota). Fa tutti i
+    # controlli del testo che dipendono dalle righe, prima della prima
+    # scrittura: vedi text_plan (ICH-227).
+    # @return [Array(Array<String>, Array<Array, nil>)]
+    def puttext_rows!(ptr, str, graphemes, cols)
+      lines, too_wide = wrap_lines(str, cols)
+      # i grapheme di una riga sono quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
+      measured = lines.map do |line|
+        next if line.empty?
+
+        line_graphemes = write_graphemes(line, (graphemes if line == str))
+        if line.bytesize > Util::MAX_EGC_BYTES
+          text_segments(line, line_graphemes).each { |seg, _| long_pieces!(ptr, seg) }
+        end
+        if !line.ascii_only? && zero_width_candidate?(line)
+          columns = zero_width_segments!(ptr, text_segments(line, line_graphemes), "text")
+        end
+        [line_graphemes, columns]
+      end
+      raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
+
+      plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
+        next if line.empty?
+
+        plan = text_plan(line, line_graphemes, columns, cols)
+        # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
+        # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
+        total = plan[2].sum
+        raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+
+        plan
+      end
+      [lines, plans]
     end
 
     # Righe del testo a capo sulle parole, per una larghezza di cols colonne,
