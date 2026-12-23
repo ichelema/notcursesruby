@@ -50,8 +50,8 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
   # Le stesse risposte, tutte intere
   def whole = replies(color(182))
 
-  # Le scritture della risposta per il colore 182 divisa al byte at
-  def split(at) = [gap, color(182)[0...at], gap, color(182)[at..]]
+  # Le scritture della risposta per il colore 182 divisa al byte at, con una pausa prima di ognuna
+  def split(at, pause = gap) = [pause, color(182)[0...at], pause, color(182)[at..]]
 
   def write_all(io, items)
     items.each { |item| item.is_a?(Numeric) ? sleep(item) : io.write(item) }
@@ -137,13 +137,14 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
         expect_keys("z", [whole.join.delete_suffix("2;22c"), gap, "2;22c"], klass:)
       end
 
-      it "con reassemble_replies: false resta il difetto di prima: tasti mai premuti, o l'assert di in.c:2229" do
-        lines, = run_child(<<~RUBY, replies(*split(15)), on: {"aperto" => ["z"]}, klass:)
+      it "con reassemble_replies: false resta il difetto di prima: tasti mai premuti, l'assert di in.c:2229 o l'init fermo" do
+        lines, status, = run_child(<<~RUBY, replies(*split(15, 0.2)), on: {"aperto" => ["z"]}, klass:, timeout: 10)
           nc = open_nc(reassemble_replies: false)
           puts "aperto"
           puts keys(nc)
         RUBY
-        expect(lines.join("\n")).to match(%r{\Aaperto\n<Esc>\]4;182;rgb:d7d7/afaf/d7d7z\z|in\.c:2229})
+        result = status ? lines.join("\n") : "fermo #{lines}"
+        expect(result).to match(%r{\Aaperto\n<Esc>\]4;182;rgb:d7d7/afaf/d7d7z\z|in\.c:2229|\Afermo \[\]\z})
       end
 
       it "il primo tasto arriva anche se il processo ha fatto fork, con o senza close nel figlio" do
