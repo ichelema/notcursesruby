@@ -2365,7 +2365,7 @@ module Notcurses
     # @return [Integer] colonne scritte
     # @raise [ArgumentError, TypeError] se il formato o un argomento non sono
     #   validi
-    # @raise [PlaneError] come {#putstr}
+    # @raise [PlaneError, RenderError, TerminalTooSmallError] come {#putstr}
     # @raise [ClosedError] se il piano è chiuso
     def printf(fmt, *args, y: nil, x: nil, align: nil, stained: false)
       putstr(Kernel.format(fmt, *args), y: y, x: x, align: align, stained: stained)
@@ -2919,7 +2919,8 @@ module Notcurses
     #   tiene una per la linea e una per cella; il piano e il cursore restano
     #   com'erano, il messaggio nomina l'egcpool), o se notcurses rifiuta la
     #   scrittura (la linea può restare disegnata in parte)
-    # @raise [RenderError] su uno stdplane che scorre, come in {#putstr}
+    # @raise [RenderError, TerminalTooSmallError] su uno stdplane che scorre,
+    #   come in {#putstr}
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def hline(cell, len, y: nil, x: nil, from: nil, to: nil)
@@ -3253,6 +3254,8 @@ module Notcurses
     # @return [self]
     # @raise [PlaneError] se il terminale non permette le dissolvenze
     #   ({Context#can_fade?}), o se un render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
     # @raise [ClosedError] se il piano è chiuso
     def fadeout(seconds, &block)
@@ -3271,6 +3274,8 @@ module Notcurses
     # @return [self]
     # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
     #   render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
     # @raise [ClosedError] se il piano è chiuso
     def fadein(seconds, &block)
@@ -3292,6 +3297,8 @@ module Notcurses
     # @raise [ArgumentError] senza blocco, o se seconds non è valido
     # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
     #   render fallisce
+    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError] se seconds non è un numero
     # @raise [ClosedError] se il piano è chiuso
     def pulse(seconds, &block)

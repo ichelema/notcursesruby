@@ -321,7 +321,8 @@ module Notcurses
     #   o una String nel formato di +notcurses_lex_margins+ ("1" oppure
     #   "alto,destra,basso,sinistra"); alternativo a margin_*. Con dei margini,
     #   se il terminale diventa più piccolo della loro somma le operazioni che
-    #   disegnano sollevano {TerminalTooSmallError}
+    #   disegnano sollevano {TerminalTooSmallError}. Con un margine oltre
+    #   2**31 - 1 lo sollevano sempre, anche se l'init riesce
     # @param margin_t [Integer] margine superiore (righe), >= 0
     # @param margin_r [Integer] margine destro (colonne), >= 0
     # @param margin_b [Integer] margine inferiore (righe), >= 0

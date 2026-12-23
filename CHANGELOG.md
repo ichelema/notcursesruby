@@ -203,11 +203,12 @@ All notable changes to notcursesruby. The format is based on
   another call follows before the next render.
 - The check of the margins runs right before the C call, and notcurses reads the terminal again by itself a few
   microseconds later (ICH-816). If only one size goes below the margins in that time, `Context#render`,
-  `Plane#render_pile` and `Context#refresh` raise the same `TerminalTooSmallError`, and `UI::App` skips the frame. If
-  both sizes go below at once, in that instant, the process can still abort. The time is longer in two cases: with
-  `no_winch_sighandler: false`, which is not the default, because after a resize notcurses reads the size again at the
-  end of the frame; and when a `Plane#hline` wraps more than once on a scrolling standard plane, because notcurses
-  renders at each wrap inside one call.
+  `Plane#render_pile` and `Context#refresh` raise the same `TerminalTooSmallError`, and `UI::App` skips the frame, as
+  long as the system refuses the 64 GiB or so that notcurses asks for; if it grants them, notcurses starts to fill
+  them. If both sizes go below at once, in that instant, the process can still abort. The time is longer in two cases:
+  with `no_winch_sighandler: false`, which is not the default, because after a resize notcurses reads the size again
+  at the end of the frame; and when a `Plane#hline` wraps more than once on a scrolling standard plane, because
+  notcurses renders at each wrap inside one call.
 
 ## [0.2.3] - 2026-12-19
 
