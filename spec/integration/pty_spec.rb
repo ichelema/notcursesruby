@@ -1061,6 +1061,47 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # Il primo scroll fa il render dentro il C, che ridimensiona lo stdplane con le righe già scritte nel buffer circolare
+  # (logrow, notcurses.c:1780): senza un render prima della prima riga puttext perdeva righe e ne lasciava di vuote.
+  # "entrava" non scorre sulle 6 righe vecchie ma sulle 4 nuove; "già scorso" entra, e lo permutava il render dopo.
+  it "su uno stdplane che scorre puttext di più righe non perde righe se la finestra è cambiata dopo l'ultimo render" do
+    script = <<~'RUBY'
+      require 'notcurses'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      master, slave = PTY.open
+      STDIN.reopen(slave)
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      { 'più stretta' => [[6, 16], 8], 'più alta' => [[8, 20], 8], 'più bassa, entrava' => [[4, 20], 5],
+        'più larga, già scorso' => [[6, 24], 4], 'a capo di nuovo' => [[6, 10], "aaaa bbbb cccc dddd\neeee"] }.each do |name, (size, text)|
+        slave.winsize = [6, 20]
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          2.times { std.scrollup } if name.include?('già scorso')
+          nc.render
+          slave.winsize = size
+          std.puttext(text.is_a?(String) ? text : (1..text).map { |i| "r#{i}" }.join("\n"), y: 0)
+          nc.render
+          puts "#{name}: #{std.dims.join('x')} #{(0...std.dim_y).map { |y| std.contents(y: y, rows: 1).strip }.join('|')}"
+        end
+      end
+    RUBY
+    out, status, timed_out = run_child(script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out.lines(chomp: true)).to eq(["più stretta: 6x16 r3|r4|r5|r6|r7|r8", "più alta: 8x20 r1|r2|r3|r4|r5|r6|r7|r8",
+      "più bassa, entrava: 4x20 r2|r3|r4|r5", "più larga, già scorso: 6x24 r1|r2|r3|r4||",
+      "a capo di nuovo: 6x10 aaaa bbbb|cccc dddd|eeee|||"])
+    expect(status.exitstatus).to eq(0), out
+  end
+
   it "su uno stdplane che scorre il render dopo \"\\n\" non corrompe l'heap sull'ultima riga (prima: abort di glibc)" do
     skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
     env = {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"}
@@ -3716,9 +3757,9 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
         "fisso, senza i campi privati: TerminalTooSmallError")
     end
 
-    # Lo stdplane di 20 righe: due righe dalla 18 entrano, e il C non disegna; dalla 19 il piano scorre
-    it "puttext controlla il terminale solo se fa scorrere il piano, prima della prima riga e con il cursore ovunque" do
-      expect_small(<<~'RUBY', *["entra: ok", "scorre: TerminalTooSmallError, invariato"] * 2)
+    # Più righe fanno un render prima della prima, anche se entrano; una riga sola no, e il C non disegna
+    it "puttext di più righe controlla il terminale prima della prima riga, una riga sola si scrive" do
+      expect_small(<<~'RUBY', *["una riga: ok", "due righe: TerminalTooSmallError, invariato"] * 2)
         Notcurses::Context.open(**OPTS) do |nc|
           std = nc.stdplane
           std.scrolling = true
@@ -3726,11 +3767,11 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           slave.winsize = [3, 5]
           [0, 73].each do |x|
             std.move_cursor(10, x)
-            say.call("entra: #{try.call { std.puttext("#{'a' * 60} #{'b' * 60}", y: 18, align: :center) }}")
+            say.call("una riga: #{try.call { std.puttext('a' * 60, y: 18, align: :center) }}")
             std.move_cursor(10, x)
             before = [std.dims, std.cursor, std.contents]
-            error = try.call { std.puttext("#{'c' * 60} #{'d' * 60}", y: 19) }
-            say.call("scorre: #{error}, #{[std.dims, std.cursor, std.contents] == before ? 'invariato' : 'cambiato'}")
+            error = try.call { std.puttext("#{'b' * 60} #{'c' * 60}", y: 0, align: :center) }
+            say.call("due righe: #{error}, #{[std.dims, std.cursor, std.contents] == before ? 'invariato' : 'cambiato'}")
           end
         end
       RUBY

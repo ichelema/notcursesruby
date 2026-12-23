@@ -2474,7 +2474,9 @@ module Notcurses
     # testo che il wrapper rifiuta non lascia righe scritte. Il testo va a
     # capo per la larghezza che il piano ha alla chiamata: una riga più larga
     # di quella larghezza è rifiutata anche se un callback di resize
-    # allargherebbe il piano durante la scrittura.
+    # allargherebbe il piano durante la scrittura. Su uno stdplane che scorre
+    # un testo di più righe porta prima lo stdplane alle dimensioni del
+    # terminale, senza scrivere sul terminale, e va a capo per quella larghezza.
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
@@ -2493,8 +2495,9 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
-    # @raise [TerminalTooSmallError] se il testo fa scorrere lo stdplane e il
-    #   terminale è più piccolo dei margini del contesto (prima di scrivere)
+    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il testo
+    #   occupa più righe e il terminale è più piccolo dei margini del contesto
+    #   (prima di scrivere)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2509,6 +2512,14 @@ module Notcurses
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
         lines, too_wide = wrap_lines(str, cols)
+        # più righe possono far scorrere lo stdplane, e lo scroll fa un render: se il terminale è cambiato, il C
+        # ridimensionerebbe lo stdplane a metà del testo, con le righe fuori ordine (logrow, notcurses.c:1780). Il
+        # render viene prima, come per un "\n" in putstr, e il testo va a capo per la larghezza nuova
+        sync_scrolling_stdplane!(ptr, state) { lines.size > 1 }
+        unless state.cols == cols
+          cols = state.cols
+          lines, too_wide = wrap_lines(str, cols)
+        end
         # i controlli di ogni riga prima della prima scrittura: vedi text_plan (ICH-227). I grapheme di una riga sono
         # quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
         measured = lines.map do |line|
@@ -2539,8 +2550,6 @@ module Notcurses
 
           plan
         end
-        # prima della prima riga: lo scroll la controllerebbe con il testo già scritto a metà
-        @context.check_margins! if row + lines.size > rows && scrolling_stdplane?(state)
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
