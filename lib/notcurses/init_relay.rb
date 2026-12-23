@@ -35,7 +35,10 @@ module Notcurses
   # Il thread rimanda le interruzioni per tutta la sua vita: un Thread#kill
   # lascerebbe fermo l'init, o l'input dopo l'init. Lo ferma {#stop}, che gira
   # in {Context#close}, in {Direct#close}, nel rollback dell'init e nell'hook
-  # +at_exit+: senza, all'uscita Ruby lo aspetterebbe per sempre.
+  # +at_exit+. Un contesto aperto o adottato dopo quell'hook (per esempio nei
+  # test di +minitest/autorun+) non lo chiude nessuno: {#wake} guarda se il
+  # thread principale è ancora vivo, altrimenti all'uscita Ruby aspetterebbe
+  # il thread per sempre.
   #
   # Senza Mutex: {#stop} e {#close} si possono chiamare da un gestore +trap+.
   #
@@ -56,8 +59,10 @@ module Notcurses
     LAST_DRAIN = 0.5
     # Secondi fra due sveglie, se notcurses non è ancora uscito dal ppoll.
     RETRY = 0.01
+    # Secondi fra due controlli dell'uscita del processo, dopo l'init.
+    EXIT_CHECK = 0.5
     ESC = 0x1b
-    private_constant :HOLD, :BLOCK, :ROOM, :DRAIN, :LAST_DRAIN, :RETRY, :ESC
+    private_constant :HOLD, :BLOCK, :ROOM, :DRAIN, :LAST_DRAIN, :RETRY, :EXIT_CHECK, :ESC
 
     class << self
       # Mette il passaggio al posto del fd. Senza un terminale, fuori da
@@ -287,11 +292,14 @@ module Notcurses
     # dati per primo, e notcurses torna ad aspettare sul pty. Solo con dei
     # dati: una lettura a vuoto vale per notcurses come la fine dell'input
     # (in.c:2180-2191). Chiuso lo slave, il pty resta aperto solo per quel
-    # ppoll: quando finisce, il master diventa leggibile (hangup).
+    # ppoll: quando finisce, il master diventa leggibile (hangup). Il thread
+    # principale non è più vivo quando Ruby, finiti gli hook +at_exit+, aspetta
+    # gli altri thread.
     def wake
       ends = [@master, @stop_r]
-      loop do
-        ready, = IO.select([@terminal, *ends])
+      while Thread.main.alive?
+        ready, = IO.select([@terminal, *ends], nil, nil, EXIT_CHECK)
+        next unless ready
         break if ready.intersect?(ends)
 
         @master.write("\0")
