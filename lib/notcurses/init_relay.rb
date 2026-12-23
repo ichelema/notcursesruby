@@ -66,9 +66,8 @@ module Notcurses
       # @param fd [Integer] il fd da cui notcurses legge
       # @return [InitRelay, nil]
       def start(fd: 0)
-        return unless supported? && IO.for_fd(fd, autoclose: false).tty?
-
-        new(fd)
+        io = IO.for_fd(fd, autoclose: false)
+        new(io) if supported? && io.tty?
       rescue
         nil # PTY.open solleva RuntimeError, non SystemCallError
       end
@@ -124,9 +123,9 @@ module Notcurses
       end
     end
 
-    # @param fd [Integer] vedi {InitRelay.start}
-    def initialize(fd)
-      @fd = fd
+    # @param io [IO] il fd da cui notcurses legge, in prestito (autoclose: false)
+    def initialize(io)
+      @io = io
       @pid = Process.pid
       @pumped = Thread::Queue.new # dal thread: la pompa ha finito
       @swapped = Thread::Queue.new # al thread: true se il fd è tornato il terminale e l'init è riuscito
@@ -148,10 +147,9 @@ module Notcurses
     # @param ready [Boolean] true se l'init è riuscito
     # @return [void]
     def finish(ready)
-      swapped = false
       attempt { settle } if ready
       attempt { @terminal.nonblock = @slave.nonblock? }
-      attempt { swapped = redirect(@terminal) }
+      swapped = attempt { redirect(@terminal) }
       attempt { @slave.close }
     ensure
       @swapped << (ready && swapped)
@@ -179,15 +177,12 @@ module Notcurses
     private
 
     def redirect_to_pty
-      source = IO.for_fd(@fd, autoclose: false)
-      @cloexec = source.close_on_exec?
-      @ios << (@terminal = source.dup)
-      @ios.concat(PTY.open)
-      _, @master, @slave = @ios
+      @cloexec = @io.close_on_exec?
+      @ios.push(@terminal = @io.dup)
+      @ios.push(*(@master, @slave = PTY.open))
       @slave.raw!
       @slave.nonblock = @terminal.nonblock? # il C salva il flag del fd, e lo rimette allo stop (in.c:1973, 2663)
-      @ios.concat(IO.pipe)
-      @stop_r, @stop_w = @ios.last(2)
+      @ios.push(*(@stop_r, @stop_w = IO.pipe))
       # le interruzioni restano rimandate anche nel thread, che nasce con questa maschera
       # rubocop:disable ThreadSafety/NewThread -- è lo scopo della classe
       @thread = Thread.handle_interrupt(Object => :never) { Thread.new { run } }
@@ -196,14 +191,15 @@ module Notcurses
       redirect(@slave)
     end
 
-    # dup2 di io sul fd, che tiene il suo close_on_exec.
-    def redirect(io)
-      Util.dup2!(io.fileno, @fd)
-      IO.for_fd(@fd, autoclose: false).close_on_exec = @cloexec
+    # dup2 di target sul fd, che tiene il suo close_on_exec.
+    # @return [true]
+    def redirect(target)
+      Util.dup2!(target.fileno, @io.fileno)
+      @io.close_on_exec = @cloexec
       true
     end
 
-    # Un errore di un passo non ferma i passi dopo.
+    # Un errore di un passo non ferma i passi dopo: il valore è nil.
     def attempt
       yield
     rescue SystemCallError, IOError
@@ -234,7 +230,7 @@ module Notcurses
       until stop_at && pending.empty?
         # quando passare una sequenza incompleta senza aspettare il resto
         limit = stop_at || (Util.monotonic + HOLD if pending.bytesize.between?(1, 2))
-        ready, = IO.select([@terminal, (@stop_r unless stop_at)].compact, nil, nil, limit && [limit - Util.monotonic, 0].max)
+        ready, = IO.select([@terminal, @stop_r], nil, nil, limit && [limit - Util.monotonic, 0].max)
         next write(pending) if ready.nil?
 
         if ready.include?(@terminal)
@@ -243,7 +239,7 @@ module Notcurses
         end
         if ready.include?(@stop_r)
           @stop_r.readpartial(1)
-          stop_at = Util.monotonic + HOLD
+          stop_at ||= Util.monotonic + HOLD
         end
       end
     end
