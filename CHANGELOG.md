@@ -19,6 +19,8 @@ All notable changes to notcursesruby. The format is based on
   blocks, then the tiles of a ruby. It needs Linux with a GPU.
 - The API documentation of the last release is at <https://ichelema.github.io/notcursesruby/>, with a link from the page
   of the gem on RubyGems.
+- `Context.new` and `Direct.new` have the option `reassemble_replies:`, on by default (ICH-820). See `Fixed`. With
+  `false` notcurses reads the terminal by itself during the init, as before.
 
 ### Changed
 
@@ -214,6 +216,15 @@ All notable changes to notcursesruby. The format is based on
   the last render, the row is now written with the sizes of that render, like `putstr` with `x:` and like the other
   planes, and the next render cuts it; before, it could raise `PlaneError`. A row wider than the plane still renders
   first, so it is accepted if the terminal became wider.
+- A reply of the terminal that arrives in two pieces while `Context.new` or `Direct.new` starts notcurses is no longer
+  taken for keys that nobody pressed (ICH-820). The start sends about 270 queries, and the replies are about 7 KB: a
+  terminal under load is enough to split one. The program then read an Esc and the characters of the reply, for
+  example `]4;182;rgb:d7d7/afaf/d7d7`, also in a `UI::TextInput`; or an assert of notcurses stopped the process
+  (`in.c:2229`); or, with the last reply in two pieces, `new` never returned. Now, on Linux with MRI, a thread of the
+  wrapper gives notcurses only whole replies until the start ends. The keys typed in the meantime still arrive. With a
+  terminal that answers at once, opening takes 2.2 ms instead of 1.7 ms; with one other Ruby thread that computes, 0.8 s
+  instead of 0.3 s, and with three 2.4 s instead of 0.9 s.
+- `examples/the_big_swallow/app.rb` can be left with Esc too: before, such a reply could close it at the start.
 
 ### Known limitations
 
@@ -233,6 +244,16 @@ All notable changes to notcursesruby. The format is based on
   with `no_winch_sighandler: false`, which is not the default, because after a resize notcurses reads the size again
   at the end of the frame; and when a `Plane#hline` wraps more than once on a scrolling standard plane, because
   notcurses renders at each wrap inside one call.
+- After the start, an escape sequence that arrives in two pieces, for example over a slow network, is still split by
+  notcurses (ICH-820): an arrow key or a mouse report becomes the keys Esc, `[` and the characters after it, and then a
+  shorter sequence can fail the assert that stops the process. `Direct#cursor_yx` never returns if the reply to it is
+  in two pieces.
+- With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key. A
+  reply cut after its first or second byte, with the rest more than 50 ms later, still reaches notcurses in two pieces,
+  with the effects of before. A child process started in that time gets an internal terminal as its stdin. If notcurses
+  does not run for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
+  raw function that waits for the terminal and holds the GVL, for example `Notcurses::FFI.notcurses_get_blocking` or
+  `ncdirect_get_blocking`, never returns before the first key (`Context#get` and `Direct#get` do).
 
 ## [0.2.3] - 2026-12-19
 
