@@ -241,9 +241,11 @@ The FFI layer is not counted: its lines run when the library loads, and they wou
 
 ## Documentation
 
-The API documentation of the last release is at [ichelema.github.io/notcursesruby](https://ichelema.github.io/notcursesruby/). Press `/` to search for a class, a method, or a constant.
+The API documentation of the last release is at [ichelema.github.io/notcursesruby](https://ichelema.github.io/notcursesruby/).
 
-[![Home page of the API documentation](site/documentation.png)](https://ichelema.github.io/notcursesruby/)
+<p align="center">
+  <a href="https://ichelema.github.io/notcursesruby/"><img src="site/documentation.png" width="600" alt="Home page of the API documentation"></a>
+</p>
 
 To generate the documentation into `doc/`, run:
 
