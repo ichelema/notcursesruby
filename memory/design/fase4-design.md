@@ -54,7 +54,7 @@ comportamento in `lib/`, approvato con la scelta della versione. Nessuna spec co
 
 Spec nuova `spec/gemspec_spec.rb`, con `Gem::Specification.load`:
 
-1. `files` contiene ogni `lib/**/*.rb` e nessun file sotto `spec/`, `memory/`, `notcurses/`, `libnotcurses-sys/`, né
+1. `files` contiene ogni `lib/**/*.rb` e nessun file sotto `spec/`, `memory/`, `notcurses/`, né
    `RICONSEGNA.md` o `handoff.md`;
 2. le dipendenze runtime sono solo `ffi ~> 1.16`, uguale al `Gemfile`, e `required_ruby_version` è `>= 3.1`;
 3. `version` è uguale a `Notcurses::VERSION` e alla prima versione di `CHANGELOG.md`.
@@ -127,7 +127,7 @@ Sul modello di Switchyard (`simplecov` 0.22, `simplecov-cobertura` 3.0, Codecov)
   intera in CI e nel gate passa da `bin/pspec --coverage` (processi paralleli, risultati uniti con
   `SimpleCov.collate`, soglie controllate sul risultato unito).
 - **Configurazione:** il profilo SimpleCov `notcurses` di `spec/support/coverage_profile.rb`, usato da `coverage.rb` e da
-  `bin/pspec`: branch coverage attiva; filtri per `spec/`, `notcurses/`, `libnotcurses-sys/`, `lib/notcurses/ffi/` e
+  `bin/pspec`: branch coverage attiva; filtri per `spec/`, `notcurses/`, `lib/notcurses/ffi/` e
   `lib/notcurses/ffi.rb`; gruppi «Wrapper (Fase 2)» e «UI (Fase 3)»; formatter HTML e Cobertura (`coverage/coverage.xml`
   per Codecov).
 - **Soglie (utente):** `minimum_coverage 98` sulle righe e `minimum_coverage_by_file 90`. I branch sono solo nel
@@ -174,7 +174,7 @@ File `.github/workflows/ci.yml`.
 | Altri pacchetti | `git`, `mise`, `base-devel` (per Ruby 3.1), `libyaml`, `openssl`, `zlib`, `libffi` | elenco esatto nello step «Pacchetti dello snapshot» di `ci.yml` |
 | Ruby 3.2–4.0 | `mise install ruby@X` con i binari precompilati `jdx/ruby`: 3.2.11, 3.3.13, 3.4.12, 4.0.9 | versioni esatte per chiavi di cache stabili; in locale c'è 4.0.7 |
 | Ruby 3.1 | `mise install ruby@3.1.7` compilato con `CFLAGS` e `RUBY_CFLAGS` `-std=gnu17` | `jdx/ruby` non ha 3.1; stesso build della macchina di sviluppo |
-| `notcurses/data` | `git submodule update --init --depth 1 notcurses` | servono `notcurses/data/*.png` a `direct_spec.rb` e `pty_spec.rb`; `libnotcurses-sys` non serve |
+| `notcurses/data` | `git submodule update --init --depth 1 notcurses` | servono `notcurses/data/*.png` a `direct_spec.rb` e `pty_spec.rb` |
 
 **Strada scartata (Ubuntu):** su Ubuntu 26.04 il pacchetto ha 3.0.17 ma `-DBUILD_FFI_LIBRARY=off` (la spec
 differenziale andrebbe in skip) e setup-ruby non ha Ruby 3.1; su Ubuntu 24.04 serve il build di notcurses da sorgente.
