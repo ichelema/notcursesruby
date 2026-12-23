@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 # The Big Swallow (1901) by James Williamson, presented by Notcurses for Ruby.
-# A show of about 95 seconds, in five acts:
+# A show of about 100 seconds, in five acts:
 #
 #   ruby -Ilib examples/the_big_swallow/app.rb
 #
@@ -31,6 +31,9 @@ class Show
 
   TYPING = 0.032 # seconds for each character
   BLINK = 0.4
+  FALL = 0.65 # seconds
+  TIP = 13 # the row under the tip of the gem
+  BOUNCE = [0, 1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0, 0, 1, 1, 1, 0].freeze # rows, after the fall
 
   def run
     on_stage do
@@ -108,6 +111,8 @@ class Show
       player.rb:40:in #{quote}swallow'
 
     BACKTRACE
+    # a real message of notcurses, from notcurses.c
+    report "notcurses_core_init:1398:alas, you will not be going to space today.\n\n", 1.6
     report "[ERROR] Video decoder missing.\n", 0.9
     report "[ERROR] Camera missing.\n", 0.9
     report "[ERROR] Cameraman missing.\n\n", 2.5
@@ -134,11 +139,7 @@ class Show
 
   def manifesto
     page(rows: 20, cols: 50) do |page|
-      Notcurses::Visual.open(GEM) do |gem|
-        gem.resize_noninterpolative(32, 32)
-        gem.blit(plane: page, blitter: :half, y: 0, x: 9)
-      end
-      fade(page, :fadein, 2)
+      drop_gem(page)
       page.on_styles(:bold)
       open_title(page, 17, "NOTCURSES FOR RUBY".chars.join(" "))
       page.off_styles(:bold)
@@ -149,6 +150,42 @@ class Show
     page(rows: 1, cols: 45) do |page|
       pause(1)
       type(page, 0, "The graphical user interface was a mistake.", hold: 3)
+    end
+  end
+
+  # notcurses 2.3.12 is "drop a gem on 'em".
+  def drop_gem(page)
+    pause(0.8)
+    y, x = page.yx
+    gem = @stage.create_child(rows: 16, cols: 32, y: -16, x: x + 9)
+    draw_gem(gem, 0)
+    start = now
+    while (time = (now - start) / FALL) < 1
+      gem.move(((y + 16) * time * time).round - 16, x + 9)
+      pause(0.015)
+    end
+    land(gem, y, x + 9)
+    draw_gem(page, 9) # on the page, for the fadeout
+    gem.close
+  end
+
+  # The gem bounces, and a wave runs from it to the sides of the screen.
+  def land(gem, y, x)
+    cols = @stage.dim_x
+    wave = @stage.create_child(rows: 1, cols: cols, y: y + TIP, x: 0)
+    [BOUNCE.size, (cols / 8) + 6].max.times do |step|
+      gem.move(y - BOUNCE.fetch(step, 0), x)
+      front = step * 4
+      put(wave, 0, 0, Array.new(cols) { |col| (col - (cols / 2)).abs.between?(front - 24, front) ? "━" : " " }.join, RED)
+      pause(0.025)
+    end
+    wave.close
+  end
+
+  def draw_gem(plane, column)
+    Notcurses::Visual.open(GEM) do |gem|
+      gem.resize_noninterpolative(32, 32)
+      gem.blit(plane: plane, blitter: :half, y: 0, x: column)
     end
   end
 
