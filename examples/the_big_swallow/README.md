@@ -1,5 +1,7 @@
 # The Big Swallow
 
+[![The Big Swallow](the_big_swallow.gif)](app.rb)
+
 A show in five acts, with a film that is 125 years old. It lasts about 100 seconds: watch it to the end before you read the code.
 
 ## What it shows
@@ -24,3 +26,10 @@ ruby -Ilib examples/the_big_swallow/app.rb
 ```
 
 The film is *The Big Swallow* (1901) by James Williamson, which is in the [public domain](https://commons.wikimedia.org/wiki/File:The_Big_Swallow_(1901).ogv). There is no sound. For a player with pause and speed see [video](../video).
+
+To record the GIFs again, this one and the one of the main README:
+
+```sh
+examples/record_kitty.sh the_big_swallow 8 24
+examples/record_kitty.sh the_big_swallow 25 64 finale
+```

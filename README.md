@@ -2,6 +2,10 @@
 Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
+<p align="center">
+  <a href="examples/the_big_swallow"><img src="examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+</p>
+
 # notcursesruby
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
@@ -146,6 +150,7 @@ ruby -Ilib examples/demo/app.rb
 | [test_fps](examples/test_fps) | the frame rate, with the time and the data of each frame |
 | [markdown](examples/markdown) | a Markdown viewer with highlighted Ruby code and inline images |
 | [video](examples/video) | a video player for every format that FFmpeg reads |
+| [the_big_swallow](examples/the_big_swallow) | a show in five acts, with a film of 1901 |
 | [menu](examples/menu), [selector](examples/selector), [multiselect](examples/multiselect), [tabbed](examples/tabbed), [tree](examples/tree) | one widget each |
 
 ## Performance
