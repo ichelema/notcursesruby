@@ -1,4 +1,5 @@
 size 900 560
 background #000000
+once
 start 86
-sleep 12.5
+sleep 5.3

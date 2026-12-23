@@ -10,6 +10,7 @@
 #   size WIDTH HEIGHT      of the window in pixels, 1000 620 by default
 #   background COLOR       of the window, #171717 by default
 #   start SECONDS          to wait before the recording, 4 by default
+#   once                   the GIF stops on its last frame, without a loop
 #   sleep SECONDS
 #   key NAME [TIMES] [SECONDS BETWEEN KEYS]
 #
@@ -23,6 +24,8 @@ read -r width height < <(sed -n 's/^size //p' "$take.keys"; echo 1000 620)
 read -r background < <(sed -n 's/^background //p' "$take.keys"; echo '#171717')
 fps="${2:-15}"
 colors="${3:-256}"
+loop=0
+! grep -qx once "$take.keys" || loop=-1
 dither=bayer:bayer_scale=4
 [[ "$colors" == 256 ]] || dither=none
 
@@ -62,5 +65,5 @@ wait "$video" || true
 
 # one palette per frame, for the gradients; without the repeated frames, so the last one needs its own pause
 ffmpeg -y -loglevel error -i "$tmp/video.mkv" -fps_mode vfr \
-  -vf "mpdecimate=hi=1:lo=1:frac=0,split[a][b];[a]palettegen=stats_mode=single:max_colors=$colors[p];[b][p]paletteuse=new=1:dither=$dither" -final_delay 200 "$take.gif"
+  -vf "mpdecimate=hi=1:lo=1:frac=0,split[a][b];[a]palettegen=stats_mode=single:max_colors=$colors[p];[b][p]paletteuse=new=1:dither=$dither" -loop $loop -final_delay 200 "$take.gif"
 echo "$take.gif"
