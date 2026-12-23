@@ -3251,7 +3251,8 @@ module Notcurses
     # @yieldreturn [Object] :stop per fermare la dissolvenza
     # @return [self]
     # @raise [PlaneError] se il terminale non permette le dissolvenze
-    #   ({Context#can_fade?}), o se un render fallisce
+    #   ({Context#can_fade?})
+    # @raise [RenderError] se un render fallisce
     # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
     #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
@@ -3270,8 +3271,8 @@ module Notcurses
     # @yieldparam plane [Plane] il piano, dopo il render di ogni passo
     # @yieldreturn [Object] :stop per fermare la dissolvenza
     # @return [self]
-    # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
-    #   render fallisce
+    # @raise [PlaneError] se il terminale non permette le dissolvenze
+    # @raise [RenderError] se un render fallisce
     # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
     #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError, ArgumentError] se seconds non è valido
@@ -3293,8 +3294,8 @@ module Notcurses
     # @yieldreturn [Object] :stop per fermare
     # @return [self]
     # @raise [ArgumentError] senza blocco, o se seconds non è valido
-    # @raise [PlaneError] se il terminale non permette le dissolvenze, o se un
-    #   render fallisce
+    # @raise [PlaneError] se il terminale non permette le dissolvenze
+    # @raise [RenderError] se un render fallisce
     # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
     #   del contesto (i colori del passo sono già applicati)
     # @raise [TypeError] se seconds non è un numero
