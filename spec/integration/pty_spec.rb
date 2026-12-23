@@ -3691,7 +3691,7 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
     # Le uscite di ncplane_scrollup_child prima del render (notcurses.c:1819-1837)
     it "scrollup_child controlla il terminale solo se il C disegna: negli altri casi vale il risultato del C" do
-      expect_small(<<~'RUBY', "dentro: ok", "fisso: PlaneError", "non discendente: PlaneError", "senza scrolling: PlaneError")
+      expect_small(<<~'RUBY', "dentro: ok", "fisso: PlaneError", "non discendente: PlaneError", "senza scrolling: PlaneError",
         Notcurses::Context.open(**OPTS) do |nc|
           std = nc.stdplane
           std.scrolling = true
@@ -3706,8 +3706,14 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
           end
           std.scrolling = false
           say.call("senza scrolling: #{try.call { std.scrollup_child(low) }}")
+          std.scrolling = true
+          class << Notcurses::Util
+            def private_layouts? = false # un'altra libreria: fixedbound non si legge, e il figlio fisso si controlla
+          end
+          say.call("fisso, senza i campi privati: #{try.call { std.scrollup_child(fixed) }}")
         end
       RUBY
+        "fisso, senza i campi privati: TerminalTooSmallError")
     end
 
     # Lo stdplane di 20 righe: due righe dalla 18 entrano, e il C non disegna; dalla 19 il piano scorre
