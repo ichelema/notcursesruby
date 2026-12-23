@@ -14,6 +14,8 @@ All notable changes to notcursesruby. The format is based on
 
 - `examples/video/app.rb`, a video player with `Visual#stream`: pause, speed, size of the image, and pixels, sextants
   or half-block cells. It plays the files that FFmpeg reads, without sound.
+- `examples/the_big_swallow/app.rb`, a show in five acts with a film of 1901. It runs from a checkout: the gem does not
+  contain the film.
 
 ### Changed
 
