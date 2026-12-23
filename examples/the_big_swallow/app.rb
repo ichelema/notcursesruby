@@ -35,8 +35,11 @@ class Show
   TIP = 13 # the row under the tip of the gem
   BOUNCE = [0, 1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0, 0, 1, 1, 1, 0].freeze # rows, after the fall
 
+  # Returns the reason if the show cannot start.
   def run
     on_stage do
+      return "notcurses was built without video support" unless @context.can_open_videos?
+
       achievement
       demonstration
     end
@@ -46,6 +49,7 @@ class Show
       aftermath
       manifesto
     end
+    nil
   end
 
   private
@@ -145,7 +149,7 @@ class Show
       page.off_styles(:bold)
       pause(0.6)
       type(page, 19, "Because a terminal is a terrible thing to waste.", hold: 2.4)
-      fade(page, :fadeout, 1.5)
+      @context.can_fade? ? page.fadeout(1.5) : pause(1.5)
     end
     page(rows: 1, cols: 45) do |page|
       pause(1)
@@ -287,13 +291,13 @@ class Show
     end
   end
 
-  def fade(page, direction, seconds)
-    @context.can_fade? ? page.public_send(direction, seconds) : pause(seconds)
-  end
-
+  # The pause outside notcurses: q leaves the show here too.
   def report(text, seconds)
     $stderr.print(text)
-    sleep(seconds)
+    finish = now + seconds
+    while (left = finish - now).positive?
+      raise Quit if IO.console.getch(min: 0, time: left, intr: true) == "q"
+    end
   end
 
   # Shows what is on the stage for some seconds. Only q leaves the show: at the start
@@ -311,14 +315,17 @@ end
 abort "The film is not in the gem: run the show from a checkout" unless File.exist?(Show::FILM)
 
 console = IO.console
+abort "The show needs a terminal" unless console
+
 rows, cols = console.winsize
 abort "The show needs a terminal of at least 24 rows and 80 columns" if rows < 24 || cols < 80
 
 # Without echo the screen of the shell stays clean between the two halves of the show.
-console.noecho do
+error = console.noecho do
   Show.new.run
 rescue Show::Quit, Interrupt
   nil
 ensure
   console.iflush
 end
+abort error if error

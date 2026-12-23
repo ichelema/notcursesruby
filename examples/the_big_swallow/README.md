@@ -7,7 +7,7 @@ A show in five acts, with a film that is 125 years old. It lasts about 100 secon
 ## What it shows
 
 - `Visual#stream` on exact frames of a film, in pixels or in half-block cells
-- `Plane#fadein` and `Plane#fadeout`
+- `Plane#fadeout`
 - an image drawn in cells with `Visual#blit`
 - text that appears one character at a time, with a blinking cursor
 
