@@ -15,7 +15,7 @@ A show in five acts, with a film that is 125 years old. It lasts about 100 secon
 
 | Key | Action |
 | --- | --- |
-| q | leave the show |
+| q or Esc | leave the show; in the pauses on the shell screen only q |
 
 ## Usage
 

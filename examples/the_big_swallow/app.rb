@@ -291,7 +291,8 @@ class Show
     end
   end
 
-  # The pause outside notcurses: q leaves the show here too.
+  # The pause outside notcurses: q leaves the show here too, but not Esc, because here an
+  # arrow key also begins with an Esc.
   def report(text, seconds)
     $stderr.print(text)
     finish = now + seconds
@@ -300,14 +301,13 @@ class Show
     end
   end
 
-  # Shows what is on the stage for some seconds. Only q leaves the show: at the start
-  # a reply of the terminal to notcurses can arrive as an Esc key.
+  # Shows what is on the stage for some seconds. q or Esc leaves the show.
   def pause(seconds)
     @context.render
     finish = now + seconds
     while (left = finish - now).positive?
       input = @context.get(timeout: left)
-      raise Quit if input && ["q".ord, Notcurses::Key::EOF].include?(input.id)
+      raise Quit if input && ["q".ord, Notcurses::Key::ESC, Notcurses::Key::EOF].include?(input.id)
     end
   end
 end
