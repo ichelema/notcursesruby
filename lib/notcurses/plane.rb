@@ -2496,6 +2496,8 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
+    # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
+    #   che prima della scrittura lo porta alle dimensioni del terminale
     # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il testo
     #   occupa più righe e il terminale è più piccolo dei margini del contesto
     #   (prima di scrivere)
