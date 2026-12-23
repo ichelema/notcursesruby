@@ -48,12 +48,6 @@ To make the video of [`examples/video`](../video) again, with the `ffmpeg` progr
 ruby -Ilib examples/inside_the_terminal/app.rb --video examples/video/inside_the_terminal.webm
 ```
 
-To record the GIF again:
-
-```sh
-examples/record_kitty.sh inside_the_terminal 8 32
-```
-
 ## The files
 
 - `app.rb`: the loop that shows the frames, and the keys.

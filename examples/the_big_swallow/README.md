@@ -26,10 +26,3 @@ ruby -Ilib examples/the_big_swallow/app.rb
 ```
 
 The film, [`the_big_swallow.webm`](the_big_swallow.webm), is a part of *The Big Swallow* (1901) by James Williamson, which is in the [public domain](https://commons.wikimedia.org/wiki/File:The_Big_Swallow_(1901).ogv). There is no sound. For a player with pause and speed see [video](../video).
-
-To record the GIFs again, this one and the one of the main README:
-
-```sh
-examples/record_kitty.sh the_big_swallow 8 24
-examples/record_kitty.sh the_big_swallow 25 64 finale
-```

@@ -40,9 +40,3 @@ A video in pixels is a lot of data. notcurses compresses it only in Kitty itself
 | 960x720 | 21 MB per second | 88 MB per second |
 
 Over SSH too much data fills the connection and stops the whole session: leave Zellij, or press ↓ or b. When the terminal is slow, the player skips frames.
-
-To record the GIF again:
-
-```sh
-examples/record_kitty.sh video 6 24
-```

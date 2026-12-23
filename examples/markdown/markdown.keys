@@ -1,7 +1,0 @@
-sleep 1.5
-key down 25 0.12
-sleep 1
-key down 25 0.12
-sleep 1
-key end
-sleep 2
