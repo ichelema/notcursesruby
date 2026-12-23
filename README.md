@@ -2,11 +2,11 @@
 Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
-<p align="center">
-  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
-</p>
-
 # notcursesruby
+
+<p align="center">
+  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" width="640" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+</p>
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Gem Version](https://img.shields.io/gem/v/notcursesruby.svg)](https://rubygems.org/gems/notcursesruby)
