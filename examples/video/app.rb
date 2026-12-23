@@ -141,13 +141,14 @@ class Player
 end
 
 path = ARGV.fetch(0) { File.join(__dir__, "the_big_swallow.webm") }
+abort "The film is not in the gem: give the player a file or a URL" if ARGV.empty? && !File.exist?(path)
 
 error = Notcurses::Context.open(suppress_banners: true) do |context|
   next "notcurses was built without video support" unless context.can_open_videos?
 
   Player.new(context, path).run
   nil
-rescue Notcurses::VisualError
-  "Cannot play #{path}"
+rescue Notcurses::VisualError => e
+  "Cannot play #{path}\n#{e.message}"
 end
 abort error if error
