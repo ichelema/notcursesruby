@@ -391,6 +391,17 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Scelte di design chiuse
 
+- Terminale più piccolo dei margini del contesto (ICH-816): `TerminalTooSmallError`, derivata da `RenderError`, prima
+  del C, in ogni chiamata che disegna; `EventLoop#run` salta il frame e continua. Un terminale uguale ai margini resta
+  valido. Scartati: il frame saltato in silenzio da `Context` (uno scroll perde righe, e `refresh` non ha misure da
+  restituire), un `RenderError` generico (`EventLoop` non distingue il caso), il solo limite nello YARD, la scrittura dei
+  margini privati del C.
+- Render prima di una scrittura sullo stdplane che scorre (ICH-816, ICH-622): una riga allineata che entra non lo fa e
+  si scrive con le misure dell'ultimo render, come `putstr` con `x:`; `Plane#puttext` di più righe ne fa uno solo, prima
+  della prima riga e dopo i controlli del testo, poi va a capo per la larghezza nuova. Conseguenza accettata: sotto i
+  margini un `puttext` di più righe che entrerebbe solleva `TerminalTooSmallError`. Scartati: il render solo se il testo
+  scorre (118 combinazioni giuste su 168: il testo che entra nelle righe vecchie si perde al render dopo) e nessun
+  render (46 su 168).
 - Limite dell'area di un piano (ICH-792): 2^31 - 1 celle, con l'`ArgumentError` di `Plane.area!` prima del C. Vale anche
   nella creazione, dove il C sbaglia l'indice di una cella e non l'area, e nel piano intermedio di
   `Plane#resize_region`, che vicino al limite può far rifiutare misure finali valide. Scartati: `PlaneError`, perché un
@@ -762,6 +773,11 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 
 ## Review
 
+- Un render, un controllo o una chiamata C che una review o una issue chiama «inutile» si toglie solo dopo averne cercato
+  gli effetti sullo stato: nel lotto 71 il `ncpile_render` prima di ogni riga di `Plane#puttext` portava anche lo stdplane
+  alla misura del terminale. Senza, con la finestra cambiata dopo l'ultimo render, il testo perdeva righe; spec, mutanti
+  e CI erano verdi, e lo ha trovato il verify su Kitty. Prima del push confronta `master` e la PR su una matrice di
+  stati: misura della finestra, righe e larghezza del testo, cursore, piano nuovo o già scorso.
 - Un fix di review non aggiunge un ripristino dello stato che la issue non chiede: nel lotto 70 il ritorno di una voce di
   `Tree` nella colonna di prima ha dato 4 finding nel round dopo, ed è stato tolto. Prima confronta il ripristino con un
   limite scritto nello YARD e provato da una spec.

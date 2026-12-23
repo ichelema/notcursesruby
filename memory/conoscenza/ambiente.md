@@ -23,6 +23,11 @@
   -DBUILD_EXECUTABLES=off -DUSE_CXX=off -DUSE_DOCTEST=off`, poi `cmake --build <build> -j3`. Con questa build
   `/proc/self/maps` contiene `libqrcodegen`. Con `-DUSE_MULTIMEDIA=none` la build dà 11 fallimenti in
   `spec/notcurses/visual_spec.rb`, uguali su `master`: sono dell'ambiente, non del lotto (lotto 6).
+- Una prova che cambia la finestra si fa con Kitty su Xvfb (skill `verify`), perché `ncvt` non cambia misura:
+  `kitty @ resize-os-window --action resize --unit cells --width C --height R`. Tre trappole (lotto 71): senza
+  `-o remember_window_size=no` Kitty parte con la misura della finestra precedente; un resize si applica dopo circa
+  0,1 s, quindi una misura tenuta per meno tempo non arriva al programma; `kitty @ send-text` prende per un'opzione un
+  testo che comincia con `-`.
 
 ## Versione nuova di notcurses
 

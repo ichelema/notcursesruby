@@ -261,7 +261,7 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
 | Con il protocollo tastiera kitty notcurses alza SIGINT, SIGSTOP o SIGQUIT per Ctrl+C, Ctrl+Z e Ctrl+\ solo se i modificatori sono Ctrl da solo: con CapsLock o NumLock (kitty li aggiunge) non alza niente e consegna il tasto; con Ctrl da solo alza il segnale e mette anche l'evento in coda. Lo alza anche per la ripetizione e il rilascio (notcurses chiede il flag kitty 2, i tipi di evento), e lo decide da un flag privato (`ictx->linesigs`) che `stty` non cambia: lo cambiano solo `notcurses_linesigs_disable` ed `enable`, che scrivono anche ISIG, e con `ttyfd < 0` nemmeno loro | `in.c:506-516`, `in.c:2840-2918`, `termdesc.c:390` | all'avvio `EventLoop#run` spegne il flag con `notcurses_linesigs_disable` e rimette ISIG com'era con `tcsetattr` (`Context#isig_enable`); con ISIG attivo alza lui lo stesso segnale al proprio processo, una volta per pressione e dopo aver letto il tasto, e non consegna questi tasti (ICH-280, ICH-454, ICH-456, ICH-455). Dopo `run` il flag resta spento. Con `drain_input` `run` non legge i tasti e lascia i segnali a notcurses (con `no_linesigs` spegne il flag e lo riaccende alla fine con `linesigs_enable`); senza terminale il flag resta acceso: limiti scritti nello YARD |
 | Con la coda di input piena (8192 eventi) notcurses scarta il tasto nuovo: per l'input da terminale non frena chi scrive (`process_bulk` frena solo l'input rediretto) | `in.c:523-527`, `in.c:2370-2395` | il thread di input di `EventLoop#run` svuota la coda e legge solo l'id degli eventi che non sono tasti di segnale; con la CPU occupata anche il Ctrl+C dopo 10000 tasti si è perso, di rado: limiti nello YARD di `run` e su ICH-536 |
 | Una sequenza CSI-u di kitty spezzata fra due letture fa fallire `assert(val > 0)` e ferma il processo | `in.c:803` (`kitty_kbd_txt`) | non aggirato; succede anche con un ciclo di `Context#get` senza `EventLoop` (riprodotto) |
-| Una sequenza escape spezzata fra due letture fa fallire `assert(ictx->amata.used <= buflen)` e ferma il processo | `in.c:2229` (`process_escape`) | non aggirato (riprodotto) |
+| Una sequenza escape spezzata fra due letture fa fallire `assert(ictx->amata.used <= buflen)` e ferma il processo | `in.c:2229` (`process_escape`) | non aggirato (ICH-820). In Kitty su Xvfb ferma 1 avvio su 60 di `examples/cli.rb` (2026-12-23); altre volte la risposta spezzata arriva come tasti |
 | Il report SGR del movimento con un tasto premuto (bit 32) diventa una nuova pressione dello stesso tasto: `mouse_click` mette `NCTYPE_PRESS` per ogni report `M` e `id = NCKEY_BUTTON1 + mods % 4` | `in.c:610-620` | `App` tratta come drag una pressione di BUTTON1..3 con lo stesso tasto già premuto (ICH-283): niente focus, va solo a `Component#offer_drag` del componente della prima pressione e dei suoi contenitori, poi a `on_input` se nessuno la consuma (cattura del puntatore, ICH-457); un drag non ripete il clic di un `Button` |
 | Sulla console Linux il mouse viene da gpm: ogni evento (pressione, rilascio, drag, qualsiasi tasto) diventa `\e[<0;x;yM`, cioè una pressione di BUTTON1, e un rilascio non arriva mai | `mice.c:4-19`, `gpm.c:31` | `App` non applica la regola del drag quando `Context#detected_terminal` è `"FBcon"` o `"VT"`: lì ogni pressione è un clic |
 | Un evento del mouse nei margini del contesto (`margins:`) viene scartato ("dropping click in margins"), anche il rilascio: un drag che finisce nei margini lo perde. Il controllo usa le dimensioni in cache (`ti->dimx`, `ti->dimy`): subito dopo un resize che stringe il terminale, prima che notcurses le aggiorni, un evento nei margini nuovi arriva ancora | `in.c:571-582` (mouse in pixel), `in.c:632-646` | non aggirato: costa un clic, come ogni rilascio perso; con la cattura (ICH-457) la pressione dopo arriva come movimento al componente catturato. Nello YARD di `App` (paragrafo «Drag») |
@@ -288,7 +288,7 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
   pty, con `no_winch_sighandler: false`, perché dopo un SIGWINCH `ncpile_rasterize` chiama `notcurses_refresh`
   (`render.c:1538-1541`), e con una `Plane#hline` che va a capo più volte sullo stdplane che scorre, una sola chiamata C
   con un render per ogni a capo. Nello YARD di `TerminalTooSmallError`.
-- **Contesto nuovo dopo un init fallito per i margini** (trovato con ICH-816). Con il terminale non più grande dei
+- **Contesto nuovo dopo un init fallito per i margini** (ICH-821). Con il terminale non più grande dei
   margini `notcurses_init` fallisce in `create_initial_ncplane`, e il percorso d'errore (`notcurses.c:1397-1411`) non
   chiama `free_terminfo_cache`, che ferma il thread di input (`termdesc.c:197-198`): restano 5 fd aperti, e il
   `Context.open` successivo nello stesso processo resta fermo nell'init (misurato il 2026-12-23 su un pty finto; che il
@@ -310,10 +310,17 @@ Bug e limiti dell'input, degli eventi e dei segnali. La colonna «Gestione» dic
   piano 4x6: 5 giri di callback, una riga vuota in mezzo): il wrapper ripete i due resize una volta sola, perché un
   retry senza limite non finirebbe. Un gestore `trap` che scrive sul piano durante i due resize può scrivere sulla
   riga sbagliata. Senza i campi privati (libreria diversa dalla 3.0.18) il bug resta intero. Tutti nello YARD di
-  `Plane`.
-- **Riga vuota sullo schermo dopo uno scroll su `ncvt`** (ICH-603): quando un `"\n"` fa scorrere lo stdplane, lo
+  `Plane`. Un `Plane#puttext` di più righe sullo stdplane che scorre fa un render prima della prima riga: le righe del
+  testo sono giuste se il terminale è cambiato prima della chiamata, non se cambia durante (ICH-816).
+- **Riga vuota sullo schermo dopo uno scroll** (ICH-603): quando un `"\n"` o `Plane#scrollup` fa scorrere lo stdplane, lo
   schermo mostra una riga vuota prima dell'ultima. Il piano è corretto e `Context#refresh` riallinea lo schermo. Succede
-  anche con la FFI diretta e non è provato su Kitty o Ghostty con un display.
+  su `ncvt`, anche con la FFI diretta, e su Kitty 0.51.1 in Xvfb (2026-12-23); non è provato su Ghostty con un display.
+- **Con `margins:` lo scroll dello stdplane non fa scorrere il terminale** (ICH-823). `rasterize_scrolls`
+  (`render.c:987-1015`) porta il cursore alla riga `p->dimy` ed emette `ind`, ma `p->dimy` è l'altezza senza i margini
+  (`render.c:101`): il cursore non è sull'ultima riga e il terminale non scorre. `scroll_lastframe` (`render.c:1572`) ha
+  già spostato il frame precedente, quindi il render non riscrive le righe vecchie. Il piano è corretto e
+  `Context#refresh` riallinea lo schermo. Visto sui byte di un pty e su Kitty 0.51.1 (2026-12-23). Dedotto: serve che
+  margine alto e margine basso sommino almeno 2 righe.
 - **`Direct`: un segnale con un gestore Ruby interrompe una scrittura che aspetta il terminale** (lotto 23): Ruby
   installa i gestori senza `SA_RESTART`, e le scritture stdio di `Direct` (`ncfputs`, `termdesc.h:258-266`) trattano
   EINTR come errore, mentre `blocking_write` di `Context` lo ripete (`fbuf.h:277`). La chiamata solleva `DirectError`
