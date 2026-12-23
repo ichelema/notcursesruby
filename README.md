@@ -1,12 +1,13 @@
-<!--
-Generated from notcurses 3.0.18
+<!-- Generated from notcurses 3.0.18
 Source: notcurses/include/notcurses/notcurses.h
 -->
+# notcursesruby
+
 <p align="center">
-  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+  <a href="examples/the_big_swallow"><img src="examples/the_big_swallow/finale.gif" width="100%" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
 </p>
 
-# notcursesruby
+<div align="center">
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Gem Version](https://img.shields.io/gem/v/notcursesruby.svg)](https://rubygems.org/gems/notcursesruby)
@@ -16,7 +17,9 @@ Source: notcurses/include/notcurses/notcurses.h
 [![codecov](https://codecov.io/gh/ichelema/notcursesruby/branch/master/graph/badge.svg)](https://codecov.io/gh/ichelema/notcursesruby)
 [![ABI: 100%](https://img.shields.io/badge/ABI-100%25-brightgreen.svg)](lib/notcurses/ffi)
 
-notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
+</div>
+
+Notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
 
 ## Features
 
@@ -212,12 +215,6 @@ cd notcursesruby
 bundle install
 ```
 
-To generate the API documentation into `doc/`, run:
-
-```sh
-bundle exec yard doc
-```
-
 ## Tests
 
 To test, run:
@@ -241,6 +238,18 @@ TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 bundle exec rspec --require
 ```
 
 The FFI layer is not counted: its lines run when the library loads, and they would inflate the total. Code that runs only in child processes of the specs is not counted either.
+
+## Documentation
+
+The API documentation of the last release is at [ichelema.github.io/notcursesruby](https://ichelema.github.io/notcursesruby/).
+
+<a href="https://ichelema.github.io/notcursesruby/"><img src="site/documentation.png" width="600" alt="Home page of the API documentation"></a>
+
+To generate the documentation into `doc/`, run:
+
+```sh
+bundle exec yard doc
+```
 
 ## [License](LICENSE)
 

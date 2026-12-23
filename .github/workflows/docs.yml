@@ -1,0 +1,61 @@
+# Generated from notcurses 3.0.18
+# Source: notcurses/include/notcurses/notcurses.h
+#
+# Pubblica la documentazione su https://ichelema.github.io/notcursesruby/ a ogni
+# tag vX.Y.Z, come release.yml pubblica la gem: il sito descrive l'ultima
+# versione rilasciata. A mano: gh workflow run docs.yml --ref vX.Y.Z.
+# L'ambiente github-pages deve accettare i tag v*.
+name: Docs
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # Il tema è una gem di terzi: gira senza i permessi di pubblicazione.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/site/Gemfile
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0.9"
+          bundler-cache: true
+
+      - name: Genera il sito
+        env:
+          REF: ${{ github.ref_name }}
+        run: bundle exec ruby site/build.rb "$REF"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: doc
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

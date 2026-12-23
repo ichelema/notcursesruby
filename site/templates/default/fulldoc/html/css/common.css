@@ -1,0 +1,360 @@
+/* Colori del sito della documentazione. YARD carica questo file prima del CSS
+   di yard-galtzo: "html:root" ha la precedenza sul ":root" del tema. */
+
+html:root {
+  --yg-accent: #cc342d;
+  --yg-accent-hover: #a32620;
+  --yg-accent-soft: rgba(204, 52, 45, .12);
+  --yg-focus: #cc342d;
+  --yg-link: #b3231d;
+  --yg-link-hover: #7f1611;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:root:not([data-theme=light]) {
+    --yg-accent: #ff7b78;
+    --yg-accent-hover: #ffa3a0;
+    --yg-accent-soft: rgba(255, 123, 120, .16);
+    --yg-focus: #ff7b78;
+    --yg-link: #ff8f8c;
+    --yg-link-hover: #ffb8b6;
+  }
+}
+
+html:root[data-theme=dark] {
+  --yg-accent: #ff7b78;
+  --yg-accent-hover: #ffa3a0;
+  --yg-accent-soft: rgba(255, 123, 120, .16);
+  --yg-focus: #ff7b78;
+  --yg-link: #ff8f8c;
+  --yg-link-hover: #ffb8b6;
+}
+
+/* Al passaggio del mouse YARD usa colori fissi, illeggibili nel tema scuro. */
+html #full_list .item:hover {
+  background: var(--yg-bg-hover);
+}
+
+html body.yard-galtzo-list #full_list li a:hover {
+  color: var(--yg-link);
+}
+
+html #content .summary_signature:hover a,
+html #content .summary_signature:hover a:visited {
+  color: var(--yg-link-hover);
+}
+
+/* Altri colori fissi di YARD che il tema non cambia, nel codice e nelle firme. */
+html pre.code .label {
+  color: var(--yg-syn-symbol);
+}
+
+html pre.code :is(.tstring, .dstring, .regexp, .val, .heredoc_beg, .heredoc_end),
+html pre.code :is(.qwords_beg, .qwords_end, .qwords_sep, .words_beg, .words_end, .words_sep),
+html pre.code :is(.qsymbols_beg, .qsymbols_end, .qsymbols_sep, .symbols_beg, .symbols_end, .symbols_sep) {
+  color: var(--yg-syn-string);
+}
+
+html pre.code .info.file {
+  color: var(--yg-syn-comment);
+}
+
+html .signature :is(.extras, .aliases, .not_defined_here),
+html #listing ul small {
+  color: var(--yg-text-muted);
+}
+
+html .signature .aliases .names {
+  color: var(--yg-text);
+}
+
+html .toggleDefines {
+  background: var(--yg-bg-elevated);
+  border-color: var(--yg-border-strong);
+}
+
+html .note.title:is(.readonly, .constructor) {
+  background: #3a67a8;
+  border-color: #3a67a8;
+}
+
+html .note.title.writeonly {
+  background: #2f7a26;
+  border-color: #2f7a26;
+}
+
+/* La freccia che apre e chiude un ramo è uno sfondo di 10x9 px, che il tema
+   toglie dalla voce selezionata. Qui è un triangolo in una zona più larga. */
+html body.yard-galtzo-list #full_list li > .item a.toggle {
+  background: none;
+  cursor: pointer;
+  height: 20px;
+  left: 0;
+  margin-left: -24px;
+  opacity: 1;
+  top: 0;
+  width: 24px;
+}
+
+html #full_list li > .item a.toggle::before {
+  background: var(--yg-text-subtle);
+  clip-path: polygon(0 15%, 100% 15%, 50% 85%);
+  content: "";
+  height: 10px;
+  left: 8px;
+  position: absolute;
+  top: 5px;
+  width: 10px;
+}
+
+html #full_list li.collapsed > .item a.toggle::before {
+  clip-path: polygon(15% 0, 85% 50%, 15% 100%);
+}
+
+html #full_list li > .item a.toggle:hover::before,
+html #full_list li.clicked > .item a.toggle::before {
+  background: var(--yg-accent);
+}
+
+/* La ricerca sta nella barra in alto (js/site_search.js), non nell'elenco. */
+html body.yard-galtzo-list #search {
+  display: none;
+}
+
+html body.yard-galtzo-list .fixed_header {
+  height: 56px;
+  padding-bottom: 0;
+}
+
+html body.yard-galtzo-list #full_list {
+  margin-top: 57px;
+  padding-top: 0;
+}
+
+.site-search-button {
+  align-items: center;
+  background: var(--yg-bg-subtle);
+  border: 1px solid var(--yg-border-strong);
+  border-radius: .45rem;
+  color: var(--yg-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: 500 .85rem/1.2 var(--yg-font-sans);
+  gap: .4rem;
+  padding: .4rem .7rem;
+}
+
+.site-search-button:hover {
+  border-color: var(--yg-accent);
+  color: var(--yg-text);
+}
+
+.site-search {
+  background: var(--yg-bg);
+  border: 1px solid var(--yg-border-strong);
+  border-radius: .6rem;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .4);
+  color: var(--yg-text);
+  font-family: var(--yg-font-sans);
+  margin: 10vh auto auto;
+  max-width: calc(100vw - 2rem);
+  overflow: hidden;
+  padding: 0;
+  width: 40rem;
+}
+
+.site-search::backdrop {
+  background: rgba(0, 0, 0, .5);
+}
+
+.site-search-field {
+  align-items: center;
+  color: var(--yg-text-muted);
+  display: flex;
+  gap: .6rem;
+  padding: .8rem 1rem;
+}
+
+.site-search-field input {
+  background: none;
+  border: 0;
+  color: var(--yg-text);
+  flex: 1;
+  font: 1rem/1.4 var(--yg-font-sans);
+  min-width: 0;
+  outline: 0;
+}
+
+.site-search-filter {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin: 0;
+  padding: 0 1rem .7rem;
+}
+
+.site-search-filter label {
+  cursor: pointer;
+  position: relative;
+}
+
+.site-search-filter input {
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+}
+
+.site-search-filter span {
+  border-radius: .375rem;
+  color: var(--yg-text-muted);
+  display: block;
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .25rem .6rem;
+}
+
+.site-search-filter label:hover span {
+  background: var(--yg-bg-elevated);
+  color: var(--yg-text);
+}
+
+.site-search-filter input:checked + span {
+  background: var(--yg-accent-soft);
+  color: var(--yg-link);
+}
+
+.site-search-filter input:focus-visible + span {
+  outline: 2px solid var(--yg-focus);
+}
+
+#site-search-results {
+  list-style: none;
+  margin: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0;
+}
+
+#site-search-results li {
+  border-top: 1px solid var(--yg-border);
+}
+
+#site-search-results a {
+  color: inherit;
+  display: grid;
+  font-weight: 400;
+  gap: .15rem .75rem;
+  grid-template-columns: 1fr auto;
+  padding: .55rem 1rem;
+  text-decoration: none;
+}
+
+#site-search-results a:hover {
+  background: var(--yg-bg-elevated);
+}
+
+#site-search-results [aria-selected] a {
+  background: var(--yg-accent-soft);
+}
+
+.site-search-path {
+  color: var(--yg-link);
+  font: 600 .9rem/1.4 var(--yg-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.site-search-type,
+.site-search-summary,
+.site-search-empty {
+  color: var(--yg-text-muted);
+  font-size: .8rem;
+}
+
+.site-search-summary {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-search-empty {
+  padding: .8rem 1rem;
+}
+
+/* Il codice di una classe (js/site_source.js), sotto il suo riquadro. */
+.site-source-toggle,
+html #content .box_info a.inheritanceTree {
+  align-items: center;
+  background: var(--yg-bg-elevated);
+  border: 0;
+  border-left: 1px solid var(--yg-border-strong);
+  box-sizing: border-box;
+  color: var(--yg-link);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-weight: 700;
+  height: auto;
+  inset: 0 0 0 auto;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  width: 8rem;
+}
+
+.site-source-toggle:hover,
+html #content .box_info a.inheritanceTree:hover {
+  background: var(--yg-accent-soft);
+}
+
+.site-source {
+  background: var(--yg-code-bg);
+  border: 1px solid var(--yg-code-border);
+  border-radius: .4rem;
+  display: flex;
+  margin-top: .8rem;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.site-source[hidden] {
+  display: none;
+}
+
+html #content .site-source pre {
+  background: none;
+  border: 0;
+  flex: none;
+  margin: 0;
+  overflow: visible;
+  padding: .7rem 1rem;
+}
+
+html #content .site-source .lines {
+  background: var(--yg-code-bg);
+  color: var(--yg-text-subtle);
+  left: 0;
+  position: sticky;
+  text-align: right;
+  user-select: none;
+}
+
+/* La GIF del README sta accanto all'indice, non sotto. */
+html #filecontents p[align=center] {
+  overflow: hidden;
+}
+
+/* Il tema scrive una "G" fissa nel riquadro accanto al nome. */
+html .yard-galtzo-wordmark-mark {
+  display: inline-flex;
+  font-size: 0;
+  justify-content: center;
+}
+
+html .yard-galtzo-wordmark-mark::before {
+  content: "N";
+  font-size: .875rem;
+}
