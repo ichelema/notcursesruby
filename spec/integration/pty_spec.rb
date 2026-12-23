@@ -3699,6 +3699,25 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       RUBY
     end
 
+    # La seconda riga parte dalla colonna lasciata dalla prima: lo stdplane faceva il render lì, con la prima già scritta
+    it "puttext di due righe che entrano nel piano non scrive la prima, e una riga sola che entra si scrive" do
+      expect_small(<<~'RUBY', "left: TerminalTooSmallError, invariato", "center: TerminalTooSmallError, invariato", "una riga: ok")
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          nc.render
+          state = -> { [std.dims, std.cursor, std.contents] }
+          before = state.call
+          slave.winsize = [3, 5]
+          %i[left center].each do |align|
+            error = try.call { std.puttext("#{'a' * 60} #{'b' * 60}", y: 0, align: align) }
+            say.call("#{align}: #{error}, #{state.call == before ? 'invariato' : 'cambiato'}")
+          end
+          say.call("una riga: #{try.call { std.puttext('a' * 60, y: 0) }}")
+        end
+      RUBY
+    end
+
     it "il contesto chiude la sua copia del terminale: con close, con un init fallito e in un figlio di fork" do
       skip "/proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
 

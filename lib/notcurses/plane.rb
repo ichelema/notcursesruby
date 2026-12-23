@@ -2540,8 +2540,10 @@ module Notcurses
 
           plan
         end
-        # prima della prima riga: lo scroll la controllerebbe con il testo già scritto a metà
-        @context.check_margins! if row + lines.size > rows && scrolling_stdplane?(state)
+        # prima della prima riga, anche se il testo entra: una riga dopo la prima può fare il render, perché la
+        # previsione dell'a capo parte dalla colonna in cui finisce quella prima, e la troverebbe già scritta. Con una
+        # riga sola il controllo di write_text! o di scroll_lines! viene già prima della scrittura
+        @context.check_margins! if lines.size > 1 && scrolling_stdplane?(state)
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
