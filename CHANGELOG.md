@@ -16,6 +16,8 @@ All notable changes to notcursesruby. The format is based on
   or half-block cells. It plays the files that FFmpeg reads, without sound.
 - `examples/the_big_swallow/app.rb`, a show in five acts with a film of 1901. It runs from a checkout: the gem does not
   contain the film.
+- `examples/inside_the_terminal/app.rb`, a show in 3D that the GPU draws live: the cells of a notcurses screen become
+  blocks, then the tiles of a ruby. It needs Linux with a GPU.
 
 ### Changed
 

@@ -10,8 +10,10 @@ require_relative "screen"
 class Blocks
   ROWS = Screen::ROWS
   COLS = Screen::COLS
+  LIVE = Screen::LIVE
   SOLID = %w[▀ ▁ ▂ ▃ ▄ ▅ ▆ ▇ █].freeze
   BORDER = %w[│ ─ ╭ ╮ ╰ ╯].freeze
+  CODE = (2..17)
   PICTURE = (49..78) # columns of the image
 
   # A word is a building: row => { column of its first character => height }.
@@ -34,105 +36,95 @@ class Blocks
   SLOWNESS = 6
   WEIGHTS = (-SLOWNESS..SLOWNESS).map { |i| Math.exp(-0.5 * (i / 1.8)**2) }.then { |all| all.map { |w| w / all.sum } }.freeze
 
+  # Some rows, ready for the textures: colors as RGBA bytes, and for each cell
+  # the glyph, 1 if it is a solid block, and the glyph on the back.
+  Rows = Struct.new(:first, :fg, :bg, :glyphs, :solids, :backs)
+
   def initialize(screen)
     @screen = screen
     @glyphs = Glyphs.new
     @cells = {}
-    @raw = {}
-    @smooth = {}
-    @layers = {}
+    @rows = {}
+    @heights = {}
     @textures = Array.new(2) { GL.texture(COLS, ROWS, GL::RGBA8, filter: GL::NEAREST) } +
       [GL.texture(COLS, ROWS, GL::RGBA32F, filter: GL::NEAREST)]
-    @look = ::FFI::MemoryPointer.new(:float, ROWS * COLS * 4)
-    @colors = ::FFI::MemoryPointer.new(:uchar, ROWS * COLS * 4)
+    [0...LIVE.begin, (LIVE.end + 1)...ROWS].each do |rows|
+      cells = screen.cells(rows)
+      upload(describe(rows.begin, cells), heights(rows.begin, cells))
+    end
   end
 
   def textures = [@glyphs.texture, *@textures]
 
-  # Sends to the GPU the state of the screen at this time, from 0 to 30 seconds.
-  def upload(time)
+  # Sends to the GPU the screen at this time, from 0 to 30 seconds.
+  def show(time)
     step, rest = (time / 30.0 * Screen::STEPS + 1e-6).divmod(1)
+    now, soon = [step, step + 1].map { |each| slow_heights(each % Screen::STEPS) }
     step %= Screen::STEPS
-    foreground, background, glyphs, solids, backs = layers(step)
-    now = heights(step)
-    soon = heights((step + 1) % Screen::STEPS)
-    look = Array.new(ROWS * COLS) { |i| [glyphs[i], now[i] + ((soon[i] - now[i]) * rest), solids[i], backs[i]] }
-    @look.write_array_of_float(look.flatten)
-    write(@textures[0], GL::UNSIGNED_BYTE, @colors.write_bytes(foreground))
-    write(@textures[1], GL::UNSIGNED_BYTE, @colors.write_bytes(background))
-    write(@textures[2], GL::FLOAT, @look)
+    upload(@rows[step] ||= describe(LIVE.begin, live(step)), now.zip(soon).map { |a, b| a + ((b - a) * rest) })
     @glyphs.update
-  end
-
-  # The height of every cell in a state.
-  def heights(step)
-    @smooth[step] ||= begin
-      around = (-SLOWNESS..SLOWNESS).map { |i| raw((step + i) % Screen::STEPS) }
-      Array.new(ROWS * COLS) { |i| WEIGHTS.each_index.sum { |k| WEIGHTS[k] * around[k][i] } }
-    end
-  end
-
-  # Colors as RGBA bytes, glyphs, solid characters, and glyphs of the backs.
-  def layers(step)
-    @layers[step] ||= begin
-      cells = cells(step)
-      glyphs = cells.map { |char, styles| @glyphs.index(char, styles.include?(:bold)) }
-      [bytes(cells.map { |cell| cell[2] }), bytes(cells.map(&:last)), glyphs,
-        cells.map { |cell| SOLID.include?(cell[0]) ? 1.0 : 0.0 }, backs(glyphs, cells)]
-    end
   end
 
   private
 
-  def write(texture, type, data)
-    GL.glBindTexture(GL::TEXTURE_2D, texture)
-    GL.glTexSubImage2D(GL::TEXTURE_2D, 0, 0, 0, COLS, ROWS, GL::RGBA, type, data)
+  def upload(rows, heights)
+    look = heights.each_with_index.flat_map { |height, i| [rows.glyphs[i], height, rows.solids[i], rows.backs[i]] }
+    @textures.zip([rows.fg, rows.bg, look.pack("f*")], [GL::UNSIGNED_BYTE, GL::UNSIGNED_BYTE, GL::FLOAT]) do |texture, data, type|
+      GL.glBindTexture(GL::TEXTURE_2D, texture)
+      GL.glTexSubImage2D(GL::TEXTURE_2D, 0, 0, rows.first, COLS, heights.size / COLS, GL::RGBA, type, data)
+    end
+  end
+
+  def live(step) = @cells[step] ||= @screen.live(step)
+
+  def describe(first, cells)
+    glyphs = cells.map { |char, styles| @glyphs.index(char, styles.include?(:bold)) }
+    Rows.new(first, bytes(cells.map { |cell| cell[2] }), bytes(cells.map(&:last)), glyphs,
+      cells.map { |cell| SOLID.include?(cell[0]) ? 1.0 : 0.0 }, backs(first, glyphs, cells))
   end
 
   def bytes(colors) = colors.map { |rgb| (rgb << 8) | 0xff }.pack("N*")
 
-  def cells(step)
-    @cells[step] ||= begin
-      @screen.draw(step)
-      @screen.cells
-    end
-  end
-
   # The back of a wall shows the cells of each word in the opposite order: the
   # word reads from there too.
-  def backs(glyphs, cells)
-    [*2..17, 19].each_with_object(glyphs.dup) do |row, backs|
-      line = (row * COLS...(row + 1) * COLS)
+  def backs(first, glyphs, cells)
+    lines = (0...cells.size).each_slice(COLS).with_index(first).select { |_, row| CODE.cover?(row) || row == LIVE.begin }
+    lines.each_with_object(glyphs.dup) do |(line, _), backs|
       line.chunk_while { |a, b| glyphs[a].positive? && glyphs[b].positive? && cells[a][2] == cells[b][2] }.each do |word|
         word.zip(word.reverse) { |to, from| backs[to] = glyphs[from] }
       end
     end
   end
 
-  def raw(step)
-    @raw[step] ||= begin
-      cells = cells(step)
-      heights = ground.dup
-      picture(cells, heights)
-      prompt(cells, heights)
-      spectrum(cells, heights)
-      heights
+  # The heights of the LIVE rows.
+  def slow_heights(step)
+    @heights[step] ||= begin
+      around = (-SLOWNESS..SLOWNESS).map { |i| live_heights((step + i) % Screen::STEPS) }
+      around.transpose.map { |heights| heights.zip(WEIGHTS).sum { |height, weight| height * weight } }
     end
   end
 
-  # What does not change: the bars, the borders and the code.
-  def ground
-    @ground ||= begin
-      cells = cells(0)
-      heights = Array.new(ROWS * COLS, 0.0)
-      [0, ROWS - 1].each { |row| heights.fill(2.2, row * COLS, COLS) }
-      (1..18).each do |row|
-        COLS.times do |col|
-          char = cells[(row * COLS) + col][0]
-          heights[(row * COLS) + col] = (row == 1 || row == 18) ? edge(char) : code(cells, row, col)
-        end
+  def live_heights(step)
+    (@live_heights ||= {})[step] ||= begin
+      cells = live(step)
+      columns = cells.drop(COLS).each_slice(COLS).to_a.transpose.map { |column| column.count { |cell| cell[0] != " " } }
+      cells.each_with_index.map { |cell, i| (i < COLS) ? prompt(cell) : bar(cell, columns[i % COLS]) }
+    end
+  end
+
+  def prompt((char, _, _, bg)) = ((char == " ") ? 0.0 : 3.0) + ((bg == 0xffffff) ? 1.5 : 0.0)
+
+  def bar((char, *), size) = (char == " ") ? 0.0 : 1.0 + size
+
+  # The heights of the rows that do not change.
+  def heights(first, cells)
+    cells.each_slice(COLS).with_index(first).flat_map do |line, row|
+      line.each_with_index.map do |cell, col|
+        next 2.2 if row.zero? || row == ROWS - 1
+        next edge(cell[0]) unless CODE.cover?(row)
+
+        PICTURE.cover?(col) ? picture(cell) : code(line, row, col)
       end
-      heights
     end
   end
 
@@ -142,42 +134,23 @@ class Blocks
     BORDER.include?(char) ? 1.1 : 2.4
   end
 
-  def code(cells, row, col)
-    return 0.0 if cells[(row * COLS) + col][0] == " " || PICTURE.cover?(col)
+  def code(line, row, col)
+    return 0.0 if line[col][0] == " "
 
     start = col
-    start -= 1 while start.positive? && cells[(row * COLS) + start - 1][0] != " "
-    return 1.1 if BORDER.include?(cells[(row * COLS) + start][0])
+    start -= 1 while start.positive? && line[start - 1][0] != " "
+    return 1.1 if BORDER.include?(line[start][0])
 
     (start < 3) ? 1.8 : WORDS.fetch(row).fetch(start)
   end
 
-  def picture(cells, heights)
-    (2..17).each do |row|
-      PICTURE.each do |col|
-        char, _, fg, bg = cells[(row * COLS) + col]
-        half = char == "▀"
-        shade = half ? (light(fg) + light(bg)) / 2 : light(bg)
-        heights[(row * COLS) + col] = (half || bg != Screen::PANEL) ? 2.5 + (9.0 * shade) : 0.0
-      end
-    end
+  def picture((char, _, fg, bg))
+    return 2.5 + (4.5 * (light(fg) + light(bg))) if char == "▀"
+
+    (bg == Screen::PANEL) ? 0.0 : 2.5 + (9.0 * light(bg))
   end
 
   def light(rgb) = (((rgb >> 16) * 0.3) + (((rgb >> 8) & 0xff) * 0.6) + ((rgb & 0xff) * 0.1)) / 255
-
-  def prompt(cells, heights)
-    COLS.times do |col|
-      char, _, _, bg = cells[(19 * COLS) + col]
-      heights[(19 * COLS) + col] = ((char == " ") ? 0.0 : 3.0) + ((bg == 0xffffff) ? 1.5 : 0.0)
-    end
-  end
-
-  def spectrum(cells, heights)
-    COLS.times do |col|
-      filled = (20..28).select { |row| cells[(row * COLS) + col][0] != " " }
-      filled.each { |row| heights[(row * COLS) + col] = 1.0 + filled.size }
-    end
-  end
 end
 
 # The characters in an array of textures, one layer each. Blocks and lines fill
@@ -187,13 +160,14 @@ class Glyphs
   HEIGHT = 192
   LAYERS = 128
   LINE = 10
-  FONT = File.join(Dir.home, ".local/share/fonts/FiraCode/FiraCodeNerdFontMono-%s.ttf")
+  SIZE = 160 # of the font: a character of a monospace font is about 0.6 times as wide
   BASELINE = 150
+  FONTS = "FiraCode Nerd Font Mono,FiraCode Nerd Font,Fira Code,monospace" # the first one of the system
 
   attr_reader :texture
 
   def initialize
-    @faces = {false => "Medium", true => "Bold"}.transform_values { |weight| FreeType::Face.new(format(FONT, weight), 160) }
+    @faces = {false => "medium", true => "bold"}.transform_values { |weight| face(weight) }
     @indices = {[" ", false] => 0}
     @texture = GL.create(:Textures)
     bind
@@ -225,6 +199,19 @@ class Glyphs
     @changed = false
   end
 
+  private
+
+  def face(weight)
+    path, index = IO.popen(["fc-match", "-f", "%{file}\n%{index}", "#{FONTS}:#{weight}"], &:readlines)
+    raise Unsupported, "fontconfig finds no monospace font" unless index
+
+    FreeType::Face.new(path.chomp, index.to_i, SIZE)
+  rescue Errno::ENOENT
+    raise Unsupported, "the program fc-match of fontconfig is missing"
+  end
+
+  def bind = GL.glBindTexture(GL::TEXTURE_2D_ARRAY, @texture)
+
   # One byte of coverage per pixel, from the first row.
   def draw(char, bold)
     x0 = (WIDTH - LINE) / 2
@@ -235,13 +222,9 @@ class Glyphs
     when "─" then fill { |_, y| (y0...y0 + LINE).cover?(y) }
     when "│" then fill { |x, _| (x0...x0 + LINE).cover?(x) }
     when "╭", "╮", "╰", "╯" then corner(char, x0, y0)
-    else text(char, bold)
+    else text(char, @faces.fetch(bold))
     end
   end
-
-  private
-
-  def bind = GL.glBindTexture(GL::TEXTURE_2D_ARRAY, @texture)
 
   def fill = Array.new(WIDTH * HEIGHT) { |i| yield(i % WIDTH, i / WIDTH) ? 255 : 0 }.pack("C*")
 
@@ -259,16 +242,17 @@ class Glyphs
     end
   end
 
-  def text(char, bold)
-    rows, left, top = @faces.fetch(bold).bitmap(char)
+  # The part of the character inside the cell.
+  def text(char, face)
+    rows, left, top = face.bitmap(char)
     image = "\0".b * (WIDTH * HEIGHT)
+    from = [-left, 0].max
     rows.each_with_index do |row, i|
       y = BASELINE - top + i
-      next unless (0...HEIGHT).cover?(y)
+      size = [WIDTH - left, row.bytesize].min - from
+      next unless (0...HEIGHT).cover?(y) && size.positive?
 
-      from = [-left, 0].max
-      part = row.byteslice(from, [WIDTH - left - from, row.bytesize - from].min)
-      image[((y * WIDTH) + left + from), part.bytesize] = part
+      image[(y * WIDTH) + left + from, size] = row.byteslice(from, size)
     end
     image
   end
