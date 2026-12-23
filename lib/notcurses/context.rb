@@ -404,12 +404,15 @@ module Notcurses
     #   subito l'apertura passa da 1,7 a 2,2 ms (mediane); con altri thread
     #   Ruby che calcolano di più, perché ogni attesa cede il GVL: con uno da
     #   0,3 a 0,8 secondi, con tre da 0,9 a 2,4. Limiti: un Esc e un altro
-    #   tasto battuti durante l'init entro 50 ms diventano Alt+tasto; un
-    #   processo figlio lanciato durante l'init eredita il pty come stdin; con
-    #   un init fallito, o se notcurses resta fermo più di 5 secondi alla fine
-    #   dell'init, i tasti battuti nel frattempo si possono perdere;
-    #   la funzione raw +notcurses_get_blocking+ chiamata prima del primo tasto
-    #   non torna, perché tiene il GVL ({#get} sì). false = l'init legge
+    #   tasto battuti durante l'init entro 50 ms diventano Alt+tasto; una
+    #   risposta tagliata dopo il primo o il secondo byte, con il resto più di
+    #   50 ms dopo, arriva a notcurses in due pezzi, con gli effetti detti
+    #   sopra; un processo figlio lanciato durante l'init eredita il pty come
+    #   stdin; con un init fallito, o se notcurses resta fermo più di 5 secondi
+    #   alla fine dell'init, i tasti battuti nel frattempo si possono perdere;
+    #   le funzioni raw che aspettano il terminale e tengono il GVL (per
+    #   esempio +notcurses_get_blocking+ e +ncdirect_get_blocking+), chiamate
+    #   prima del primo tasto, non tornano ({#get} sì). false = l'init legge
     #   direttamente il terminale, come notcurses. Dopo l'init il difetto
     #   resta: vedi "Sequenze spezzate" nella descrizione della classe
     # Con un terminale vero l'init attende (senza timeout) la risposta del

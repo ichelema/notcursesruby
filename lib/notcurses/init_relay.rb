@@ -46,7 +46,9 @@ module Notcurses
   class InitRelay
     # Secondi di attesa per il resto di un Esc da solo, o di un introduttore di
     # 2 byte: possono essere un tasto (Esc, Alt+[). Una sequenza incompleta più
-    # lunga è di sicuro una risposta, e aspetta il suo resto.
+    # lunga è di sicuro una risposta, e aspetta il suo resto. Una risposta
+    # tagliata lì, con il resto più tardi, passa quindi in due pezzi: limite
+    # scritto nello YARD di {Context#initialize}.
     HOLD = 0.05
     # Byte di una scrittura nel pty: oltre 2048 il kernel la divide.
     BLOCK = 1024
