@@ -36,7 +36,10 @@ committare: segnala all'utente che la chiusura resta da fare.
    lo sceglie l'utente. Una issue chiusa fuori dai lotti esce dall'ordine e da «Gruppi».
 5. Committa i file di `memory/` dei passi 2–4 con `docs(memory): lotto <n> ... [skip ci]`.
 6. Fai il retain in Hindsight, con il formato di `.claude/skills/hindsight-notcursesruby/SKILL.md`,
-   compreso il paragrafo «Stato del lavoro».
+   compreso il paragrafo «Stato del lavoro». Se fallisce con `credit_balance_exhausted`, non
+   riprovare: salva il testo in `~/.claude/tmp/retain-notcursesruby/lotto-<n>.md` e scrivi in
+   `handoff.md`, sotto «Decisioni che servono all'utente» e non nel «Prossimo passo», che il retain
+   si rifà con quel testo solo dopo che l'utente ha confermato la ricarica dei crediti OpenAI.
 7. Riscrivi `handoff.md` (sezione «Come scrivere handoff.md» qui sotto).
 8. Se il lotto chiude una fase di `memory/workflow/piano.md`, proponi all'utente il rilascio in una
    riga (`CLAUDE.md`, «Rilascio»). Non avviarlo: parte solo quando l'utente lo chiede.
