@@ -30,20 +30,14 @@ From the root of the repository:
 ruby -Ilib examples/video/app.rb [file or URL]
 ```
 
-Without a file it plays a part of *The Big Swallow* (1901) by James Williamson, which is in the public domain. There is no sound: notcurses reads only the images.
+Without a file it plays [`inside_the_terminal.webm`](inside_the_terminal.webm), 30 seconds in 3D: a notcurses screen comes off the plane, and each of its cells becomes a block with its character and its color, then a tile of a ruby. The first frame is also the last. The example [inside_the_terminal](../inside_the_terminal) draws the same show live, and makes this file.
 
-[`inside_the_terminal.webm`](inside_the_terminal.webm) is a second video, 30 seconds in 3D: a notcurses screen comes off the plane, and each of its cells becomes a block with its character and its color. The first frame is also the last. [`tools/inside_the_terminal`](../../tools/inside_the_terminal) has the program that makes it.
-
-```sh
-ruby -Ilib examples/video/app.rb examples/video/inside_the_terminal.webm
-```
-
-A video in pixels is a lot of data. notcurses compresses it only in Kitty itself, not in Ghostty nor inside Zellij. For *The Big Swallow*, which has 16 frames per second:
+A video in pixels is a lot of data. notcurses compresses it only in Kitty itself, not in Ghostty nor inside Zellij. For *Inside the terminal*, which has 24 frames per second:
 
 | Image | Kitty | Kitty with Zellij |
 | --- | --- | --- |
-| 640x480 | 3 MB per second | 26 MB per second |
-| 960x720 | 4 MB per second | 59 MB per second |
+| 640x480 | 11 MB per second | 39 MB per second |
+| 960x720 | 21 MB per second | 88 MB per second |
 
 Over SSH too much data fills the connection and stops the whole session: leave Zellij, or press ↓ or b. When the terminal is slow, the player skips frames.
 

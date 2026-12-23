@@ -151,6 +151,7 @@ ruby -Ilib examples/demo/app.rb
 | [markdown](examples/markdown) | a Markdown viewer with highlighted Ruby code and inline images |
 | [video](examples/video) | a video player for every format that FFmpeg reads |
 | [the_big_swallow](examples/the_big_swallow) | a show in five acts, with a film of 1901 |
+| [inside_the_terminal](examples/inside_the_terminal) | the cells of a screen as blocks in 3D, drawn live by the GPU |
 | [menu](examples/menu), [selector](examples/selector), [multiselect](examples/multiselect), [tabbed](examples/tabbed), [tree](examples/tree) | one widget each |
 
 ## Performance
