@@ -208,6 +208,19 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(read_once).to eq("x") # la pompa del padre gira ancora
     end
 
+    it "in un figlio di fork close chiude le copie dei fd, senza aspettare il thread del padre" do
+      start
+      pid = fork do
+        @relay.close
+        exit!(@relay.instance_variable_get(:@ios).count { |io| !io.closed? })
+      ensure
+        exit!(99) # un'eccezione: senza gli hook at_exit di rspec
+      end
+      expect(Process.wait2(pid).last.exitstatus).to eq(0)
+      @keyboard.write("x")
+      expect(read_once).to eq("x") # la pompa del padre gira ancora
+    end
+
     it "dopo finish, se nessuno aspetta sul pty, il thread finisce da solo" do
       start
       @relay.finish(true)
