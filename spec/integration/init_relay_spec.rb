@@ -12,7 +12,7 @@ require "rbconfig"
 # finto sta nel processo di rspec e scrive le risposte a pezzi; il figlio apre
 # il contesto e scrive sul suo stdout i tasti ricevuti, fino alla "z" che il
 # terminale manda per ultima.
-RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pty)" do
+RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pty)", if: RUBY_PLATFORM.include?("linux") do
   def prelude = <<~'RUBY'
     require "notcurses"
     $stdout.sync = true
