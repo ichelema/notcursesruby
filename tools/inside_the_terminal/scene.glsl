@@ -1,8 +1,8 @@
-// Shaders of the video "Inside the terminal". render.py splits this file at
+// Shaders of the video "Inside the terminal". render.rb splits this file at
 // the lines "//@ NAME" and puts "common" before every other part.
 
 //@ common
-#version 430 core
+#version 330 core
 #define PI 3.14159265
 #define PLANES 25
 
@@ -44,9 +44,9 @@ in vec4 in_c01;
 in vec4 in_c23;
 in vec4 in_rnd;
 in vec3 in_delay;    // wave, gather, return
-in vec3 in_fg;
-in vec3 in_bg;
-in vec4 in_look;     // glyph, height, solid, glyph of the back
+uniform sampler2D u_cell_fg;    // one pixel per cell of the screen
+uniform sampler2D u_cell_bg;
+uniform sampler2D u_cell_look;  // glyph, height, solid, glyph of the back
 
 out vec3 v_pos;
 out vec3 v_normal;
@@ -78,7 +78,11 @@ float ease(float x) { x = sat(x); return x * x * x * (x * (x * 6.0 - 15.0) + 10.
 uniform vec4 u_gemquat;
 
 void main() {
-  vec2 cell = vec2(gl_InstanceID % 80, gl_InstanceID / 80);
+  ivec2 at = ivec2(gl_InstanceID % 80, gl_InstanceID / 80);
+  vec3 in_fg = texelFetch(u_cell_fg, at, 0).rgb;
+  vec3 in_bg = texelFetch(u_cell_bg, at, 0).rgb;
+  vec4 in_look = texelFetch(u_cell_look, at, 0);
+  vec2 cell = vec2(at);
   vec2 center = vec2(cell.x + 0.5 - 40.0, (30.0 - (cell.y + 0.5) * 2.0) * u_spread);
 
   float w = u_rise - in_delay.x;
