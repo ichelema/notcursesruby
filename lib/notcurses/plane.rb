@@ -2478,6 +2478,9 @@ module Notcurses
     # un testo di più righe porta prima lo stdplane alle dimensioni del
     # terminale, senza scrivere sul terminale, e va a capo per quella larghezza:
     # i controlli del testo vengono prima, e di nuovo se la larghezza cambia.
+    # Se il terminale cambia dimensione durante la scrittura, il render di uno
+    # scroll ridimensiona lo stdplane a metà del testo: alcune righe si possono
+    # perdere o finire fuori ordine (bug di notcurses 3.0.18, vedi la classe).
     #
     # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
     # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
