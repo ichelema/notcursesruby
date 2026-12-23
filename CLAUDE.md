@@ -269,6 +269,7 @@ scartati e trappole che non stanno nel repository. Per il formato completo caric
   {
     "query": "<issue, file e componenti del lotto>",
     "budget": "high",
+    "max_tokens": 2500,
     "tags": ["claude-code", "repo:notcursesruby"],
     "tags_match": "any"
   }
