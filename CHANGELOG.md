@@ -190,6 +190,12 @@ All notable changes to notcursesruby. The format is based on
   enough. `on_resize` runs only if the size is different from the last one drawn. Until then the screen does not
   change, but the keys and the clicks still reach the components. A handler that calls `Context#render` or
   `Context#refresh` itself gets `TerminalTooSmallError`.
+- Aligned text that fits in the row no longer renders before the write on a scrolling standard plane: `Plane#puttext`,
+  and `Plane#putstr` and `#printf` with `align:` (ICH-622). The wrap was predicted from the column of the cursor, not
+  from the column of the text, so `puttext` could render before each row. If the terminal became narrower after the last
+  render, the text is now written with the sizes of that render, like `putstr` with `x:` and like the other planes, and
+  the next render cuts it; before, it could raise `PlaneError`. A text wider than the plane still renders first, so it is
+  accepted if the terminal became wider.
 
 ### Known limitations
 

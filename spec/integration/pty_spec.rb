@@ -3710,21 +3710,43 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       RUBY
     end
 
-    # La seconda riga parte dalla colonna lasciata dalla prima: lo stdplane faceva il render lì, con la prima già scritta
-    it "puttext di due righe che entrano nel piano non scrive la prima, e una riga sola che entra si scrive" do
-      expect_small(<<~'RUBY', "left: TerminalTooSmallError, invariato", "center: TerminalTooSmallError, invariato", "una riga: ok")
+    # Lo stdplane di 20 righe: due righe dalla 18 entrano, e il C non disegna; dalla 19 il piano scorre
+    it "puttext controlla il terminale solo se fa scorrere il piano, prima della prima riga e con il cursore ovunque" do
+      expect_small(<<~'RUBY', *["entra: ok", "scorre: TerminalTooSmallError, invariato"] * 2)
         Notcurses::Context.open(**OPTS) do |nc|
           std = nc.stdplane
           std.scrolling = true
           nc.render
-          state = -> { [std.dims, std.cursor, std.contents] }
-          before = state.call
           slave.winsize = [3, 5]
-          %i[left center].each do |align|
-            error = try.call { std.puttext("#{'a' * 60} #{'b' * 60}", y: 0, align: align) }
-            say.call("#{align}: #{error}, #{state.call == before ? 'invariato' : 'cambiato'}")
+          [0, 73].each do |x|
+            std.move_cursor(10, x)
+            say.call("entra: #{try.call { std.puttext("#{'a' * 60} #{'b' * 60}", y: 18, align: :center) }}")
+            std.move_cursor(10, x)
+            before = [std.dims, std.cursor, std.contents]
+            error = try.call { std.puttext("#{'c' * 60} #{'d' * 60}", y: 19) }
+            say.call("scorre: #{error}, #{[std.dims, std.cursor, std.contents] == before ? 'invariato' : 'cambiato'}")
           end
-          say.call("una riga: #{try.call { std.puttext('a' * 60, y: 0) }}")
+        end
+      RUBY
+    end
+
+    # Un testo allineato che entra non va a capo: si scrive con le misure dell'ultimo render, come putstr con x: e come
+    # su un piano che non scorre. Uno che non entra fa ancora il render prima, e in un terminale allargato si scrive.
+    it "un testo allineato si scrive con le misure dell'ultimo render; se non entra, prima si aggiornano" do
+      expect_small(<<~'RUBY', "ristretto: ok 20x74, poi 20x54 54", "allargato: ok 20x94", "troppo largo: PlaneError 20x94")
+        Notcurses::Context.open(**OPTS) do |nc|
+          std = nc.stdplane
+          std.scrolling = true
+          nc.render
+          std.move_cursor(0, 73)
+          slave.winsize = [24, 60]
+          result = try.call { std.puttext('a' * 60, y: 1) }
+          before = std.dims.join('x')
+          nc.render
+          say.call("ristretto: #{result} #{before}, poi #{std.dims.join('x')} #{std.contents(y: 1, rows: 1).count('a')}")
+          slave.winsize = [24, 100]
+          say.call("allargato: #{try.call { std.putstr('b' * 90, y: 2, align: :right) }} #{std.dims.join('x')}")
+          say.call("troppo largo: #{try.call { std.putstr('c' * 95, y: 3, align: :left) }} #{std.dims.join('x')}")
         end
       RUBY
     end

@@ -2493,8 +2493,8 @@ module Notcurses
     #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
     #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
     #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
+    # @raise [TerminalTooSmallError] se il testo fa scorrere lo stdplane e il
+    #   terminale è più piccolo dei margini del contesto (prima di scrivere)
     # @raise [Exception] l'eccezione di un callback Ruby di resize
     # @raise [ClosedError] se il piano è chiuso
     def puttext(text, y: nil, align: :left)
@@ -2539,10 +2539,8 @@ module Notcurses
 
           plan
         end
-        # prima della prima riga, anche se il testo entra: una riga dopo la prima può fare il render, perché la
-        # previsione dell'a capo parte dalla colonna in cui finisce quella prima, e la troverebbe già scritta. Con una
-        # riga sola il controllo di write_text! o di scroll_lines! viene già prima della scrittura
-        @context.check_margins! if lines.size > 1 && scrolling_stdplane?(state)
+        # prima della prima riga: lo scroll la controllerebbe con il testo già scritto a metà
+        @context.check_margins! if row + lines.size > rows && scrolling_stdplane?(state)
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
@@ -4647,8 +4645,11 @@ module Notcurses
       # puntatore non gira codice di x (ICH-773)
       raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
 
+      # con align: il testo parte da una colonna che lo contiene, non dal cursore: se non è più largo del piano non va a
+      # capo e il render non serve (ICH-622). Se è più largo text_target! lo rifiuta, ma dopo il render: il terminale può
+      # essersi allargato
       sync_scrolling_stdplane!(ptr, state) do
-        str.include?("\n") || total > state.cols - (x || state.cursor[1])
+        str.include?("\n") || total > state.cols - (align ? 0 : x || state.cursor[1])
       end
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
         Notcurses.strwidth(graphemes ? graphemes.first : str[0])
