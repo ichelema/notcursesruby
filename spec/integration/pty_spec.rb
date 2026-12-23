@@ -3531,13 +3531,13 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
 
     # Esegue lo script in un processo figlio e confronta le righe che scrive.
     def expect_small(body, *lines)
-      out, status, timed_out = run_child(small_terminal_script(body), timeout: 30)
+      out, status, timed_out = run_child(small_terminal_script(body), timeout: 30, env: {"COLORTERM" => "truecolor"}) # can_fade?
       expect(timed_out).to be(false), out
       expect(out.lines(chomp: true)).to eq([*lines, "fine"])
       expect(status.exitstatus).to eq(0), out
     end
 
-    calls = %w[render refresh render_pile scrollup scrollup_child putstr puttext hline putegc putc stream]
+    calls = %w[render refresh render_pile scrollup scrollup_child putstr printf puttext hline putegc putc stream fadeout fadein pulse]
 
     [[3, 5], [3, 80], [24, 5]].each do |size|
       it "a #{size.join("x")} ogni chiamata che disegna solleva TerminalTooSmallError senza cambiare lo stdplane" do
@@ -3549,15 +3549,20 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
             pile = nc.create_pile(rows: 2, cols: 4)
             low = std.create_child(rows: 3, cols: 5, y: 19, x: 0)
             film = std.create_child(rows: 4, cols: 8, y: 0, x: 40)
+            glow = std.create_child(rows: 1, cols: 8, y: 6, x: 40)
             text = (['riga'] * 40).join("\n")
             calls = {
               render: -> { nc.render }, refresh: -> { nc.refresh }, render_pile: -> { pile.render_pile },
               scrollup: -> { std.scrollup }, scrollup_child: -> { std.scrollup_child(low) },
-              putstr: -> { std.putstr("a\nb", y: 0, x: 0) }, puttext: -> { std.puttext(text, y: 0) },
+              putstr: -> { std.putstr("a\nb", y: 0, x: 0) }, printf: -> { std.printf("a\n%s", 'b', y: 0, x: 0) },
+              puttext: -> { std.puttext(text, y: 0) },
               hline: -> { std.hline('-', 100, y: 0, x: 0) },
               putegc: -> { std.putegc('a') }, putc: -> { std.putc(Notcurses::Cell.new(egc: 'a')) },
-              stream: -> { Notcurses::Visual.from_file(MKV) { |v| v.stream(plane: film, blitter: :ascii, timescale: 0.01) } }
+              stream: -> { Notcurses::Visual.from_file(MKV) { |v| v.stream(plane: film, blitter: :ascii, timescale: 0.01) } },
+              fadeout: -> { glow.fadeout(0.01) }, fadein: -> { glow.fadein(0.01) }, pulse: -> { glow.pulse(0.01) { :stop } }
             }
+            glow.set_fg_rgb(200, 200, 200)
+            glow.putstr('ciao')
             std.putstr('x' * 74, y: 5, x: 0) # il cursore oltre l'ultima colonna: putegc e putc vanno a capo
             nc.render
             state = -> { [std.dims, std.cursor, std.contents] }

@@ -36,9 +36,11 @@ module Notcurses
   #
   # Il controllo viene subito prima della chiamata C, che rilegge il terminale da
   # sola pochi microsecondi dopo. Se in quel tempo scende sotto i margini una
-  # sola misura, il render e il refresh sollevano lo stesso errore. Se scendono
-  # sotto tutte e due, il processo può ancora abortire: serve un resize che le
-  # porti sotto insieme, in quell'istante. Il tempo è più lungo in due casi:
+  # sola misura, il render e il refresh sollevano lo stesso errore, purché il
+  # sistema neghi al C i circa 64 GiB che chiede: se li concede, il C comincia a
+  # riempirli. Se scendono sotto tutte e due, il processo può ancora abortire:
+  # serve un resize che le porti sotto insieme, in quell'istante. Il tempo è più
+  # lungo in due casi:
   # - con no_winch_sighandler: false, perché dopo un resize il C rilegge le
   #   misure alla fine del frame (render.c:1538-1541);
   # - con una {Plane#hline} che va a capo più volte sullo stdplane che scorre,
