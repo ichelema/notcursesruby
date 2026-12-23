@@ -146,6 +146,7 @@ ruby -Ilib examples/demo/app.rb
 | Example | Shows |
 | --- | --- |
 | [demo](examples/demo) | a `Notcurses::UI` application: form, list, log, clock, and dialog |
+| [monitor](examples/monitor) | a system monitor for Linux: charts, and the processes to sort and stop |
 | [cli](examples/cli) | CLI mode: a menu and steps updated in place |
 | [direct](examples/direct) | direct mode: styles, gradients, a box, a progress bar, and an image |
 | [gradient](examples/gradient) | gradients in pixels and in half-block cells |

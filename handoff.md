@@ -13,10 +13,10 @@ Aggiornato il 2026-12-23. Questo file dice solo cosa fare nella prossima session
 - Issue entrate nel piano con la chiusura del lotto 71: ICH-820 (Bug Medium, prossimo lotto), ICH-821 e ICH-823 in fondo
   al blocco di `plane.rb` e `context.rb`, ICH-819 in fondo al blocco di `direct.rb`.
 - Ultima versione rilasciata: `v0.2.3` del 2026-12-19. `[Unreleased]` di `CHANGELOG.md` ha voci non rilasciate: in
-  `Added` gli esempi `video`, `the_big_swallow` e `inside_the_terminal`; in `Changed` una cartella per ogni esempio, le
-  copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-789, ICH-737, ICH-745,
-  ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759, ICH-760, ICH-792, ICH-816 e una parte di ICH-622; in
-  `Known limitations` i limiti di un bitmap spostato (ICH-760) e del controllo dei margini (ICH-816).
+  `Added` gli esempi `video`, `the_big_swallow`, `inside_the_terminal` e `monitor`; in `Changed` una cartella per
+  ogni esempio, le copie congelate di `Cell` (ICH-794) e l'aspetto di `UI::Button`; in `Fixed` ICH-780, ICH-789,
+  ICH-737, ICH-745, ICH-669, ICH-639, ICH-683, ICH-794, ICH-734, ICH-759, ICH-760, ICH-792, ICH-816 e una parte
+  di ICH-622; in `Known limitations` i limiti di un bitmap spostato (ICH-760) e del controllo dei margini (ICH-816).
 
 ## Prossimo passo
 
