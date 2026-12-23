@@ -30,17 +30,19 @@ class Renderer
     GL.check!("the start")
   end
 
-  # The size of the frames, in pixels. The scene is always 4:3.
-  def resize(width, height)
+  # The size of the frames in pixels, and the shape of the image that they fill:
+  # the pixels are not always square.
+  def resize(width, height, aspect: width.fdiv(height))
     @width = width
     @height = height
-    [@mirror, @many, @one, @sum, @image, @out, *@pyramid].compact.each(&:delete)
+    @aspect = aspect
+    [@mirror, @many, @one, @sum, @image, @final_image, @out, *@pyramid].compact.each(&:delete)
     create_targets(width * 2, height * 2)
     @pixels = ::FFI::MemoryPointer.new(:uchar, width * height * 4)
     GL.check!("the size #{width}x#{height}")
   end
 
-  # The bytes of the frame at a time from 0 to 30 seconds: RGBA, from the last
+  # The bytes of the frame at a time from 0 to 30 seconds: RGBA, from the first
   # row. samples: images for the motion blur.
   def frame(time, samples:)
     @blocks.show(time)
@@ -121,7 +123,7 @@ class Renderer
     @sum = GL::Target.new(*big, GL::RGBA32F)
     @image = GL::Target.new(@width, @height, GL::RGBA32F)
     @pyramid = (1..7).map { |i| GL::Target.new([@width >> i, 1].max, [@height >> i, 1].max, GL::RGBA16F) }
-    @out = GL::Target.new(@width, @height, GL::RGBA8, texture: false)
+    @final_image, @out = Array.new(2) { GL::Target.new(@width, @height, GL::RGBA8, texture: false) }
     GL.glBindTexture(GL::TEXTURE_2D, @mirror.texture)
     GL.glTexParameteri(GL::TEXTURE_2D, GL::TEXTURE_MIN_FILTER, GL::LINEAR_MIPMAP_LINEAR)
     GL.glTexParameteri(GL::TEXTURE_2D, GL::TEXTURE_MAX_LEVEL, 6)
@@ -161,9 +163,7 @@ class Renderer
       quad(@floor) if @floor_visible
     end
     boxes(@cell)
-    GL.glBindFramebuffer(GL::READ_FRAMEBUFFER, @many.id)
-    GL.glBindFramebuffer(GL::DRAW_FRAMEBUFFER, @one.id)
-    GL.glBlitFramebuffer(0, 0, @many.width, @many.height, 0, 0, @many.width, @many.height, GL::COLOR_BUFFER_BIT, GL::NEAREST)
+    blit(@many, @one, 0, @one.height)
     @copy.set(weight: 1.0 / samples)
     add { draw(@copy, @sum, image: @one) }
   end
@@ -172,7 +172,7 @@ class Renderer
   def camera(time, jitter = [0.0, 0.0])
     *place, fov = Story.camera(time)
     eye, target, up = place.each_slice(3).to_a
-    projection = Story.perspective(fov)
+    projection = Story.perspective(fov, @aspect)
     shift = [2 * jitter[0] / (@width * 2), 2 * jitter[1] / (@height * 2)]
     shift.each_with_index { |by, row| projection[row] = Vec.add(projection[row], Vec.scale(projection[3], by)) }
     matrix = Vec.multiply(projection, Story.look_at(eye, target, up))
@@ -193,14 +193,23 @@ class Renderer
       draw(@down, to, image: from)
     end
     add { @pyramid.reverse.each_cons(2) { |from, to| draw(@up, to, image: from) } }
-    draw(@final, @out, image: @image, bloom: @pyramid[0])
+    draw(@final, @final_image, image: @image, bloom: @pyramid[0])
   end
 
+  # OpenGL starts from the last row: the copy turns the image upside down.
   def read
+    blit(@final_image, @out, @height, 0)
     @out.use
     GL.glReadPixels(0, 0, @width, @height, GL::RGBA, GL::UNSIGNED_BYTE, @pixels)
     GL.check!("a frame")
     @pixels.read_bytes(@pixels.size)
+  end
+
+  # Copies an image between two rows of the target.
+  def blit(from, to, first, last)
+    GL.glBindFramebuffer(GL::READ_FRAMEBUFFER, from.id)
+    GL.glBindFramebuffer(GL::DRAW_FRAMEBUFFER, to.id)
+    GL.glBlitFramebuffer(0, 0, from.width, from.height, 0, first, to.width, last, GL::COLOR_BUFFER_BIT, GL::NEAREST)
   end
 
   def boxes(program)

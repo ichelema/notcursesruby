@@ -37,9 +37,8 @@ class Movie
 
   private
 
-  # OpenGL starts from the last row: vflip.
   def draw(master)
-    input = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "#{WIDTH}x#{HEIGHT}", "-r", FPS.to_s, "-i", "-", "-vf", "vflip"]
+    input = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "#{WIDTH}x#{HEIGHT}", "-r", FPS.to_s, "-i", "-"]
     output = ["-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0", master]
     IO.popen(["ffmpeg", "-y", "-loglevel", "error", *input, *output], "wb") do |pipe|
       FRAMES.times do |index|
