@@ -74,7 +74,12 @@ module Notcurses
     Util.watch_init(ctx.pending_init, $!)
     # anche un contesto già chiuso per le chiamate nuove: close esegue lo stop rimasto in attesa, se nessuna
     # operazione è in corso
-    ctx.close
+    begin
+      ctx.close
+    ensure
+      # con lo stop ancora in attesa l'uscita aspetterebbe il thread (InitRelay#wake); con l'init in corso serve ancora
+      ctx.init_relay&.close unless ctx.pending_init
+    end
   rescue => e
     warn "notcurses: chiusura del contesto all'uscita fallita: #{e.message}"
   end
@@ -197,6 +202,14 @@ module Notcurses
   # terminale è in modalità cbreak e l'input non letto viene scartato da
   # {#close}. termtype: cambia ENV['TERM'] in modo permanente (il wrapper lo
   # ripristina solo se l'init fallisce).
+  #
+  # Sequenze spezzate: notcurses vuole ogni sequenza di escape in una sola
+  # lettura. Durante l'init ci pensa il wrapper (reassemble_replies: di
+  # {#initialize}); dopo, una freccia o un report del mouse che arrivano in
+  # due pezzi (per esempio da una rete lenta) diventano i tasti Esc, +[+ e i
+  # caratteri che seguono, e la sequenza dopo, se è più corta, può far fallire
+  # un assert di notcurses 3.0.18 (in.c:2229), che ferma il processo. Il mouse
+  # acceso ({#mice_enable}) aumenta le sequenze, e quindi il rischio.
   #
   # Resize del terminale: con il default no_winch_sighandler: true notcurses
   # non installa un gestore di SIGWINCH; {#render} e {#refresh} leggono
@@ -379,6 +392,29 @@ module Notcurses
     #   dopo l'EGC che va a capo: vedi {Plane#putstr}. false =
     #   la scrittura tiene il GVL: gli altri thread Ruby restano fermi fino
     #   alla sua fine
+    # @param reassemble_replies [Boolean] true (default) = durante l'init il
+    #   wrapper ricompone le risposte del terminale spezzate fra due letture
+    #   (ICH-820). notcurses 3.0.18 le prende per tasti mai premuti (un Esc e
+    #   +]4;…;rgb:…+), oppure un suo assert ferma il processo; se è spezzata la
+    #   risposta a DA1, new non torna mai. Il fd 0 è un pty interno fino alla
+    #   fine dell'init, poi torna il terminale; un thread interno resta in
+    #   attesa del primo dato del terminale, o di {#close}. Solo su Linux con
+    #   MRI e con stdin su un terminale: altrove, o se il pty non si apre,
+    #   l'init legge il terminale come con false. Con un terminale che risponde
+    #   subito l'apertura passa da 1,7 a 2,2 ms (mediane); con altri thread
+    #   Ruby che calcolano di più, perché ogni attesa cede il GVL: con uno da
+    #   0,3 a 0,8 secondi, con tre da 0,9 a 2,4. Limiti: un Esc e un altro
+    #   tasto battuti durante l'init entro 50 ms diventano Alt+tasto; una
+    #   risposta tagliata dopo il primo o il secondo byte, con il resto più di
+    #   50 ms dopo, arriva a notcurses in due pezzi, con gli effetti detti
+    #   sopra; un processo figlio lanciato durante l'init eredita il pty come
+    #   stdin; con un init fallito, o se notcurses resta fermo più di 5 secondi
+    #   alla fine dell'init, i tasti battuti nel frattempo si possono perdere;
+    #   le funzioni raw che aspettano il terminale e tengono il GVL (per
+    #   esempio +notcurses_get_blocking+ e +ncdirect_get_blocking+), chiamate
+    #   prima del primo tasto, non tornano ({#get} sì). false = l'init legge
+    #   direttamente il terminale, come notcurses. Dopo l'init il difetto
+    #   resta: vedi "Sequenze spezzate" nella descrizione della classe
     # Con un terminale vero l'init attende (senza timeout) la risposta del
     # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
     # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
@@ -422,8 +458,9 @@ module Notcurses
       inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
       no_quit_sighandlers: true, preserve_cursor: false, suppress_banners: false,
       no_alternate_screen: false, no_font_changes: false, drain_input: false,
-      scrolling: false, cli_mode: false, release_gvl: true)
+      scrolling: false, cli_mode: false, release_gvl: true, reassemble_replies: true)
       Util.bool!(core, "core")
+      Util.bool!(reassemble_replies, "reassemble_replies")
       @release_gvl = Util.bool!(release_gvl, "release_gvl")
       opts = FFI::NotcursesOptions.new
       @termtype = Util.c_string(termtype, "termtype")
@@ -453,7 +490,8 @@ module Notcurses
       adopted = false
       start = lambda do
         old_term = ENV.fetch("TERM", nil)
-        core ? FFI.notcurses_core_init(opts, fp) : FFI.notcurses_init(opts, fp)
+        @init_relay = InitRelay.start if reassemble_replies
+        InitRelay.around(@init_relay) { core ? FFI.notcurses_core_init(opts, fp) : FFI.notcurses_init(opts, fp) }
       end
       undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
         stop_notcurses(ptr) if ptr && !ptr.null?
@@ -461,6 +499,7 @@ module Notcurses
         # anche se lo stop solleva, come in Direct: il registro va liberato comunque
         # notcurses ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
         ENV["TERM"] = old_term unless ptr.nil? || NilClass === termtype
+        @init_relay&.close
         Notcurses.release_context(self)
         FFI.fclose(fp) if @own_fp
         @tty&.close
@@ -536,6 +575,12 @@ module Notcurses
     # @return [Util::PendingInit, nil]
     # @api private
     attr_reader :pending_init
+
+    # Il passaggio delle risposte dell'init (ICH-820), nil senza. Lo legge
+    # l'hook +at_exit+.
+    # @return [InitRelay, nil]
+    # @api private
+    attr_reader :init_relay
 
     # Ferma notcurses e ripristina il terminale (+notcurses_stop+). Chiude prima
     # i widget e gli altri oggetti figli ancora aperti, in ordine inverso di
@@ -1878,7 +1923,9 @@ module Notcurses
       @planes.clear
       @children.clear
       FFI.fclose(@fp) if fclose
+      @init_relay&.stop # prima del registro: l'hook at_exit trova il contesto se un'eccezione asincrona arriva qui
       Notcurses.release_context(self)
+      @init_relay&.close # aspetta il thread: dopo il registro, che un Ctrl-C nell'attesa lascerebbe occupato
       @tty&.close # per ultima: solleva se qualcuno ha già chiuso il fd
       nil
     end

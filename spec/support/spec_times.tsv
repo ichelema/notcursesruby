@@ -5,6 +5,7 @@
 33.90	spec/integration/ui_pty_spec.rb
 22.07	spec/mutate_spec.rb
 17.30	spec/notcurses/ui/event_loop_spec.rb
+15.20	spec/integration/init_relay_spec.rb
 9.38	spec/pspec_spec.rb
 9.33	spec/notcurses/egc_limit_spec.rb
 7.92	spec/notcurses/ui/background_spec.rb
@@ -32,6 +33,7 @@
 0.79	spec/notcurses/guard_spec.rb
 0.53	spec/ffi_sanity_spec.rb
 0.52	spec/notcurses/subprocess_spec.rb
+0.50	spec/notcurses/init_relay_spec.rb
 0.37	spec/notcurses/plane_write_cost_spec.rb
 0.32	spec/notcurses/plot_spec.rb
 0.31	spec/notcurses/plane_user_objects_spec.rb

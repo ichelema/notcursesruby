@@ -962,6 +962,16 @@ module Notcurses
     # @return [Float]
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
+    # dup2 della libc: un -1 diventa SystemCallError. Il fd to perde il suo
+    # close_on_exec.
+    # @param from [Integer] il fd da copiare
+    # @param to [Integer] il fd che diventa una copia di from
+    # @return [void]
+    # @raise [SystemCallError] se dup2 fallisce
+    def dup2!(from, to)
+      raise SystemCallError.new("dup2", ::FFI.errno) if FFI.dup2(from, to) == -1
+    end
+
     # Salva, prima dell'init, il terminale che il C cambia mentre aspetta le
     # risposte alle query: il termios (+cbreak_mode+, termdesc.c:1371-1381)
     # e i flag del fd 0 (O_NONBLOCK, in.c:1973). Il terminale è quello del C
