@@ -1670,8 +1670,7 @@ module Notcurses
         cptr = same_context_plane!(child, "child")
         # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
-          # il C fa il render solo se child supera il bordo (notcurses.c:1828-1835); lo stdplane comincia alla riga 0
-          @context.check_margins! if on_stdplane? && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
+          @context.check_margins! if scrollup_child_renders?(ptr, cptr)
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
           @context.raise_callback_errors!
           r
@@ -4220,6 +4219,15 @@ module Notcurses
         r
       end
       Util.check!(rc, PlaneError, "ncplane_scrollup")
+    end
+
+    # true se +ncplane_scrollup_child+ arriva al render dello stdplane. Il C
+    # esce prima con un figlio non discendente o fisso, con un figlio che non
+    # supera il bordo e senza lo scrolling (notcurses.c:1798-1837). fixedbound è
+    # un campo privato: con un'altra libreria un figlio fisso vale come gli altri.
+    def scrollup_child_renders?(ptr, cptr)
+      on_stdplane? && FFI.ncplane_scrolling_p(ptr) && FFI.ncplane_descendant_p(cptr, ptr) != 0 &&
+        !internals(cptr)&.[](:fixedbound) && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
     end
 
     # true se l'a capo di una scrittura sullo stdplane che scorre può

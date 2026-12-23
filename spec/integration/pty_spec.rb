@@ -3684,17 +3684,23 @@ RSpec.describe "Attese del terminale senza GVL (integrazione, pty)" do
       RUBY
     end
 
-    it "scrollup_child controlla il terminale solo se il figlio supera il bordo, cioè se il C disegna" do
-      expect_small(<<~'RUBY', "dentro: ok", "non discendente: PlaneError")
+    # Le uscite di ncplane_scrollup_child prima del render (notcurses.c:1819-1837)
+    it "scrollup_child controlla il terminale solo se il C disegna: negli altri casi vale il risultato del C" do
+      expect_small(<<~'RUBY', "dentro: ok", "fisso: PlaneError", "non discendente: PlaneError", "senza scrolling: PlaneError")
         Notcurses::Context.open(**OPTS) do |nc|
           std = nc.stdplane
           std.scrolling = true
-          child = std.create_child(rows: 1, cols: 1)
-          other = nc.create_pile(rows: 1, cols: 1)
+          inside = std.create_child(rows: 1, cols: 1)
+          fixed = std.create_child(rows: 3, cols: 5, y: 19, fixed: true)
+          low = std.create_child(rows: 3, cols: 5, y: 19)
+          other = nc.create_pile(rows: 3, cols: 5, y: 19)
           nc.render
           slave.winsize = [3, 5]
-          say.call("dentro: #{try.call { std.scrollup_child(child) }}")
-          say.call("non discendente: #{try.call { std.scrollup_child(other) }}")
+          { 'dentro' => inside, 'fisso' => fixed, 'non discendente' => other }.each do |name, child|
+            say.call("#{name}: #{try.call { std.scrollup_child(child) }}")
+          end
+          std.scrolling = false
+          say.call("senza scrolling: #{try.call { std.scrollup_child(low) }}")
         end
       RUBY
     end
