@@ -5,7 +5,7 @@ Source: notcurses/include/notcurses/notcurses.h
 # notcursesruby
 
 <p align="center">
-  <a href="https://github.com/ichelema/notcursesruby/tree/master/examples/the_big_swallow"><img src="https://raw.githubusercontent.com/ichelema/notcursesruby/master/examples/the_big_swallow/finale.gif" width="100%" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
+  <a href="examples/the_big_swallow"><img src="examples/the_big_swallow/finale.gif" width="100%" alt="A ruby drops into the terminal and bounces. Notcurses for Ruby: because a terminal is a terrible thing to waste."></a>
 </p>
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
