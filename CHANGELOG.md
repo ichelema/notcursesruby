@@ -248,11 +248,12 @@ All notable changes to notcursesruby. The format is based on
   notcurses (ICH-820): an arrow key or a mouse report becomes the keys Esc, `[` and the characters after it, and then a
   shorter sequence can fail the assert that stops the process. `Direct#cursor_yx` never returns if the reply to it is
   in two pieces.
-- With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key; a
-  child process started in that time gets an internal terminal as its stdin; and a direct call of
-  `Notcurses::FFI.notcurses_get_blocking` before the first key never returns, because it holds the GVL (`Context#get`
-  does). If notcurses does not run for more than 5 s at the end of the start, the keys typed in the meantime can be
-  lost.
+- With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key. A
+  reply cut after its first or second byte, with the rest more than 50 ms later, still reaches notcurses in two pieces,
+  with the effects of before. A child process started in that time gets an internal terminal as its stdin. If notcurses
+  does not run for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
+  raw function that waits for the terminal and holds the GVL, for example `Notcurses::FFI.notcurses_get_blocking` or
+  `ncdirect_get_blocking`, never returns before the first key (`Context#get` and `Direct#get` do).
 
 ## [0.2.3] - 2026-12-19
 
