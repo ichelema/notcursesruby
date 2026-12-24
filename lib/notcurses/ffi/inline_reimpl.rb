@@ -2,19 +2,20 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Reimplementazioni Ruby delle funzioni static inline e delle macro funzione:
-# non esistono nelle librerie condivise, quindi non si possono collegare con
-# attach_function. Fonti: notcurses.h, direct.h, nckeys.h, ncport.h, version.h.
+# Ruby reimplementations of the static inline functions and of the function-like
+# macros: they do not exist in the shared libraries, so they cannot be bound
+# with attach_function. Sources: notcurses.h, direct.h, nckeys.h, ncport.h,
+# version.h.
 #
-# Contratto: ogni metodo si comporta come un attach_function sulla stessa
-# funzione C compilata (libnotcurses-ffi.so), con i tipi della tabella di
-# mappatura: stessi parametri, stessi valori restituiti (interi nel range del
-# tipo C, true/false per bool, ::FFI::Pointer::NULL per NULL), stesse
-# scritture attraverso i puntatori. Il C originale precede ogni metodo.
-# Fuori contratto: argomenti che FFI rifiuterebbe. Gli interi fuori dal range
-# del tipo C vengono troncati con una maschera (nessun RangeError). Float o nil
-# al posto di un intero, e un oggetto non String diverso da nil al posto di una
-# :string, danno un'eccezione di classe diversa da quella di FFI (spesso
+# Contract: each method behaves like an attach_function on the same compiled C
+# function (libnotcurses-ffi.so), with the types of the mapping table: the same
+# parameters, the same return values (integers in the range of the C type,
+# true/false for bool, ::FFI::Pointer::NULL for NULL), the same writes through
+# the pointers. The original C code precedes each method.
+# Outside the contract: arguments that FFI would reject. Integers outside the
+# range of the C type are truncated with a mask (no RangeError). A Float or nil
+# in place of an integer, and a non-String object other than nil in place of a
+# :string, raise an exception of a class different from that of FFI (often
 # NoMethodError).
 
 module Notcurses
@@ -27,7 +28,7 @@ module Notcurses
 
     # C: #define NOTCURSES_VERSION_COMPARABLE(major, minor, patch) \
     #      (((major) << 16u) + ((minor) << 8u) + (patch))
-    # NOTE: macro: argomenti int come i letterali C; dove il C andrebbe in overflow (UB) Ruby non tronca
+    # NOTE: macro: int arguments like the C literals; where C would overflow (UB) Ruby does not truncate
     def self.NOTCURSES_VERSION_COMPARABLE(major, minor, patch)
       (major << 16) + (minor << 8) + patch
     end
@@ -198,7 +199,7 @@ module Notcurses
       notcurses_check_pixel_support(nc) != NCPIXEL_NONE
     end
 
-    # --- utilità ---
+    # --- utilities ---
 
     # C: static inline int
     #    notcurses_align(int availu, ncalign_e align, int u){
@@ -213,13 +214,14 @@ module Notcurses
     #      }
     #      return -INT_MAX; // invalid |align|
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
-    # NOTE: availu - u in overflow è UB in C: qui complemento a 2 su 32 bit, come il codice di gcc
+    # NOTE: might belong to NcPlane
+    # NOTE: an overflow of availu - u is UB in C: here 32-bit two's complement,
+    # like the code of gcc
     def self.notcurses_align(availu, align, u)
       return 0 if align == NCALIGN_LEFT || align == NCALIGN_TOP
       d = ((availu - u + 0x8000_0000) & 0xffff_ffff) - 0x8000_0000
       if align == NCALIGN_CENTER
-        return d.negative? ? -(-d / 2) : d / 2 # la divisione C tronca verso zero
+        return d.negative? ? -(-d / 2) : d / 2 # C division truncates toward zero
       end
       return d if align == NCALIGN_RIGHT || align == NCALIGN_BOTTOM
       -0x7fff_ffff # -INT_MAX
@@ -229,7 +231,7 @@ module Notcurses
     # NcPlane
     # ═══════════════════════════════════════
 
-    # --- creazione ---
+    # --- creation ---
 
     # C: static inline int
     #    ncplane_resize_simple(struct ncplane* n, unsigned ylen, unsigned xlen){
@@ -244,13 +246,13 @@ module Notcurses
       xlen &= 0xffff_ffff
       oldy = ::FFI::MemoryPointer.new(:uint)
       oldx = ::FFI::MemoryPointer.new(:uint)
-      ncplane_dim_yx(n, oldy, oldx) # dimensioni attuali di n
+      ncplane_dim_yx(n, oldy, oldx) # current size of n
       keepleny = (oldy.read_uint > ylen) ? ylen : oldy.read_uint
       keeplenx = (oldx.read_uint > xlen) ? xlen : oldx.read_uint
       ncplane_resize(n, 0, 0, keepleny, keeplenx, 0, 0, ylen, xlen)
     end
 
-    # --- relazioni ---
+    # --- relations ---
 
     # C: static inline int
     #    ncplane_descendant_p(const struct ncplane* n, const struct ncplane* ancestor){
@@ -265,13 +267,13 @@ module Notcurses
       anc = ancestor.nil? ? 0 : ancestor.address
       parent = ncplane_parent_const(n)
       while parent.address != anc
-        return 0 if ncplane_parent_const(parent).address == parent.address # raggiunto un piano radice
+        return 0 if ncplane_parent_const(parent).address == parent.address # reached a root plane
         parent = ncplane_parent_const(parent)
       end
       1
     end
 
-    # --- geometria ---
+    # --- geometry ---
 
     # C: static inline unsigned
     #    ncplane_dim_y(const struct ncplane* n){
@@ -321,7 +323,8 @@ module Notcurses
     #      ncplane_yx(n, &oy, &ox);
     #      return ncplane_move_yx(n, oy + y, ox + x);
     #    }
-    # NOTE: oy + y in overflow è UB in C: qui complemento a 2 su 32 bit, come il codice di gcc
+    # NOTE: an overflow of oy + y is UB in C: here 32-bit two's complement, like
+    # the code of gcc
     def self.ncplane_move_rel(n, y, x)
       oy = ::FFI::MemoryPointer.new(:int)
       ox = ::FFI::MemoryPointer.new(:int)
@@ -370,7 +373,7 @@ module Notcurses
       nil
     end
 
-    # --- cursore ---
+    # --- cursor ---
 
     # C: static inline unsigned
     #    ncplane_cursor_y(const struct ncplane* n){
@@ -412,7 +415,7 @@ module Notcurses
     #      return ncplane_putc_yx(n, y, x, &ce);
     #    }
     def self.ncplane_putchar_yx(n, y, x, c)
-      c = ((c & 0xff) ^ 0x80) - 0x80 # char con segno, come la conversione FFI di :char
+      c = ((c & 0xff) ^ 0x80) - 0x80 # signed char, like the FFI conversion of :char
       ce = NCCELL_INITIALIZER(c & 0xffff_ffff, ncplane_styles(n), ncplane_channels(n))
       ncplane_putc_yx(n, y, x, ce)
     end
@@ -453,10 +456,11 @@ module Notcurses
     #      }
     #      return mbstr;
     #    }
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (utilità stringhe)
-    # NOTE: conversione in un buffer temporaneo, risultato allocato con strdup (liberare con free)
+    # NOTE: might belong to Notcurses lifecycle (string utilities)
+    # NOTE: conversion into a temporary buffer, result allocated with strdup
+    # (free it with free)
     def self.ncwcsrtombs(src)
-      ps = ::FFI::MemoryPointer.new(:uint8, 128) # mbstate_t azzerato
+      ps = ::FFI::MemoryPointer.new(:uint8, 128) # zeroed mbstate_t
       srcp = ::FFI::MemoryPointer.new(:pointer).write_pointer(src)
       mbytes = wcsrtombs(nil, srcp, 0, ps)
       return ::FFI::Pointer::NULL if mbytes == 0xffff_ffff_ffff_ffff # (size_t)-1
@@ -519,7 +523,8 @@ module Notcurses
     #      }
     #      return ret;
     #    }
-    # NOTE: NUL interno: la prima ncplane_putegc_yx riceve tutta la stringa, FFI solleva ArgumentError prima di scrivere
+    # NOTE: embedded NUL: the first ncplane_putegc_yx receives the whole string,
+    # FFI raises ArgumentError before anything is written
     def self.ncplane_putstr_yx(n, y, x, gclusters)
       gclusters = gclusters.b
       ret = 0
@@ -529,7 +534,7 @@ module Notcurses
         cols = ncplane_putegc_yx(n, y, x, gclusters.byteslice(off..), wcs)
         return -ret if cols < 0
         break if wcs.read(:size_t).zero?
-        # dopo la prima iterazione decide il cursore, così lo scrolling è considerato
+        # after the first iteration the cursor decides, so scrolling is taken into account
         y = -1
         x = -1
         off += wcs.read(:size_t)
@@ -560,7 +565,7 @@ module Notcurses
     def self.ncplane_putstr_aligned(n, y, align, s)
       validbytes = ::FFI::MemoryPointer.new(:int)
       validwidth = ::FFI::MemoryPointer.new(:int)
-      ncstrwidth(s, validbytes, validwidth) # con un errore a metà vale la larghezza parziale
+      ncstrwidth(s, validbytes, validwidth) # with an error halfway, the partial width is used
       xpos = ncplane_halign(n, align, validwidth.read_int)
       xpos = 0 if xpos < 0
       ncplane_putstr_yx(n, y, xpos, s)
@@ -583,7 +588,8 @@ module Notcurses
     #      }
     #      return ret;
     #    }
-    # NOTE: NUL interno: la prima ncplane_putegc_stained riceve tutta la stringa, FFI solleva ArgumentError prima di scrivere
+    # NOTE: embedded NUL: the first ncplane_putegc_stained receives the whole
+    # string, FFI raises ArgumentError before anything is written
     def self.ncplane_putstr_stained(n, gclusters)
       gclusters = gclusters.b
       ret = 0
@@ -622,11 +628,13 @@ module Notcurses
     #      }
     #      return ret;
     #    }
-    # NOTE: NUL interno: ArgumentError prima di scrivere come FFI su un parametro :string (con s == 0 non c'è chiamata FFI)
-    # NOTE: comportamento C replicato: ncplane_putegc_yx riceve il resto della stringa, l'ultimo EGC può superare s byte
+    # NOTE: embedded NUL: ArgumentError before anything is written, like FFI on
+    # a :string parameter (with s == 0 there is no FFI call)
+    # NOTE: C behavior replicated: ncplane_putegc_yx receives the rest of the
+    # string, the last EGC can exceed s bytes
     def self.ncplane_putnstr_yx(n, y, x, s, gclusters)
       s &= 0xffff_ffff_ffff_ffff
-      # NULL con s == 0: il C non legge la stringa e restituisce 0
+      # NULL with s == 0: the C code does not read the string and returns 0
       gclusters = gclusters&.b
       raise ArgumentError, "string contains null byte" if gclusters&.include?("\0")
       ret = 0
@@ -636,7 +644,7 @@ module Notcurses
         cols = ncplane_putegc_yx(n, y, x, gclusters.byteslice(offset..), wcs)
         return -ret if cols < 0
         break if wcs.read(:size_t).zero?
-        # dopo la prima iterazione decide il cursore, così lo scrolling è considerato
+        # after the first iteration the cursor decides, so scrolling is taken into account
         y = -1
         x = -1
         offset += wcs.read(:size_t)
@@ -673,12 +681,14 @@ module Notcurses
     #      free(mbstr);
     #      return ret;
     #    }
-    # NOTE: glibc codifica i wchar_t >= 0x200000 con 5-6 byte: il buffer da WCHAR_MAX_UTF8BYTES per carattere
-    # NOTE: può restare senza NUL (in C lettura oltre il buffer, UB); qui read_string si ferma a fine buffer
+    # NOTE: glibc encodes wchar_t >= 0x200000 with 5-6 bytes: the buffer of
+    # WCHAR_MAX_UTF8BYTES per character
+    # NOTE: can be left without a NUL (in C a read past the buffer, UB); here
+    # read_string stops at the end of the buffer
     def self.ncplane_putwstr_yx(n, y, x, gclustarr)
       mbytes = wcslen(gclustarr) * WCHAR_MAX_UTF8BYTES + 1
       mbstr = ::FFI::MemoryPointer.new(:char, mbytes)
-      ps = ::FFI::MemoryPointer.new(:uint8, 128) # mbstate_t azzerato
+      ps = ::FFI::MemoryPointer.new(:uint8, 128) # zeroed mbstate_t
       gend = ::FFI::MemoryPointer.new(:pointer).write_pointer(gclustarr)
       return -1 if wcsrtombs(mbstr, gend, mbytes, ps) == 0xffff_ffff_ffff_ffff # (size_t)-1
       ncplane_putstr_yx(n, y, x, mbstr.read_string)
@@ -731,11 +741,11 @@ module Notcurses
     def self.ncplane_pututf32_yx(n, y, x, u)
       u &= 0xffff_ffff
       return -1 if u > 0x7fff_ffff # WCHAR_MAX
-      utf8c = ::FFI::MemoryPointer.new(:char, 16 + 1) # MB_LEN_MAX + 1, azzerato: utf8c[s] = '\0' già presente
-      ps = ::FFI::MemoryPointer.new(:uint8, 128) # mbstate_t azzerato
+      utf8c = ::FFI::MemoryPointer.new(:char, 16 + 1) # MB_LEN_MAX + 1, zeroed: utf8c[s] = '\0' already there
+      ps = ::FFI::MemoryPointer.new(:uint8, 128) # zeroed mbstate_t
       s = wcrtomb(utf8c, u, ps)
       return -1 if s == 0xffff_ffff_ffff_ffff # (size_t)-1
-      ncplane_putegc_yx(n, y, x, utf8c.read_string, nil) # la stringa C finisce al primo NUL (u == 0)
+      ncplane_putegc_yx(n, y, x, utf8c.read_string, nil) # the C string ends at the first NUL (u == 0)
     end
 
     # C: static inline int
@@ -770,13 +780,14 @@ module Notcurses
     #      }
     #      return ncplane_pututf32_yx(n, -1, -1, utf32);
     #    }
-    # NOTE: comportamento C replicato: surrogato alto riconosciuto da 0xd000 (non 0xd800), coppia ricomposta senza + 0x10000
+    # NOTE: C behavior replicated: high surrogate recognized from 0xd000 (not
+    # 0xd800), pair recomposed without + 0x10000
     def self.ncplane_putwc_utf32(n, w, wchars)
       w0 = w.get_int32(0)
       if w0 >= 0xd000 && w0 <= 0xdbff
         wchars.write_uint(2)
         w1 = w.get_int32(4)
-        return -1 if w1 < 0xdc00 || w1 > 0xdfff # coppia di surrogati non valida
+        return -1 if w1 < 0xdc00 || w1 > 0xdfff # invalid surrogate pair
         utf32 = ((w0 & 0x3ff) << 10) + (w1 & 0x3ff)
       else
         wchars.write_uint(1)
@@ -799,7 +810,8 @@ module Notcurses
     #    ncplane_vprintf(struct ncplane* n, const char* format, va_list ap){
     #      return ncplane_vprintf_yx(n, -1, -1, format, ap);
     #    }
-    # REVIEW: va_list non costruibile da Ruby (ap deve essere un va_list C già pronto, passato invariato); da Ruby usare ncplane_printf
+    # REVIEW: a va_list cannot be built from Ruby (ap must be a C va_list that
+    # is already set up, passed unchanged); from Ruby use ncplane_printf
     def self.ncplane_vprintf(n, format, ap)
       ncplane_vprintf_yx(n, -1, -1, format, ap)
     end
@@ -812,7 +824,8 @@ module Notcurses
     #      va_end(va);
     #      return ret;
     #    }
-    # NOTE: varargs ruby-ffi: snprintf in un buffer, poi ncplane_putstr_yx come ncplane_vprintf_yx
+    # NOTE: ruby-ffi varargs: snprintf into a buffer, then ncplane_putstr_yx
+    # like ncplane_vprintf_yx
     def self.ncplane_printf(n, format, *varargs)
       len = snprintf(nil, 0, format, *varargs)
       return -1 if len < 0
@@ -829,7 +842,8 @@ module Notcurses
     #      va_end(va);
     #      return ret;
     #    }
-    # NOTE: varargs ruby-ffi: snprintf in un buffer, poi ncplane_putstr_yx come ncplane_vprintf_yx
+    # NOTE: ruby-ffi varargs: snprintf into a buffer, then ncplane_putstr_yx
+    # like ncplane_vprintf_yx
     def self.ncplane_printf_yx(n, y, x, format, *varargs)
       len = snprintf(nil, 0, format, *varargs)
       return -1 if len < 0
@@ -846,7 +860,8 @@ module Notcurses
     #      va_end(va);
     #      return ret;
     #    }
-    # NOTE: varargs ruby-ffi: snprintf in un buffer, poi ncplane_putstr_aligned come ncplane_vprintf_aligned
+    # NOTE: ruby-ffi varargs: snprintf into a buffer, then
+    # ncplane_putstr_aligned like ncplane_vprintf_aligned
     def self.ncplane_printf_aligned(n, y, align, format, *varargs)
       len = snprintf(nil, 0, format, *varargs)
       return -1 if len < 0
@@ -863,7 +878,8 @@ module Notcurses
     #      va_end(va);
     #      return ret;
     #    }
-    # NOTE: varargs ruby-ffi: snprintf in un buffer, poi ncplane_putstr_stained come ncplane_vprintf_stained
+    # NOTE: ruby-ffi varargs: snprintf into a buffer, then
+    # ncplane_putstr_stained like ncplane_vprintf_stained
     def self.ncplane_printf_stained(n, format, *varargs)
       len = snprintf(nil, 0, format, *varargs)
       return -1 if len < 0
@@ -872,7 +888,7 @@ module Notcurses
       ncplane_putstr_stained(n, buf.read_string)
     end
 
-    # --- linee e box ---
+    # --- lines and boxes ---
 
     # C: __attribute__ ((nonnull (1, 2))) static inline int
     #    ncplane_hline(struct ncplane* n, const nccell* c, unsigned len){
@@ -1101,11 +1117,11 @@ module Notcurses
         (x.read_uint + xlen - 1) & 0xffff_ffff, ctlword)
     end
 
-    # --- nccell (contenuto e stile) ---
+    # --- nccell (content and style) ---
 
     # C: #define NCCELL_INITIALIZER(c, s, chan) { .gcluster = (htole(c)), .gcluster_backstop = 0,\
     #      .width = (uint8_t)((wcwidth(c) < 0 || !c) ? 1 : wcwidth(c)), .stylemask = (s), .channels = (chan), }
-    # NOTE: macro: c intero come nel C (gcluster = htole(c), larghezza da wcwidth((wchar_t)c)); restituisce un nuovo NcCell
+    # NOTE: macro: c is an integer as in C (gcluster = htole(c), width from wcwidth((wchar_t)c)); returns a new NcCell
     def self.NCCELL_INITIALIZER(c, s, chan)
       wc = ((c & 0xffff_ffff) ^ 0x8000_0000) - 0x8000_0000 # (wchar_t)c
       cell = NcCell.new
@@ -1119,16 +1135,16 @@ module Notcurses
 
     # C: #define NCCELL_CHAR_INITIALIZER(c) { .gcluster = (htole(c)), .gcluster_backstop = 0,\
     #      .width = (uint8_t)((wcwidth(c) < 0 || !c) ? 1 : wcwidth(c)), .stylemask = 0, .channels = 0, }
-    # NOTE: macro: stessa espansione di NCCELL_INITIALIZER con stylemask 0 e channels 0; restituisce un nuovo NcCell
+    # NOTE: macro: the same expansion as NCCELL_INITIALIZER with stylemask 0 and channels 0; returns a new NcCell
     def self.NCCELL_CHAR_INITIALIZER(c)
       NCCELL_INITIALIZER(c, 0, 0)
     end
 
     # C: #define NCCELL_TRIVIAL_INITIALIZER { .gcluster = 0, .gcluster_backstop = 0,\
     #                                         .width = 1, .stylemask = 0, .channels = 0, }
-    # NOTE: macro oggetto: metodo senza argomenti, chiamarlo con le parentesi; restituisce un nuovo NcCell
+    # NOTE: object-like macro: a method without arguments, call it with the parentheses; returns a new NcCell
     def self.NCCELL_TRIVIAL_INITIALIZER
-      cell = NcCell.new # azzerata: gcluster, gcluster_backstop, stylemask e channels a 0
+      cell = NcCell.new # zeroed: gcluster, gcluster_backstop, stylemask and channels are 0
       cell[:width] = 1
       cell
     end
@@ -1150,7 +1166,8 @@ module Notcurses
     #      int ret = nccell_load(n, c, gcluster);
     #      return ret;
     #    }
-    # NOTE: gcluster con NUL interno: ArgumentError prima di scrivere la cella, come FFI su un parametro :string
+    # NOTE: gcluster with an embedded NUL: ArgumentError before the cell is
+    # written, like FFI on a :string parameter
     def self.nccell_prime(n, c, gcluster, stylemask, channels)
       raise ArgumentError, "string contains null byte" if gcluster&.include?("\0")
       c[:stylemask] = stylemask & 0xffff
@@ -1229,7 +1246,7 @@ module Notcurses
     #    nccell_strdup(const struct ncplane* n, const nccell* c){
     #      return strdup(nccell_extended_gcluster(n, c));
     #    }
-    # NOTE: risultato allocato con strdup (liberare con free)
+    # NOTE: result allocated with strdup (free it with free)
     def self.nccell_strdup(n, c)
       strdup(nccell_extended_gcluster(n, c))
     end
@@ -1245,7 +1262,7 @@ module Notcurses
     #      }
     #      return nccell_strdup(n, c);
     #    }
-    # NOTE: risultato allocato con strdup (liberare con free)
+    # NOTE: result allocated with strdup (free it with free)
     def self.nccell_extract(n, c, stylemask, channels)
       stylemask.write_uint16(c[:stylemask]) if stylemask && !stylemask.null?
       channels.write_uint64(c[:channels]) if channels && !channels.null?
@@ -1278,7 +1295,7 @@ module Notcurses
     #    }
     def self.nccell_load_char(n, c, ch)
       byte = ch & 0xff
-      nccell_load(n, c, byte.zero? ? "" : byte.chr) # la stringa C finisce al NUL
+      nccell_load(n, c, byte.zero? ? "" : byte.chr) # the C string ends at the NUL
     end
 
     # C: static inline int
@@ -1289,7 +1306,8 @@ module Notcurses
     #      gcluster[4] = '\0';
     #      return nccell_load(n, c, gcluster);
     #    }
-    # NOTE: htole + memcpy resi con pack('V') (byte little-endian su ogni host), senza chiamare la macro htole
+    # NOTE: htole + memcpy done with pack('V') (little-endian bytes on every
+    # host), without calling the htole macro
     def self.nccell_load_egc32(n, c, egc)
       gcluster = [egc & 0xffff_ffff].pack("V")
       i = gcluster.index("\0")
@@ -1309,7 +1327,8 @@ module Notcurses
     #      memcpy(&utf8asegc, utf8, sizeof(utf8));
     #      return nccell_load_egc32(n, c, utf8asegc);
     #    }
-    # NOTE: il C non inizializza utf8[] oltre i byte scritti (UB con sequenze < 4 byte): qui il buffer è azzerato
+    # NOTE: the C code does not initialize utf8[] past the bytes written (UB
+    # with sequences < 4 bytes): here the buffer is zeroed
     def self.nccell_load_ucs32(n, c, u)
       ucs = ::FFI::MemoryPointer.new(:uint32).write_uint32(u & 0xffff_ffff)
       utf8 = ::FFI::MemoryPointer.new(:uchar, WCHAR_MAX_UTF8BYTES)
@@ -1342,9 +1361,12 @@ module Notcurses
     #      }
     #      return -1;
     #    }
-    # NOTE: gclusters nil: nel C è UB (utf8_egc_len(NULL) legge wc non inizializzato: width casuale su ul, raro NULL deref); qui NoMethodError prima di toccare le celle
+    # NOTE: gclusters nil: in C it is UB (utf8_egc_len(NULL) reads an
+    # uninitialized wc: random width on ul, rarely a NULL dereference); here
+    # NoMethodError before the cells are touched
     def self.nccells_load_box(n, styles, channels, ul, ur, ll, lr, hl, vl, gclusters)
-      # le nccell_prime annidate del C: al primo fallimento rilascia le celle già caricate, in ordine inverso
+      # the nested nccell_prime calls of the C code: at the first failure it releases the cells already loaded, in
+      # reverse order
       cells = [ul, ur, ll, lr, hl, vl]
       off = 0
       cells.each_with_index do |cell, i|
@@ -1434,7 +1456,7 @@ module Notcurses
     # --- nckey ---
 
     # C: #define preterunicode(w) ((w) + PRETERUNICODEBASE)
-    # NOTE: macro: argomento int come i letterali C; dove il C andrebbe in overflow (UB) Ruby non tronca
+    # NOTE: macro: int argument like the C literals; where C would overflow (UB) Ruby does not truncate
     def self.preterunicode(w)
       w + PRETERUNICODEBASE
     end
@@ -1593,7 +1615,7 @@ module Notcurses
       ni[:modifiers] == 0
     end
 
-    # --- lettura ---
+    # --- reading ---
 
     # C: static inline uint32_t
     #    notcurses_get_nblock(struct notcurses* n, ncinput* ni){
@@ -1612,7 +1634,7 @@ module Notcurses
       notcurses_get(n, nil, ni)
     end
 
-    # --- mouse e segnali ---
+    # --- mouse and signals ---
 
     # C: __attribute__ ((nonnull (1))) static inline int
     #    notcurses_mice_disable(struct notcurses* n){
@@ -1630,8 +1652,8 @@ module Notcurses
 
     # C: #define NCCHANNEL_INITIALIZER(r, g, b) \
     #      (((uint32_t)(r) << 16u) + ((uint32_t)(g) << 8u) + (b) + NC_BGDEFAULT_MASK)
-    # NOTE: macro: argomenti int come i letterali C
-    # NOTE: comportamento C replicato: somma troncata a 32 bit, poi + NC_BGDEFAULT_MASK (ull): può superare 0xffffffff
+    # NOTE: macro: int arguments like the C literals
+    # NOTE: C behavior replicated: sum truncated to 32 bits, then + NC_BGDEFAULT_MASK (ull): it can exceed 0xffffffff
     def self.NCCHANNEL_INITIALIZER(r, g, b)
       (((r << 16) + (g << 8) + b) & 0xffff_ffff) + NC_BGDEFAULT_MASK
     end
@@ -1918,7 +1940,8 @@ module Notcurses
     #      *channels |= (uint64_t)(channel & ~NC_NOBACKGROUND_MASK) << 32u;
     #      return *channels;
     #    }
-    # NOTE: comportamento C replicato: (uint64_t)NC_NOBACKGROUND_MASK << 32u vale 0, bit NOBACKGROUND non conservati
+    # NOTE: C behavior replicated: (uint64_t)NC_NOBACKGROUND_MASK << 32u is 0,
+    # NOBACKGROUND bits not kept
     def self.ncchannels_set_fchannel(channels, channel)
       channel &= 0xffff_ffff
       keep = 0xffff_ffff | ((NC_NOBACKGROUND_MASK << 32) & 0xffff_ffff_ffff_ffff)
@@ -2262,13 +2285,13 @@ module Notcurses
       channels.read_uint64
     end
 
-    # --- colori del piano ---
+    # --- colors of the plane ---
 
     # C: static inline uint32_t
     #    ncplane_bchannel(const struct ncplane* n){
     #      return ncchannels_bchannel(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_bchannel(n)
       ncchannels_bchannel(ncplane_channels(n))
     end
@@ -2277,7 +2300,7 @@ module Notcurses
     #    ncplane_fchannel(const struct ncplane* n){
     #      return ncchannels_fchannel(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_fchannel(n)
       ncchannels_fchannel(ncplane_channels(n))
     end
@@ -2286,7 +2309,7 @@ module Notcurses
     #    ncplane_fg_rgb(const struct ncplane* n){
     #      return ncchannels_fg_rgb(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_fg_rgb(n)
       ncchannels_fg_rgb(ncplane_channels(n))
     end
@@ -2295,7 +2318,7 @@ module Notcurses
     #    ncplane_bg_rgb(const struct ncplane* n){
     #      return ncchannels_bg_rgb(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_bg_rgb(n)
       ncchannels_bg_rgb(ncplane_channels(n))
     end
@@ -2304,7 +2327,7 @@ module Notcurses
     #    ncplane_fg_alpha(const struct ncplane* n){
     #      return ncchannels_fg_alpha(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_fg_alpha(n)
       ncchannels_fg_alpha(ncplane_channels(n))
     end
@@ -2313,7 +2336,7 @@ module Notcurses
     #    ncplane_fg_default_p(const struct ncplane* n){
     #      return ncchannels_fg_default_p(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_fg_default_p(n)
       ncchannels_fg_default_p(ncplane_channels(n))
     end
@@ -2322,7 +2345,7 @@ module Notcurses
     #    ncplane_bg_alpha(const struct ncplane* n){
     #      return ncchannels_bg_alpha(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_bg_alpha(n)
       ncchannels_bg_alpha(ncplane_channels(n))
     end
@@ -2331,7 +2354,7 @@ module Notcurses
     #    ncplane_bg_default_p(const struct ncplane* n){
     #      return ncchannels_bg_default_p(ncplane_channels(n));
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_bg_default_p(n)
       ncchannels_bg_default_p(ncplane_channels(n))
     end
@@ -2340,7 +2363,7 @@ module Notcurses
     #    ncplane_fg_rgb8(const struct ncplane* n, unsigned* r, unsigned* g, unsigned* b){
     #      return ncchannels_fg_rgb8(ncplane_channels(n), r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_fg_rgb8(n, r, g, b)
       ncchannels_fg_rgb8(ncplane_channels(n), r, g, b)
     end
@@ -2349,18 +2372,18 @@ module Notcurses
     #    ncplane_bg_rgb8(const struct ncplane* n, unsigned* r, unsigned* g, unsigned* b){
     #      return ncchannels_bg_rgb8(ncplane_channels(n), r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.ncplane_bg_rgb8(n, r, g, b)
       ncchannels_bg_rgb8(ncplane_channels(n), r, g, b)
     end
 
-    # --- colori della cella ---
+    # --- colors of the cell ---
 
     # C: static inline void
     #    nccell_set_fg_default(nccell* c){
     #      ncchannels_set_fg_default(&c->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_default(c)
       ncchannels_set_fg_default(c.pointer + NcCell.offset_of(:channels))
       nil
@@ -2370,7 +2393,7 @@ module Notcurses
     #    nccell_set_bg_default(nccell* c){
     #      ncchannels_set_bg_default(&c->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_default(c)
       ncchannels_set_bg_default(c.pointer + NcCell.offset_of(:channels))
       nil
@@ -2380,7 +2403,7 @@ module Notcurses
     #    nccell_set_fg_alpha(nccell* c, unsigned alpha){
     #      return ncchannels_set_fg_alpha(&c->channels, alpha);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_alpha(c, alpha)
       ncchannels_set_fg_alpha(c.pointer + NcCell.offset_of(:channels), alpha)
     end
@@ -2389,7 +2412,7 @@ module Notcurses
     #    nccell_set_bg_alpha(nccell* c, unsigned alpha){
     #      return ncchannels_set_bg_alpha(&c->channels, alpha);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_alpha(c, alpha)
       ncchannels_set_bg_alpha(c.pointer + NcCell.offset_of(:channels), alpha)
     end
@@ -2398,7 +2421,7 @@ module Notcurses
     #    nccell_set_bchannel(nccell* c, uint32_t channel){
     #      return ncchannels_set_bchannel(&c->channels, channel);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bchannel(c, channel)
       ncchannels_set_bchannel(c.pointer + NcCell.offset_of(:channels), channel)
     end
@@ -2407,7 +2430,7 @@ module Notcurses
     #    nccell_set_fchannel(nccell* c, uint32_t channel){
     #      return ncchannels_set_fchannel(&c->channels, channel);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fchannel(c, channel)
       ncchannels_set_fchannel(c.pointer + NcCell.offset_of(:channels), channel)
     end
@@ -2416,7 +2439,7 @@ module Notcurses
     #    nccell_set_channels(nccell* c, uint64_t channels){
     #      return ncchannels_set_channels(&c->channels, channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_channels(c, channels)
       ncchannels_set_channels(c.pointer + NcCell.offset_of(:channels), channels)
     end
@@ -2425,7 +2448,7 @@ module Notcurses
     #    nccell_channels(const nccell* c){
     #      return ncchannels_channels(c->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_channels(c)
       ncchannels_channels(c[:channels])
     end
@@ -2434,7 +2457,7 @@ module Notcurses
     #    nccell_bchannel(const nccell* cl){
     #      return ncchannels_bchannel(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bchannel(cl)
       ncchannels_bchannel(cl[:channels])
     end
@@ -2443,7 +2466,7 @@ module Notcurses
     #    nccell_fchannel(const nccell* cl){
     #      return ncchannels_fchannel(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fchannel(cl)
       ncchannels_fchannel(cl[:channels])
     end
@@ -2452,7 +2475,7 @@ module Notcurses
     #    nccell_fg_rgb(const nccell* cl){
     #      return ncchannels_fg_rgb(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_rgb(cl)
       ncchannels_fg_rgb(cl[:channels])
     end
@@ -2461,7 +2484,7 @@ module Notcurses
     #    nccell_bg_rgb(const nccell* cl){
     #      return ncchannels_bg_rgb(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_rgb(cl)
       ncchannels_bg_rgb(cl[:channels])
     end
@@ -2470,7 +2493,7 @@ module Notcurses
     #    nccell_fg_alpha(const nccell* cl){
     #      return ncchannels_fg_alpha(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_alpha(cl)
       ncchannels_fg_alpha(cl[:channels])
     end
@@ -2479,7 +2502,7 @@ module Notcurses
     #    nccell_bg_alpha(const nccell* cl){
     #      return ncchannels_bg_alpha(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_alpha(cl)
       ncchannels_bg_alpha(cl[:channels])
     end
@@ -2488,7 +2511,7 @@ module Notcurses
     #    nccell_fg_rgb8(const nccell* cl, unsigned* r, unsigned* g, unsigned* b){
     #      return ncchannels_fg_rgb8(cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_rgb8(cl, r, g, b)
       ncchannels_fg_rgb8(cl[:channels], r, g, b)
     end
@@ -2497,7 +2520,7 @@ module Notcurses
     #    nccell_bg_rgb8(const nccell* cl, unsigned* r, unsigned* g, unsigned* b){
     #      return ncchannels_bg_rgb8(cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_rgb8(cl, r, g, b)
       ncchannels_bg_rgb8(cl[:channels], r, g, b)
     end
@@ -2506,7 +2529,7 @@ module Notcurses
     #    nccell_set_fg_rgb8(nccell* cl, unsigned r, unsigned g, unsigned b){
     #      return ncchannels_set_fg_rgb8(&cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_rgb8(cl, r, g, b)
       ncchannels_set_fg_rgb8(cl.pointer + NcCell.offset_of(:channels), r, g, b)
     end
@@ -2515,7 +2538,7 @@ module Notcurses
     #    nccell_set_fg_rgb8_clipped(nccell* cl, int r, int g, int b){
     #      ncchannels_set_fg_rgb8_clipped(&cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_rgb8_clipped(cl, r, g, b)
       ncchannels_set_fg_rgb8_clipped(cl.pointer + NcCell.offset_of(:channels), r, g, b)
       nil
@@ -2525,7 +2548,7 @@ module Notcurses
     #    nccell_set_fg_rgb(nccell* c, uint32_t channel){
     #      return ncchannels_set_fg_rgb(&c->channels, channel);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_rgb(c, channel)
       ncchannels_set_fg_rgb(c.pointer + NcCell.offset_of(:channels), channel)
     end
@@ -2534,7 +2557,7 @@ module Notcurses
     #    nccell_set_fg_palindex(nccell* cl, unsigned idx){
     #      return ncchannels_set_fg_palindex(&cl->channels, idx);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_fg_palindex(cl, idx)
       ncchannels_set_fg_palindex(cl.pointer + NcCell.offset_of(:channels), idx)
     end
@@ -2543,7 +2566,7 @@ module Notcurses
     #    nccell_fg_palindex(const nccell* cl){
     #      return ncchannels_fg_palindex(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_palindex(cl)
       ncchannels_fg_palindex(cl[:channels])
     end
@@ -2552,7 +2575,7 @@ module Notcurses
     #    nccell_set_bg_rgb8(nccell* cl, unsigned r, unsigned g, unsigned b){
     #      return ncchannels_set_bg_rgb8(&cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_rgb8(cl, r, g, b)
       ncchannels_set_bg_rgb8(cl.pointer + NcCell.offset_of(:channels), r, g, b)
     end
@@ -2561,7 +2584,7 @@ module Notcurses
     #    nccell_set_bg_rgb8_clipped(nccell* cl, int r, int g, int b){
     #      ncchannels_set_bg_rgb8_clipped(&cl->channels, r, g, b);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_rgb8_clipped(cl, r, g, b)
       ncchannels_set_bg_rgb8_clipped(cl.pointer + NcCell.offset_of(:channels), r, g, b)
       nil
@@ -2571,7 +2594,7 @@ module Notcurses
     #    nccell_set_bg_rgb(nccell* c, uint32_t channel){
     #      return ncchannels_set_bg_rgb(&c->channels, channel);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_rgb(c, channel)
       ncchannels_set_bg_rgb(c.pointer + NcCell.offset_of(:channels), channel)
     end
@@ -2580,7 +2603,7 @@ module Notcurses
     #    nccell_set_bg_palindex(nccell* cl, unsigned idx){
     #      return ncchannels_set_bg_palindex(&cl->channels, idx);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_set_bg_palindex(cl, idx)
       ncchannels_set_bg_palindex(cl.pointer + NcCell.offset_of(:channels), idx)
     end
@@ -2589,7 +2612,7 @@ module Notcurses
     #    nccell_bg_palindex(const nccell* cl){
     #      return ncchannels_bg_palindex(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_palindex(cl)
       ncchannels_bg_palindex(cl[:channels])
     end
@@ -2598,7 +2621,7 @@ module Notcurses
     #    nccell_fg_default_p(const nccell* cl){
     #      return ncchannels_fg_default_p(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_default_p(cl)
       ncchannels_fg_default_p(cl[:channels])
     end
@@ -2607,7 +2630,7 @@ module Notcurses
     #    nccell_fg_palindex_p(const nccell* cl){
     #      return ncchannels_fg_palindex_p(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_fg_palindex_p(cl)
       ncchannels_fg_palindex_p(cl[:channels])
     end
@@ -2616,7 +2639,7 @@ module Notcurses
     #    nccell_bg_default_p(const nccell* cl){
     #      return ncchannels_bg_default_p(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_default_p(cl)
       ncchannels_bg_default_p(cl[:channels])
     end
@@ -2625,7 +2648,7 @@ module Notcurses
     #    nccell_bg_palindex_p(const nccell* cl){
     #      return ncchannels_bg_palindex_p(cl->channels);
     #    }
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     def self.nccell_bg_palindex_p(cl)
       ncchannels_bg_palindex_p(cl[:channels])
     end
@@ -2639,7 +2662,8 @@ module Notcurses
     #      }
     #      return ncchannel_set_rgb8(&p->chans[idx], r, g, b);
     #    }
-    # NOTE: comportamento C replicato: accetta idx == NCPALETTESIZE (scrive oltre chans, UB: IndexError se FFI la vede)
+    # NOTE: C behavior replicated: accepts idx == NCPALETTESIZE (writes past
+    # chans, UB: IndexError if FFI detects it)
     def self.ncpalette_set_rgb8(p, idx, r, g, b)
       return -1 if idx < 0 || idx > NCPALETTESIZE
       ncchannel_set_rgb8(p.pointer + NcPalette.offset_of(:chans) + idx * 4, r, g, b)
@@ -2652,7 +2676,8 @@ module Notcurses
     #      }
     #      return ncchannel_set(&p->chans[idx], rgb);
     #    }
-    # NOTE: comportamento C replicato: accetta idx == NCPALETTESIZE (scrive oltre chans, UB: IndexError se FFI la vede)
+    # NOTE: C behavior replicated: accepts idx == NCPALETTESIZE (writes past
+    # chans, UB: IndexError if FFI detects it)
     def self.ncpalette_set(p, idx, rgb)
       return -1 if idx < 0 || idx > NCPALETTESIZE
       ncchannel_set(p.pointer + NcPalette.offset_of(:chans) + idx * 4, rgb)
@@ -2666,7 +2691,8 @@ module Notcurses
     #      *palent = ncchannel_rgb(p->chans[idx]);
     #      return 0;
     #    }
-    # NOTE: comportamento C replicato: accetta idx == NCPALETTESIZE (legge oltre chans, UB: IndexError se FFI la vede)
+    # NOTE: C behavior replicated: accepts idx == NCPALETTESIZE (reads past
+    # chans, UB: IndexError if FFI detects it)
     def self.ncpalette_get(p, idx, palent)
       return -1 if idx < 0 || idx > NCPALETTESIZE
       palent.write_uint32(ncchannel_rgb(p.pointer.get_uint32(NcPalette.offset_of(:chans) + idx * 4)))
@@ -2680,8 +2706,8 @@ module Notcurses
     #      }
     #      return (int)ncchannel_rgb8(p->chans[idx], r, g, b);
     #    }
-    # NOTE: comportamento C replicato: accetta idx == NCPALETTESIZE (legge oltre chans, UB: IndexError se FFI la vede)
-    # NOTE: comportamento C replicato: restituisce (int) dell'intero canale, non solo dell'RGB (negativo con il bit 31)
+    # NOTE: C behavior replicated: accepts idx == NCPALETTESIZE (reads past chans, UB: IndexError if FFI detects it)
+    # NOTE: C behavior replicated: returns the (int) of the whole channel, not only of the RGB (negative with bit 31)
     def self.ncpalette_get_rgb8(p, idx, r, g, b)
       return -1 if idx < 0 || idx > NCPALETTESIZE
       chan = ncchannel_rgb8(p.pointer.get_uint32(NcPalette.offset_of(:chans) + idx * 4), r, g, b)
@@ -2730,7 +2756,7 @@ module Notcurses
         newn = ncpile_create(nc, opts)
       end
       return ::FFI::Pointer::NULL if newn.null?
-      vopts ||= NcVisualOptions.new # la struct locale v azzerata del C
+      vopts ||= NcVisualOptions.new # the zeroed local struct v of the C code
       vopts[:n] = newn
       if ncvisual_blit(nc, ncv, vopts).null?
         ncplane_destroy(newn)
@@ -2743,8 +2769,8 @@ module Notcurses
     # --- ncpixel ---
 
     # C: #define htole(x) (__bswap_32(htonl(x)))
-    # NOTE: potrebbe appartenere a Channels / Colors
-    # NOTE: macro di ncport.h: htonl tronca a uint32_t; identità su little-endian, byte invertiti su big-endian
+    # NOTE: might belong to Channels / Colors
+    # NOTE: macro of ncport.h: htonl truncates to uint32_t; identity on little-endian, bytes swapped on big-endian
     def self.htole(x)
       x &= 0xffff_ffff
       (::FFI::Platform::BYTE_ORDER == ::FFI::Platform::LITTLE_ENDIAN) ? x : [x].pack("N").unpack1("V")
@@ -2754,7 +2780,7 @@ module Notcurses
     #    ncpixel_a(uint32_t pixel){
     #      return (htole(pixel) & 0xff000000u) >> 24u;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_a(pixel)
       (htole(pixel) & 0xff00_0000) >> 24
     end
@@ -2763,7 +2789,7 @@ module Notcurses
     #    ncpixel_r(uint32_t pixel){
     #      return (htole(pixel) & 0x000000ffu);
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_r(pixel)
       htole(pixel) & 0x0000_00ff
     end
@@ -2772,7 +2798,7 @@ module Notcurses
     #    ncpixel_g(uint32_t pixel){
     #      return (htole(pixel) & 0x0000ff00u) >> 8u;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_g(pixel)
       (htole(pixel) & 0x0000_ff00) >> 8
     end
@@ -2781,7 +2807,7 @@ module Notcurses
     #    ncpixel_b(uint32_t pixel){
     #      return (htole(pixel) & 0x00ff0000u) >> 16u;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_b(pixel)
       (htole(pixel) & 0x00ff_0000) >> 16
     end
@@ -2794,7 +2820,7 @@ module Notcurses
     #      *pixel = htole((htole(*pixel) & 0x00ffffffu) | (a << 24u));
     #      return 0;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_set_a(pixel, a)
       a &= 0xffff_ffff
       return -1 if a > 255
@@ -2810,7 +2836,7 @@ module Notcurses
     #      *pixel = htole((htole(*pixel) & 0xffffff00u) | r);
     #      return 0;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_set_r(pixel, r)
       r &= 0xffff_ffff
       return -1 if r > 255
@@ -2826,7 +2852,7 @@ module Notcurses
     #      *pixel = htole((htole(*pixel) & 0xffff00ffu) | (g << 8u));
     #      return 0;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_set_g(pixel, g)
       g &= 0xffff_ffff
       return -1 if g > 255
@@ -2842,7 +2868,7 @@ module Notcurses
     #      *pixel = htole((htole(*pixel) & 0xff00ffffu) | (b << 16u));
     #      return 0;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_set_b(pixel, b)
       b &= 0xffff_ffff
       return -1 if b > 255
@@ -2862,7 +2888,7 @@ module Notcurses
     #      ncpixel_set_b(&pixel, b);
     #      return pixel;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel(r, g, b)
       pixel = ::FFI::MemoryPointer.new(:uint32)
       ncpixel_set_a(pixel, 0xff)
@@ -2879,7 +2905,7 @@ module Notcurses
     #      }
     #      return 0;
     #    }
-    # NOTE: potrebbe appartenere a Channels / Colors
+    # NOTE: might belong to Channels / Colors
     def self.ncpixel_set_rgb8(pixel, r, g, b)
       return -1 if ncpixel_set_r(pixel, r) != 0 || ncpixel_set_g(pixel, g) != 0 || ncpixel_set_b(pixel, b) != 0
       0
@@ -2935,8 +2961,9 @@ module Notcurses
 
     # C: #define NCMETRICFWIDTH(x, cols) \
     #        ((int)(strlen(x) - ncstrwidth(x, NULL, NULL) + (cols)))
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
-    # NOTE: macro: x è la String del const char*, letta fino al primo NUL (strlen, ncstrwidth); risultato (int) a 32 bit
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
+    # NOTE: macro: x is the String of the const char*, read up to the first NUL
+    # (strlen, ncstrwidth); 32-bit (int) result
     def self.NCMETRICFWIDTH(x, cols)
       s = x.b
       i = s.index("\0")
@@ -2946,22 +2973,22 @@ module Notcurses
     end
 
     # C: #define NCPREFIXFMT(x) NCMETRICFWIDTH((x), NCPREFIXCOLUMNS), (x)
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
-    # NOTE: macro: si espande in due argomenti printf, restituiti come [larghezza, x]
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
+    # NOTE: macro: it expands to two printf arguments, returned as [width, x]
     def self.NCPREFIXFMT(x)
       [NCMETRICFWIDTH(x, NCPREFIXCOLUMNS), x]
     end
 
     # C: #define NCIPREFIXFMT(x) NCMETRICFWIDTH((x), NCIPREFIXCOLUMNS), (x)
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
-    # NOTE: macro: si espande in due argomenti printf, restituiti come [larghezza, x]
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
+    # NOTE: macro: it expands to two printf arguments, returned as [width, x]
     def self.NCIPREFIXFMT(x)
       [NCMETRICFWIDTH(x, NCIPREFIXCOLUMNS), x]
     end
 
     # C: #define NCBPREFIXFMT(x) NCMETRICFWIDTH((x), NCBPREFIXCOLUMNS), (x)
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
-    # NOTE: macro: si espande in due argomenti printf, restituiti come [larghezza, x]
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
+    # NOTE: macro: it expands to two printf arguments, returned as [width, x]
     def self.NCBPREFIXFMT(x)
       [NCMETRICFWIDTH(x, NCBPREFIXCOLUMNS), x]
     end
@@ -2970,7 +2997,7 @@ module Notcurses
     #    ncqprefix(uintmax_t val, uintmax_t decimal, char* buf, int omitdec){
     #      return ncnmetric(val, NCPREFIXSTRLEN + 1, decimal, buf, omitdec, 1000, '\0');
     #    }
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
     def self.ncqprefix(val, decimal, buf, omitdec)
       ncnmetric(val, NCPREFIXSTRLEN + 1, decimal, buf, omitdec, 1000, 0)
     end
@@ -2979,7 +3006,7 @@ module Notcurses
     #    nciprefix(uintmax_t val, uintmax_t decimal, char* buf, int omitdec){
     #      return ncnmetric(val, NCIPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, '\0');
     #    }
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
     def self.nciprefix(val, decimal, buf, omitdec)
       ncnmetric(val, NCIPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, 0)
     end
@@ -2988,7 +3015,7 @@ module Notcurses
     #    ncbprefix(uintmax_t val, uintmax_t decimal, char* buf, int omitdec){
     #      return ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, 'i');
     #    }
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
     def self.ncbprefix(val, decimal, buf, omitdec)
       ncnmetric(val, NCBPREFIXSTRLEN + 1, decimal, buf, omitdec, 1024, "i".ord)
     end
@@ -2997,7 +3024,7 @@ module Notcurses
     # NcDirect (direct.h)
     # ═══════════════════════════════════════
 
-    # --- colori ---
+    # --- colors ---
 
     # C: static inline int
     #    ncdirect_set_bg_rgb8(struct ncdirect* nc, unsigned r, unsigned g, unsigned b){
@@ -3029,7 +3056,7 @@ module Notcurses
       ncdirect_set_fg_rgb(nc, (r << 16) + (g << 8) + b)
     end
 
-    # --- linee e box ---
+    # --- lines and boxes ---
 
     # C: __attribute__ ((nonnull (1))) static inline int
     #    ncdirect_light_box(struct ncdirect* n, uint64_t ul, uint64_t ur,
@@ -3038,7 +3065,7 @@ module Notcurses
     #      return ncdirect_box(n, ul, ur, ll, lr, NCBOXLIGHTW, ylen, xlen, ctlword);
     #    }
     def self.ncdirect_light_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
-      wchars = NCBOXLIGHTW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
+      wchars = NCBOXLIGHTW.codepoints << 0 # L"..." as a wchar_t array terminated by 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
         ylen, xlen, ctlword)
     end
@@ -3050,7 +3077,7 @@ module Notcurses
     #      return ncdirect_box(n, ul, ur, ll, lr, NCBOXHEAVYW, ylen, xlen, ctlword);
     #    }
     def self.ncdirect_heavy_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
-      wchars = NCBOXHEAVYW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
+      wchars = NCBOXHEAVYW.codepoints << 0 # L"..." as a wchar_t array terminated by 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
         ylen, xlen, ctlword)
     end
@@ -3062,7 +3089,7 @@ module Notcurses
     #      return ncdirect_box(n, ul, ur, ll, lr, NCBOXASCIIW, ylen, xlen, ctlword);
     #    }
     def self.ncdirect_ascii_box(n, ul, ur, ll, lr, ylen, xlen, ctlword)
-      wchars = NCBOXASCIIW.codepoints << 0 # L"..." come vettore wchar_t terminato da 0
+      wchars = NCBOXASCIIW.codepoints << 0 # L"..." as a wchar_t array terminated by 0
       ncdirect_box(n, ul, ur, ll, lr, ::FFI::MemoryPointer.new(:int32, wchars.size).put_array_of_int32(0, wchars),
         ylen, xlen, ctlword)
     end

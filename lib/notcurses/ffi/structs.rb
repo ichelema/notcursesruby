@@ -4,12 +4,12 @@
 
 module Notcurses
   module FFI
-    # Nomi delle classi: nome C in CamelCase, prefisso "nc" -> "Nc"
-    # (nccell -> NcCell, ncplane_options -> NcPlaneOptions).
-    # I campi hanno gli stessi nomi e lo stesso ordine del C.
-    # I campi "const char*" sono :pointer: FFI non permette di scrivere
-    # campi :string (usare ::FFI::MemoryPointer.from_string e tenerne il riferimento).
-    # Nessuna struct pubblica contiene union.
+    # Class names: the C name in CamelCase, prefix "nc" -> "Nc" (nccell ->
+    # NcCell, ncplane_options -> NcPlaneOptions). The fields have the same names
+    # and the same order as in C. The "const char*" fields are :pointer: FFI
+    # does not allow writing :string fields (use
+    # ::FFI::MemoryPointer.from_string and keep a reference to it). No public
+    # struct contains a union.
 
     # C: struct timespec { time_t tv_sec; long tv_nsec; };  (libc, <time.h>)
     class Timespec < ::FFI::Struct
@@ -17,13 +17,13 @@ module Notcurses
         :tv_nsec, :long
     end
 
-    # C: typedef struct nccell { ... } nccell;  (16 byte)
+    # C: typedef struct nccell { ... } nccell;  (16 bytes)
     class NcCell < ::FFI::Struct
-      layout :gcluster, :uint32, # EGC little-endian, o 0x01XXXXXX = indice egcpool
-        :gcluster_backstop, :uint8,  # sempre 0
-        :width, :uint8,  # colonne dell'EGC
+      layout :gcluster, :uint32, # little-endian EGC, or 0x01XXXXXX = egcpool index
+        :gcluster_backstop, :uint8,  # always 0
+        :width, :uint8,  # columns of the EGC
         :stylemask, :uint16, # NCSTYLE_*
-        :channels, :uint64  # coppia di canali fg/bg
+        :channels, :uint64  # pair of fg/bg channels
     end
 
     # C: typedef struct notcurses_options { ... } notcurses_options;
@@ -39,13 +39,13 @@ module Notcurses
 
     # C: typedef struct ncinput { ... } ncinput;
     class NcInput < ::FFI::Struct
-      layout :id, :uint32,     # codepoint Unicode o NCKEY_*
+      layout :id, :uint32,     # Unicode codepoint or NCKEY_*
         :y, :int,
         :x, :int,
         :utf8, [:char, 5],
-        :alt, :bool,       # DEPRECATED, rimosso in 4.0
-        :shift, :bool,       # DEPRECATED, rimosso in 4.0
-        :ctrl, :bool,       # DEPRECATED, rimosso in 4.0
+        :alt, :bool,       # DEPRECATED, removed in 4.0
+        :shift, :bool,       # DEPRECATED, removed in 4.0
+        :ctrl, :bool,       # DEPRECATED, removed in 4.0
         :evtype, :ncintype_e,
         :modifiers, :uint,       # NCKEY_MOD_*
         :ypx, :int,
@@ -87,7 +87,8 @@ module Notcurses
     end
 
     # C: typedef struct ncstats { ... } ncstats;
-    # Allocare con notcurses_stats_alloc(): versioni future possono allargarla.
+    # Allocate it with notcurses_stats_alloc(): future versions can make it
+    # larger.
     class NcStats < ::FFI::Struct
       layout :renders, :uint64,
         :writeouts, :uint64,
@@ -186,7 +187,7 @@ module Notcurses
       layout :title, :pointer, # const char*
         :secondary, :pointer, # const char*
         :footer, :pointer, # const char*
-        :items, :pointer, # const struct ncselector_item* (vettore)
+        :items, :pointer, # const struct ncselector_item* (array)
         :defidx, :uint,
         :maxdisplay, :uint,
         :opchannels, :uint64,
@@ -209,7 +210,7 @@ module Notcurses
       layout :title, :pointer, # const char*
         :secondary, :pointer, # const char*
         :footer, :pointer, # const char*
-        :items, :pointer, # const struct ncmselector_item* (vettore)
+        :items, :pointer, # const struct ncmselector_item* (array)
         :maxdisplay, :uint,
         :opchannels, :uint64,
         :descchannels, :uint64,
@@ -222,13 +223,13 @@ module Notcurses
     # C: struct nctree_item { void* curry; struct nctree_item* subs; unsigned subcount; };
     class NcTreeItem < ::FFI::Struct
       layout :curry, :pointer,
-        :subs, :pointer, # struct nctree_item* (vettore di subcount elementi)
+        :subs, :pointer, # struct nctree_item* (array of subcount elements)
         :subcount, :uint
     end
 
     # C: typedef struct nctree_options { ... } nctree_options;
     class NcTreeOptions < ::FFI::Struct
-      layout :items, :pointer, # const struct nctree_item* (vettore di count elementi)
+      layout :items, :pointer, # const struct nctree_item* (array of count elements)
         :count, :uint,
         # callback: int (*nctreecb)(struct ncplane*, void*, int)
         :nctreecb, :pointer,
@@ -238,8 +239,8 @@ module Notcurses
 
     # C: struct ncmenu_item { const char* desc; ncinput shortcut; };
     class NcMenuItem < ::FFI::Struct
-      layout :desc, :pointer, # const char*, NULL = separatore orizzontale
-        :shortcut, NcInput   # struct annidata per valore
+      layout :desc, :pointer, # const char*, NULL = horizontal separator
+        :shortcut, NcInput   # struct nested by value
     end
 
     # C: struct ncmenu_section { const char* name; int itemcount;
@@ -247,13 +248,13 @@ module Notcurses
     class NcMenuSection < ::FFI::Struct
       layout :name, :pointer, # const char*
         :itemcount, :int,
-        :items, :pointer, # struct ncmenu_item* (vettore di itemcount elementi)
-        :shortcut, NcInput   # struct annidata per valore
+        :items, :pointer, # struct ncmenu_item* (array of itemcount elements)
+        :shortcut, NcInput   # struct nested by value
     end
 
     # C: typedef struct ncmenu_options { ... } ncmenu_options;
     class NcMenuOptions < ::FFI::Struct
-      layout :sections, :pointer, # struct ncmenu_section* (vettore di sectioncount elementi)
+      layout :sections, :pointer, # struct ncmenu_section* (array of sectioncount elements)
         :sectioncount, :int,
         :headerchannels, :uint64,
         :sectionchannels, :uint64,
@@ -274,7 +275,7 @@ module Notcurses
       layout :selchan, :uint64,
         :hdrchan, :uint64,
         :sepchan, :uint64,
-        :separator, :pointer, # const char* (copiata da nctabbed_create)
+        :separator, :pointer, # const char* (copied by nctabbed_create)
         :flags, :uint64   # NCTABBED_OPTION_*
     end
 
@@ -310,10 +311,10 @@ module Notcurses
         :flags, :uint64 # NCREADER_OPTION_*
     end
 
-    # C: struct termios (libc, <termios.h>). I quattro flag aprono la struct su
-    # Linux, macOS e BSD, in quest'ordine; il resto è opaco e più grande del
-    # layout più grande noto (72 byte su macOS), così tcgetattr non scrive mai
-    # fuori dalla struct.
+    # C: struct termios (libc, <termios.h>). The four flags are at the start of
+    # the struct on Linux, macOS and BSD, in this order; the rest is opaque and
+    # larger than the largest known layout (72 bytes on macOS), so tcgetattr
+    # never writes outside the struct.
     class Termios < ::FFI::Struct
       layout :c_iflag, :tcflag_t,
         :c_oflag, :tcflag_t,
