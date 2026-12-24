@@ -39,6 +39,9 @@ All notable changes to notcursesruby. The format is based on
   the label underlined) instead of `UI::FOCUSED_CHANNELS`; the rest of the plane shows the background of the
   container. The buttons of a `Dialog` have the same look: the dialog can be wider, and its `channels:` no longer
   color the buttons.
+- The repository no longer has the `notcurses` submodule: a plain `git clone` is enough, and the specs read the images
+  installed with notcurses (ICH-833). `examples/markdown/markdown.md` now shows the notcurses logo on GitHub too: its
+  link pointed into the submodule.
 
 ### Fixed
 

@@ -5,6 +5,8 @@
 /coverage/
 /*.gem
 /.review-tmp/
+# clone locale dei sorgenti C (memory/conoscenza/ambiente.md)
+/notcurses/
 
 CLAUDE_FABLE.md
 CLAUDE_GPT.md
