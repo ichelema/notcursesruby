@@ -6,8 +6,8 @@
 #
 #   TERM=xterm-256color bundle exec rspec --require ./spec/support/coverage.rb < /dev/null
 #
-# Report HTML e Cobertura (per Codecov) in coverage/. Il codice eseguito nei
-# processi figli delle spec (spawn, Open3 con ruby -e) non viene contato.
+# Report HTML in coverage/. Il codice eseguito nei processi figli delle spec
+# (spawn, Open3 con ruby -e) non viene contato.
 #
 # In un processo di bin/pspec (PSPEC_WORKER) il risultato va in
 # coverage/pspec/<n>, senza report e senza soglie: le controlla bin/pspec sul

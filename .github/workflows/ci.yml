@@ -161,21 +161,6 @@ jobs:
           name: coverage
           path: coverage/
 
-      - name: Codecov configurato?
-        id: codecov
-        if: matrix.full
-        env:
-          TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        run: echo "enabled=${TOKEN:+true}" >> "$GITHUB_OUTPUT"
-
-      - name: Upload su Codecov
-        if: steps.codecov.outputs.enabled == 'true'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage/coverage.xml
-          flags: unittests
-
       - name: gem build senza warning e prova della gem installata
         if: matrix.full
         run: |
