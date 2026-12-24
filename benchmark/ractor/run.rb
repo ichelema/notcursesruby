@@ -2,31 +2,32 @@
 # Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
-# Studio ICH-601: un'applicazione di Notcurses::UI avvia JOBS job di calcolo
-# e aggiorna lo schermo con i risultati. Confronta il calcolo nell'handler
-# (inline), in Thread con post (thread) e in Ractor con EventLoop#background
-# (ractor, lib/notcurses/ui/job.rb), e stampa una tabella markdown.
+# Study ICH-601: an application of Notcurses::UI starts JOBS computing jobs and
+# updates the screen with the results. Compares the computation in the handler
+# (inline), in Threads with post (thread) and in Ractors with
+# EventLoop#background (ractor, lib/notcurses/ui/job.rb), and prints a markdown
+# table.
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   ruby -Ilib benchmark/ractor/run.rb
 #
-# Variabili: MODELS=inline,thread,ractor, LOADS=Segment,PlotData,Pixels
-# (default: tutti), JOBS (default 4), REPS (default 3), INTERVAL_MS (default
-# 10). Ogni misura avvia l'applicazione (app.rb) in un processo figlio, su un
-# pty servito da questo processo, come benchmark/fiber/run.rb: il terminale
-# finto non condivide il GVL con l'applicazione. Il terminale manda g (avvia
-# i job), poi un tasto a ogni INTERVAL_MS ms fino alla fine dell'ultimo job,
-# poi q. Misure: tempo da g all'ultimo risultato sullo schermo, latenza dei
-# tasti mandati durante il calcolo (dal byte sul pty all'handler), render
-# durante il calcolo, byte che l'applicazione scrive su stderr (in
-# un'applicazione vera vanno sullo schermo).
+# Variables: MODELS=inline,thread,ractor, LOADS=Segment,PlotData,Pixels
+# (default: all), JOBS (default 4), REPS (default 3), INTERVAL_MS (default 10).
+# Each measurement starts the application (app.rb) in a child process, on a pty
+# served by this process, like benchmark/fiber/run.rb: the fake terminal does
+# not share the GVL with the application. The terminal sends g (starts the
+# jobs), then a key every INTERVAL_MS ms until the end of the last job, then q.
+# Measurements: time from g to the last result on the screen, latency of the
+# keys sent during the computation (from the byte on the pty to the handler),
+# renders during the computation, bytes that the application writes to stderr
+# (in a real application they go to the screen).
 
 require "etc"
 require "json"
 require "pty"
 require "io/console"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 require "rbconfig"
 require "tempfile"
@@ -52,7 +53,7 @@ def median(values) = percentile(values, 0.5)
 
 def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
 
-# Terminale finto: risponde a DA1 e alla posizione del cursore.
+# Fake terminal: answers DA1 and the query of the cursor position.
 class Terminal
   QUERIES = /\e\[6n|\e\[c/
   ANSWERS = {"\e[6n" => "\e[5;7R", "\e[c" => "\e[?62;22c"}.freeze
@@ -64,7 +65,7 @@ class Terminal
     @slave.winsize = [60, 200]
     @path = @slave.path
     @lock = Mutex.new
-    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- lettore del pty
+    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- reader of the pty
   end
 
   def type(bytes) = @lock.synchronize { @master.write(bytes) }
@@ -86,8 +87,8 @@ class Terminal
   end
 end
 
-# Processo figlio dell'applicazione, con il canale dei risultati (fd 3) e
-# stderr su un file.
+# Child process of the application, with the channel of the results (fd 3) and
+# stderr on a file.
 class Child
   def initialize(model, load, term, err)
     @res_r, res_w = IO.pipe
@@ -97,7 +98,7 @@ class Child
     res_w.close
   end
 
-  # La riga successiva del figlio, che deve iniziare con word.
+  # The next line of the child, which must start with word.
   def expect(word, timeout = TIMEOUT_S)
     raise "#{word}: il figlio non risponde" unless @res_r.wait_readable(timeout)
 
@@ -108,7 +109,7 @@ class Child
     line.delete_prefix(word).strip
   end
 
-  # true se il figlio ha scritto una riga sul canale.
+  # true if the child has written a line on the channel.
   def ready? = @res_r.wait_readable(0)
 
   def finish
@@ -141,7 +142,7 @@ def once(model, load)
   term.type("g")
   t_go = child.expect("go").to_i
   sent = []
-  # con inline l'handler non ha ancora finito: "done" arriva solo alla fine dei job
+  # with inline the handler has not finished yet: "done" arrives only at the end of the jobs
   until child.ready?
     sent << now
     term.type("a")

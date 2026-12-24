@@ -2,32 +2,32 @@
 # Source: notcurses/src/media/shim.c
 # frozen_string_literal: true
 
-# Studio ICH-601: i fatti sui Ractor che il design usa, provati sulla
-# versione di Ruby che esegue lo script. Stampa una tabella markdown. I fatti
-# su EventLoop#background provano il codice finale di ICH-608
-# (lib/notcurses/ui/job.rb); i fatti sul secondo thread fermo in
-# Ractor.receive, la cancellazione del prototipo, sono la ragione del flag in
-# memoria nativa che lo sostituisce.
+# Study ICH-601: the facts about the Ractors that the design uses, tested on the
+# version of Ruby that runs the script. Prints a markdown table. The facts about
+# EventLoop#background test the final code of ICH-608 (lib/notcurses/ui/job.rb);
+# the facts about the second thread stopped in Ractor.receive, the cancellation
+# of the prototype, are the reason for the flag in native memory that replaces
+# it.
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   ruby -Ilib benchmark/ractor/facts.rb
 #
-# Ogni fatto gira in un processo Ruby figlio, con un timeout di TIMEOUT_S
-# secondi: un caso che si blocca scrive "bloccato" e non ferma gli altri, e
-# ogni caso parte da un processo senza Ractor (il warning esce solo al primo
-# Ractor.new del processo). Il figlio stampa una riga, il risultato.
+# Each fact runs in a child Ruby process, with a timeout of TIMEOUT_S seconds: a
+# case that hangs writes "hung" and does not stop the others, and each case
+# starts from a process without Ractors (the warning comes out only at the first
+# Ractor.new of the process). The child prints one line, the result.
 
 require "open3"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 require "rbconfig"
 
 ROOT = File.expand_path("../..", __dir__)
 TIMEOUT_S = 5
 
-# Il percorso di un'immagine, cercata come NcHelpers.image_path delle spec. Gira nel figlio: senza il file danno un
-# errore solo i fatti che la leggono, non tutta la tabella.
+# The path of an image, searched for like NcHelpers.image_path of the specs. It runs in the child: without the file only
+# the facts that read it give an error, not the whole table.
 IMAGE = <<~RUBY
   path = [#{File.join(ROOT, "notcurses/data").dump}, "/usr/share/notcurses", "/usr/local/share/notcurses",
     "/opt/homebrew/share/notcurses"].map { |dir| File.join(dir, "changes.jpg") }.find { |file| File.file?(file) } ||
@@ -38,9 +38,9 @@ PRELUDE = <<~RUBY
   $stdout.sync = true
   WAIT = Ractor.method_defined?(:value) ? ->(r) { r.value } : ->(r) { r.take }
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  # un calcolo di ms millisecondi che tiene il GVL del suo Ractor (un modulo: un proc in una costante non è condivisibile)
+  # a computation of ms milliseconds that holds the GVL of its Ractor (a module: a proc in a constant is not shareable)
   module Busy; def self.call(ms) = (t = Process.clock_gettime(Process::CLOCK_MONOTONIC); 0 while Process.clock_gettime(Process::CLOCK_MONOTONIC) - t < ms / 1000.0; ms); end
-  # stderr del blocco, come testo
+  # stderr of the block, as text
   def stderr_of
     r, w = IO.pipe
     saved = $stderr.dup
@@ -52,8 +52,9 @@ PRELUDE = <<~RUBY
   end
 RUBY
 
-# Un Fiber conta un tick ogni 5 ms mentre un altro attende un Ractor di 200 ms
-# sotto il ProtoScheduler di benchmark/fiber: 0 tick = l'attesa ferma il ciclo.
+# A Fiber counts a tick every 5 ms while another one waits for a Ractor of 200
+# ms under the ProtoScheduler of benchmark/fiber: 0 ticks = the wait stops the
+# loop.
 FIBER_WAIT = <<~RUBY
   require "#{ROOT}/benchmark/fiber/scheduler"
   Warning[:experimental] = false
@@ -72,8 +73,8 @@ FIBER_WAIT = <<~RUBY
   puts "\#{ticks} tick in 200 ms"
 RUBY
 
-# Il codice finale: with_loop passa al blocco un Notcurses::UI::EventLoop vero,
-# su un contesto che scrive su /dev/null, e restituisce il valore del blocco.
+# The final code: with_loop passes a real Notcurses::UI::EventLoop to the block,
+# on a context that writes to /dev/null, and returns the value of the block.
 BACKGROUND = <<~RUBY
   require "notcurses"
   require "#{ROOT}/benchmark/ractor/jobs"
@@ -367,15 +368,15 @@ FACTS = [
   RUBY
 ].freeze
 
-# Esegue il fatto in un processo figlio: il risultato è l'ultima riga scritta.
-# Se il figlio non finisce entro TIMEOUT_S, lo ferma e riporta l'ultima riga
-# scritta prima del blocco (per esempio un take che torna e un processo che
-# poi non esce).
+# Runs the fact in a child process: the result is the last line written. If the
+# child does not finish within TIMEOUT_S, stops it and reports the last line
+# written before the hang (for example a take that returns and a process that
+# then does not exit).
 def run_fact(code)
   cmd = [RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-e", PRELUDE + code]
   Open3.popen2e(*cmd) do |stdin, out, wait|
     stdin.close
-    reader = Thread.new { out.read } # rubocop:disable ThreadSafety/NewThread -- legge il figlio mentre si attende la sua fine
+    reader = Thread.new { out.read } # rubocop:disable ThreadSafety/NewThread -- reads the child while waiting for its end
     finished = wait.join(TIMEOUT_S)
     Process.kill(:KILL, wait.pid) unless finished
     last = reader.value.strip.lines.last.to_s.strip

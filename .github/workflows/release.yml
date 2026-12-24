@@ -1,11 +1,12 @@
 # Generated from notcurses 3.0.18
 # Source: notcurses/include/notcurses/notcurses.h
 #
-# Pubblica la gem su RubyGems.org a ogni tag vX.Y.Z creato da git bumpversion --publish.
-# Le credenziali RubyGems arrivano dal trusted publisher configurato per questo
-# repository e workflow. RubyGems firma la gem da solo quando trova chiave e
-# certificato in ~/.gem: arrivano dai secret GEM_SIGNING_KEY e
-# GEM_PRIVATE_KEY_PASSPHRASE e dalla variabile GEM_PUBLIC_CERT.
+# Publishes the gem on RubyGems.org on every vX.Y.Z tag created by git
+# bumpversion --publish. The RubyGems credentials come from the trusted
+# publisher configured for this repository and workflow. RubyGems signs the gem
+# by itself when it finds the key and the certificate in ~/.gem: they come from
+# the secrets GEM_SIGNING_KEY and GEM_PRIVATE_KEY_PASSPHRASE and from the
+# variable GEM_PUBLIC_CERT.
 name: Release
 
 on:

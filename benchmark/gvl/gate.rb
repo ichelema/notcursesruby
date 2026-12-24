@@ -2,34 +2,34 @@
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
-# Contatori della «porta esclusiva» di Notcurses::Guard, per
-# benchmark/gvl/facts.rb (fatto 14). Il prototipo dello studio ICH-602, che
-# stava qui, è diventato lib/notcurses/guard.rb (ICH-609): questo file non
-# cambia il protocollo, misura soltanto. Un prepend sulla classe singleton di
-# Guard avvolge Guard.exclusive, leave_gate e wait_gate di lib/ e chiama
-# sempre super.
+# Counters of the "exclusive gate" of Notcurses::Guard, for
+# benchmark/gvl/facts.rb (fact 14). The prototype of the study ICH-602, which
+# was here, has become lib/notcurses/guard.rb (ICH-609): this file does not
+# change the protocol, it only measures. A prepend on the singleton class of
+# Guard wraps Guard.exclusive, leave_gate and wait_gate of lib/ and always calls
+# super.
 #
 #   require "notcurses"
-#   require_relative "gate" # prima di aprire il contesto
+#   require_relative "gate" # before opening the context
 #
-# Le misure valgono per le chiamate con enabled true (Context.new con
-# release_gvl: true): con false Guard.exclusive non passa dalla porta.
+# The measurements apply to the calls with enabled true (Context.new with
+# release_gvl: true): with false Guard.exclusive does not go through the gate.
 
 require "notcurses"
 
 module GvlGate
-  # Il file di Guard.run: others_inside cerca nella pila i suoi frame.
+  # The file of Guard.run: others_inside looks for its frames in the stack.
   GUARD_FILE = Notcurses::Guard.method(:run).source_location.first
-  # Variabile del thread (non del Fiber: su Ruby 3.1 Util.blocking può
-  # eseguire il blocco in un Fiber nuovo): true se leave_gate è stata chiamata
-  # dopo l'ultimo ingresso in exclusive.
+  # Variable of the thread (not of the Fiber: on Ruby 3.1 Util.blocking can run
+  # the block in a new Fiber): true if leave_gate has been called after the last
+  # entry into exclusive.
   LEFT = :gvl_gate_left
 
-  # Misure per facts.rb, una riga per decisione e per attesa (un solo <<):
-  # CALLS ha :free (senza GVL), :busy (porta occupata o chiamata annidata) e
-  # :ops (un altro thread dentro una Guard.run); WAITS ha [thread, secondi];
-  # INSIDE ha, per ogni :ops, le operazioni degli altri thread in quel
-  # momento ("file#metodo (stato del thread)").
+  # Measurements for facts.rb, one line per decision and per wait (a single <<):
+  # CALLS has :free (without the GVL), :busy (busy gate or nested call) and :ops
+  # (another thread inside a Guard.run); WAITS has [thread, seconds]; INSIDE
+  # has, for each :ops, the operations of the other threads at that moment
+  # ("file#method (state of the thread)").
   CALLS = []
   WAITS = []
   INSIDE = []
@@ -48,10 +48,11 @@ module GvlGate
     INSIDE.clear
   end
 
-  # Le operazioni del wrapper degli altri thread: il metodo che ha chiamato
-  # Guard.run più in alto nella pila, e lo stato del thread (run = pronto,
-  # aspetta il GVL; sleep = fermo dentro l'operazione; alla porta = fermo
-  # all'ingresso di una Guard.run, anche annidata in un'operazione in corso).
+  # The wrapper operations of the other threads: the method that called the
+  # outermost Guard.run in the stack, and the state of the thread (run = ready,
+  # waits for the GVL; sleep = stopped inside the operation; at the gate =
+  # stopped at the entry of a Guard.run, even one nested in an operation in
+  # progress).
   def self.others_inside
     Thread.list.filter_map do |thread|
       next if thread.equal?(Thread.current)
@@ -66,7 +67,7 @@ module GvlGate
     end
   end
 
-  # @return [Hash] chiamate senza GVL e con il GVL, e attese all'ingresso per thread
+  # @return [Hash] calls without the GVL and with the GVL, and waits at the entry per thread
   def self.report
     calls = CALLS.dup
     waits = WAITS.dup.group_by(&:first).transform_values do |list|
@@ -76,17 +77,17 @@ module GvlGate
      inside: INSIDE.dup.flatten.tally}
   end
 
-  # Sopra i metodi di Notcurses::Guard (prepend sulla sua classe singleton).
+  # On top of the methods of Notcurses::Guard (prepend on its singleton class).
   module Measure
-    # @return [Thread, nil] il thread dentro una chiamata senza GVL
+    # @return [Thread, nil] the thread inside a call without the GVL
     def gate_owner = @exclusive
 
-    # La decisione di lib/ si legge all'ingresso del blocco: free true è
-    # :free; altrimenti leave_gate chiamata prima del blocco vuol dire che la
-    # porta era presa ma un altro thread era dentro (:ops), e il resto è porta
-    # occupata o chiamata annidata (:busy). Con il veto (un callback di resize
-    # dell'utente) la chiamata non passa dalla porta e non si conta, come con
-    # enabled false.
+    # The decision of lib/ is read at the entry of the block: free true is
+    # :free; otherwise leave_gate called before the block means that the gate
+    # had been taken but another thread was inside (:ops), and the rest is a
+    # busy gate or a nested call (:busy). With the veto (a user resize callback)
+    # the call does not go through the gate and is not counted, as with enabled
+    # false.
     def exclusive(enabled, veto: nil)
       return super unless enabled && !veto&.call
 

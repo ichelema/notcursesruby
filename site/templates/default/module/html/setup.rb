@@ -4,9 +4,9 @@
 
 require "json"
 
-# Scrive il codice della classe in un file a parte, che js/site_source.js carica
-# al clic, e ne restituisce il percorso. nil per un modulo sparso su più file
-# (Notcurses, Notcurses::UI): fa solo da contenitore.
+# Writes the code of the class to a separate file, which js/site_source.js loads
+# on click, and returns its path. nil for a module spread over several files
+# (Notcurses, Notcurses::UI): it is only a container.
 def write_source
   return unless options.serializer && object.files.size == 1
 

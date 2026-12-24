@@ -2,28 +2,28 @@
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
-# Studio ICH-602: i fatti che servono al design del rilascio del GVL, uno per
-# riga, con i numeri misurati («Fatto N — titolo: today …; blocking …»).
+# Study ICH-602: the facts that the design of the release of the GVL needs, one
+# per line, with the measured numbers ("Fact N — title: today ...; blocking
+# ...").
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   ruby -Ilib benchmark/gvl/facts.rb [N...]
 #
-# N: i numeri dei fatti (default: tutti). TIMEOUT_S: scadenza di ogni attesa
-# dei fatti brevi (default 60; i fatti 7, 10 e 14 ne hanno almeno 300).
-# JSON: percorso dove scrivere anche i dati grezzi. STRESS_S: durata della
-# prova di sforzo del fatto 14 (default 5). Ogni scenario gira in un
-# processo figlio (facts_app.rb) su un pty servito da questo processo
-# (Terminal di term.rb), che dopo "ready" legge a 100 KB/s, salvo dove il
-# fatto dice «senza limite». I fatti 5, 12 e 13 girano in questo processo,
-# senza terminale. Un figlio che non risponde entro la scadenza riceve
-# SIGKILL e la riga dice «bloccato»; gli altri fatti continuano.
+# N: the numbers of the facts (default: all). TIMEOUT_S: deadline of each wait
+# of the short facts (default 60; facts 7, 10 and 14 have at least 300). JSON:
+# path of a file for the raw data too. STRESS_S: duration of the stress test of
+# fact 14 (default 5). Each scenario runs in a child process (facts_app.rb) on a
+# pty served by this process (Terminal of term.rb), which after "ready" reads at
+# 100 KB/s, except where the fact says "no limit". Facts 5, 12 and 13 run in
+# this process, without a terminal. A child that does not answer within the
+# deadline receives SIGKILL and the line says "hung"; the other facts continue.
 #
-# I modi del figlio: today (release_gvl: false, il comportamento di prima di
-# ICH-609), blocking (come today, con ncpile_rasterize ridichiarata con
-# blocking: true, senza protezioni) e gate (release_gvl: true, la porta
-# esclusiva di lib/notcurses/guard.rb con i contatori di gate.rb: fatti 3, 4,
-# 11 e 14).
+# The modes of the child: today (release_gvl: false, the behavior from before
+# ICH-609), blocking (like today, with ncpile_rasterize redeclared with
+# blocking: true, without protections) and gate (release_gvl: true, the
+# exclusive gate of lib/notcurses/guard.rb with the counters of gate.rb: facts
+# 3, 4, 11 and 14).
 
 require_relative "term"
 require "monitor"
@@ -36,13 +36,14 @@ LONG_S = [TIMEOUT_S, 300.0].max
 MODES = %w[today blocking].freeze
 GATE_MODES = %w[today blocking gate].freeze
 
-# Esegue uno scenario di facts_app.rb. Righe del figlio: "mark" (svuota il
-# pty e rispondi con i byte letti dalla mark precedente), "frame" (pausa del
-# terminale per 1 s), "pause S" (pausa del terminale per S secondi, con "go"
-# appena il lettore è fermo), "type S" (un tasto ogni 5 ms per S secondi, senza
-# risposta), "result JSON" (poi svuota il pty e conta i byte arrivati dopo
-# la riga). env: altre variabili d'ambiente del figlio. Restituisce result,
-# bytes_after_result, error e child (come è finito il figlio, se non con 0).
+# Runs a scenario of facts_app.rb. Lines of the child: "mark" (drain the pty and
+# answer with the bytes read since the previous mark), "frame" (pause of the
+# terminal for 1 s), "pause S" (pause of the terminal for S seconds, with "go"
+# as soon as the reader has stopped), "type S" (a key every 5 ms for S seconds,
+# without an answer), "result JSON" (then drain the pty and count the bytes that
+# arrived after the line). env: other environment variables of the child.
+# Returns result, bytes_after_result, error and child (how the child ended, if
+# not with 0).
 def scenario(name, mode, rate: RATE, timeout: TIMEOUT_S, env: {})
   warn "fatti: #{name}, #{mode}#{env.map { |k, v| ", #{k}=#{v}" }.join}#{", senza limite" if rate.zero?}"
   out = {}
@@ -99,9 +100,10 @@ def scenario(name, mode, rate: RATE, timeout: TIMEOUT_S, env: {})
   out
 end
 
-# Un thread che batte "x" sul terminale ogni 5 ms per seconds secondi.
+# A thread that types "x" on the terminal every 5 ms for the given number of
+# seconds.
 def typing(term, seconds)
-  # rubocop:disable ThreadSafety/NewThread -- i tasti arrivano mentre questo processo serve il pty
+  # rubocop:disable ThreadSafety/NewThread -- the keys arrive while this process serves the pty
   Thread.new do
     deadline = now + seconds
     while now < deadline
@@ -109,12 +111,12 @@ def typing(term, seconds)
       sleep 0.005
     end
   rescue IOError, SystemCallError
-    nil # il pty è stato chiuso
+    nil # the pty has been closed
   end
   # rubocop:enable ThreadSafety/NewThread
 end
 
-# Testo per un risultato fallito: bloccato, morto o con un errore.
+# Text for a failed result: hung, killed or with an error.
 def failed(run)
   return nil unless run["error"] || run["child"]
 
@@ -151,13 +153,15 @@ def fact2(raw)
   end
 end
 
-# Con blocking: true il raise esce dal render prima della fine della scrittura
-# e il frame arriva lo stesso intero. Il meccanismo si vede con
-#   strace -f -tt -s 0 -e trace=write,poll,tgkill ruby -Ilib benchmark/gvl/facts.rb 3
-# Il SIGVTALRM con cui Ruby sveglia il thread interrompe la write del frame
-# quando il kernel ne ha già presi 12288 byte su 12411. blocking_write
-# (fbuf.h:271-297) fa poll, scrive i 123 byte che mancano nello spazio libero
-# e torna. Il resto del frame è nel buffer del pty e arriva al terminale dopo.
+# With blocking: true the raise comes out of the render before the end of the
+# write, and the frame arrives whole anyway. The mechanism can be seen with
+#   strace -f -tt -s 0 -e trace=write,poll,tgkill \
+#     ruby -Ilib benchmark/gvl/facts.rb 3
+# The SIGVTALRM with which Ruby wakes up the thread interrupts the write of the
+# frame when the kernel has already taken 12288 of its 12411 bytes.
+# blocking_write (fbuf.h:271-297) does a poll, writes the 123 missing bytes in
+# the free space and returns. The rest of the frame is in the buffer of the pty
+# and reaches the terminal afterwards.
 def fact3(raw)
   runs = GATE_MODES.to_h { |m| [m, scenario("raise_render", m)] }
   raw[3] = runs
@@ -283,7 +287,7 @@ def num(value, digits = 1) = value ? fmt(value, digits) : "—"
 
 def med_max(values) = "#{fmt(median(values))}/#{fmt(values.max)}"
 
-# Le righe di un fatto con più misure: una per riga, rientrate.
+# The lines of a fact with several measurements: one per line, indented.
 def rows(lines) = lines.map { |line| "\n  #{line}" }.join
 
 HOG_COUNTS = [0, 1, 4].freeze
@@ -319,11 +323,11 @@ def fact11(raw)
   "mediana/massimo di 20 ripetizioni; il ticker è un thread che dorme 1 ms in un ciclo#{rows(lines)}"
 end
 
-# Il valore del blocco eseguito in un thread nuovo (un lock che non arriva
-# non ferma facts.rb): true, false, «ok», classe e messaggio dell'eccezione,
-# o «bloccato» dopo 2 s.
+# The value of the block run in a new thread (a lock that never arrives does not
+# stop facts.rb): true, false, "ok", class and message of the exception, or
+# "hung" after 2 s.
 def attempt
-  # rubocop:disable ThreadSafety/NewThread -- un thread per prova: la prova può non tornare
+  # rubocop:disable ThreadSafety/NewThread -- one thread per attempt: the attempt may never return
   thread = Thread.new do
     Thread.current.report_on_exception = false
     value = yield
@@ -341,11 +345,11 @@ end
 LOCK_ATTEMPTS = {"Mutex#lock" => :lock, "Mutex#try_lock" => :try_lock, "Monitor#enter" => :enter,
                  "Monitor#try_enter" => :try_enter}.freeze
 
-# Un Fiber tiene il lock e un altro Fiber dello stesso thread prova a
-# prenderlo. suspended: lo tiene un Fiber sospeso e prova il Fiber radice
-# (un Enumerator esterno lasciato a metà, un task in attesa); altrimenti lo
-# tiene il Fiber radice e prova un Fiber nuovo con blocking: true (come
-# Util.blocking su Ruby 3.1 sotto uno scheduler).
+# A Fiber holds the lock and another Fiber of the same thread tries to take it.
+# suspended: a suspended Fiber holds it and the root Fiber tries (an external
+# Enumerator left halfway, a waiting task); otherwise the root Fiber holds it
+# and a new Fiber with blocking: true tries (like Util.blocking on Ruby 3.1
+# under a scheduler).
 def fiber_lock_attempts(suspended)
   LOCK_ATTEMPTS.map do |name, op|
     result = attempt do
@@ -385,7 +389,7 @@ def fact13(raw)
     seen[name] = "#{e.class}: #{e.message}"
   end
   owned = Monitor.new
-  owned.enter # il thread principale lo possiede già quando arriva il segnale
+  owned.enter # the main thread already owns it when the signal arrives
   old = Signal.trap("USR1") do
     mutex = Mutex.new
     free = Monitor.new
@@ -416,7 +420,7 @@ ensure
   Signal.trap("USR1", old) if old
 end
 
-# I contatori della porta: chiamate senza GVL e con il GVL, attese all'ingresso di Guard.run per thread.
+# The counters of the gate: calls without the GVL and with the GVL, waits at the entry of Guard.run per thread.
 def gate_text(gate)
   return nil unless gate
 

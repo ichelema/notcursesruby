@@ -1,5 +1,5 @@
-// Il pulsante "show source" di una classe: apre sotto il riquadro il codice, che
-// module/html/setup.rb ha scritto in un file a parte.
+// The "show source" button of a class: opens below the box the code, which
+// module/html/setup.rb has written to a separate file.
 (() => {
   const root = new URL("../", document.currentScript.src);
 
@@ -16,7 +16,7 @@
     document.head.append(script);
   }
 
-  // Sul documento: YARD cambia pagina senza ricaricare gli script.
+  // On the document: YARD changes page without reloading the scripts.
   document.addEventListener("click", (event) => {
     const button = event.target.closest?.(".site-source-toggle");
     if (!button) return;

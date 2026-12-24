@@ -1,24 +1,26 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# pspec: la suite RSpec divisa in processi paralleli, dalla radice del progetto.
+# pspec: the RSpec suite split into parallel processes, from the root of the
+# project.
 #
-# Uso: bin/pspec [-j N] [--timeout S] [--coverage] [--json FILE] [--write-times] [opzioni di rspec]
-#   I file spec/**/*_spec.rb vanno in N gruppi (default 4) con i tempi di
-#   spec/support/spec_times.tsv: un file senza tempo conta 1 s. Ogni gruppo
-#   gira in un rspec suo, in una sessione nuova (senza terminale di controllo:
-#   niente SIGTTOU da un terminale interattivo) e con un timeout di S secondi
-#   (default 600). Con --order rand lo script sceglie un solo seme per tutti i
-#   processi e lo stampa: --order rand:N ripete la corsa con gli stessi gruppi.
-#   --coverage unisce la coverage dei processi (SimpleCov.collate, profilo di
-#   spec/support/coverage_profile.rb) e controlla le soglie sul risultato
-#   unito. --json unisce i report JSON in FILE. --write-times riscrive
-#   spec/support/spec_times.tsv con i tempi della corsa, se è verde. Le altre
-#   opzioni passano così come sono a ogni rspec.
+# Usage: bin/pspec [-j N] [--timeout S] [--coverage] [--json FILE]
+# [--write-times] [rspec options]
+#   The spec/**/*_spec.rb files go into N groups (default 4) with the times of
+#   spec/support/spec_times.tsv: a file without a time counts 1 s. Each group
+#   runs in its own rspec, in a new session (without a controlling terminal: no
+#   SIGTTOU from an interactive terminal) and with a timeout of S seconds
+#   (default 600). With --order rand the script chooses a single seed for all
+#   the processes and prints it: --order rand:N repeats the run with the same
+#   groups. --coverage merges the coverage of the processes (SimpleCov.collate,
+#   profile of spec/support/coverage_profile.rb) and checks the thresholds on
+#   the merged result. --json merges the JSON reports into FILE. --write-times
+#   rewrites spec/support/spec_times.tsv with the times of the run, if it is
+#   green. The other options are passed as they are to each rspec.
 #
-# Exit 0 se tutto è verde, 1 con spec rosse, 2 con la coverage sotto la soglia
-# o per un errore d'uso, 137 se un processo va in timeout, 128 + n se un segnale
-# n ferma lo script o un processo.
+# Exit 0 if everything is green, 1 with red specs, 2 with the coverage below the
+# threshold or for a usage error, 137 if a process times out, 128 + n if a
+# signal n stops the script or a process.
 require "fileutils"
 require "json"
 require "tmpdir"
@@ -26,7 +28,7 @@ require "tmpdir"
 TIMES = "spec/support/spec_times.tsv"
 COUNTS = %i[examples failures pending errors].freeze
 DEFAULT_TIME = 1.0
-# sorgenti, log e report sono UTF-8: con il locale C Ruby li leggerebbe come US-ASCII
+# sources, logs and reports are UTF-8: with the C locale Ruby would read them as US-ASCII
 Encoding.default_external = Encoding::UTF_8
 
 def usage(message)
@@ -45,7 +47,7 @@ timeout = 600
 coverage = false
 json_out = nil
 write_times = false
-order = nil # [:random, seme] oppure gli argomenti di --order/--seed da passare così come sono
+order = nil # [:random, seed] or the arguments of --order/--seed to pass as they are
 passthrough = []
 args = ARGV.dup
 until args.empty?
@@ -79,8 +81,8 @@ if File.file?(TIMES)
   end
 end
 
-# LPT: dal file più lento, ognuno va al gruppo con meno tempo; a parità, al primo.
-# L'ordine è deterministico: con gli stessi tempi e lo stesso N i gruppi sono gli stessi.
+# LPT: from the slowest file, each one goes to the group with the least time; in a tie, to the first. The order is
+# deterministic: with the same times and the same N the groups are the same.
 jobs = [jobs, files.size].min
 groups = Array.new(jobs) { {time: 0.0, files: []} }
 files.sort_by { |f| [-times.fetch(f, DEFAULT_TIME), f] }.each do |file|
@@ -100,8 +102,9 @@ formats = passthrough.any? { |a| a == "-f" || a.start_with?("--format") }
 work = File.realpath(Dir.mktmpdir("pspec."))
 @children = {}
 
-# Ferma i processi ancora vivi: ognuno è capo della sua sessione, quindi il
-# segnale al suo gruppo raggiunge rspec e i figli delle spec che restano lì.
+# Stops the processes that are still alive: each one leads its own session, so
+# the signal to its group reaches rspec and the children of the specs that stay
+# there.
 stop_children = lambda do
   @children.each_key do |pid|
     Process.kill("TERM", -pid)
@@ -134,7 +137,7 @@ def spawn_child(env, cmd, log)
     Process.setsid
     exec(env, *cmd, in: File::NULL, out: log, err: [:child, :out])
   rescue SystemCallError
-    exit!(127) # senza gli at_exit ereditati, che rimuoverebbero la cartella di lavoro
+    exit!(127) # without the inherited at_exit hooks, which would remove the work directory
   end
   @children[pid] = true
   pid
@@ -165,13 +168,13 @@ runs.each do |run|
 end
 wall = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-# Il log di ogni processo, poi il totale: l'ultima riga "N examples, ..." è quella di tutta la suite.
+# The log of each process, then the total: the last "N examples, ..." line is the one of the whole suite.
 totals = Hash.new(0)
 codes = []
 runs.each_with_index do |run, i|
   status = run[:status]
   code = status.exitstatus || (128 + status.termsig)
-  timed_out = code == 137 # timeout -s KILL uccide il suo gruppo, quindi anche se stesso: SIGKILL
+  timed_out = code == 137 # timeout -s KILL kills its own group, so also itself: SIGKILL
   puts "", "== processo #{i + 1}/#{jobs}: #{run[:group][:files].size} file, stima #{run[:group][:time].round} s, " \
            "#{run[:secs].round} s, exit #{code}#{" (timeout dopo #{timeout} s)" if timed_out}"
   text = File.file?(run[:log]) ? File.binread(run[:log]).force_encoding(Encoding::UTF_8).scrub : ""
@@ -224,7 +227,7 @@ if want_json && codes.all? { |c| c != 137 } && runs.all? { |r| File.file?(r[:jso
     File.write(json_out, JSON.generate(merged))
   end
   if write_times && codes.all?(&:zero?)
-    per_file = files.to_h { |f| [f, 0.0] } # anche i file senza esempi, che altrimenti restano «senza tempo»
+    per_file = files.to_h { |f| [f, 0.0] } # also the files without examples, which otherwise stay "without a time"
     reports.each { |r| r.fetch("examples").each { |ex| per_file[ex.fetch("file_path").delete_prefix("./")] += ex.fetch("run_time") } }
     FileUtils.mkdir_p(File.dirname(TIMES))
     File.write(TIMES, per_file.sort_by { |f, t| [-t, f] }.map { |f, t| format("%.2f\t%s\n", t, f) }.join)

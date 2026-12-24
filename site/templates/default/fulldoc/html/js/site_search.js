@@ -1,5 +1,5 @@
-// La ricerca del sito: un pulsante nella barra in alto e una finestra con i
-// risultati. L'indice (js/search_index.js) lo genera fulldoc/html/setup.rb.
+// The search of the site: a button in the top bar and a window with the
+// results. fulldoc/html/setup.rb generates the index (js/search_index.js).
 (() => {
   const root = new URL("../", document.currentScript.src);
   const types = ["class", "module", "method", "constant", "page"];
@@ -33,7 +33,7 @@
 
     input.addEventListener("input", render);
     filter.addEventListener("change", render);
-    // Dopo un clic (detail > 0, con i tasti è 0) si continua a scrivere.
+    // After a click (detail > 0; with the keys it is 0) the user keeps typing.
     filter.addEventListener("click", (event) => {
       if (event.detail) setTimeout(() => input.focus());
     });
@@ -74,7 +74,7 @@
     document.head.append(script);
   }
 
-  // Più basso è il numero, più in alto sta la voce; null = non corrisponde.
+  // The lower the number, the higher the entry; null = no match.
   function rank(entry, query, words) {
     if (!words.every((word) => entry.text.includes(word))) return null;
     if (entry.name === query || entry.text === query) return 0;
@@ -148,8 +148,8 @@
     event.preventDefault();
   }
 
-  // Come un clic nell'elenco laterale: YARD cambia la pagina senza ricaricare
-  // la barra, e l'elenco si apre sulla classe.
+  // Like a click in the side list: YARD changes the page without reloading
+  // the bar, and the list opens on the class.
   function visit(link) {
     dialog.close();
     window.postMessage({ action: "navigate", url: link.href }, "*");
