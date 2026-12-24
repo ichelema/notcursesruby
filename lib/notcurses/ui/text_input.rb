@@ -4,36 +4,37 @@
 
 module Notcurses
   module UI
-    # Campo di testo a una riga, scritto in Ruby (non sopra {Reader}):
-    # inserimento, Backspace, Canc, frecce, Home, Fine; il testo scorre in
-    # orizzontale per tenere visibile il cursore, anche con i glifi larghi.
-    # Il cursore si muove per grapheme cluster. Invio chiama il blocco, se
-    # c'è. I tasti con Ctrl o Alt non vengono consumati (restano per
-    # {EventLoop#on_key}). Il testo sta nella prima riga del piano.
+    # Single-line text field, written in Ruby (not on top of {Reader}):
+    # insertion, Backspace, Delete, arrows, Home, End; the text scrolls
+    # horizontally to keep the cursor visible, also with wide glyphs. The cursor
+    # moves by grapheme cluster. Enter calls the block, if there is one. The
+    # keys with Ctrl or Alt are not consumed (they are left for
+    # {EventLoop#on_key}). The text is in the first row of the plane.
     #
     # @example
     #   name = Notcurses::UI::TextInput.new(form, size: 1) { |input| greet(input.text) }
     class TextInput
       include Component
 
-      # @return [String] testo
+      # @return [String] text
       attr_reader :text
 
-      # @return [Integer] posizione del cursore: grapheme cluster prima del cursore
+      # @return [Integer] position of the cursor: grapheme clusters before the cursor
       attr_reader :position
 
-      # @param parent [Container] contenitore
-      # @param text [String] testo iniziale, una riga (le regole di {Label});
-      #   il cursore va in fondo
-      # @param channels [Channels, Integer] colori senza il focus
-      # @param focused_channels [Channels, Integer] colori con il focus
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @yieldparam input [TextInput] il campo, quando arriva Invio
-      # @raise [ArgumentError] con un testo non ammesso, con size e weight insieme,
-      #   se channels o focused_channels hanno lo sfondo con alpha :highcontrast
-      # @raise [TypeError] se un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore è chiuso
+      # @param parent [Container] container
+      # @param text [String] initial text, one line (the rules of {Label}); the
+      #   cursor goes to the end
+      # @param channels [Channels, Integer] colors without the focus
+      # @param focused_channels [Channels, Integer] colors with the focus
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @yieldparam input [TextInput] the field, when Enter arrives
+      # @raise [ArgumentError] with a text that is not allowed, with size and
+      #   weight together, if channels or focused_channels have the background
+      #   with alpha :highcontrast
+      # @raise [TypeError] if an argument has the wrong type
+      # @raise [ClosedError] if the container is closed
       def initialize(parent, text: "", channels: FIELD_CHANNELS, focused_channels: FOCUSED_CHANNELS, size: nil, weight: nil,
         &block)
         @text = Text.check!(text, "text", Text.host(parent))
@@ -46,11 +47,11 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Cambia il testo, porta il cursore in fondo e ridisegna.
+      # Changes the text, moves the cursor to the end and redraws.
       #
-      # @param text [String] come in {#initialize}
-      # @raise [ArgumentError, TypeError] se il testo non è ammesso
-      # @raise [ClosedError] se il componente è chiuso
+      # @param text [String] as in {#initialize}
+      # @raise [ArgumentError, TypeError] if the text is not allowed
+      # @raise [ClosedError] if the component is closed
       def text=(text)
         to_ptr
         @text = Text.check!(text, "text", @plane)
@@ -62,16 +63,16 @@ module Notcurses
       # @return [Boolean] true
       def focusable? = true
 
-      # @return [Array(Integer, Integer)] [0, colonna del cursore nel piano]
+      # @return [Array(Integer, Integer)] [0, column of the cursor in the plane]
       def cursor = [0, @cursor_col]
 
-      # Modifica il testo con la tastiera. Un carattere che il testo non
-      # ammette (per esempio un segno combinante all'inizio) non viene
-      # inserito e l'evento non è consumato.
+      # Edits the text with the keyboard. A character that the text does not
+      # allow (for example a combining mark at the start) is not inserted, and
+      # the event is not consumed.
       #
-      # @param input [Input] l'evento
-      # @return [Boolean] true se l'evento è consumato
-      # @raise [Exception] l'eccezione del blocco
+      # @param input [Input] the event
+      # @return [Boolean] true if the event is consumed
+      # @raise [Exception] the exception of the block
       def offer_input(input)
         return false if input.mouse? || input.release? || input.ctrl? || input.alt?
 
@@ -98,7 +99,7 @@ module Notcurses
           @block.call(self)
           return true
         else
-          # eff_text: con il protocollo kitty utf8 è il tasto senza Shift ("1" per "!")
+          # eff_text: with the kitty protocol utf8 is the key without Shift ("1" for "!")
           return false unless insert(graphemes, input.eff_text)
         end
         redraw
@@ -107,7 +108,7 @@ module Notcurses
 
       private
 
-      # @return [Boolean] true se il testo ammette il carattere
+      # @return [Boolean] true if the text allows the character
       def insert(graphemes, str)
         return false if str.empty? || str.match?(/\p{Cc}/)
 
@@ -127,7 +128,7 @@ module Notcurses
         graphemes = @text.grapheme_clusters
         @position = [@position, graphemes.size].min
         widths = graphemes.map { |g| Notcurses.strwidth(g) }
-        # il grapheme sotto il cursore (o una cella dopo l'ultimo carattere) resta dentro il campo
+        # the grapheme under the cursor (or one cell after the last character) stays inside the field
         under = widths[@position] || 1
         @first = @position if @position < @first
         @first += 1 while @first < @position && widths[@first...@position].sum + under > cols

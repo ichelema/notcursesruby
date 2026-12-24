@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 require "io/console"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require 'io/wait' stampa un avviso.
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require 'io/wait' prints a warning.
 require "io/wait" unless IO.method_defined?(:wait_readable)
 require "tempfile"
 
@@ -12,16 +12,16 @@ module Notcurses
   @context_lock = Mutex.new
 
   class << self
-    # Contesto attivo nel processo (notcurses ne ammette uno solo, di qualsiasi
-    # tipo: un secondo +notcurses_init+/+ncdirect_init+ fallisce).
+    # Active context of the process (notcurses allows only one, of any type: a
+    # second +notcurses_init+/+ncdirect_init+ fails).
     #
     # @return [Context, Direct, nil]
     attr_reader :active_context
 
-    # Registra ctx come contesto attivo.
+    # Registers ctx as the active context.
     #
     # @api private
-    # @raise [InitError] se un altro contesto è già attivo
+    # @raise [InitError] if another context is already active
     def acquire_context(ctx)
       @context_lock.synchronize do
         if @active_context
@@ -33,28 +33,28 @@ module Notcurses
       end
     end
 
-    # Toglie ctx dal registro (no-op se ctx non è il contesto attivo). Funziona
-    # anche dentro un gestore +trap+.
+    # Removes ctx from the registry (no-op if ctx is not the active context). It
+    # also works inside a +trap+ handler.
     #
     # @api private
     def release_context(ctx)
       @context_lock.synchronize { @active_context = nil if @active_context.equal?(ctx) }
     rescue ThreadError
-      # in un gestore trap Ruby vieta Mutex#lock: il gestore gira nel thread principale con il GVL, e
-      # solo il proprietario toglie la propria voce
+      # in a trap handler Ruby forbids Mutex#lock: the handler runs in the main thread with the GVL, and only the owner
+      # removes its own entry
       @active_context = nil if @active_context.equal?(ctx)
     end
 
-    # Allineamento di un oggetto largo u in uno spazio largo avail
+    # Alignment of an object of width u in a space of width avail
     # (+notcurses_align+).
     #
-    # @param avail [Integer] spazio disponibile (colonne o righe), int del C
-    # @param align [Symbol] :left, :center, :right (:top e :bottom sono
-    #   sinonimi di :left e :right)
-    # @param u [Integer] dimensione dell'oggetto, int del C
-    # @return [Integer] offset dell'oggetto (negativo se u > avail)
-    # @raise [TypeError, ArgumentError] se un argomento non è valido (anche
-    #   :unaligned, per cui il C restituisce -INT_MAX)
+    # @param avail [Integer] available space (columns or rows), a C int
+    # @param align [Symbol] :left, :center, :right (:top and :bottom are
+    #   synonyms of :left and :right)
+    # @param u [Integer] size of the object, a C int
+    # @return [Integer] offset of the object (negative if u > avail)
+    # @raise [TypeError, ArgumentError] if an argument is not valid (including
+    #   :unaligned, for which the C function returns -INT_MAX)
     def align(avail, align, u)
       Util.int!(avail, "avail")
       Util.int!(u, "u")
@@ -62,39 +62,40 @@ module Notcurses
     end
   end
 
-  # Chiude all'uscita il contesto rimasto aperto, per lasciare il terminale in
-  # uno stato pulito. Solo nel processo che l'ha creato: un figlio creato con
-  # fork non deve ripristinare il terminale del padre. Con un init ancora
-  # fermo nel C (un terminale che non risponde alle query) avvia il thread di
-  # controllo di {Util.watch_init}, che chiude il processo (ICH-576).
+  # Closes at exit the context that is still open, to leave the terminal in a
+  # clean state. Only in the process that created it: a child created with fork
+  # must not restore the terminal of the parent. With an init still stuck in the
+  # C code (a terminal that does not answer the queries) it starts the watchdog
+  # thread of {Util.watch_init}, which ends the process (ICH-576).
   at_exit do
     ctx = Notcurses.active_context
     next unless ctx && ctx.pid == Process.pid
 
     Util.watch_init(ctx.pending_init, $!)
-    # anche un contesto già chiuso per le chiamate nuove: close esegue lo stop rimasto in attesa, se nessuna
-    # operazione è in corso
+    # also a context already closed for new calls: close runs the stop that is still pending, if no operation is in
+    # progress
     begin
       ctx.close
     ensure
-      # con lo stop ancora in attesa l'uscita aspetterebbe il thread (InitRelay#wake); con l'init in corso serve ancora
+      # with the stop still pending, the exit would wait for the thread (InitRelay#wake); with the init in progress the
+      # relay is still needed
       ctx.init_relay&.close unless ctx.pending_init
     end
   rescue => e
     warn "notcurses: chiusura del contesto all'uscita fallita: #{e.message}"
   end
 
-  # Le librerie restano caricate fino alla fine del processo (ICH-737). Con lo
-  # stop ancora in attesa all'uscita (un Fiber sospeso in un callback chiamato
-  # dal C, ICH-541) il thread di input di notcurses resta in ppoll
-  # (in.c:2562, input_thread in.c:2621-2635): la pulizia finale di Ruby libera
-  # gli handle di ffi, che chiama dlclose, e poi chiude gli IO; l'hangup del
-  # pty svegliava il thread in codice smappato (SIGSEGV). ffi tiene comunque
-  # gli handle per tutta la vita del processo: RTLD_NODELETE cambia solo
-  # quella pulizia, anche per uno stop rinviato da un hook at_exit eseguito
-  # dopo questo. Non su Apple, dove ffi non chiama dlclose e un dlopen senza
-  # RTLD_LOCAL renderebbe globali i simboli, né con un backend ffi senza
-  # RTLD_NOLOAD e RTLD_NODELETE (JRuby).
+  # The libraries stay loaded until the end of the process (ICH-737). With the
+  # stop still pending at exit (a Fiber suspended in a callback called by the C
+  # code, ICH-541) the input thread of notcurses stays in ppoll (in.c:2562,
+  # input_thread in.c:2621-2635): the final cleanup of Ruby frees the handles of
+  # ffi, which calls dlclose, and then closes the IOs; the hangup of the pty
+  # woke the thread up in unmapped code (SIGSEGV). ffi keeps the handles for the
+  # whole life of the process anyway: RTLD_NODELETE changes only that cleanup,
+  # also for a stop deferred by an at_exit hook that runs after this one. Not on
+  # Apple, where ffi does not call dlclose and a dlopen without RTLD_LOCAL would
+  # make the symbols global, nor with an ffi backend without RTLD_NOLOAD and
+  # RTLD_NODELETE (JRuby).
   if !::FFI::Platform.mac? && ::FFI::DynamicLibrary.const_defined?(:RTLD_NOLOAD) &&
       ::FFI::DynamicLibrary.const_defined?(:RTLD_NODELETE)
     FFI.ffi_libraries.each do |lib|
@@ -103,15 +104,16 @@ module Notcurses
     end
   end
 
-  # Process.daemon fa il fork senza Process._fork, e il processo che ha creato
-  # il contesto esce con _exit dentro daemon(3), senza lo stop: il terminale
-  # resterebbe nel modo dell'init (niente echo, modo non canonico). Con un
-  # contesto aperto in questo processo daemon solleva un errore prima del fork.
-  # In un figlio creato con fork il contesto è del padre: daemon non cambia.
+  # Process.daemon forks without Process._fork, and the process that created the
+  # context exits with _exit inside daemon(3), without the stop: the terminal
+  # would stay in the mode set by the init (no echo, non-canonical mode). With a
+  # context open in this process, daemon raises an error before the fork. In a
+  # child created with fork the context belongs to the parent: daemon does not
+  # change.
   # @api private
   module DaemonGuard
-    # @raise [ContextError, DirectError] se un {Context} o un {Direct} creato
-    #   da questo processo è ancora registrato (anche con lo stop in attesa)
+    # @raise [ContextError, DirectError] if a {Context} or a {Direct} created by
+    #   this process is still registered (also with the stop pending)
     def daemon(...)
       ctx = Notcurses.active_context
       if ctx&.pid == Process.pid
@@ -126,9 +128,9 @@ module Notcurses
   private_constant :DaemonGuard
   Process.singleton_class.prepend(DaemonGuard)
 
-  # Capacità del terminale (+nccapabilities+), copiate al momento della lettura.
+  # Capabilities of the terminal (+nccapabilities+), copied when they are read.
   class Capabilities
-    # @return [Integer] numero di colori della palette
+    # @return [Integer] number of colors in the palette
     attr_reader :colors
 
     # @param caps [FFI::NcCapabilities]
@@ -147,89 +149,89 @@ module Notcurses
       freeze
     end
 
-    # @return [Boolean] il terminale accetta UTF-8
+    # @return [Boolean] the terminal accepts UTF-8
     def utf8? = @utf8
 
-    # @return [Boolean] il terminale accetta colori RGB a 24 bit
+    # @return [Boolean] the terminal accepts 24-bit RGB colors
     def rgb? = @rgb
 
-    # @return [Boolean] il terminale dichiara di poter cambiare la palette
+    # @return [Boolean] the terminal reports that it can change the palette
     def can_change_colors? = @can_change_colors
 
-    # @return [Boolean] la palette si può cambiare davvero: can_change_colors e
-    #   almeno 256 colori (+nccapability_canchangecolor+)
+    # @return [Boolean] the palette can really be changed: can_change_colors and
+    #   at least 256 colors (+nccapability_canchangecolor+)
     def can_change_color? = @change_color
 
-    # @return [Boolean] semiblocchi (blitter 2x1) disponibili
+    # @return [Boolean] half blocks (2x1 blitter) available
     def halfblocks? = @halfblocks
 
-    # @return [Boolean] quadranti (blitter 2x2) disponibili
+    # @return [Boolean] quadrants (2x2 blitter) available
     def quadrants? = @quadrants
 
-    # @return [Boolean] sestanti (blitter 3x2) disponibili
+    # @return [Boolean] sextants (3x2 blitter) available
     def sextants? = @sextants
 
-    # @return [Boolean] ottanti (blitter 4x2) disponibili
+    # @return [Boolean] octants (4x2 blitter) available
     def octants? = @octants
 
-    # @return [Boolean] Braille disponibile
+    # @return [Boolean] Braille available
     def braille? = @braille
   end
 
-  # Contesto notcurses (+struct notcurses*+): il terminale in modalità
-  # "rendered", con pile di piani, render e input.
+  # A notcurses context (+struct notcurses*+): the terminal in "rendered" mode,
+  # with piles of planes, rendering and input.
   #
-  # Un solo contesto (Context o {Direct}) può essere attivo nel processo.
-  # Chiudi sempre il contesto: {.open} con un blocco lo fa da solo, anche in caso
-  # di eccezione. All'uscita del processo un contesto rimasto aperto viene chiuso
-  # da un hook +at_exit+, solo nel processo che l'ha creato. In un figlio creato
-  # con +fork+ il contesto copiato resta del padre: {#close} lo segna chiuso
-  # senza chiamare notcurses e senza toccare il terminale. +Process.daemon+
-  # con il contesto aperto solleva ContextError prima del fork, e il contesto
-  # resta aperto: chiudilo prima di +Process.daemon+ (il processo che lo ha
-  # creato esce dentro daemon senza lo stop).
+  # Only one context (Context or {Direct}) can be active in the process. Always
+  # close the context: {.open} with a block does it by itself, also after an
+  # exception. When the process exits, an +at_exit+ hook closes a context that
+  # is still open, only in the process that created it. In a child created with
+  # +fork+ the copied context still belongs to the parent: {#close} marks it
+  # closed without calling notcurses and without touching the terminal.
+  # +Process.daemon+ with the context open raises ContextError before the fork,
+  # and the context stays open: close it before +Process.daemon+ (the process
+  # that created it exits inside daemon without the stop).
   #
-  # Ciclo di vita degli oggetti collegati: i piani ({Plane}), i widget e gli
-  # altri oggetti creati dal contesto diventano inutilizzabili (ClosedError)
-  # quando il contesto si chiude; {#close} distrugge prima i widget ancora
-  # aperti, poi chiama +notcurses_stop+, che libera tutti i piani.
+  # Lifecycle of the related objects: the planes ({Plane}), the widgets and the
+  # other objects created by the context become unusable (ClosedError) when the
+  # context closes; {#close} first destroys the widgets that are still open,
+  # then calls +notcurses_stop+, which frees all the planes.
   #
-  # Thread: notcurses non è thread-safe. Usa il contesto e i suoi oggetti da un
-  # solo thread alla volta; il wrapper non aggiunge lock.
+  # Threads: notcurses is not thread-safe. Use the context and its objects from
+  # one thread at a time; the wrapper adds no locks.
   #
-  # Effetti sul processo mentre il contesto è attivo: un thread di notcurses
-  # legge stdin (fd 0, messo in O_NONBLOCK; non leggere STDIN da Ruby), il
-  # terminale è in modalità cbreak e l'input non letto viene scartato da
-  # {#close}. termtype: cambia ENV['TERM'] in modo permanente (il wrapper lo
-  # ripristina solo se l'init fallisce).
+  # Effects on the process while the context is active: a notcurses thread reads
+  # stdin (fd 0, set to O_NONBLOCK; do not read STDIN from Ruby), the terminal
+  # is in cbreak mode, and {#close} discards the unread input. termtype: changes
+  # ENV['TERM'] permanently (the wrapper restores it only if the init fails).
   #
-  # Sequenze spezzate: notcurses vuole ogni sequenza di escape in una sola
-  # lettura. Durante l'init ci pensa il wrapper (reassemble_replies: di
-  # {#initialize}); dopo, una freccia o un report del mouse che arrivano in
-  # due pezzi (per esempio da una rete lenta) diventano i tasti Esc, +[+ e i
-  # caratteri che seguono, e la sequenza dopo, se è più corta, può far fallire
-  # un assert di notcurses 3.0.18 (in.c:2229), che ferma il processo. Il mouse
-  # acceso ({#mice_enable}) aumenta le sequenze, e quindi il rischio.
+  # Split sequences: notcurses needs each escape sequence in a single read.
+  # During the init the wrapper takes care of this (reassemble_replies: of
+  # {#initialize}); afterwards, an arrow key or a mouse report that arrives in
+  # two pieces (for example over a slow network) becomes the keys Esc, +[+ and
+  # the characters that follow, and the next sequence, if it is shorter, can
+  # fail an assert of notcurses 3.0.18 (in.c:2229), which stops the process.
+  # With the mouse on ({#mice_enable}) there are more sequences, and therefore
+  # more risk.
   #
-  # Resize del terminale: con il default no_winch_sighandler: true notcurses
-  # non installa un gestore di SIGWINCH; {#render} e {#refresh} leggono
-  # comunque le nuove dimensioni. Per reagire subito usa +trap('WINCH')+ e poi
-  # {#refresh}. Con il gestore di notcurses l'evento {Key::RESIZE} arriva solo
-  # insieme all'input successivo (notcurses blocca SIGWINCH e SIGCONT nel
-  # thread interno che esegue l'init, non nei thread del chiamante).
+  # Terminal resize: with the default no_winch_sighandler: true notcurses does
+  # not install a SIGWINCH handler; {#render} and {#refresh} read the new size
+  # anyway. To react at once use +trap('WINCH')+ and then {#refresh}. With the
+  # handler of notcurses the {Key::RESIZE} event arrives only together with the
+  # next input (notcurses blocks SIGWINCH and SIGCONT in the internal thread
+  # that runs the init, not in the threads of the caller).
   #
-  # Lo stesso flag toglie anche il gestore di SIGCONT di notcurses: dopo
-  # Ctrl+Z e fg il render non ridisegna tutto lo schermo (il testo scritto
-  # dalla shell resta) e {Key::SIGNAL} non arriva. Il rimedio è un
-  # +trap('CONT')+ che alza solo un flag, poi {#refresh} dal ciclo principale,
-  # mai dentro il trap: notcurses non è rientrante. {UI::EventLoop#run} lo fa
-  # già. Mentre il processo è fermo il terminale resta nel modo di notcurses
-  # (schermo alternativo, tracciamento del mouse).
+  # The same flag also removes the SIGCONT handler of notcurses: after Ctrl+Z
+  # and fg the render does not redraw the whole screen (the text written by the
+  # shell stays) and {Key::SIGNAL} does not arrive. The remedy is a
+  # +trap('CONT')+ that only sets a flag, then {#refresh} from the main loop,
+  # never inside the trap: notcurses is not reentrant. {UI::EventLoop#run}
+  # already does this. While the process is stopped the terminal stays in the
+  # mode set by notcurses (alternate screen, mouse tracking).
   #
   # @example
   #   Notcurses::Context.open do |nc|
   #     plane = nc.stdplane
-  #     plane.set_fg_rgb(255, 200, 0).putstr('ciao', y: 1, x: 2)
+  #     plane.set_fg_rgb(255, 200, 0).putstr('hello', y: 1, x: 2)
   #     nc.render
   #     nc.get(timeout: 2)
   #   end
@@ -237,7 +239,7 @@ module Notcurses
     include Resource
     extend Resource::ClassMethods
 
-    # Eventi del mouse per {#mice_enable}.
+    # Mouse events for {#mice_enable}.
     MICE_EVENTS = {
       none: FFI::NCMICE_NO_EVENTS,
       move: FFI::NCMICE_MOVE_EVENT,
@@ -246,20 +248,21 @@ module Notcurses
       all: FFI::NCMICE_ALL_EVENTS
     }.freeze
 
-    # Slot di un blocco di lettura di {#getvec}: la coda di input di notcurses
-    # tiene al più BUFSIZ eventi (8192 con glibc, in.c:1961).
+    # Slots of one read chunk of {#getvec}: the input queue of notcurses holds
+    # at most BUFSIZ events (8192 with glibc, in.c:1961).
     GETVEC_MAX = 8192
     private_constant :GETVEC_MAX
 
-    # Campi privati di +struct notcurses+ fino a lfdimy (notcurses 3.0.18,
-    # src/lib/internal.h:332-351): l'API pubblica non dà l'area dell'ultimo
-    # frame. Li legge solo {#area_dims}, che controlla la versione della
-    # libreria. rasterstate ed egcpool sono struct annidate: il loro padding
-    # finale lo calcola FFI.
+    # Private fields of +struct notcurses+ up to lfdimy (notcurses 3.0.18,
+    # src/lib/internal.h:332-351): the public API does not give the area of the
+    # last frame. Only {#area_dims}, which checks the version of the library,
+    # reads them. rasterstate and egcpool are nested structs: FFI computes their
+    # trailing padding.
     #
     # @api private
     class Internals < ::FFI::Struct
-      # +rasterstate+ (internal.h:129-165), con i campi di +fbuf+ (fbuf.h:25-29)
+      # +rasterstate+ (internal.h:129-165), with the fields of +fbuf+
+      # (fbuf.h:25-29)
       class RasterState < ::FFI::Struct
         layout :size, :uint64, :used, :uint64, :buf, :pointer, :y, :int, :x, :int, :lastsrcp, :pointer,
           :lastr, :uint, :lastg, :uint, :lastb, :uint, :lastbr, :uint, :lastbg, :uint, :lastbb, :uint,
@@ -277,182 +280,182 @@ module Notcurses
     end
     private_constant :Internals
 
-    # @return [Integer] pid del processo che ha creato il contesto
+    # @return [Integer] pid of the process that created the context
     # @api private
     attr_reader :pid
 
-    # Contatore delle distruzioni di piani: invalida i piani "presi in
-    # prestito" (vedi {Plane}).
+    # Counter of the destructions of planes: it invalidates the "borrowed"
+    # planes (see {Plane}).
     # @return [Integer]
     # @api private
     attr_reader :generation
 
-    # Eccezioni sollevate dai callback chiamati dal C più tardi (resize, ...).
+    # Exceptions raised by callbacks that the C code calls later (resize, ...).
     # @return [Array<Exception>]
     # @api private
     attr_reader :callback_errors
 
-    # Ripristini della cella base in corso (Plane#keeping_base_cell) e
-    # azzeramenti di logrow (Plane#rewriting_rows), da eseguire prima di ogni
-    # callback Ruby di resize.
+    # Restores of the base cell in progress (Plane#keeping_base_cell) and resets
+    # of logrow to zero (Plane#rewriting_rows), to run before each Ruby resize
+    # callback.
     # @return [Array<Proc>]
     # @api private
     attr_reader :base_restores
 
-    # Veti di {Guard.exclusive}. resize_veto è vero quando il contesto ha un
-    # callback Ruby di resize dell'utente, che notcurses chiama dentro
-    # +notcurses_refresh+ e +ncplane_scrollup+ dello stdplane; raster_veto
-    # anche quando +ncpile_rasterize+ può chiamarlo: con il gestore di
-    # SIGWINCH di notcurses fa +notcurses_refresh+ dopo un resize
+    # Vetoes of {Guard.exclusive}. resize_veto is true when the context has a
+    # user Ruby resize callback, which notcurses calls inside
+    # +notcurses_refresh+ and +ncplane_scrollup+ of the stdplane; raster_veto is
+    # true when, in addition, +ncpile_rasterize+ can call it: with the SIGWINCH
+    # handler of notcurses it does a +notcurses_refresh+ after a resize
     # (render.c:1538-1541, in.c:31-39).
     # @return [Proc]
     # @api private
     attr_reader :resize_veto, :raster_veto
 
-    # Segna che il contesto ha un callback di resize dell'utente. Il flag non
-    # torna indietro: seguire close, dup e i cambi di callback non serve,
-    # perché il veto fa solo tenere il GVL.
+    # Records that the context has a user resize callback. The flag is never
+    # cleared: there is no need to follow close, dup and the changes of
+    # callback, because the veto only makes the call hold the GVL.
     # @return [true]
     # @api private
     def user_resize! = (@user_resize = true)
 
-    # Avvia notcurses (+notcurses_init+, o +notcurses_core_init+ con core: true).
+    # Starts notcurses (+notcurses_init+, or +notcurses_core_init+ with core:
+    # true).
     #
-    # @param termtype [String, nil] voce terminfo del terminale; nil = variabile
-    #   TERM. notcurses la scrive in ENV['TERM']
-    # @param output [String, ::FFI::Pointer, nil] dove scrivere i frame: nil =
-    #   lo stdout della libc (fd 1); String = percorso aperto con fopen("w") e
-    #   chiuso da {#close}; ::FFI::Pointer = un FILE* aperto dal chiamante, che
-    #   resta suo e va chiuso dopo {#close}. Il FILE* deve avere un fd vero.
-    #   Query, cursore e mouse vanno comunque al terminale (fd 1 se è un tty,
-    #   altrimenti /dev/tty)
-    # @param core [Boolean] true = +notcurses_core_init+ (niente multimedia)
-    # @param loglevel [Symbol] :silent, :panic (default del C), :fatal, :error,
+    # @param termtype [String, nil] terminfo entry of the terminal; nil = the
+    #   TERM variable. notcurses writes it to ENV['TERM']
+    # @param output [String, ::FFI::Pointer, nil] where to write the frames: nil =
+    #   the stdout of the libc (fd 1); String = a path opened with fopen("w")
+    #   and closed by {#close}; ::FFI::Pointer = a FILE* opened by the caller,
+    #   which still owns it and must close it after {#close}. The FILE* must
+    #   have a real fd. Queries, cursor and mouse go to the terminal anyway (fd
+    #   1 if it is a tty, otherwise /dev/tty)
+    # @param core [Boolean] true = +notcurses_core_init+ (no multimedia)
+    # @param loglevel [Symbol] :silent, :panic (the C default), :fatal, :error,
     #   :warning, :info, :verbose, :debug, :trace
-    # @param margins [Array(Integer, Integer, Integer, Integer), String, nil]
-    #   margini [alto, destra, basso, sinistra] (come in {Plane#create_child}),
-    #   o una String nel formato di +notcurses_lex_margins+ ("1" oppure
-    #   "alto,destra,basso,sinistra"); alternativo a margin_*. Con dei margini,
-    #   se il terminale diventa più piccolo della loro somma le operazioni che
-    #   disegnano sollevano {TerminalTooSmallError}. Con un margine oltre
-    #   2**31 - 1 lo sollevano sempre, anche se l'init riesce
-    # @param margin_t [Integer] margine superiore (righe), >= 0
-    # @param margin_r [Integer] margine destro (colonne), >= 0
-    # @param margin_b [Integer] margine inferiore (righe), >= 0
-    # @param margin_l [Integer] margine sinistro (colonne), >= 0
+    # @param margins [Array(Integer, Integer, Integer, Integer), String, nil] margins
+    #   [top, right, bottom, left] (as in {Plane#create_child}), or a String in
+    #   the format of +notcurses_lex_margins+ ("1" or "top,right,bottom,left");
+    #   alternative to margin_*. With margins, if the terminal becomes smaller
+    #   than their sum, the operations that draw raise {TerminalTooSmallError}.
+    #   With a margin above 2**31 - 1 they always raise it, even if the init
+    #   succeeds
+    # @param margin_t [Integer] top margin (rows), >= 0
+    # @param margin_r [Integer] right margin (columns), >= 0
+    # @param margin_b [Integer] bottom margin (rows), >= 0
+    # @param margin_l [Integer] left margin (columns), >= 0
     # @param inhibit_setlocale [Boolean] NCOPTION_INHIBIT_SETLOCALE
     # @param no_clear_bitmaps [Boolean] NCOPTION_NO_CLEAR_BITMAPS
     # @param no_winch_sighandler [Boolean] NCOPTION_NO_WINCH_SIGHANDLER. Default
-    #   true (diverso dal C). Toglie il gestore di SIGWINCH e anche quello di
-    #   SIGCONT: niente ridisegno completo dopo Ctrl+Z e fg, niente
-    #   {Key::SIGNAL}. Rimedio: un +trap('CONT')+ che alza solo un flag, poi
-    #   {#refresh} dal ciclo principale, mai dentro il trap (lo fa già
-    #   {UI::EventLoop#run}). Vedi "Resize del terminale" nella descrizione
-    #   della classe
+    #   true (different from C). Removes the SIGWINCH handler and also the
+    #   SIGCONT one: no full redraw after Ctrl+Z and fg, no {Key::SIGNAL}.
+    #   Remedy: a +trap('CONT')+ that only sets a flag, then {#refresh} from the
+    #   main loop, never inside the trap ({UI::EventLoop#run} already does
+    #   this). See "Terminal resize" in the description of the class
     # @param no_quit_sighandlers [Boolean] NCOPTION_NO_QUIT_SIGHANDLERS. Default
-    #   true (diverso dal C). Con false i gestori di notcurses per SIGINT,
-    #   SIGTERM, SIGSEGV, ... terminano il processo subito (niente Interrupt,
-    #   ensure o at_exit), e {#close} toglie lo stack alternativo dei segnali
-    #   al thread principale di Ruby
+    #   true (different from C). With false the handlers of notcurses for
+    #   SIGINT, SIGTERM, SIGSEGV, ... terminate the process at once (no
+    #   Interrupt, ensure or at_exit), and {#close} removes the alternate signal
+    #   stack from the main thread of Ruby
     # @param preserve_cursor [Boolean] NCOPTION_PRESERVE_CURSOR
     # @param suppress_banners [Boolean] NCOPTION_SUPPRESS_BANNERS
     # @param no_alternate_screen [Boolean] NCOPTION_NO_ALTERNATE_SCREEN
     # @param no_font_changes [Boolean] NCOPTION_NO_FONT_CHANGES
-    # @param drain_input [Boolean] NCOPTION_DRAIN_INPUT (l'input viene scartato:
-    #   {#get} solleva InputError)
-    # @param scrolling [Boolean] NCOPTION_SCROLLING (stdplane che scorre)
+    # @param drain_input [Boolean] NCOPTION_DRAIN_INPUT (the input is discarded:
+    #   {#get} raises InputError)
+    # @param scrolling [Boolean] NCOPTION_SCROLLING (scrolling stdplane)
     # @param cli_mode [Boolean] NCOPTION_CLI_MODE (no_alternate_screen,
-    #   no_clear_bitmaps, preserve_cursor e scrolling insieme)
-    # @param release_gvl [Boolean] true (default) = la scrittura del frame
-    #   ({#render}, {#refresh}, {Plane#render_pile}, e {Plane#scrollup} e
-    #   {Plane#scrollup_child} sullo stdplane) rilascia il GVL mentre aspetta
-    #   il terminale, se nessun altro thread è dentro un'operazione del
-    #   wrapper: gli altri thread Ruby girano, e le loro chiamate al wrapper
-    #   aspettano all'ingresso la fine della scrittura. Con un thread Ruby che
-    #   calcola, la scrittura torna solo al turno del GVL (fino a circa 100 ms
-    #   per thread). Un callback di resize dell'utente (resize: di
-    #   {Plane#create_child}, {Plane#set_resize_callback}) non gira mai durante
-    #   la scrittura senza GVL, perché potrebbe aspettare un altro thread che
-    #   usa il wrapper: dopo il primo callback registrato {#refresh},
-    #   {Plane#scrollup} e {Plane#scrollup_child} tengono il GVL. Un gestore
-    #   +trap+ che gira durante la scrittura e aspetta un altro thread che usa
-    #   il wrapper (join, Queue#pop) resta fermo per sempre, con ogni versione
-    #   di Ruby: con release_gvl: false no. Anche l'a capo di una scrittura
-    #   sullo stdplane che scorre ({Plane#putstr}, {Plane#printf},
-    #   {Plane#puttext}, {Plane#putegc}, {Plane#putc}, {Plane#hline}) scrive
-    #   un frame: lo rilascia alle stesse condizioni, e solo se in quel
-    #   momento nessun altro thread Ruby sta calcolando (nessun altro thread
-    #   di Thread.list in stato "run"). Un thread che dorme, aspetta un IO o è
-    #   dentro una chiamata C senza GVL non conta; un thread appena creato, o
-    #   appena svegliato da Queue#push, ConditionVariable#signal o
-    #   Thread#wakeup, conta finché non ha avuto il suo turno. Con un thread
-    #   che calcola la riga tiene il GVL: una chiamata senza GVL riprenderebbe
-    #   solo al turno del GVL, una volta per riga (50 righe: da 15 ms a 5 s).
-    #   Un'eccezione asincrona durante il render di un a capo arriva subito
-    #   dopo l'EGC che va a capo: vedi {Plane#putstr}. false =
-    #   la scrittura tiene il GVL: gli altri thread Ruby restano fermi fino
-    #   alla sua fine
-    # @param reassemble_replies [Boolean] true (default) = durante l'init il
-    #   wrapper ricompone le risposte del terminale spezzate fra due letture
-    #   (ICH-820). notcurses 3.0.18 le prende per tasti mai premuti (un Esc e
-    #   +]4;…;rgb:…+), oppure un suo assert ferma il processo; se è spezzata la
-    #   risposta a DA1, new non torna mai. Il fd 0 è un pty interno fino alla
-    #   fine dell'init, poi torna il terminale; un thread interno resta in
-    #   attesa del primo dato del terminale, o di {#close}. Solo su Linux con
-    #   MRI e con stdin su un terminale: altrove, o se il pty non si apre,
-    #   l'init legge il terminale come con false. Con un terminale che risponde
-    #   subito l'apertura passa da 1,7 a 2,2 ms (mediane); con altri thread
-    #   Ruby che calcolano di più, perché ogni attesa cede il GVL: con uno da
-    #   0,3 a 0,8 secondi, con tre da 0,9 a 2,4. Limiti: un Esc e un altro
-    #   tasto battuti durante l'init entro 50 ms diventano Alt+tasto; una
-    #   risposta tagliata dopo il primo o il secondo byte, con il resto più di
-    #   50 ms dopo, arriva a notcurses in due pezzi, con gli effetti detti
-    #   sopra; un processo figlio lanciato durante l'init eredita il pty come
-    #   stdin; con un init fallito, o se notcurses resta fermo più di 5 secondi
-    #   alla fine dell'init, i tasti battuti nel frattempo si possono perdere;
-    #   le funzioni raw che aspettano il terminale e tengono il GVL (per
-    #   esempio +notcurses_get_blocking+ e +ncdirect_get_blocking+), chiamate
-    #   prima del primo tasto, non tornano ({#get} sì). false = l'init legge
-    #   direttamente il terminale, come notcurses. Dopo l'init il difetto
-    #   resta: vedi "Sequenze spezzate" nella descrizione della classe
-    # Con un terminale vero l'init attende (senza timeout) la risposta del
-    # terminale alle query iniziali, con il GVL rilasciato: gli altri thread
-    # Ruby girano, ma non devono usare ENV (con termtype: notcurses chiama
-    # setenv). L'init gira in un thread interno, che ferma anche il contesto
-    # quando new non va a buon fine: un'eccezione asincrona durante l'attesa
-    # (Ctrl-C, Thread#raise, Timeout, anche Thread#kill) arriva a init
-    # completato e a contesto fermato, con il registro libero. Un errore del
-    # rollback (per esempio di +notcurses_stop+) viene scartato, senza
-    # scrivere su stderr: il chiamante riceve l'eccezione per cui new ha
-    # rinunciato, anche l'InitError di un init NULL. Dopo un segnale
-    # (SIGTERM, Ctrl-C) o un +exit+ (anche da un gestore +trap+ del segnale)
-    # new aspetta la risposta del terminale al più per 2 secondi, poi esce
-    # con l'eccezione del segnale o la SystemExit; un secondo Ctrl-C esce
-    # subito. Il thread interno ferma il contesto quando l'init torna, e fino
-    # ad allora il contesto resta registrato (un nuovo init solleva
-    # InitError). Con le altre eccezioni new aspetta senza limite. Con un
-    # terminale che non risponde mai l'init non torna (ICH-576): se il
-    # processo esce con l'init ancora fermo, anche dopo un +rescue+ del
-    # segnale, l'hook +at_exit+ lo chiude alla fine dei 2 secondi (fino a un
-    # secondo in più per gli altri hook +at_exit+), senza aspettare gli altri
-    # thread. Il processo muore per il segnale, o esce con lo stato di +exit+;
-    # finalizzatori e +atexit+ del C non girano. Prima di uscire il wrapper
-    # rimette il terminale come l'ha trovato l'init: echo e modo canonico, i
-    # flag del fd 0 (O_NONBLOCK), la tastiera kitty e lo schermo alternativo.
-    # Con un FILE* passato come output il terminale ripristinato è /dev/tty.
-    # Resta una
-    # finestra: un'eccezione arrivata proprio al ritorno di new, a contesto già
-    # adottato, lo lascia aperto e registrato senza che il chiamante lo
-    # riceva; lo chiudono <tt>Notcurses.active_context.close</tt> o l'hook
-    # +at_exit+. Durante l'init (anche nel rollback dopo un secondo Ctrl-C)
-    # il contesto è già registrato: +Process.daemon+ da un altro thread
-    # solleva ContextError, come con un contesto aperto.
+    #   no_clear_bitmaps, preserve_cursor and scrolling together)
+    # @param release_gvl [Boolean] true (default) = the write of the frame
+    #   ({#render}, {#refresh}, {Plane#render_pile}, and {Plane#scrollup} and
+    #   {Plane#scrollup_child} on the stdplane) releases the GVL while it waits
+    #   for the terminal, if no other thread is inside a wrapper operation: the
+    #   other Ruby threads run, and their calls to the wrapper wait at the entry
+    #   for the end of the write. With a Ruby thread that computes, the write
+    #   returns only at its turn of the GVL (up to about 100 ms per thread). A
+    #   user resize callback (resize: of {Plane#create_child},
+    #   {Plane#set_resize_callback}) never runs during the write without the
+    #   GVL, because it could wait for another thread that uses the wrapper:
+    #   after the first registered callback {#refresh}, {Plane#scrollup} and
+    #   {Plane#scrollup_child} hold the GVL. A +trap+ handler that runs during
+    #   the write and waits for another thread that uses the wrapper (join,
+    #   Queue#pop) stays stopped forever, with every version of Ruby: with
+    #   release_gvl: false it does not. The newline of a write on the scrolling
+    #   stdplane ({Plane#putstr}, {Plane#printf}, {Plane#puttext},
+    #   {Plane#putegc}, {Plane#putc}, {Plane#hline}) also writes a frame: it
+    #   releases the GVL under the same conditions, and only if at that moment
+    #   no other Ruby thread is computing (no other thread of Thread.list in the
+    #   "run" state). A thread that sleeps, waits for an IO or is inside a C
+    #   call without the GVL does not count; a thread just created, or just
+    #   woken up by Queue#push, ConditionVariable#signal or Thread#wakeup,
+    #   counts until it has had its turn. With a thread that computes, the write
+    #   of the row holds the GVL: a call without the GVL would resume only at
+    #   its turn of the GVL, once per row (50 rows: from 15 ms to 5 s). An
+    #   asynchronous exception during the render of a newline arrives right
+    #   after the EGC that wraps: see {Plane#putstr}. false = the write holds
+    #   the GVL: the other Ruby threads stay stopped until its end
+    # @param reassemble_replies [Boolean] true (default) = during the init the
+    #   wrapper reassembles the replies of the terminal that are split between
+    #   two reads (ICH-820). notcurses 3.0.18 takes them for keys that were
+    #   never pressed (an Esc and +]4;…;rgb:…+), or one of its asserts stops the
+    #   process; if the reply to DA1 is split, new never returns. Until the end
+    #   of the init fd 0 is an internal pty, then it is the terminal again; an
+    #   internal thread keeps waiting for the first data from the terminal, or
+    #   for {#close}. Only on Linux with MRI and with stdin on a terminal:
+    #   elsewhere, or if the pty cannot be opened, the init reads the terminal
+    #   as with false. With a terminal that answers at once, the time to open
+    #   the context goes from 1.7 to 2.2 ms (medians); with other Ruby threads
+    #   that compute it grows more, because each wait hands the GVL over: with
+    #   one thread from 0.3 to 0.8 seconds, with three from 0.9 to 2.4. Limits:
+    #   an Esc and another key typed during the init within 50 ms become
+    #   Alt+key; a reply cut after the first or the second byte, with the rest
+    #   more than 50 ms later, reaches notcurses in two pieces, with the effects
+    #   described above; a child process started during the init inherits the
+    #   pty as stdin; with a failed init, or if notcurses does not run for more
+    #   than 5 seconds at the end of the init, the keys typed in the meantime
+    #   can be lost; the raw functions that wait for the terminal and hold the
+    #   GVL (for example +notcurses_get_blocking+ and +ncdirect_get_blocking+),
+    #   called before the first key, do not return ({#get} does). false = the
+    #   init reads the terminal directly, as notcurses does. After the init the
+    #   defect remains: see "Split sequences" in the description of the class
+    # With a real terminal the init waits (without a timeout) for the reply of
+    # the terminal to the initial queries, with the GVL released: the other Ruby
+    # threads run, but they must not use ENV (with termtype: notcurses calls
+    # setenv). The init runs in an internal thread, which also stops the context
+    # when new does not succeed: an asynchronous exception during the wait
+    # (Ctrl-C, Thread#raise, Timeout, even Thread#kill) arrives when the init
+    # has completed and the context has been stopped, with the registry free. An
+    # error of the rollback (for example of +notcurses_stop+) is discarded,
+    # without writing to stderr: the caller receives the exception for which new
+    # gave up, including the InitError of an init that returned NULL. After a
+    # signal (SIGTERM, Ctrl-C) or an +exit+ (also from a +trap+ handler of the
+    # signal) new waits for the reply of the terminal for 2 seconds at most,
+    # then exits with the exception of the signal or the SystemExit; a second
+    # Ctrl-C makes it exit at once. The internal thread stops the context when
+    # the init returns, and until then the context stays registered (a new init
+    # raises InitError). With the other exceptions new waits without a limit.
+    # With a terminal that never answers, the init does not return (ICH-576): if
+    # the process exits with the init still stuck, even after a +rescue+ of the
+    # signal, the +at_exit+ hook ends the process when the 2 seconds are over
+    # (up to one second more for the other +at_exit+ hooks), without waiting for
+    # the other threads. The process dies from the signal, or exits with the
+    # status of +exit+; finalizers and the +atexit+ functions of C do not run.
+    # Before the exit the wrapper puts the terminal back as the init found it:
+    # echo and canonical mode, the flags of fd 0 (O_NONBLOCK), the kitty
+    # keyboard and the alternate screen. With a FILE* passed as output the
+    # restored terminal is /dev/tty. One window remains: an exception that
+    # arrives exactly on return from new, with the context already adopted,
+    # leaves the context open and registered, but the caller does not receive
+    # it; <tt>Notcurses.active_context.close</tt> or the +at_exit+ hook closes
+    # it. During the init (also in the rollback after a second Ctrl-C) the
+    # context is already registered: +Process.daemon+ from another thread raises
+    # ContextError, as with an open context.
     #
-    # @raise [InitError] se un altro contesto è attivo, se l'output non si apre,
-    #   o se +notcurses_init+ restituisce NULL (per esempio terminfo non
-    #   trovata per TERM o termtype, locale né UTF-8 né ASCII, margini che non
-    #   lasciano spazio)
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
+    # @raise [InitError] if another context is active, if the output cannot be
+    #   opened, or if +notcurses_init+ returns NULL (for example terminfo not
+    #   found for TERM or termtype, a locale that is neither UTF-8 nor ASCII,
+    #   margins that leave no space)
+    # @raise [TypeError, ArgumentError] if an option is not valid
     def initialize(termtype: nil, output: nil, core: false, loglevel: :panic, margins: nil,
       margin_t: 0, margin_r: 0, margin_b: 0, margin_l: 0,
       inhibit_setlocale: false, no_clear_bitmaps: false, no_winch_sighandler: true,
@@ -479,25 +482,25 @@ module Notcurses
         Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, "drain_input") |
         Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
         Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
-      @closed = true # fino alla fine dell'init: close e at_exit ignorano l'oggetto
-      @rotating = {} # indirizzo => nome del metodo; vedi #rotate_plane! (ICH-637)
-      @pid = Process.pid # già durante l'init: la guardia di Process.daemon riconosce il contesto di questo processo
+      @closed = true # until the end of the init: close and at_exit ignore the object
+      @rotating = {} # address => name of the method; see #rotate_plane! (ICH-637)
+      @pid = Process.pid # already during the init: the guard of Process.daemon recognizes the context of this process
       old_term = fp = error = nil
       @own_fp = false
       @tty = nil
-      go = Queue.new    # al thread di init: true per partire, poi true se il chiamante ha adottato il contesto
-      ready = Queue.new # dal thread di init: il puntatore, o l'eccezione della chiamata C
+      go = Queue.new    # to the init thread: true to start, then true if the caller has adopted the context
+      ready = Queue.new # from the init thread: the pointer, or the exception of the C call
       adopted = false
       start = lambda do
         old_term = ENV.fetch("TERM", nil)
         @init_relay = InitRelay.start if reassemble_replies
         InitRelay.around(@init_relay) { core ? FFI.notcurses_core_init(opts, fp) : FFI.notcurses_init(opts, fp) }
       end
-      undo = lambda do |ptr| # nel thread di init; ptr è nil se l'init non è partito
+      undo = lambda do |ptr| # in the init thread; ptr is nil if the init has not started
         stop_notcurses(ptr) if ptr && !ptr.null?
       ensure
-        # anche se lo stop solleva, come in Direct: il registro va liberato comunque
-        # notcurses ha già scritto termtype in TERM: un init successivo senza termtype fallirebbe
+        # even if the stop raises, as in Direct: the registry must be freed anyway
+        # notcurses has already written termtype in TERM: a later init without termtype would fail
         ENV["TERM"] = old_term unless ptr.nil? || NilClass === termtype
         @init_relay&.close
         Notcurses.release_context(self)
@@ -507,16 +510,17 @@ module Notcurses
       begin
         @pending_init = Util.init_thread(go, ready, start, undo)
         Notcurses.acquire_context(self)
-        # dopo acquire_context: con un altro contesto attivo il FILE* resterebbe aperto. Con le eccezioni asincrone
-        # rimandate: arrivano a FILE* assegnato, e undo lo chiude
+        # after acquire_context: with another context active the FILE* would stay open. With the asynchronous exceptions
+        # deferred: they arrive when the FILE* is already assigned, and undo closes it
         Thread.handle_interrupt(Object => :never) do
           fp, @own_fp = open_output(output)
-          @tty = size_tty(fp) unless @min_dims == [1, 1] # ogni terminale li contiene: niente da controllare
+          @tty = size_tty(fp) unless @min_dims == [1, 1] # every terminal has at least this size: nothing to check
         end
-        # copia del core: save_init_tty non chiama nil? o is_a? dell'output dell'utente (ICH-789)
+        # copy made by the core: save_init_tty does not call nil? or is_a? of the user output (ICH-789)
         output = Util.string!(output, "output") if String === output
-        # ICH-576: il terminale di prima dell'init, se il processo esce con l'init fermo nel C. Le sequenze annullano
-        # quelle dell'init: la tastiera kitty (non con drain_input) e lo schermo alternativo (termdesc.c:528-543)
+        # ICH-576: the terminal as it was before the init, in case the process exits with the init stuck in the C code.
+        # The sequences undo those of the init: the kitty keyboard (not with drain_input) and the alternate screen
+        # (termdesc.c:528-543)
         seq = "#{"\e[<u" unless drain_input}#{"\e[?1049l" if (opts[:flags] & FFI::NCOPTION_NO_ALTERNATE_SCREEN).zero?}"
         Thread.handle_interrupt(Object => :never) { @pending_init.tty = Util.save_init_tty(output, seq) }
         $stdout.flush if NilClass === output
@@ -540,12 +544,12 @@ module Notcurses
         @callback_depth = 0
         @callback_threads = {}.compare_by_identity
         @callback_errors_seen = 0
-        @claims = [] # richieste di chiusura fisica: la esegue solo la prima (release_native!)
+        @claims = [] # requests for the physical close: only the first one runs it (release_native!)
         @closing = false
         @closer = nil
         @close_error = nil
-        @cursor_enabled = false # stato noto del cursore del C: true, false o nil (sconosciuto)
-        @cursor_at = nil # stato chiesto dall'applicazione: nil = nascosto, [y, x] = acceso lì
+        @cursor_enabled = false # known state of the C cursor: true, false or nil (unknown)
+        @cursor_at = nil # state requested by the application: nil = hidden, [y, x] = shown there
         @mice_enabled = false
         @drain_input = drain_input
         @no_winch_sighandler = no_winch_sighandler
@@ -558,116 +562,117 @@ module Notcurses
         @stdplane = Plane.new(FFI.notcurses_stdplane(ptr), owned: false, context: self)
         @closed = false
         adopted = true
-      rescue Exception => e # rubocop:disable Lint/RescueException -- solo per sapere quale: Thread#kill non passa
+      rescue Exception => e # rubocop:disable Lint/RescueException -- only to know which one: Thread#kill is not rescued
         error = e
         raise
       ensure
-        go << adopted # per prima, una sola chiamata C: né un secondo Ctrl-C né Thread#kill la saltano
-        # il rollback è del thread di init: un secondo Ctrl-C esce dall'attesa, e il rollback continua; dopo un
-        # segnale l'attesa ha un limite (ICH-576)
+        go << adopted # first, a single C call: neither a second Ctrl-C nor Thread#kill skips it
+        # the rollback belongs to the init thread: a second Ctrl-C leaves the wait, and the rollback continues; after a
+        # signal the wait has a limit (ICH-576)
         Util.await_init(@pending_init, error) unless adopted
         @pending_init = nil if adopted
       end
     end
 
-    # L'init in corso, finché il chiamante non adotta il contesto; nil dopo un
-    # init andato a buon fine. Lo legge l'hook +at_exit+ (ICH-576).
+    # The init in progress, until the caller adopts the context; nil after a
+    # successful init. The +at_exit+ hook reads it (ICH-576).
     # @return [Util::PendingInit, nil]
     # @api private
     attr_reader :pending_init
 
-    # Il passaggio delle risposte dell'init (ICH-820), nil senza. Lo legge
-    # l'hook +at_exit+.
+    # The relay of the replies of the init (ICH-820), nil without it. The
+    # +at_exit+ hook reads it.
     # @return [InitRelay, nil]
     # @api private
     attr_reader :init_relay
 
-    # Ferma notcurses e ripristina il terminale (+notcurses_stop+). Chiude prima
-    # i widget e gli altri oggetti figli ancora aperti, in ordine inverso di
-    # creazione; dopo la chiamata tutti i piani sono invalidi. Idempotente.
+    # Stops notcurses and restores the terminal (+notcurses_stop+). It first
+    # closes the widgets and the other child objects that are still open, in
+    # reverse order of creation; after the call all the planes are invalid.
+    # Idempotent.
     #
-    # Durante un'operazione del wrapper in corso in un altro thread (per
-    # esempio {Visual#stream} o una chiamata C senza GVL) close segna subito il
-    # contesto chiuso: le chiamate nuove sollevano ClosedError, anche quelle
-    # del thread dell'operazione. Lo stop avviene alla fine dell'ultima
-    # operazione in corso, nel suo thread, che riceve anche l'errore dello
-    # stop; fino ad allora il contesto resta registrato come attivo (un nuovo
-    # init solleva InitError). Se il processo esce prima che l'operazione
-    # torni, il terminale può restare non ripristinato. {Visual.from_file},
-    # {Visual#decode} e {Visual#decode_loop} non usano il contesto nel C e non
-    # rinviano lo stop. I blocchi che il wrapper chiama da Ruby (per esempio
-    # quello di {Visual.from_plane}) girano fuori dalle operazioni, salvo
-    # quelli dei tablet di {Reel}. Un Fiber sospeso nel blocco di un callback
-    # chiamato dal C (per esempio un Enumerator esterno lasciato a metà sul
-    # blocco di {Visual#stream} o su un callback di resize), o nel blocco di un
-    # tablet di {Reel}, tiene invece l'operazione in corso: fino a quando il
-    # Fiber non riprende lo stop resta in attesa, anche all'uscita del
-    # processo: allora il terminale resta non ripristinato, e il processo
-    # esce con il suo stato d'uscita (ICH-737). Riprendere l'Enumerator
-    # (+next+) fa finire l'operazione, e alla sua fine avviene lo stop
-    # (ICH-541; per {Visual#stream} +next+ solleva poi ClosedError).
+    # While a wrapper operation is in progress in another thread (for example
+    # {Visual#stream} or a C call without the GVL), close marks the context
+    # closed at once: new calls raise ClosedError, including those of the thread
+    # of the operation. The stop happens at the end of the last operation in
+    # progress, in its thread, which also receives the error of the stop; until
+    # then the context stays registered as active (a new init raises InitError).
+    # If the process exits before the operation returns, the terminal may be
+    # left unrestored. {Visual.from_file}, {Visual#decode} and
+    # {Visual#decode_loop} do not use the context in the C code and do not defer
+    # the stop. The blocks that the wrapper calls from Ruby (for example that of
+    # {Visual.from_plane}) run outside the operations, except those of the
+    # tablets of {Reel}. A Fiber suspended in the block of a callback called by
+    # the C code (for example an external Enumerator left halfway on the block
+    # of {Visual#stream} or on a resize callback), or in the block of a tablet
+    # of {Reel}, instead keeps the operation in progress: until the Fiber
+    # resumes, the stop stays pending, also at the exit of the process: in that
+    # case the terminal is left unrestored, and the process exits with its own
+    # exit status (ICH-737). Resuming the Enumerator (+next+) lets the operation
+    # finish, and at its end the stop happens (ICH-541; for {Visual#stream}
+    # +next+ then raises ClosedError).
     #
-    # Un'eccezione asincrona (per esempio un secondo Ctrl-C) prima dello stop
-    # esce da close e lascia lo stop in attesa: un close successivo o l'hook
-    # +at_exit+ lo eseguono.
+    # An asynchronous exception (for example a second Ctrl-C) before the stop
+    # propagates out of close and leaves the stop pending: a later close or the
+    # +at_exit+ hook runs it.
     #
-    # Un'eccezione sollevata durante la chiamata C (per esempio un Ctrl-C
-    # mentre +notcurses_stop+ ripristina il terminale) esce da close, ma lascia
-    # il contesto chiuso, i piani invalidi e il registro libero: un close
-    # successivo e l'hook +at_exit+ non richiamano lo stop.
+    # An exception that arrives during the C call (for example a Ctrl-C while
+    # +notcurses_stop+ restores the terminal) is raised out of close, but leaves
+    # the context closed, the planes invalid and the registry free: a later
+    # close and the +at_exit+ hook do not call the stop again.
     #
-    # Su macOS +notcurses_stop+ gira senza il GVL, perché aspetta che il
-    # terminale legga l'output in coda: durante l'attesa gli altri thread Ruby
-    # girano, e un'eccezione asincrona (Thread#raise, Timeout) per il thread
-    # che chiude arriva solo dopo lo stop.
+    # On macOS +notcurses_stop+ runs without the GVL, because it waits for the
+    # terminal to read the queued output: during the wait the other Ruby threads
+    # run, and an asynchronous exception (Thread#raise, Timeout) for the thread
+    # that closes arrives only after the stop.
     #
-    # In un processo figlio creato con +fork+ lo stato C appartiene al padre:
-    # close non chiama notcurses (né il close degli oggetti figli), non scrive
-    # sul terminale e non ne cambia il modo; segna solo il contesto chiuso,
-    # invalida i piani e libera il registro Ruby. Nel figlio notcurses resta
-    # inutilizzabile anche dopo close (i segnali restano registrati per il
-    # contesto del padre, e un nuovo init solleva InitError): il figlio può
-    # solo uscire o fare +exec+. +Process.daemon+ non crea un figlio così: con
-    # il contesto aperto solleva ContextError prima del fork, e il contesto va
-    # chiuso prima.
+    # In a child process created with +fork+ the C state belongs to the parent:
+    # close does not call notcurses (nor the close of the child objects), does
+    # not write to the terminal and does not change its mode; it only marks the
+    # context closed, invalidates the planes and frees the Ruby registry. In the
+    # child, notcurses stays unusable even after close (the signals stay
+    # registered for the context of the parent, and a new init raises
+    # InitError): the child can only exit or call +exec+. +Process.daemon+ does
+    # not create such a child: with the context open it raises ContextError
+    # before the fork, and the context must be closed first.
     #
-    # close si può chiamare da un gestore +trap+ (per esempio
-    # <tt>trap('TERM') { nc.close; exit }</tt>), anche se il gestore poi
-    # torna al codice interrotto. Se il segnale ha interrotto un'operazione
-    # del wrapper (o un callback chiamato dal C), lo stop avviene alla fine
-    # dell'operazione e la chiamata successiva solleva ClosedError; durante
-    # l'attesa di {#get} o {#getvec} lo stop è immediato e l'attesa solleva
-    # ClosedError. Con +exit+ lo stop avviene mentre l'eccezione esce
-    # dall'operazione; +exit!+ invece non esegue gli +ensure+, e lo stop
-    # rinviato non avviene (terminale non ripristinato). Il registro si libera
-    # allo stop, e un nuovo contesto si può aprire dopo. Durante
-    # {UI::EventLoop#run} close ferma prima il thread di input; un Ctrl+C che
-    # arriva mentre lo aspetta si solleva dopo lo stop. Limite di Ruby 3.1,
-    # 3.2 e 3.3, dove l'Interrupt di un segnale non si rimanda (ICH-539): un
-    # secondo segnale consegnato dopo il primo, prima che l'attesa ricominci,
-    # esce da close prima dello stop, con il contesto aperto e il thread di
-    # input che si ferma da solo poco dopo; un close successivo (o l'hook
-    # +at_exit+) completa lo stop.
+    # close can be called from a +trap+ handler (for example
+    # <tt>trap('TERM') { nc.close; exit }</tt>), even if the handler then
+    # returns to the interrupted code. If the signal has interrupted a wrapper
+    # operation (or a callback called by the C code), the stop happens at the
+    # end of the operation and the next call raises ClosedError; during the wait
+    # of {#get} or {#getvec} the stop is immediate and the wait raises
+    # ClosedError. With +exit+ the stop happens while the exception leaves the
+    # operation; +exit!+ instead does not run the +ensure+ clauses, and the
+    # deferred stop does not happen (terminal not restored). The registry
+    # becomes free at the stop, and a new context can be opened afterwards.
+    # During {UI::EventLoop#run} close first stops the input thread; a Ctrl+C
+    # that arrives while close waits for that thread is raised after the stop.
+    # Limit of Ruby 3.1, 3.2 and 3.3, where the Interrupt of a signal cannot be
+    # deferred (ICH-539): a second signal delivered after the first one, before
+    # the wait starts again, is raised out of close before the stop, with the
+    # context open and the input thread stopping by itself shortly afterwards; a
+    # later close (or the +at_exit+ hook) completes the stop.
     #
     # @return [nil]
-    # @raise [ContextError] se +notcurses_stop+ restituisce un errore (il
-    #   contesto risulta comunque chiuso); con lo stop rinviato l'errore esce
-    #   dall'operazione che lo esegue
-    # @raise [Exception] la prima eccezione sollevata dal close di un oggetto
-    #   figlio (per esempio quella del blocco di un {FdPlane}), dopo lo stop
+    # @raise [ContextError] if +notcurses_stop+ returns an error (the context is
+    #   closed anyway); with a deferred stop the error is raised out of the
+    #   operation that runs it
+    # @raise [Exception] the first exception raised by the close of a child
+    #   object (for example that of the block of an {FdPlane}), after the stop
     def close
       return nil if @closed
-      # niente fclose: svuoterebbe sul terminale del padre i dati rimasti nel buffer del FILE*
+      # no fclose: it would flush to the terminal of the parent the data left in the buffer of the FILE*
       return mark_closed!(fclose: false) unless @pid == Process.pid
-      return settle_close if @closing # già chiuso: esegue lo stop rimasto in attesa (hook at_exit)
+      return settle_close if @closing # already closed: runs the stop that is still pending (at_exit hook)
 
-      # il thread di input di run non deve chiamare notcurses dopo lo stop; un Ctrl+C arrivato mentre halt lo
-      # aspetta si solleva alla fine
+      # the input thread of run must not call notcurses after the stop; a Ctrl+C that arrives while halt waits for it is
+      # raised at the end
       interrupted = @input_reader&.halt
-      # i figli con un thread Ruby (FdPlane, Subprocess) si fermano con il contesto ancora aperto: il loro
-      # thread può essere dentro un'operazione sul contesto
+      # the children with a Ruby thread (FdPlane, Subprocess) stop with the context still open: their thread can be
+      # inside an operation on the context
       first_error = close_children(FdPlane)
-      if @closing # un gestore trap o un altro thread hanno già chiuso il contesto
+      if @closing # a trap handler or another thread has already closed the context
         raise interrupted if interrupted
         raise first_error if first_error
 
@@ -675,7 +680,7 @@ module Notcurses
       end
 
       @close_error = first_error
-      @closing = true # prima di leggere il contatore delle operazioni in corso
+      @closing = true # before reading the counter of the operations in progress
       begin
         settle_close
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -688,14 +693,15 @@ module Notcurses
     end
     alias_method :stop, :close
 
-    # Chiusura fisica, senza operazioni del wrapper in corso: chiude i figli in
-    # ordine inverso di creazione, poi +notcurses_stop+. La esegue {#close}, o
-    # l'ultima operazione in corso alla sua uscita (vedi {Guard}).
+    # Physical close, with no wrapper operations in progress: closes the
+    # children in reverse order of creation, then calls +notcurses_stop+.
+    # {#close} runs it, or the last operation in progress runs it at its exit
+    # (see {Guard}).
     #
     # @api private
     # @return [nil]
-    # @raise [ContextError] se +notcurses_stop+ restituisce un errore
-    # @raise [Exception] la prima eccezione del close di un oggetto figlio
+    # @raise [ContextError] if +notcurses_stop+ returns an error
+    # @raise [Exception] the first exception of the close of a child object
     def release_native!
       return mark_closed!(fclose: false) unless @pid == Process.pid
 
@@ -704,17 +710,17 @@ module Notcurses
       claim = Object.new
       stopping = false
       begin
-        # una sola esecuzione, anche se il contesto è in coda più volte: la esegue la prima richiesta della
-        # lista. La lista, non una variabile locale, dice all'ensure se la chiusura era di questa esecuzione:
-        # un'eccezione asincrona può arrivare al ritorno di ogni metodo C
+        # only one run, even if the context is in the queue more than once: the first request of the list runs it. The
+        # list, not a local variable, tells the ensure whether the close belonged to this run: an asynchronous exception
+        # can arrive on return from any C method
         @claims << claim
         return nil unless @claims.first.equal?(claim)
 
-        @closer = Thread.current # per questo thread il contesto resta aperto: il close dei figli lo usa
+        @closer = Thread.current # for this thread the context stays open: the close of the children uses it
         first_error = @close_error
         children_error = close_children
         first_error ||= children_error
-        # prima della chiamata: Ruby consegna un Ctrl-C al suo ritorno, quando il C ha già liberato il contesto
+        # before the call: Ruby delivers a Ctrl-C on return from it, when the C code has already freed the context
         @closed = true
         @closer = nil
         stopping = true
@@ -724,8 +730,8 @@ module Notcurses
           mark_closed!(fclose: @own_fp)
         end
       ensure
-        if !stopping && @claims.first.equal?(claim) # interrotta prima dello stop (eccezione asincrona)
-          # resta in attesa: lo stato prima della lista, la lista prima della coda
+        if !stopping && @claims.first.equal?(claim) # interrupted before the stop (asynchronous exception)
+          # it stays pending: the state before the list, the list before the queue
           @closed = false
           @closer = nil
           @claims.clear
@@ -733,14 +739,15 @@ module Notcurses
         end
       end
       raise first_error if first_error
-      # notcurses_stop restituisce l'OR di più ritorni: qualsiasi valore diverso da 0 è un errore
+      # notcurses_stop returns the OR of several return values: any value other than 0 is an error
       raise ContextError, "notcurses_stop fallita (#{rc})" unless rc.zero?
 
       nil
     end
 
-    # true dopo {#close}. Durante la chiusura fisica il contesto resta aperto
-    # solo per il thread che la esegue (il close dei figli lo usa).
+    # true after {#close}. During the physical close the context stays open only
+    # for the thread that runs the close (the close of the children uses the
+    # context).
     #
     # @return [Boolean]
     def closed?
@@ -749,11 +756,11 @@ module Notcurses
       @closing && !Thread.current.equal?(@closer)
     end
 
-    # Piano standard (+notcurses_stdplane+): sempre presente, grande quanto il
-    # terminale (meno i margini), non distruggibile.
+    # Standard plane (+notcurses_stdplane+): always present, as large as the
+    # terminal (minus the margins), and it cannot be destroyed.
     #
     # @return [Plane]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ClosedError] if the context is closed
     def stdplane
       Guard.run do
         to_ptr
@@ -761,25 +768,24 @@ module Notcurses
       end
     end
 
-    # Piano in cima alla pila dello stdplane (+notcurses_top+). Durante una
-    # rotazione salta il piano temporaneo di notcurses (vedi
-    # {Plane#rotate_cw}).
+    # Top plane of the pile of the stdplane (+notcurses_top+). During a rotation
+    # it skips the temporary plane of notcurses (see {Plane#rotate_cw}).
     # @return [Plane]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ClosedError] if the context is closed
     def top = Guard.run { plane_in_pile(FFI.notcurses_top(to_ptr), :below) }
 
-    # Piano in fondo alla pila dello stdplane (+notcurses_bottom+). Durante una
-    # rotazione salta il piano temporaneo, come {#top}.
+    # Bottom plane of the pile of the stdplane (+notcurses_bottom+). During a
+    # rotation it skips the temporary plane, like {#top}.
     # @return [Plane]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ClosedError] if the context is closed
     def bottom = Guard.run { plane_in_pile(FFI.notcurses_bottom(to_ptr), :above) }
 
-    # Dimensioni dell'area di rendering (+notcurses_term_dim_yx+): il terminale
-    # meno i margini, come lo stdplane. Il valore cambia solo con {#render} o
+    # Size of the rendering area (+notcurses_term_dim_yx+): the terminal minus
+    # the margins, like the stdplane. The value changes only with {#render} or
     # {#refresh}.
     #
-    # @return [Array(Integer, Integer)] [righe, colonne]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array(Integer, Integer)] [rows, columns]
+    # @raise [ClosedError] if the context is closed
     def dims
       Guard.run do
         rows = ::FFI::MemoryPointer.new(:uint)
@@ -789,23 +795,23 @@ module Notcurses
       end
     end
 
-    # Area di rendering dell'ultimo controllo del terminale: le misure del
-    # terminale meno i margini, lette dal C all'ultimo render di una pila
-    # qualsiasi. {#dims} sono le misure dello stdplane, che cambiano solo con il
-    # render della sua pila: dopo un resize del terminale e il
-    # {Plane#render_pile} di un'altra pila sono vecchie (ICH-759). Le misure
-    # della pila non bastano: prima del suo primo render sono il terminale intero,
-    # senza togliere i margini del contesto (notcurses.c:525-526).
+    # Rendering area at the last check of the terminal: the size of the terminal
+    # minus the margins, read by the C code at the last render of any pile.
+    # {#dims} is the size of the stdplane, which changes only with the render of
+    # its pile: after a resize of the terminal and the {Plane#render_pile} of
+    # another pile it is out of date (ICH-759). The size of the pile is not
+    # enough: before the first render of the pile it is the whole terminal,
+    # without subtracting the margins of the context (notcurses.c:525-526).
     #
-    # Ogni render scrive lfdimy e lfdimx (restripe_lastframe, render.c:52-53,
-    # chiamata a render.c:92-96) prima di cambiare le misure della pila e dello
-    # stdplane e di chiamare i callback di resize (render.c:101-115): il valore è
-    # giusto anche dentro un callback. Prima del primo render, o con una
-    # libreria diversa dalla 3.0.18, l'area è {#dims}.
+    # Each render writes lfdimy and lfdimx (restripe_lastframe, render.c:52-53,
+    # called at render.c:92-96) before it changes the size of the pile and of
+    # the stdplane and calls the resize callbacks (render.c:101-115): the value
+    # is right also inside a callback. Before the first render, or with a
+    # library other than 3.0.18, the area is {#dims}.
     #
     # @api private
-    # @return [Array(Integer, Integer)] [righe, colonne]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array(Integer, Integer)] [rows, columns]
+    # @raise [ClosedError] if the context is closed
     def area_dims
       Guard.run do
         return dims unless Util.private_layouts?
@@ -816,22 +822,22 @@ module Notcurses
       end
     end
 
-    # Controlla, subito prima di una chiamata C che disegna, che il terminale
-    # contenga i margini del contesto. notcurses_resize_internal li sottrae da
-    # misure unsigned e controlla lo zero solo dopo (render.c:84-91): una misura
-    # sotto i margini si riavvolge a circa 2^32, e con tutte e due
-    # restripe_lastframe scrive oltre il buffer (render.c:17-29). Passano i casi
-    # in cui il C non arriva alla sottrazione: ioctl fallita o misura a 0
-    # (termdesc.c:1603-1613).
+    # Checks, right before a C call that draws, that the terminal contains the
+    # margins of the context. notcurses_resize_internal subtracts them from
+    # unsigned sizes and checks for zero only afterwards (render.c:84-91): a
+    # size below the margins wraps around to about 2^32, and when both sizes do,
+    # restripe_lastframe writes past the buffer (render.c:17-29). The cases in
+    # which the C code does not reach the subtraction are let through: a failed
+    # ioctl or a size of 0 (termdesc.c:1603-1613).
     #
     # @api private
     # @return [nil]
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
     def check_margins!
       return unless @tty
 
-      # il caso normale per primo e senza allocazioni: il C rilegge il terminale da solo, e quello che gira dopo questa
-      # lettura allunga il tempo in cui il terminale può restringersi
+      # the normal case first and without allocations: the C code reads the terminal again by itself, and whatever runs
+      # after this read extends the time in which the terminal can shrink
       rows, cols = @tty.winsize
       min_rows, min_cols = @min_dims
       return if (rows >= min_rows && cols >= min_cols) || rows.zero? || cols.zero?
@@ -842,16 +848,16 @@ module Notcurses
       nil
     end
 
-    # Il terminale è sceso sotto i margini dopo {#check_margins!}, prima che il C
-    # lo leggesse. Con una sola misura riavvolta il C non trova la memoria: è
-    # l'unico errore di +ncpile_render+ (render.c:1550-1586), mentre
-    # +notcurses_refresh+ restituisce la misura riavvolta. Senza margini non fa
-    # nulla.
+    # Reports that the terminal dropped below the margins after
+    # {#check_margins!}, before the C code read its size. With only one size
+    # wrapped around, the C code cannot allocate the memory: this is the only
+    # error of +ncpile_render+ (render.c:1550-1586), while +notcurses_refresh+
+    # returns the wrapped size. Without margins it does nothing.
     #
     # @api private
-    # @param name [String] la funzione C, per il messaggio
+    # @param name [String] the C function, for the message
     # @return [nil]
-    # @raise [TerminalTooSmallError] in un contesto con margini
+    # @raise [TerminalTooSmallError] in a context with margins
     def margins_crossed!(name)
       return unless @tty
 
@@ -859,10 +865,10 @@ module Notcurses
                                    "servono almeno #{@min_dims.join("x")} (righe x colonne)"
     end
 
-    # Dimensioni dello stdplane (+notcurses_stddim_yx+): uguali a {#dims}.
+    # Size of the stdplane (+notcurses_stddim_yx+): the same as {#dims}.
     #
-    # @return [Array(Integer, Integer)] [righe, colonne]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array(Integer, Integer)] [rows, columns]
+    # @raise [ClosedError] if the context is closed
     def stddim
       Guard.run do
         rows = ::FFI::MemoryPointer.new(:uint)
@@ -872,29 +878,29 @@ module Notcurses
       end
     end
 
-    # true se la scrittura del frame rilascia il GVL (release_gvl: di
+    # true if the write of the frame releases the GVL (release_gvl: of
     # {#initialize}).
     #
     # @return [Boolean]
     def release_gvl? = @release_gvl
 
-    # Disegna la pila dello stdplane sul terminale (+notcurses_render+:
-    # +ncpile_render+ più +ncpile_rasterize+). Con release_gvl: true la
-    # scrittura rilascia il GVL se nessun altro thread è dentro il wrapper
-    # (vedi {#initialize}).
+    # Draws the pile of the stdplane on the terminal (+notcurses_render+:
+    # +ncpile_render+ plus +ncpile_rasterize+). With release_gvl: true the write
+    # releases the GVL if no other thread is inside the wrapper (see
+    # {#initialize}).
     #
     # @return [self]
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto
-    # @raise [RenderError] se il render fallisce
-    # @raise [Exception] l'eccezione sollevata da un callback Ruby (resize)
-    #   durante il render
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context
+    # @raise [RenderError] if the render fails
+    # @raise [Exception] the exception raised by a Ruby callback (resize) during
+    #   the render
+    # @raise [ClosedError] if the context is closed
     def render
       Guard.run do
         stdn = FFI.notcurses_stdplane(to_ptr)
-        # le due metà di notcurses_render (inline_reimpl.rb). ncpile_render chiama i callback di resize, anche
-        # dell'utente, e gira fuori dalla porta, come prima di ICH-609; solo la scrittura del frame passa da lì
+        # the two halves of notcurses_render (inline_reimpl.rb). ncpile_render calls the resize callbacks, including the
+        # user ones, and runs outside the gate, as before ICH-609; only the write of the frame goes through the gate
         check_margins!
         rc = FFI.ncpile_render(stdn)
         rendered = rc.zero?
@@ -910,15 +916,15 @@ module Notcurses
       end
     end
 
-    # Ridisegna tutto il terminale e aggiorna le dimensioni (+notcurses_refresh+).
-    # Rilascia il GVL come {#render}.
+    # Redraws the whole terminal and updates the size (+notcurses_refresh+). It
+    # releases the GVL like {#render}.
     #
-    # @return [Array(Integer, Integer)] [righe, colonne] dell'area di rendering
-    #   (il terminale meno i margini), come {#dims}
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto
-    # @raise [RenderError] se il refresh fallisce
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array(Integer, Integer)] [rows, columns] of the rendering area
+    #   (the terminal minus the margins), like {#dims}
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context
+    # @raise [RenderError] if the refresh fails
+    # @raise [ClosedError] if the context is closed
     def refresh
       Guard.run do
         ptr = to_ptr
@@ -931,23 +937,23 @@ module Notcurses
           r
         end
         dims = [rows.read_uint, cols.read_uint]
-        margins_crossed!("notcurses_refresh") if dims.max > 0xFFFF # le misure di winsize sono unsigned short
+        margins_crossed!("notcurses_refresh") if dims.max > 0xFFFF # the sizes in winsize are unsigned short
         Util.check!(rc, RenderError, "notcurses_refresh")
         dims
       end
     end
 
-    # Contenuto dell'ultimo frame scritto sul terminale alla posizione (y, x)
-    # (+notcurses_at_yx+), in coordinate dell'area di rendering (margini
-    # esclusi). La metà destra di un glifo largo risulta vuota (""), come la
-    # cella "\n" che notcurses 3.0.18 lascia dopo un a capo (vedi {Plane#at}).
+    # Content of the last frame written to the terminal at position (y, x)
+    # (+notcurses_at_yx+), in coordinates of the rendering area (margins
+    # excluded). The right half of a wide glyph is empty (""), like the "\n"
+    # cell that notcurses 3.0.18 leaves after a newline (see {Plane#at}).
     #
-    # @param y [Integer] riga, >= 0
-    # @param x [Integer] colonna, >= 0
-    # @return [Cell, nil] EGC, stili e canali della cella; nil prima del
-    #   primo render o fuori dal frame
-    # @raise [TypeError, ArgumentError] se y o x non sono interi >= 0
-    # @raise [ClosedError] se il contesto è chiuso
+    # @param y [Integer] row, >= 0
+    # @param x [Integer] column, >= 0
+    # @return [Cell, nil] EGC, styles and channels of the cell; nil before the
+    #   first render or outside the frame
+    # @raise [TypeError, ArgumentError] if y or x is not an integer >= 0
+    # @raise [ClosedError] if the context is closed
     def at(y, x)
       Guard.run do
         Util.uint!(y, "y")
@@ -961,51 +967,51 @@ module Notcurses
       end
     end
 
-    # Distrugge tutti i piani tranne lo stdplane, in tutte le pile
-    # (+notcurses_drop_planes+). I widget e la {UI::App} ancora aperti vengono
-    # chiusi prima, perché i loro piani non esisterebbero più (con un
-    # ncreader aperto il C farebbe un double free).
+    # Destroys all the planes except the stdplane, in all the piles
+    # (+notcurses_drop_planes+). The widgets and the {UI::App} that are still
+    # open are closed first, because their planes would no longer exist (with an
+    # open ncreader the C code would do a double free).
     #
-    # I {Visual} restano aperti e usabili: un visual non usa piani
-    # (visual-details.h:22-29). Li chiude {#close}, oppure prima
-    # {Visual#close}. Come ogni metodo del contesto, drop_planes non va
-    # chiamato da un altro thread mentre un metodo di un visual disegna su un
-    # piano diverso dallo stdplane (per esempio {Visual#blit}, o
-    # {Visual#stream} con +plane:+ fra due frame): il visual resta aperto e il
-    # C disegnerebbe sul piano già distrutto. Dal blocco di {Visual#stream}
-    # drop_planes solleva ContextError.
+    # Each {Visual} stays open and usable: a visual does not use planes
+    # (visual-details.h:22-29). {#close} closes it, or {Visual#close} before
+    # that. Like every method of the context, drop_planes must not be called
+    # from another thread while a method of a visual draws on a plane other than
+    # the stdplane (for example {Visual#blit}, or {Visual#stream} with +plane:+
+    # between two frames): the visual stays open and the C code would draw on
+    # the plane already destroyed. From the block of {Visual#stream} drop_planes
+    # raises ContextError.
     #
-    # Bug di 3.0.18 aggirato: +notcurses_drop_planes+ lascia una pila non
-    # standard con 2 o più piani collegata a puntatori pendenti (double free
-    # alla chiamata successiva o a {#close}). Il wrapper distrugge prima, piano
-    # per piano, le pile che contengono un piano conosciuto; la funzione C
-    # resta per il resto.
+    # 3.0.18 bug, worked around: +notcurses_drop_planes+ leaves a non-standard
+    # pile with 2 or more planes linked to dangling pointers (double free at the
+    # next call or at {#close}). The wrapper first destroys, plane by plane, the
+    # piles that contain a known plane; the C function takes care of the rest.
     #
-    # Un'eccezione sollevata durante una chiamata C (per esempio un Ctrl-C)
-    # esce da drop_planes: i piani già distrutti sono invalidi, gli altri
-    # restano usabili, e un drop_planes successivo distrugge il resto.
+    # An exception that arrives during a C call (for example a Ctrl-C) is raised
+    # out of drop_planes: the planes already destroyed are invalid, the others
+    # stay usable, and a later drop_planes destroys the rest.
     #
-    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper
-    # drop_planes solleva ContextError e non distrugge niente: l'operazione
-    # interrotta può usare uno qualsiasi dei piani, e rinviato distruggerebbe
-    # anche i piani creati dopo la richiesta. Il gestore può segnare la
-    # richiesta, e il codice principale chiamare drop_planes dopo (ICH-540).
-    # Lo stesso vale per un Fiber creato dal gestore, e per un gestore a
-    # riposo mentre un altro thread è in un'operazione del wrapper. Limite: un
-    # thread creato dal gestore (<tt>Thread.new { nc.drop_planes }.join</tt>)
-    # non risulta in un gestore e distrugge i piani mentre l'operazione
-    # interrotta li usa (ICH-725).
+    # From a +trap+ handler that has interrupted a wrapper operation,
+    # drop_planes raises ContextError and does not destroy anything: the
+    # interrupted operation can be using any of the planes, and a deferred
+    # drop_planes would also destroy the planes created after the request. The
+    # handler can record the request, and the main code can call drop_planes
+    # later (ICH-540). The same applies to a Fiber created by the handler, and
+    # to an idle handler while another thread is in a wrapper operation. Limit:
+    # a thread created by the handler, as in
+    # <tt>Thread.new { nc.drop_planes }.join</tt>, does not appear to be in a
+    # handler, and destroys the planes while the interrupted operation uses them
+    # (ICH-725).
     #
     # @return [self]
-    # @raise [ContextError] dentro un callback chiamato da notcurses, o da un
-    #   gestore +trap+ (o da un Fiber creato dal gestore) con un'operazione
-    #   del wrapper in corso
-    # @raise [ClosedError] se il contesto è chiuso
-    # @raise [Exception] la prima eccezione sollevata dal close di un oggetto
-    #   figlio, dopo il drop
+    # @raise [ContextError] inside a callback called by notcurses, or from a
+    #   +trap+ handler (or from a Fiber created by the handler) with a wrapper
+    #   operation in progress
+    # @raise [ClosedError] if the context is closed
+    # @raise [Exception] the first exception raised by the close of a child
+    #   object, after the drop
     def drop_planes
-      # prima della guardia: dentro la sua operazione anche un gestore a riposo risulterebbe interrompere
-      # solo nel thread principale: un thread non principale aspetta all'ingresso dell'operazione, come prima
+      # before the guard: inside the operation of the guard even an idle handler would appear to interrupt one
+      # only in the main thread: a thread that is not the main one waits at the entry of the operation, as before
       if Thread.current.equal?(Thread.main) && Guard.deferral
         raise ContextError, "drop_planes da un gestore trap durante un'operazione del wrapper: i piani sono in uso " \
                             "(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)"
@@ -1014,33 +1020,33 @@ module Notcurses
       drop_planes_now
     end
 
-    # Nuova pila con un piano radice (+ncpile_create+). Il piano restituito è
-    # del chiamante. Le opzioni hanno lo stesso significato di
-    # {Plane#create_child}, rispetto all'area di rendering (il terminale meno i
-    # margini del contesto) invece che a un genitore. Una pila nuova non viene
-    # disegnata da {#render}: usa {Plane#render_pile} su uno dei suoi piani.
+    # New pile with a root plane (+ncpile_create+). The returned plane belongs
+    # to the caller. The options have the same meaning as in
+    # {Plane#create_child}, relative to the rendering area (the terminal minus
+    # the margins of the context) instead of a parent. {#render} does not draw a
+    # new pile: use {Plane#render_pile} on one of its planes.
     #
-    # @param rows [Integer, nil] righe, >= 1 (omesso se margins: è dato)
-    # @param cols [Integer, nil] colonne, >= 1 (omesso se margins: è dato)
-    # @param y [Integer] riga (gli allineamenti non sono ammessi: una pila non
-    #   ha un genitore)
-    # @param x [Integer] colonna
-    # @param margins [Array(Integer, Integer, Integer, Integer), nil] [alto,
-    #   destra, basso, sinistra] rispetto all'area di rendering, non al
-    #   terminale: quella letta all'ultimo render di una pila qualsiasi, come in
+    # @param rows [Integer, nil] rows, >= 1 (omitted if margins: is given)
+    # @param cols [Integer, nil] columns, >= 1 (omitted if margins: is given)
+    # @param y [Integer] row (alignments are not allowed: a pile has no parent)
+    # @param x [Integer] column
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] [top,
+    #   right, bottom, left] relative to the rendering area, not to the
+    #   terminal: the area read at the last render of any pile, as in
     #   {Plane#resize_marginalized}
-    # @param name [String, nil] nome (per il debug)
+    # @param name [String, nil] name (for debugging)
     # @param fixed [Boolean] NCPLANE_OPTION_FIXED
     # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW
     # @param vscroll [Boolean] NCPLANE_OPTION_VSCROLL
-    # @param resize [Symbol, #call, nil] callback di resize (vedi {Plane#create_child})
-    # @return [Plane] radice della nuova pila; con un blocco, il valore del blocco
-    #   (il piano viene distrutto alla fine)
-    # @raise [PlaneError] se +ncpile_create+ fallisce, o se con margins: fallisce
-    #   il resize alle misure dell'area
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida, o con più di
-    #   2^31 - 1 celle, come in {Plane#create_child}
-    # @raise [ClosedError] se il contesto è chiuso
+    # @param resize [Symbol, #call, nil] resize callback (see
+    #   {Plane#create_child})
+    # @return [Plane] root of the new pile; with a block, the value of the block
+    #   (the plane is destroyed at the end)
+    # @raise [PlaneError] if +ncpile_create+ fails, or if with margins: the
+    #   resize to the size of the area fails
+    # @raise [TypeError, ArgumentError] if an option is not valid, or with more
+    #   than 2^31 - 1 cells, as in {Plane#create_child}
+    # @raise [ClosedError] if the context is closed
     def create_pile(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
@@ -1048,11 +1054,11 @@ module Notcurses
           raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
         end
 
-        to_ptr # un contesto chiuso dà ClosedError prima degli errori sulle opzioni
+        to_ptr # a closed context raises ClosedError before the errors about the options
         opts, keep = Plane.build_options(context: self, rows: rows, cols: cols, y: y, x: x,
           margins: margins, name: name, fixed: fixed, autogrow: autogrow,
           vscroll: vscroll, resize: resize)
-        # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il contesto
+        # read again: during build_options a trap or user code (resize.respond_to?) can close the context
         ptr = FFI.ncpile_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncpile_create")
         begin
@@ -1072,18 +1078,19 @@ module Notcurses
       Util.with_resource(created, &block)
     end
 
-    # --- cursore ---
+    # --- cursor ---
 
-    # Mostra il cursore del terminale alla posizione (y, x) dell'area di
-    # rendering (+notcurses_cursor_enable+). Il C non controlla i limiti: lo fa
-    # il wrapper.
+    # Shows the terminal cursor at position (y, x) of the rendering area
+    # (+notcurses_cursor_enable+). The C function does not check the limits: the
+    # wrapper does.
     #
-    # @param y [Integer] riga, 0...righe dello stdplane
-    # @param x [Integer] colonna, 0...colonne dello stdplane
+    # @param y [Integer] row, 0...rows of the stdplane
+    # @param x [Integer] column, 0...columns of the stdplane
     # @return [self]
-    # @raise [ContextError] se il terminale non può mostrare il cursore
-    # @raise [TypeError, ArgumentError] se y o x non sono interi nell'area
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the terminal cannot show the cursor
+    # @raise [TypeError, ArgumentError] if y or x is not an integer inside the
+    #   area
+    # @raise [ClosedError] if the context is closed
     def cursor_enable(y: 0, x: 0)
       Guard.run do
         rows, cols = stddim
@@ -1096,18 +1103,18 @@ module Notcurses
       end
     end
 
-    # Nasconde il cursore del terminale (+notcurses_cursor_disable+).
-    # Idempotente: con il cursore già nascosto non chiama il C (che
-    # restituirebbe un errore). Dopo un'operazione di un {Reader} con
-    # cursor: true, che accende e spegne il cursore da sé, chiama il C e
-    # tollera un cursore già nascosto. I {Reader} con cursor: false rimettono
-    # dopo ogni ridisegno lo stato dell'ultima chiamata a {#cursor_enable} o a
-    # questo metodo.
+    # Hides the terminal cursor (+notcurses_cursor_disable+). Idempotent: with
+    # the cursor already hidden it does not call the C function (which would
+    # return an error). After an operation of a {Reader} with cursor: true,
+    # which shows and hides the cursor by itself, it calls the C function and
+    # tolerates a cursor that is already hidden. Each {Reader} with cursor:
+    # false puts back, after each redraw, the state of the last call to
+    # {#cursor_enable} or to this method.
     #
     # @return [self]
-    # @raise [ContextError] se il terminale non nasconde il cursore acceso con
-    #   {#cursor_enable} (sempre, senza un tty)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the terminal does not hide the cursor shown with
+    #   {#cursor_enable} (always, without a tty)
+    # @raise [ClosedError] if the context is closed
     def cursor_disable
       Guard.run do
         ptr = to_ptr
@@ -1121,24 +1128,25 @@ module Notcurses
       end
     end
 
-    # Segna come sconosciuto lo stato noto del cursore del terminale, quello
-    # che {#cursor_disable} usa per essere idempotente. Lo chiama il {Reader}
-    # con cursor: true: il suo ridisegno accende il cursore e la sua chiusura
-    # lo spegne, senza passare da {#cursor_enable} e {#cursor_disable}. Non
-    # tocca lo stato chiesto dall'applicazione, che {#restore_cursor!} rimette.
+    # Marks as unknown the known state of the terminal cursor, the one that
+    # {#cursor_disable} uses to be idempotent. The {Reader} with cursor: true
+    # calls it: its redraw shows the cursor and its close hides it, without
+    # going through {#cursor_enable} and {#cursor_disable}. It does not touch
+    # the state requested by the application, which {#restore_cursor!} puts
+    # back.
     # @return [void]
     # @api private
     def cursor_state_unknown!
       @cursor_enabled = nil
     end
 
-    # Rimette il cursore del terminale come l'ha chiesto l'ultima chiamata a
-    # {#cursor_enable} (con la posizione) o {#cursor_disable}, o nascosto se
-    # non ce ne sono state, anche dopo un {Reader} con cursor: true che ha
-    # reso sconosciuto lo stato noto del cursore. Aggiorna lo stato noto. Lo
-    # chiama il {Reader} con cursor: false dopo ogni ridisegno del C, che
-    # accende e sposta il cursore. L'esito del C non conta, come nel
-    # ridisegno: senza un tty il C non spegne il cursore.
+    # Puts the terminal cursor back as the last call to {#cursor_enable} (with
+    # the position) or {#cursor_disable} requested it, or hidden if there was no
+    # such call, also after a {Reader} with cursor: true that made the known
+    # state of the cursor unknown. It updates the known state. The {Reader} with
+    # cursor: false calls it after each redraw by the C code, which shows and
+    # moves the cursor. The result of the C function does not matter, as in the
+    # redraw: without a tty the C code does not hide the cursor.
     # @return [void]
     # @api private
     def restore_cursor!
@@ -1154,13 +1162,13 @@ module Notcurses
       end
     end
 
-    # Posizione di scrittura del terminale dopo l'ultimo frame
-    # (+notcurses_cursor_yx+), in coordinate assolute del terminale (margini
-    # compresi). Non è la posizione chiesta con {#cursor_enable}.
+    # Write position of the terminal after the last frame
+    # (+notcurses_cursor_yx+), in absolute coordinates of the terminal (margins
+    # included). It is not the position requested with {#cursor_enable}.
     #
-    # @return [Array(Integer, Integer), nil] [y, x], o nil se notcurses non ha
-    #   ancora scritto nulla
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array(Integer, Integer), nil] [y, x], or nil if notcurses has not
+    #   written anything yet
+    # @raise [ClosedError] if the context is closed
     def cursor_yx
       Guard.run do
         y = ::FFI::MemoryPointer.new(:int)
@@ -1171,15 +1179,15 @@ module Notcurses
       end
     end
 
-    # --- schermo ---
+    # --- screen ---
 
-    # Passa allo schermo alternativo (+notcurses_enter_alternate_screen+).
-    # Disattiva lo scrolling dello stdplane.
+    # Switches to the alternate screen (+notcurses_enter_alternate_screen+). It
+    # turns off the scrolling of the stdplane.
     #
     # @return [self]
-    # @raise [ContextError] senza un tty, se il terminale non ha lo schermo
-    #   alternativo o se il contesto è nato con no_alternate_screen: true
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] without a tty, if the terminal has no alternate
+    #   screen or if the context was created with no_alternate_screen: true
+    # @raise [ClosedError] if the context is closed
     def enter_alternate_screen
       Guard.run do
         Util.check!(FFI.notcurses_enter_alternate_screen(to_ptr), ContextError, "notcurses_enter_alternate_screen")
@@ -1187,11 +1195,11 @@ module Notcurses
       end
     end
 
-    # Esce dallo schermo alternativo (+notcurses_leave_alternate_screen+).
+    # Leaves the alternate screen (+notcurses_leave_alternate_screen+).
     #
     # @return [self]
-    # @raise [ContextError] senza un tty o se l'uscita fallisce
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] without a tty or if leaving the screen fails
+    # @raise [ClosedError] if the context is closed
     def leave_alternate_screen
       Guard.run do
         Util.check!(FFI.notcurses_leave_alternate_screen(to_ptr), ContextError, "notcurses_leave_alternate_screen")
@@ -1201,47 +1209,49 @@ module Notcurses
 
     # --- input ---
 
-    # Legge un evento di input (+notcurses_get_nblock+).
+    # Reads an input event (+notcurses_get_nblock+).
     #
-    # L'attesa non avviene dentro il C: il wrapper attende con +IO#wait_readable+
-    # sul descrittore di +notcurses_inputready_fd+, che rilascia il GVL, quindi
-    # gli altri thread Ruby e i segnali (Ctrl-C → Interrupt) restano serviti.
+    # The wait does not happen inside the C code: the wrapper waits on the
+    # descriptor of +notcurses_inputready_fd+ with +IO#wait_readable+, which
+    # releases the GVL, so the other Ruby threads and the signals (Ctrl-C →
+    # Interrupt) are still served.
     #
-    # Durante {UI::EventLoop#run} i tasti li legge un thread di input del
-    # contesto, che alza i segnali di Ctrl+C, Ctrl+Z e Ctrl+\ e scarta quei
-    # tasti: get (per esempio in un handler) restituisce gli eventi che il
-    # thread ha già letto, e attende sul suo pipe. Gli eventi letti dal thread
-    # e non consegnati da run arrivano ai get successivi, prima della coda di
+    # During {UI::EventLoop#run} an input thread of the context reads the keys,
+    # raises the signals of Ctrl+C, Ctrl+Z and Ctrl+\ and discards those keys:
+    # get (for example in a handler) returns the events that the thread has
+    # already read, and waits on its pipe. The events that the thread has read
+    # and run has not delivered go to the next get calls, before the queue of
     # notcurses.
     #
-    # @param timeout [Numeric, nil] secondi di attesa massima, 0..2147483647
-    #   (2^31 - 1, circa 68 anni); nil = attende senza limite; 0 = non attende
-    # @return [Input, nil] l'evento, o nil se il timeout scade. Con stdin chiuso
-    #   restituisce un evento con id {Key::EOF}
-    # @raise [InputError] se notcurses segnala un errore di input, o se il
-    #   contesto scarta l'input (drain_input: true)
-    # @raise [TypeError, ArgumentError] se timeout non è un numero in
+    # @param timeout [Numeric, nil] maximum wait in seconds, 0..2147483647 (2^31 -
+    #   1, about 68 years); nil = waits without a limit; 0 = does not wait
+    # @return [Input, nil] the event, or nil if the timeout expires. With stdin
+    #   closed it returns an event with id {Key::EOF}
+    # @raise [InputError] if notcurses reports an input error, or if the context
+    #   discards the input (drain_input: true)
+    # @raise [TypeError, ArgumentError] if timeout is not a number in
     #   0..2147483647
-    # @raise [ClosedError] se il contesto è chiuso, anche durante l'attesa
+    # @raise [ClosedError] if the context is closed, also during the wait
     def get(timeout: nil)
       wait_input(timeout) { next_input }
     end
 
-    # Legge fino a count eventi già pronti (+notcurses_getvec+). Attende come
-    # {#get} finché ce n'è almeno uno; durante {UI::EventLoop#run} legge, come
-    # {#get}, gli eventi del thread di input. Il risultato si ferma al primo evento
-    # {Key::EOF} (il C riempirebbe tutto il vettore di EOF). Legge a blocchi di
-    # 8192 eventi, la dimensione della coda di input di notcurses, finché la
-    # coda è vuota o count è raggiunto: la memoria dipende dagli eventi letti,
-    # non da count.
+    # Reads up to count events that are already available (+notcurses_getvec+).
+    # It waits like {#get} until there is at least one; during
+    # {UI::EventLoop#run} it reads, like {#get}, the events of the input thread.
+    # The result stops at the first {Key::EOF} event (the C function would fill
+    # the whole vector with EOF). It reads in chunks of 8192 events, the size of
+    # the input queue of notcurses, until the queue is empty or count is
+    # reached: the memory depends on the events read, not on count.
     #
-    # @param count [Integer] numero massimo di eventi, 1..INT_MAX
-    # @param timeout [Numeric, nil] come in {#get}: 0..2147483647, o nil
-    # @return [Array<Input>] da 1 a count eventi; vuoto se il timeout scade
-    # @raise [InputError] se notcurses segnala un errore di input
-    # @raise [TypeError, ArgumentError] se un argomento non è valido (count
-    #   fuori da 1..INT_MAX, timeout fuori da 0..2147483647)
-    # @raise [ClosedError] se il contesto è chiuso, anche durante l'attesa
+    # @param count [Integer] maximum number of events, 1..INT_MAX
+    # @param timeout [Numeric, nil] as in {#get}: 0..2147483647, or nil
+    # @return [Array<Input>] from 1 to count events; empty if the timeout
+    #   expires
+    # @raise [InputError] if notcurses reports an input error
+    # @raise [TypeError, ArgumentError] if an argument is not valid (count
+    #   outside 1..INT_MAX, timeout outside 0..2147483647)
+    # @raise [ClosedError] if the context is closed, also during the wait
     def getvec(count, timeout: nil)
       Util.integer!(count, "count", 1..Util::INT32.max)
       result = wait_input(timeout) { queued_inputs(count) }
@@ -1251,9 +1261,9 @@ module Notcurses
       eof ? result[0..eof] : result
     end
 
-    # @return [Boolean] true se il contesto scarta l'input (drain_input: true):
-    #   {#get} e {#getvec} sollevano InputError
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] true if the context discards the input (drain_input:
+    #   true): {#get} and {#getvec} raise InputError
+    # @raise [ClosedError] if the context is closed
     def drain_input?
       Guard.run do
         to_ptr
@@ -1261,12 +1271,12 @@ module Notcurses
       end
     end
 
-    # @return [Boolean] true se notcurses non ha installato il proprio gestore
-    #   di SIGWINCH e SIGCONT (no_winch_sighandler: true, il default del
-    #   wrapper): per reagire subito al resize serve +trap('WINCH')+, per
-    #   ridisegnare dopo Ctrl+Z e fg serve +trap('CONT')+ e poi {#refresh} fuori
-    #   dal trap (vedi "Resize del terminale" nella descrizione della classe)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] true if notcurses has not installed its own handler of
+    #   SIGWINCH and SIGCONT (no_winch_sighandler: true, the default of the
+    #   wrapper): to react to a resize at once you need +trap('WINCH')+, and to
+    #   redraw after Ctrl+Z and fg you need +trap('CONT')+ and then {#refresh}
+    #   outside the trap (see "Terminal resize" in the description of the class)
+    # @raise [ClosedError] if the context is closed
     def no_winch_sighandler?
       Guard.run do
         to_ptr
@@ -1274,35 +1284,35 @@ module Notcurses
       end
     end
 
-    # Descrittore che diventa leggibile quando c'è input
-    # (+notcurses_inputready_fd+). Non chiuderlo. Durante {UI::EventLoop#run}
-    # il descrittore è del thread di input, che svuota la coda di notcurses:
-    # per attendere un tasto usa {#get} con un timeout. Dopo run il thread può
-    # aver lasciato eventi nel suo buffer, che il descrittore non segnala:
-    # prima di attendere su di esso chiama {#get}(timeout: 0) finché
-    # restituisce nil.
+    # Descriptor that becomes readable when there is input
+    # (+notcurses_inputready_fd+). Do not close it. During {UI::EventLoop#run}
+    # the descriptor belongs to the input thread, which empties the queue of
+    # notcurses: to wait for a key use {#get} with a timeout. After run the
+    # thread may have left events in its buffer, and the descriptor does not
+    # signal them: before you wait on it, call {#get}(timeout: 0) until it
+    # returns nil.
     #
     # @return [Integer]
-    # @raise [InputError] se il descrittore non è disponibile
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [InputError] if the descriptor is not available
+    # @raise [ClosedError] if the context is closed
     def inputready_fd
       Guard.run do
         Util.check!(FFI.notcurses_inputready_fd(to_ptr), InputError, "notcurses_inputready_fd")
       end
     end
 
-    # Abilita gli eventi del mouse (+notcurses_mice_enable+). Il terminale ha
-    # una sola modalità: :move include :drag, che include :button.
+    # Enables the mouse events (+notcurses_mice_enable+). The terminal has a
+    # single mode: :move includes :drag, which includes :button.
     #
     # @param events [Symbol, Array<Symbol>] :all, :move, :button, :drag, :none
     # @return [self]
-    # @raise [ContextError] senza un tty o se il terminale rifiuta
-    # @raise [ArgumentError] se events non è valido
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] without a tty or if the terminal refuses
+    # @raise [ArgumentError] if events is not valid
+    # @raise [ClosedError] if the context is closed
     def mice_enable(events: :all)
       Guard.run do
         ptr = to_ptr
-        # copia del core: Array(events) chiamerebbe respond_to?, to_ary o to_a di un oggetto dell'utente (ICH-789)
+        # copy made by the core: Array(events) would call respond_to?, to_ary or to_a of a user object (ICH-789)
         mask = Util.list(events).reduce(0) { |m, ev| m | Util.enum_value(MICE_EVENTS, ev, "events") }
         Util.check!(FFI.notcurses_mice_enable(ptr, mask), ContextError, "notcurses_mice_enable")
         @mice_enabled = !mask.zero?
@@ -1310,13 +1320,13 @@ module Notcurses
       end
     end
 
-    # Disabilita gli eventi del mouse (+notcurses_mice_disable+). Idempotente:
-    # con il mouse già spento non chiama il C (che senza un tty restituirebbe
-    # un errore). Gli eventi già in coda restano.
+    # Disables the mouse events (+notcurses_mice_disable+). Idempotent: with the
+    # mouse already off it does not call the C function (which would return an
+    # error without a tty). The events already in the queue stay there.
     #
     # @return [self]
-    # @raise [ContextError] se il terminale rifiuta
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the terminal refuses
+    # @raise [ClosedError] if the context is closed
     def mice_disable
       Guard.run do
         ptr = to_ptr
@@ -1328,12 +1338,12 @@ module Notcurses
       end
     end
 
-    # Disabilita i segnali generati dalla tastiera (Ctrl-C, Ctrl-Z, ...)
+    # Disables the signals generated by the keyboard (Ctrl-C, Ctrl-Z, ...)
     # (+notcurses_linesigs_disable+).
     #
     # @return [self]
-    # @raise [ContextError] se la modifica del terminale fallisce
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the change to the terminal fails
+    # @raise [ClosedError] if the context is closed
     def linesigs_disable
       Guard.run do
         Util.check!(FFI.notcurses_linesigs_disable(to_ptr), ContextError, "notcurses_linesigs_disable")
@@ -1342,11 +1352,12 @@ module Notcurses
       end
     end
 
-    # Riabilita i segnali generati dalla tastiera (+notcurses_linesigs_enable+).
+    # Re-enables the signals generated by the keyboard
+    # (+notcurses_linesigs_enable+).
     #
     # @return [self]
-    # @raise [ContextError] se la modifica del terminale fallisce
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the change to the terminal fails
+    # @raise [ClosedError] if the context is closed
     def linesigs_enable
       Guard.run do
         Util.check!(FFI.notcurses_linesigs_enable(to_ptr), ContextError, "notcurses_linesigs_enable")
@@ -1355,16 +1366,17 @@ module Notcurses
       end
     end
 
-    # Stato del flag privato con cui notcurses alza SIGINT, SIGSTOP e SIGQUIT
-    # per Ctrl+C, Ctrl+Z e Ctrl+\ di kitty e di xterm (in.c:506-516). Il C non
-    # lo lascia leggere: lo tiene il wrapper. All'init il flag segue ISIG del
-    # terminale, ed è acceso senza terminale (termdesc.c:1400-1404); lo
-    # cambiano solo {#linesigs_disable} e {#linesigs_enable}. Lo usa
-    # {UI::EventLoop#run}, per non chiamare linesigs_disable con il flag già
-    # spento (notcurses scriverebbe un avviso).
+    # State of the private flag with which notcurses raises SIGINT, SIGSTOP and
+    # SIGQUIT for the Ctrl+C, Ctrl+Z and Ctrl+\ of kitty and xterm
+    # (in.c:506-516). The C code gives no way to read it: the wrapper keeps its
+    # state. At the init the flag follows ISIG of the terminal, and it is on
+    # without a terminal (termdesc.c:1400-1404); only {#linesigs_disable} and
+    # {#linesigs_enable} change it. {UI::EventLoop#run} uses it, in order not to
+    # call linesigs_disable with the flag already off (notcurses would write a
+    # warning).
     #
-    # @return [Boolean] true se il flag è acceso
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] true if the flag is on
+    # @raise [ClosedError] if the context is closed
     # @api private
     def linesigs_flag?
       Guard.run do
@@ -1373,15 +1385,15 @@ module Notcurses
       end
     end
 
-    # Tasti di segnale (Ctrl+C, Ctrl+Z, Ctrl+\) per cui {UI::EventLoop#run} ha
-    # alzato il segnale e di cui non è ancora arrivato il rilascio: la loro
-    # ripetizione e il loro rilascio non arrivano a nessun ciclo. Sta nel
-    # contesto, come la coda dei tasti. Una voce per tasto, tolta dal suo
-    # rilascio o da una nuova pressione dello stesso tasto.
+    # Signal keys (Ctrl+C, Ctrl+Z, Ctrl+\) for which {UI::EventLoop#run} has
+    # raised the signal and whose release has not arrived yet: their repeats and
+    # their release do not reach any loop. The Hash is in the context, like the
+    # queue of the keys. It has one entry per key, removed by the release of the
+    # key or by a new press of the same key.
     #
-    # @return [Hash{Integer => true}] id del tasto (per esempio 'C'.ord);
-    #   modificabile, solo per {UI::EventLoop}
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Hash{Integer => true}] id of the key (for example 'C'.ord); it
+    #   can be modified, only by {UI::EventLoop}
+    # @raise [ClosedError] if the context is closed
     # @api private
     def held_signal_keys
       Guard.run do
@@ -1390,21 +1402,21 @@ module Notcurses
       end
     end
 
-    # Avvia il thread di input di {UI::EventLoop#run} (+InputReader+), o
-    # aggiunge il filtro di un run annidato di un altro ciclo sullo stesso
-    # contesto: vale il filtro del run più interno. Finché il thread gira,
-    # {#get} e {#getvec} leggono solo gli eventi che il thread non ha scartato.
+    # Starts the input thread of {UI::EventLoop#run} (+InputReader+), or adds
+    # the filter of a nested run of another loop on the same context: the filter
+    # of the innermost run applies. While the thread runs, {#get} and {#getvec}
+    # read only the events that the thread has not discarded.
     #
-    # @param ids [#key?] id degli eventi da passare al filtro (gli altri vanno
-    #   nel buffer senza filtro): un Hash, o un oggetto con key? che il thread
-    #   di input chiama per ogni evento
-    # @yieldparam input [Input] evento letto con un id in ids, nel thread di
-    #   input
-    # @yieldreturn [Boolean] true per scartarlo
-    # @return [IO] pipe che diventa leggibile quando arrivano eventi; poi
-    #   {#get}(timeout: 0) fino a nil
-    # @raise [InputError] se il descrittore di input non è disponibile
-    # @raise [ClosedError] se il contesto è chiuso
+    # @param ids [#key?] ids of the events to pass to the filter (the others go
+    #   into the buffer without the filter): a Hash, or an object with key?,
+    #   which the input thread calls for each event
+    # @yieldparam input [Input] event read with an id in ids, in the input
+    #   thread
+    # @yieldreturn [Boolean] true to discard it
+    # @return [IO] pipe that becomes readable when events arrive; then call
+    #   {#get}(timeout: 0) until it returns nil
+    # @raise [InputError] if the input descriptor is not available
+    # @raise [ClosedError] if the context is closed
     # @api private
     def input_reader_start(ids, &filter)
       Guard.run do
@@ -1414,29 +1426,30 @@ module Notcurses
       end
     end
 
-    # Toglie il filtro di un run, se {#input_reader_start} l'ha registrato;
-    # senza altri run ferma il thread di input. Funziona anche con il contesto
-    # chiuso ({#close} ha già fermato il thread).
+    # Removes the filter of a run, if {#input_reader_start} has registered it;
+    # with no other runs it stops the input thread. It also works with the
+    # context closed ({#close} has already stopped the thread).
     #
-    # @param filter [Proc] il blocco passato a {#input_reader_start}
-    # @return [Exception, nil] l'eccezione asincrona (un altro Ctrl+C) arrivata
-    #   mentre aspettava il thread, da sollevare dopo la pulizia del chiamante
+    # @param filter [Proc] the block passed to {#input_reader_start}
+    # @return [Exception, nil] the asynchronous exception (another Ctrl+C) that
+    #   arrived during the wait for the thread, to raise after the cleanup of
+    #   the caller
     # @api private
     def input_reader_stop(filter)
       @input_reader&.stop(filter)
     end
 
-    # Disattiva il controllo di flusso (IXON), che notcurses lascia attivo:
-    # Ctrl+S e Ctrl+Q arrivano come input invece di fermare e riprendere
-    # l'output. Agisce sul terminale da cui notcurses legge i tasti (stdin se
-    # è un tty, altrimenti /dev/tty); senza terminale non fa nulla. Lo usa
-    # {UI::EventLoop#run}.
+    # Turns off the flow control (IXON), which notcurses leaves on: Ctrl+S and
+    # Ctrl+Q arrive as input instead of stopping and resuming the output. It
+    # acts on the terminal from which notcurses reads the keys (stdin if it is a
+    # tty, otherwise /dev/tty); without a terminal it does nothing.
+    # {UI::EventLoop#run} uses it.
     #
-    # @return [Boolean] true se IXON era attivo (da riattivare con
+    # @return [Boolean] true if IXON was on (to turn back on with
     #   {#flow_control_enable})
-    # @raise [ContextError] se tcgetattr o tcsetattr falliscono, o se IXON non
-    #   è noto su questo sistema
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if tcgetattr or tcsetattr fails, or if IXON is not
+    #   known on this system
+    # @raise [ClosedError] if the context is closed
     # @api private
     def flow_control_disable
       Guard.run do
@@ -1445,13 +1458,13 @@ module Notcurses
       end
     end
 
-    # Riattiva il controllo di flusso (IXON) sul terminale di
+    # Turns the flow control (IXON) back on, on the terminal of
     # {#flow_control_disable}.
     #
     # @return [self]
-    # @raise [ContextError] se tcgetattr o tcsetattr falliscono, o se IXON non
-    #   è noto su questo sistema
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if tcgetattr or tcsetattr fails, or if IXON is not
+    #   known on this system
+    # @raise [ClosedError] if the context is closed
     # @api private
     def flow_control_enable
       Guard.run do
@@ -1461,14 +1474,14 @@ module Notcurses
       end
     end
 
-    # Legge ISIG sul terminale di {#flow_control_disable}: false se
-    # {#linesigs_disable} o +stty -isig+ hanno già tolto i segnali. Lo usa
-    # {UI::EventLoop#run}.
+    # Reads ISIG on the terminal of {#flow_control_disable}: false if
+    # {#linesigs_disable} or +stty -isig+ has already removed the signals.
+    # {UI::EventLoop#run} uses it.
     #
-    # @return [Boolean] true se ISIG è attivo; false anche senza terminale
-    # @raise [ContextError] se tcgetattr fallisce, o se ISIG non è noto su
-    #   questo sistema
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] true if ISIG is on; false also without a terminal
+    # @raise [ContextError] if tcgetattr fails, or if ISIG is not known on this
+    #   system
+    # @raise [ClosedError] if the context is closed
     # @api private
     def linesigs?
       Guard.run do
@@ -1479,15 +1492,15 @@ module Notcurses
       end
     end
 
-    # Riaccende ISIG sul terminale di {#flow_control_disable}, senza
-    # riaccendere i segnali che notcurses alza per i tasti kitty e xterm
-    # ({#linesigs_enable} riaccende entrambi). Lo usa {UI::EventLoop#run}, che
-    # quei segnali li alza da sé.
+    # Turns ISIG back on, on the terminal of {#flow_control_disable}, without
+    # turning back on the signals that notcurses raises for the kitty and xterm
+    # keys ({#linesigs_enable} turns both back on). {UI::EventLoop#run}, which
+    # raises those signals by itself, uses it.
     #
     # @return [self]
-    # @raise [ContextError] se tcgetattr o tcsetattr falliscono, o se ISIG non
-    #   è noto su questo sistema
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if tcgetattr or tcsetattr fails, or if ISIG is not
+    #   known on this system
+    # @raise [ClosedError] if the context is closed
     # @api private
     def isig_enable
       Guard.run do
@@ -1499,14 +1512,15 @@ module Notcurses
       end
     end
 
-    # Spegne ISIG sul terminale di {#flow_control_disable}, senza toccare il
-    # flag dei segnali di notcurses ({#linesigs_flag?}). Lo usa
-    # {UI::EventLoop#run}(no_linesigs: true) quando il flag è già spento.
+    # Turns off ISIG on the terminal of {#flow_control_disable}, without
+    # touching the signal flag of notcurses ({#linesigs_flag?}).
+    # {UI::EventLoop#run}(no_linesigs: true) uses it when the flag is already
+    # off.
     #
     # @return [self]
-    # @raise [ContextError] se tcgetattr o tcsetattr falliscono, o se ISIG non
-    #   è noto su questo sistema
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if tcgetattr or tcsetattr fails, or if ISIG is not
+    #   known on this system
+    # @raise [ClosedError] if the context is closed
     # @api private
     def isig_disable
       Guard.run do
@@ -1518,84 +1532,84 @@ module Notcurses
       end
     end
 
-    # --- capacità ---
+    # --- capabilities ---
 
-    # @return [Boolean] colori RGB a 24 bit (+notcurses_cantruecolor+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] 24-bit RGB colors (+notcurses_cantruecolor+)
+    # @raise [ClosedError] if the context is closed
     def can_truecolor? = Guard.run { FFI.notcurses_cantruecolor(to_ptr) }
 
-    # @return [Boolean] palette modificabile (+notcurses_canchangecolor+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] the palette can be changed (+notcurses_canchangecolor+)
+    # @raise [ClosedError] if the context is closed
     def can_change_color? = Guard.run { FFI.notcurses_canchangecolor(to_ptr) }
 
-    # @return [Boolean] dissolvenze possibili (+notcurses_canfade+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] fades are possible (+notcurses_canfade+)
+    # @raise [ClosedError] if the context is closed
     def can_fade? = Guard.run { FFI.notcurses_canfade(to_ptr) }
 
-    # @return [Boolean] UTF-8 disponibile (+notcurses_canutf8+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] UTF-8 available (+notcurses_canutf8+)
+    # @raise [ClosedError] if the context is closed
     def can_utf8? = Guard.run { FFI.notcurses_canutf8(to_ptr) }
 
-    # @return [Boolean] semiblocchi disponibili (+notcurses_canhalfblock+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] half blocks available (+notcurses_canhalfblock+)
+    # @raise [ClosedError] if the context is closed
     def can_halfblock? = Guard.run { FFI.notcurses_canhalfblock(to_ptr) }
 
-    # @return [Boolean] quadranti disponibili (+notcurses_canquadrant+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] quadrants available (+notcurses_canquadrant+)
+    # @raise [ClosedError] if the context is closed
     def can_quadrant? = Guard.run { FFI.notcurses_canquadrant(to_ptr) }
 
-    # @return [Boolean] sestanti disponibili (+notcurses_cansextant+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] sextants available (+notcurses_cansextant+)
+    # @raise [ClosedError] if the context is closed
     def can_sextant? = Guard.run { FFI.notcurses_cansextant(to_ptr) }
 
-    # @return [Boolean] ottanti disponibili (+notcurses_canoctant+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] octants available (+notcurses_canoctant+)
+    # @raise [ClosedError] if the context is closed
     def can_octant? = Guard.run { FFI.notcurses_canoctant(to_ptr) }
 
-    # @return [Boolean] Braille disponibile (+notcurses_canbraille+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] Braille available (+notcurses_canbraille+)
+    # @raise [ClosedError] if the context is closed
     def can_braille? = Guard.run { FFI.notcurses_canbraille(to_ptr) }
 
-    # @return [Boolean] grafica a pixel disponibile (+notcurses_canpixel+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] pixel graphics available (+notcurses_canpixel+)
+    # @raise [ClosedError] if the context is closed
     def can_pixel? = Guard.run { FFI.notcurses_canpixel(to_ptr) }
 
-    # @return [Boolean] caricamento di immagini disponibile (+notcurses_canopen_images+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] image loading available (+notcurses_canopen_images+)
+    # @raise [ClosedError] if the context is closed
     def can_open_images? = Guard.run { FFI.notcurses_canopen_images(to_ptr) }
 
-    # @return [Boolean] caricamento di video disponibile (+notcurses_canopen_videos+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Boolean] video loading available (+notcurses_canopen_videos+)
+    # @raise [ClosedError] if the context is closed
     def can_open_videos? = Guard.run { FFI.notcurses_canopen_videos(to_ptr) }
 
-    # @return [Array<Symbol>] stili che il terminale sa mostrare (+notcurses_supported_styles+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Array<Symbol>] styles that the terminal can show (+notcurses_supported_styles+)
+    # @raise [ClosedError] if the context is closed
     def supported_styles = Guard.run { Util.styles_symbols(FFI.notcurses_supported_styles(to_ptr)) }
 
-    # @return [Integer] colori della palette (+notcurses_palette_size+)
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Integer] colors in the palette (+notcurses_palette_size+)
+    # @raise [ClosedError] if the context is closed
     def palette_size = Guard.run { FFI.notcurses_palette_size(to_ptr) }
 
-    # Nome del terminale rilevato (+notcurses_detected_terminal+).
-    # @return [String, nil] i byte che non sono UTF-8 valido (per esempio
-    #   nella versione inviata dal terminale) diventano U+FFFD
-    # @raise [ClosedError] se il contesto è chiuso
+    # Name of the detected terminal (+notcurses_detected_terminal+).
+    # @return [String, nil] the bytes that are not valid UTF-8 (for example in
+    #   the version sent by the terminal) become U+FFFD
+    # @raise [ClosedError] if the context is closed
     def detected_terminal = Guard.run { Util.take_string(FFI.notcurses_detected_terminal(to_ptr)) }
 
-    # Capacità del terminale (+notcurses_capabilities+), copiate.
+    # Capabilities of the terminal (+notcurses_capabilities+), copied.
     # @return [Capabilities]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ClosedError] if the context is closed
     def capabilities = Guard.run { Capabilities.new(FFI.notcurses_capabilities(to_ptr)) }
 
-    # Implementazione della grafica a pixel (+notcurses_check_pixel_support+).
+    # Implementation of the pixel graphics (+notcurses_check_pixel_support+).
     # @return [Symbol] :none, :sixel, :linuxfb, :iterm2, :kitty_static,
-    #   :kitty_animated o :kitty_selfref
-    # @raise [ClosedError] se il contesto è chiuso
+    #   :kitty_animated or :kitty_selfref
+    # @raise [ClosedError] if the context is closed
     def pixel_support = Guard.run { Util.enum_symbol(Util::PIXEL_IMPLS, FFI.notcurses_check_pixel_support(to_ptr)) }
 
-    # Colore di primo piano di default del terminale (+notcurses_default_foreground+).
-    # @return [Integer, nil] 0xRRGGBB, o nil se il terminale non lo comunica
-    # @raise [ClosedError] se il contesto è chiuso
+    # Default foreground color of the terminal (+notcurses_default_foreground+).
+    # @return [Integer, nil] 0xRRGGBB, or nil if the terminal does not report it
+    # @raise [ClosedError] if the context is closed
     def default_foreground
       Guard.run do
         out = ::FFI::MemoryPointer.new(:uint32)
@@ -1603,9 +1617,9 @@ module Notcurses
       end
     end
 
-    # Colore di sfondo di default del terminale (+notcurses_default_background+).
-    # @return [Integer, nil] 0xRRGGBB, o nil se il terminale non lo comunica
-    # @raise [ClosedError] se il contesto è chiuso
+    # Default background color of the terminal (+notcurses_default_background+).
+    # @return [Integer, nil] 0xRRGGBB, or nil if the terminal does not report it
+    # @raise [ClosedError] if the context is closed
     def default_background
       Guard.run do
         out = ::FFI::MemoryPointer.new(:uint32)
@@ -1613,29 +1627,29 @@ module Notcurses
       end
     end
 
-    # --- palette e statistiche ---
+    # --- palette and statistics ---
 
-    # Copia della palette corrente (+ncpalette_new+).
+    # Copy of the current palette (+ncpalette_new+).
     # @return [Palette]
-    # @raise [ContextError] se l'allocazione fallisce
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the allocation fails
+    # @raise [ClosedError] if the context is closed
     def palette = Palette.new(self)
 
-    # Statistiche correnti (+notcurses_stats+).
+    # Current statistics (+notcurses_stats+).
     # @return [Stats]
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ClosedError] if the context is closed
     def stats = Stats.collect(self, reset: false)
 
-    # Statistiche correnti, poi azzera i contatori cumulativi
+    # Returns the current statistics, then resets the cumulative counters
     # (+notcurses_stats_reset+).
-    # @return [Stats] i valori prima dell'azzeramento
-    # @raise [ClosedError] se il contesto è chiuso
+    # @return [Stats] the values before the reset
+    # @raise [ClosedError] if the context is closed
     def reset_stats = Stats.collect(self, reset: true)
 
-    # Stato interno delle pile, come testo (+notcurses_debug+).
+    # Internal state of the piles, as text (+notcurses_debug+).
     # @return [String]
-    # @raise [ContextError] se il file temporaneo non si apre
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [ContextError] if the temporary file cannot be opened
+    # @raise [ClosedError] if the context is closed
     def debug
       Guard.run do
         ptr = to_ptr
@@ -1653,7 +1667,7 @@ module Notcurses
       end
     end
 
-    # --- registro interno (usato da Plane e dai widget) ---
+    # --- internal registry (used by Plane and by the widgets) ---
 
     # @api private
     def track_plane(plane)
@@ -1668,25 +1682,26 @@ module Notcurses
       @planes.delete(plane.address) if @planes[plane.address].equal?(plane)
     end
 
-    # Piano conosciuto con questo puntatore, oppure un piano "preso in prestito".
+    # Known plane with this pointer, or a "borrowed" plane.
     # @api private
-    # @return [Plane, nil] nil se ptr è NULL
+    # @return [Plane, nil] nil if ptr is NULL
     def plane_for(ptr)
       return nil if ptr.nil? || ptr.null?
 
       tracked_plane(ptr.address) || Plane.new(ptr, owned: false, context: self, tracked: false)
     end
 
-    # Come {#plane_for}, per un puntatore letto dallo z-order: salta i piani
-    # temporanei delle rotazioni in corso (ICH-734). Nel callback di resize di
-    # un figlio il piano temporaneo è nella pila; rotate_merge ne legge poi il
-    # framebuffer con le dimensioni di prima (fill.c:445-451) e il C lo
-    # distrugge (fill.c:512, 540): un resize farebbe leggere oltre il buffer, e
-    # un Plane salvato userebbe memoria liberata.
+    # Like {#plane_for}, for a pointer read from the z-order: it skips the
+    # temporary planes of the rotations in progress (ICH-734). In the resize
+    # callback of a child the temporary plane is in the pile; rotate_merge then
+    # reads its framebuffer with the previous size (fill.c:445-451) and the C
+    # code destroys it (fill.c:512, 540): a resize would make the C code read
+    # past the buffer, and a saved Plane would use freed memory.
     # @api private
-    # @param ptr [::FFI::Pointer] ncplane* o NULL
-    # @param toward [Symbol] :below o :above, il verso in cui cercare il piano successivo
-    # @return [Plane, nil] nil se non ci sono altri piani in quel verso
+    # @param ptr [::FFI::Pointer] ncplane* or NULL
+    # @param toward [Symbol] :below or :above, the direction in which to look
+    #   for the next plane
+    # @return [Plane, nil] nil if there are no other planes in that direction
     def plane_in_pile(ptr, toward)
       while rotation_copy?(ptr)
         ptr = (toward == :below) ? FFI.ncplane_below(ptr) : FFI.ncplane_above(ptr)
@@ -1694,14 +1709,14 @@ module Notcurses
       plane_for(ptr)
     end
 
-    # Solleva se il piano è in rotazione: un resize o una seconda rotazione
-    # dallo stesso piano corromperebbe il framebuffer. Il resize invoca i
-    # callback dei figli (notcurses.c:807-815, 1009) e rotate_merge copia con le
-    # dimensioni del piano temporaneo (fill.c:446-451).
+    # Raises if the plane is being rotated: a resize or a second rotation of the
+    # same plane would corrupt the framebuffer. The resize calls the callbacks
+    # of the children (notcurses.c:807-815, 1009) and rotate_merge copies with
+    # the size of the temporary plane (fill.c:446-451).
     # @api private
-    # @param what [String] metodo che chiede l'operazione
-    # @param address [Integer] indirizzo del piano
-    # @raise [PlaneError] se il piano è in rotazione
+    # @param what [String] method that asks for the operation
+    # @param address [Integer] address of the plane
+    # @raise [PlaneError] if the plane is being rotated
     def check_not_rotating!(what, address)
       running = @rotating[address]
       return unless running
@@ -1710,14 +1725,14 @@ module Notcurses
                         "il framebuffer è in uso; riprova dopo la rotazione"
     end
 
-    # Esegue il blocco con il piano in rotazione. Lo stato è per indirizzo, non
-    # per oggetto: un wrapper non tracciato dello stesso puntatore vede la
-    # rotazione.
+    # Runs the block with the plane marked as being rotated. The state is per
+    # address, not per object: an untracked wrapper of the same pointer sees the
+    # rotation.
     # @api private
-    # @param address [Integer] indirizzo del piano
-    # @param name [String] metodo che ha iniziato la rotazione
-    # @raise [PlaneError] se lo stesso piano è già in rotazione
-    # @return [Object] il valore del blocco
+    # @param address [Integer] address of the plane
+    # @param name [String] method that started the rotation
+    # @raise [PlaneError] if the same plane is already being rotated
+    # @return [Object] the value of the block
     def rotate_plane!(address, name)
       check_not_rotating!(name, address)
       @rotating[address] = name
@@ -1728,37 +1743,37 @@ module Notcurses
       end
     end
 
-    # EGC già controllati da {Plane#putegc}, con le loro colonne: un solo EGC di
-    # al massimo 4 byte, che non passa dall'egcpool. Il controllo dipende solo
-    # dal testo e dalla locale, che notcurses fissa all'avvio, quindi la memoria
-    # vale finché il contesto è aperto (ICH-594). Si svuota a 4096 voci.
+    # EGCs already checked by {Plane#putegc}, with their columns: single EGCs of
+    # at most 4 bytes, which do not go through the egcpool. The check depends
+    # only on the text and on the locale, which notcurses fixes at startup, so
+    # the stored results are valid as long as the context is open (ICH-594). The
+    # Hash is emptied at 4096 entries.
     # @api private
-    # @return [Hash{String => Integer}] testo UTF-8 e colonne
+    # @return [Hash{String => Integer}] UTF-8 text and columns
     attr_reader :checked_egcs
 
     # @api private
-    # @return [Plane, nil] il piano tracciato e aperto con questo indirizzo
+    # @return [Plane, nil] the tracked and open plane with this address
     def tracked_plane(addr)
       plane = @planes[addr]
-      # closed? del wrapper legato: un closed? ridefinito su un piano dell'utente non gira (ICH-789)
+      # closed? of the wrapper, bound: a closed? redefined on a user plane does not run (ICH-789)
       plane if plane && !Plane.instance_method(:closed?).bind_call(plane)
     end
 
     # @api private
-    # @return [Array<Plane>] piani conosciuti e ancora aperti
+    # @return [Array<Plane>] known planes that are still open
     def tracked_planes
-      closed = Plane.instance_method(:closed?) # legato, come in tracked_plane (ICH-789)
+      closed = Plane.instance_method(:closed?) # bound, as in tracked_plane (ICH-789)
       @planes.values.reject { |plane| closed.bind_call(plane) }
     end
 
-    # Registra una distruzione di piani: i piani presi in prestito diventano
-    # invalidi.
+    # Records a destruction of planes: the borrowed planes become invalid.
     # @api private
     def planes_destroyed!
       @generation += 1
     end
 
-    # Registra un oggetto figlio (widget, ...) da chiudere prima di notcurses_stop.
+    # Registers a child object (widget, ...) to close before notcurses_stop.
     # @api private
     def adopt(child)
       @children[child] = true
@@ -1769,17 +1784,17 @@ module Notcurses
       @children.delete(child)
     end
 
-    # Rilancia l'eccezione salvata da un callback. Dentro un callback solo quella
-    # salvata dopo il suo ingresso: l'eccezione di un callback fratello la
-    # rilancia la chiamata esterna, senza interrompere a metà questo callback.
+    # Raises again the exception saved by a callback. Inside a callback, only
+    # the one saved after its entry: the outer call raises again the exception
+    # of a sibling callback, without interrupting this callback halfway.
     # @api private
     def raise_callback_errors!
       Util.reraise!(@callback_errors) if @callback_errors.size > @callback_errors_seen
     end
 
-    # Esegue il blocco come callback chiamato dal C. Durante il blocco il C sta
-    # ancora percorrendo le sue liste di piani: distruggere o spostare piani
-    # sarebbe un use-after-free, e {#check_not_in_callback!} lo impedisce.
+    # Runs the block as a callback called by the C code. During the block the C
+    # code is still walking its lists of planes: destroying or moving planes
+    # would be a use-after-free, and {#check_not_in_callback!} prevents it.
     # @api private
     def callback_scope
       me = Thread.current
@@ -1799,35 +1814,37 @@ module Notcurses
       end
     end
 
-    # true se il thread corrente è dentro un callback chiamato dal C.
+    # true if the current thread is inside a callback called by the C code.
     # @api private
     # @return [Boolean]
     def in_callback? = @callback_threads.key?(Thread.current)
 
-    # Quanti callback chiamati dal C sono aperti nel thread corrente, uno
-    # dentro l'altro.
+    # How many callbacks called by the C code are open in the current thread,
+    # one inside the other.
     # @api private
     # @return [Integer]
     def thread_callback_depth = @callback_threads.fetch(Thread.current, 0)
 
     # @api private
-    # @raise [Error] (della classe error) se è in corso un callback chiamato dal C
+    # @raise [Error] (of the class error) if a callback called by the C code is
+    #   in progress
     def check_not_in_callback!(what, error)
       raise error, "#{what} non è permesso dentro un callback chiamato da notcurses" if @callback_depth.positive?
     end
 
     private
 
-    # true per il piano temporaneo di una rotazione in corso: rotate_plane lo
-    # crea figlio del piano in rotazione e di nome "copy" (fill.c:473-481). Un
-    # piano tracciato è dell'utente, anche con quel nome.
+    # true for the temporary plane of a rotation in progress: rotate_plane
+    # creates it as a child of the plane being rotated, with the name "copy"
+    # (fill.c:473-481). A tracked plane belongs to the user, even with that
+    # name.
     def rotation_copy?(ptr)
       return false if @rotating.empty? || ptr.null? || tracked_plane(ptr.address)
 
       @rotating.key?(FFI.ncplane_parent(ptr).address) && Util.take_string(FFI.ncplane_name(ptr)) == "copy"
     end
 
-    # {#drop_planes} eseguito subito.
+    # {#drop_planes}, run at once.
     def drop_planes_now
       Guard.run do
         ptr = to_ptr
@@ -1847,8 +1864,8 @@ module Notcurses
             plane = FFI.ncplane_below(plane)
           end
         end
-        # ogni wrapper diventa invalido prima della sua distruzione: Ruby consegna un Ctrl-C al ritorno della
-        # chiamata C, e un wrapper ancora aperto su un piano liberato farebbe un double free
+        # each wrapper becomes invalid before the destruction of its plane: Ruby delivers a Ctrl-C on return from the C
+        # call, and a wrapper still open on a freed plane would cause a double free
         begin
           victims.each do |plane|
             @planes[plane.address]&.invalidate!
@@ -1866,24 +1883,24 @@ module Notcurses
       end
     end
 
-    # Chiude gli oggetti adottati in ordine inverso di creazione, anche se un
-    # close solleva: un reader rimasto aperto farebbe un double free nello stop
-    # o nel drop. Anche SystemExit e Interrupt, che il blocco di un FdPlane può
-    # aver salvato. Con kind solo i figli di quella classe: {#close} chiude
-    # prima i figli con un thread Ruby ({FdPlane}, {Subprocess}), perché il
-    # loro close attende il thread, che può usare il contesto. Con except i
-    # figli di quella classe restano aperti: {#drop_planes} non chiude i
-    # {Visual}, che non usano piani.
-    # @param kind [Module] classe dei figli da chiudere
-    # @param except [Module, nil] classe dei figli da lasciare aperti
-    # @return [Exception, nil] la prima eccezione
+    # Closes the adopted objects in reverse order of creation, even if a close
+    # raises: a reader left open would cause a double free in the stop or in the
+    # drop. This also covers SystemExit and Interrupt, which the block of an
+    # FdPlane may have saved. With kind, only the children of that class:
+    # {#close} first closes the children with a Ruby thread ({FdPlane},
+    # {Subprocess}), because their close waits for the thread, which can use the
+    # context. With except, the children of that class stay open: {#drop_planes}
+    # does not close the {Visual} objects, which do not use planes.
+    # @param kind [Module] class of the children to close
+    # @param except [Module, nil] class of the children to leave open
+    # @return [Exception, nil] the first exception
     def close_children(kind = Object, except: nil)
       first_error = nil
       @children.keys.reverse_each do |child|
         next unless child.is_a?(kind)
         next if except && child.is_a?(except)
 
-        # subito anche in un gestore trap (Widget#close_now): drop_planes distrugge poi i piani dei widget
+        # at once, also in a trap handler (Widget#close_now): drop_planes then destroys the planes of the widgets
         child.respond_to?(:close_now) ? child.close_now : child.close
       rescue Exception => e # rubocop:disable Lint/RescueException
         first_error ||= e
@@ -1891,47 +1908,47 @@ module Notcurses
       first_error
     end
 
-    # Mette in coda lo stop ed esegue la coda se nessuna operazione è in corso.
-    # Anche più volte: un close ripetuto (o l'hook at_exit) rimette in coda uno
-    # stop che un'eccezione asincrona ha tolto dalla coda, e {#release_native!}
-    # lo esegue una volta sola.
+    # Queues the stop and runs the queue if no operation is in progress. This
+    # can happen more than once: a repeated close (or the at_exit hook) queues
+    # again a stop that an asynchronous exception has removed from the queue,
+    # and {#release_native!} runs it only once.
     # @return [nil]
     def settle_close
       Guard.defer(self)
       Guard.settle_if_idle
     end
 
-    # +notcurses_stop+. Su macOS la chiamata rilascia il GVL (functions.rb):
-    # un'eccezione asincrona per il thread chiamante la sbloccherebbe, tcsetattr
-    # uscirebbe con EINTR e il terminale resterebbe nel modo di notcurses. Lo
-    # stop gira quindi in un altro thread, e il chiamante lo aspetta con le
-    # interruzioni rimandate.
-    # @return [Integer] il ritorno di +notcurses_stop+
+    # Calls +notcurses_stop+. On macOS the call releases the GVL (functions.rb):
+    # an asynchronous exception for the calling thread would unblock it,
+    # tcsetattr would exit with EINTR and the terminal would stay in the mode
+    # set by notcurses. So the stop runs in another thread, and the caller waits
+    # for it with the interrupts deferred.
+    # @return [Integer] the return value of +notcurses_stop+
     def stop_notcurses(ptr)
       return FFI.notcurses_stop(ptr) unless ::FFI::Platform.mac?
 
       Thread.handle_interrupt(Object => :never) { Thread.new { FFI.notcurses_stop(ptr) }.value }
     end
 
-    # Stato Ruby di un contesto chiuso: piani invalidi, FILE* chiuso (se
-    # fclose), registro libero, copia del terminale chiusa.
+    # Ruby state of a closed context: planes invalid, FILE* closed (if fclose),
+    # registry free, copy of the terminal closed.
     # @return [nil]
     def mark_closed!(fclose:)
       @closed = true
-      @input_io = nil # il fd è di notcurses, che lo ha chiuso
+      @input_io = nil # the fd belongs to notcurses, which has closed it
       @planes.each_value(&:invalidate!)
       @planes.clear
       @children.clear
       FFI.fclose(@fp) if fclose
-      @init_relay&.stop # prima del registro: l'hook at_exit trova il contesto se un'eccezione asincrona arriva qui
+      @init_relay&.stop # before the registry: with an asynchronous exception here the at_exit hook finds the context
       Notcurses.release_context(self)
-      @init_relay&.close # aspetta il thread: dopo il registro, che un Ctrl-C nell'attesa lascerebbe occupato
-      @tty&.close # per ultima: solleva se qualcuno ha già chiuso il fd
+      @init_relay&.close # waits for the thread: after the registry, which a Ctrl-C during the wait would leave busy
+      @tty&.close # last: it raises if something has already closed the fd
       nil
     end
 
-    # Valore del flag dei segnali di notcurses subito dopo l'init: ISIG del
-    # terminale, acceso senza terminale o con ISIG non leggibile.
+    # Value of the signal flag of notcurses right after the init: ISIG of the
+    # terminal, on without a terminal or when ISIG cannot be read.
     # @return [Boolean]
     def initial_linesigs_flag
       return true unless FFI::ISIG
@@ -1941,16 +1958,16 @@ module Notcurses
       true
     end
 
-    # Il terminale da cui notcurses legge i tasti (init_inputlayer, in.c):
-    # stdin se è un tty, altrimenti /dev/tty.
-    # @return il valore del blocco, false senza terminale
+    # The terminal from which notcurses reads the keys (init_inputlayer, in.c):
+    # stdin if it is a tty, otherwise /dev/tty.
+    # @return the value of the block, false without a terminal
     def input_tty
-      return yield(STDIN.fileno) if !STDIN.closed? && STDIN.tty? # tty? solleva IOError con STDIN chiuso
+      return yield(STDIN.fileno) if !STDIN.closed? && STDIN.tty? # tty? raises IOError with STDIN closed
 
       begin
         tty = File.open("/dev/tty", "r+")
       rescue SystemCallError
-        return false # nessun terminale di controllo, come notcurses senza ttyfd
+        return false # no controlling terminal, like notcurses without ttyfd
       end
       begin
         yield(tty.fileno)
@@ -1959,16 +1976,17 @@ module Notcurses
       end
     end
 
-    # Porta IXON a on sul terminale fd.
-    # @return [Boolean] il valore precedente
+    # Sets IXON to the value of on, on the terminal fd.
+    # @return [Boolean] the previous value
     def ixon!(fd, on)
       raise ContextError, "controllo di flusso: IXON non noto su #{RUBY_PLATFORM}" unless FFI::IXON
 
       tty_flag!(fd, :c_iflag, FFI::IXON, on)
     end
 
-    # Porta il bit flag del campo field di termios a on sul terminale fd.
-    # @return [Boolean] il valore precedente
+    # Sets the bit given by flag, in the termios field given by field, to the
+    # value of on, on the terminal fd.
+    # @return [Boolean] the previous value
     def tty_flag!(fd, field, flag, on)
       tios = termios(fd)
       was = tios[field].anybits?(flag)
@@ -1979,7 +1997,7 @@ module Notcurses
       was
     end
 
-    # @return [FFI::Termios] lo stato del terminale fd
+    # @return [FFI::Termios] the state of the terminal fd
     def termios(fd)
       tios = FFI::Termios.new
       termios_check!(FFI.tcgetattr(fd, tios), "tcgetattr")
@@ -2006,18 +2024,19 @@ module Notcurses
       end
     end
 
-    # Il terminale da cui il C legge le misure (+get_tty_fd+, fd.c:455-485):
-    # l'output se è un tty, altrimenti /dev/tty. È un dup, come nel C: lo
-    # stdout può cambiare dopo l'init. nil senza terminale: allora le misure
-    # del C restano quelle dell'init (notcurses.c:324-333).
-    # @param fp [::FFI::Pointer] il FILE* dell'output, NULL per lo stdout
+    # The terminal from which the C code reads the size (+get_tty_fd+,
+    # fd.c:455-485): the output if it is a tty, otherwise /dev/tty. It is a dup,
+    # as in the C code: stdout can change after the init. nil without a
+    # terminal: in that case the size in the C code stays that of the init
+    # (notcurses.c:324-333).
+    # @param fp [::FFI::Pointer] the FILE* of the output, NULL for stdout
     # @return [IO, nil]
     def size_tty(fp)
       begin
         io = IO.for_fd(fp.null? ? 1 : FFI.fileno(fp), autoclose: false)
         return io.dup if io.tty?
       rescue SystemCallError
-        nil # stdout chiuso, o FILE* senza fd
+        nil # stdout closed, or a FILE* without an fd
       end
       File.open("/dev/tty", File::RDWR | File::NOCTTY)
     rescue SystemCallError
@@ -2036,7 +2055,7 @@ module Notcurses
         rc = FFI.notcurses_lex_margins(Util.string!(margins, "margins"), opts)
         raise ArgumentError, "margins = #{Util.shown(margins)} non valido (notcurses_lex_margins)" if rc.negative?
       when Array
-        # copia del core: size e [] di una sottoclasse di Array sono codice dell'utente (ICH-789)
+        # copy made by the core: size and [] of an Array subclass are user code (ICH-789)
         list = Util.array!(margins, "margins")
         raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless list.size == 4
 
@@ -2045,8 +2064,8 @@ module Notcurses
       end
     end
 
-    # Prossimo evento senza attendere: durante run solo dal buffer del thread
-    # di input; fuori da run prima quello che resta nel buffer, poi la coda di
+    # Next event, without waiting: during run only from the buffer of the input
+    # thread; outside run first what is left in the buffer, then the queue of
     # notcurses.
     # @return [Input, nil]
     def next_input
@@ -2054,14 +2073,15 @@ module Notcurses
         reader = @input_reader
         return pull_input unless reader&.active? || reader&.pending?
 
-        to_ptr # il buffer non chiama il C, che controlla da sé il contesto chiuso
+        to_ptr # the buffer does not call the C code, which checks by itself for a closed context
         return reader.take if reader.active?
 
         reader.take || pull_input
       end
     end
 
-    # Un evento dalla coda di notcurses, senza attendere (+notcurses_get_nblock+).
+    # One event from the queue of notcurses, without waiting
+    # (+notcurses_get_nblock+).
     # @return [Input, nil]
     def pull_input
       Guard.run do
@@ -2073,17 +2093,17 @@ module Notcurses
       end
     end
 
-    # Eventi già pronti, al massimo count: come {#next_input}, prima il buffer
-    # del thread di input, poi (fuori da run) la coda di notcurses.
-    # @return [Array<Input>, nil] nil senza eventi
+    # Events already available, at most count: like {#next_input}, first the
+    # buffer of the input thread, then (outside run) the queue of notcurses.
+    # @return [Array<Input>, nil] nil without events
     def queued_inputs(count)
       Guard.run do
         reader = @input_reader
         events = []
         if reader&.active? || reader&.pending?
-          to_ptr # il buffer non chiama il C, che controlla da sé il contesto chiuso
+          to_ptr # the buffer does not call the C code, which checks by itself for a closed context
           events = reader.take_many(count)
-          # nel buffer resta altro solo con count raggiunto o con un errore da sollevare al giro dopo
+          # something is left in the buffer only with count reached or with an error to raise at the next iteration
           done = reader.active? || reader.pending?
         end
         events.concat(pull_inputs(count - events.size)) unless done || events.size == count
@@ -2091,11 +2111,11 @@ module Notcurses
       end
     end
 
-    # Eventi della coda di notcurses, al massimo count, letti a blocchi di
-    # GETVEC_MAX slot. Le chiamate C sono consecutive e gli Input nascono
-    # dopo: durante una raffica la coda si svuota prima che notcurses scarti
-    # altri eventi.
-    # @return [Array<Input>] anche vuoto
+    # Events of the queue of notcurses, at most count, read in chunks of
+    # GETVEC_MAX slots. The C calls are consecutive and the Input objects are
+    # created afterwards: during a burst the queue is emptied before notcurses
+    # discards other events.
+    # @return [Array<Input>] can be empty
     def pull_inputs(count)
       size = FFI::NcInput.size
       blocks = []
@@ -2106,17 +2126,17 @@ module Notcurses
         n = getvec_into(buf, slots)
         blocks << [buf, n] if n.positive?
         taken += n
-        # blocco non pieno: la coda è vuota. A fine input il C riempie ogni blocco di EOF
+        # chunk not full: the queue is empty. At the end of the input the C function fills each chunk with EOF
         break if n < slots || taken == count || FFI::NcInput.new(buf + ((n - 1) * size))[:id] == Key::EOF
       end
       blocks.flat_map { |buf, n| Array.new(n) { |i| Input.new(FFI::NcInput.new(buf + (i * size))) } }
     end
 
-    # Scrive in buf fino a slots eventi già in coda (+notcurses_getvec+), senza
-    # attendere: deadline assoluta {0, 0}, già scaduta. to_ptr a ogni chiamata:
-    # un gestore trap può chiudere il contesto tra due chiamate. Lo usa anche
-    # il thread di input.
-    # @return [Integer] eventi scritti
+    # Writes in buf up to slots events that are already in the queue
+    # (+notcurses_getvec+), without waiting: absolute deadline {0, 0}, already
+    # expired. to_ptr at each call: a trap handler can close the context between
+    # two calls. The input thread uses it too.
+    # @return [Integer] events written
     def getvec_into(buf, slots)
       Guard.run do
         n = FFI.notcurses_getvec(to_ptr, FFI::Timespec.new, buf, slots)
@@ -2126,10 +2146,10 @@ module Notcurses
       end
     end
 
-    # Ripete il blocco finché restituisce un valore, attendendo l'input fuori
-    # dal C tra un tentativo e l'altro.
+    # Repeats the block until it returns a value, waiting for the input outside
+    # the C code between one attempt and the next.
     def wait_input(timeout)
-      # NilClass === e il Float di float!: nil? e il coerce del timeout originale sarebbero codice dell'utente (ICH-780)
+      # NilClass === and the Float of float!: nil? and coerce of the original timeout would be user code (ICH-780)
       unless NilClass === timeout
         timeout = Util.float!(timeout, "timeout", Util::TIMEOUT)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
@@ -2142,14 +2162,14 @@ module Notcurses
         remaining = deadline && (deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC))
         return nil if remaining && remaining <= 0
 
-        # durante run il pipe del thread di input; fuori da run il descrittore di notcurses (autoclose false:
-        # lo chiude notcurses_stop)
+        # during run the pipe of the input thread; outside run the descriptor of notcurses (autoclose false:
+        # notcurses_stop closes it)
         io = @input_reader&.active? && @input_reader.ready_io
         io ||= (@input_io ||= IO.for_fd(inputready_fd, autoclose: false))
         io.wait_readable(remaining)
       end
     rescue SystemCallError, IOError
-      to_ptr # un close durante l'attesa (gestore trap) ha chiuso il descrittore: ClosedError
+      to_ptr # a close during the wait (trap handler) has closed the descriptor: ClosedError
       raise
     end
   end

@@ -3,100 +3,103 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Piano di disegno (+struct ncplane*+): una matrice di celle con posizione,
-  # z-order, cursore, stili e colori. I piani formano pile; ogni piano è legato a
-  # un genitore (la radice di una pila è legata a se stessa).
+  # Drawing plane (+struct ncplane*+): a matrix of cells with position, z-order,
+  # cursor, styles and colors. The planes form piles; each plane is bound to a
+  # parent (the root of a pile is bound to itself).
   #
-  # Ciclo di vita. Un piano appartiene al suo {Context}: diventa inutilizzabile
-  # (ClosedError) dopo {#close}, dopo la chiusura del contesto o dopo
-  # {Context#drop_planes}. Tre stati:
-  # - posseduto (creato con {#create_child}, {#duplicate}, {Context#create_pile}, ...):
-  #   {#close} lo distrugge;
-  # - conosciuto ma non posseduto (lo stdplane, il piano di un widget): {#close}
-  #   non fa nulla, il proprietario lo distrugge;
-  # - preso in prestito (un piano ottenuto per navigazione, per esempio con
-  #   {#above}, che il wrapper non ha creato): resta valido finché nel contesto
-  #   non viene distrutto un piano; dopo va riottenuto.
+  # Lifecycle. A plane belongs to its {Context}: it becomes unusable
+  # (ClosedError) after {#close}, after the context is closed or after
+  # {Context#drop_planes}. Three states:
+  # - owned (created with {#create_child}, {#duplicate}, {Context#create_pile},
+  #   ...): {#close} destroys it;
+  # - known but not owned (the stdplane, the plane of a widget): {#close} does
+  #   nothing, the owner destroys it;
+  # - borrowed (a plane obtained by navigation, for example with {#above}, that
+  #   the wrapper did not create): it stays valid until a plane is destroyed in
+  #   the context; after that, get it again.
   #
-  # Il GC non distrugge mai un piano: il piano vive finché lo distruggi o finché
-  # il contesto si chiude, come nel C. Due wrapper dello stesso piano sono {#==};
-  # un wrapper chiuso è uguale solo ai wrapper creati senza distruzioni di piani
-  # fra le due creazioni (il C riusa gli indirizzi dei piani distrutti).
+  # The GC never destroys a plane: the plane lives until you destroy it or until
+  # the context is closed, as in C. Two wrappers of the same plane are {#==}; a
+  # closed wrapper is equal only to the wrappers created with no destruction of
+  # planes between the two creations (C reuses the addresses of the destroyed
+  # planes).
   #
   # @example
   #   child = nc.stdplane.create_child(rows: 5, cols: 20, y: 2, x: :center)
-  #   child.putstr('ciao', y: 0, x: 0)
+  #   child.putstr('hello', y: 0, x: 0)
   #   child.close
   #
-  # Callback. Dentro un callback chiamato da notcurses (resize:, widget) non si
-  # possono distruggere o riparentare piani: il C sta ancora percorrendo le sue
-  # liste (use-after-free). Il wrapper lo impedisce con un'eccezione. Né si può
-  # ridimensionare o ruotare di nuovo il piano che è in rotazione (vedi
-  # {#rotate_cw}): il C copierebbe oltre il framebuffer.
+  # Callbacks. Inside a callback called by notcurses (resize:, widget) you
+  # cannot destroy or reparent planes: the C code is still walking its lists
+  # (use-after-free). The wrapper prevents this with an exception. You also
+  # cannot resize, or rotate again, the plane that is being rotated (see
+  # {#rotate_cw}): the C code would copy past the framebuffer.
   #
-  # Righe dopo uno scroll. Dopo il primo scroll notcurses 3.0.18 sbaglia
-  # l'ordine delle righe quando duplica, ridimensiona, ruota, fonde o sfuma un
-  # piano. Il wrapper lo corregge in {#duplicate}, {#resize},
-  # {#resize_region}, {#resize_maximize}, {#resize_marginalized},
-  # {#autogrow=}, {#rotate_cw}, {#rotate_ccw}, {#merge_down} (sul piano di
-  # destinazione) e {FadeContext}: le righe restano nell'ordine che si vede.
-  # Prima di un resize, e quando si accende l'autogrow, il wrapper raddrizza
-  # le righe con due resize del C, il primo con una colonna in più: i callback
-  # di resize dei figli girano due volte in più e vedono quella larghezza, con
-  # le righe già dritte. Se un callback fa scorrere il piano durante il secondo
-  # resize, il wrapper ripete i due resize una volta sola: con un callback che
-  # fa scorrere il piano a ogni resize il bug resta. Un gestore +trap+ che
-  # scrive sul piano durante questi passi può scrivere sulla riga sbagliata.
-  # Se il secondo dei due resize fallisce (memoria esaurita) il piano resta
-  # con una colonna in più e il metodo solleva PlaneError.
+  # Rows after a scroll. After the first scroll notcurses 3.0.18 gets the order
+  # of the rows wrong when it duplicates, resizes, rotates, merges or fades a
+  # plane. The wrapper corrects it in {#duplicate}, {#resize}, {#resize_region},
+  # {#resize_maximize}, {#resize_marginalized}, {#autogrow=}, {#rotate_cw},
+  # {#rotate_ccw}, {#merge_down} (on the destination plane) and {FadeContext}:
+  # the rows stay in the visible order. Before a resize, and when autogrow is
+  # turned on, the wrapper straightens the rows with two C resizes, the first
+  # one with one extra column: the resize callbacks of the children run two more
+  # times and see that width, with the rows already straight. If a callback
+  # makes the plane scroll during the second resize, the wrapper repeats the two
+  # resizes only once: with a callback that makes the plane scroll at every
+  # resize the bug remains. A +trap+ handler that writes on the plane during
+  # these steps can write on the wrong row. If the second of the two resizes
+  # fails (out of memory), the plane is left with one extra column and the
+  # method raises PlaneError.
   #
-  # Bug noto di 3.0.18 non aggirato: su un piano che ha fatto scroll i resize
-  # che il C fa da solo permutano o perdono righe. Sono il resize dello
-  # stdplane quando il terminale cambia dimensione, quello di un figlio con
-  # resize: :maximize e quello di un blit +:pixel+ su un piano esistente. Un
-  # piano con un bitmap non viene raddrizzato.
+  # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
+  # resizes that the C code does by itself permute or lose rows. They are the
+  # resize of the stdplane when the terminal changes size, the resize of a child
+  # with resize: :maximize and the resize of a +:pixel+ blit on an existing
+  # plane. A plane with a bitmap is not straightened.
   #
-  # Bug noto di 3.0.18 non aggirato: se un piano con un bitmap viene spostato,
-  # anche insieme al genitore, e prima del render un'altra operazione stacca o
-  # sostituisce il bitmap (per esempio {#resize}, {#erase}, la distruzione del
-  # piano o un altro blit +:pixel+), il render non ridisegna le celle che il
-  # bitmap copriva. Con sixel l'immagine vecchia può restare sullo schermo.
-  # {Context#refresh} seguito da {Context#render} la toglie: il refresh pulisce
-  # lo schermo e riscrive ogni cella, ma cancella anche gli altri bitmap, che
-  # il render dopo ridisegna. Con lo spostamento per ultimo il render ridisegna
-  # le celle giuste.
+  # Known 3.0.18 bug, not worked around: if a plane with a bitmap is moved, even
+  # together with its parent, and before the render another operation detaches
+  # or replaces the bitmap (for example {#resize}, {#erase}, the destruction of
+  # the plane or another +:pixel+ blit), the render does not redraw the cells
+  # that the bitmap covered. With sixel the old image can stay on the screen.
+  # {Context#refresh} followed by {Context#render} removes it: the refresh
+  # clears the screen and rewrites every cell, but it also deletes the other
+  # bitmaps, which the next render redraws. If the move comes last, the render
+  # redraws the right cells.
   #
-  # Campi privati. Alcuni workaround ({#duplicate}, {#merge_down}, {#at},
-  # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, il
-  # controllo dei glifi larghi tagliati, l'ordine delle righe dopo uno scroll)
-  # leggono o scrivono campi privati del piano C: lo fanno solo con la
-  # libreria 3.0.18 e se quei campi coincidono con i valori dell'API pubblica;
-  # altrimenti non fanno nulla e il bug resta. {#resize_marginalized} di una
-  # radice legge un campo privato del contesto C, con la stessa libreria.
+  # Private fields. Some workarounds ({#duplicate}, {#merge_down}, {#at},
+  # {#contents}, {#resize}, {#resize_region}, {#resize_maximize}, the check for
+  # cut wide glyphs, the order of the rows after a scroll) read or write private
+  # fields of the C plane: they do it only with library version 3.0.18, and only
+  # if those fields match the values of the public API; otherwise they do
+  # nothing and the bug remains. {#resize_marginalized} of a root reads a
+  # private field of the C context, with the same library.
   class Plane
     include Resource
 
-    # Simboli accettati da resize: e da {#set_resize_callback}. :realign usa la
-    # funzione C; :maximize passa dal trampolino Ruby di {#maximize_callback},
-    # così la guardia di rotazione vale anche nel callback; :marginalized e
-    # :placewithin usano {#resize_marginalized} e {#resize_placewithin}, scritti
-    # in Ruby: +ncplane_resize_marginalized+ di 3.0.18 usa la posizione corrente
-    # come margine alto e sinistro, quindi non riporta il piano ai margini di
-    # creazione, e +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate
-    # assolute con le dimensioni del genitore.
+    # Symbols accepted by resize: and by {#set_resize_callback}. :realign uses
+    # the C function; :maximize goes through the Ruby trampoline of
+    # {#maximize_callback}, so the rotation guard also applies inside the
+    # callback; :marginalized and :placewithin use {#resize_marginalized} and
+    # {#resize_placewithin}, written in Ruby: +ncplane_resize_marginalized+ of
+    # 3.0.18 uses the current position as the top and left margins, so it does
+    # not bring the plane back to the margins given at creation, and
+    # +ncplane_resize_placewithin+ of 3.0.18 compares absolute coordinates with
+    # the size of the parent.
     RESIZE_CALLBACKS = %i[maximize realign marginalized placewithin].freeze
 
-    # Funzioni C dei callback nativi.
+    # C functions of the native callbacks.
     NATIVE_RESIZE_CALLBACKS = {maximize: "ncplane_resize_maximize", realign: "ncplane_resize_realign"}.freeze
     private_constant :NATIVE_RESIZE_CALLBACKS
 
-    # Allineamenti del testo in {#putstr} e {#puttext}.
+    # Text alignments in {#putstr} and {#puttext}.
     TEXT_ALIGNS = %i[left center right].freeze
 
-    # Set di glifi con un nome per {#box} e {#perimeter}.
+    # Named glyph sets for {#box} and {#perimeter}.
     BOX_SETS = %i[light heavy rounded double ascii].freeze
 
-    # Lati di un box: [bit NCBOXMASK_* per hide:, bit NCBOXGRAD_* per gradient:].
+    # Sides of a box: [NCBOXMASK_* bit for hide:, NCBOXGRAD_* bit for
+    # gradient:].
     BOX_SIDES = {
       top: [FFI::NCBOXMASK_TOP, FFI::NCBOXGRAD_TOP],
       right: [FFI::NCBOXMASK_RIGHT, FFI::NCBOXGRAD_RIGHT],
@@ -105,10 +108,10 @@ module Notcurses
     }.freeze
     private_constant :BOX_SIDES
 
-    # Caratteri che si legano al carattere vicino nello stesso grapheme
-    # cluster (UAX #29). Un EGC di più di 4 byte, che notcurses copia
-    # nell'egcpool, ha più di un codepoint e quindi ne contiene almeno uno:
-    # un testo senza questi caratteri non ha EGC da scrivere a parte (vedi
+    # Characters that join the adjacent character in the same grapheme cluster
+    # (UAX #29). An EGC of more than 4 bytes, which notcurses copies into the
+    # egcpool, has more than one codepoint and so contains at least one of them:
+    # a text without these characters has no EGC to write separately (see
     # {#with_glyph_kept}).
     GRAPHEME_JOINERS = /\p{Grapheme_Cluster_Break=Extend} | \p{Grapheme_Cluster_Break=ZWJ}
                        | \p{Grapheme_Cluster_Break=SpacingMark} | \p{Grapheme_Cluster_Break=Prepend}
@@ -117,49 +120,50 @@ module Notcurses
                        | \p{Grapheme_Cluster_Break=LV} | \p{Grapheme_Cluster_Break=LVT}/x
     private_constant :GRAPHEME_JOINERS
 
-    # Spazi tra le parole per {#puttext} (senza gli spazi non separabili).
+    # Spaces between words for {#puttext} (without the non-breaking spaces).
     WORD_SPACES = /[\p{Zs}&&[^   ]]+/
     private_constant :WORD_SPACES
 
-    # Primo blocco che egcpool_grow alloca (POOL_MINIMUM_ALLOC, cioè BUFSIZ di
-    # glibc, egcpool.h:35 e 54-56): vedi {#nc_pieces}.
+    # First block that egcpool_grow allocates (POOL_MINIMUM_ALLOC, that is, the
+    # BUFSIZ of glibc, egcpool.h:35 and 54-56): see {#nc_pieces}.
     SPARE_BYTES = 8192
     private_constant :SPARE_BYTES
 
-    # Caratteri che output_text! controlla uno per uno: controlli (tranne
-    # "\n"), U+2028, U+2029 e indicatori regionali. Una sola scansione del
-    # testo dice se serve guardare oltre. Cerca i byte UTF-8 di quei caratteri
-    # (C2 80..9F, E2 80 A8..A9, F0 9F 87 A6..BF) in un testo UTF-8 valido, dove
-    # non possono comparire a metà di un altro carattere: su un EGC da 6 MB
-    # costa 5 ms, contro 210 ms della stessa ricerca con le proprietà Unicode.
+    # Characters that output_text! checks one by one: control characters (except
+    # "\n"), U+2028, U+2029 and regional indicators. A single scan of the text
+    # tells whether a closer check is needed. It searches for the UTF-8 bytes of
+    # those characters (C2 80..9F, E2 80 A8..A9, F0 9F 87 A6..BF) in valid UTF-8
+    # text, where they cannot appear in the middle of another character: on a 6
+    # MB EGC it costs 5 ms, against 210 ms for the same search with the Unicode
+    # properties.
     TEXT_SUSPECTS = /\xC2[\x80-\x9F]|[\x00-\x09\x0B-\x1F\x7F]|\xE2\x80[\xA8\xA9]|\xF0\x9F\x87[\xA6-\xBF]/n
     private_constant :TEXT_SUSPECTS
 
-    # Un solo carattere ASCII stampabile: larghezza 1, un solo EGC e niente da
-    # controllare (putegc salta nccell_load e ncstrwidth).
+    # A single printable ASCII character: width 1, a single EGC and nothing to
+    # check (putegc skips nccell_load and ncstrwidth).
     PRINTABLE_ASCII_CHAR = /\A[ -~]\z/
     private_constant :PRINTABLE_ASCII_CHAR
 
-    # Stato di un piano letto per una scrittura (ICH-594). Ogni lettura è una
-    # chiamata FFI con due MemoryPointer: dimensioni, cursore, scrolling e
-    # autogrow si leggono la prima volta che servono, e poi si ricordano finché
-    # il C non può averli cambiati. Una scrittura C sposta il cursore di una
-    # larghezza nota; su un piano che scorre o cresce cambia anche le
-    # dimensioni e il cursore in modo non noto (notcurses.c:1876-1907:
-    # scroll_down o ncplane_resize_simple a fine riga; 1981-1984: render dello
-    # stdplane che scorre). {#advance!} calcola il cursore sul primo caso e
-    # dimentica lo stato nel secondo: la lettura dopo lo rilegge. Lo crea un
-    # metodo del piano dentro Guard.run, con il puntatore già controllato.
+    # State of a plane read for a write (ICH-594). Each read is an FFI call with
+    # two MemoryPointer objects: the size, the cursor, scrolling and autogrow
+    # are read the first time they are needed, and then remembered until the C
+    # code may have changed them. A C write moves the cursor by a known width;
+    # on a plane that scrolls or grows it also changes the size and the cursor
+    # in a way that is not known (notcurses.c:1876-1907: scroll_down or
+    # ncplane_resize_simple at the end of the row; 1981-1984: render of the
+    # scrolling stdplane). {#advance!} computes the cursor in the first case and
+    # forgets the state in the second: the next read reads it again. A method of
+    # the plane creates it inside Guard.run, with the pointer already checked.
     class WriteState
-      # @return [::FFI::Pointer] ncplane* del piano
+      # @return [::FFI::Pointer] ncplane* of the plane
       attr_reader :ptr
 
-      # @param ptr [::FFI::Pointer] ncplane* del piano
+      # @param ptr [::FFI::Pointer] ncplane* of the plane
       def initialize(ptr)
         @ptr = ptr
       end
 
-      # @return [Array(Integer, Integer)] righe e colonne (+ncplane_dim_yx+)
+      # @return [Array(Integer, Integer)] rows and columns (+ncplane_dim_yx+)
       def dims
         @dims ||= begin
           rows = ::FFI::MemoryPointer.new(:uint)
@@ -169,13 +173,13 @@ module Notcurses
         end
       end
 
-      # @return [Integer] righe
+      # @return [Integer] rows
       def rows = dims[0]
 
-      # @return [Integer] colonne
+      # @return [Integer] columns
       def cols = dims[1]
 
-      # @return [Array(Integer, Integer)] riga e colonna del cursore (+ncplane_cursor_yx+)
+      # @return [Array(Integer, Integer)] row and column of the cursor (+ncplane_cursor_yx+)
       def cursor
         @cursor ||= begin
           y = ::FFI::MemoryPointer.new(:uint)
@@ -185,29 +189,30 @@ module Notcurses
         end
       end
 
-      # @return [Boolean] lo scrolling del piano (+ncplane_scrolling_p+)
+      # @return [Boolean] the scrolling flag of the plane
+      #   (+ncplane_scrolling_p+)
       def scrolling?
         @scrolling = FFI.ncplane_scrolling_p(ptr) if @scrolling.nil?
         @scrolling
       end
 
-      # @return [Boolean] l'autogrow del piano (+ncplane_autogrow_p+)
+      # @return [Boolean] the autogrow flag of the plane (+ncplane_autogrow_p+)
       def autogrow?
         @autogrow = FFI.ncplane_autogrow_p(ptr) if @autogrow.nil?
         @autogrow
       end
 
-      # @return [Boolean] true se una scrittura C non fa scorrere né crescere il piano
+      # @return [Boolean] true if a C write neither scrolls nor grows the plane
       def fixed? = !(scrolling? || autogrow?)
 
-      # Il cursore è in (y, x): il chiamante lo ha appena spostato con il C.
+      # The cursor is at (y, x): the caller has just moved it with a C call.
       def move_to(y, x)
         @cursor = [y, x]
       end
 
-      # Dopo una scrittura C riuscita di width colonne in (y, x), con -1 per
-      # "dal cursore". Se il cursore non è noto resta da leggere: la lettura dopo
-      # una scrittura dà la posizione giusta.
+      # After a successful C write of width columns at (y, x), with -1 for
+      # "from the cursor". If the cursor is not known, it remains to be read: a
+      # read after a write gives the right position.
       def advance!(y, x, width)
         at = @cursor
         if fixed? && (at || (y >= 0 && x >= 0))
@@ -217,12 +222,12 @@ module Notcurses
         end
       end
 
-      # La prossima lettura del cursore rilegge dal C.
+      # The next read of the cursor reads it from C again.
       def forget_cursor!
         @cursor = nil
       end
 
-      # La prossima lettura di dimensioni e cursore rilegge dal C.
+      # The next read of the size and of the cursor reads them from C again.
       def forget!
         @dims = @cursor = nil
       end
@@ -232,11 +237,11 @@ module Notcurses
     CORNERS = %w[ul ur ll lr].freeze
     private_constant :CORNERS
 
-    # Campi privati di +struct ncplane+ fino ad autogrow (notcurses 3.0.18,
-    # src/lib/internal.h:76-125): l'API pubblica non lascia leggere o scrivere
-    # fb, egcpool, cella base, sprite, valign e fixedbound. I workaround li
-    # usano solo attraverso internals, che controlla la versione della libreria
-    # e i campi.
+    # Private fields of +struct ncplane+ up to autogrow (notcurses 3.0.18,
+    # src/lib/internal.h:76-125): the public API gives no way to read or write
+    # fb, egcpool, the base cell, sprite, valign and fixedbound. The workarounds
+    # use them only through internals, which checks the version of the library
+    # and the fields.
     #
     # @api private
     class Internals < ::FFI::Struct
@@ -252,38 +257,39 @@ module Notcurses
     end
     private_constant :Internals
 
-    # Byte di una cella (sizeof(nccell)).
+    # Bytes of a cell (sizeof(nccell)).
     CELL_BYTES = FFI::NcCell.size
-    # unpack del byte width di ogni cella di una copia del framebuffer.
+    # unpack format of the width byte of each cell of a copy of the framebuffer.
     CELL_WIDTH = "x#{FFI::NcCell.offset_of(:width)}Cx#{CELL_BYTES - FFI::NcCell.offset_of(:width) - 1}".freeze
-    # unpack di gcluster e width di una cella (fb_half).
+    # unpack format of gcluster and width of a cell (fb_half).
     CELL_HALF = "Lx#{FFI::NcCell.offset_of(:width) - FFI::NcCell.offset_of(:gcluster) - 4}C".freeze
     private_constant :CELL_BYTES, :CELL_WIDTH, :CELL_HALF
 
-    # @return [Context] contesto a cui appartiene il piano
+    # @return [Context] context that the plane belongs to
     attr_reader :context
 
-    # Avvolge un puntatore ncplane* esistente. Di solito non serve chiamarlo: i
-    # piani si ottengono da {Context#stdplane}, {#create_child} e dagli altri
-    # metodi che restituiscono piani.
+    # Wraps an existing ncplane* pointer. Usually there is no need to call it:
+    # planes come from {Context#stdplane}, {#create_child} and the other methods
+    # that return planes.
     #
-    # @param ptr [::FFI::Pointer] ncplane* non NULL
-    # @param owned [Boolean] true se {#close} deve distruggere il piano
-    # @param context [Context, nil] contesto del piano; nil = il contesto attivo
-    # @param owner [Resource, nil] proprietario la cui chiusura invalida il piano
-    #   (default: il contesto)
-    # @param tracked [Boolean] false = piano preso in prestito (vedi la classe)
-    # @raise [PlaneError] se ptr è NULL
-    # @raise [ArgumentError] se il piano ha già un wrapper aperto e il nuovo è
-    #   tracciato o posseduto (un secondo wrapper si crea con owned: false,
-    #   tracked: false)
-    # @raise [ClosedError] se non c'è un Context attivo
+    # @param ptr [::FFI::Pointer] non-NULL ncplane*
+    # @param owned [Boolean] true if {#close} must destroy the plane
+    # @param context [Context, nil] context of the plane; nil = the active
+    #   context
+    # @param owner [Resource, nil] owner whose closing invalidates the plane
+    #   (default: the context)
+    # @param tracked [Boolean] false = borrowed plane (see the class)
+    # @raise [PlaneError] if ptr is NULL
+    # @raise [ArgumentError] if the plane already has an open wrapper and the
+    #   new one is tracked or owned (a second wrapper is created with owned:
+    #   false, tracked: false)
+    # @raise [ClosedError] if there is no active Context
     def initialize(ptr, owned: true, context: nil, owner: nil, tracked: true)
       Util.check_ptr!(ptr, PlaneError, "ncplane*")
       ctx = context || Notcurses.active_context
       raise ClosedError, "nessun Notcurses::Context attivo per il piano" unless Context === ctx
-      # tracciato sfratterebbe il wrapper esistente e i suoi callback (il C chiamerebbe un
-      # trampolino raccolto dal GC); posseduto distruggerebbe il piano sotto il wrapper esistente
+      # a tracked one would evict the existing wrapper and its callbacks (the C code would call a trampoline collected
+      # by the GC); an owned one would destroy the plane under the existing wrapper
       if (tracked || owned) && ctx.tracked_plane(ptr.address)
         raise ArgumentError, "il piano ha già un Plane aperto: usa quello (o owned: false, tracked: false)"
       end
@@ -304,8 +310,8 @@ module Notcurses
       end
     end
 
-    # @return [Boolean] true se il piano è chiuso, se il suo proprietario è
-    #   chiuso, o se è preso in prestito e nel frattempo è stato distrutto un piano
+    # @return [Boolean] true if the plane is closed, if its owner is closed, or if it is borrowed and a plane has been
+    #   destroyed in the meantime
     def closed?
       return true if super
       return false if @generation.nil?
@@ -313,46 +319,47 @@ module Notcurses
       @generation != @context.generation
     end
 
-    # @return [Boolean] true se {#close} distrugge il piano
+    # @return [Boolean] true if {#close} destroys the plane
     def owned? = @owned && !closed?
 
-    # @return [Boolean] true per lo stdplane del contesto
+    # @return [Boolean] true for the stdplane of the context
     def stdplane? = !closed? && @context.stdplane.equal?(self)
 
-    # Distrugge il piano (+ncplane_destroy+). I figli legati al piano passano al
-    # suo genitore (o diventano radici di nuove pile, se il piano era una
-    # radice). No-op se il piano è già chiuso o non è posseduto.
+    # Destroys the plane (+ncplane_destroy+). The children bound to the plane
+    # move to its parent (or become roots of new piles, if the plane was a
+    # root). No-op if the plane is already closed or is not owned.
     #
-    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper (per
-    # esempio un {#putstr} sullo stesso piano), la distruzione avviene alla
-    # fine dell'operazione interrotta: fino ad allora il piano resta aperto, e
-    # un render nel gestore lo disegna ancora. Un errore della distruzione
-    # esce dall'operazione interrotta (ICH-540).
+    # From a +trap+ handler that has interrupted a wrapper operation (for
+    # example a {#putstr} on the same plane), the destruction happens at the end
+    # of the interrupted operation: until then the plane stays open, and a
+    # render in the handler still draws it. An error of the destruction is
+    # raised by the interrupted operation (ICH-540).
     #
-    # Con un'operazione del wrapper in corso che non è del chiamante, la
-    # distruzione aspetta che nessuna operazione sia in corso nel processo, e
-    # fino ad allora il piano resta aperto ({#closed?} è false al ritorno).
-    # Vale dentro un gestore +trap+ per un Fiber o un thread creato dal
-    # gestore (<tt>Thread.new { plane.close }.join</tt>) e per il gestore a
-    # riposo mentre un altro thread è in un'operazione, e fuori dai gestori
-    # per un thread non principale. Un'operazione lunga di un altro thread
-    # (per esempio {Visual#stream}) tiene quindi aperto il piano fino alla sua
-    # uscita. La distruzione gira nel thread che esce per ultimo dalle
-    # operazioni: un suo errore diventa un avviso su stderr (ICH-725).
+    # With a wrapper operation in progress that does not belong to the caller,
+    # the destruction waits until no operation is in progress in the process,
+    # and until then the plane stays open ({#closed?} is false on return).
+    # Inside a +trap+ handler this applies to a Fiber or a thread created by the
+    # handler (<tt>Thread.new { plane.close }.join</tt>) and to an idle handler
+    # while another thread is in an operation; outside the handlers it applies
+    # to a thread that is not the main one. A long operation of another thread
+    # (for example {Visual#stream}) therefore keeps the plane open until its
+    # exit. The destruction runs in the thread that is the last to exit the
+    # operations: an error of the destruction becomes a warning on stderr
+    # (ICH-725).
     #
-    # Limiti: il thread principale fuori dai gestori distrugge subito, anche
-    # se un altro thread sta usando il piano (un contesto si usa da un thread
-    # alla volta); lo stesso vale per un Fiber o un Enumerator creato fuori
-    # dal gestore e ripreso dentro il gestore, e per un gestore che chiude,
-    # dall'operazione che ha interrotto nel thread principale, un piano in
-    # uso in un altro thread. Il rinvio non riserva il piano: un thread che
-    # entra in un'operazione fra il controllo «nessuna operazione in corso» e
-    # la distruzione usa un piano che sta per essere distrutto.
+    # Limits: the main thread outside the handlers destroys at once, even if
+    # another thread is using the plane (a context is used by one thread at a
+    # time); the same applies to a Fiber or an Enumerator created outside the
+    # handler and resumed inside the handler, and to a handler that closes, from
+    # the operation that it has interrupted in the main thread, a plane in use
+    # in another thread. The deferral does not reserve the plane: a thread that
+    # enters an operation between the check "no operation in progress" and the
+    # destruction uses a plane that is about to be destroyed.
     #
     # @return [nil]
-    # @raise [PlaneError] dentro un callback chiamato da notcurses, o se
-    #   notcurses segnala un errore nel riaggancio dei figli (in questo caso il
-    #   piano risulta comunque distrutto)
+    # @raise [PlaneError] inside a callback called by notcurses, or if notcurses
+    #   reports an error while it rebinds the children (in this case the plane
+    #   is destroyed anyway)
     def close
       mode = Guard.deferral
       return close_now unless mode
@@ -365,33 +372,34 @@ module Notcurses
     end
     alias_method :destroy, :close
 
-    # Distrugge il piano e tutti i suoi discendenti (+ncplane_family_destroy+).
-    # I wrapper dei discendenti diventano chiusi.
+    # Destroys the plane and all its descendants (+ncplane_family_destroy+). The
+    # wrappers of the descendants become closed.
     #
-    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper, i
-    # controlli avvengono subito, salvo quello sui widget aperti, e la
-    # distruzione alla fine dell'operazione interrotta, come in {#close}: il
-    # controllo dei widget avviene con la distruzione, così conta un
-    # {Widget#close} chiamato prima nello stesso gestore, rinviato anche lui
-    # (ICH-540). Un limite: se il gestore chiama quel {Widget#close} da un
-    # Fiber o da un thread nuovo mentre un altro thread è dentro un'operazione
-    # del wrapper, il close del widget aspetta quel thread e la distruzione
-    # no. La distruzione solleva allora PlaneError (widget aperto) e la
-    # famiglia resta aperta: ripeti family_destroy quando il widget è chiuso.
+    # From a +trap+ handler that has interrupted a wrapper operation, the checks
+    # happen at once, except the check for open widgets, and the destruction
+    # happens at the end of the interrupted operation, as in {#close}: the check
+    # for widgets happens together with the destruction, so a {Widget#close}
+    # called earlier in the same handler, which is deferred too, counts
+    # (ICH-540). One limit: if the handler calls that {Widget#close} from a new
+    # Fiber or a new thread while another thread is inside a wrapper operation,
+    # the close of the widget waits for that thread and the destruction does
+    # not. The destruction then raises PlaneError (open widget) and the family
+    # stays open: call family_destroy again when the widget is closed.
     #
-    # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
-    # o un thread creato da un gestore +trap+, un thread non principale: i
-    # casi e i limiti di {#close}), la distruzione aspetta che nessuna
-    # operazione sia in corso nel processo. Subito avvengono solo i controlli
-    # sul piano chiuso, non posseduto o dentro un callback; un errore degli
-    # altri controlli o della distruzione diventa un avviso su stderr, e la
-    # famiglia resta aperta (ICH-725).
+    # With a wrapper operation in progress that does not belong to the caller (a
+    # Fiber or a thread created by a +trap+ handler, a thread that is not the
+    # main one: the cases and the limits of {#close}), the destruction waits
+    # until no operation is in progress in the process. Only the checks for a
+    # closed plane, for a plane that is not owned and for a call inside a
+    # callback happen at once; an error of the other checks or of the
+    # destruction becomes a warning on stderr, and the family stays open
+    # (ICH-725).
     #
     # @return [nil]
-    # @raise [PlaneError] se un discendente è il piano di un widget aperto
-    #   (chiudi prima il widget), se il piano non è posseduto, dentro un
-    #   callback chiamato da notcurses, o se notcurses segnala un errore
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if a descendant is the plane of an open widget (close
+    #   the widget first), if the plane is not owned, inside a callback called
+    #   by notcurses, or if notcurses reports an error
+    # @raise [ClosedError] if the plane is closed
     def family_destroy
       mode = Guard.deferral
       return family_destroy_now unless mode
@@ -400,7 +408,7 @@ module Notcurses
         family_victims(widgets: false)
         return Guard.later { family_destroy_now }
       end
-      # a riposo: solo i controlli che non entrano in Guard.run (vedi Guard.defer_idle)
+      # idle: only the checks that do not enter Guard.run (see Guard.defer_idle)
       raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
       raise PlaneError, "family_destroy: il piano non è posseduto dal wrapper" unless @owned
 
@@ -408,46 +416,48 @@ module Notcurses
       Guard.defer_idle(@idle_family ||= Guard::IdleJob.new { family_destroy_now })
     end
 
-    # --- creazione ---
+    # --- creation ---
 
-    # Crea un piano figlio legato a questo (+ncplane_create+). Il figlio è del
-    # chiamante: va chiuso con {#close} (o usa il blocco).
+    # Creates a child plane bound to this one (+ncplane_create+). The child
+    # belongs to the caller: close it with {#close} (or use the block).
     #
-    # @param rows [Integer, nil] righe, >= 1 (omesso se margins: è dato)
-    # @param cols [Integer, nil] colonne, >= 1 (omesso se margins: è dato)
-    # @param y [Integer, Symbol] riga relativa al genitore, oppure :top, :center,
-    #   :bottom (allineamento verticale, NCPLANE_OPTION_VERALIGNED)
-    # @param x [Integer, Symbol] colonna relativa al genitore, oppure :left,
-    #   :center, :right (allineamento orizzontale, NCPLANE_OPTION_HORALIGNED)
-    # @param margins [Array(Integer, Integer, Integer, Integer), nil] margini
-    #   [alto, destra, basso, sinistra] rispetto al genitore: il piano occupa lo
-    #   spazio rimanente (almeno 1x1); esclude rows, cols, y e x. Il wrapper
-    #   passa i margini con NCPLANE_OPTION_MARGINALIZED: il C calcola posizione
-    #   e dimensioni dalle dimensioni del genitore al momento della creazione,
-    #   e il piano C ricorda i margini basso e destro
-    # @param name [String, nil] nome (per il debug)
-    # @param fixed [Boolean] NCPLANE_OPTION_FIXED: non scorre con un genitore che scorre
-    # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW: cresce per contenere l'output
-    # @param vscroll [Boolean] NCPLANE_OPTION_VSCROLL: scorre verticalmente
-    # @param resize [Symbol, #call, nil] callback quando il genitore cambia
-    #   dimensione: :maximize, :realign, :marginalized (solo con margins:),
-    #   :placewithin (vedi {RESIZE_CALLBACKS}) o un oggetto con +call(plane)+.
-    #   Un callback che ridimensiona il piano durante una sua rotazione riceve
-    #   PlaneError (vedi {Plane#rotate_cw})
-    # @return [Plane] il figlio; con un blocco, il valore del blocco (il figlio
-    #   viene distrutto alla fine)
-    # @raise [PlaneError] se +ncplane_create+ fallisce
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida, o se il piano
-    #   avrebbe più di 2^31 - 1 celle (rows * cols)
-    # @raise [ClosedError] se il piano è chiuso
+    # @param rows [Integer, nil] rows, >= 1 (omitted if margins: is given)
+    # @param cols [Integer, nil] columns, >= 1 (omitted if margins: is given)
+    # @param y [Integer, Symbol] row relative to the parent, or :top, :center,
+    #   :bottom (vertical alignment, NCPLANE_OPTION_VERALIGNED)
+    # @param x [Integer, Symbol] column relative to the parent, or :left,
+    #   :center, :right (horizontal alignment, NCPLANE_OPTION_HORALIGNED)
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] margins
+    #   [top, right, bottom, left] relative to the parent: the plane takes the
+    #   remaining space (at least 1x1); excludes rows, cols, y and x. The
+    #   wrapper passes the margins with NCPLANE_OPTION_MARGINALIZED: the C code
+    #   computes the position and the size from the size of the parent at
+    #   creation time, and the C plane remembers the bottom and right margins
+    # @param name [String, nil] name (for debugging)
+    # @param fixed [Boolean] NCPLANE_OPTION_FIXED: does not scroll with a parent
+    #   that scrolls
+    # @param autogrow [Boolean] NCPLANE_OPTION_AUTOGROW: grows to contain the
+    #   output
+    # @param vscroll [Boolean] NCPLANE_OPTION_VSCROLL: scrolls vertically
+    # @param resize [Symbol, #call, nil] callback for when the parent changes
+    #   size: :maximize, :realign, :marginalized (only with margins:),
+    #   :placewithin (see {RESIZE_CALLBACKS}) or an object that responds to
+    #   +call(plane)+. A callback that resizes the plane during a rotation of
+    #   that plane gets PlaneError (see {Plane#rotate_cw})
+    # @return [Plane] the child; with a block, the value of the block (the child
+    #   is destroyed at the end)
+    # @raise [PlaneError] if +ncplane_create+ fails
+    # @raise [TypeError, ArgumentError] if an option is not valid, or if the
+    #   plane would have more than 2^31 - 1 cells (rows * cols)
+    # @raise [ClosedError] if the plane is closed
     def create_child(rows: nil, cols: nil, y: 0, x: 0, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sulle opzioni
+        to_ptr # a closed plane raises ClosedError before the errors about the options
         opts, keep = Plane.build_options(context: @context, rows: rows, cols: cols, y: y, x: x,
           margins: margins, name: name, fixed: fixed, autogrow: autogrow,
           vscroll: vscroll, resize: resize)
-        # riletto: durante build_options un trap o il codice dell'utente (resize.respond_to?) può chiudere il piano
+        # read again: during build_options a trap or user code (resize.respond_to?) can close the plane
         ptr = FFI.ncplane_create(to_ptr, opts)
         Util.check_ptr!(ptr, PlaneError, "ncplane_create")
         child = Plane.new(ptr, owned: true, context: @context)
@@ -457,10 +467,11 @@ module Notcurses
       Util.with_resource(created, &block)
     end
 
-    # Opzioni C di un nuovo piano (+ncplane_options+).
+    # C options of a new plane (+ncplane_options+).
     #
     # @api private
-    # @return [Array(FFI::NcPlaneOptions, Hash)] la struct e gli oggetti da tenere vivi
+    # @return [Array(FFI::NcPlaneOptions, Hash)] the struct and the objects to
+    #   keep alive
     def self.build_options(context:, rows:, cols:, y:, x:, margins: nil, name: nil, fixed: false,
       autogrow: false, vscroll: false, resize: nil)
       opts = FFI::NcPlaneOptions.new
@@ -482,7 +493,7 @@ module Notcurses
         end
 
         margins = margins!(margins)
-        # il C calcola le dimensioni dal genitore (o dalla pila) e rifiuta rows e cols diversi da 0
+        # the C code computes the size from the parent (or from the pile) and rejects rows and cols other than 0
         # (notcurses.c:579-585, 595-605)
         opts[:flags] |= FFI::NCPLANE_OPTION_MARGINALIZED
         opts[:y] = margins[0]
@@ -502,56 +513,58 @@ module Notcurses
       [opts, keep]
     end
 
-    # Rifiuta un piano con più di 2^31 - 1 celle (ICH-792). ncplane_resize_internal calcola l'area in int
-    # (notcurses.c:881-884): fino a 2^32 - 1 celle la malloc fallisce, da 2^32 l'area si riavvolge e il C scrive oltre
-    # il buffer. ncplane_new_internal la calcola in size_t (notcurses.c:539-546, 611), ma l'indice di una cella è un
-    # int (nfbcellidx, internal.h:479-495): con abbastanza memoria il piano nasce, e una scrittura in fondo dà SIGSEGV.
+    # Rejects a plane with more than 2^31 - 1 cells (ICH-792). ncplane_resize_internal computes the area in an int
+    # (notcurses.c:881-884): up to 2^32 - 1 cells the malloc fails, from 2^32 the area wraps around and the C code
+    # writes past the buffer. ncplane_new_internal computes it in a size_t (notcurses.c:539-546, 611), but the index of
+    # a cell is an int (nfbcellidx, internal.h:479-495): with enough memory the plane is created, and a write at the
+    # bottom causes a SIGSEGV.
     # @api private
-    # @param rows [Integer] righe, già controllate
-    # @param cols [Integer] colonne, già controllate
-    # @param target [String] che cosa ha quelle misure, per il messaggio
+    # @param rows [Integer] rows, already checked
+    # @param cols [Integer] columns, already checked
+    # @param target [String] what has that size, for the message
     # @return [void]
-    # @raise [ArgumentError] se rows * cols supera 2^31 - 1
+    # @raise [ArgumentError] if rows * cols exceeds 2^31 - 1
     def self.area!(rows, cols, target: "un piano di notcurses")
       return if rows * cols <= Util::INT32.max
 
       raise ArgumentError, "#{rows}x#{cols} celle: troppe per #{target} (al massimo #{Util::INT32.max})"
     end
 
-    # Margini validati, congelati.
+    # Validated margins, frozen.
     # @api private
     # @return [Array(Integer, Integer, Integer, Integer)]
     def self.margins!(margins)
       raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless Array === margins
 
-      list = Array.new(margins) # copia del core: size e each_with_index non sono metodi dell'argomento (ICH-789)
+      list = Array.new(margins) # core copy: size and each_with_index are not methods of the argument (ICH-789)
       raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless list.size == 4
 
       list.each_with_index.map { |v, i| Util.integer!(v, "margins[#{i}]", Util::NONNEG_INT) }.freeze
     end
 
-    # Dimensioni di un piano con margini dentro un'area: almeno 1x1.
+    # Size of a plane with margins inside an area: at least 1x1.
     # @api private
-    # @return [Array(Integer, Integer)] [righe, colonne]
+    # @return [Array(Integer, Integer)] [rows, columns]
     def self.marginalized_dims(area_dims, margins)
       top, right, bottom, left = margins
       [[area_dims[0] - top - bottom, 1].max, [area_dims[1] - left - right, 1].max]
     end
 
-    # Porta una radice appena creata con margins: alle misure di
-    # {Context#area_dims}. Il C le calcola dallo stdplane (notcurses.c:595-605),
-    # che dopo un resize del terminale e il render di un'altra pila è vecchio;
-    # la pila nuova nasce invece con le misure nuove del terminale
-    # (notcurses.c:525-526), e il callback di resize può non partire più
-    # (ICH-759). Con l'area uguale a {Context#dims}, sempre con una libreria
-    # diversa dalla 3.0.18, resta la misura calcolata dal C. Una radice nuova
-    # non ha figli: il resize non chiama callback.
+    # Brings a root just created with margins: to the size of
+    # {Context#area_dims}. The C code computes the size from the stdplane
+    # (notcurses.c:595-605), which is out of date after a resize of the terminal
+    # and the render of another pile; the new pile instead starts with the new
+    # size of the terminal (notcurses.c:525-526), and the resize callback may no
+    # longer run (ICH-759). When the area is equal to {Context#dims}, which is
+    # always the case with a library other than 3.0.18, the size computed by the
+    # C code stays. A new root has no children: the resize does not call any
+    # callback.
     # @api private
     # @param context [Context]
-    # @param ptr [::FFI::Pointer] ncplane* della radice
-    # @param margins [Array(Integer, Integer, Integer, Integer), nil] nil = radice
-    #   senza margins:, resta com'è
-    # @return [Boolean] false se il resize fallisce: il chiamante distrugge il piano
+    # @param ptr [::FFI::Pointer] ncplane* of the root
+    # @param margins [Array(Integer, Integer, Integer, Integer), nil] nil = root
+    #   without margins:, it stays as it is
+    # @return [Boolean] false if the resize fails: the caller destroys the plane
     def self.fit_new_root(context, ptr, margins)
       return true if margins.nil?
 
@@ -559,7 +572,7 @@ module Notcurses
       area == context.dims || FFI.ncplane_resize_simple(ptr, *marginalized_dims(area, margins)).zero?
     end
 
-    # Coordinata intera o simbolo di allineamento.
+    # Integer coordinate or alignment symbol.
     # @api private
     def self.position(value, name, aligns, flag)
       if Symbol === value
@@ -571,12 +584,12 @@ module Notcurses
       end
     end
 
-    # Categoria di un resize:, senza effetti: nil, uno dei simboli o :callable. respond_to?(:call) è il
-    # codice dell'utente che il contratto ammette; i controlli di stato del chiamante vengono dopo (ICH-789).
+    # Category of a resize: argument, without side effects: nil, one of the symbols or :callable. respond_to?(:call) is
+    # the user code that the contract allows; the state checks of the caller come afterwards (ICH-789).
     # @api private
-    # @param resize [Symbol, #call, nil] valore di resize:
-    # @return [Symbol, nil] nil, uno dei {RESIZE_CALLBACKS} o :callable
-    # @raise [TypeError, ArgumentError] se resize non è valido
+    # @param resize [Symbol, #call, nil] value of resize:
+    # @return [Symbol, nil] nil, one of the {RESIZE_CALLBACKS} or :callable
+    # @raise [TypeError, ArgumentError] if resize is not valid
     def self.resize_kind(resize)
       case resize
       when nil then nil
@@ -591,11 +604,11 @@ module Notcurses
       end
     end
 
-    # Puntatore a funzione C per resize: (simbolo nativo o callable Ruby).
+    # C function pointer for resize: (native symbol or Ruby callable).
     # @api private
-    # @param resize [Symbol, #call, nil] valore di resize:
-    # @param kind [Symbol, nil] categoria di resize, già calcolata da {resize_kind}
-    # @return [Array(::FFI::Pointer, Object)] [puntatore o nil, valore Ruby da restituire con {#resize_callback}]
+    # @param resize [Symbol, #call, nil] value of resize:
+    # @param kind [Symbol, nil] category of resize, already computed by {resize_kind}
+    # @return [Array(::FFI::Pointer, Object)] [pointer or nil, Ruby value to return from {#resize_callback}]
     def self.resize_function(context, resize, kind: resize_kind(resize))
       case kind
       when nil then [nil, nil]
@@ -604,18 +617,19 @@ module Notcurses
       when :marginalized then [ruby_resize_function(context, ->(plane) { plane.resize_marginalized }), resize]
       when :placewithin then [ruby_resize_function(context, ->(plane) { plane.resize_placewithin }), resize]
       else # :callable
-        # prima che il C lo installi, dentro la Guard.run del chiamante: il veto di Guard.exclusive lo vede (ICH-609)
+        # before the C code installs it, inside the Guard.run of the caller: the veto of Guard.exclusive sees it
+        # (ICH-609)
         context.user_resize!
         [ruby_resize_function(context, resize), resize]
       end
     end
 
-    # Trampolino C → Ruby per un callback di resize: le eccezioni restano nel
-    # contesto e il C riceve -1. Prima del callback rimette la cella base dei
-    # piani che il C ha appena ridimensionato senza conservare niente
-    # (keeping_base_cell): il callback può riempire l'egcpool (ICH-531). Nella
-    # stessa lista c'è l'azzeramento di logrow dei piani che il C ha appena
-    # riscritto dopo uno scroll (rewriting_rows, ICH-214).
+    # C → Ruby trampoline for a resize callback: the exceptions stay in the
+    # context and the C code gets -1. Before the callback it puts back the base
+    # cell of the planes that the C code has just resized without keeping
+    # anything (keeping_base_cell): the callback can fill the egcpool (ICH-531).
+    # The same list also holds the reset to zero of logrow for the planes that
+    # the C code has just rewritten after a scroll (rewriting_rows, ICH-214).
     # @api private
     # @return [::FFI::Function]
     def self.ruby_resize_function(context, callable)
@@ -631,7 +645,7 @@ module Notcurses
       end
     end
 
-    # Indirizzo di una funzione esportata da libnotcurses-core.
+    # Address of a function exported by libnotcurses-core.
     # @api private
     def self.native_function(name)
       FFI.ffi_libraries.each do |lib|
@@ -641,55 +655,56 @@ module Notcurses
       raise PlaneError, "funzione nativa #{name} non trovata"
     end
 
-    # true se un altro thread Ruby sta calcolando, cioè è in stato "run". Un
-    # thread che dorme, aspetta un IO o un Mutex, o è dentro una chiamata C
-    # senza GVL è in stato "sleep"; uno appena creato, o appena svegliato da
-    # Queue#push, ConditionVariable#signal o Thread#wakeup, resta in "run"
-    # finché non prende il GVL, anche se non calcola. Lo usa l'a capo delle
-    # scritture sullo stdplane che scorre (ICH-611): con un thread che calcola
-    # una chiamata senza GVL riprende solo al turno del GVL (100 ms per
-    # thread), una volta per riga, e 50 righe passerebbero da 15 ms a 5 s
-    # (benchmark/gvl/scroll.rb). Thread.list non vede i thread degli altri
-    # Ractor, che hanno un GVL loro.
+    # true if another Ruby thread is computing, that is, it is in the "run"
+    # state. A thread that sleeps, waits for an IO or a Mutex, or is inside a C
+    # call without the GVL is in the "sleep" state; a thread just created, or
+    # just woken up by Queue#push, ConditionVariable#signal or Thread#wakeup,
+    # stays in "run" until it takes the GVL, even if it is not computing. The
+    # newline of the writes on the scrolling stdplane uses it (ICH-611): with a
+    # thread that computes, a call without the GVL resumes only at its turn of
+    # the GVL (100 ms per thread), once per row, and 50 rows would go from 15 ms
+    # to 5 s (benchmark/gvl/scroll.rb). Thread.list does not see the threads of
+    # the other Ractors, which have a GVL of their own.
     # @api private
     # @return [Boolean]
     def self.computing_elsewhere? = Thread.list.any? { |t| !t.equal?(Thread.current) && t.status == "run" }
 
-    # Duplica il piano: stessa geometria, contenuto, cursore, stile, canali,
-    # cella base, nome e callback di resize; nessun figlio (+ncplane_dup+). Il
-    # duplicato è del chiamante, sta subito sopra l'originale nello z-order e
-    # nella stessa posizione sullo schermo, legato allo stesso genitore (o
-    # all'originale, se questo è una radice). Non si chiama +dup+ per non
-    # ridefinire Object#dup.
+    # Duplicates the plane: same geometry, content, cursor, style, channels,
+    # base cell, name and resize callback; no children (+ncplane_dup+). The
+    # duplicate belongs to the caller and is right above the original in the
+    # z-order, at the same position on the screen, bound to the same parent (or
+    # to the original, if the original is a root). It is not called +dup+, in
+    # order not to redefine Object#dup.
     #
-    # Bug di 3.0.18 aggirati: il C posiziona la copia usando le coordinate
-    # assolute come relative, la mette in cima alla pila e azzera scrolling e
-    # autogrow; il wrapper sposta la copia e ripristina i due flag. Il C non
-    # copia nemmeno il flag fixed e l'allineamento verticale (per
-    # {#resize_realign}): il wrapper li scrive nei campi privati della copia
-    # (vedi "Campi privati" nella classe). Un callback di resize interno di un
-    # widget non viene copiato (con il C la copia andrebbe in crash al primo
-    # resize). Di un piano che ha fatto scroll il C copia le righe nell'ordine
-    # della memoria: il wrapper dà alla copia la stessa riga in cima, e la
-    # copia mostra le righe nell'ordine dell'originale.
+    # 3.0.18 bugs, worked around: the C function positions the copy by using the
+    # absolute coordinates as relative ones, puts it at the top of the pile and
+    # resets scrolling and autogrow; the wrapper moves the copy and restores the
+    # two flags. The C function does not copy the fixed flag and the vertical
+    # alignment (for {#resize_realign}) either: the wrapper writes them in the
+    # private fields of the copy (see "Private fields" in the class). An
+    # internal resize callback of a widget is not copied (with the C function
+    # alone the copy would crash at the first resize). For a plane that has
+    # scrolled, the C function copies the rows in memory order: the wrapper
+    # gives the copy the same top row, and the copy shows the rows in the order
+    # of the original.
     #
-    # @return [Plane] il duplicato; con un blocco, il valore del blocco (il
-    #   duplicato viene distrutto alla fine)
-    # @raise [PlaneError] se +ncplane_dup+ fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Plane] the duplicate; with a block, the value of the block (the
+    #   duplicate is destroyed at the end)
+    # @raise [PlaneError] if +ncplane_dup+ fails
+    # @raise [ClosedError] if the plane is closed
     def duplicate(&block)
       created = Guard.run do
         src = to_ptr
         top = (from = internals(src)) && from[:logrow]
         ptr = FFI.ncplane_dup(src, ::FFI::Pointer::NULL)
         Util.check_ptr!(ptr, PlaneError, "ncplane_dup")
-        # ncplane_dup copia il framebuffer in ordine fisico e lascia logrow a 0 (notcurses.c:786-791) (ICH-214):
-        # prima di ogni altra chiamata sulla copia, che la leggerebbe con le righe ruotate
+        # ncplane_dup copies the framebuffer in physical order and leaves logrow at 0 (notcurses.c:786-791) (ICH-214):
+        # before any other call on the copy, which would read it with the rows rotated
         if top && (to = internals(ptr))
           to[:logrow] = top % to[:leny]
         end
         copy = Plane.new(ptr, owned: true, context: @context)
-        # il resizecb copiato dal C: un trampolino Ruby deve restare vivo anche per la copia
+        # the resizecb copied by the C function: a Ruby trampoline must stay alive for the copy too
         copy.adopt_options!(margins: @margins, resizecb: @resize_fn, resize: @resize)
         fn = FFI.ncplane_resizecb(src)
         FFI.ncplane_set_resizecb(ptr, ::FFI::Pointer::NULL) unless fn.null? || own_resize_function?(fn) || native_resize_symbol(fn)
@@ -697,7 +712,7 @@ module Notcurses
         copy.move_above(self)
         copy.scrolling = true if scrolling?
         copy.autogrow = true if autogrow?
-        # ncplane_dup crea la copia con flags = 0 e copia solo halign (notcurses.c:779, 796) (ICH-216)
+        # ncplane_dup creates the copy with flags = 0 and copies only halign (notcurses.c:779, 796) (ICH-216)
         if (from = internals(src)) && (to = internals(ptr))
           to[:fixedbound] = from[:fixedbound]
           to[:valign] = from[:valign]
@@ -709,71 +724,74 @@ module Notcurses
 
     # --- resize ---
 
-    # Ridimensiona il piano tenendo l'origine e il contenuto che ci sta
-    # (+ncplane_resize_simple+). Chiama i callback di resize dei figli.
+    # Resizes the plane, keeping its origin and the content that fits
+    # (+ncplane_resize_simple+). Calls the resize callbacks of the children.
     #
-    # Un glifo largo tagliato dal nuovo bordo destro diventa una cella vuota:
-    # notcurses 3.0.18 ne lascia la metà sinistra nell'ultima colonna, e la
-    # scrittura successiva su quella cella andrebbe oltre la riga (oltre il
-    # framebuffer, sull'ultima riga). Lo stesso vale per i resize che fa il C:
-    # lo stdplane quando il terminale si restringe e i figli con
-    # resize: :maximize; lì la cella si svuota alla prima scrittura sul piano,
-    # o prima del resize successivo fatto con {#resize}, {#resize_region} o
-    # {#resize_maximize} (ICH-561: dopo, il bordo tagliato può finire dentro il
-    # piano), se le colonne sono cambiate dall'ultimo controllo. Lo stato del controllo
-    # vale per il piano C: lo tiene il Plane tracciato del piano, e i Plane presi
-    # in prestito (tracked: false) usano il suo; senza un Plane tracciato aperto
-    # ogni scrittura controlla i bordi.
+    # A wide glyph cut by the new right edge becomes an empty cell: notcurses
+    # 3.0.18 leaves its left half in the last column, and the next write on that
+    # cell would go past the row (past the framebuffer, on the last row). The
+    # same applies to the resizes that the C code does: the stdplane when the
+    # terminal shrinks and the children with resize: :maximize; there the cell
+    # is cleared at the first write on the plane, or before the next resize done
+    # with {#resize}, {#resize_region} or {#resize_maximize} (ICH-561: after it,
+    # the cut edge can end up inside the plane), if the number of columns has
+    # changed since the last check. The state of the check applies to the C
+    # plane: the tracked Plane of the plane holds it, and the borrowed Plane
+    # objects (tracked: false) use that one; without an open tracked Plane every
+    # write checks the edges.
     #
-    # Il controllo legge le celle dei bordi con +ncplane_at_yx_cell+, che copia
-    # l'EGC nell'egcpool del piano e fallisce se il pool è pieno (16 MiB; solo
-    # per gli EGC di più di 4 byte). Quelle celle il wrapper le legge con
-    # +ncplane_at_yx+, che non usa il pool, e ne misura la larghezza: anche un
-    # glifo largo che notcurses non riesce a rileggere, se viene tagliato,
-    # diventa una cella vuota. Questa lettura usa i campi privati del piano
-    # per riconoscere un piano con un bitmap (vedi "Campi privati" nella
-    # classe): senza, quelle celle non contano come glifi.
+    # The check reads the cells of the edges with +ncplane_at_yx_cell+, which
+    # copies the EGC into the egcpool of the plane and fails if the pool is full
+    # (16 MiB; only for EGCs of more than 4 bytes). For those cells the wrapper
+    # uses +ncplane_at_yx+, which does not use the pool, and measures their
+    # width: even a wide glyph that notcurses cannot read back becomes an empty
+    # cell if it is cut. This read uses the private fields of the plane to
+    # recognize a plane with a bitmap (see "Private fields" in the class):
+    # without them, those cells do not count as glyphs.
     #
-    # Su un piano che ha fatto scroll le righe restano nell'ordine che si vede:
-    # prima del resize il wrapper le raddrizza con due resize in più, il primo
-    # con una colonna in più (vedi "Righe dopo uno scroll" nella classe).
+    # On a plane that has scrolled the rows stay in the visible order: before
+    # the resize the wrapper straightens them with two more resizes, the first
+    # one with one extra column (see "Rows after a scroll" in the class).
     #
-    # Bug di 3.0.18 aggirato: un resize che perde celle non rilascia
-    # dall'egcpool gli EGC di più di 4 byte delle colonne tagliate dopo la riga
-    # 0 e delle righe tolte insieme a un cambio di colonne (a colonne invariate
-    # il C rilascia le righe tolte, ma per riga logica: dopo uno scroll quelle
-    # sbagliate), e dopo qualche resize una scrittura di un EGC lungo falliva
-    # per pool pieno. Prima della chiamata C il wrapper legge dal
-    # framebuffer gli EGC nel pool e, al ritorno, rilascia quelli che nessuna
-    # cella usa più, anche se un callback di un figlio ha sollevato. Lo spazio
-    # torna libero al ritorno del resize, non dentro i callback di resize dei
-    # figli. Restano nel pool gli EGC persi nei resize che il C fa da solo: lo
-    # stdplane quando il terminale si restringe e il blit :pixel. Il workaround
-    # legge i campi privati del piano (vedi "Campi privati" nella classe): con
-    # una libreria diversa dalla 3.0.18 il bug resta. Un gestore
-    # trap che fra la lettura e il rilascio riscrive il piano può far
-    # rilasciare l'EGC di una cella appena scritta: il controllo prima di ogni
-    # rilascio restringe la finestra, non la chiude.
+    # 3.0.18 bug, worked around: a resize that loses cells does not release from
+    # the egcpool the EGCs of more than 4 bytes of the columns cut in the rows
+    # after row 0 and of the rows removed together with a change of the number
+    # of columns (when the number of columns does not change, the C code
+    # releases the removed rows, but by logical row: after a scroll, the wrong
+    # ones), and after some resizes a write of a long EGC failed because the
+    # pool was full. Before the C call the wrapper reads the EGCs in the pool
+    # from the framebuffer and, on return, releases those that no cell uses
+    # anymore, even if a callback of a child has raised. The space becomes free
+    # again on return from the resize, not inside the resize callbacks of the
+    # children. The EGCs lost in the resizes that the C code does by itself stay
+    # in the pool: the stdplane when the terminal shrinks and the :pixel blit.
+    # The workaround reads the private fields of the plane (see "Private fields"
+    # in the class): with a library other than 3.0.18 the bug remains. A trap
+    # handler that rewrites the plane between the read and the release can cause
+    # the release of the EGC of a cell just written: the check before each
+    # release narrows the window, it does not close it.
     #
-    # La lettura costa con l'area del piano, non con le celle perse (Ruby 4.0,
-    # mediane di più resize): niente senza EGC nel pool o se il resize non
-    # perde celle; 1,6 ms invece di 0,3 per una colonna in meno su un piano
-    # 50x200 con un solo EGC lungo; 6 ms invece di 0,2 portando a 25x100 un
-    # piano 50x200 pieno di EGC da 5 byte; nel caso peggiore misurato, un
-    # piano 1000x1000 pieno di EGC da 5 byte, 330 ms invece di 11 per una riga
-    # e una colonna in meno e 640 ms invece di 3 portandolo a 500x500.
+    # The cost of the read depends on the area of the plane, not on the lost
+    # cells (Ruby 4.0, medians of several resizes): nothing without EGCs in the
+    # pool or if the resize does not lose cells; 1.6 ms instead of 0.3 for one
+    # column less on a 50x200 plane with a single long EGC; 6 ms instead of 0.2
+    # to bring a 50x200 plane full of 5-byte EGCs to 25x100; in the worst case
+    # measured, a 1000x1000 plane full of 5-byte EGCs, 330 ms instead of 11 for
+    # one row and one column less, and 640 ms instead of 3 to bring it to
+    # 500x500.
     #
-    # @param rows [Integer] nuove righe, >= 1
-    # @param cols [Integer] nuove colonne, >= 1
+    # @param rows [Integer] new rows, >= 1
+    # @param cols [Integer] new columns, >= 1
     # @return [self]
-    # @raise [PlaneError] se il resize fallisce (per esempio sullo stdplane), se
-    #   il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un callback
-    #   nativo di un figlio (il resize resta applicato)
-    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    # @raise [TypeError, ArgumentError] se rows o cols non sono validi, o se il
-    #   piano avrebbe più di 2^31 - 1 celle (rows * cols): il C calcola l'area in
-    #   un int, e da 2^32 celle scrive oltre il buffer. Il piano resta com'era
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the resize fails (for example on the stdplane), if
+    #   the plane is being rotated (see {#rotate_cw}) or if a native callback of
+    #   a child fails (the resize stays applied)
+    # @raise [Exception] the exception of a Ruby resize callback of a child
+    # @raise [TypeError, ArgumentError] if rows or cols are not valid, or if the
+    #   plane would have more than 2^31 - 1 cells (rows * cols): the C code
+    #   computes the area in an int, and from 2^32 cells it writes past the
+    #   buffer. The plane stays as it was
+    # @raise [ClosedError] if the plane is closed
     def resize(rows, cols)
       Guard.run do
         Util.integer!(rows, "rows", 1..Util::UINT32.max)
@@ -783,7 +801,7 @@ module Notcurses
         @context.check_not_rotating!("Plane#resize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
-        # dimensioni di adesso: i callback dei figli nei resize di straighten_rows! le possono cambiare
+        # current size: the callbacks of the children in the resizes of straighten_rows! can change it
         loses = rows < FFI.ncplane_dim_y(ptr) || cols < FFI.ncplane_dim_x(ptr)
         lost = loses ? pooled_before_resize(ptr) : []
         rc |= FFI.ncplane_resize_simple(ptr, rows, cols)
@@ -795,73 +813,74 @@ module Notcurses
       end
     end
 
-    # Ridimensiona il piano conservando una regione (+ncplane_resize+). La
-    # regione (keep_y, keep_x, keep_rows, keep_cols) resta ferma sullo schermo
-    # e nel nuovo piano finisce in (-y_off, -x_off): l'origine del piano si
-    # sposta di (keep_y + y_off, keep_x + x_off). Il resto del piano è vuoto.
+    # Resizes the plane, keeping a region (+ncplane_resize+). The region
+    # (keep_y, keep_x, keep_rows, keep_cols) stays still on the screen and ends
+    # up at (-y_off, -x_off) in the new plane: the origin of the plane moves by
+    # (keep_y + y_off, keep_x + x_off). The rest of the plane is empty.
     #
-    # Il wrapper rifiuta i casi in cui notcurses 3.0.18 sbaglia: offset
-    # positivi, una regione che non entra nel nuovo piano (con x_off < 0 il C
-    # scrive oltre il buffer), un resize che il C ignora (stesse dimensioni e
-    # regione da (0, 0)) e y_off diverso da 0 con la larghezza intera
-    # conservata (il C sposta l'origine ma non il contenuto).
+    # The wrapper rejects the cases that notcurses 3.0.18 gets wrong: positive
+    # offsets, a region that does not fit in the new plane (with x_off < 0 the C
+    # code writes past the buffer), a resize that the C code ignores (same size
+    # and region from (0, 0)) and y_off other than 0 when the full width is kept
+    # (the C code moves the origin but not the content).
     #
-    # Bug di 3.0.18 aggirato: con keep_x > 0 il C rilascia per errore gli EGC
-    # di più di 4 byte di una parte della regione conservata, e quelle celle
-    # restano vuote o mostrano l'EGC di un'altra cella. Il wrapper fa allora il
-    # resize in due passi: prima con qualche riga vuota in più in alto, poi le
-    # toglie. In quel caso, cioè quando keep_x + x_off > -y_off * cols, i
-    # callback di resize dei figli vengono chiamati due volte: la prima con il
-    # piano più alto e spostato in su rispetto al risultato. Su un piano che ha
-    # fatto scroll le righe restano nell'ordine che si vede, come in {#resize}
-    # (altri due resize prima, vedi "Righe dopo uno scroll" nella classe).
-    # Un callback che nel primo passo ridimensiona il piano lavora
-    # sul piano intermedio: ne può togliere le righe conservate invece di
-    # quelle vuote in più, e il secondo passo allora fallisce (PlaneError).
-    # Costo del resize in due passi su un piano 50x200 (Ruby 4.0, mediane):
-    # 0,25 ms senza EGC nel pool, 2,5 ms con un solo EGC lungo, 3,3 ms con il
-    # piano pieno di EGC da 5 byte, il caso peggiore misurato (lettura del
-    # framebuffer prima di ogni passo, vedi sotto).
+    # 3.0.18 bug, worked around: with keep_x > 0 the C code releases by mistake
+    # the EGCs of more than 4 bytes of a part of the kept region, and those
+    # cells stay empty or show the EGC of another cell. The wrapper then does
+    # the resize in two steps: first with some extra empty rows at the top, then
+    # it removes them. In that case, that is, when keep_x + x_off > -y_off *
+    # cols, the resize callbacks of the children are called twice: the first
+    # time with the plane taller and shifted up compared with the result. On a
+    # plane that has scrolled the rows stay in the visible order, as in
+    # {#resize} (two other resizes first, see "Rows after a scroll" in the
+    # class). A callback that resizes the plane in the first step works on the
+    # intermediate plane: it can remove the kept rows from it instead of the
+    # extra empty ones, and the second step then fails (PlaneError). Cost of the
+    # two-step resize on a 50x200 plane (Ruby 4.0, medians): 0.25 ms without
+    # EGCs in the pool, 2.5 ms with a single long EGC, 3.3 ms with the plane
+    # full of 5-byte EGCs, the worst case measured (the framebuffer is read
+    # before each step, see below).
     #
-    # Bug di 3.0.18 aggirato: un resize che non conserva niente (keep_rows 0)
-    # svuota l'egcpool, e la cella base con un EGC di più di 4 byte finiva su
-    # un pool liberato (SIGSEGV in {#base}). Il wrapper rimette la cella base
-    # dopo il resize, o prima del primo callback Ruby di resize di un figlio:
-    # il callback vede la base com'era, e se riempie l'egcpool (16 MiB) sono le
-    # sue scritture a fallire, non la base. Se il callback cambia la base, il
-    # wrapper lascia la sua. Se il resize fallisce senza cambiare il piano, la
-    # base resta com'era.
+    # 3.0.18 bug, worked around: a resize that keeps nothing (keep_rows 0)
+    # empties the egcpool, and a base cell with an EGC of more than 4 bytes
+    # ended up on a freed pool (SIGSEGV in {#base}). The wrapper puts the base
+    # cell back after the resize, or before the first Ruby resize callback of a
+    # child: the callback sees the base as it was, and if it fills the egcpool
+    # (16 MiB), its own writes fail, not the base. If the callback changes the
+    # base, the wrapper leaves the one set by the callback. If the resize fails
+    # without changing the plane, the base stays as it was.
     #
-    # Bug di 3.0.18 aggirato, come in {#resize} (stessi limiti e costo): gli EGC
-    # di più di 4 byte delle celle perse (righe o colonne fuori dalla regione)
-    # tornano liberi nell'egcpool al ritorno del resize. Nel resize in due passi
-    # anche l'EGC che un callback scrive nelle righe in più del primo passo.
+    # 3.0.18 bug, worked around, as in {#resize} (same limits and cost): the
+    # EGCs of more than 4 bytes of the lost cells (rows or columns outside the
+    # region) become free again in the egcpool on return from the resize. In the
+    # two-step resize, so does an EGC that a callback writes in the extra rows
+    # of the first step.
     #
-    # Un glifo largo tagliato che resta sul bordo del piano diventa una cella
-    # vuota, come in {#resize}: con keep_x dentro un glifo largo ne resterebbe
-    # la metà destra in colonna 0, e la scrittura successiva andrebbe nella riga
-    # sopra (prima del framebuffer, sulla riga 0). Con x_off < 0 la metà destra
-    # può finire nell'ultima colonna, e anche lì diventa una cella vuota; dentro
-    # il piano resta finché una scrittura non la copre: lì il C non scrive fuori
-    # dalla riga.
+    # A cut wide glyph that stays on the edge of the plane becomes an empty
+    # cell, as in {#resize}: with keep_x inside a wide glyph its right half
+    # would stay in column 0, and the next write would go into the row above
+    # (before the framebuffer, on row 0). With x_off < 0 the right half can end
+    # up in the last column, and there too it becomes an empty cell; inside the
+    # plane it stays until a write covers it: there the C code does not write
+    # outside the row.
     #
-    # @param rows [Integer] righe dopo il resize, >= 1
-    # @param cols [Integer] colonne dopo il resize, >= 1
-    # @param keep_y [Integer] riga della regione da conservare, >= 0
-    # @param keep_x [Integer] colonna della regione da conservare, >= 0
-    # @param keep_rows [Integer] righe da conservare (0 = niente: anche
-    #   keep_cols deve essere 0)
-    # @param keep_cols [Integer] colonne da conservare
+    # @param rows [Integer] rows after the resize, >= 1
+    # @param cols [Integer] columns after the resize, >= 1
+    # @param keep_y [Integer] row of the region to keep, >= 0
+    # @param keep_x [Integer] column of the region to keep, >= 0
+    # @param keep_rows [Integer] rows to keep (0 = nothing: keep_cols must be 0
+    #   too)
+    # @param keep_cols [Integer] columns to keep
     # @param y_off [Integer] <= 0
     # @param x_off [Integer] <= 0
     # @return [self]
-    # @raise [PlaneError] se il resize fallisce (stdplane, regione fuori dal
-    #   piano), se il piano è in rotazione (vedi {#rotate_cw}) o se fallisce un
-    #   callback nativo di un figlio
-    # @raise [TypeError, ArgumentError] se un argomento non è valido, o se il
-    #   piano avrebbe più di 2^31 - 1 celle, come in {#resize}: conta anche il
-    #   piano intermedio del resize in due passi (vedi sopra)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the resize fails (stdplane, region outside the
+    #   plane), if the plane is being rotated (see {#rotate_cw}) or if a native
+    #   callback of a child fails
+    # @raise [TypeError, ArgumentError] if an argument is not valid, or if the
+    #   plane would have more than 2^31 - 1 cells, as in {#resize}: the
+    #   intermediate plane of the two-step resize counts too (see above)
+    # @raise [ClosedError] if the plane is closed
     def resize_region(rows:, cols:, keep_y: 0, keep_x: 0, keep_rows: 0, keep_cols: 0, y_off: 0, x_off: 0)
       Guard.run do
         cur_rows, cur_cols = dims
@@ -889,15 +908,15 @@ module Notcurses
                                "y_off deve essere 0"
         end
 
-        # una regione fuori dal piano la rifiuta il C, senza toccare il piano (notcurses.c:845-852): prima non
-        # servono né il controllo del piano intermedio né i due resize di straighten_rows!, che chiamano i
-        # callback dei figli
+        # the C function rejects a region outside the plane, without touching the plane (notcurses.c:845-852): neither
+        # the check of the intermediate plane nor the two resizes of straighten_rows!, which call the callbacks of the
+        # children, are needed before it
         inside = keep_y + keep_rows <= cur_rows && keep_x + keep_cols <= cur_cols
-        # Il ciclo che rilascia gli EGC delle celle perse (notcurses.c:998-1000) parte dall'indice nel
-        # framebuffer nuovo, riga di destinazione * cols - x_off + keep_cols, usato come colonna di quello
-        # vecchio: finché è minore di keep_x + keep_cols rilascia EGC della regione conservata (ICH-215).
-        # extra righe vuote in più in alto portano la prima riga copiata oltre quel punto; il secondo resize
-        # le toglie (con keep_x == 0 il ciclo non tocca la regione).
+        # The loop that releases the EGCs of the lost cells (notcurses.c:998-1000) starts from the index in the new
+        # framebuffer, destination row * cols - x_off + keep_cols, used as a column of the old one: as long as it is
+        # less than keep_x + keep_cols it releases EGCs of the kept region (ICH-215). The extra empty rows at the top
+        # (extra) take the first copied row past that point; the second resize removes them (with keep_x == 0 the loop
+        # does not touch the region).
         extra = keep_rows.zero? ? 0 : [((keep_x + x_off + cols - 1) / cols) + y_off, 0].max
         Plane.area!(rows + extra, cols, target: "il piano intermedio di resize_region") if inside
 
@@ -905,62 +924,63 @@ module Notcurses
         @context.check_not_rotating!("Plane#resize_region", ptr.address)
         straight = inside ? straighten_rows!(ptr) : 0
         settle_cut_glyphs!(ptr)
-        # il C rifiuta senza toccare il piano lo stdplane e una regione fuori dal piano (notcurses.c:845-852,
-        # 1016), controllati qui, e una malloc fallita (notcurses.c:921), controllata dopo il primo passo: negli
-        # altri casi il primo resize è applicato e va completato, anche quando ha restituito il -1 del callback di
-        # un figlio (che può anche aver spostato il piano)
+        # the C function refuses the resize, without touching the plane, for the stdplane and for a region outside the
+        # plane (notcurses.c:845-852, 1016), checked here, and for a failed malloc (notcurses.c:921), checked after the
+        # first step: in the other cases the first resize is applied and must be completed, even when it has returned
+        # the -1 of the callback of a child (which may also have moved the plane)
         two_steps = extra.positive? && address != @context.stdplane.address && inside
-        # senza regione il C svuota il pool (notcurses.c:956-960); con la regione uguale al piano intero non perde
-        # celle. Dimensioni di adesso: i callback dei figli nei resize di straighten_rows! le possono cambiare
+        # without a region the C function empties the pool (notcurses.c:956-960); with a region equal to the whole plane
+        # it does not lose cells. Current size: the callbacks of the children in the resizes of straighten_rows! can
+        # change it
         whole = keep_y.zero? && keep_x.zero? && keep_rows == FFI.ncplane_dim_y(ptr) && keep_cols == FFI.ncplane_dim_x(ptr)
         lost = (keep_rows.zero? || whole) ? [] : pooled_before_resize(ptr)
-        # fb dopo la lettura del framebuffer, subito prima della chiamata C: un gestore trap che durante la lettura
-        # ridimensiona il piano cambia l'indirizzo, e con fb letto prima un primo passo rifiutato sembrerebbe riuscito
+        # fb after the read of the framebuffer, right before the C call: a trap handler that resizes the plane during
+        # the read changes the address, and with fb read earlier a rejected first step would look successful
         st = two_steps && internals(ptr)
         fb = st && st[:fb].address
         rc = keeping_base_cell(keep_rows.zero?) do
           FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
         end
         st = two_steps && internals(ptr)
-        # con la malloc fallita (notcurses.c:921) il primo passo non ha toccato il piano (fb uguale): niente secondo
+        # after a failed malloc (notcurses.c:921) the first step has not touched the plane (same fb): no second step
         if two_steps && !(fb && st && st[:fb].address == fb)
-          # il C scrive il framebuffer nuovo in ordine logico ma lascia logrow (bug di ICH-214): su un piano che
-          # ha già fatto scroll il secondo passo leggerebbe le righe sbagliate e ne perderebbe una
+          # the C function writes the new framebuffer in logical order but leaves logrow as it was (bug of ICH-214): on
+          # a plane that has already scrolled the second step would read the wrong rows and lose one of them
           st[:logrow] = 0 if st
-          # il secondo passo perde le righe in più, dove un callback del primo passo può aver scritto
+          # the second step loses the extra rows, where a callback of the first step may have written
           lost |= pooled_before_resize(ptr)
           rc |= FFI.ncplane_resize(ptr, extra, 0, rows, cols, 0, 0, rows, cols)
         end
         release_unused!(ptr, lost)
-        clear_cut_glyphs!(ptr, force: true) # con keep_x > 0 il contenuto si sposta anche a dimensioni invariate
+        clear_cut_glyphs!(ptr, force: true) # with keep_x > 0 the content moves even when the size does not change
         @context.raise_callback_errors!
         Util.check!(rc | straight, PlaneError, "ncplane_resize")
         self
       end
     end
 
-    # Ridimensiona il piano alle dimensioni della pila, cioè del terminale
-    # (+ncplane_resize_maximize+), tenendo l'origine. Anche per un figlio la
-    # misura è la pila, non il genitore. Un glifo largo tagliato dal nuovo bordo
-    # diventa una cella vuota, come in {#resize}. Su un piano che ha fatto
-    # scroll le righe restano nell'ordine che si vede, come in {#resize}; non
-    # sullo stdplane, che il wrapper non può raddrizzare. Gli EGC di più di 4
-    # byte delle celle perse tornano liberi nell'egcpool, come in {#resize}
-    # (stessi limiti); vale anche per i figli con resize: :maximize. Il wrapper
-    # non conosce la misura della pila: se il piano ha EGC nel pool legge il
-    # framebuffer anche quando il resize non perde celle.
+    # Resizes the plane to the size of the pile, that is, of the terminal
+    # (+ncplane_resize_maximize+), keeping the origin. For a child too the
+    # reference size is the pile, not the parent. A wide glyph cut by the new
+    # edge becomes an empty cell, as in {#resize}. On a plane that has scrolled
+    # the rows stay in the visible order, as in {#resize}; not on the stdplane,
+    # which the wrapper cannot straighten. The EGCs of more than 4 bytes of the
+    # lost cells become free again in the egcpool, as in {#resize} (same
+    # limits); this also applies to the children with resize: :maximize. The
+    # wrapper does not know the size of the pile: if the plane has EGCs in the
+    # pool, it reads the framebuffer even when the resize does not lose cells.
     #
     # @return [self]
-    # @raise [PlaneError] se il resize fallisce, se il piano è in rotazione
-    #   (vedi {#rotate_cw}) o se fallisce un callback nativo di un figlio
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the resize fails, if the plane is being rotated
+    #   (see {#rotate_cw}) or if a native callback of a child fails
+    # @raise [ClosedError] if the plane is closed
     def resize_maximize
       Guard.run do
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
         rc = straighten_rows!(ptr)
         settle_cut_glyphs!(ptr)
-        lost = pooled_before_resize(ptr) # la misura della pila (notcurses.c:2751-2753) il wrapper non la legge
+        lost = pooled_before_resize(ptr) # the wrapper does not read the size of the pile (notcurses.c:2751-2753)
         rc |= FFI.ncplane_resize_maximize(ptr)
         release_unused!(ptr, lost)
         clear_cut_glyphs!(ptr, force: true)
@@ -970,55 +990,58 @@ module Notcurses
       end
     end
 
-    # Richiama +ncplane_resize_maximize+ dal trampolino Ruby del resizecb
-    # :maximize: la guardia di rotazione vale anche qui (ICH-637).
+    # Calls +ncplane_resize_maximize+ from the Ruby trampoline of the :maximize
+    # resizecb: the rotation guard applies here too (ICH-637).
     # @api private
-    # @raise [PlaneError] se il piano è in rotazione o se il C fallisce
+    # @raise [PlaneError] if the plane is being rotated or if the C function
+    #   fails
     def maximize_callback
       Guard.run do
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize_maximize", ptr.address)
-        lost = pooled_before_resize(ptr) # come resize_maximize (ICH-639)
+        lost = pooled_before_resize(ptr) # like resize_maximize (ICH-639)
         rc = FFI.ncplane_resize_maximize(ptr)
         release_unused!(ptr, lost)
         Util.check!(rc, PlaneError, "ncplane_resize_maximize")
       end
     end
 
-    # Ridimensiona e riposiziona il piano secondo i margini dati alla creazione
-    # (margins:): il piano torna in (alto, sinistra) e occupa il genitore meno
-    # i margini, almeno 1x1. Per una radice, al posto del genitore c'è l'area di
-    # rendering letta all'ultimo render di una pila qualsiasi: dopo un resize
-    # del terminale basta il {#render_pile} della sua pila, anche prima di
-    # {Context#render}. Con una libreria diversa dalla 3.0.18 l'area è
-    # {Context#dims}, che cambia solo con {Context#render} o {Context#refresh}.
+    # Resizes and repositions the plane according to the margins given at
+    # creation (margins:): the plane goes back to (top, left) and takes the
+    # parent minus the margins, at least 1x1. For a root, the rendering area
+    # read at the last render of any pile takes the place of the parent: after a
+    # resize of the terminal the {#render_pile} of its pile is enough, even
+    # before {Context#render}. With a library other than 3.0.18 the area is
+    # {Context#dims}, which changes only with {Context#render} or
+    # {Context#refresh}.
     #
-    # Il piano torna in (alto, sinistra) anche se il resize solleva. Dopo
-    # l'eccezione del callback di un figlio il resize è già applicato; se il
-    # resize è rifiutato (piano in rotazione, memoria esaurita) le dimensioni
-    # sono quelle di prima, e una chiamata successiva le corregge. I callback di
-    # resize dei figli girano prima dello spostamento: vedono il piano nella
-    # posizione di prima, e i margini vincono su un loro {#move} del piano.
-    # Se il piano ha un bitmap e un'eccezione asincrona (un segnale,
-    # Thread#raise) ferma il resize prima che arrivi al C, il resize della
-    # chiamata successiva segue lo spostamento: vale il bug noto sullo
-    # spostamento di un piano con un bitmap (vedi la descrizione della classe).
+    # The plane goes back to (top, left) even if the resize raises. After the
+    # exception of the callback of a child the resize is already applied; if the
+    # resize is rejected (plane being rotated, out of memory) the size is the
+    # previous one, and a later call corrects it. The resize callbacks of the
+    # children run before the move: they see the plane at its previous position,
+    # and the margins win over a {#move} of the plane done by those callbacks.
+    # If the plane has a bitmap and an asynchronous exception (a signal,
+    # Thread#raise) stops the resize before it reaches the C code, the resize of
+    # the next call follows the move: the known bug about moving a plane with a
+    # bitmap applies (see the description of the class).
     #
-    # Scritto in Ruby perché +ncplane_resize_marginalized+ di 3.0.18 fa
-    # un'altra cosa: lascia il piano dov'è e usa la posizione corrente come
-    # margine alto e sinistro (notcurses.c:2742-2743), legge i margini basso e
-    # destro dal piano C, che le copie di {#duplicate} non hanno
-    # (notcurses.c:766-781), e per una radice usa le dimensioni della pila, che
-    # prima del primo render non tolgono i margini del contesto
-    # (notcurses.c:525-526). Come callback nativo salterebbe anche la guardia di
-    # rotazione e l'ordine delle righe dopo uno scroll.
+    # Written in Ruby because +ncplane_resize_marginalized+ of 3.0.18 does
+    # something else: it leaves the plane where it is and uses the current
+    # position as the top and left margins (notcurses.c:2742-2743), it reads the
+    # bottom and right margins from the C plane, and the copies made by
+    # {#duplicate} do not have them (notcurses.c:766-781), and for a root it
+    # uses the size of the pile, which before the first render does not subtract
+    # the margins of the context (notcurses.c:525-526). As a native callback it
+    # would also skip the rotation guard and the order of the rows after a
+    # scroll.
     #
     # @return [self]
-    # @raise [PlaneError] se il piano non è stato creato con margins:, se il
-    #   resize fallisce, o se il piano è in rotazione e le dimensioni devono
-    #   cambiare (vedi {#rotate_cw})
-    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the plane was not created with margins:, if the
+    #   resize fails, or if the plane is being rotated and the size must change
+    #   (see {#rotate_cw})
+    # @raise [Exception] the exception of a Ruby resize callback of a child
+    # @raise [ClosedError] if the plane is closed
     def resize_marginalized
       Guard.run do
         ptr = to_ptr
@@ -1027,8 +1050,8 @@ module Notcurses
         parent_ptr = FFI.ncplane_parent(ptr)
         area = (parent_ptr.address == address) ? @context.area_dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
         rows, cols = Plane.marginalized_dims(area, @margins)
-        # il move dopo il resize: sprixel_hide salva la posizione del piano come zona del bitmap da ridisegnare
-        # (sprite.c:83-93), e con il move prima sarebbe quella nuova
+        # the move comes after the resize: sprixel_hide saves the position of the plane as the area of the bitmap to
+        # redraw (sprite.c:83-93), and with the move first it would be the new one
         Util.run_steps(
           -> { resize(rows, cols) unless [rows, cols] == dims },
           -> { move(@margins[0], @margins[3]) }
@@ -1037,12 +1060,12 @@ module Notcurses
       end
     end
 
-    # Riallinea il piano al genitore secondo gli allineamenti di creazione
-    # (y:/x: simbolici) (+ncplane_resize_realign+).
+    # Realigns the plane to the parent according to the alignments given at
+    # creation (symbolic y:/x:) (+ncplane_resize_realign+).
     #
     # @return [self]
-    # @raise [PlaneError] se il piano è una radice o non è allineato
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the plane is a root or is not aligned
+    # @raise [ClosedError] if the plane is closed
     def resize_realign
       Guard.run do
         ptr = to_ptr
@@ -1053,14 +1076,13 @@ module Notcurses
       end
     end
 
-    # Sposta il piano, senza ridimensionarlo, in modo che stia dentro il
-    # genitore; se è più grande del genitore preferisce l'angolo in alto a
-    # sinistra. No-op per una radice. Scritto in Ruby:
-    # +ncplane_resize_placewithin+ di 3.0.18 confronta coordinate assolute con
-    # le dimensioni del genitore.
+    # Moves the plane, without resizing it, so that it is inside the parent; if
+    # it is larger than the parent, it prefers the top left corner. No-op for a
+    # root. Written in Ruby: +ncplane_resize_placewithin+ of 3.0.18 compares
+    # absolute coordinates with the size of the parent.
     #
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def resize_placewithin
       Guard.run do
         ptr = to_ptr
@@ -1077,12 +1099,13 @@ module Notcurses
       end
     end
 
-    # Callback di resize corrente (+ncplane_resizecb+).
+    # Current resize callback (+ncplane_resizecb+).
     #
-    # @return [Symbol, #call, ::FFI::Pointer, nil] uno dei {RESIZE_CALLBACKS},
-    #   l'oggetto Ruby impostato dal wrapper, un puntatore a una funzione C che
-    #   il wrapper non conosce (per esempio di un widget), o nil
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Symbol, #call, ::FFI::Pointer, nil] one of the
+    #   {RESIZE_CALLBACKS}, the Ruby object set by the wrapper, a pointer to a C
+    #   function that the wrapper does not know (for example of a widget), or
+    #   nil
+    # @raise [ClosedError] if the plane is closed
     def resize_callback
       Guard.run do
         fn = FFI.ncplane_resizecb(to_ptr)
@@ -1093,47 +1116,47 @@ module Notcurses
       end
     end
 
-    # Imposta il callback chiamato quando il genitore cambia dimensione
-    # (+ncplane_set_resizecb+). Un callback Ruby riceve questo piano; se
-    # solleva un'eccezione, il C riceve -1 e l'eccezione esce dal metodo che ha
-    # causato il resize ({Context#render}, {#resize}, l'output che fa crescere
-    # un piano con autogrow, ...). Il callback non può distruggere o
-    # riparentare piani, né ridimensionare il piano durante una sua rotazione
-    # (riceve PlaneError; vedi {#rotate_cw}). break, return e throw non possono
-    # uscire attraverso il C: diventano una LocalJumpError, che esce come
-    # un'eccezione.
+    # Sets the callback called when the parent changes size
+    # (+ncplane_set_resizecb+). A Ruby callback receives this plane; if it
+    # raises an exception, the C code gets -1 and the exception is raised by the
+    # method that caused the resize ({Context#render}, {#resize}, the output
+    # that makes a plane with autogrow grow, ...). The callback cannot destroy
+    # or reparent planes, nor resize the plane during a rotation of that plane
+    # (it gets PlaneError; see {#rotate_cw}). break, return and throw cannot
+    # leave through the C code: they become a LocalJumpError, which propagates
+    # like an exception.
     #
-    # @param callback [Symbol, #call, nil] uno dei {RESIZE_CALLBACKS}, un
-    #   oggetto con +call(plane)+, o nil per toglierlo
-    # @yieldparam plane [Plane] in alternativa a callback
+    # @param callback [Symbol, #call, nil] one of the {RESIZE_CALLBACKS}, an
+    #   object that responds to +call(plane)+, or nil to remove it
+    # @yieldparam plane [Plane] as an alternative to callback
     # @return [self]
-    # @raise [PlaneError] sullo stdplane (l'header lo vieta), sul piano di un
-    #   widget aperto (il widget può usarlo), con :marginalized
-    #   su un piano creato senza margins:, o per un callback scritto in Ruby su
-    #   un piano preso in prestito (il wrapper non saprebbe per quanto tenerlo
-    #   vivo)
-    # @raise [ArgumentError] se si passano sia callback sia un blocco
-    # @raise [TypeError, ArgumentError] se callback non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] on the stdplane (the header forbids it), on the plane
+    #   of an open widget (the widget can use it), with :marginalized on a plane
+    #   created without margins:, or for a callback written in Ruby on a
+    #   borrowed plane (the wrapper would not know how long to keep it alive)
+    # @raise [ArgumentError] if both callback and a block are passed
+    # @raise [TypeError, ArgumentError] if callback is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_resize_callback(callback: nil, &block)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sul callback (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the callback (ICH-789)
         raise ArgumentError, "passa un callback o un blocco, non entrambi" if callback && block
         raise PlaneError, "il resizecb dello stdplane non si può cambiare" if stdplane?
-        # alcuni widget (ncmenu) usano il resizecb del loro piano
+        # some widgets (ncmenu) use the resizecb of their plane
         raise PlaneError, "il resizecb del piano di un widget non si può cambiare" if widget_plane?
 
         callback ||= block
         kind = Plane.resize_kind(callback)
         raise PlaneError, "resize :marginalized: il piano non è stato creato con margins:" if kind == :marginalized && @margins.nil?
 
-        # user_resize! e la FFI::Function dopo i controlli di stato: sullo stdplane restano senza effetti (ICH-789)
+        # user_resize! and the FFI::Function come after the state checks: on the stdplane they have no effect (ICH-789)
         fn, value = Plane.resize_function(@context, callback, kind: kind)
         if fn.is_a?(::FFI::Function) && !@generation.nil?
           raise PlaneError, "callback scritto in Ruby su un piano preso in prestito: ottieni il piano dal suo creatore"
         end
 
-        # il callback (respond_to?(:call)) è codice dell'utente e può aver chiuso il piano: puntatore letto dopo (ICH-789)
+        # the callback (respond_to?(:call)) is user code and may have closed the plane: the pointer is read afterwards
+        # (ICH-789)
         FFI.ncplane_set_resizecb(to_ptr, fn || ::FFI::Pointer::NULL)
         @callbacks.delete(@resize_fn) if @resize_fn
         @resize_fn = fn.is_a?(::FFI::Function) ? fn : nil
@@ -1143,28 +1166,28 @@ module Notcurses
       end
     end
 
-    # --- nome, genitore, contesto ---
+    # --- name, parent, context ---
 
-    # Nome del piano (+ncplane_name+).
+    # Name of the plane (+ncplane_name+).
     # @return [String, nil]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def name = Guard.run { Util.take_string(FFI.ncplane_name(to_ptr)) }
 
-    # Cambia il nome del piano (+ncplane_set_name+).
+    # Changes the name of the plane (+ncplane_set_name+).
     #
-    # @param name [String, nil] nuovo nome, nil per toglierlo
-    # @raise [PlaneError] se la copia del nome fallisce
-    # @raise [TypeError, ArgumentError] se name non è una String valida
-    # @raise [ClosedError] se il piano è chiuso
+    # @param name [String, nil] new name, nil to remove it
+    # @raise [PlaneError] if the copy of the name fails
+    # @raise [TypeError, ArgumentError] if name is not a valid String
+    # @raise [ClosedError] if the plane is closed
     def name=(name)
       Guard.run do
         Util.check!(FFI.ncplane_set_name(to_ptr, Util.string_or_nil!(name, "name")), PlaneError, "ncplane_set_name")
       end
     end
 
-    # Piano a cui questo è legato (+ncplane_parent+).
-    # @return [Plane, nil] nil se il piano è la radice di una pila
-    # @raise [ClosedError] se il piano è chiuso
+    # Plane that this one is bound to (+ncplane_parent+).
+    # @return [Plane, nil] nil if the plane is the root of a pile
+    # @raise [ClosedError] if the plane is closed
     def parent
       Guard.run do
         ptr = FFI.ncplane_parent(to_ptr)
@@ -1172,24 +1195,24 @@ module Notcurses
       end
     end
 
-    # @return [Boolean] true se il piano è la radice di una pila
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Boolean] true if the plane is the root of a pile
+    # @raise [ClosedError] if the plane is closed
     def root? = Guard.run { FFI.ncplane_parent(to_ptr).address == address }
 
-    # Lega il piano a un nuovo genitore (+ncplane_reparent+). I figli del piano
-    # passano al vecchio genitore. Con new_parent uguale al piano stesso, il
-    # piano diventa la radice di una nuova pila.
+    # Binds the plane to a new parent (+ncplane_reparent+). The children of the
+    # plane move to the old parent. When new_parent is the plane itself, the
+    # plane becomes the root of a new pile.
     #
-    # La posizione assoluta non cambia. Se il piano passa a un'altra pila va
-    # subito sopra new_parent; una pila diversa da quella dello stdplane non
-    # viene disegnata da {Context#render}.
+    # The absolute position does not change. If the plane moves to another pile,
+    # it goes right above new_parent; {Context#render} does not draw a pile
+    # other than the one of the stdplane.
     #
-    # @param new_parent [Plane] nuovo genitore (dello stesso contesto), o self
+    # @param new_parent [Plane] new parent (of the same context), or self
     # @return [self]
-    # @raise [PlaneError] sullo stdplane, dentro un callback chiamato da
-    #   notcurses, o se +ncplane_reparent+ fallisce
-    # @raise [TypeError] se new_parent non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] on the stdplane, inside a callback called by
+    #   notcurses, or if +ncplane_reparent+ fails
+    # @raise [TypeError] if new_parent is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def reparent(new_parent)
       Guard.run do
         target = same_context_plane!(new_parent, "new_parent")
@@ -1199,17 +1222,17 @@ module Notcurses
       end
     end
 
-    # Come {#reparent}, ma i figli seguono il piano (+ncplane_reparent_family+).
-    # Se la famiglia cambia pila, il suo ordine interno nello z-order viene
-    # ricostruito dall'ordine di creazione (il figlio più recente in alto).
+    # Like {#reparent}, but the children follow the plane
+    # (+ncplane_reparent_family+). If the family moves to another pile, its
+    # internal order in the z-order is rebuilt from the order of creation (the
+    # most recent child on top).
     #
-    # @param new_parent [Plane] nuovo genitore, o self
+    # @param new_parent [Plane] new parent, or self
     # @return [self]
-    # @raise [PlaneError] se new_parent è un discendente del piano, sullo
-    #   stdplane, dentro un callback chiamato da notcurses, o se la chiamata
-    #   fallisce
-    # @raise [TypeError] se new_parent non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if new_parent is a descendant of the plane, on the
+    #   stdplane, inside a callback called by notcurses, or if the call fails
+    # @raise [TypeError] if new_parent is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def reparent_family(new_parent)
       Guard.run do
         target = same_context_plane!(new_parent, "new_parent")
@@ -1220,50 +1243,52 @@ module Notcurses
     end
 
     # @param ancestor [Plane]
-    # @return [Boolean] true se il piano discende da ancestor (+ncplane_descendant_p+)
-    # @raise [TypeError] se ancestor non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @return [Boolean] true if the plane is a descendant of ancestor
+    #   (+ncplane_descendant_p+)
+    # @raise [TypeError] if ancestor is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def descendant_of?(ancestor)
       Guard.run do
-        ptr = to_ptr # un piano chiuso dà ClosedError prima degli errori su ancestor (ICH-789)
+        ptr = to_ptr # a closed plane raises ClosedError before the errors about ancestor (ICH-789)
         FFI.ncplane_descendant_p(ptr, same_context_plane!(ancestor, "ancestor")) != 0
       end
     end
 
-    # --- pila e render ---
+    # --- pile and render ---
 
-    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
-    # @return [Plane] piano in cima alla pila di questo piano (+ncpile_top+)
-    # @raise [ClosedError] se il piano è chiuso
+    # During a rotation it skips the temporary plane (see {#rotate_cw}).
+    # @return [Plane] plane at the top of the pile of this plane (+ncpile_top+)
+    # @raise [ClosedError] if the plane is closed
     def pile_top = Guard.run { @context.plane_in_pile(FFI.ncpile_top(to_ptr), :below) }
 
-    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
-    # @return [Plane] piano in fondo alla pila di questo piano (+ncpile_bottom+)
-    # @raise [ClosedError] se il piano è chiuso
+    # During a rotation it skips the temporary plane (see {#rotate_cw}).
+    # @return [Plane] plane at the bottom of the pile of this plane
+    #   (+ncpile_bottom+)
+    # @raise [ClosedError] if the plane is closed
     def pile_bottom = Guard.run { @context.plane_in_pile(FFI.ncpile_bottom(to_ptr), :above) }
 
-    # Disegna la pila di questo piano (+ncpile_render+) e, con rasterize: true,
-    # la scrive sul terminale (+ncpile_rasterize+). Serve per le pile diverse
-    # da quella dello stdplane, che {Context#render} non disegna. Il terminale
-    # mostra una pila alla volta. La scrittura rilascia il GVL come
-    # {Context#render} (release_gvl: di {Context#initialize}).
+    # Draws the pile of this plane (+ncpile_render+) and, with rasterize: true,
+    # writes it to the terminal (+ncpile_rasterize+). It is for the piles that
+    # {Context#render} does not draw, that is, those other than the pile of the
+    # stdplane. The terminal shows one pile at a time. The write releases the
+    # GVL like {Context#render} (release_gvl: of {Context#initialize}).
     #
-    # Il wrapper non offre il solo rasterize: in 3.0.18 +ncpile_rasterize+ su
-    # una pila mai renderizzata va in crash (SIGSEGV).
+    # The wrapper does not offer rasterize alone: in 3.0.18 +ncpile_rasterize+
+    # on a pile that has never been rendered crashes (SIGSEGV).
     #
-    # @param rasterize [Boolean] false = calcola il frame senza scriverlo
+    # @param rasterize [Boolean] false = computes the frame without writing it
     # @return [self]
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto
-    # @raise [RenderError] se il render o la scrittura falliscono
-    # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [TypeError] se rasterize non è true o false
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context
+    # @raise [RenderError] if the render or the write fails
+    # @raise [Exception] the exception of a Ruby resize callback
+    # @raise [TypeError] if rasterize is not true or false
+    # @raise [ClosedError] if the plane is closed
     def render_pile(rasterize: true)
       Guard.run do
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
-        # come Context#render: ncpile_render (callback di resize) fuori dalla porta, solo il rasterize passa da lì
+        # like Context#render: ncpile_render (resize callbacks) outside the gate, only the rasterize goes through it
         pile_render!(ptr)
         return self unless rasterize
 
@@ -1276,27 +1301,26 @@ module Notcurses
       end
     end
 
-    # --- geometria ---
+    # --- geometry ---
 
-    # @return [Integer] righe (+ncplane_dim_y+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] rows (+ncplane_dim_y+)
+    # @raise [ClosedError] if the plane is closed
     def dim_y = Guard.run { FFI.ncplane_dim_y(to_ptr) }
 
-    # @return [Integer] colonne (+ncplane_dim_x+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] columns (+ncplane_dim_x+)
+    # @raise [ClosedError] if the plane is closed
     def dim_x = Guard.run { FFI.ncplane_dim_x(to_ptr) }
 
-    # @return [Array(Integer, Integer)] [righe, colonne] (+ncplane_dim_yx+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Array(Integer, Integer)] [rows, columns] (+ncplane_dim_yx+)
+    # @raise [ClosedError] if the plane is closed
     def dims = Guard.run { WriteState.new(to_ptr).dims }
 
-    # Geometria in pixel (+ncplane_pixel_geom+).
+    # Geometry in pixels (+ncplane_pixel_geom+).
     #
-    # @return [Hash{Symbol => Integer}] :pixel_y e :pixel_x (area di
-    #   visualizzazione), :cell_pixel_y e :cell_pixel_x (una cella),
-    #   :max_bitmap_y e :max_bitmap_x (bitmap massima, 0 = nessun limite o
-    #   bitmap non supportate)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Hash{Symbol => Integer}] :pixel_y and :pixel_x (display area),
+    #   :cell_pixel_y and :cell_pixel_x (one cell), :max_bitmap_y and
+    #   :max_bitmap_x (largest bitmap, 0 = no limit or bitmaps not supported)
+    # @raise [ClosedError] if the plane is closed
     def pixel_geom
       Guard.run do
         ptrs = Array.new(6) { ::FFI::MemoryPointer.new(:uint) }
@@ -1306,9 +1330,9 @@ module Notcurses
       end
     end
 
-    # @return [Array(Integer, Integer)] origine rispetto al genitore (o alla
-    #   pila, per una radice) (+ncplane_yx+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Array(Integer, Integer)] origin relative to the parent (or to the
+    #   pile, for a root) (+ncplane_yx+)
+    # @raise [ClosedError] if the plane is closed
     def yx
       Guard.run do
         y = ::FFI::MemoryPointer.new(:int)
@@ -1318,16 +1342,17 @@ module Notcurses
       end
     end
 
-    # @return [Integer] riga dell'origine rispetto al genitore (+ncplane_y+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] row of the origin relative to the parent (+ncplane_y+)
+    # @raise [ClosedError] if the plane is closed
     def y = Guard.run { FFI.ncplane_y(to_ptr) }
 
-    # @return [Integer] colonna dell'origine rispetto al genitore (+ncplane_x+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] column of the origin relative to the parent
+    #   (+ncplane_x+)
+    # @raise [ClosedError] if the plane is closed
     def x = Guard.run { FFI.ncplane_x(to_ptr) }
 
-    # @return [Array(Integer, Integer)] origine rispetto alla pila (+ncplane_abs_yx+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Array(Integer, Integer)] origin relative to the pile (+ncplane_abs_yx+)
+    # @raise [ClosedError] if the plane is closed
     def abs_yx
       Guard.run do
         y = ::FFI::MemoryPointer.new(:int)
@@ -1337,18 +1362,19 @@ module Notcurses
       end
     end
 
-    # @return [Integer] riga dell'origine rispetto alla pila (+ncplane_abs_y+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] row of the origin relative to the pile (+ncplane_abs_y+)
+    # @raise [ClosedError] if the plane is closed
     def abs_y = Guard.run { FFI.ncplane_abs_y(to_ptr) }
 
-    # @return [Integer] colonna dell'origine rispetto alla pila (+ncplane_abs_x+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] column of the origin relative to the pile
+    #   (+ncplane_abs_x+)
+    # @raise [ClosedError] if the plane is closed
     def abs_x = Guard.run { FFI.ncplane_abs_x(to_ptr) }
 
-    # Centro del piano, in coordinate assolute (+ncplane_center_abs+); con un
-    # numero pari di righe o colonne preferisce l'alto/sinistra.
+    # Center of the plane, in absolute coordinates (+ncplane_center_abs+); with
+    # an even number of rows or columns it prefers the top/left.
     # @return [Array(Integer, Integer)] [y, x]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def center_abs
       Guard.run do
         y = ::FFI::MemoryPointer.new(:int)
@@ -1358,15 +1384,15 @@ module Notcurses
       end
     end
 
-    # Converte una coordinata relativa a questo piano in una relativa a dst
+    # Converts a coordinate relative to this plane into one relative to dst
     # (+ncplane_translate+).
     #
-    # @param y [Integer] riga relativa a questo piano
-    # @param x [Integer] colonna relativa a questo piano
-    # @param dst [Plane, nil] piano di destinazione; nil = lo stdplane
-    # @return [Array(Integer, Integer)] [y, x] relativi a dst
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @param y [Integer] row relative to this plane
+    # @param x [Integer] column relative to this plane
+    # @param dst [Plane, nil] destination plane; nil = the stdplane
+    # @return [Array(Integer, Integer)] [y, x] relative to dst
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ClosedError] if one of the planes is closed
     def translate(y, x, dst: nil)
       Guard.run do
         target = (NilClass === dst) ? ::FFI::Pointer::NULL : same_context_plane!(dst, "dst")
@@ -1379,14 +1405,15 @@ module Notcurses
       end
     end
 
-    # Converte coordinate assolute in coordinate relative al piano
+    # Converts absolute coordinates into coordinates relative to the plane
     # (+ncplane_translate_abs+).
     #
-    # @param y [Integer] riga assoluta
-    # @param x [Integer] colonna assoluta
-    # @return [Array(Integer, Integer, Boolean)] [y, x, true se il punto è nel piano]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @param y [Integer] absolute row
+    # @param x [Integer] absolute column
+    # @return [Array(Integer, Integer, Boolean)] [y, x, true if the point is
+    #   inside the plane]
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ClosedError] if the plane is closed
     def translate_abs(y, x)
       Guard.run do
         yp = ::FFI::MemoryPointer.new(:int)
@@ -1398,14 +1425,14 @@ module Notcurses
       end
     end
 
-    # Colonna a cui deve iniziare un oggetto largo cols per essere allineato
-    # nel piano (+ncplane_halign+).
+    # Column where an object of width cols must start in order to be aligned in
+    # the plane (+ncplane_halign+).
     #
     # @param align [Symbol] :left, :center, :right
-    # @param cols [Integer] larghezza dell'oggetto, >= 0
+    # @param cols [Integer] width of the object, >= 0
     # @return [Integer]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ClosedError] if the plane is closed
     def halign(align, cols)
       Guard.run do
         Util.integer!(cols, "cols", Util::NONNEG_INT)
@@ -1413,14 +1440,14 @@ module Notcurses
       end
     end
 
-    # Riga a cui deve iniziare un oggetto alto rows per essere allineato nel
-    # piano (+ncplane_valign+).
+    # Row where an object of height rows must start in order to be aligned in
+    # the plane (+ncplane_valign+).
     #
     # @param align [Symbol] :top, :center, :bottom
-    # @param rows [Integer] altezza dell'oggetto, >= 0
+    # @param rows [Integer] height of the object, >= 0
     # @return [Integer]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ClosedError] if the plane is closed
     def valign(align, rows)
       Guard.run do
         Util.integer!(rows, "rows", Util::NONNEG_INT)
@@ -1428,16 +1455,16 @@ module Notcurses
       end
     end
 
-    # --- posizione e z-order ---
+    # --- position and z-order ---
 
-    # Sposta il piano rispetto al genitore (+ncplane_move_yx+).
+    # Moves the plane relative to the parent (+ncplane_move_yx+).
     #
-    # @param y [Integer] riga
-    # @param x [Integer] colonna
+    # @param y [Integer] row
+    # @param x [Integer] column
     # @return [self]
-    # @raise [PlaneError] se lo spostamento fallisce (per esempio sullo stdplane)
-    # @raise [TypeError, ArgumentError] se un argomento non è un int del C
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the move fails (for example on the stdplane)
+    # @raise [TypeError, ArgumentError] if an argument is not a C int
+    # @raise [ClosedError] if the plane is closed
     def move(y, x)
       Guard.run do
         Util.check!(FFI.ncplane_move_yx(to_ptr, Util.int!(y, "y"), Util.int!(x, "x")), PlaneError, "ncplane_move_yx")
@@ -1445,14 +1472,14 @@ module Notcurses
       end
     end
 
-    # Sposta il piano rispetto alla posizione attuale (+ncplane_move_rel+).
+    # Moves the plane relative to its current position (+ncplane_move_rel+).
     #
-    # @param dy [Integer] righe (negativo = in alto)
-    # @param dx [Integer] colonne (negativo = a sinistra)
+    # @param dy [Integer] rows (negative = up)
+    # @param dx [Integer] columns (negative = left)
     # @return [self]
-    # @raise [PlaneError] se lo spostamento fallisce
-    # @raise [TypeError, ArgumentError] se un argomento non è un int del C
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the move fails
+    # @raise [TypeError, ArgumentError] if an argument is not a C int
+    # @raise [ClosedError] if the plane is closed
     def move_rel(dy, dx)
       Guard.run do
         Util.check!(FFI.ncplane_move_rel(to_ptr, Util.int!(dy, "dy"), Util.int!(dx, "dx")), PlaneError, "ncplane_move_rel")
@@ -1460,9 +1487,9 @@ module Notcurses
       end
     end
 
-    # Porta il piano in cima alla pila (+ncplane_move_top+).
+    # Moves the plane to the top of the pile (+ncplane_move_top+).
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def move_top
       Guard.run do
         FFI.ncplane_move_top(to_ptr)
@@ -1470,9 +1497,9 @@ module Notcurses
       end
     end
 
-    # Porta il piano in fondo alla pila (+ncplane_move_bottom+).
+    # Moves the plane to the bottom of the pile (+ncplane_move_bottom+).
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def move_bottom
       Guard.run do
         FFI.ncplane_move_bottom(to_ptr)
@@ -1480,9 +1507,10 @@ module Notcurses
       end
     end
 
-    # Porta il piano e i suoi figli in cima alla pila (+ncplane_move_family_top+).
+    # Moves the plane and its children to the top of the pile
+    # (+ncplane_move_family_top+).
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def move_family_top
       Guard.run do
         FFI.ncplane_move_family_top(to_ptr)
@@ -1490,9 +1518,9 @@ module Notcurses
       end
     end
 
-    # Porta il piano e i suoi figli in fondo alla pila (+ncplane_move_family_bottom+).
+    # Moves the plane and its children to the bottom of the pile (+ncplane_move_family_bottom+).
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def move_family_bottom
       Guard.run do
         FFI.ncplane_move_family_bottom(to_ptr)
@@ -1500,13 +1528,14 @@ module Notcurses
       end
     end
 
-    # Mette il piano subito sopra other (+ncplane_move_above+).
+    # Puts the plane right above other (+ncplane_move_above+).
     #
-    # @param other [Plane, nil] piano della stessa pila; nil = in fondo alla pila
+    # @param other [Plane, nil] plane of the same pile; nil = at the bottom of
+    #   the pile
     # @return [self]
-    # @raise [PlaneError] se other è il piano stesso o è in un'altra pila
-    # @raise [TypeError] se other non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if other is the plane itself or is in another pile
+    # @raise [TypeError] if other is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def move_above(other)
       Guard.run do
         target = (NilClass === other) ? ::FFI::Pointer::NULL : same_context_plane!(other, "other")
@@ -1515,13 +1544,14 @@ module Notcurses
       end
     end
 
-    # Mette il piano subito sotto other (+ncplane_move_below+).
+    # Puts the plane right below other (+ncplane_move_below+).
     #
-    # @param other [Plane, nil] piano della stessa pila; nil = in cima alla pila
+    # @param other [Plane, nil] plane of the same pile; nil = at the top of the
+    #   pile
     # @return [self]
-    # @raise [PlaneError] se other è il piano stesso o è in un'altra pila
-    # @raise [TypeError] se other non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if other is the plane itself or is in another pile
+    # @raise [TypeError] if other is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def move_below(other)
       Guard.run do
         target = (NilClass === other) ? ::FFI::Pointer::NULL : same_context_plane!(other, "other")
@@ -1530,13 +1560,15 @@ module Notcurses
       end
     end
 
-    # Come {#move_above}, con i figli del piano (+ncplane_move_family_above+).
+    # Like {#move_above}, with the children of the plane
+    # (+ncplane_move_family_above+).
     #
-    # @param other [Plane, nil] piano della stessa pila; nil = in fondo alla pila
+    # @param other [Plane, nil] plane of the same pile; nil = at the bottom of
+    #   the pile
     # @return [self]
-    # @raise [PlaneError] se lo spostamento fallisce
-    # @raise [TypeError] se other non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if the move fails
+    # @raise [TypeError] if other is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def move_family_above(other)
       Guard.run do
         target = (NilClass === other) ? ::FFI::Pointer::NULL : same_context_plane!(other, "other")
@@ -1545,13 +1577,15 @@ module Notcurses
       end
     end
 
-    # Come {#move_below}, con i figli del piano (+ncplane_move_family_below+).
+    # Like {#move_below}, with the children of the plane
+    # (+ncplane_move_family_below+).
     #
-    # @param other [Plane, nil] piano della stessa pila; nil = in cima alla pila
+    # @param other [Plane, nil] plane of the same pile; nil = at the top of the
+    #   pile
     # @return [self]
-    # @raise [PlaneError] se lo spostamento fallisce
-    # @raise [TypeError] se other non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if the move fails
+    # @raise [TypeError] if other is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def move_family_below(other)
       Guard.run do
         target = (NilClass === other) ? ::FFI::Pointer::NULL : same_context_plane!(other, "other")
@@ -1560,55 +1594,56 @@ module Notcurses
       end
     end
 
-    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
-    # @return [Plane, nil] piano subito sotto nello z-order (+ncplane_below+)
-    # @raise [ClosedError] se il piano è chiuso
+    # During a rotation it skips the temporary plane (see {#rotate_cw}).
+    # @return [Plane, nil] plane right below in the z-order (+ncplane_below+)
+    # @raise [ClosedError] if the plane is closed
     def below = Guard.run { @context.plane_in_pile(FFI.ncplane_below(to_ptr), :below) }
 
-    # Durante una rotazione salta il piano temporaneo (vedi {#rotate_cw}).
-    # @return [Plane, nil] piano subito sopra nello z-order (+ncplane_above+)
-    # @raise [ClosedError] se il piano è chiuso
+    # During a rotation it skips the temporary plane (see {#rotate_cw}).
+    # @return [Plane, nil] plane right above in the z-order (+ncplane_above+)
+    # @raise [ClosedError] if the plane is closed
     def above = Guard.run { @context.plane_in_pile(FFI.ncplane_above(to_ptr), :above) }
 
     # --- scrolling ---
 
-    # Abilita o disabilita lo scrolling (+ncplane_set_scrolling+).
+    # Enables or disables scrolling (+ncplane_set_scrolling+).
     #
     # @param enabled [Boolean]
-    # @raise [TypeError] se enabled non è true o false
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError] if enabled is not true or false
+    # @raise [ClosedError] if the plane is closed
     def scrolling=(enabled)
       Guard.run do
         FFI.ncplane_set_scrolling(to_ptr, Util.c_bool(enabled, "enabled"))
       end
     end
 
-    # @return [Boolean] true se il piano scorre (+ncplane_scrolling_p+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Boolean] true if the plane scrolls (+ncplane_scrolling_p+)
+    # @raise [ClosedError] if the plane is closed
     def scrolling? = Guard.run { FFI.ncplane_scrolling_p(to_ptr) }
 
-    # Abilita o disabilita la crescita automatica (+ncplane_set_autogrow+):
-    # l'output oltre il bordo fa crescere il piano (in basso se il piano
-    # scorre, a destra altrimenti) invece di fallire o scorrere.
+    # Enables or disables automatic growth (+ncplane_set_autogrow+): output past
+    # the edge makes the plane grow (downward if the plane scrolls, to the right
+    # otherwise) instead of failing or scrolling.
     #
-    # Su un piano che ha fatto scroll, accendere l'autogrow raddrizza prima le
-    # righe con due resize, che chiamano i callback di resize dei figli (vedi
-    # "Righe dopo uno scroll" nella classe): senza, la crescita perderebbe una
-    # riga.
+    # On a plane that has scrolled, turning autogrow on first straightens the
+    # rows with two resizes, which call the resize callbacks of the children
+    # (see "Rows after a scroll" in the class): without this, the growth would
+    # lose a row.
     #
     # @param enabled [Boolean]
-    # @raise [PlaneError] sullo stdplane (il C ignora la richiesta), o se uno
-    #   dei due resize fallisce
-    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    # @raise [TypeError] se enabled non è true o false
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] on the stdplane (the C function ignores the request),
+    #   or if one of the two resizes fails
+    # @raise [Exception] the exception of a Ruby resize callback of a child
+    # @raise [TypeError] if enabled is not true or false
+    # @raise [ClosedError] if the plane is closed
     def autogrow=(enabled)
       Guard.run do
         ptr = to_ptr
         value = Util.c_bool(enabled, "enabled")
         raise PlaneError, "l'autogrow dello stdplane non si può cambiare" if stdplane?
 
-        # la crescita è un realloc dentro il C, che tratta il framebuffer in ordine fisico (notcurses.c:902-917)
+        # the growth is a realloc inside the C code, which treats the framebuffer in physical order
+        # (notcurses.c:902-917)
         rc = enabled ? straighten_rows!(ptr) : 0
         FFI.ncplane_set_autogrow(ptr, value)
         @context.raise_callback_errors!
@@ -1616,30 +1651,30 @@ module Notcurses
       end
     end
 
-    # @return [Boolean] true se il piano cresce da solo (+ncplane_autogrow_p+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Boolean] true if the plane grows by itself (+ncplane_autogrow_p+)
+    # @raise [ClosedError] if the plane is closed
     def autogrow? = Guard.run { FFI.ncplane_autogrow_p(to_ptr) }
 
-    # Fa scorrere il contenuto del piano di lines righe verso l'alto
-    # (+ncplane_scrollup+): le righe nuove in basso sono vuote, i figli non
-    # fissi che intersecano il piano salgono con il contenuto. Con l'autogrow
-    # il piano cresce invece di scorrere. Il cursore finisce all'inizio
-    # dell'ultima riga. Sullo stdplane notcurses esegue anche un render, che
-    # rilascia il GVL come {Context#render}.
+    # Scrolls the content of the plane up by lines rows (+ncplane_scrollup+):
+    # the new rows at the bottom are empty, and the children that are not fixed
+    # and intersect the plane move up with the content. With autogrow the plane
+    # grows instead of scrolling. The cursor ends up at the start of the last
+    # row. On the stdplane notcurses also runs a render, which releases the GVL
+    # like {Context#render}.
     #
-    # Il C di 3.0.18 tratta ogni riga come un "a capo" dal cursore (con il
-    # cursore sopra l'ultima riga sposta solo il cursore): il wrapper porta
-    # prima il cursore sull'ultima riga.
+    # The C function of 3.0.18 treats each row as a "newline" from the cursor
+    # (with the cursor above the last row it only moves the cursor): the wrapper
+    # first moves the cursor to the last row.
     #
-    # @param lines [Integer] righe, >= 1
+    # @param lines [Integer] rows, >= 1
     # @return [self]
-    # @raise [PlaneError] se il piano non ha lo scrolling attivo
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
-    # @raise [Exception] l'eccezione di un callback Ruby di resize (render dello
-    #   stdplane, crescita per autogrow)
-    # @raise [TypeError, ArgumentError] se lines non è un intero >= 1
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if scrolling is not enabled on the plane
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
+    #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback (render of the
+    #   stdplane, growth with autogrow)
+    # @raise [TypeError, ArgumentError] if lines is not an integer >= 1
+    # @raise [ClosedError] if the plane is closed
     def scrollup(lines: 1)
       Guard.run do
         ptr = to_ptr
@@ -1651,24 +1686,25 @@ module Notcurses
       end
     end
 
-    # Fa scorrere il piano quanto basta perché il bordo inferiore di child non
-    # superi il suo (+ncplane_scrollup_child+). Il cursore finisce all'inizio
-    # dell'ultima riga. Sullo stdplane, se scorre, notcurses esegue anche un
-    # render, che rilascia il GVL come {Context#render}.
+    # Scrolls the plane by just enough rows so that the bottom edge of child
+    # does not go past the bottom edge of the plane (+ncplane_scrollup_child+).
+    # The cursor ends up at the start of the last row. On the stdplane, if it
+    # scrolls, notcurses also runs a render, which releases the GVL like
+    # {Context#render}.
     #
-    # @param child [Plane] discendente non fisso di questo piano
+    # @param child [Plane] descendant of this plane that is not fixed
     # @return [self]
-    # @raise [PlaneError] se child non è un discendente, se è fisso o se il
-    #   piano non ha lo scrolling attivo
-    # @raise [TypeError] se child non è un Plane
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if child is not a descendant, if it is fixed or if
+    #   scrolling is not enabled on the plane
+    # @raise [TypeError] if child is not a Plane
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
+    #   smaller than the margins of the context
+    # @raise [ClosedError] if one of the planes is closed
     def scrollup_child(child)
       Guard.run do
         ptr = to_ptr
         cptr = same_context_plane!(child, "child")
-        # sullo stdplane il C fa notcurses_render dentro ncplane_scrollup (notcurses.c:1835)
+        # on the stdplane the C code calls notcurses_render inside ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
           @context.check_margins! if scrollup_child_renders?(ptr, cptr)
           r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
@@ -1680,52 +1716,53 @@ module Notcurses
       end
     end
 
-    # Ruota il piano di 90° in senso orario (+ncplane_rotate_cw+): le righe
-    # diventano colonne/2 e le colonne righe*2, l'origine non cambia. Servono
-    # un numero pari di colonne e celle con soli "", " ", "▀", "▄" o "█"; la
-    # rotazione perde informazione (cw e poi ccw non restituisce l'originale).
-    # La cella base resta com'era (vedi {#resize_region}, resize che non
-    # conserva niente). Su un piano che ha fatto scroll ruota le righe
-    # nell'ordine che si vede (vedi "Righe dopo uno scroll" nella classe).
+    # Rotates the plane by 90° clockwise (+ncplane_rotate_cw+): the rows become
+    # columns/2 and the columns become rows*2, the origin does not change. It
+    # needs an even number of columns, and cells that contain only "", " ", "▀",
+    # "▄" or "█"; the rotation loses information (cw and then ccw does not give
+    # back the original). The base cell stays as it was (see {#resize_region}, a
+    # resize that keeps nothing). On a plane that has scrolled it rotates the
+    # rows in the visible order (see "Rows after a scroll" in the class).
     #
-    # Durante la rotazione il piano non si può ridimensionare né ruotare di
-    # nuovo: il resize invoca i callback dei figli (notcurses.c:807-815, 1009) e
-    # rotate_merge copia le celle con le dimensioni del piano temporaneo
-    # (fill.c:446-451), scrivendo oltre il framebuffer. Un
-    # callback di resize che chiama {#resize}, {#resize_region} o
-    # {#resize_maximize} sul piano riceve PlaneError, come il resizecb nativo
-    # :maximize (che passa da {#maximize_callback}); il C riceve -1 e salta la
-    # copia, poi l'errore esce dal metodo e il piano resta ridimensionato e
-    # vuoto. Se il callback cattura l'errore, il C riceve 0 e la rotazione
-    # completa normalmente. Lo stesso vale per un blit o uno stream +:pixel+
-    # sul piano in rotazione ({Visual#blit}, {Visual.blit_rgba} e simili,
-    # {Visual#stream}), che ridurrebbe il piano allo sprixel (visual.c:1127):
-    # PlaneError prima del C (ICH-681). Non sono coperti, e possono corrompere
-    # la memoria, i widget che ridimensionano il piano dal C, per esempio
-    # {Tabbed#redraw} sul piano del contenuto (ICH-735).
+    # During the rotation the plane cannot be resized or rotated again: the
+    # resize calls the callbacks of the children (notcurses.c:807-815, 1009) and
+    # rotate_merge copies the cells with the size of the temporary plane
+    # (fill.c:446-451), writing past the framebuffer. A resize callback that
+    # calls {#resize}, {#resize_region} or {#resize_maximize} on the plane gets
+    # PlaneError, like the native :maximize resizecb (which goes through
+    # {#maximize_callback}); the C code gets -1 and skips the copy, then the
+    # method raises the error and the plane stays resized and empty. If the
+    # callback rescues the error, the C code gets 0 and the rotation completes
+    # normally. The same applies to a +:pixel+ blit or stream on the plane being
+    # rotated ({Visual#blit}, {Visual.blit_rgba} and similar, {Visual#stream}),
+    # which would shrink the plane to the sprixel (visual.c:1127): PlaneError
+    # before the C call (ICH-681). The widgets that resize the plane from C, for
+    # example {Tabbed#redraw} on the content plane, are not covered and can
+    # corrupt memory (ICH-735).
     #
-    # Dentro il callback la pila contiene anche il piano temporaneo della
-    # rotazione, che notcurses distrugge alla fine. {Context#top},
-    # {Context#bottom}, {#pile_top}, {#pile_bottom}, {#above} e {#below} lo
-    # saltano e restituiscono il piano successivo (ICH-734). Il suo puntatore
-    # preso con {Notcurses::FFI} non è protetto: ridimensionarlo, o usarlo dopo
-    # la rotazione, può corrompere la memoria.
+    # Inside the callback the pile also contains the temporary plane of the
+    # rotation, which notcurses destroys at the end. {Context#top},
+    # {Context#bottom}, {#pile_top}, {#pile_bottom}, {#above} and {#below} skip
+    # it and return the next plane (ICH-734). Its pointer taken with
+    # {Notcurses::FFI} is not protected: resizing that plane, or using it after
+    # the rotation, can corrupt memory.
     #
-    # Il wrapper lo riconosce da tre condizioni: non lo traccia, il nome è
-    # "copy" e il genitore in C è in rotazione. Un piano tracciato, cioè creato
-    # con il wrapper o passato a {#initialize Plane.new} con tracked: true,
-    # resta quindi visibile anche con quel nome. Un piano di nome "copy" creato
-    # con {Notcurses::FFI} e non tracciato viene saltato se è legato al piano in
-    # rotazione, o se è lui la radice in rotazione (in C una radice è genitore
-    # di sé stessa, notcurses.c:631). Con la memoria esaurita il nome del piano
-    # temporaneo può mancare (notcurses.c:622) o non essere leggibile
-    # (notcurses.c:2678), e in quel caso i metodi non lo saltano.
+    # The wrapper recognizes it by three conditions: the wrapper does not track
+    # it, its name is "copy" and its parent in C is being rotated. A tracked
+    # plane, that is, one created with the wrapper or passed to
+    # {#initialize Plane.new} with tracked: true, therefore stays visible even
+    # with that name. A plane named "copy", created with {Notcurses::FFI} and
+    # not tracked, is skipped if it is bound to the plane being rotated, or if
+    # it is itself the root being rotated (in C a root is its own parent,
+    # notcurses.c:631). When memory is exhausted, the name of the temporary
+    # plane can be missing (notcurses.c:622) or not readable (notcurses.c:2678),
+    # and in that case the methods do not skip it.
     #
     # @return [self]
-    # @raise [PlaneError] se la rotazione non è possibile (anche sullo
-    #   stdplane), se il piano è già in rotazione, o se un callback di resize
-    #   lo tocca (il piano resta ridimensionato e vuoto)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the rotation is not possible (also on the
+    #   stdplane), if the plane is already being rotated, or if a resize
+    #   callback touches it (the plane stays resized and empty)
+    # @raise [ClosedError] if the plane is closed
     def rotate_cw
       Guard.run do
         ptr = to_ptr
@@ -1738,14 +1775,14 @@ module Notcurses
       end
     end
 
-    # Ruota il piano di 90° in senso antiorario (+ncplane_rotate_ccw+), con le
-    # stesse regole di {#rotate_cw}.
+    # Rotates the plane by 90° counterclockwise (+ncplane_rotate_ccw+), with the
+    # same rules as {#rotate_cw}.
     #
     # @return [self]
-    # @raise [PlaneError] se la rotazione non è possibile, se il piano è già in
-    #   rotazione o se un callback di resize lo tocca (il piano resta
-    #   ridimensionato e vuoto)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the rotation is not possible, if the plane is
+    #   already being rotated or if a resize callback touches it (the plane
+    #   stays resized and empty)
+    # @raise [ClosedError] if the plane is closed
     def rotate_ccw
       Guard.run do
         ptr = to_ptr
@@ -1758,18 +1795,19 @@ module Notcurses
       end
     end
 
-    # --- cursore ---
+    # --- cursor ---
 
-    # Sposta il cursore del piano (+ncplane_cursor_move_yx+). Il wrapper
-    # controlla la posizione prima della chiamata: il C di 3.0.18 cambia x anche
-    # quando poi rifiuta y.
+    # Moves the cursor of the plane (+ncplane_cursor_move_yx+). The wrapper
+    # checks the position before the call: the C function of 3.0.18 changes x
+    # even when it then rejects y.
     #
-    # @param y [Integer, nil] riga; nil = non cambiarla
-    # @param x [Integer, nil] colonna; nil = non cambiarla
+    # @param y [Integer, nil] row; nil = do not change it
+    # @param x [Integer, nil] column; nil = do not change it
     # @return [self]
-    # @raise [PlaneError] se la posizione risultante è fuori dal piano
-    # @raise [TypeError, ArgumentError] se un argomento non è un int del C né nil
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the resulting position is outside the plane
+    # @raise [TypeError, ArgumentError] if an argument is neither a C int nor
+    #   nil
+    # @raise [ClosedError] if the plane is closed
     def move_cursor(y, x)
       Guard.run do
         ptr = to_ptr
@@ -1782,15 +1820,15 @@ module Notcurses
       end
     end
 
-    # Sposta il cursore rispetto alla posizione attuale
-    # (+ncplane_cursor_move_rel+), con lo stesso controllo di {#move_cursor}.
+    # Moves the cursor relative to its current position
+    # (+ncplane_cursor_move_rel+), with the same check as {#move_cursor}.
     #
-    # @param dy [Integer] righe
-    # @param dx [Integer] colonne
+    # @param dy [Integer] rows
+    # @param dx [Integer] columns
     # @return [self]
-    # @raise [PlaneError] se la posizione finale è fuori dal piano
-    # @raise [TypeError, ArgumentError] se un argomento non è un int del C
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the final position is outside the plane
+    # @raise [TypeError, ArgumentError] if an argument is not a C int
+    # @raise [ClosedError] if the plane is closed
     def move_cursor_rel(dy, dx)
       Guard.run do
         ptr = to_ptr
@@ -1803,9 +1841,9 @@ module Notcurses
       end
     end
 
-    # Porta il cursore in (0, 0) (+ncplane_home+).
+    # Moves the cursor to (0, 0) (+ncplane_home+).
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def home
       Guard.run do
         FFI.ncplane_home(to_ptr)
@@ -1813,47 +1851,48 @@ module Notcurses
       end
     end
 
-    # @return [Array(Integer, Integer)] posizione del cursore [y, x] (+ncplane_cursor_yx+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Array(Integer, Integer)] position of the cursor [y, x] (+ncplane_cursor_yx+)
+    # @raise [ClosedError] if the plane is closed
     def cursor = Guard.run { WriteState.new(to_ptr).cursor }
     alias_method :cursor_yx, :cursor
 
-    # @return [Integer] riga del cursore (+ncplane_cursor_y+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] row of the cursor (+ncplane_cursor_y+)
+    # @raise [ClosedError] if the plane is closed
     def cursor_y = Guard.run { FFI.ncplane_cursor_y(to_ptr) }
 
-    # @return [Integer] colonna del cursore (+ncplane_cursor_x+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Integer] column of the cursor (+ncplane_cursor_x+)
+    # @raise [ClosedError] if the plane is closed
     def cursor_x = Guard.run { FFI.ncplane_cursor_x(to_ptr) }
 
-    # --- contenuto ---
+    # --- content ---
 
-    # Contenuto della cella (y, x) (+ncplane_at_yx+). Sulla metà destra di un
-    # glifo largo restituisce il glifo (con stili e canali della metà
-    # sinistra); su una cella vuota l'EGC e gli stili della cella base, con i
-    # canali della cella. Sulla cella "\n" che notcurses 3.0.18 lascia sotto il
-    # cursore dopo un a capo (putstr su un piano che scorre) restituisce l'EGC
-    # "": il C la disegna come uno spazio, non come la cella base.
+    # Content of the cell (y, x) (+ncplane_at_yx+). On the right half of a wide
+    # glyph it returns the glyph (with the styles and channels of the left
+    # half); on an empty cell, the EGC and the styles of the base cell, with the
+    # channels of the cell. On the "\n" cell that notcurses 3.0.18 leaves under
+    # the cursor after a newline (putstr on a plane that scrolls) it returns the
+    # EGC "": the C code draws that cell as a space, not as the base cell.
     #
-    # Bug di 3.0.18 aggirato: con la metà destra di un glifo largo rimasta da
-    # sola in colonna 0 (dopo un resize o una cancellazione parziale)
-    # +ncplane_at_yx+ può non tornare più; il wrapper cerca da sé la metà
-    # sinistra e, in quel caso, restituisce la cella base.
+    # 3.0.18 bug, worked around: with the right half of a wide glyph left alone
+    # in column 0 (after a resize or a partial erase) +ncplane_at_yx+ may never
+    # return; the wrapper looks for the left half by itself and, in that case,
+    # returns the base cell.
     #
-    # Su un piano con un bitmap (sixel o Kitty) solleva PlaneError, come
-    # {#contents}: +ncplane_at_yx+ restituisce lì la sequenza di escape dello
-    # sprixel, che con Kitty il C libera dopo il disegno (+strdup(NULL)+,
-    # SIGSEGV). Il wrapper riconosce il bitmap dai campi privati del piano (vedi
-    # "Campi privati" nella classe): senza, la chiamata va al C.
+    # On a plane with a bitmap (sixel or Kitty) it raises PlaneError, like
+    # {#contents}: there +ncplane_at_yx+ returns the escape sequence of the
+    # sprixel, which with Kitty the C code frees after drawing it
+    # (+strdup(NULL)+, SIGSEGV). The wrapper recognizes the bitmap from the
+    # private fields of the plane (see "Private fields" in the class): without
+    # them, the call goes to the C code.
     #
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
     # @return [Cell]
-    # @raise [ArgumentError, TypeError] se le coordinate sono fuori dal piano
-    #   o non sono Integer
-    # @raise [PlaneError] se il cursore è oltre l'ultima colonna, se il piano
-    #   ha un bitmap o se la lettura fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError, TypeError] if the coordinates are outside the plane
+    #   or are not Integer
+    # @raise [PlaneError] if the cursor is past the last column, if the plane
+    #   has a bitmap or if the read fails
+    # @raise [ClosedError] if the plane is closed
     def at(y: nil, x: nil)
       Guard.run do
         ptr = to_ptr
@@ -1872,16 +1911,17 @@ module Notcurses
       end
     end
 
-    # Cella base (+ncplane_base+): il contenuto mostrato dove il piano non ha
-    # scritto nulla. ncplane_base copia l'EGC della base nell'egcpool: se il
-    # pool è pieno, con notcurses 3.0.18 il wrapper legge la base dai campi
-    # privati del piano, senza copia, e la lettura riesce lo stesso.
+    # Base cell (+ncplane_base+): the content shown where nothing has been
+    # written on the plane. ncplane_base copies the EGC of the base into the
+    # egcpool: if the pool is full, with notcurses 3.0.18 the wrapper reads the
+    # base from the private fields of the plane, without a copy, and the read
+    # still succeeds.
     #
     # @return [Cell]
-    # @raise [PlaneError] solo con una versione di notcurses diversa dalla
-    #   3.0.18, se l'egcpool del piano (16 MiB) non ha spazio per una copia
-    #   dell'EGC della base
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] only with a version of notcurses other than 3.0.18, if
+    #   the egcpool of the plane (16 MiB) has no room for a copy of the EGC of
+    #   the base
+    # @raise [ClosedError] if the plane is closed
     def base
       Guard.run do
         ptr = to_ptr
@@ -1891,9 +1931,9 @@ module Notcurses
         ensure
           FFI.nccell_release(ptr, cell)
         end
-        # ncplane_base fallisce solo se la copia nel pool non entra (nccell_duplicate, notcurses.c:1575-1577,
-        # render.c:133-139, internal.h:909-926): i 16 byte della base, letti in una volta dai campi privati, e l'EGC
-        # dove sta (ICH-592)
+        # ncplane_base fails only if the copy does not fit in the pool (nccell_duplicate, notcurses.c:1575-1577,
+        # render.c:133-139, internal.h:909-926): the 16 bytes of the base, read all at once from the private fields, and
+        # the EGC where it is (ICH-592)
         st = internals(ptr)
         raise PlaneError, "ncplane_base fallita: l'egcpool del piano (16 MiB) non ha spazio per una copia della base" unless st
 
@@ -1903,59 +1943,59 @@ module Notcurses
       end
     end
 
-    # Imposta la cella base (+ncplane_set_base+).
+    # Sets the base cell (+ncplane_set_base+).
     #
-    # @param egc [String] un solo grapheme cluster ("" = nessun carattere)
-    # @param styles [Integer, Symbol, Array<Symbol>] stili
-    # @param channels [Channels, Integer] colori
+    # @param egc [String] a single grapheme cluster ("" = no character)
+    # @param styles [Integer, Symbol, Array<Symbol>] styles
+    # @param channels [Channels, Integer] colors
     # @return [self]
-    # @raise [PlaneError] se l'egcpool del piano (16 MiB) non ha spazio per
-    #   l'EGC (il messaggio nomina l'egcpool; la base resta com'era), o se
-    #   notcurses rifiuta l'EGC
-    # @raise [CellError] se notcurses divide il grapheme in più caratteri (vedi
-    #   {Cell}): il C terrebbe solo il primo
-    # @raise [TypeError, ArgumentError] se un argomento non è valido (più di un
-    #   grapheme cluster, caratteri di controllo, 16 MiB o più, ...)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the egcpool of the plane (16 MiB) has no room for
+    #   the EGC (the message names the egcpool; the base stays as it was), or if
+    #   notcurses rejects the EGC
+    # @raise [CellError] if notcurses splits the grapheme into more than one
+    #   character (see {Cell}): the C function would keep only the first one
+    # @raise [TypeError, ArgumentError] if an argument is not valid (more than
+    #   one grapheme cluster, control characters, 16 MiB or more, ...)
+    # @raise [ClosedError] if the plane is closed
     def set_base(egc: " ", styles: 0, channels: 0)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         text = Cell.egc!(egc)
         mask = Util.styles_value(styles)
         chans = Util.channels_value(channels)
-        ptr = to_ptr # il puntatore dopo la conversione degli argomenti (ICH-789)
-        # ncplane_set_base tiene il primo pezzo di un grapheme diviso, senza errore (ICH-217); single_egc! divide
-        # anche con l'egcpool pieno
+        ptr = to_ptr # the pointer after the conversion of the arguments (ICH-789)
+        # ncplane_set_base keeps the first piece of a split grapheme, without an error (ICH-217); single_egc! splits
+        # even with a full egcpool
         single_egc!(ptr, text) unless text.ascii_only?
-        # con il pool pieno il C ha già scritto stili e canali e rilasciato l'EGC vecchio (notcurses.h:754-756,
-        # internal.h:1449, 1464)
+        # with a full pool the C function has already written styles and channels and released the old EGC
+        # (notcurses.h:754-756, internal.h:1449, 1464)
         rehearse!(ptr, text) { |copy| FFI.ncplane_set_base(copy, text, mask, chans) }
         Util.check!(FFI.ncplane_set_base(ptr, text, mask, chans), PlaneError, "ncplane_set_base")
         self
       end
     end
 
-    # Testo del piano in una regione, riga dopo riga, senza separatori di riga
-    # e senza le celle vuote; un glifo largo compare una volta (come
-    # +ncplane_contents+). Salta anche la cella "\n" che notcurses 3.0.18
-    # lascia sotto il cursore dopo un a capo (vedi {#at}).
+    # Text of the plane in a region, row by row, without row separators and
+    # without the empty cells; a wide glyph appears once (like
+    # +ncplane_contents+). It also skips the "\n" cell that notcurses 3.0.18
+    # leaves under the cursor after a newline (see {#at}).
     #
-    # Bug di 3.0.18 aggirato: +ncplane_contents+ lascia nell'egcpool del piano
-    # una copia di ogni EGC di più di 4 byte a ogni chiamata (il pool cresce
-    # fino al limite di 16 MiB): il wrapper legge le celle una per una con
-    # +ncplane_at_yx_cell+ e le rilascia. Con il pool pieno quella lettura
-    # fallisce sugli EGC di più di 4 byte: il wrapper li legge con
-    # +ncplane_at_yx+, che non usa il pool, come {#at}.
+    # 3.0.18 bug, worked around: +ncplane_contents+ leaves in the egcpool of the
+    # plane a copy of every EGC of more than 4 bytes at every call (the pool
+    # grows up to the limit of 16 MiB): the wrapper reads the cells one by one
+    # with +ncplane_at_yx_cell+ and releases them. With a full pool that read
+    # fails on the EGCs of more than 4 bytes: the wrapper reads them with
+    # +ncplane_at_yx+, which does not use the pool, like {#at}.
     #
-    # @param y [Integer] prima riga, 0...righe
-    # @param x [Integer] prima colonna, 0...colonne
-    # @param rows [Integer, nil] righe; nil = fino al bordo
-    # @param cols [Integer, nil] colonne; nil = fino al bordo
-    # @return [String] testo UTF-8
-    # @raise [ArgumentError, TypeError] se la regione esce dal piano
-    # @raise [PlaneError] se la lettura fallisce (per esempio su un piano con
-    #   un bitmap)
-    # @raise [ClosedError] se il piano è chiuso
+    # @param y [Integer] first row, 0...rows
+    # @param x [Integer] first column, 0...columns
+    # @param rows [Integer, nil] rows; nil = up to the edge
+    # @param cols [Integer, nil] columns; nil = up to the edge
+    # @return [String] UTF-8 text
+    # @raise [ArgumentError, TypeError] if the region goes outside the plane
+    # @raise [PlaneError] if the read fails (for example on a plane with a
+    #   bitmap)
+    # @raise [ClosedError] if the plane is closed
     def contents(y: 0, x: 0, rows: nil, cols: nil)
       Guard.run do
         ptr = to_ptr
@@ -1969,7 +2009,7 @@ module Notcurses
         begin
           y.upto(y + rows - 1) do |yy|
             x.upto(x + cols - 1) do |xx|
-              # la cella viene riusata: ncplane_at_yx_cell rilascia prima il contenuto precedente
+              # the cell is reused: ncplane_at_yx_cell releases the previous content first
               len = FFI.ncplane_at_yx_cell(ptr, yy, xx, cell)
               if len.negative?
                 out << unpooled_egc(ptr, yy, xx)
@@ -1977,7 +2017,7 @@ module Notcurses
               end
 
               egc = FFI.nccell_extended_gcluster(ptr, cell)
-              out << egc if len.positive? && egc != "\n" # la cella che ncplane_put lascia dopo un a capo
+              out << egc if len.positive? && egc != "\n" # the cell that ncplane_put leaves after a newline
             end
           end
         ensure
@@ -1987,11 +2027,11 @@ module Notcurses
       end
     end
 
-    # Cancella tutto il piano (+ncplane_erase+): celle vuote, cursore in
-    # (0, 0). Restano la cella base, lo stile e i colori del piano.
+    # Erases the whole plane (+ncplane_erase+): empty cells, cursor at (0, 0).
+    # The base cell, the style and the colors of the plane stay.
     #
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def erase
       Guard.run do
         FFI.ncplane_erase(to_ptr)
@@ -1999,19 +2039,19 @@ module Notcurses
       end
     end
 
-    # Cancella un rettangolo di celle (+ncplane_erase_region+), dalla cella
-    # (y, x) compresa verso destra e verso il basso, tagliato al bordo. Le
-    # celle tornano vuote con stile e colori di default. Se la regione copre
-    # solo metà di un glifo largo, anche l'altra metà diventa una cella vuota.
+    # Erases a rectangle of cells (+ncplane_erase_region+), from the cell (y, x)
+    # included, to the right and downward, cut at the edge. The cells become
+    # empty again, with the default style and colors. If the region covers only
+    # half of a wide glyph, the other half becomes an empty cell too.
     #
-    # @param y [Integer] riga di partenza, 0...righe
-    # @param x [Integer] colonna di partenza, 0...colonne
-    # @param rows [Integer] righe da cancellare, >= 1
-    # @param cols [Integer] colonne da cancellare, >= 1
+    # @param y [Integer] starting row, 0...rows
+    # @param x [Integer] starting column, 0...columns
+    # @param rows [Integer] rows to erase, >= 1
+    # @param cols [Integer] columns to erase, >= 1
     # @return [self]
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [PlaneError] se la cancellazione fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [PlaneError] if the erase fails
+    # @raise [ClosedError] if the plane is closed
     def erase_region(y, x, rows, cols)
       Guard.run do
         ptr = to_ptr
@@ -2027,59 +2067,59 @@ module Notcurses
       end
     end
 
-    # Fonde questo piano sopra dst (+ncplane_mergedown_simple+): dst prende il
-    # risultato del render dei due piani nelle loro posizioni (alpha, cella
-    # base, ...); questo piano non cambia.
+    # Merges this plane down onto dst (+ncplane_mergedown_simple+): dst takes
+    # the result of the render of the two planes at their positions (alpha, base
+    # cell, ...); this plane does not change.
     #
-    # Bug di 3.0.18: +ncplane_mergedown+ ignora la regione che riceve, quindi
-    # il wrapper offre solo la fusione completa; lascia anche la metà destra
-    # dei glifi larghi di dst con larghezza 0, e il wrapper riscrive quei glifi
-    # (il cursore di dst non cambia). Per trovarli legge ogni cella di dst: su
-    # un piano grande (per esempio 50x200) la fusione costa qualche
-    # millisecondo invece di una frazione. La lettura (+ncplane_at_yx_cell+)
-    # copia l'EGC nell'egcpool di dst e fallisce se il pool è pieno (16 MiB;
-    # solo per gli EGC di più di 4 byte): quei glifi il wrapper li riscrive
-    # leggendo l'EGC con +ncplane_at_yx+, che non usa il pool, con gli stili e
-    # i colori della cella. Se nemmeno questa riscrittura riesce, le due metà
-    # del glifo diventano celle vuote.
+    # 3.0.18 bugs: +ncplane_mergedown+ ignores the region that it receives, so
+    # the wrapper offers only the complete merge; it also leaves the right half
+    # of the wide glyphs of dst with width 0, and the wrapper rewrites those
+    # glyphs (the cursor of dst does not change). To find them it reads every
+    # cell of dst: on a large plane (for example 50x200) the merge costs a few
+    # milliseconds instead of a fraction of one. The read (+ncplane_at_yx_cell+)
+    # copies the EGC into the egcpool of dst and fails if the pool is full (16
+    # MiB; only for EGCs of more than 4 bytes): the wrapper rewrites those
+    # glyphs by reading the EGC with +ncplane_at_yx+, which does not use the
+    # pool, with the styles and the colors of the cell. If this rewrite does not
+    # succeed either, the two halves of the glyph become empty cells.
     #
-    # Una metà sinistra orfana di src (un glifo largo tagliato da un resize)
-    # seguita da un glifo: notcurses disegnerebbe il glifo largo intero, sopra
-    # il glifo dopo. Durante la fusione il wrapper la cambia in uno spazio con
-    # gli stessi stili e colori (src torna com'era dopo): dst mostra lo spazio
-    # e il glifo, con i colori composti come nelle altre celle. Senza i campi
-    # privati il glifo largo resta intero.
+    # An orphaned left half in src (a wide glyph cut by a resize) followed by a
+    # glyph: notcurses would draw the whole wide glyph, over the glyph that
+    # follows. During the merge the wrapper changes the half into a space with
+    # the same styles and colors (afterwards src is again as it was): dst shows
+    # the space and the glyph, with the colors composed as in the other cells.
+    # Without the private fields the wide glyph stays whole.
     #
-    # +ncplane_mergedown+ copia anche ogni EGC di più di 4 byte nell'egcpool di
-    # dst senza rilasciare le copie vecchie: il pool cresceva a ogni fusione e,
-    # al limite di 16 MiB, le celle di dst restavano vuote senza errore. Il
-    # wrapper rilascia le copie vecchie, che legge dai campi privati di dst con
-    # le condizioni di "Campi privati" nella classe (altrimenti il pool cresce
-    # come prima). Durante la fusione le copie vecchie e quelle nuove stanno
-    # insieme nel pool: se le nuove non entrano (EGC di dst per più di circa
-    # 8 MiB), il wrapper annulla la fusione e solleva PlaneError. Questi
-    # controlli raddoppiano circa il costo: su un piano 50x200 la fusione
-    # passa da circa 5 a circa 11 ms, e la ricerca delle metà sinistre orfane
-    # di src la porta a circa 15 ms.
+    # +ncplane_mergedown+ also copies every EGC of more than 4 bytes into the
+    # egcpool of dst without releasing the old copies: the pool grew at every
+    # merge and, at the limit of 16 MiB, the cells of dst were left empty
+    # without an error. The wrapper releases the old copies, which it reads from
+    # the private fields of dst under the conditions of "Private fields" in the
+    # class (otherwise the pool grows as before). During the merge the old
+    # copies and the new ones are in the pool together: if the new ones do not
+    # fit (more than about 8 MiB of EGCs in dst), the wrapper undoes the merge
+    # and raises PlaneError. These checks roughly double the cost: on a 50x200
+    # plane the merge goes from about 5 to about 11 ms, and the search for the
+    # orphaned left halves of src brings it to about 15 ms.
     #
-    # Un gestore +trap+ non deve cambiare dst né src durante merge_down (notcurses
-    # non è rientrante). Il wrapper rilegge dst prima di rilasciare o
-    # ripristinare, ma questo restringe le finestre, non le chiude: un trap
-    # gira anche al ritorno dei metodi C. La fusione può restare a metà
-    # (copie vecchie nel pool, PlaneError anche con spazio nel pool) e il
-    # processo può andare in crash.
+    # A +trap+ handler must not change dst or src during merge_down (notcurses
+    # is not reentrant). The wrapper reads dst again before it releases or
+    # restores anything, but this narrows the windows, it does not close them: a
+    # trap also runs on return from the C methods. The merge can be left half
+    # done (old copies in the pool, PlaneError even with room in the pool) and
+    # the process can crash.
     #
-    # Se dst ha fatto scroll, le sue righe restano nell'ordine che si vede
-    # (vedi "Righe dopo uno scroll" nella classe).
+    # If dst has scrolled, its rows stay in the visible order (see
+    # "Rows after a scroll" in the class).
     #
-    # @param dst [Plane] piano di destinazione, della stessa pila
+    # @param dst [Plane] destination plane, of the same pile
     # @return [self]
-    # @raise [PlaneError] se dst è il piano stesso o sta in un'altra pila, se
-    #   la fusione fallisce (per esempio con un bitmap), o se l'egcpool di dst
-    #   non ha spazio per copiare i suoi EGC (dst non cambia; se un gestore
-    #   trap ha cambiato dst durante la fusione, alcune celle restano vuote)
-    # @raise [TypeError] se dst non è un Plane
-    # @raise [ClosedError] se uno dei piani è chiuso
+    # @raise [PlaneError] if dst is the plane itself or is in another pile, if
+    #   the merge fails (for example with a bitmap), or if the egcpool of dst
+    #   has no room to copy its EGCs (dst does not change; if a trap handler has
+    #   changed dst during the merge, some cells are left empty)
+    # @raise [TypeError] if dst is not a Plane
+    # @raise [ClosedError] if one of the planes is closed
     def merge_down(dst)
       Guard.run do
         ptr = to_ptr
@@ -2087,26 +2127,29 @@ module Notcurses
         raise PlaneError, "merge_down: dst è il piano stesso" if target.address == ptr.address
         raise PlaneError, "merge_down: dst è in un'altra pila" unless FFI.ncpile_top(ptr).address == FFI.ncpile_top(target).address
 
-        # un'eccezione asincrona fra il rilascio e il ripristino lascerebbe celle con EGC già rilasciati; i gestori
-        # trap girano comunque: i controlli di release_unused! e undo_merge! rileggono dst prima di toccarlo
+        # an asynchronous exception between the release and the restore would leave cells with EGCs already released;
+        # the trap handlers run anyway: the checks of release_unused! and undo_merge! read dst again before they touch
+        # it
         lost = Thread.handle_interrupt(Object => :never) do
           old = (st = internals(target)) && fb_bytes(st)
           top = st && st[:logrow]
           blanked = blank_orphan_lefts!(ptr)
           begin
             Util.check!(FFI.ncplane_mergedown_simple(ptr, target), PlaneError, "ncplane_mergedown_simple")
-            # il C ha scritto il framebuffer nuovo dalla riga 0, nell'ordine che si vede, e ha lasciato logrow
-            # (render.c:596-603) (ICH-214); il C fallisce solo prima di cambiare il framebuffer (render.c:521-590)
+            # the C function has written the new framebuffer from row 0, in the visible order, and has left logrow as it
+            # was (render.c:596-603) (ICH-214); the C function fails only before it changes the framebuffer
+            # (render.c:521-590)
             st[:logrow] = 0 if st
           ensure
             blanked.each { |cell, bytes| cell.write_bytes(bytes) }
           end
-          # il C ha copiato ogni EGC nel framebuffer nuovo e ha liberato quello vecchio senza rilasciarli (ICH-482)
+          # the C function has copied every EGC into the new framebuffer and has freed the old one without releasing its
+          # EGCs (ICH-482)
           st = old && internals(target)
           fresh = st && fb_bytes(st)
           if fresh && lost_egc?(fresh, st[:lenx])
             if undo_merge!(target, st, old, fresh)
-              st[:logrow] = top # il framebuffer di prima torna con la sua riga in cima
+              st[:logrow] = top # the previous framebuffer comes back with its own top row
               :undone
             else
               :lost
@@ -2119,19 +2162,19 @@ module Notcurses
         raise PlaneError, "merge_down: l'egcpool di dst non ha spazio per copiare i suoi EGC (dst non è cambiato)" if lost == :undone
 
         restore_wide_glyphs!(target)
-        # glifi larghi nuovi senza le scritture: un resize del C li può tagliare a dimensioni già controllate
+        # new wide glyphs that did not go through the writes: a C resize can cut them at a size already checked
         @context.tracked_plane(target.address)&.cut_glyphs_cols = nil
         raise PlaneError, "merge_down: l'egcpool di dst non ha spazio per copiare i suoi EGC (celle di dst vuote)" if lost
         self
       end
     end
 
-    # Converte in grigio i colori delle celle (+ncplane_greyscale+). I colori
-    # di default e di palette diventano RGB espliciti (un default diventa
-    # nero); la cella base e i colori del piano non cambiano.
+    # Converts the colors of the cells to grayscale (+ncplane_greyscale+).
+    # Default and palette colors become explicit RGB (a default color becomes
+    # black); the base cell and the colors of the plane do not change.
     #
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def greyscale
       Guard.run do
         FFI.ncplane_greyscale(to_ptr)
@@ -2139,26 +2182,28 @@ module Notcurses
       end
     end
 
-    # --- immagini ---
+    # --- images ---
 
-    # Converte una regione del piano in pixel RGBA (+ncplane_as_rgba+),
-    # leggendo ogni cella come un glifo del blitter: ogni cella deve contenere
-    # uno spazio o un blocco del blitter (un altro carattere, o una cella mai
-    # scritta con la base vuota, fanno fallire la conversione). Le celle con
-    # alpha non opaco danno pixel trasparenti (0). Senza argomenti converte
-    # tutto il piano; le regole della regione sono quelle di {Visual.from_plane}.
+    # Converts a region of the plane into RGBA pixels (+ncplane_as_rgba+),
+    # reading each cell as a glyph of the blitter: each cell must contain a
+    # space or a block of the blitter (another character, or a cell never
+    # written when the base cell is empty, makes the conversion fail). The cells
+    # whose alpha is not opaque give transparent pixels (0). Without arguments
+    # it converts the whole plane; the rules of the region are those of
+    # {Visual.from_plane}.
     #
-    # @param blitter [Symbol, Integer] blitter di lettura (non :pixel né :default;
-    #   :four_by_one e :eight_by_one, solo per i plot, sollevano ArgumentError)
-    # @param y [Integer, nil] riga di partenza, >= 0; nil = riga del cursore
-    # @param x [Integer, nil] colonna di partenza, >= 0; nil = colonna del cursore
-    # @param rows [Integer, nil] righe, >= 1; nil = fino al bordo
-    # @param cols [Integer, nil] colonne, >= 1; nil = fino al bordo
-    # @return [Array(String, Integer, Integer)] [pixel RGBA (BINARY, 4 byte per
-    #   pixel, riga dopo riga), altezza in pixel, larghezza in pixel]
-    # @raise [PlaneError] se la conversione fallisce
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @param blitter [Symbol, Integer] blitter used for the read (not :pixel or
+    #   :default; :four_by_one and :eight_by_one, only for plots, raise
+    #   ArgumentError)
+    # @param y [Integer, nil] starting row, >= 0; nil = row of the cursor
+    # @param x [Integer, nil] starting column, >= 0; nil = column of the cursor
+    # @param rows [Integer, nil] rows, >= 1; nil = up to the edge
+    # @param cols [Integer, nil] columns, >= 1; nil = up to the edge
+    # @return [Array(String, Integer, Integer)] [RGBA pixels (BINARY, 4 bytes
+    #   per pixel, row by row), height in pixels, width in pixels]
+    # @raise [PlaneError] if the conversion fails
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ClosedError] if the plane is closed
     def as_rgba(blitter, y: 0, x: 0, rows: nil, cols: nil)
       Guard.run do
         ptr = to_ptr
@@ -2182,42 +2227,44 @@ module Notcurses
       end
     end
 
-    # Disegna un codice QR da (0, 0) del piano (+ncplane_qrcode+), in un'area
-    # di al massimo rows x cols celle. Il cursore deve essere in (0, 0).
+    # Draws a QR code from (0, 0) of the plane (+ncplane_qrcode+), in an area of
+    # at most rows x cols cells. The cursor must be at (0, 0).
     #
-    # La build di notcurses senza qrcodegen (per esempio quella di Arch Linux)
-    # ha solo uno stub che fallisce: in quel caso una chiamata che supera i
-    # controlli degli argomenti e del cursore solleva sempre PlaneError.
+    # A build of notcurses without qrcodegen (for example the one of Arch Linux)
+    # has only a stub that fails: in that case a call that passes the checks of
+    # the arguments and of the cursor always raises PlaneError.
     #
-    # Glifi larghi (ICH-488): il C disegna il codice con il blitter :half, che
-    # scrive ogni cella da sola, e su una metà di un glifo largo lascerebbe
-    # l'altra metà orfana. Il wrapper svuota l'altra metà, che diventa una
-    # cella vuota, come {Visual.blit_rgba}. Il controllo legge i glifi larghi
-    # nelle rows x cols celle da (0, 0): il costo è proporzionale a quell'area.
+    # Wide glyphs (ICH-488): the C function draws the code with the :half
+    # blitter, which writes each cell on its own, and on one half of a wide
+    # glyph it would leave the other half orphaned. The wrapper clears the other
+    # half, which becomes an empty cell, like {Visual.blit_rgba}. The check
+    # reads the wide glyphs in the rows x cols cells from (0, 0): the cost is
+    # proportional to that area.
     #
-    # Cursore (ICH-542): il C di 3.0.18 usa la posizione del cursore come
-    # indice del proprio buffer di pixel (fill.c:612-616). Con il cursore fuori
-    # da (0, 0) scrive oltre il buffer e corrompe la heap, e disegna comunque
-    # il codice da (0, 0) del piano (fill.c:625-629). Il wrapper solleva
-    # ArgumentError prima della chiamata C. Muovi il cursore in (0, 0) prima
-    # della chiamata; per un codice in un'altra posizione disegnalo su un piano
-    # figlio ({#create_child} con y: e x:).
+    # Cursor (ICH-542): the C function of 3.0.18 uses the position of the cursor
+    # as an index into its own pixel buffer (fill.c:612-616). With the cursor
+    # away from (0, 0) it writes past the buffer and corrupts the heap, and it
+    # still draws the code from (0, 0) of the plane (fill.c:625-629). The
+    # wrapper raises ArgumentError before the C call. Move the cursor to (0, 0)
+    # before the call; for a code in another position, draw it on a child plane
+    # ({#create_child} with y: and x:).
     #
-    # @param data [String] byte da codificare, non vuoto
-    # @param rows [Integer] righe disponibili, >= 1
-    # @param cols [Integer] colonne disponibili, >= 1
-    # @return [Array(Integer, Integer, Integer)] [versione del QR, righe e
-    #   colonne usate]
-    # @raise [PlaneError] se il codice non entra nell'area, o senza qrcodegen
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ArgumentError] se il cursore non è in (0, 0)
-    # @raise [ClosedError] se il piano è chiuso
+    # @param data [String] bytes to encode, not empty
+    # @param rows [Integer] available rows, >= 1
+    # @param cols [Integer] available columns, >= 1
+    # @return [Array(Integer, Integer, Integer)] [version of the QR code, rows
+    #   and columns used]
+    # @raise [PlaneError] if the code does not fit in the area, or without
+    #   qrcodegen
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ArgumentError] if the cursor is not at (0, 0)
+    # @raise [ClosedError] if the plane is closed
     def qrcode(data, rows:, cols:)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         raise TypeError, "data deve essere String, non #{Util.class_name(data)}" unless String === data
 
-        # copia del core: empty?, b e bytesize non sono metodi di una sottoclasse di String (ICH-789)
+        # core copy: empty?, b and bytesize are not methods of a String subclass (ICH-789)
         copy = String.new(data)
         raise ArgumentError, "data non può essere vuoto" if copy.empty?
 
@@ -2229,17 +2276,17 @@ module Notcurses
         size = bytes.bytesize
         buf = ::FFI::MemoryPointer.new(:uchar, size)
         buf.put_bytes(0, bytes)
-        # il C indicizza il proprio buffer di square x square pixel con il cursore (fill.c:612-616): fuori da
-        # (0, 0) scrive (y * square + x) * 4 byte oltre il buffer. Il puntatore si rilegge dopo la copia core dei
-        # dati (ICH-789): da qui al C non gira altro codice dell'utente
+        # the C function indexes its own buffer of square x square pixels with the cursor (fill.c:612-616): away from
+        # (0, 0) it writes (y * square + x) * 4 bytes past the buffer. The pointer is read again after the core copy of
+        # the data (ICH-789): from here to the C call no other user code runs
         ptr = to_ptr
         cy, cx = WriteState.new(ptr).cursor
         unless cy.zero? && cx.zero?
           raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
                                "Usa move_cursor(0, 0), oppure un piano figlio per un codice in un'altra posizione"
         end
-        # il C disegna il codice da (0, 0) (fill.c:625-629), in al massimo rows x cols celle; il codice può
-        # essere più piccolo: il controllo copre anche l'interno
+        # the C function draws the code from (0, 0) (fill.c:625-629), in at most rows x cols cells; the code can be
+        # smaller: the check also covers the inside
         version = keeping_glyphs_whole(0, 0, rows, cols, all: true) do
           FFI.ncplane_qrcode(ptr, ymax, xmax, buf, size)
         end
@@ -2248,95 +2295,97 @@ module Notcurses
       end
     end
 
-    # --- testo ---
+    # --- text ---
 
-    # Scrive un testo dal cursore, o da (y, x), con lo stile e i colori del
-    # piano (+ncplane_putstr_yx+, +ncplane_putstr+, +ncplane_putstr_stained+).
-    # Il cursore avanza dopo il testo. Sui piani che scorrono il testo va a capo
-    # e "\n" passa alla riga successiva (sullo stdplane ogni a capo esegue anche
-    # un render, che rilascia il GVL se nessun altro thread Ruby sta
-    # calcolando: vedi release_gvl: di {Context#initialize}); con l'autogrow il
-    # piano cresce.
+    # Writes a text from the cursor, or from (y, x), with the style and the
+    # colors of the plane (+ncplane_putstr_yx+, +ncplane_putstr+,
+    # +ncplane_putstr_stained+). The cursor moves past the text. On planes that
+    # scroll the text wraps and "\n" goes to the next row (on the stdplane each
+    # wrap or newline also runs a render, which releases the GVL if no other
+    # Ruby thread is computing: see release_gvl: of {Context#initialize}); with
+    # autogrow the plane grows.
     #
-    # Eccezioni asincrone (Thread#raise, Thread#kill, Timeout, Ctrl-C): il C
-    # scrive un EGC per chiamata, e l'eccezione può arrivare fra due EGC; il
-    # testo resta scritto fino a lì, con il cursore dopo l'ultimo EGC
-    # scritto. Sullo stdplane che scorre, durante il render senza GVL di un a
-    # capo l'eccezione arriva appena quella chiamata torna, subito dopo l'EGC
-    # che va a capo, e il frame arriva intero al terminale. Per scrivere tutto
-    # il testo prima dell'eccezione:
-    # Thread.handle_interrupt(Object => :never) { plane.putstr(text) } (su
-    # Ruby 3.1-3.3 l'Interrupt di un segnale non si rinvia).
+    # Asynchronous exceptions (Thread#raise, Thread#kill, Timeout, Ctrl-C): the
+    # C code writes one EGC per call, and the exception can arrive between two
+    # EGCs; the text stays written up to there, with the cursor after the last
+    # EGC written. On the scrolling stdplane, during the render without the GVL
+    # of a wrap or newline, the exception arrives as soon as that call returns,
+    # right after the EGC that goes to the next row, and the whole frame reaches
+    # the terminal. To write the whole text before the exception:
+    # Thread.handle_interrupt(Object => :never) { plane.putstr(text) } (on Ruby
+    # 3.1-3.3 the Interrupt of a signal is not deferred).
     #
-    # Il wrapper controlla il testo prima della chiamata, così il piano non
-    # resta scritto a metà:
-    # - su un piano che non scorre e non cresce il testo deve entrare nella
-    #   riga, dalla colonna di partenza;
-    # - con x: o align: il primo carattere deve entrare nella riga (su un piano
-    #   che scorre il C di 3.0.18 scriverebbe fuori dalla riga);
-    # - TAB rifiutati: con un TAB nell'ultima colonna il C scrive fuori dalla
-    #   riga (espandili prima, per esempio con String#gsub);
-    # - caratteri rifiutati se notcurses li scrive come un EGC di larghezza zero
-    #   (U+200B, un segno combinante isolato, il keycap U+20E3 di "1️⃣", le
-    #   vocali hangul separate, i riempitivi hangul U+3164 e U+FFA0): quando li
-    #   scrive nella riga, il C li mette in una cella propria, che
-    #   {Notcurses.strwidth} non conta; con il cursore a fine riga li rifiuta
-    #   dopo aver scritto il testo che li precede; U+2028 e U+2029 (il C li
-    #   tronca a un byte). Il controllo fa
-    #   dividere al C i pezzi che la scrittura gli passa, che seguono i
-    #   grapheme cluster di Ruby: un grapheme di più di 4 byte va al C da solo.
-    #   Così lo stesso testo può avere un esito diverso fra versioni di Ruby:
-    #   "a\u0897\u0300" si scrive su Ruby 4.0, dove è un grapheme solo, ed è
-    #   rifiutato su Ruby 3.1-3.4, che non conoscono U+0897 e lo staccano
-    #   dalla "a";
-    # - un indicatore regionale da solo: notcurses lo conta largo 1 colonna,
-    #   Ghostty 1.4 e Kitty 0.51 lo disegnano largo 2, e il testo dopo si
-    #   sposta sullo schermo. Una bandiera (due indicatori) si scrive in due
-    #   celle larghe 1: Ghostty e Kitty la disegnano larga 2, un terminale che
-    #   non raggruppa i grapheme (libghostty-vt senza il modo 2027) larga 4.
+    # The wrapper checks the text before the call, so that the plane is not left
+    # half written:
+    # - on a plane that neither scrolls nor grows the text must fit in the row,
+    #   from the starting column;
+    # - with x: or align: the first character must fit in the row (on a plane
+    #   that scrolls the C function of 3.0.18 would write outside the row);
+    # - TABs are rejected: with a TAB in the last column the C function writes
+    #   outside the row (expand them first, for example with String#gsub);
+    # - characters are rejected if notcurses writes them as a zero-width EGC
+    #   (U+200B, an isolated combining mark, the keycap U+20E3 of "1️⃣",
+    #   separate Hangul vowels, the Hangul fillers U+3164 and U+FFA0): when it
+    #   writes them in the row, the C function puts them in a cell of their own,
+    #   which {Notcurses.strwidth} does not count; with the cursor at the end of
+    #   the row it rejects them after it has written the text before them;
+    #   U+2028 and U+2029 are rejected too (the C function truncates them to one
+    #   byte). The check makes the C code split the pieces that the write passes
+    #   to it, which follow the grapheme clusters of Ruby: a grapheme of more
+    #   than 4 bytes goes to C on its own. So the same text can have a different
+    #   outcome between versions of Ruby: "a\u0897\u0300" is written on Ruby
+    #   4.0, where it is a single grapheme, and is rejected on Ruby 3.1-3.4,
+    #   which do not know U+0897 and detach it from the "a";
+    # - a lone regional indicator is rejected: notcurses counts it as 1 column
+    #   wide, Ghostty 1.4 and Kitty 0.51 draw it 2 columns wide, and the text
+    #   after it shifts on the screen. A flag (two indicators) is written in two
+    #   cells of width 1: Ghostty and Kitty draw it 2 columns wide, a terminal
+    #   that does not group the graphemes (libghostty-vt without mode 2027)
+    #   draws it 4 columns wide.
     #
-    # Kitty 0.51 disegna largo 1 colonna un coniugato indiano ("क्ष") che
-    # notcurses e Ghostty 1.4 contano largo 2: su Kitty il testo dopo si sposta
-    # a sinistra e una scrittura successiva lascia residui. Il wrapper non
-    # cambia il testo: su Kitty scrivi il testo di {Notcurses.break_conjuncts}.
+    # Kitty 0.51 draws an Indic conjunct ("क्ष") 1 column wide, but notcurses
+    # and Ghostty 1.4 count it as 2 columns wide: on Kitty the text after it
+    # shifts to the left and a later write leaves remnants. The wrapper does not
+    # change the text: on Kitty, write the text returned by
+    # {Notcurses.break_conjuncts}.
     #
-    # Bug di 3.0.18 aggirati:
-    # - dopo uno ZWJ (U+200D) il C unisce tutto il resto del testo allo stesso
-    #   carattere; il wrapper spezza il testo dopo ogni grapheme cluster con
-    #   uno ZWJ;
-    # - dopo una riga piena il cursore resta oltre l'ultima colonna, e lì il C
-    #   esegue "\n" con due a capo (notcurses.c:1891 e 1906), lasciando una
-    #   riga vuota; il wrapper porta prima il cursore sull'ultima colonna, così
-    #   "\n" passa sempre alla riga successiva.
+    # 3.0.18 bugs, worked around:
+    # - after a ZWJ (U+200D) the C function joins the whole rest of the text to
+    #   the same character; the wrapper splits the text after each grapheme
+    #   cluster that has a ZWJ;
+    # - after a full row the cursor stays past the last column, and there the C
+    #   function runs "\n" as two newlines (notcurses.c:1891 and 1906), which
+    #   leaves an empty row; the wrapper first moves the cursor to the last
+    #   column, so that "\n" always goes to the next row.
     #
-    # @param text [String] testo UTF-8 senza caratteri di controllo, tranne
-    #   "\n" sui piani che scorrono
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @param align [Symbol, nil] :left, :center o :right: allinea il testo
-    #   nella riga, al posto di x: (senza "\n")
-    # @param stained [Boolean] true = ogni carattere prende stile e colori
-    #   della cella che sostituisce (senza "\n"; il testo deve entrare nella
-    #   riga)
-    # @return [Integer] colonne scritte ("\n" vale 1)
-    # @raise [ArgumentError, TypeError] se un argomento non è valido (caratteri
-    #   rifiutati, coordinate fuori dal piano, x: insieme ad align:), o se
-    #   notcurses caricherebbe un pezzo del testo come un carattere di 16 MiB
-    #   o più, che non entra nell'egcpool di nessun piano (prima di scrivere;
-    #   un testo più lungo in pezzi più corti si scrive)
-    # @raise [PlaneError] se il testo non entra nel piano, se l'egcpool del
-    #   piano (16 MiB) non ha spazio per un EGC di più di 4 byte del testo (il
-    #   C scrive gli EGC prima e si ferma lì; il glifo dove si ferma e il
-    #   cursore restano com'erano; il messaggio nomina l'egcpool e l'EGC), o
-    #   se notcurses rifiuta la scrittura (per esempio su un piano con un
-    #   bitmap)
-    # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
-    #   che prima della scrittura lo porta alle dimensioni del terminale
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
-    # @raise [Exception] l'eccezione di un callback Ruby di resize (crescita
-    #   per autogrow, render dello stdplane che scorre)
-    # @raise [ClosedError] se il piano è chiuso
+    # @param text [String] UTF-8 text without control characters, except "\n" on
+    #   planes that scroll
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @param align [Symbol, nil] :left, :center or :right: aligns the text in
+    #   the row, instead of x: (without "\n")
+    # @param stained [Boolean] true = each character takes the style and the
+    #   colors of the cell that it replaces (without "\n"; the text must fit in
+    #   the row)
+    # @return [Integer] columns written ("\n" counts as 1)
+    # @raise [ArgumentError, TypeError] if an argument is not valid (rejected
+    #   characters, coordinates outside the plane, x: together with align:), or
+    #   if notcurses would load a piece of the text as a character of 16 MiB or
+    #   more, which does not fit in the egcpool of any plane (before writing; a
+    #   longer text in shorter pieces is written)
+    # @raise [PlaneError] if the text does not fit in the plane, if the egcpool
+    #   of the plane (16 MiB) has no room for an EGC of more than 4 bytes of the
+    #   text (the C function writes the EGCs before it and stops there; the
+    #   glyph where it stops and the cursor stay as they were; the message names
+    #   the egcpool and the EGC), or if notcurses rejects the write (for example
+    #   on a plane with a bitmap)
+    # @raise [RenderError] on a scrolling stdplane, if the render that brings it
+    #   to the size of the terminal before the write fails
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
+    #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback (growth with
+    #   autogrow, render of the scrolling stdplane)
+    # @raise [ClosedError] if the plane is closed
     def putstr(text, y: nil, x: nil, align: nil, stained: false)
       Guard.run do
         ptr = to_ptr
@@ -2352,49 +2401,49 @@ module Notcurses
       end
     end
 
-    # Scrive un testo formattato con Kernel#format (il printf del C non si
-    # chiama da Ruby: niente formati C né va_list). Stessi controlli di
-    # {#putstr}.
+    # Writes a text formatted with Kernel#format (the C printf cannot be called
+    # from Ruby: no C formats and no va_list). Same checks as {#putstr}.
     #
-    # @param fmt [String] formato di Kernel#format
-    # @param args [Array] argomenti del formato
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @param align [Symbol, nil] :left, :center o :right, al posto di x:
-    # @param stained [Boolean] come in {#putstr}
-    # @return [Integer] colonne scritte
-    # @raise [ArgumentError, TypeError] se il formato o un argomento non sono
-    #   validi
-    # @raise [PlaneError, RenderError, TerminalTooSmallError] come {#putstr}
-    # @raise [ClosedError] se il piano è chiuso
+    # @param fmt [String] format of Kernel#format
+    # @param args [Array] arguments of the format
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @param align [Symbol, nil] :left, :center or :right, instead of x:
+    # @param stained [Boolean] as in {#putstr}
+    # @return [Integer] columns written
+    # @raise [ArgumentError, TypeError] if the format or an argument is not
+    #   valid
+    # @raise [PlaneError, RenderError, TerminalTooSmallError] as in {#putstr}
+    # @raise [ClosedError] if the plane is closed
     def printf(fmt, *args, y: nil, x: nil, align: nil, stained: false)
       putstr(Kernel.format(fmt, *args), y: y, x: x, align: align, stained: stained)
     end
 
-    # Scrive un solo carattere (grapheme cluster) dal cursore, o da (y, x),
-    # con lo stile e i colori del piano (+ncplane_putegc_yx+,
-    # +ncplane_putegc_stained+). Stessi controlli di {#putstr}; per andare a
-    # capo usa putstr("\n"). Sullo stdplane che scorre l'a capo automatico
-    # rilascia il GVL come in {#putstr}.
+    # Writes a single character (grapheme cluster) at the cursor, or at (y, x),
+    # with the style and the colors of the plane (+ncplane_putegc_yx+,
+    # +ncplane_putegc_stained+). Same checks as {#putstr}; to go to the next row
+    # use putstr("\n"). On the scrolling stdplane the automatic wrap releases
+    # the GVL as in {#putstr}.
     #
-    # @param egc [String, Integer] un grapheme cluster, o un codepoint Unicode
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @param stained [Boolean] true = prende stile e colori della cella che
-    #   sostituisce
-    # @return [Integer] colonne scritte
-    # @raise [ArgumentError, TypeError, RangeError] se egc non è un solo
-    #   grapheme cluster stampabile, se occupa 16 MiB o più (non entra
-    #   nell'egcpool di nessun piano), o se le coordinate sono fuori dal piano
-    # @raise [CellError] se notcurses divide il grapheme in più caratteri (per
-    #   esempio una bandiera)
-    # @raise [PlaneError] se il carattere non entra nel piano, se l'egcpool
-    #   del piano (16 MiB) non ha spazio per l'EGC (il piano non cambia), o se
-    #   notcurses rifiuta la scrittura
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
-    # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [ClosedError] se il piano è chiuso
+    # @param egc [String, Integer] a grapheme cluster, or a Unicode codepoint
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @param stained [Boolean] true = takes the style and the colors of the cell
+    #   that it replaces
+    # @return [Integer] columns written
+    # @raise [ArgumentError, TypeError, RangeError] if egc is not a single
+    #   printable grapheme cluster, if it takes 16 MiB or more (it does not fit
+    #   in the egcpool of any plane), or if the coordinates are outside the
+    #   plane
+    # @raise [CellError] if notcurses splits the grapheme into more than one
+    #   character (for example a flag)
+    # @raise [PlaneError] if the character does not fit in the plane, if the
+    #   egcpool of the plane (16 MiB) has no room for the EGC (the plane does
+    #   not change), or if notcurses rejects the write
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
+    #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback
+    # @raise [ClosedError] if the plane is closed
     def putegc(egc, y: nil, x: nil, stained: false)
       Guard.run do
         ptr = to_ptr
@@ -2404,7 +2453,7 @@ module Notcurses
         rc = with_glyph_kept(ptr, text, ty, tx, state, width: cols, single: true) do
           if stained then FFI.ncplane_putegc_stained(ptr, text, nil)
           elsif egc_line_break?(text, tx, state, cols)
-            # senza GVL un altro thread può cambiare la String dell'utente: il C ne legge una copia
+            # without the GVL another thread can change the user String: the C code reads a copy of it
             line_break_call do |free|
               free ? FFI.ncplane_putegc_yx_nogvl(ptr, ty, tx, text.dup, nil) : FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
             end
@@ -2419,30 +2468,30 @@ module Notcurses
       end
     end
 
-    # Scrive una cella dal cursore, o da (y, x), con lo stile e i colori della
-    # cella (+ncplane_putc_yx+). Una cella vuota ("") lascia una cella
-    # trasparente. Stessi controlli di posizione di {#putstr}. Sullo stdplane
-    # che scorre l'a capo automatico rilascia il GVL come in {#putstr}.
+    # Writes a cell at the cursor, or at (y, x), with the style and the colors
+    # of the cell (+ncplane_putc_yx+). An empty cell ("") leaves a transparent
+    # cell. Same position checks as {#putstr}. On the scrolling stdplane the
+    # automatic wrap releases the GVL as in {#putstr}.
     #
     # @param cell [Cell]
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @return [Integer] colonne occupate (1 per una cella vuota)
-    # @raise [TypeError] se cell non è una Cell
-    # @raise [ArgumentError] se le coordinate sono fuori dal piano
-    # @raise [CellError] se notcurses non accetta l'EGC della cella
-    # @raise [PlaneError] se la cella non entra nel piano, se l'egcpool del
-    #   piano (16 MiB) non ha spazio per l'EGC (una scrittura con una Cell ne
-    #   tiene nel pool anche una copia temporanea; il piano resta com'era, il
-    #   messaggio nomina l'egcpool), o se notcurses rifiuta la scrittura
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il
-    #   terminale è più piccolo dei margini del contesto
-    # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [ClosedError] se il piano è chiuso
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @return [Integer] columns taken (1 for an empty cell)
+    # @raise [TypeError] if cell is not a Cell
+    # @raise [ArgumentError] if the coordinates are outside the plane
+    # @raise [CellError] if notcurses does not accept the EGC of the cell
+    # @raise [PlaneError] if the cell does not fit in the plane, if the egcpool
+    #   of the plane (16 MiB) has no room for the EGC (a write with a Cell also
+    #   keeps a temporary copy of it in the pool; the plane stays as it was, the
+    #   message names the egcpool), or if notcurses rejects the write
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
+    #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback
+    # @raise [ClosedError] if the plane is closed
     def putc(cell, y: nil, x: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori su cell (ICH-789)
-        # Cell === e non is_a?, e una Cell dell'utente diventa una Cell esatta del core prima del puntatore (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about cell (ICH-789)
+        # Cell === and not is_a?, and a user Cell becomes an exact core Cell before the pointer is read (ICH-789)
         cell = Cell.own!(cell)
         ptr = to_ptr
 
@@ -2462,55 +2511,55 @@ module Notcurses
       end
     end
 
-    # Scrive un testo a capo sulle parole, una riga del piano dopo l'altra,
-    # dalla riga y. Ogni riga è allineata in tutta la larghezza del piano;
-    # "\n" chiude un paragrafo; gli spazi tra le parole si riducono a uno; una
-    # parola più larga del piano va a capo dove serve. Sui piani che scorrono
-    # il testo fa scorrere il piano (con l'autogrow il piano cresce; sullo
-    # stdplane lo scroll rilascia il GVL come l'a capo di {#putstr}); sugli
-    # altri deve entrare nelle righe rimaste. Un'eccezione asincrona durante
-    # lo scroll arriva dopo lo scroll e prima della riga: vedi {#putstr}.
-    # Tutti i controlli del testo avvengono prima della prima scrittura: un
-    # testo che il wrapper rifiuta non lascia righe scritte. Il testo va a
-    # capo per la larghezza che il piano ha alla chiamata: una riga più larga
-    # di quella larghezza è rifiutata anche se un callback di resize
-    # allargherebbe il piano durante la scrittura. Su uno stdplane che scorre
-    # un testo di più righe porta prima lo stdplane alle dimensioni del
-    # terminale, senza scrivere sul terminale, e va a capo per quella larghezza:
-    # i controlli del testo vengono prima, e di nuovo se la larghezza cambia.
-    # Se il terminale cambia dimensione durante la scrittura, il render di uno
-    # scroll ridimensiona lo stdplane a metà del testo: alcune righe si possono
-    # perdere o finire fuori ordine (bug di notcurses 3.0.18, vedi la classe).
+    # Writes a text wrapped at the words, one row of the plane after the other,
+    # from row y. Each row is aligned in the whole width of the plane; "\n" ends
+    # a paragraph; the spaces between the words are reduced to one; a word wider
+    # than the plane wraps where needed. On planes that scroll the text makes
+    # the plane scroll (with autogrow the plane grows; on the stdplane the
+    # scroll releases the GVL like the newline of {#putstr}); on the others it
+    # must fit in the remaining rows. An asynchronous exception during the
+    # scroll arrives after the scroll and before the row: see {#putstr}. All the
+    # checks of the text happen before the first write: a text that the wrapper
+    # rejects leaves no written rows. The text wraps to the width that the plane
+    # has at the time of the call: a row wider than that width is rejected even
+    # if a resize callback would widen the plane during the write. On a
+    # scrolling stdplane a text of more than one row first brings the stdplane
+    # to the size of the terminal, without writing to the terminal, and wraps to
+    # that width: the checks of the text come first, and are repeated if the
+    # width changes. If the terminal changes size during the write, the render
+    # of a scroll resizes the stdplane in the middle of the text: some rows can
+    # be lost or end up out of order (notcurses 3.0.18 bug, see the class).
     #
-    # Scritto in Ruby sopra {#putstr}: +ncplane_puttext+ di 3.0.18 può andare
-    # in ciclo infinito (parole con caratteri larghi su piani che scorrono),
-    # restituisce errore anche dopo una scrittura completa, allinea a destra
-    # lasciando vuota l'ultima colonna e parte dalla colonna del cursore.
+    # Written in Ruby on top of {#putstr}: +ncplane_puttext+ of 3.0.18 can go
+    # into an infinite loop (words with wide characters on planes that scroll),
+    # returns an error even after a complete write, aligns to the right leaving
+    # the last column empty and starts from the column of the cursor.
     #
-    # @param text [String] testo, con le regole di {#putstr} ("\n" ammesso
-    #   anche sui piani che non scorrono)
-    # @param y [Integer, nil] prima riga; nil = riga del cursore
-    # @param align [Symbol] :left, :center o :right
-    # @return [Integer] colonne scritte
-    # @raise [ArgumentError, TypeError] se un argomento non è valido, o se
-    #   notcurses caricherebbe un pezzo di una riga come un carattere di 16 MiB
-    #   o più (prima di scrivere qualsiasi riga)
-    # @raise [PlaneError] se il testo non entra nel piano (prima di scrivere),
-    #   o se l'egcpool del piano (16 MiB) non ha spazio per un EGC di più di 4
-    #   byte del testo (le righe e gli EGC prima restano scritti, il glifo
-    #   dove notcurses si ferma resta com'era; il messaggio nomina l'egcpool)
-    # @raise [RenderError] su uno stdplane che scorre, se fallisce il render
-    #   che prima della scrittura lo porta alle dimensioni del terminale
-    # @raise [TerminalTooSmallError] su uno stdplane che scorre, se il testo
-    #   occupa più righe e il terminale è più piccolo dei margini del contesto
-    #   (prima di scrivere)
-    # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [ClosedError] se il piano è chiuso
+    # @param text [String] text, with the rules of {#putstr} ("\n" is allowed
+    #   also on planes that do not scroll)
+    # @param y [Integer, nil] first row; nil = row of the cursor
+    # @param align [Symbol] :left, :center or :right
+    # @return [Integer] columns written
+    # @raise [ArgumentError, TypeError] if an argument is not valid, or if
+    #   notcurses would load a piece of a row as a character of 16 MiB or more
+    #   (before writing any row)
+    # @raise [PlaneError] if the text does not fit in the plane (before
+    #   writing), or if the egcpool of the plane (16 MiB) has no room for an EGC
+    #   of more than 4 bytes of the text (the rows and the EGCs before it stay
+    #   written, the glyph where notcurses stops stays as it was; the message
+    #   names the egcpool)
+    # @raise [RenderError] on a scrolling stdplane, if the render that brings it
+    #   to the size of the terminal before the write fails
+    # @raise [TerminalTooSmallError] on a scrolling stdplane, if the text takes
+    #   more than one row and the terminal is smaller than the margins of the
+    #   context (before writing)
+    # @raise [Exception] the exception of a Ruby resize callback
+    # @raise [ClosedError] if the plane is closed
     def puttext(text, y: nil, align: :left)
       Guard.run do
         ptr = to_ptr
-        # i pezzi larghi 0 si cercano nelle righe, che la scrittura passa al C: wrap_lines toglie lo spazio dove va a
-        # capo, e un segno che nel testo si legava a quello spazio apre la riga da solo
+        # the pieces of width 0 are searched for in the rows, which the write passes to the C code: wrap_lines removes
+        # the space where it wraps, and a mark that was joined to that space in the text starts the row on its own
         str, graphemes, = output_text!(ptr, text, "text", measure: false)
         raise ArgumentError, "align = #{Util.shown(align)} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
 
@@ -2522,16 +2571,16 @@ module Notcurses
           raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
         end
 
-        # più righe possono far scorrere lo stdplane, e lo scroll fa un render: se il terminale è cambiato, il C
-        # ridimensionerebbe lo stdplane a metà del testo, con le righe fuori ordine (logrow, notcurses.c:1780). Il
-        # render viene prima, come per un "\n" in putstr, ma dopo i controlli: un testo rifiutato non chiama i callback
-        # di resize. Se la larghezza cambia, il testo va a capo e si controlla di nuovo
+        # more than one row can make the stdplane scroll, and the scroll runs a render: if the terminal has changed, the
+        # C code would resize the stdplane in the middle of the text, with the rows out of order (logrow,
+        # notcurses.c:1780). The render comes first, as for a "\n" in putstr, but after the checks: a rejected text does
+        # not call the resize callbacks. If the width changes, the text is wrapped and checked again
         sync_scrolling_stdplane!(ptr, state) { lines.size > 1 }
         lines, plans = puttext_rows!(ptr, str, graphemes, state.cols) unless state.cols == cols
         written = 0
         lines.zip(plans) do |line, plan|
           if row >= state.rows
-            # non scrollup: annidato nella Guard.run di puttext terrebbe sempre il GVL (ICH-611)
+            # not scrollup: nested in the Guard.run of puttext it would always hold the GVL (ICH-611)
             scroll_lines!(ptr, 1, scrolling_stdplane?(state) && line_release?)
             state.forget!
             row = state.rows - 1
@@ -2546,116 +2595,117 @@ module Notcurses
       end
     end
 
-    # Controlla un testo con le regole di {#putstr}, senza scriverlo.
-    # Notcurses::UI lo usa per rifiutare il testo di un componente alla
-    # creazione: le regole che dipendono da notcurses (per esempio il keycap
-    # "1️⃣", che notcurses 3.0.18 divide con un pezzo largo 0) Ruby non le vede
-    # da solo (ICH-232).
+    # Checks a text with the rules of {#putstr}, without writing it.
+    # Notcurses::UI uses it to reject the text of a component at creation: Ruby
+    # alone does not see the rules that depend on notcurses (for example the
+    # keycap "1️⃣", which notcurses 3.0.18 splits with a piece of width 0)
+    # (ICH-232).
     # @api private
-    # @param text [String] testo
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [String] il testo, UTF-8
-    # @raise [ArgumentError, TypeError] se {#putstr} rifiuterebbe il testo
-    #   (caratteri rifiutati, o un pezzo che notcurses caricherebbe come un
-    #   carattere di 16 MiB o più, che non entra mai nell'egcpool); lo spazio
-    #   nell'egcpool del piano non è controllato
-    # @raise [ClosedError] se il piano è chiuso
+    # @param text [String] text
+    # @param name [String] name used in the error message
+    # @return [String] the text, UTF-8
+    # @raise [ArgumentError, TypeError] if {#putstr} would reject the text
+    #   (rejected characters, or a piece that notcurses would load as a
+    #   character of 16 MiB or more, which never fits in the egcpool); the room
+    #   in the egcpool of the plane is not checked
+    # @raise [ClosedError] if the plane is closed
     def check_text!(text, name) = Guard.run {
-      ptr = to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
-      # copia del core del nome: i messaggi non chiamano to_s di una sottoclasse di String (ICH-789)
+      ptr = to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
+      # core copy of the name: the messages do not call to_s of a String subclass (ICH-789)
       output_text!(ptr, text, Util.string!(name, "name")).first
     }
 
-    # --- stile e colori dell'output ---
+    # --- style and colors of the output ---
 
-    # @return [Array<Symbol>] stili delle scritture successive (+ncplane_styles+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Array<Symbol>] styles of the next writes (+ncplane_styles+)
+    # @raise [ClosedError] if the plane is closed
     def styles = Guard.run { Util.styles_symbols(FFI.ncplane_styles(to_ptr)) }
 
-    # Imposta gli stili delle scritture successive (+ncplane_set_styles+). Il
-    # terminale può non supportarli tutti (vedi {Context#supported_styles}).
+    # Sets the styles of the next writes (+ncplane_set_styles+). The terminal
+    # may not support all of them (see {Context#supported_styles}).
     #
     # @param styles [Integer, Symbol, Array<Symbol>]
-    # @raise [TypeError, ArgumentError] se uno stile non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a style is not valid
+    # @raise [ClosedError] if the plane is closed
     def styles=(styles)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         mask = Util.styles_value(styles)
         FFI.ncplane_set_styles(to_ptr, mask)
       end
     end
 
-    # Accende alcuni stili, lasciando gli altri come sono (+ncplane_on_styles+).
+    # Turns some styles on, leaving the others as they are
+    # (+ncplane_on_styles+).
     #
     # @param styles [Array<Integer, Symbol, Array<Symbol>>]
     # @return [self]
-    # @raise [TypeError, ArgumentError] se uno stile non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a style is not valid
+    # @raise [ClosedError] if the plane is closed
     def on_styles(*styles)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         mask = Util.styles_mask(styles)
         FFI.ncplane_on_styles(to_ptr, mask)
         self
       end
     end
 
-    # Spegne alcuni stili (+ncplane_off_styles+).
+    # Turns some styles off (+ncplane_off_styles+).
     #
     # @param styles [Array<Integer, Symbol, Array<Symbol>>]
     # @return [self]
-    # @raise [TypeError, ArgumentError] se uno stile non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a style is not valid
+    # @raise [ClosedError] if the plane is closed
     def off_styles(*styles)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         mask = Util.styles_mask(styles)
         FFI.ncplane_off_styles(to_ptr, mask)
         self
       end
     end
 
-    # @return [Channels] colori delle scritture successive (+ncplane_channels+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Channels] colors of the next writes (+ncplane_channels+)
+    # @raise [ClosedError] if the plane is closed
     def channels = Guard.run { Channels.new(value: FFI.ncplane_channels(to_ptr)) }
 
-    # Imposta i colori delle scritture successive (+ncplane_set_channels+).
+    # Sets the colors of the next writes (+ncplane_set_channels+).
     #
     # @param channels [Channels, Integer]
-    # @raise [ArgumentError] se lo sfondo ha alpha :highcontrast (non ammesso
-    #   da notcurses)
-    # @raise [TypeError] se channels non è Channels o Integer
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] if the background has alpha :highcontrast (not
+    #   allowed by notcurses)
+    # @raise [TypeError] if channels is not Channels or Integer
+    # @raise [ClosedError] if the plane is closed
     def channels=(channels)
       Guard.run do
         FFI.ncplane_set_channels(to_ptr, Util.plane_channels_value(channels))
       end
     end
 
-    # @return [Channel] colore di primo piano (+ncplane_fchannel+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Channel] foreground color (+ncplane_fchannel+)
+    # @raise [ClosedError] if the plane is closed
     def fchannel = Guard.run { Channel.new(value: FFI.ncplane_fchannel(to_ptr)) }
 
-    # @return [Channel] colore di sfondo (+ncplane_bchannel+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Channel] background color (+ncplane_bchannel+)
+    # @raise [ClosedError] if the plane is closed
     def bchannel = Guard.run { Channel.new(value: FFI.ncplane_bchannel(to_ptr)) }
 
-    # Imposta il colore di primo piano (+ncplane_set_fchannel+).
+    # Sets the foreground color (+ncplane_set_fchannel+).
     # @param channel [Channel, Integer]
-    # @raise [TypeError, ArgumentError] se channel non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if channel is not valid
+    # @raise [ClosedError] if the plane is closed
     def fchannel=(channel)
       Guard.run do
         FFI.ncplane_set_fchannel(to_ptr, Util.channel_value(channel))
       end
     end
 
-    # Imposta il colore di sfondo (+ncplane_set_bchannel+).
+    # Sets the background color (+ncplane_set_bchannel+).
     # @param channel [Channel, Integer]
-    # @raise [ArgumentError] se channel ha alpha :highcontrast
-    # @raise [TypeError] se channel non è Channel o Integer
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] if channel has alpha :highcontrast
+    # @raise [TypeError] if channel is not Channel or Integer
+    # @raise [ClosedError] if the plane is closed
     def bchannel=(channel)
       Guard.run do
         value = Util.channel_value(channel)
@@ -2665,57 +2715,58 @@ module Notcurses
       end
     end
 
-    # Componenti RGB del primo piano (+ncplane_fg_rgb8+). Hanno senso solo con
-    # un colore RGB: con un colore di palette il blu è l'indice, con il
-    # default restano i vecchi bit RGB.
+    # RGB components of the foreground (+ncplane_fg_rgb8+). They make sense only
+    # with an RGB color: with a palette color the blue is the index, with the
+    # default color the old RGB bits remain.
     # @return [Array(Integer, Integer, Integer)] [r, g, b]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def fg_rgb = Guard.run { rgb8_of { |r, g, b| FFI.ncplane_fg_rgb8(to_ptr, r, g, b) } }
 
-    # Componenti RGB dello sfondo (+ncplane_bg_rgb8+), come {#fg_rgb}.
+    # RGB components of the background (+ncplane_bg_rgb8+), like {#fg_rgb}.
     # @return [Array(Integer, Integer, Integer)] [r, g, b]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def bg_rgb = Guard.run { rgb8_of { |r, g, b| FFI.ncplane_bg_rgb8(to_ptr, r, g, b) } }
 
-    # Colore RGB del primo piano come 0xRRGGBB (+ncplane_fg_rgb+), con i
-    # limiti di {#fg_rgb}.
+    # RGB color of the foreground as 0xRRGGBB (+ncplane_fg_rgb+), with the
+    # limits of {#fg_rgb}.
     # @return [Integer]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def fg_rgb24 = Guard.run { FFI.ncplane_fg_rgb(to_ptr) }
 
-    # Colore RGB dello sfondo come 0xRRGGBB (+ncplane_bg_rgb+), con i limiti
-    # di {#fg_rgb}.
+    # RGB color of the background as 0xRRGGBB (+ncplane_bg_rgb+), with the
+    # limits of {#fg_rgb}.
     # @return [Integer]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def bg_rgb24 = Guard.run { FFI.ncplane_bg_rgb(to_ptr) }
 
-    # @return [Symbol] alpha del primo piano (+ncplane_fg_alpha+): :opaque,
-    #   :blend, :transparent o :highcontrast
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Symbol] alpha of the foreground (+ncplane_fg_alpha+): :opaque,
+    #   :blend, :transparent or :highcontrast
+    # @raise [ClosedError] if the plane is closed
     def fg_alpha = Guard.run { Util.alpha_symbol(FFI.ncplane_fg_alpha(to_ptr)) }
 
-    # @return [Symbol] alpha dello sfondo (+ncplane_bg_alpha+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Symbol] alpha of the background (+ncplane_bg_alpha+)
+    # @raise [ClosedError] if the plane is closed
     def bg_alpha = Guard.run { Util.alpha_symbol(FFI.ncplane_bg_alpha(to_ptr)) }
 
-    # @return [Boolean] true se il primo piano usa il colore di default del
-    #   terminale (+ncplane_fg_default_p+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Boolean] true if the foreground uses the default color of the
+    #   terminal (+ncplane_fg_default_p+)
+    # @raise [ClosedError] if the plane is closed
     def fg_default? = Guard.run { FFI.ncplane_fg_default_p(to_ptr) }
 
-    # @return [Boolean] true se lo sfondo usa il colore di default del
-    #   terminale (+ncplane_bg_default_p+)
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [Boolean] true if the background uses the default color of the
+    #   terminal (+ncplane_bg_default_p+)
+    # @raise [ClosedError] if the plane is closed
     def bg_default? = Guard.run { FFI.ncplane_bg_default_p(to_ptr) }
 
-    # Primo piano RGB (+ncplane_set_fg_rgb8+). L'alpha non cambia.
+    # RGB foreground (+ncplane_set_fg_rgb8+). The alpha does not change.
     #
-    # @param r [Integer] rosso, 0..255
-    # @param g [Integer] verde, 0..255
-    # @param b [Integer] blu, 0..255
+    # @param r [Integer] red, 0..255
+    # @param g [Integer] green, 0..255
+    # @param b [Integer] blue, 0..255
     # @return [self]
-    # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a component is not an Integer in
+    #   0..255
+    # @raise [ClosedError] if the plane is closed
     def set_fg_rgb(r, g, b)
       Guard.run do
         rc = FFI.ncplane_set_fg_rgb8(to_ptr, Util.uint8!(r, "r"), Util.uint8!(g, "g"), Util.uint8!(b, "b"))
@@ -2724,14 +2775,15 @@ module Notcurses
       end
     end
 
-    # Sfondo RGB (+ncplane_set_bg_rgb8+). L'alpha non cambia.
+    # RGB background (+ncplane_set_bg_rgb8+). The alpha does not change.
     #
-    # @param r [Integer] rosso, 0..255
-    # @param g [Integer] verde, 0..255
-    # @param b [Integer] blu, 0..255
+    # @param r [Integer] red, 0..255
+    # @param g [Integer] green, 0..255
+    # @param b [Integer] blue, 0..255
     # @return [self]
-    # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a component is not an Integer in
+    #   0..255
+    # @raise [ClosedError] if the plane is closed
     def set_bg_rgb(r, g, b)
       Guard.run do
         rc = FFI.ncplane_set_bg_rgb8(to_ptr, Util.uint8!(r, "r"), Util.uint8!(g, "g"), Util.uint8!(b, "b"))
@@ -2740,15 +2792,15 @@ module Notcurses
       end
     end
 
-    # Primo piano RGB con le componenti portate in 0..255
-    # (+ncplane_set_fg_rgb8_clipped+): -5 diventa 0, 300 diventa 255.
+    # RGB foreground with the components clipped to 0..255
+    # (+ncplane_set_fg_rgb8_clipped+): -5 becomes 0, 300 becomes 255.
     #
-    # @param r [Integer] rosso, int del C
-    # @param g [Integer] verde, int del C
-    # @param b [Integer] blu, int del C
+    # @param r [Integer] red, C int
+    # @param g [Integer] green, C int
+    # @param b [Integer] blue, C int
     # @return [self]
-    # @raise [TypeError, ArgumentError] se un componente non è un int del C
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a component is not a C int
+    # @raise [ClosedError] if the plane is closed
     def set_fg_rgb_clipped(r, g, b)
       Guard.run do
         FFI.ncplane_set_fg_rgb8_clipped(to_ptr, Util.int!(r, "r"), Util.int!(g, "g"), Util.int!(b, "b"))
@@ -2756,15 +2808,15 @@ module Notcurses
       end
     end
 
-    # Sfondo RGB con le componenti portate in 0..255
-    # (+ncplane_set_bg_rgb8_clipped+), come {#set_fg_rgb_clipped}.
+    # RGB background with the components clipped to 0..255
+    # (+ncplane_set_bg_rgb8_clipped+), like {#set_fg_rgb_clipped}.
     #
-    # @param r [Integer] rosso, int del C
-    # @param g [Integer] verde, int del C
-    # @param b [Integer] blu, int del C
+    # @param r [Integer] red, C int
+    # @param g [Integer] green, C int
+    # @param b [Integer] blue, C int
     # @return [self]
-    # @raise [TypeError, ArgumentError] se un componente non è un int del C
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if a component is not a C int
+    # @raise [ClosedError] if the plane is closed
     def set_bg_rgb_clipped(r, g, b)
       Guard.run do
         FFI.ncplane_set_bg_rgb8_clipped(to_ptr, Util.int!(r, "r"), Util.int!(g, "g"), Util.int!(b, "b"))
@@ -2772,11 +2824,11 @@ module Notcurses
       end
     end
 
-    # Primo piano RGB da 0xRRGGBB (+ncplane_set_fg_rgb+).
+    # RGB foreground from 0xRRGGBB (+ncplane_set_fg_rgb+).
     # @param rgb [Integer] 0..0xffffff
     # @return [self]
-    # @raise [TypeError, ArgumentError] se rgb non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if rgb is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_fg_rgb24(rgb)
       Guard.run do
         Util.check!(FFI.ncplane_set_fg_rgb(to_ptr, Util.integer!(rgb, "rgb", 0..0xff_ffff)), PlaneError, "ncplane_set_fg_rgb")
@@ -2784,11 +2836,11 @@ module Notcurses
       end
     end
 
-    # Sfondo RGB da 0xRRGGBB (+ncplane_set_bg_rgb+).
+    # RGB background from 0xRRGGBB (+ncplane_set_bg_rgb+).
     # @param rgb [Integer] 0..0xffffff
     # @return [self]
-    # @raise [TypeError, ArgumentError] se rgb non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if rgb is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_bg_rgb24(rgb)
       Guard.run do
         Util.check!(FFI.ncplane_set_bg_rgb(to_ptr, Util.integer!(rgb, "rgb", 0..0xff_ffff)), PlaneError, "ncplane_set_bg_rgb")
@@ -2796,13 +2848,13 @@ module Notcurses
       end
     end
 
-    # Primo piano da un indice della palette del terminale
-    # (+ncplane_set_fg_palindex+); l'alpha diventa :opaque. Linee, box e fade
-    # convertono il colore di palette in RGB (0, 0, indice).
+    # Foreground from an index of the terminal palette
+    # (+ncplane_set_fg_palindex+); the alpha becomes :opaque. Lines, boxes and
+    # fades convert the palette color to RGB (0, 0, index).
     # @param index [Integer] 0..255
     # @return [self]
-    # @raise [TypeError, ArgumentError] se index non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if index is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_fg_palindex(index)
       Guard.run do
         Util.check!(FFI.ncplane_set_fg_palindex(to_ptr, Util.uint8!(index, "index")), PlaneError, "ncplane_set_fg_palindex")
@@ -2810,12 +2862,12 @@ module Notcurses
       end
     end
 
-    # Sfondo da un indice della palette (+ncplane_set_bg_palindex+), come
+    # Background from an index of the palette (+ncplane_set_bg_palindex+), like
     # {#set_fg_palindex}.
     # @param index [Integer] 0..255
     # @return [self]
-    # @raise [TypeError, ArgumentError] se index non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError, ArgumentError] if index is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_bg_palindex(index)
       Guard.run do
         Util.check!(FFI.ncplane_set_bg_palindex(to_ptr, Util.uint8!(index, "index")), PlaneError, "ncplane_set_bg_palindex")
@@ -2823,14 +2875,14 @@ module Notcurses
       end
     end
 
-    # Alpha del primo piano (+ncplane_set_fg_alpha+). Un alpha diverso da
-    # :opaque su un colore di default lo rende un colore esplicito (i vecchi
-    # bit RGB o di palette, oppure il nero).
+    # Alpha of the foreground (+ncplane_set_fg_alpha+). An alpha other than
+    # :opaque on a default color makes it an explicit color (the old RGB or
+    # palette bits, or black).
     # @param alpha [Symbol, Integer] :opaque, :blend, :transparent,
-    #   :highcontrast, o una costante NCALPHA_*
+    #   :highcontrast, or an NCALPHA_* constant
     # @return [self]
-    # @raise [ArgumentError] se alpha non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] if alpha is not valid
+    # @raise [ClosedError] if the plane is closed
     def set_fg_alpha(alpha)
       Guard.run do
         Util.check!(FFI.ncplane_set_fg_alpha(to_ptr, Util.alpha_value(alpha)), PlaneError, "ncplane_set_fg_alpha")
@@ -2838,11 +2890,11 @@ module Notcurses
       end
     end
 
-    # Alpha dello sfondo (+ncplane_set_bg_alpha+), come {#set_fg_alpha}.
-    # @param alpha [Symbol, Integer] :opaque, :blend o :transparent
+    # Alpha of the background (+ncplane_set_bg_alpha+), like {#set_fg_alpha}.
+    # @param alpha [Symbol, Integer] :opaque, :blend or :transparent
     # @return [self]
-    # @raise [ArgumentError] se alpha non è valido o è :highcontrast
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] if alpha is not valid or is :highcontrast
+    # @raise [ClosedError] if the plane is closed
     def set_bg_alpha(alpha)
       Guard.run do
         value = Util.alpha_value(alpha)
@@ -2853,11 +2905,11 @@ module Notcurses
       end
     end
 
-    # Primo piano con il colore di default del terminale
-    # (+ncplane_set_fg_default+). I vecchi bit RGB o di palette restano: un
-    # {#set_fg_alpha} successivo diverso da :opaque li fa riapparire.
+    # Foreground with the default color of the terminal
+    # (+ncplane_set_fg_default+). The old RGB or palette bits stay: a later
+    # {#set_fg_alpha} other than :opaque makes them reappear.
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def set_fg_default
       Guard.run do
         FFI.ncplane_set_fg_default(to_ptr)
@@ -2865,10 +2917,10 @@ module Notcurses
       end
     end
 
-    # Sfondo con il colore di default del terminale (+ncplane_set_bg_default+),
-    # come {#set_fg_default}.
+    # Background with the default color of the terminal
+    # (+ncplane_set_bg_default+), like {#set_fg_default}.
     # @return [self]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def set_bg_default
       Guard.run do
         FFI.ncplane_set_bg_default(to_ptr)
@@ -2876,57 +2928,58 @@ module Notcurses
       end
     end
 
-    # --- linee, box, riempimenti ---
+    # --- lines, boxes, fills ---
 
-    # Linea orizzontale di len caratteri dal cursore, o da (y, x)
-    # (+ncplane_hline+, +ncplane_hline_interp+). Il cursore finisce dopo la
-    # linea. Sui piani che scorrono la linea va a capo; sullo stdplane una
-    # linea che va a capo rilascia il GVL come l'a capo di {#putstr}.
+    # Horizontal line of len characters from the cursor, or from (y, x)
+    # (+ncplane_hline+, +ncplane_hline_interp+). The cursor ends up after the
+    # line. On planes that scroll the line wraps; on the stdplane a line that
+    # wraps releases the GVL like the newline of {#putstr}.
     #
-    # Con from: e to: i colori passano da from a to (to non viene mai
-    # raggiunto: l'ultima cella vale from + (to - from) * (len - 1) / len).
-    # Senza, la linea usa i colori della cella; in entrambi i casi un colore di
-    # palette diventa RGB (0, 0, indice).
+    # With from: and to: the colors start at from and move toward to (to is
+    # never reached: the last cell is from + (to - from) * (len - 1) / len).
+    # Without them, the line uses the colors of the cell; in both cases a
+    # palette color becomes RGB (0, 0, index).
     #
-    # @param cell [Cell, String] carattere largo 1 colonna; una String usa
-    #   stile e colori del piano
-    # @param len [Integer] caratteri, >= 1: al massimo fino al bordo destro
-    #   (righe * colonne sui piani che scorrono o crescono)
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @param from [Channels, Integer, nil] colori della prima cella
-    # @param to [Channels, Integer, nil] colori verso cui sfumare
+    # @param cell [Cell, String] character 1 column wide; a String uses the
+    #   style and the colors of the plane
+    # @param len [Integer] characters, >= 1: at most up to the right edge (rows *
+    #   columns on planes that scroll or grow)
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @param from [Channels, Integer, nil] colors of the first cell
+    # @param to [Channels, Integer, nil] colors that the gradient moves toward
     # @return [self]
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [CellError] se notcurses non accetta il carattere
-    # @raise [PlaneError] se il cursore è oltre il bordo, se l'egcpool del
-    #   piano (16 MiB) non ha spazio per l'EGC e per le sue copie (il C ne
-    #   tiene una per la linea e una per cella; il piano e il cursore restano
-    #   com'erano, il messaggio nomina l'egcpool), o se notcurses rifiuta la
-    #   scrittura (la linea può restare disegnata in parte)
-    # @raise [RenderError, TerminalTooSmallError] su uno stdplane che scorre,
-    #   come in {#putstr}
-    # @raise [Exception] l'eccezione di un callback Ruby di resize
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [CellError] if notcurses does not accept the character
+    # @raise [PlaneError] if the cursor is past the edge, if the egcpool of the
+    #   plane (16 MiB) has no room for the EGC and for its copies (the C code
+    #   keeps one for the line and one per cell; the plane and the cursor stay
+    #   as they were, the message names the egcpool), or if notcurses rejects
+    #   the write (the line can be left partly drawn)
+    # @raise [RenderError, TerminalTooSmallError] on a scrolling stdplane, as in
+    #   {#putstr}
+    # @raise [Exception] the exception of a Ruby resize callback
+    # @raise [ClosedError] if the plane is closed
     def hline(cell, len, y: nil, x: nil, from: nil, to: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori su cell (ICH-789)
-        cell = Cell.own!(cell) if Cell === cell # una Cell dell'utente prima del puntatore usato dal C (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about cell (ICH-789)
+        cell = Cell.own!(cell) if Cell === cell # a user Cell first, then the pointer used by the C code (ICH-789)
         ptr = to_ptr
         line = line_cell!(cell, ptr)
         state = WriteState.new(ptr)
         top, left = line_start!(y, x, state)
         rows, cols = state.dims
         max = cols - left
-        # una linea più lunga della riga serve solo su un piano che scorre o cresce
-        # Integer === e non is_a?: il puntatore è già letto (ICH-780)
+        # a line longer than the row is needed only on a plane that scrolls or grows
+        # Integer === and not is_a?: the pointer has already been read (ICH-780)
         max = rows * cols if !(Integer === len && len.between?(1, max)) && (state.scrolling? || state.autogrow?)
         Util.integer!(len, "len", 1..max)
         c1, c2 = interp_channels!(from, to)
         breaks = scrolling_stdplane?(state) && len > cols - left
         sync_scrolling_stdplane!(ptr, state) { len > cols - left }
         rc = with_nccell(ptr, line) do |nc|
-          # free: la gemella senza GVL, con i colori della cella se mancano, come ncplane_hline (inline_reimpl.rb)
+          # free: the twin function without the GVL, with the colors of the cell if none are given, like ncplane_hline
+          # (inline_reimpl.rb)
           draw = lambda do |target, free = false|
             Util.check!(FFI.ncplane_cursor_move_yx(target, top, left), PlaneError, "ncplane_cursor_move_yx(#{top}, #{left})")
             if free then FFI.ncplane_hline_interp_nogvl(target, nc, len, c1 || nc[:channels], c2 || nc[:channels])
@@ -2935,8 +2988,8 @@ module Notcurses
             end
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
-          # una linea che va a capo: il render è dentro il ciclo di ncplane_putc di ncplane_hline_interp
-          # (notcurses.c:2210), una chiamata C sola per tutta la linea (ICH-611)
+          # a line that wraps: the render is inside the ncplane_putc loop of ncplane_hline_interp (notcurses.c:2210), a
+          # single C call for the whole line (ICH-611)
           breaks ? line_break_call { |free| draw.call(ptr, free) } : draw.call(ptr)
         end
         @context.raise_callback_errors!
@@ -2945,29 +2998,29 @@ module Notcurses
       end
     end
 
-    # Linea verticale di len caratteri dal cursore, o da (y, x), verso il
-    # basso (+ncplane_vline+, +ncplane_vline_interp+). Non fa mai scorrere il
-    # piano. Con from: e to: i colori sfumano a passi interi
-    # ((to - from) / (len + 1) per cella: con len >= 255 non c'è sfumatura).
+    # Vertical line of len characters from the cursor, or from (y, x), downward
+    # (+ncplane_vline+, +ncplane_vline_interp+). It never makes the plane
+    # scroll. With from: and to: the colors change in whole steps ((to - from) /
+    # (len + 1) per cell: with len >= 255 there is no gradient).
     #
-    # @param cell [Cell, String] carattere largo 1 colonna; una String usa
-    #   stile e colori del piano
-    # @param len [Integer] caratteri, 1..(righe sotto il cursore)
-    # @param y [Integer, nil] riga; nil = riga del cursore
-    # @param x [Integer, nil] colonna; nil = colonna del cursore
-    # @param from [Channels, Integer, nil] colori della prima cella
-    # @param to [Channels, Integer, nil] colori verso cui sfumare
+    # @param cell [Cell, String] character 1 column wide; a String uses the
+    #   style and the colors of the plane
+    # @param len [Integer] characters, 1..(rows from the cursor down)
+    # @param y [Integer, nil] row; nil = row of the cursor
+    # @param x [Integer, nil] column; nil = column of the cursor
+    # @param from [Channels, Integer, nil] colors of the first cell
+    # @param to [Channels, Integer, nil] colors that the gradient moves toward
     # @return [self]
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [CellError] se notcurses non accetta il carattere
-    # @raise [PlaneError] se il cursore è oltre il bordo, se l'egcpool del
-    #   piano (16 MiB) non ha spazio per l'EGC e per le sue copie (come in
-    #   {#hline}), o se notcurses rifiuta la scrittura
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [CellError] if notcurses does not accept the character
+    # @raise [PlaneError] if the cursor is past the edge, if the egcpool of the
+    #   plane (16 MiB) has no room for the EGC and for its copies (as in
+    #   {#hline}), or if notcurses rejects the write
+    # @raise [ClosedError] if the plane is closed
     def vline(cell, len, y: nil, x: nil, from: nil, to: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori su cell (ICH-789)
-        cell = Cell.own!(cell) if Cell === cell # una Cell dell'utente prima del puntatore usato dal C (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about cell (ICH-789)
+        cell = Cell.own!(cell) if Cell === cell # a user Cell first, then the pointer used by the C code (ICH-789)
         ptr = to_ptr
         line = line_cell!(cell, ptr)
         state = WriteState.new(ptr)
@@ -2987,38 +3040,38 @@ module Notcurses
       end
     end
 
-    # Disegna un box di rows x cols celle con l'angolo superiore sinistro nel
-    # cursore, o in (y, x) (+ncplane_box+). Il cursore finisce a destra
-    # dell'angolo inferiore destro.
+    # Draws a box of rows x cols cells with the top left corner at the cursor,
+    # or at (y, x) (+ncplane_box+). The cursor ends up to the right of the
+    # bottom right corner.
     #
-    # @param rows [Integer] righe, >= 2, dentro il piano
-    # @param cols [Integer] colonne, >= 2, dentro il piano
-    # @param y [Integer, nil] riga dell'angolo; nil = riga del cursore
-    # @param x [Integer, nil] colonna dell'angolo; nil = colonna del cursore
-    # @param set [Symbol, String, Array<Cell>] glifi: :light, :heavy,
-    #   :rounded, :double, :ascii (senza UTF-8 notcurses usa :ascii), una
-    #   String di 6 caratteri (ul ur ll lr hl vl) o 6 Cell con stile e colori
-    #   propri; ogni glifo deve essere largo 1 colonna
-    # @param styles [Integer, Symbol, Array<Symbol>] stili (non con 6 Cell)
-    # @param channels [Channels, Integer] colori (non con 6 Cell)
-    # @param hide [Array<Symbol>] lati da non disegnare: :top, :right,
-    #   :bottom, :left
-    # @param gradient [Array<Symbol>] lati con i colori sfumati tra i due
-    #   angoli (glifo e stile di hl/vl; il secondo angolo non viene raggiunto)
-    # @param corners [Integer] 0..3: lati adiacenti disegnati che servono
-    #   perché un angolo venga disegnato (0 = sempre, 3 = mai)
+    # @param rows [Integer] rows, >= 2, inside the plane
+    # @param cols [Integer] columns, >= 2, inside the plane
+    # @param y [Integer, nil] row of the corner; nil = row of the cursor
+    # @param x [Integer, nil] column of the corner; nil = column of the cursor
+    # @param set [Symbol, String, Array<Cell>] glyphs: :light, :heavy, :rounded,
+    #   :double, :ascii (without UTF-8 notcurses uses :ascii), a String of 6
+    #   characters (ul ur ll lr hl vl) or 6 Cells with their own style and
+    #   colors; each glyph must be 1 column wide
+    # @param styles [Integer, Symbol, Array<Symbol>] styles (not with 6 Cells)
+    # @param channels [Channels, Integer] colors (not with 6 Cells)
+    # @param hide [Array<Symbol>] sides not to draw: :top, :right, :bottom,
+    #   :left
+    # @param gradient [Array<Symbol>] sides with a color gradient between the
+    #   two corners (glyph and style of hl/vl; the second corner is not reached)
+    # @param corners [Integer] 0..3: how many of its adjacent sides must be
+    #   drawn for a corner to be drawn (0 = always, 3 = never)
     # @return [self]
-    # @raise [ArgumentError, TypeError] se un argomento non è valido (anche un
-    #   box che non entra nel piano)
-    # @raise [CellError] se notcurses non accetta un glifo
-    # @raise [PlaneError] se l'egcpool del piano (16 MiB) non ha spazio per i
-    #   glifi e per le loro copie (come in {#hline}; il piano e il cursore
-    #   restano com'erano, il messaggio nomina l'egcpool), o se notcurses
-    #   rifiuta il disegno (il box può restare disegnato in parte)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError, TypeError] if an argument is not valid (also a box
+    #   that does not fit in the plane)
+    # @raise [CellError] if notcurses does not accept a glyph
+    # @raise [PlaneError] if the egcpool of the plane (16 MiB) has no room for
+    #   the glyphs and for their copies (as in {#hline}; the plane and the
+    #   cursor stay as they were, the message names the egcpool), or if
+    #   notcurses rejects the drawing (the box can be left partly drawn)
+    # @raise [ClosedError] if the plane is closed
     def box(rows, cols, y: nil, x: nil, set: :light, styles: 0, channels: 0, hide: [], gradient: [], corners: 0)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         top, left = line_start!(y, x)
         prows, pcols = dims
         Util.integer!(rows, "rows", 2..[prows - top, 2].max)
@@ -3035,86 +3088,88 @@ module Notcurses
       end
     end
 
-    # Box lungo il bordo del piano: {#box} di tutto il piano da (0, 0).
+    # Box along the edge of the plane: {#box} of the whole plane from (0, 0).
     #
-    # @param set [Symbol, String, Array<Cell>] come in {#box}
-    # @param styles [Integer, Symbol, Array<Symbol>] come in {#box}
-    # @param channels [Channels, Integer] come in {#box}
-    # @param hide [Array<Symbol>] come in {#box}
-    # @param gradient [Array<Symbol>] come in {#box}
-    # @param corners [Integer] come in {#box}
+    # @param set [Symbol, String, Array<Cell>] as in {#box}
+    # @param styles [Integer, Symbol, Array<Symbol>] as in {#box}
+    # @param channels [Channels, Integer] as in {#box}
+    # @param hide [Array<Symbol>] as in {#box}
+    # @param gradient [Array<Symbol>] as in {#box}
+    # @param corners [Integer] as in {#box}
     # @return [self]
-    # @raise [ArgumentError] se il piano ha meno di 2 righe o 2 colonne, e come {#box}
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] if the plane has fewer than 2 rows or 2 columns,
+    #   and as in {#box}
+    # @raise [ClosedError] if the plane is closed
     def perimeter(set: :light, styles: 0, channels: 0, hide: [], gradient: [], corners: 0)
       box(dim_y, dim_x, y: 0, x: 0, set: set, styles: styles, channels: channels, hide: hide, gradient: gradient,
         corners: corners)
     end
 
-    # Riempimento a macchia d'olio dalla cella (y, x) (+ncplane_polyfill_yx+):
-    # sostituisce con cell la regione 4-connessa di celle con lo stesso EGC
-    # della cella di partenza (stile e colori non contano). Riempire celle
-    # vuote sovrascrive anche le metà destre dei glifi larghi. Se il
-    # riempimento copre solo metà di un glifo largo, l'altra metà diventa una
-    # cella vuota. Il cursore non si sposta.
+    # Flood fill from the cell (y, x) (+ncplane_polyfill_yx+): replaces with
+    # cell the 4-connected region of cells that have the same EGC as the
+    # starting cell (style and colors do not count). Filling empty cells also
+    # overwrites the right halves of the wide glyphs. If the fill covers only
+    # half of a wide glyph, the other half becomes an empty cell. The cursor
+    # does not move.
     #
-    # @param cell [Cell, String] carattere largo 1 colonna; una String usa
-    #   stile e colori del piano
-    # @param y [Integer, nil] riga di partenza; nil = riga del cursore
-    # @param x [Integer, nil] colonna di partenza; nil = colonna del cursore
-    # @return [Integer] celle riempite (0 se la cella di partenza ha già l'EGC di cell)
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [CellError] se notcurses non accetta il carattere
-    # @raise [PlaneError] se l'egcpool del piano (16 MiB) non ha spazio per il
-    #   carattere e per le sue copie (una per cella; il piano resta com'era,
-    #   il messaggio nomina l'egcpool), o se il riempimento fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @param cell [Cell, String] character 1 column wide; a String uses the
+    #   style and the colors of the plane
+    # @param y [Integer, nil] starting row; nil = row of the cursor
+    # @param x [Integer, nil] starting column; nil = column of the cursor
+    # @return [Integer] cells filled (0 if the starting cell already has the EGC
+    #   of cell)
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [CellError] if notcurses does not accept the character
+    # @raise [PlaneError] if the egcpool of the plane (16 MiB) has no room for
+    #   the character and for its copies (one per cell; the plane stays as it
+    #   was, the message names the egcpool), or if the fill fails
+    # @raise [ClosedError] if the plane is closed
     def polyfill(cell, y: nil, x: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori su cell (ICH-789)
-        cell = Cell.own!(cell) if Cell === cell # una Cell dell'utente prima del puntatore usato dal C (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about cell (ICH-789)
+        cell = Cell.own!(cell) if Cell === cell # a user Cell first, then the pointer used by the C code (ICH-789)
         ptr = to_ptr
         fill = line_cell!(cell, ptr)
         top, left = line_start!(y, x)
         with_nccells(ptr, [fill]) do |nc|
           rehearse!(ptr, fill.egc) { |copy| FFI.ncplane_polyfill_yx(copy, top, left, nc) }
-          keep_glyphs_whole(ptr, 0, 0, dim_y, dim_x, all: true, long_fill: fill.egc.bytesize > 4) do # regione non nota
+          keep_glyphs_whole(ptr, 0, 0, dim_y, dim_x, all: true, long_fill: fill.egc.bytesize > 4) do # region not known
             Util.check!(FFI.ncplane_polyfill_yx(ptr, top, left, nc), PlaneError, "ncplane_polyfill_yx")
           end
         end
       end
     end
 
-    # Riempie un rettangolo con egc e colori sfumati tra i quattro angoli
-    # (+ncplane_gradient+). Il contenuto precedente si perde; un glifo largo
-    # coperto solo a metà diventa una cella vuota anche nell'altra metà. Il
-    # cursore non si sposta. Il wrapper controlla i vincoli del C prima della chiamata (il
-    # C fallirebbe dopo aver già cambiato celle): per primo piano e sfondo, o
-    # tutti gli angoli hanno il colore di default o nessuno, gli alpha sono
-    # uguali, niente colori di palette; con una riga servono ul == ll e
-    # ur == lr, con una colonna ul == ur e ll == lr, in un'area 1x1 quattro
-    # angoli uguali.
+    # Fills a rectangle with egc and a color gradient between the four corners
+    # (+ncplane_gradient+). The previous content is lost; if only half of a wide
+    # glyph is covered, its other half becomes an empty cell too. The cursor
+    # does not move. The wrapper checks the constraints of the C function before
+    # the call (the C function would fail after it has already changed some
+    # cells): for the foreground and for the background, either all the corners
+    # have the default color or none of them, the alphas are equal, no palette
+    # colors; one row requires ul == ll and ur == lr, one column requires ul ==
+    # ur and ll == lr, a 1x1 area requires four equal corners.
     #
-    # @param egc [String] carattere largo 1 colonna, o "" (celle vuote colorate)
-    # @param ul [Channels, Integer] colori dell'angolo superiore sinistro
-    # @param ur [Channels, Integer] superiore destro
-    # @param ll [Channels, Integer] inferiore sinistro
-    # @param lr [Channels, Integer] inferiore destro
-    # @param y [Integer] prima riga
-    # @param x [Integer] prima colonna
-    # @param rows [Integer, nil] righe; nil = fino al bordo
-    # @param cols [Integer, nil] colonne; nil = fino al bordo
-    # @param styles [Integer, Symbol, Array<Symbol>] stili delle celle
-    # @return [Integer] celle scritte
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [CellError] se notcurses non accetta egc
-    # @raise [PlaneError] se l'egcpool del piano (16 MiB) non ha spazio per le
-    #   copie di egc (una per cella; il piano resta com'era, il messaggio
-    #   nomina l'egcpool), o se il riempimento fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @param egc [String] character 1 column wide, or "" (colored empty cells)
+    # @param ul [Channels, Integer] colors of the top left corner
+    # @param ur [Channels, Integer] top right
+    # @param ll [Channels, Integer] bottom left
+    # @param lr [Channels, Integer] bottom right
+    # @param y [Integer] first row
+    # @param x [Integer] first column
+    # @param rows [Integer, nil] rows; nil = up to the edge
+    # @param cols [Integer, nil] columns; nil = up to the edge
+    # @param styles [Integer, Symbol, Array<Symbol>] styles of the cells
+    # @return [Integer] cells written
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [CellError] if notcurses does not accept egc
+    # @raise [PlaneError] if the egcpool of the plane (16 MiB) has no room for
+    #   the copies of egc (one per cell; the plane stays as it was, the message
+    #   names the egcpool), or if the fill fails
+    # @raise [ClosedError] if the plane is closed
     def gradient(egc, ul, ur, ll, lr, y: 0, x: 0, rows: nil, cols: nil, styles: 0)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         text = Cell.egc!(egc)
         unless text.empty?
           raise ArgumentError, "gradient: egc #{Util.egc_label(text)} deve essere largo 1 colonna" unless Notcurses.strwidth(text) == 1
@@ -3125,8 +3180,9 @@ module Notcurses
         top, left, height, width = region!(y, x, rows, cols)
         corners_shape!(corners, height, width, rows_rule: true)
         mask = Util.styles_value(styles)
-        ptr = to_ptr # il puntatore dopo il codice dell'utente (ICH-789)
-        # con il pool pieno il C ha già scritto le celle prima, e azzerato i canali di quella che fallisce (fill.c:259-263)
+        ptr = to_ptr # the pointer after the user code (ICH-789)
+        # with a full pool the C function has already written the cells before the one that fails, and zeroed the
+        # channels of that one (fill.c:259-263)
         rehearse!(ptr, text) { |copy| FFI.ncplane_gradient(copy, top, left, height, width, text, mask, *corners) }
         keep_glyphs_whole(ptr, top, left, height, width, long_fill: text.bytesize > 4) do
           Util.check!(FFI.ncplane_gradient(ptr, top, left, height, width, text, mask, *corners), PlaneError, "ncplane_gradient")
@@ -3134,35 +3190,35 @@ module Notcurses
       end
     end
 
-    # Riempie un rettangolo con mezzi blocchi "▀" a doppia risoluzione
-    # verticale (+ncplane_gradient2x1+): ogni cella ha due righe di colore,
-    # sfumate tra i quattro angoli; lo stile delle celle resta. Con un angolo
-    # di default primo piano e sfondo diventano di default. Vincoli come in
-    # {#gradient}, su canali singoli; con una colonna servono ul == ur e
-    # ll == lr. Un glifo largo coperto solo a metà diventa una cella vuota
-    # anche nell'altra metà. Serve un terminale UTF-8.
+    # Fills a rectangle with half blocks "▀" at double vertical resolution
+    # (+ncplane_gradient2x1+): each cell has two rows of color, with a gradient
+    # between the four corners; the style of the cells stays. With a default
+    # corner the foreground and the background become default. Constraints as in
+    # {#gradient}, on single channels; one column requires ul == ur and ll ==
+    # lr. If only half of a wide glyph is covered, its other half becomes an
+    # empty cell too. It needs a UTF-8 terminal.
     #
-    # @param ul [Channel, Integer] colore dell'angolo superiore sinistro
-    # @param ur [Channel, Integer] superiore destro
-    # @param ll [Channel, Integer] inferiore sinistro
-    # @param lr [Channel, Integer] inferiore destro
-    # @param y [Integer] prima riga
-    # @param x [Integer] prima colonna
-    # @param rows [Integer, nil] righe; nil = fino al bordo
-    # @param cols [Integer, nil] colonne; nil = fino al bordo
-    # @return [Integer] celle scritte
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [PlaneError] senza UTF-8, o se il riempimento fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @param ul [Channel, Integer] color of the top left corner
+    # @param ur [Channel, Integer] top right
+    # @param ll [Channel, Integer] bottom left
+    # @param lr [Channel, Integer] bottom right
+    # @param y [Integer] first row
+    # @param x [Integer] first column
+    # @param rows [Integer, nil] rows; nil = up to the edge
+    # @param cols [Integer, nil] columns; nil = up to the edge
+    # @return [Integer] cells written
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [PlaneError] without UTF-8, or if the fill fails
+    # @raise [ClosedError] if the plane is closed
     def gradient2x1(ul, ur, ll, lr, y: 0, x: 0, rows: nil, cols: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         corners = corner_values([ul, ur, ll, lr], 32)
         top, left, height, width = region!(y, x, rows, cols)
         corners_shape!(corners, height, width, rows_rule: false)
         raise PlaneError, "gradient2x1 richiede un terminale UTF-8" unless @context.can_utf8?
 
-        ptr = to_ptr # il puntatore dopo il codice dell'utente (ICH-789)
+        ptr = to_ptr # the pointer after the user code (ICH-789)
         keep_glyphs_whole(ptr, top, left, height, width) do
           Util.check!(FFI.ncplane_gradient2x1(ptr, top, left, height, width, *corners), PlaneError,
             "ncplane_gradient2x1")
@@ -3170,123 +3226,123 @@ module Notcurses
       end
     end
 
-    # Sfuma i colori di un rettangolo tra i quattro angoli lasciando EGC e
-    # stili (+ncplane_stain+). Le celle vuote e le metà destre dei glifi larghi
-    # non cambiano. Non tocca gli EGC: su metà di un glifo largo non lascia
-    # metà orfane. Vincoli sui colori come in {#gradient}, senza quelli sulla
-    # forma.
+    # Applies to a rectangle a color gradient between its four corners, leaving
+    # EGCs and styles as they are (+ncplane_stain+). The empty cells and the
+    # right halves of the wide glyphs do not change. It does not touch the EGCs:
+    # on half of a wide glyph it leaves no orphaned halves. Constraints on the
+    # colors as in {#gradient}, without those on the shape.
     #
-    # @param ul [Channels, Integer] colori dell'angolo superiore sinistro
-    # @param ur [Channels, Integer] superiore destro
-    # @param ll [Channels, Integer] inferiore sinistro
-    # @param lr [Channels, Integer] inferiore destro
-    # @param y [Integer] prima riga
-    # @param x [Integer] prima colonna
-    # @param rows [Integer, nil] righe; nil = fino al bordo
-    # @param cols [Integer, nil] colonne; nil = fino al bordo
-    # @return [Integer] celle del rettangolo (anche quelle non cambiate)
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [PlaneError] se l'operazione fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @param ul [Channels, Integer] colors of the top left corner
+    # @param ur [Channels, Integer] top right
+    # @param ll [Channels, Integer] bottom left
+    # @param lr [Channels, Integer] bottom right
+    # @param y [Integer] first row
+    # @param x [Integer] first column
+    # @param rows [Integer, nil] rows; nil = up to the edge
+    # @param cols [Integer, nil] columns; nil = up to the edge
+    # @return [Integer] cells of the rectangle (also those that did not change)
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [PlaneError] if the operation fails
+    # @raise [ClosedError] if the plane is closed
     def stain(ul, ur, ll, lr, y: 0, x: 0, rows: nil, cols: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         corners = corner_values([ul, ur, ll, lr], 64)
         top, left, height, width = region!(y, x, rows, cols)
-        ptr = to_ptr # il puntatore dopo il codice dell'utente (ICH-789)
+        ptr = to_ptr # the pointer after the user code (ICH-789)
         Util.check!(FFI.ncplane_stain(ptr, top, left, height, width, *corners), PlaneError, "ncplane_stain")
       end
     end
 
-    # Imposta gli stili di un rettangolo lasciando EGC e colori
-    # (+ncplane_format+; il nome evita di nascondere Kernel#format). Non tocca
-    # gli EGC: su metà di un glifo largo non lascia metà orfane.
+    # Sets the styles of a rectangle, leaving EGCs and colors as they are
+    # (+ncplane_format+; the name avoids hiding Kernel#format). It does not
+    # touch the EGCs: on half of a wide glyph it leaves no orphaned halves.
     #
     # @param styles [Integer, Symbol, Array<Symbol>]
-    # @param y [Integer] prima riga
-    # @param x [Integer] prima colonna
-    # @param rows [Integer, nil] righe; nil = fino al bordo
-    # @param cols [Integer, nil] colonne; nil = fino al bordo
-    # @return [Integer] celle del rettangolo
-    # @raise [ArgumentError, TypeError] se un argomento non è valido
-    # @raise [PlaneError] se l'operazione fallisce
-    # @raise [ClosedError] se il piano è chiuso
+    # @param y [Integer] first row
+    # @param x [Integer] first column
+    # @param rows [Integer, nil] rows; nil = up to the edge
+    # @param cols [Integer, nil] columns; nil = up to the edge
+    # @return [Integer] cells of the rectangle
+    # @raise [ArgumentError, TypeError] if an argument is not valid
+    # @raise [PlaneError] if the operation fails
+    # @raise [ClosedError] if the plane is closed
     def restyle(styles, y: 0, x: 0, rows: nil, cols: nil)
       Guard.run do
-        to_ptr # un piano chiuso dà ClosedError prima degli errori sugli argomenti (ICH-789)
+        to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         mask = Util.styles_value(styles)
         top, left, height, width = region!(y, x, rows, cols)
-        ptr = to_ptr # il puntatore dopo il codice dell'utente (ICH-789)
+        ptr = to_ptr # the pointer after the user code (ICH-789)
         Util.check!(FFI.ncplane_format(ptr, top, left, height, width, mask), PlaneError, "ncplane_format")
       end
     end
 
-    # --- dissolvenze ---
+    # --- fades ---
 
-    # Sfuma i colori del piano verso il nero in seconds secondi, cella base
-    # compresa; i colori non vengono ripristinati. A ogni passo il wrapper
-    # renderizza la pila del piano ({#render_pile}), chiama il blocco (se c'è)
-    # e dorme fino al passo successivo; se è in ritardo salta passi, ma esegue
-    # sempre l'ultimo. I colori di palette diventano RGB.
+    # Fades the colors of the plane to black in the given number of seconds,
+    # base cell included; the colors are not restored. At each step the wrapper
+    # renders the pile of the plane ({#render_pile}), calls the block (if there
+    # is one) and sleeps until the next step; if it is late it skips steps, but
+    # it always runs the last one. Palette colors become RGB.
     #
-    # Scritto in Ruby sopra {FadeContext}: +ncplane_fadeout+ di 3.0.18
-    # renderizza la pila standard invece di quella del piano, dorme tenendo il
-    # GVL e con un callback lento non arriva al nero.
+    # Written in Ruby on top of {FadeContext}: +ncplane_fadeout+ of 3.0.18
+    # renders the standard pile instead of the pile of the plane, sleeps while
+    # it holds the GVL and with a slow callback does not reach black.
     #
-    # @param seconds [Numeric] durata, > 0
-    # @yieldparam plane [Plane] il piano, dopo il render di ogni passo
-    # @yieldreturn [Object] :stop per fermare la dissolvenza
+    # @param seconds [Numeric] duration, > 0
+    # @yieldparam plane [Plane] the plane, after the render of each step
+    # @yieldreturn [Object] :stop to stop the fade
     # @return [self]
-    # @raise [PlaneError] se il terminale non permette le dissolvenze
+    # @raise [PlaneError] if the terminal does not allow fades
     #   ({Context#can_fade?})
-    # @raise [RenderError] se un render fallisce
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto (i colori del passo sono già applicati)
-    # @raise [TypeError, ArgumentError] se seconds non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [RenderError] if a render fails
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context (the colors of the step are already applied)
+    # @raise [TypeError, ArgumentError] if seconds is not valid
+    # @raise [ClosedError] if the plane is closed
     def fadeout(seconds, &block)
       duration = fade_seconds!(seconds)
       fade_context { |fc| fade_steps(fc, :fadeout, duration, block) }
       self
     end
 
-    # Porta i colori del piano dal nero a quelli attuali in seconds secondi,
-    # come {#fadeout} (la cella base non cambia). Al termine il piano ha di
-    # nuovo i colori di partenza.
+    # Brings the colors of the plane from black to the current ones in the given
+    # number of seconds, like {#fadeout} (the base cell does not change). At the
+    # end the plane has its starting colors again.
     #
-    # @param seconds [Numeric] durata, > 0
-    # @yieldparam plane [Plane] il piano, dopo il render di ogni passo
-    # @yieldreturn [Object] :stop per fermare la dissolvenza
+    # @param seconds [Numeric] duration, > 0
+    # @yieldparam plane [Plane] the plane, after the render of each step
+    # @yieldreturn [Object] :stop to stop the fade
     # @return [self]
-    # @raise [PlaneError] se il terminale non permette le dissolvenze
-    # @raise [RenderError] se un render fallisce
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto (i colori del passo sono già applicati)
-    # @raise [TypeError, ArgumentError] se seconds non è valido
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [PlaneError] if the terminal does not allow fades
+    # @raise [RenderError] if a render fails
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context (the colors of the step are already applied)
+    # @raise [TypeError, ArgumentError] if seconds is not valid
+    # @raise [ClosedError] if the plane is closed
     def fadein(seconds, &block)
       duration = fade_seconds!(seconds)
       fade_context { |fc| fade_steps(fc, :fadein, duration, block) }
       self
     end
 
-    # Pulsa: dissolvenza dal nero ai colori attuali e ritorno al nero, ogni
-    # fase in seconds secondi, finché il blocco non restituisce :stop.
+    # Pulses: fades from black to the current colors and back to black, each
+    # phase in the given number of seconds, until the block returns :stop.
     #
-    # Scritto in Ruby: +ncplane_pulse+ di 3.0.18 resta nero dopo il primo
-    # ciclo e senza callback non ritorna mai.
+    # Written in Ruby: +ncplane_pulse+ of 3.0.18 stays black after the first
+    # cycle and without a callback it never returns.
     #
-    # @param seconds [Numeric] durata di ogni fase, > 0
-    # @yieldparam plane [Plane] il piano, dopo il render di ogni passo
-    # @yieldreturn [Object] :stop per fermare
+    # @param seconds [Numeric] duration of each phase, > 0
+    # @yieldparam plane [Plane] the plane, after the render of each step
+    # @yieldreturn [Object] :stop to stop
     # @return [self]
-    # @raise [ArgumentError] senza blocco, o se seconds non è valido
-    # @raise [PlaneError] se il terminale non permette le dissolvenze
-    # @raise [RenderError] se un render fallisce
-    # @raise [TerminalTooSmallError] se il terminale è più piccolo dei margini
-    #   del contesto (i colori del passo sono già applicati)
-    # @raise [TypeError] se seconds non è un numero
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ArgumentError] without a block, or if seconds is not valid
+    # @raise [PlaneError] if the terminal does not allow fades
+    # @raise [RenderError] if a render fails
+    # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
+    #   of the context (the colors of the step are already applied)
+    # @raise [TypeError] if seconds is not a number
+    # @raise [ClosedError] if the plane is closed
     def pulse(seconds, &block)
       raise ArgumentError, "pulse richiede un blocco (restituisci :stop per fermare)" unless block
 
@@ -3300,28 +3356,29 @@ module Notcurses
       self
     end
 
-    # Fotografa i colori attuali del piano per una dissolvenza passo per passo
-    # (+ncfadectx_setup+), per esempio dentro un ciclo di input.
+    # Takes a snapshot of the current colors of the plane for a step-by-step
+    # fade (+ncfadectx_setup+), for example inside an input loop.
     #
-    # @return [FadeContext] il contesto; con un blocco, il valore del blocco
-    #   (il contesto viene liberato alla fine)
-    # @raise [PlaneError] se il terminale non permette le dissolvenze
-    # @raise [ClosedError] se il piano è chiuso
+    # @return [FadeContext] the context; with a block, the value of the block
+    #   (the context is freed at the end)
+    # @raise [PlaneError] if the terminal does not allow fades
+    # @raise [ClosedError] if the plane is closed
     def fade_context(&block)
       Util.with_resource(FadeContext.new(self), &block)
     end
 
-    # --- registro interno ---
+    # --- internal registry ---
 
     # @api private
-    # @return [Integer] indirizzo del ncplane*
+    # @return [Integer] address of the ncplane*
     def address = @ptr.address
 
-    # Puntatore senza il controllo di chiusura, per confronti interni.
+    # Pointer without the closed check, for internal comparisons.
     # @api private
     def address_ptr = @ptr
 
-    # Marca il piano come distrutto dal C (senza chiamare il distruttore).
+    # Marks the plane as destroyed by the C code (without calling the
+    # destructor).
     # @api private
     def invalidate!
       @closed = true
@@ -3329,16 +3386,17 @@ module Notcurses
       @context.untrack_plane(self) if @generation.nil?
     end
 
-    # Marca il piano come chiuso prima del distruttore C di un suo antenato
-    # ({#family_destroy}); callback e registro li toglie poi {#invalidate!}.
-    # Con false lo riapre: il distruttore C non è partito.
+    # Marks the plane as closed before the C destructor of one of its ancestors
+    # ({#family_destroy}); {#invalidate!} later removes the callbacks and the
+    # registry entry. With false it opens the plane again: the C destructor has
+    # not started.
     # @api private
     def mark_closed!(closed)
       @closed = closed
     end
 
-    # Il piano passa a un nuovo proprietario (un widget): {#close} non lo
-    # distrugge più, e il piano si chiude con il proprietario.
+    # The plane moves to a new owner (a widget): {#close} no longer destroys it,
+    # and the plane is closed together with the owner.
     # @api private
     def transfer_to(owner)
       @owned = false
@@ -3347,16 +3405,16 @@ module Notcurses
     end
 
     # @api private
-    # @return [Boolean] true se il piano appartiene a un widget
+    # @return [Boolean] true if the plane belongs to a widget
     def widget_plane? = @widget_plane == true
 
-    # Tiene vivo un ::FFI::Function finché il piano esiste.
+    # Keeps a ::FFI::Function alive for as long as the plane exists.
     # @api private
     def retain_callback(fn)
       @callbacks << fn
     end
 
-    # Applica al nuovo piano le parti delle opzioni da ricordare.
+    # Applies to the new plane the parts of the options to remember.
     # @api private
     def adopt_options!(keep)
       @margins = keep[:margins]
@@ -3365,62 +3423,62 @@ module Notcurses
       @resize = keep[:resize]
     end
 
-    # Esegue il blocco (un blit C che scrive celle di questo piano nel
-    # rettangolo dato) e poi svuota l'altra metà dei glifi larghi che il blit
-    # ha coperto solo a metà, come i riempimenti (ICH-450, ICH-486). Il
-    # controllo legge solo i glifi a cavallo dei lati del rettangolo (ICH-549):
-    # il costo è proporzionale alle sue righe. Con all: true legge anche quelli
-    # dentro, per un blit che non scrive ogni cella del rettangolo: con
-    # notcurses 3.0.18 il wrapper copia dal framebuffer, una riga alla volta,
-    # le celle del rettangolo e chiede al C solo le celle larghe (ICH-556); con
-    # un'altra versione o su un piano con un bitmap legge ogni cella, e il costo
-    # è proporzionale all'area. Su un piano con un bitmap legge le celle dal
-    # framebuffer, perché il C non le legge (ICH-669); con un'altra versione,
-    # lì, non vede i glifi. La parte del rettangolo fuori dal piano
-    # non conta.
+    # Runs the block (a C blit that writes cells of this plane in the given
+    # rectangle) and then clears the other half of the wide glyphs that the blit
+    # has only half covered, like the fills (ICH-450, ICH-486). The check reads
+    # only the glyphs that straddle the sides of the rectangle (ICH-549): the
+    # cost is proportional to its rows. With all: true it also reads those
+    # inside, for a blit that does not write every cell of the rectangle: with
+    # notcurses 3.0.18 the wrapper copies the cells of the rectangle from the
+    # framebuffer, one row at a time, and asks the C code only for the wide
+    # cells (ICH-556); with another version or on a plane with a bitmap it reads
+    # every cell, and the cost is proportional to the area. On a plane with a
+    # bitmap it reads the cells from the framebuffer, because the C code does
+    # not read them (ICH-669); with another version, there, it does not see the
+    # glyphs. The part of the rectangle outside the plane does not count.
     # @api private
-    # @param top [Integer] prima riga del rettangolo
-    # @param left [Integer] prima colonna del rettangolo
-    # @param height [Integer] righe del rettangolo
-    # @param width [Integer] colonne del rettangolo
-    # @param all [Boolean] true = controlla anche i glifi dentro il rettangolo
-    # @yieldreturn [Object] il risultato del blit
-    # @return [Object] il valore del blocco
-    # @raise [ClosedError] se il piano è chiuso
+    # @param top [Integer] first row of the rectangle
+    # @param left [Integer] first column of the rectangle
+    # @param height [Integer] rows of the rectangle
+    # @param width [Integer] columns of the rectangle
+    # @param all [Boolean] true = also checks the glyphs inside the rectangle
+    # @yieldreturn [Object] the result of the blit
+    # @return [Object] the value of the block
+    # @raise [ClosedError] if the plane is closed
     def keeping_glyphs_whole(top, left, height, width, all: false, &block)
       Guard.run do
-        # Visual lo chiama sul piano ricevuto: puntatore e misure senza to_ptr e dims, che un metodo ridefinito
-        # renderebbe codice dell'utente dopo la lettura del puntatore (ICH-789)
+        # Visual calls it on the plane that it receives: pointer and size without to_ptr and dims, which a redefined
+        # method would turn into user code after the pointer has been read (ICH-789)
         ptr = Util.ptr_of(self, Plane, "plane")
         rows, cols = WriteState.new(ptr).dims
         bottom = [top + height, rows].min
         right = [left + width, cols].min
         top = [top, 0].max
         left = [left, 0].max
-        next yield if bottom <= top || right <= left # il blit non scrive celle del piano
+        next yield if bottom <= top || right <= left # the blit does not write any cell of the plane
 
         keep_glyphs_whole(ptr, top, left, bottom - top, right - left, all: all, &block)
       end
     end
 
-    # Svuota le metà sinistre dei glifi larghi nell'ultima colonna del piano:
-    # lì una metà sinistra è sempre orfana. Serve dopo un blit :pixel, che
-    # riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
-    # ncvisual_render_pixels, visual.c:1127) e taglia il glifo a cavallo del
-    # bordo nuovo (ICH-561). Legge e scrive le celle nei campi privati, in
-    # ordine fisico: dopo il blit ncplane_at_yx_cell fallisce su ogni cella
-    # (notcurses.c:279-283), il resize sposta le righe su un piano che ha
-    # fatto scroll (notcurses.c:976-994), e
-    # ncplane_erase_region su un piano 1x1 toglierebbe il bitmap
-    # (ncplane_erase). La cella si svuota come nel ciclo di
-    # ncplane_erase_region: nccell_release, poi nccell_init. Senza internals
-    # (libreria diversa dalla 3.0.18) non cambia niente.
+    # Clears the left halves of the wide glyphs in the last column of the plane:
+    # there a left half is always orphaned. It is needed after a :pixel blit,
+    # which shrinks the plane to the sprixel, keeping the origin (ncplane_resize
+    # in ncvisual_render_pixels, visual.c:1127), and cuts the glyph that
+    # straddles the new edge (ICH-561). It reads and writes the cells in the
+    # private fields, in physical order: after the blit ncplane_at_yx_cell fails
+    # on every cell (notcurses.c:279-283), the resize moves the rows on a plane
+    # that has scrolled (notcurses.c:976-994), and ncplane_erase_region on a 1x1
+    # plane would remove the bitmap (ncplane_erase). The cell is cleared as in
+    # the loop of ncplane_erase_region: nccell_release, then nccell_init.
+    # Without internals (a library other than 3.0.18) nothing changes.
     # @api private
     # @return [nil]
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [ClosedError] if the plane is closed
     def clear_cut_lefts!
       Guard.run do
-        # il puntatore con i metodi del wrapper, senza to_ptr del piano che Visual riceve come argomento (ICH-789)
+        # the pointer read with the methods of the wrapper, without to_ptr of the plane that Visual receives as an
+        # argument (ICH-789)
         ptr = Util.ptr_of(self, Plane, "plane")
         st = internals(ptr)
         next if st.nil?
@@ -3439,16 +3497,16 @@ module Notcurses
 
     private
 
-    # Fotografia dei colori per {FadeContext} (+ncfadectx_setup+), sul
-    # puntatore del piano letto con Util.ptr_of: un to_ptr ridefinito sul piano
-    # non gira (ICH-789). Il C legge i colori nell'ordine che si vede
-    # (fade.c:36-38) e i passi li scrivono nell'ordine della memoria (fade.c:122,
-    # 185): su un piano che ha fatto scroll il wrapper porta logrow a 0 per la
-    # sola lettura, così i due ordini coincidono (ICH-214). Uno scroll fatto da
-    # un gestore trap durante la chiamata sposta logrow: il ripristino lo somma
-    # a quello di prima.
-    # @return [::FFI::Pointer] ncfadectx*, NULL se il terminale non permette le
-    #   dissolvenze
+    # Snapshot of the colors for {FadeContext} (+ncfadectx_setup+), on the
+    # pointer of the plane read with Util.ptr_of: a to_ptr redefined on the
+    # plane does not run (ICH-789). The C function reads the colors in the
+    # visible order (fade.c:36-38) and the steps write them in memory order
+    # (fade.c:122, 185): on a plane that has scrolled the wrapper sets logrow to
+    # 0 for the read only, so that the two orders match (ICH-214). A scroll done
+    # by a trap handler during the call moves logrow: the restore adds it to the
+    # previous one.
+    # @return [::FFI::Pointer] ncfadectx*, NULL if the terminal does not allow
+    #   fades
     def fade_setup_ptr(ptr)
       st = internals(ptr)
       top = st ? st[:logrow] : 0
@@ -3462,21 +3520,21 @@ module Notcurses
       end
     end
 
-    # {#close} eseguito subito.
+    # {#close} run at once.
     def close_now
       Guard.run do
         return nil if closed? || !@owned
 
         ctx = @context
         ctx.check_not_in_callback!("Plane#close", PlaneError)
-        # prima del C: i piani presi in prestito sono già invalidi se un'eccezione asincrona ferma la pulizia
+        # before the C call: the borrowed planes are already invalid if an asynchronous exception stops the cleanup
         ctx.planes_destroyed!
         begin
           rc = FFI.ncplane_destroy(@ptr)
         ensure
-          # anche con un'eccezione asincrona al ritorno del C: il piano è già liberato, e un close rimasto in
-          # coda (Guard::IdleJob) non deve chiamare il distruttore una seconda volta. @closed è la prima
-          # scrittura di invalidate!; il resto è pulizia che può mancare
+          # also with an asynchronous exception on return from the C call: the plane is already freed, and a close left
+          # in the queue (Guard::IdleJob) must not call the destructor a second time. @closed is the first write of
+          # invalidate!; the rest is cleanup that can be missing
           invalidate!
           ctx.planes_destroyed!
         end
@@ -3485,19 +3543,19 @@ module Notcurses
       end
     end
 
-    # {#family_destroy} eseguito subito.
+    # {#family_destroy} run at once.
     def family_destroy_now
       Guard.run do
         ptr, victims = family_victims
         ctx = @context
-        # Prima del C i wrapper della famiglia sono chiusi e i piani presi in prestito invalidi: un'eccezione
-        # asincrona durante la pulizia dopo il C non lascia aperto un wrapper di un piano liberato. La radice
-        # per ultima, subito prima del C: con un'eccezione prima resta aperta, e la distruzione si può ripetere
+        # Before the C call the wrappers of the family are closed and the borrowed planes are invalid: an asynchronous
+        # exception during the cleanup after the C call does not leave open a wrapper of a freed plane. The root comes
+        # last, right before the C call: with an earlier exception it stays open, and the destruction can be repeated
         ctx.planes_destroyed!
         begin
           victims.each { |plane| plane.mark_closed!(true) }
         rescue Exception # rubocop:disable Lint/RescueException
-          # il C non è partito: i discendenti sono vivi, e i loro wrapper tornano aperti
+          # the C call has not started: the descendants are alive, and their wrappers become open again
           victims.each { |plane| plane.mark_closed!(false) }
           raise
         end
@@ -3514,10 +3572,10 @@ module Notcurses
       end
     end
 
-    # I controlli di {#family_destroy}; con widgets: false senza quello sui
-    # widget aperti (il gestore +trap+, che rinvia la distruzione).
-    # @return [Array(::FFI::Pointer, Array<Plane>)] il puntatore e i wrapper
-    #   dei discendenti
+    # The checks of {#family_destroy}; with widgets: false, without the one for
+    # open widgets (the +trap+ handler, which defers the destruction).
+    # @return [Array(::FFI::Pointer, Array<Plane>)] the pointer and the wrappers
+    #   of the descendants
     def family_victims(widgets: true)
       Guard.run do
         ptr = to_ptr
@@ -3535,8 +3593,8 @@ module Notcurses
       end
     end
 
-    # Puntatore di un altro piano dello stesso contesto. Piano ===, @context e @ptr si leggono senza
-    # chiamare is_a?, context o to_ptr di un oggetto dell'utente (ICH-789).
+    # Pointer of another plane of the same context. Plane ===, @context and @ptr are read without calling is_a?, context
+    # or to_ptr of a user object (ICH-789).
     def same_context_plane!(plane, name)
       Guard.run do
         raise TypeError, "#{name} deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
@@ -3546,10 +3604,10 @@ module Notcurses
       end
     end
 
-    # true se fn è il trampolino Ruby impostato dal wrapper su questo piano.
+    # true if fn is the Ruby trampoline that the wrapper has set on this plane.
     def own_resize_function?(fn) = !@resize_fn.nil? && @resize_fn.address == fn.address
 
-    # Simbolo del callback nativo con indirizzo fn, o nil.
+    # Symbol of the native callback with the address of fn, or nil.
     def native_resize_symbol(fn)
       NATIVE_RESIZE_CALLBACKS.each { |sym, name| return sym if Plane.native_function(name).address == fn.address }
       nil
@@ -3562,13 +3620,13 @@ module Notcurses
       raise PlaneError, "cursore in (#{y}, #{x}) fuori dal piano #{rows}x#{cols}"
     end
 
-    # Coordinate di una cella: nil = quella del cursore.
+    # Coordinates of a cell: nil = those of the cursor.
     # @return [Array(Integer, Integer)]
     def cell_coords!(y, x, state)
       rows, cols = state.dims
       if NilClass === y || NilClass === x
         cy, cx = state.cursor
-        # dopo un output che riempie la riga il cursore resta a x == colonne
+        # after an output that fills the row the cursor stays at x == columns
         raise PlaneError, "il cursore (#{cy}, #{cx}) è oltre il bordo del piano" unless cy < rows && cx < cols
       end
       y = (NilClass === y) ? cy : Util.integer!(y, "y", 0...rows)
@@ -3576,7 +3634,7 @@ module Notcurses
       [y, x]
     end
 
-    # Campi privati di ptr; nil (niente workaround) se la libreria non è la 3.0.18 o i campi non coincidono con i getter.
+    # Private fields of ptr; nil (no workaround) if the library is not 3.0.18 or the fields do not match the getters.
     def internals(ptr)
       return nil unless Util.private_layouts?
 
@@ -3585,18 +3643,19 @@ module Notcurses
         st[:scrolling] == FFI.ncplane_scrolling_p(ptr) && st[:autogrow] == FFI.ncplane_autogrow_p(ptr)
     end
 
-    # Esegue il blocco, una chiamata C che riscrive il framebuffer di ptr dalla riga fisica 0 nell'ordine che si
-    # vede, ma lascia logrow com'era dopo l'ultimo scroll (ICH-214): il resize che copia le celle
-    # (notcurses.c:975-1005) e la rotazione (fill.c:446-451). Dopo, porta logrow a 0. Il C ha riscritto il
-    # framebuffer se è riuscito, o se il framebuffer è cambiato (un callback nativo di un figlio ha restituito -1
-    # dopo il resize, notcurses.c:1005-1008); con una rotazione rifiutata o una malloc fallita non lo tocca.
-    # Il wrapper scrive solo l'intero logrow, che il C riduce modulo le righe (internal.h:486-489): un gestore
-    # trap che scrive sul piano prima di questa scrittura trova le righe ruotate. Con early (un resize, che
-    # chiama i callback dei figli dopo aver riscritto il framebuffer, notcurses.c:1005-1008) logrow va a 0
-    # prima del primo callback Ruby di resize (ruby_resize_function): il callback vede le righe dritte, un suo
-    # resize del piano non rientra in straighten_rows! e un suo scroll resta (review della PR #57). Senza early
-    # (la rotazione, che scrive le celle dopo i callback del suo resize) logrow va a 0 solo dopo la chiamata.
-    # @return [Integer] il ritorno del blocco
+    # Runs the block, a C call that rewrites the framebuffer of ptr from physical row 0 in the visible order, but leaves
+    # logrow as it was after the last scroll (ICH-214): the resize that copies the cells (notcurses.c:975-1005) and the
+    # rotation (fill.c:446-451). Afterwards it sets logrow to 0. The C function has rewritten the framebuffer if it
+    # succeeded, or if the framebuffer has changed (a native callback of a child returned -1 after the resize,
+    # notcurses.c:1005-1008); with a rejected rotation or a failed malloc it does not touch it. The wrapper writes only
+    # the integer logrow, which the C code reduces modulo the rows (internal.h:486-489): a trap handler that writes on
+    # the plane before this write finds the rows rotated. With early (a resize, which calls the callbacks of the
+    # children after it has rewritten the framebuffer, notcurses.c:1005-1008) logrow goes to 0 before the first Ruby
+    # resize callback (ruby_resize_function): the callback sees the rows straight, a resize of the plane done by the
+    # callback does not enter straighten_rows! again, and a scroll done by the callback stays (review of PR #57).
+    # Without early (the rotation, which writes the cells after the callbacks of its resize) logrow goes to 0 only after
+    # the call.
+    # @return [Integer] the return value of the block
     def rewriting_rows(ptr, early: false)
       st = internals(ptr)
       fb = st && st[:fb].address
@@ -3615,20 +3674,20 @@ module Notcurses
       @context.base_restores.delete(zero)
     end
 
-    # Rimette le righe di ptr nell'ordine fisico dopo uno scroll (logrow diverso da 0), prima di un resize o
-    # della crescita per autogrow: a colonne invariate il C riusa il framebuffer com'è (realloc,
-    # notcurses.c:902-917), rilascia gli EGC per riga logica (907-912) e aggiunge o toglie le righe in fondo
-    # alla memoria, quindi perde o sposta righe (ICH-214). Due resize del C a contenuto invariato, il primo con
-    # una colonna in più, passano dal percorso che copia le righe nell'ordine che si vede (notcurses.c:918-921,
-    # 970-1003): con keepx e xoff a 0 il ciclo di rilascio di notcurses.c:998-1000 tocca solo la colonna in più.
-    # I callback di resize dei figli girano due volte; un glifo largo che uno di loro scrive sulla colonna in più
-    # resta tagliato dal secondo resize, e il controllo dei bordi lo svuota. Se un callback ha ridimensionato il
-    # piano durante il primo resize, il secondo non serve. Se un callback fa scorrere il piano nel secondo
-    # resize, logrow torna diverso da 0 e il resize del chiamante sbaglierebbe ancora: il wrapper ripete i due
-    # resize una volta sola (again), perché un callback che fa scorrere il piano a ogni resize non finirebbe mai.
-    # Non tocca lo stdplane (ncplane_resize lo rifiuta,
-    # notcurses.c:1016) né un piano con un bitmap (il resize lo staccherebbe, notcurses.c:875-877, 923-937).
-    # @return [Integer] 0, o il valore negativo di un callback nativo di un figlio (i resize restano applicati)
+    # Puts the rows of ptr back in physical order after a scroll (logrow other than 0), before a resize or before the
+    # growth with autogrow: when the number of columns does not change the C code reuses the framebuffer as it is
+    # (realloc, notcurses.c:902-917), releases the EGCs by logical row (907-912) and adds or removes the rows at the end
+    # of the memory, so it loses or moves rows (ICH-214). Two C resizes with unchanged content, the first one with one
+    # extra column, go through the path that copies the rows in the visible order (notcurses.c:918-921, 970-1003): with
+    # keepx and xoff at 0 the release loop of notcurses.c:998-1000 touches only the extra column. The resize callbacks
+    # of the children run twice; a wide glyph that one of them writes on the extra column is cut by the second resize,
+    # and the check of the edges clears it. If a callback has resized the plane during the first resize, the second one
+    # is not needed. If a callback makes the plane scroll in the second resize, logrow is again other than 0 and the
+    # resize of the caller would still go wrong: the wrapper repeats the two resizes only once (again), because with a
+    # callback that makes the plane scroll at every resize it would never finish. It does not touch the stdplane
+    # (ncplane_resize rejects it, notcurses.c:1016) or a plane with a bitmap (the resize would detach the bitmap,
+    # notcurses.c:875-877, 923-937).
+    # @return [Integer] 0, or the negative value of a native callback of a child (the resizes stay applied)
     def straighten_rows!(ptr, again: true)
       st = internals(ptr)
       return 0 if st.nil? || st[:logrow].zero? || !st[:sprite].null? || !st[:tam].null? ||
@@ -3639,25 +3698,25 @@ module Notcurses
       settle_cut_glyphs!(ptr)
       fb = st[:fb].address
       rc = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
-      Util.check!(rc, PlaneError, "ncplane_resize") if st[:fb].address == fb # malloc fallita: piano invariato
+      Util.check!(rc, PlaneError, "ncplane_resize") if st[:fb].address == fb # malloc failed: the plane has not changed
       if dims == wider
         cursor = [st[:y], st[:x]]
-        # il resize che toglie la colonna in più rilascia gli EGC delle celle perse solo sulla riga 0
-        # (notcurses.c:998-1000: parte dall'indice nel framebuffer nuovo): quelli che un callback ha scritto
-        # sulle altre righe resterebbero nell'egcpool. Li rilascia prima il C, svuotando la colonna
+        # the resize that removes the extra column releases the EGCs of the lost cells only on row 0
+        # (notcurses.c:998-1000: it starts from the index in the new framebuffer): those that a callback has written on
+        # the other rows would stay in the egcpool. The C code releases them first, by clearing the column
         Util.check!(FFI.ncplane_erase_region(ptr, 0, cols, rows, 1), PlaneError, "ncplane_erase_region")
         back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
         rc |= back
-        # con la malloc fallita il C restituisce -1 e non tocca il piano. La larghezza da sola non basta: un
-        # callback può aver riallargato il piano dopo un resize riuscito
+        # after a failed malloc the C function returns -1 and does not touch the plane. The width alone is not enough: a
+        # callback may have widened the plane again after a successful resize
         if back != 0 && dims == wider
           @context.raise_callback_errors!
           raise PlaneError, "ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più " \
                             "(#{wider.join("x")})"
         end
-        # il C ha portato sull'ultima colonna un cursore fermo a fine riga (x == colonne, notcurses.c:942-944), e
-        # la scrittura dopo coprirebbe l'ultimo carattere. ncplane_cursor_move_yx rifiuta x == colonne
-        # (notcurses.c:732): il wrapper scrive il campo privato, se nessun callback ha spostato il cursore
+        # the C function has moved to the last column a cursor that was at the end of the row (x == columns,
+        # notcurses.c:942-944), and the next write would cover the last character. ncplane_cursor_move_yx rejects x ==
+        # columns (notcurses.c:732): the wrapper writes the private field, if no callback has moved the cursor
         st[:x] = cols if cursor[1] == cols && [st[:y], st[:x]] == [cursor[0], cols - 1] && dims == [rows, cols]
       end
       clear_cut_glyphs!(ptr, force: true)
@@ -3665,29 +3724,29 @@ module Notcurses
       rc
     end
 
-    # Esegue il blocco, che fa un resize del C senza conservare niente (anche la rotazione, che ridimensiona il
-    # piano a vuoto): notcurses.c:956-960 svuota l'egcpool, ma la cella base tiene il suo offset e Plane#base va
-    # in SIGSEGV (ICH-489). Con un EGC di più di 4 byte, che sta nel pool, la cella base diventa uno spazio
-    # durante la chiamata. Il wrapper scrive lo spazio nel campo privato senza rilasciare l'EGC: il C non può
-    # usarne lo spazio nel pool, e senza spazio la base non tornerebbe più (ICH-531). Se il C non ha fatto il
-    # resize (framebuffer uguale: rotazione rifiutata, malloc fallita) la base torna con i suoi byte; se l'ha
-    # fatto, con ncplane_set_base nel pool svuotato, prima del primo callback Ruby di resize
-    # (ruby_resize_function), che può riempire il pool, o dopo la chiamata. Una base cambiata nel frattempo da
-    # un callback o da un trap vince. Con active falso (un resize che conserva celle, e quindi il pool) o senza
-    # internals il blocco gira senza altro.
+    # Runs the block, which does a C resize that keeps nothing (the rotation too: it resizes the plane without its
+    # content): notcurses.c:956-960 empties the egcpool, but the base cell keeps its offset and Plane#base causes a
+    # SIGSEGV (ICH-489). With an EGC of more than 4 bytes, which is in the pool, the base cell becomes a space character
+    # during the call. The wrapper writes the space character in the private field without releasing the EGC: the C code
+    # cannot use its room in the pool, and without room the base would never come back (ICH-531). If the C function has
+    # not done the resize (same framebuffer: rejected rotation, failed malloc), the base comes back with its own bytes;
+    # if it has, with ncplane_set_base in the emptied pool, before the first Ruby resize callback
+    # (ruby_resize_function), which can fill the pool, or after the call. A base changed in the meantime by a callback
+    # or by a trap wins. With active false (a resize that keeps cells, and so the pool) or without internals the block
+    # runs with nothing else around it.
     def keeping_base_cell(active = true)
       Guard.run do
         ptr = to_ptr
         st = internals(ptr) if active
-        return yield unless st && st[:basecell][:gcluster] >> 24 == 1 # EGC nel pool (cell_extended_p)
+        return yield unless st && st[:basecell][:gcluster] >> 24 == 1 # EGC in the pool (cell_extended_p)
 
         cell = st[:basecell]
         saved = cell.to_ptr.read_bytes(CELL_BYTES)
         egc = FFI.nccell_extended_gcluster(ptr, cell)
         fb = st[:fb].address
-        # gcluster " " (htole), width 1, stessi stili e canali; preparato prima: una sola scrittura
+        # gcluster " " (htole), width 1, same styles and channels; prepared beforehand: a single write
         temporary = space_bytes(saved)
-        # una volta sola: dopo il ripristino un callback può impostare una base uguale allo spazio provvisorio
+        # only once: after the restore a callback can set a base equal to the temporary space character
         restored = false
         restore = lambda do |done|
           next if restored || cell.to_ptr.read_bytes(CELL_BYTES) != temporary
@@ -3710,15 +3769,16 @@ module Notcurses
       end
     end
 
-    # Byte di una nccell con uno spazio (htole) largo 1 al posto dell'EGC di bytes, con gli stessi stili e canali.
+    # Bytes of an nccell with a space character (htole) of width 1 in place of the EGC of bytes, with the same styles
+    # and channels.
     def space_bytes(bytes) = " \0\0\0".b + bytes.byteslice(4, 1) + "\x01".b + bytes.byteslice(6..)
 
-    # Metà sinistre orfane di ptr (glifi larghi tagliati da un resize) seguite da un glifo: ncplane_mergedown
-    # disegnerebbe il glifo largo intero e lascerebbe la cella dopo senza EGC e con i colori della metà sinistra
-    # (render.c:471-485). Per la fusione il wrapper le cambia in uno spazio con gli stessi stili e canali, senza
-    # rilasciare l'EGC dal pool (ICH-532): il C compone lo spazio e il glifo dopo come le altre celle. Senza
-    # internals non cambia niente.
-    # @return [Array<Array(::FFI::Pointer, String)>] celle cambiate con i loro byte di prima, da riscrivere dopo
+    # Orphaned left halves of ptr (wide glyphs cut by a resize) followed by a glyph: ncplane_mergedown would draw the
+    # whole wide glyph and would leave the next cell without an EGC and with the colors of the left half
+    # (render.c:471-485). For the merge the wrapper changes them into a space character with the same styles and
+    # channels, without releasing the EGC from the pool (ICH-532): the C code composes the space character and the next
+    # glyph like the other cells. Without internals nothing changes.
+    # @return [Array<Array(::FFI::Pointer, String)>] cells changed, with their previous bytes, to write back afterwards
     def blank_orphan_lefts!(ptr)
       st = internals(ptr)
       return [] if st.nil?
@@ -3737,33 +3797,32 @@ module Notcurses
       end
     end
 
-    # EGC della cella (y, x) letto con ncplane_at_yx (strdup, senza passare dall'egcpool) quando
-    # ncplane_at_yx_cell non riesce a copiarlo nel pool pieno (ICH-490). PlaneError su un piano con un bitmap,
-    # dove ncplane_at_yx copierebbe la sequenza dello sprixel (vedi unreadable_half), e senza internals, dove
-    # il bitmap non si riconosce.
+    # EGC of the cell (y, x) read with ncplane_at_yx (strdup, without going through the egcpool) when ncplane_at_yx_cell
+    # cannot copy it into the full pool (ICH-490). PlaneError on a plane with a bitmap, where ncplane_at_yx would copy
+    # the sequence of the sprixel (see unreadable_half), and without internals, where the bitmap cannot be recognized.
     def unpooled_egc(ptr, y, x)
       st = internals(ptr)
       egc = FFI.ncplane_at_yx(ptr, y, x, nil, nil) if st && st[:sprite].null?
       raise PlaneError, "ncplane_at_yx_cell(#{y}, #{x}) fallita" if egc.nil? || egc.null?
 
-      Util.take_string(egc).b # contents accumula byte, come nccell_extended_gcluster
+      Util.take_string(egc).b # contents accumulates bytes, like nccell_extended_gcluster
     end
 
-    # Byte del framebuffer di st (Internals), in ordine fisico. CELL_BYTES invece di NcCell.size (un metodo
-    # Ruby) restringe la finestra fra la lettura di fb e quella dei byte, dove un gestore trap può
-    # ridimensionare il piano; non la chiude: un trap gira anche al ritorno dei metodi C.
+    # Bytes of the framebuffer of st (Internals), in physical order. CELL_BYTES instead of NcCell.size (a Ruby method)
+    # narrows the window between the read of fb and the read of the bytes, where a trap handler can resize the plane; it
+    # does not close it: a trap also runs on return from the C methods.
     def fb_bytes(st) = st[:fb].read_bytes(st[:leny] * st[:lenx] * CELL_BYTES)
 
-    # gcluster delle celle in bytes che tengono l'EGC nell'egcpool (byte alto 0x01, cell_extended_p di
+    # gcluster of the cells in bytes that keep the EGC in the egcpool (high byte 0x01, cell_extended_p of
     # egcpool.h:199).
     def pooled(bytes)
       bytes.unpack("Lx#{FFI::NcCell.size - 4}" * (bytes.bytesize / FFI::NcCell.size)).select { |g| g >> 24 == 1 }
     end
 
-    # Rilascia dall'egcpool di ptr gli EGC dei gcluster dati. Prima di ogni rilascio rilegge il pool da st
-    # (Internals di ptr): un gestore trap che ha svuotato il piano lo lascia NULL (SIGSEGV in nccell_release).
-    # Con un blocco rilascia solo i gcluster per cui il blocco, chiamato subito prima, dà true. Restringe la
-    # finestra, non la chiude: il trap può girare anche fra il controllo e il rilascio.
+    # Releases from the egcpool of ptr the EGCs of the given gclusters. Before each release it reads the pool again from
+    # st (Internals of ptr): a trap handler that has erased the plane leaves it NULL (SIGSEGV in nccell_release). With a
+    # block it releases only the gclusters for which the block, called right before, returns true. This narrows the
+    # window, it does not close it: the trap can also run between the check and the release.
     def release_gclusters!(ptr, st, gclusters)
       cell = FFI::NcCell.new
       gclusters.each do |gcluster|
@@ -3774,14 +3833,14 @@ module Notcurses
       end
     end
 
-    # Rilascia gli EGC dei gcluster dati (copie vecchie di merge_down, celle perse da un resize, ICH-215 e
-    # ICH-639) che nessuna cella usa più. Salta quelli ancora nel framebuffer e quelli che il C ha già
-    # rilasciato (primo byte 0: egcpool_release, egcpool.h:172-180, toglierebbe comunque un byte da
-    # poolused); rilascia solo da un inizio di EGC (byte prima 0). I callback di resize dei figli e i gestori
-    # trap possono svuotare o riscrivere il pool (Plane#erase, set_base): salta un pool vuoto, gli offset
-    # oltre il pool di adesso e la cella base, che non sta nel framebuffer. I controlli sul pool girano subito
-    # prima di ogni rilascio, dopo la lettura del framebuffer: un trap che nel frattempo riscrive il piano può
-    # aver riusato l'offset (restringe la finestra, non la chiude).
+    # Releases the EGCs of the given gclusters (old copies of merge_down, cells lost by a resize, ICH-215 and ICH-639)
+    # that no cell uses anymore. It skips those that are still in the framebuffer and those that the C code has already
+    # released (first byte 0: egcpool_release, egcpool.h:172-180, would still take one byte off poolused); it releases
+    # only from the start of an EGC (byte before it 0). The resize callbacks of the children and the trap handlers can
+    # empty or rewrite the pool (Plane#erase, set_base): it skips an empty pool, the offsets past the current pool and
+    # the base cell, which is not in the framebuffer. The checks on the pool run right before each release, after the
+    # read of the framebuffer: a trap that rewrites the plane in the meantime may have reused the offset (this narrows
+    # the window, it does not close it).
     def release_unused!(ptr, gclusters)
       return if gclusters.empty?
 
@@ -3791,21 +3850,21 @@ module Notcurses
       unused = gclusters - pooled(fb_bytes(st)) - [st[:basecell][:gcluster]]
       release_gclusters!(ptr, st, unused) do |g|
         idx = g & 0xffffff
-        # pool riletto per ogni cella: un trap lo può liberare. != 0 e non nonzero?, che chiama zero? sotto la
-        # guardia di ricorsione di Ruby: un trap che lì chiama nonzero? sullo stesso intero riceve NameError
+        # the pool is read again for each cell: a trap can free it. != 0 and not nonzero?, which calls zero? under the
+        # recursion guard of Ruby: a trap that calls nonzero? there on the same integer gets NameError
         pool = st[:pool]
         !pool.null? && idx < st[:poolsize] && pool.get_uint8(idx) != 0 && (idx.zero? || pool.get_uint8(idx - 1) == 0)
       end
     end
 
-    # gcluster delle celle di ptr che tengono l'EGC nell'egcpool, letti subito prima di una chiamata C di resize
-    # che conserva celle e può perderne (ICH-639): ncplane_resize_internal non rilascia gli EGC delle celle perse,
-    # salvo le colonne tagliate della riga 0 (il ciclo di notcurses.c:998-1000 usa l'indice del framebuffer nuovo
-    # come colonna di quello vecchio) e le righe del ramo realloc (notcurses.c:902-917, per riga logica: con
-    # logrow diverso da 0 sono righe sbagliate). Dopo la chiamata, e quindi dopo i callback dei figli, il
-    # chiamante passa la lista a release_unused!, che decide sullo stato di allora: la lista dà solo i
-    # candidati. Vuota senza campi privati, con il pool vuoto o senza EGC nel pool (poolused 0): lì non c'è
-    # niente da perdere, e il framebuffer non si legge.
+    # gcluster of the cells of ptr that keep the EGC in the egcpool, read right before a C resize call that keeps cells
+    # and can lose some (ICH-639): ncplane_resize_internal does not release the EGCs of the lost cells, except for the
+    # cut columns of row 0 (the loop of notcurses.c:998-1000 uses the index in the new framebuffer as a column of the
+    # old one) and the rows of the realloc branch (notcurses.c:902-917, by logical row: with logrow other than 0 they
+    # are the wrong rows). After the call, and so after the callbacks of the children, the caller passes the list to
+    # release_unused!, which decides on the state at that time: the list gives only the candidates. It is empty without
+    # private fields, with an empty pool or without EGCs in the pool (poolused 0): then there is nothing to lose, and
+    # the framebuffer is not read.
     def pooled_before_resize(ptr)
       st = internals(ptr)
       return [] if st.nil? || st[:pool].null? || st[:poolused].zero?
@@ -3813,11 +3872,11 @@ module Notcurses
       pooled(fb_bytes(st))
     end
 
-    # Annulla merge_down: rilascia le copie nuove (fresh) e riscrive il framebuffer di prima (old). Se un
-    # gestore trap ha cambiato dst dopo la lettura di old, la fusione resta com'è: con dimensioni diverse la
-    # scrittura andrebbe oltre il framebuffer, con un pool svuotato le celle punterebbero a EGC liberati.
-    # true se ha riscritto il framebuffer di prima. Il controllo prima della scrittura è una sola espressione,
-    # senza blocchi né lambda (ICH-529): un trap che gira dopo il suo ultimo metodo non si può escludere.
+    # Undoes merge_down: releases the new copies (fresh) and writes the previous framebuffer back (old). If a trap
+    # handler has changed dst after the read of old, the merge stays as it is: with a different size the write would go
+    # past the framebuffer, with an emptied pool the cells would point to freed EGCs. true if it has written the
+    # previous framebuffer back. The check before the write is a single expression, without blocks or lambdas (ICH-529):
+    # a trap that runs after its last method cannot be ruled out.
     def undo_merge!(ptr, st, old, fresh)
       size = old.bytesize
       top = pooled(old).map { |g| g & 0xffffff }.max || -1
@@ -3830,28 +3889,29 @@ module Notcurses
       true
     end
 
-    # true se in bytes (righe di cols celle) c'è una cella che ncplane_mergedown non è riuscita a copiare:
-    # cell_duplicate_far scrive la larghezza e poi, senza spazio nel pool, lascia gcluster a 0
-    # (internal.h:909-922). Salta la cella dopo una metà sinistra: postpaint_cell ne azzera il gcluster e
-    # lascia la larghezza (render.c:471-485), anche quando la metà sinistra è orfana e lì c'era un glifo.
+    # true if bytes (rows of cols cells) contains a cell that ncplane_mergedown could not copy: cell_duplicate_far
+    # writes the width and then, without room in the pool, leaves gcluster at 0 (internal.h:909-922). It skips the cell
+    # after a left half: postpaint_cell zeroes the gcluster of that cell and leaves its width (render.c:471-485), even
+    # when the left half is orphaned and there was a glyph there.
     def lost_egc?(bytes, cols)
       cells = bytes.unpack("LxCx#{CELL_BYTES - 6}" * (bytes.bytesize / CELL_BYTES)).each_slice(2).to_a
       cells.each_with_index.any? do |(g, w), i|
         pg, pw = cells[i - 1] unless (i % cols).zero?
-        g.zero? && w.positive? && !(pg && pg != 0 && pw >= 2) # != 0: vedi release_unused!
+        g.zero? && w.positive? && !(pg && pg != 0 && pw >= 2) # != 0: see release_unused!
       end
     end
 
-    # true se la cella (y, x) è la metà destra di un glifo largo.
+    # true if the cell (y, x) is the right half of a wide glyph.
     def wide_right?(ptr, y, x) = half_at(ptr, y, x) == :right
 
-    # Dopo ncplane_mergedown la metà destra di ogni glifo largo di dst ha width
-    # 0 (render.c:393-395, 471-485): per notcurses non è più una metà destra, e
-    # una scrittura sulla metà sinistra non la cancella; da lì si arriva a una
-    # metà destra orfana e a scritture fuori dalla riga (ICH-481). Il wrapper
-    # riscrive quei glifi con ncplane_putc_yx, che rimette la metà destra; il
-    # cursore di dst torna dov'era. Un glifo che ncplane_at_yx_cell non riesce
-    # a leggere (egcpool pieno) lo riscrive rewrite_unreadable! (ICH-485).
+    # After ncplane_mergedown the right half of every wide glyph of dst has
+    # width 0 (render.c:393-395, 471-485): for notcurses it is no longer a right
+    # half, and a write on the left half does not erase it; this leads to an
+    # orphaned right half and to writes outside the row (ICH-481). The wrapper
+    # rewrites those glyphs with ncplane_putc_yx, which puts the right half
+    # back; the cursor of dst goes back to where it was. A glyph that
+    # ncplane_at_yx_cell cannot read (full egcpool) is rewritten by
+    # rewrite_unreadable! (ICH-485).
     def restore_wide_glyphs!(dst)
       rows = ::FFI::MemoryPointer.new(:uint)
       cols = ::FFI::MemoryPointer.new(:uint)
@@ -3881,13 +3941,13 @@ module Notcurses
       restore_cursor!(dst, cy.read_uint, cx.read_uint, cols.read_uint) if moved
     end
 
-    # Rimette il cursore di ptr in (y, x). ncplane_cursor_move_yx rifiuta
-    # x == colonne (notcurses.c:732-734), dove resta il cursore dopo una
-    # scrittura che riempie la riga: lì il wrapper riscrive con il suo stesso
-    # contenuto l'ultima cella della riga (la metà sinistra, se è una metà
-    # destra), e ncplane_putc_yx lascia il cursore subito dopo. Se notcurses
-    # non riesce a leggere quella cella (egcpool pieno) la riscrive
-    # rewrite_unreadable!, con lo stesso effetto sul cursore (ICH-485).
+    # Puts the cursor of ptr back at (y, x). ncplane_cursor_move_yx rejects x ==
+    # columns (notcurses.c:732-734), where the cursor stays after a write that
+    # fills the row: there the wrapper rewrites the last cell of the row with
+    # its own content (the left half, if it is a right half), and
+    # ncplane_putc_yx leaves the cursor right after it. If notcurses cannot read
+    # that cell (full egcpool), rewrite_unreadable! rewrites it, with the same
+    # effect on the cursor (ICH-485).
     def restore_cursor!(ptr, y, x, cols)
       return Util.check!(FFI.ncplane_cursor_move_yx(ptr, y, x), PlaneError, "ncplane_cursor_move_yx") if x < cols
 
@@ -3902,13 +3962,13 @@ module Notcurses
       end
     end
 
-    # Riscrive la cella (y, x) con il suo stesso contenuto quando ncplane_at_yx_cell non la legge (egcpool
-    # pieno): ncplane_at_yx copia l'EGC con strdup, senza passare dal pool, e ncplane_putegc_yx lo rimette
-    # con gli stili e i canali della cella al posto di quelli del piano, ripristinati subito dopo.
-    # ncplane_put rilascia la vecchia copia prima di salvare la nuova, quindi nel pool lo spazio c'è. Un EGC
-    # più stretto di min_width resta com'è. Se la scrittura fallisce svuota la cella e quella dopo, cioè le
-    # due metà di un glifo largo.
-    # @return [Boolean] true se ha scritto (il cursore finisce dopo il glifo) o svuotato la cella
+    # Rewrites the cell (y, x) with its own content when ncplane_at_yx_cell does not read it (full egcpool):
+    # ncplane_at_yx copies the EGC with strdup, without going through the pool, and ncplane_putegc_yx puts it back with
+    # the styles and the channels of the cell in place of those of the plane, which are restored right after.
+    # ncplane_put releases the old copy before it saves the new one, so there is room in the pool. An EGC narrower than
+    # min_width stays as it is. If the write fails, it clears the cell and the next one, that is, the two halves of a
+    # wide glyph.
+    # @return [Boolean] true if it has written (the cursor ends up after the glyph) or cleared the cell
     def rewrite_unreadable!(ptr, y, x, min_width)
       styles = ::FFI::MemoryPointer.new(:uint16)
       channels = ::FFI::MemoryPointer.new(:uint64)
@@ -3920,11 +3980,11 @@ module Notcurses
       true
     end
 
-    # Scrive egc in (y, x) con ncplane_putegc_yx, che mette nel pool solo la copia della cella, con gli stili e i
-    # canali dati al posto di quelli del piano (notcurses.c:2004-2015), che rimette subito dopo. I canali del piano
-    # vengono dai campi privati, se ci sono: ncplane_channels scarta i bit di NC_NOBACKGROUND_MASK,
-    # ncplane_set_channels li scrive (notcurses.h:340-362).
-    # @return [Integer] il ritorno di ncplane_putegc_yx
+    # Writes egc at (y, x) with ncplane_putegc_yx, which puts only the copy of the cell in the pool, with the given
+    # styles and channels in place of those of the plane (notcurses.c:2004-2015), which it puts back right after. The
+    # channels of the plane come from the private fields, if they are available: ncplane_channels drops the bits of
+    # NC_NOBACKGROUND_MASK, ncplane_set_channels writes them (notcurses.h:340-362).
+    # @return [Integer] the return value of ncplane_putegc_yx
     def put_egc_colored(ptr, y, x, egc, styles, channels)
       st = internals(ptr)
       plane_channels = st ? st[:channels] : FFI.ncplane_channels(ptr)
@@ -3939,9 +3999,9 @@ module Notcurses
       end
     end
 
-    # true se (y, x) è vuota e larga meno di 2: la metà destra lasciata da ncplane_mergedown, con larghezza 0
-    # (render.c:393-395) o con quella della cella di src sotto una metà sinistra orfana (render.c:471-485,
-    # ICH-530). Una metà destra vera ha larghezza 2 e non conta.
+    # true if (y, x) is empty and less than 2 columns wide: the right half left by ncplane_mergedown, with width 0
+    # (render.c:393-395) or with the width of the cell of src under an orphaned left half (render.c:471-485, ICH-530). A
+    # real right half has width 2 and does not count.
     def stale_right_half?(ptr, y, x)
       cell = FFI::NcCell.new
       return false if FFI.ncplane_at_yx_cell(ptr, y, x, cell).negative?
@@ -3951,12 +4011,12 @@ module Notcurses
       FFI.nccell_release(ptr, cell) if cell
     end
 
-    # :left o :right se (y, x) è una metà di un glifo largo, :none se no, nil se
-    # la cella non si può leggere (piano con un bitmap: kept_glyph conta su quel
-    # nil, e keep_glyphs_whole lì legge con fb_half). ncplane_at_yx_cell
-    # duplica l'EGC nell'egcpool, quindi fallisce anche con il pool pieno, ma
-    # solo per gli EGC di più di 4 byte, che stanno nel pool: quelle celle le
-    # legge unreadable_half.
+    # :left or :right if (y, x) is a half of a wide glyph, :none if not, nil if
+    # the cell cannot be read (plane with a bitmap: kept_glyph relies on that
+    # nil, and keep_glyphs_whole reads with fb_half there). ncplane_at_yx_cell
+    # duplicates the EGC into the egcpool, so it also fails with a full pool,
+    # but only for EGCs of more than 4 bytes, which are in the pool:
+    # unreadable_half reads those cells.
     def half_at(ptr, y, x)
       cell = FFI::NcCell.new
       return unreadable_half(ptr, y, x) if FFI.ncplane_at_yx_cell(ptr, y, x, cell).negative?
@@ -3969,11 +4029,11 @@ module Notcurses
       FFI.nccell_release(ptr, cell) if cell
     end
 
-    # half_at per una cella che ncplane_at_yx_cell non legge (ICH-487). Con l'egcpool pieno è una cella con
-    # un EGC di più di 4 byte, quindi mai una metà destra, che non ha un EGC: ncplane_at_yx copia l'EGC con
-    # strdup, senza passare dal pool, e la larghezza dice se è una metà sinistra. Su un piano con un bitmap
-    # ncplane_at_yx copierebbe invece la sequenza dello sprixel (notcurses.c:236-243), che con Kitty è già
-    # stata liberata dopo il disegno (kitty.c:1186-1188: strdup(NULL)): nil, come senza internals.
+    # half_at for a cell that ncplane_at_yx_cell does not read (ICH-487). With a full egcpool it is a cell with an EGC
+    # of more than 4 bytes, so never a right half, which has no EGC: ncplane_at_yx copies the EGC with strdup, without
+    # going through the pool, and the width tells whether it is a left half. On a plane with a bitmap ncplane_at_yx
+    # would instead copy the sequence of the sprixel (notcurses.c:236-243), which with Kitty has already been freed
+    # after drawing (kitty.c:1186-1188: strdup(NULL)): nil, as without internals.
     def unreadable_half(ptr, y, x)
       st = internals(ptr)
       return nil if st.nil? || !st[:sprite].null?
@@ -3984,18 +4044,19 @@ module Notcurses
       (FFI.ncstrwidth(Util.take_string(egc), nil, nil) > 1) ? :left : :none
     end
 
-    # Cancella le metà orfane che un resize lascia sul bordo tagliando un glifo
-    # largo: la metà sinistra (larga 2) nell'ultima colonna, la metà destra in
-    # colonna 0 o, senza la sua metà sinistra (resize_region con x_off < 0),
-    # nell'ultima colonna. Su quelle celle ncplane_put di 3.0.18 scrive fuori
-    # dalla riga (notcurses.c:1920-1930, 1959-1965). Senza force legge le righe
-    # solo se le colonne sono cambiate dall'ultima volta: così copre anche i
-    # resize fatti dal C (stdplane nel render, callback :maximize). Un cambio di
-    # sole righe non sposta le celle di bordo (le righe nuove sono vuote), e
-    # un piano che scorre con autogrow cresce di una riga a ogni a capo.
-    # Le metà orfane che nascono senza resize (erase_region, gradient,
-    # gradient2x1 e polyfill su una sola metà) le svuotano quei metodi.
-    # Con size ([righe, colonne] già lette) non rilegge le dimensioni.
+    # Erases the orphaned halves that a resize leaves on the edge when it cuts a
+    # wide glyph: the left half (width 2) in the last column, the right half in
+    # column 0 or, without its left half (resize_region with x_off < 0), in the
+    # last column. On those cells ncplane_put of 3.0.18 writes outside the row
+    # (notcurses.c:1920-1930, 1959-1965). Without force it reads the rows only
+    # if the number of columns has changed since the last time: this way it also
+    # covers the resizes done by the C code (stdplane in the render, :maximize
+    # callback). A change of the number of rows alone does not move the cells on
+    # the edge (the new rows are empty), and a plane that scrolls with autogrow
+    # grows by one row at each newline. The orphaned halves that appear without
+    # a resize (erase_region, gradient, gradient2x1 and polyfill on only one
+    # half) are cleared by those methods. With size ([rows, columns] already
+    # read) it does not read the size again.
     def clear_cut_glyphs!(ptr, force: false, size: nil)
       rows, cols = size || dims
       owner = cut_glyphs_owner
@@ -4005,25 +4066,26 @@ module Notcurses
       owner&.cut_glyphs_cols = cols
     end
 
-    # Prima di un resize fatto da Ruby: svuota le metà orfane che un resize del C ha lasciato sui bordi di adesso,
-    # se le colonne sono cambiate dall'ultimo controllo. Dopo il resize quei bordi possono finire dentro il piano,
-    # dove clear_cut_glyphs! non guarda più: succede quando il callback di resize di un figlio riallarga il piano
-    # che un blit :pixel ha appena ridotto (visual.c:1127; review della PR #56, ICH-561). Durante quel callback lo
-    # sprixel è staccato dal piano (visual.c:1123-1124) e le celle si leggono. Con il bitmap attaccato non legge
-    # niente: le celle non si leggono, e ogni tentativo scrive un errore nel log del C (notcurses.c:273-276).
+    # Before a resize done by Ruby: clears the orphaned halves that a C resize has left on the current edges, if the
+    # number of columns has changed since the last check. After the resize those edges can end up inside the plane,
+    # where clear_cut_glyphs! no longer looks: this happens when the resize callback of a child widens again the plane
+    # that a :pixel blit has just shrunk (visual.c:1127; review of PR #56, ICH-561). During that callback the sprixel is
+    # detached from the plane (visual.c:1123-1124) and the cells can be read. With the bitmap attached it reads nothing:
+    # the cells cannot be read, and every attempt writes an error in the C log (notcurses.c:273-276).
     def settle_cut_glyphs!(ptr)
       st = internals(ptr)
       clear_cut_glyphs!(ptr) unless st && !st[:sprite].null?
     end
 
-    # Plane che tiene lo stato di clear_cut_glyphs! per il piano C (ICH-448):
-    # quello tracciato, l'unico per piano nel registro del contesto. nil se il
-    # piano C non ha un Plane tracciato aperto: allora non c'è una cache.
+    # Plane that holds the state of clear_cut_glyphs! for the C plane (ICH-448):
+    # the tracked one, the only one per plane in the registry of the context.
+    # nil if the C plane has no open tracked Plane: then there is no cache.
     def cut_glyphs_owner = @generation.nil? ? self : @context.tracked_plane(address)
 
-    # Svuota le metà orfane dei glifi larghi nelle colonne xs delle righe ys
-    # (colonne fuori dal piano ignorate). ncplane_put di 3.0.18 scrive fuori
-    # dalla riga partendo da una metà destra orfana (notcurses.c:1959-1965).
+    # Clears the orphaned halves of wide glyphs in the columns xs of the rows ys
+    # (columns outside the plane are ignored). ncplane_put of 3.0.18 writes
+    # outside the row when it starts from an orphaned right half
+    # (notcurses.c:1959-1965).
     def clear_orphan_halves!(ptr, ys, xs, cols = FFI.ncplane_dim_x(ptr))
       xs = xs.select { |x| x >= 0 && x < cols }.uniq
       ys.each do |y|
@@ -4035,12 +4097,12 @@ module Notcurses
       end
     end
 
-    # true se (y, x) è una metà di glifo largo senza l'altra metà: una metà
-    # sinistra nell'ultima colonna, una metà destra in colonna 0 o senza la
-    # metà sinistra prima. Una metà sinistra seguita da una cella vuota non
-    # conta: una metà destra con width 0 è uguale a una cella vuota, e
-    # notcurses ne lascia (ncplane_mergedown, che restore_wide_glyphs!
-    # corregge; la vista del Reader, ICH-484).
+    # true if (y, x) is a half of a wide glyph without the other half: a left
+    # half in the last column, a right half in column 0 or without the left half
+    # before it. A left half followed by an empty cell does not count: a right
+    # half with width 0 is the same as an empty cell, and notcurses leaves some
+    # of them (ncplane_mergedown, which restore_wide_glyphs! corrects; the view
+    # of the Reader, ICH-484).
     def orphan_half?(ptr, y, x, cols)
       case half_at(ptr, y, x)
       when :left then x == cols - 1
@@ -4049,22 +4111,22 @@ module Notcurses
       end
     end
 
-    # Esegue il blocco (un riempimento C che cambia le celle una per una nel
-    # rettangolo dato) e poi svuota l'altra metà dei glifi larghi che ha
-    # coperto solo a metà. I glifi da controllare si leggono prima della
-    # chiamata: quelli a cavallo dei lati del rettangolo, e con all: true anche
-    # quelli dentro. Una metà sinistra che half_at non riesce a leggere
-    # (nil: da ICH-487 non più per l'egcpool pieno) conta come glifo se la
-    # metà destra c'è. Dopo la chiamata la stessa cella illeggibile è ancora
-    # quella di prima, salvo con long_fill (il riempimento scrive un EGC di più
-    # di 4 byte): allora nel dubbio si svuotano le due metà. La pulizia gira
-    # anche se il blocco solleva: il C può fallire dopo aver già cambiato celle
-    # (egcpool pieno), e in quel caso cerca anche le metà destre orfane nel
-    # rettangolo. Su un piano con un bitmap le metà si leggono dal framebuffer
-    # (fb_half, ICH-669): lì ncplane_at_yx_cell fallisce sempre, ma i blitter
-    # di celle, polyfill e gradient scrivono le celle (blit.c:1107-1215,
-    # fill.c:36-41). Senza internals (libreria diversa dalla 3.0.18) il
-    # controllo non vede i glifi e le metà restano.
+    # Runs the block (a C fill that changes the cells one by one in the given
+    # rectangle) and then clears the other half of the wide glyphs that it has
+    # only half covered. The glyphs to check are read before the call: those
+    # that straddle the sides of the rectangle, and with all: true also those
+    # inside. A left half that half_at cannot read (nil: since ICH-487 no longer
+    # because of a full egcpool) counts as a glyph if the right half is there.
+    # After the call the same unreadable cell is still the one from before,
+    # except with long_fill (the fill writes an EGC of more than 4 bytes): then,
+    # when in doubt, both halves are cleared. The cleanup also runs if the block
+    # raises: the C function can fail after it has already changed some cells
+    # (full egcpool), and in that case the cleanup also looks for the orphaned
+    # right halves in the rectangle. On a plane with a bitmap the halves are
+    # read from the framebuffer (fb_half, ICH-669): there ncplane_at_yx_cell
+    # always fails, but the cell blitters, polyfill and gradient write the cells
+    # (blit.c:1107-1215, fill.c:36-41). Without internals (a library other than
+    # 3.0.18) the check does not see the glyphs and the halves stay.
     def keep_glyphs_whole(ptr, top, left, height, width, all: false, long_fill: false)
       ys = top...(top + height)
       xs = all ? ((left - 1)...(left + width)) : [left - 1, left + width - 1]
@@ -4076,8 +4138,8 @@ module Notcurses
       done = true
       rc
     ensure
-      # le dimensioni dopo il blocco; ptr_of rilegge il piano senza dims e to_ptr, che su un piano ricevuto da Visual
-      # sarebbero metodi dell'utente, e dà ClosedError se il blocco l'ha chiuso (ICH-789)
+      # the size after the block; ptr_of reads the plane again without dims and to_ptr, which on a plane received by
+      # Visual would be user methods, and raises ClosedError if the block has closed it (ICH-789)
       rows, cols = WriteState.new(Util.ptr_of(self, Plane, "plane")).dims if glyphs
       glyphs&.each do |y, x|
         next if y >= rows || x + 1 >= cols
@@ -4093,17 +4155,18 @@ module Notcurses
       clear_orphan_halves!(ptr, ys, left..(left + width)) if glyphs && !done
     end
 
-    # Per ogni riga di ys, le colonne x di xs (un intervallo) con la cella
-    # x + 1 larga (width >= 2) nel framebuffer, letto dai campi privati con una
-    # copia per riga delle sole celle del rettangolo (ICH-556): le sole dove
-    # glyph_at? può valere true, perché ncplane_at_yx_cell copia width dalla
-    # cella del framebuffer (notcurses.c:296-297, internal.h:913). La riga y sta
-    # nella riga fisica (y + logrow) % leny (internal.h:486-495). nil senza
-    # internals, su un piano con un bitmap (decisione del piano di ICH-556) o
-    # se le dimensioni cambiano fra due righe: glyph_at? legge ogni cella. Un
-    # gestore trap che ridimensiona il piano fra due righe farebbe leggere
-    # oltre il framebuffer: le dimensioni si rileggono prima di ogni copia, e
-    # resta la finestra fra il controllo e la copia della stessa riga.
+    # For each row of ys, the columns x of xs (a range) whose cell x + 1 is wide
+    # (width >= 2) in the framebuffer, read from the private fields with one
+    # copy per row of only the cells of the rectangle (ICH-556): the only ones
+    # where glyph_at? can be true, because ncplane_at_yx_cell copies width from
+    # the cell of the framebuffer (notcurses.c:296-297, internal.h:913). Row y
+    # is in the physical row (y + logrow) % leny (internal.h:486-495). nil
+    # without internals, on a plane with a bitmap (a decision made in the plan
+    # of ICH-556) or if the size changes between two rows: glyph_at? then reads
+    # every cell. A trap handler that resizes the plane between two rows would
+    # cause a read past the framebuffer: the size is read again before each
+    # copy, and the window between the check and the copy of the same row
+    # remains.
     # @return [Hash{Integer => Array<Integer>}, nil]
     def wide_cells(ptr, ys, xs)
       st = internals(ptr)
@@ -4111,9 +4174,9 @@ module Notcurses
 
       rows = st[:leny]
       cols = st[:lenx]
-      first = xs.min + 1 # la cella x + 1 della prima colonna
+      first = xs.min + 1 # the cell x + 1 of the first column
       count = [xs.max + 1, cols - 1].min - first + 1
-      return if count <= 0 # piano rimpicciolito dopo il ritaglio del rettangolo (trap)
+      return if count <= 0 # the plane has shrunk after the rectangle was cropped (trap)
 
       ys.to_h do |y|
         return nil unless st[:leny] == rows && st[:lenx] == cols
@@ -4124,30 +4187,30 @@ module Notcurses
       end
     end
 
-    # true se (y, x + 1) è una metà destra e (y, x) la sua metà sinistra, o una
-    # cella che notcurses non riesce a leggere. bitmap come in glyph_half.
+    # true if (y, x + 1) is a right half and (y, x) is its left half, or a cell
+    # that notcurses cannot read. bitmap as in glyph_half.
     def glyph_at?(ptr, y, x, bitmap)
-      # misura con la FFI e ptr: dim_x del piano sarebbe un metodo ridefinito su un piano ricevuto (ICH-789)
+      # size read with the FFI and ptr: on a received plane, dim_x could be a redefined method (ICH-789)
       x >= 0 && x + 1 < FFI.ncplane_dim_x(ptr) && glyph_half(ptr, y, x + 1, bitmap) == :right &&
         glyph_half(ptr, y, x, bitmap) != :none
     end
 
-    # Campi privati di ptr (Internals) se il piano ha un bitmap, nil altrimenti o senza internals: per
-    # keep_glyphs_whole, che su un piano con un bitmap legge le metà con fb_half (ICH-669).
+    # Private fields of ptr (Internals) if the plane has a bitmap, nil otherwise or without internals: for
+    # keep_glyphs_whole, which on a plane with a bitmap reads the halves with fb_half (ICH-669).
     def bitmap_internals(ptr)
       st = internals(ptr)
       st unless st.nil? || st[:sprite].null?
     end
 
-    # half_at, o fb_half se bitmap (bitmap_internals) c'è.
+    # half_at, or fb_half if bitmap (bitmap_internals) is present.
     def glyph_half(ptr, y, x, bitmap) = bitmap ? fb_half(bitmap, y, x) : half_at(ptr, y, x)
 
-    # half_at letto dal framebuffer di st (Internals), senza ncplane_at_yx_cell, che su un piano con un bitmap
-    # fallisce e scrive un errore nel log del C (notcurses.c:273-277): width >= 2 e gcluster diverso da 0 è una
-    # metà sinistra, uguale a 0 una metà destra, come nccell_wide_left_p e nccell_wide_right_p. La riga y sta nella
-    # riga fisica (y + logrow) % leny (internal.h:486-495). Le dimensioni si rileggono prima della copia della
-    # cella: un gestore trap che ridimensiona il piano fra il controllo e la copia resta possibile, come in
-    # wide_cells. nil fuori dal piano.
+    # half_at read from the framebuffer of st (Internals), without ncplane_at_yx_cell, which on a plane with a bitmap
+    # fails and writes an error in the C log (notcurses.c:273-277): width >= 2 with gcluster other than 0 is a left
+    # half, with gcluster equal to 0 a right half, like nccell_wide_left_p and nccell_wide_right_p. Row y is in the
+    # physical row (y + logrow) % leny (internal.h:486-495). The size is read again before the copy of the cell: a trap
+    # handler that resizes the plane between the check and the copy remains possible, as in wide_cells. nil outside the
+    # plane.
     def fb_half(st, y, x)
       rows = st[:leny]
       cols = st[:lenx]
@@ -4160,13 +4223,13 @@ module Notcurses
       gcluster.zero? ? :right : :left
     end
 
-    # Su uno stdplane che scorre ogni a capo ("\n" o a capo automatico) fa un
-    # render dentro ncplane_put (notcurses.c:1981-1984), che lo restringe se il
-    # terminale si è ristretto: il resto della stessa chiamata C scriverebbe su
-    # una metà orfana. Se il blocco dà true (la scrittura può andare a capo)
-    # ncpile_render porta prima lo stdplane alle dimensioni del terminale
-    # (render.c:1579). Il render può cambiare le dimensioni: lo stato si
-    # rilegge.
+    # On a scrolling stdplane every newline ("\n" or an automatic wrap) runs a
+    # render inside ncplane_put (notcurses.c:1981-1984), which shrinks the
+    # stdplane if the terminal has shrunk: the rest of the same C call would
+    # write on an orphaned half. If the block returns true (the write can go to
+    # the next row), ncpile_render first brings the stdplane to the size of the
+    # terminal (render.c:1579). The render can change the size: the state is
+    # read again.
     def sync_scrolling_stdplane!(ptr, state)
       return unless scrolling_stdplane?(state) && yield
 
@@ -4175,8 +4238,9 @@ module Notcurses
       clear_cut_glyphs!(ptr, size: state.dims)
     end
 
-    # +ncpile_render+ della pila di ptr: prima il controllo dei margini del
-    # contesto (ICH-816), poi gli errori dei callback di resize e del C.
+    # +ncpile_render+ of the pile of ptr: first the check of the margins of the
+    # context (ICH-816), then the errors of the resize callbacks and of the C
+    # function.
     def pile_render!(ptr)
       @context.check_margins!
       rc = FFI.ncpile_render(ptr)
@@ -4185,27 +4249,29 @@ module Notcurses
       Util.check!(rc, RenderError, "ncpile_render")
     end
 
-    # true su uno stdplane che scorre: ogni a capo, anche automatico e fuori
-    # dall'ultima riga, fa notcurses_render dentro ncplane_put
-    # (notcurses.c:1981-1984), cioè scrive un frame sul terminale. putegc e
-    # putc lo chiedono a ogni chiamata: se il piano è lo stdplane non cambia
-    # mai, e si chiede al contesto una volta sola (benchmark/plane_writes.rb).
+    # true on a scrolling stdplane: every newline, even an automatic one and
+    # even away from the last row, calls notcurses_render inside ncplane_put
+    # (notcurses.c:1981-1984), that is, it writes a frame to the terminal.
+    # putegc and putc ask for this at every call: whether the plane is the
+    # stdplane never changes, and the context is asked only once
+    # (benchmark/plane_writes.rb).
     def scrolling_stdplane?(state) = on_stdplane? && state.scrolling?
 
-    # true se il piano è lo stdplane, chiesto al contesto una volta sola.
+    # true if the plane is the stdplane; the context is asked only once.
     def on_stdplane?
       @on_stdplane = address == @context.stdplane.address if @on_stdplane.nil?
       @on_stdplane
     end
 
-    # Corpo di {#scrollup}, dentro la Guard.run del chiamante: {#puttext} lo
-    # chiama dalla sua, perché uno scrollup annidato conta due operazioni e
-    # terrebbe sempre il GVL. Sullo stdplane il C fa anche notcurses_render
-    # (notcurses.c:1810-1811): la scrittura del frame, e i callback di resize
-    # (veto). release dice se la chiamata può rilasciare il GVL.
+    # Body of {#scrollup}, inside the Guard.run of the caller: {#puttext} calls
+    # it from its own, because a nested scrollup counts as two operations and
+    # would always hold the GVL. On the stdplane the C function also calls
+    # notcurses_render (notcurses.c:1810-1811): the write of the frame, and the
+    # resize callbacks (veto). release says whether the call can release the
+    # GVL.
     def scroll_lines!(ptr, lines, release)
       rc = Guard.exclusive(release, veto: @context.resize_veto) do |free|
-        @context.check_margins! if on_stdplane? # prima del cursore, che senza lo scroll resta dov'era
+        @context.check_margins! if on_stdplane? # before the cursor, which without the scroll stays where it was
         FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
         r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
         @context.raise_callback_errors!
@@ -4214,27 +4280,29 @@ module Notcurses
       Util.check!(rc, PlaneError, "ncplane_scrollup")
     end
 
-    # true se +ncplane_scrollup_child+ arriva al render dello stdplane. Il C
-    # esce prima con un figlio non discendente o fisso, con un figlio che non
-    # supera il bordo e senza lo scrolling (notcurses.c:1798-1837). fixedbound è
-    # un campo privato: con un'altra libreria un figlio fisso vale come gli altri.
+    # true if +ncplane_scrollup_child+ reaches the render of the stdplane. The C
+    # function returns earlier with a child that is not a descendant or is
+    # fixed, with a child that does not go past the edge and without scrolling
+    # (notcurses.c:1798-1837). fixedbound is a private field: with another
+    # library a fixed child counts like the others.
     def scrollup_child_renders?(ptr, cptr)
       on_stdplane? && FFI.ncplane_scrolling_p(ptr) && FFI.ncplane_descendant_p(cptr, ptr) != 0 &&
         !internals(cptr)&.[](:fixedbound) && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
     end
 
-    # true se l'a capo di una scrittura sullo stdplane che scorre può
-    # rilasciare il GVL: release_gvl: true e nessun altro thread Ruby che
-    # calcola ({Plane.computing_elsewhere?}, ICH-611). Guard.exclusive
-    # aggiunge le sue condizioni (nessun altro thread nel wrapper, veto).
+    # true if the newline of a write on the scrolling stdplane can release the
+    # GVL: release_gvl: true and no other Ruby thread that is computing
+    # ({Plane.computing_elsewhere?}, ICH-611). Guard.exclusive adds its own
+    # conditions (no other thread in the wrapper, veto).
     def line_release? = @context.release_gvl? && !Plane.computing_elsewhere?
 
-    # true se text, scritto dalla colonna col di un piano largo cols, va a
-    # capo prima del suo primo EGC: "\n", oppure l'EGC non entra nella riga
-    # (ncplane_put, notcurses.c:1876-1908). width è la larghezza dell'EGC;
-    # senza, serve solo nell'ultima colonna, e come il C la prende dal primo
-    # codepoint (utf8_egc_len, egcpool.h:148-150). Una previsione sbagliata
-    # costa solo tempo: la gemella è la stessa funzione C.
+    # true if text, written from column col of a plane of width cols, goes to
+    # the next row before its first EGC: "\n", or the EGC does not fit in the
+    # row (ncplane_put, notcurses.c:1876-1908). width is the width of the EGC;
+    # if it is not given, it is needed only in the last column, and like the C
+    # code the method takes it from the first codepoint (utf8_egc_len,
+    # egcpool.h:148-150). A wrong prediction costs only time: the twin is the
+    # same C function.
     def line_break?(text, col, cols, width: nil)
       return true if text.start_with?("\n") || col >= cols
       return false if col < cols - 1
@@ -4242,19 +4310,20 @@ module Notcurses
       (width || FFI.ncstrwidth(text.byteslice(0, 4).force_encoding(Encoding::UTF_8)[0], nil, nil)) > 1
     end
 
-    # true se un solo EGC largo width, scritto nella colonna tx (-1 =
-    # cursore), va a capo sullo stdplane che scorre ({#putegc}, {#putc}).
-    # Lo scrolling, una lettura dal C, per ultimo: quasi sempre l'EGC non va
-    # a capo (review della PR #51).
+    # true if a single EGC, width columns wide, written in column tx (-1 =
+    # cursor), wraps on the scrolling stdplane ({#putegc}, {#putc}). Scrolling,
+    # a read from C, comes last: almost always the EGC does not wrap (review of
+    # PR #51).
     def egc_line_break?(egc, tx, state, width)
       on_stdplane? && line_break?(egc, tx.negative? ? state.cursor[1] : tx, state.cols, width: width) && state.scrolling?
     end
 
-    # Esegue la chiamata C di una scrittura che va a capo sullo stdplane che
-    # scorre, cioè che scrive un frame (ICH-611). Il blocco riceve free da
-    # Guard.exclusive: true = chiama la gemella _nogvl. Il veto dei callback
-    # di resize dell'utente vale come per {#scrollup}: il render del C li
-    # chiama. Gli errori dei callback escono dentro la porta, come lì.
+    # Runs the C call of a write that goes to the next row on the scrolling
+    # stdplane, that is, one that writes a frame (ICH-611). The block receives
+    # free from Guard.exclusive: true = call the _nogvl twin. The veto of the
+    # user resize callbacks applies as for {#scrollup}: the render of the C code
+    # calls them. The errors of the callbacks are raised inside the gate, as
+    # there.
     def line_break_call
       Guard.exclusive(line_release?, veto: @context.resize_veto) do |free|
         @context.check_margins!
@@ -4264,17 +4333,18 @@ module Notcurses
       end
     end
 
-    # Scrive str dal punto (y, x) (-1 = cursore) sullo stdplane che scorre,
-    # come FFI.ncplane_putstr_yx (inline_reimpl.rb): una ncplane_putegc_yx
-    # per EGC, con il resto della stringa, avanzando dei byte che il C ha
-    # consumato, così la stringa non si spezza mai (le segmentazioni di Ruby
-    # e del C differiscono). La colonna la segue il wrapper: l'EGC che va a
-    # capo ({#line_break?}) passa da {#line_break_call}, gli altri tengono il
-    # GVL. Dopo un a capo rilegge cursore e dimensioni: il render può
-    # restringere lo stdplane. width sono le colonne di str, misurate dal
-    # chiamante: quando il resto entra nella riga lo scrive tutto insieme.
-    # @return [Integer] colonne scritte; come ncplane_putstr_yx, negative se
-    #   il C fallisce
+    # Writes str from the point (y, x) (-1 = cursor) on the scrolling stdplane,
+    # like FFI.ncplane_putstr_yx (inline_reimpl.rb): one ncplane_putegc_yx per
+    # EGC, with the rest of the string, moving forward by the bytes that the C
+    # function has consumed, so that the string is never split (the
+    # segmentations of Ruby and of the C code differ). The wrapper keeps track
+    # of the column: the EGC that goes to the next row ({#line_break?}) goes
+    # through {#line_break_call}, the others hold the GVL. After a newline it
+    # reads the cursor and the size again: the render can shrink the stdplane.
+    # width is the number of columns of str, measured by the caller: when the
+    # rest fits in the row, it writes it all at once.
+    # @return [Integer] columns written; like ncplane_putstr_yx, negative if the
+    #   C function fails
     def put_breaking_lines(ptr, y, x, str, state, width)
       col = x.negative? ? state.cursor[1] : x
       cols = state.cols
@@ -4285,8 +4355,8 @@ module Notcurses
       while off < bytes.bytesize
         rest = bytes.byteslice(off..)
         breaks = line_break?(rest, col, cols)
-        # "\n" sta solo all'inizio di un segmento (text_segments): se il resto entra nella riga nessun EGC va
-        # più a capo, e basta il ciclo di ncplane_putstr_yx, senza una previsione per EGC (review della PR #51)
+        # "\n" is only at the start of a segment (text_segments): if the rest fits in the row no other EGC goes to the
+        # next row, and the loop of ncplane_putstr_yx is enough, without a prediction per EGC (review of PR #51)
         if !breaks && col + width - ret <= cols
           rc = FFI.ncplane_putstr_yx(ptr, y, x, rest)
           return rc.negative? ? rc - ret : ret + rc
@@ -4317,29 +4387,30 @@ module Notcurses
       ret
     end
 
-    # true se la cella (y, x) è la metà sinistra di un glifo largo.
+    # true if the cell (y, x) is the left half of a wide glyph.
     def wide_left?(ptr, y, x) = half_at(ptr, y, x) == :left
 
-    # Cell con il contenuto di una nccell legata all'egcpool del piano ptr.
+    # Cell with the content of an nccell bound to the egcpool of the plane ptr.
     def cell_content(ptr, cell)
       Cell.from_c(FFI.nccell_extended_gcluster(ptr, cell) || +"", cell[:stylemask], cell[:channels], cell[:width])
     end
 
-    # --- helper dell'output ---
+    # --- output helpers ---
 
-    # Testo da scrivere: String UTF-8 senza i caratteri che notcurses 3.0.18
-    # scrive male (vedi {#putstr}). Il testo si segmenta in grapheme al massimo
-    # una volta, solo se serve (indicatori regionali, caratteri di larghezza
-    # zero): chi scrive riusa i grapheme (ICH-594). Una sola scansione cerca i
-    # caratteri rifiutati; se ne trova uno sospetto, i controlli in ordine
-    # dicono quale.
-    # Con measure: false salta la ricerca dei pezzi larghi 0 e di quelli
-    # troppo lunghi: la fa chi passa al C pezzi diversi da quelli di {#putstr}
-    # ({#puttext} per riga, Menu sul nome intero).
-    # @return [Array(String, Array<String>, Hash)] il testo, i suoi grapheme
-    #   cluster e le colonne dei grapheme che ha misurato (vedi
-    #   {#zero_width_segments!}); nil al posto degli ultimi due se il testo
-    #   non li ha richiesti
+    # Text to write: a UTF-8 String without the characters that notcurses 3.0.18
+    # writes badly (see {#putstr}). The text is split into graphemes at most
+    # once, only if needed (regional indicators, zero-width characters): the
+    # code that writes reuses the graphemes (ICH-594). A single scan looks for
+    # the rejected characters; if it finds a suspect one, the checks, in order,
+    # tell which one it is.
+    # With measure: false it skips the search for the pieces of width 0 and for
+    # those that are too long: the code that passes to C pieces other than those
+    # of {#putstr} does that search ({#puttext} per row, Menu on the whole
+    # name).
+    # @return [Array(String, Array<String>, Hash)] the text, its grapheme
+    #   clusters and the columns of the graphemes that it has measured (see
+    #   {#zero_width_segments!}); nil in place of the last two if the text did
+    #   not require them
     def output_text!(ptr, text, name, graphemes = nil, measure: true)
       str = Util.string!(text, name)
       ascii = str.ascii_only?
@@ -4363,13 +4434,13 @@ module Notcurses
       [str, graphemes, zero_width_segments!(ptr, text_segments(str, graphemes), name)]
     end
 
-    # Rifiuta seg, una String che la scrittura passa al C ({#text_segments}),
-    # se un suo pezzo non entra nell'egcpool (ICH-794). Il pezzo del C può
-    # essere molto più lungo di un grapheme di Ruby, perché dopo un carattere
-    # Prepend (U+0600) il C unisce tutto il resto (egcpool.h:123). Un segmento
-    # ASCII ha solo pezzi da 1 byte. Quando il resto del segmento sta nel
-    # limite, nessun pezzo può più superarlo.
-    # @raise [ArgumentError] se un pezzo supera il limite (da {#nc_pieces})
+    # Rejects seg, a String that the write passes to the C code
+    # ({#text_segments}), if one of its pieces does not fit in the egcpool
+    # (ICH-794). A piece of the C code can be much longer than a grapheme of
+    # Ruby, because after a Prepend character (U+0600) the C code joins all the
+    # rest (egcpool.h:123). An ASCII segment has only pieces of 1 byte. When the
+    # rest of the segment is within the limit, no piece can exceed it anymore.
+    # @raise [ArgumentError] if a piece exceeds the limit (from {#nc_pieces})
     def long_pieces!(ptr, seg)
       rest = seg.bytesize
       return if rest <= Util::MAX_EGC_BYTES || seg.ascii_only?
@@ -4380,22 +4451,23 @@ module Notcurses
       end
     end
 
-    # true se str ha un codepoint da cui notcurses può ricavare un pezzo largo
-    # 0: un pezzo ha le colonne del suo primo carattere con wcwidth diverso da
-    # 0, e un wcwidth negativo vale 1 (egcpool.h:134-150), quindi un pezzo
-    # largo 0 ha solo caratteri con wcwidth 0. Con wcwidth, come il C, e non
-    # con le categorie Unicode di Ruby, che non contengono U+3164 e U+FFA0
-    # (lettere con wcwidth 0) e cambiano con la versione di Ruby (ICH-683).
-    # Anche wcwidth negativo, per il locale ASCII: lì ogni carattere non ASCII
-    # vale -1, e nccell_load lo rifiuta. I caratteri ASCII si saltano: un
-    # controllo ha wcwidth -1, ma il testo arriva senza controlli tranne "\n".
+    # true if str has a codepoint from which notcurses can get a piece of width
+    # 0: a piece has the columns of its first character with a wcwidth other
+    # than 0, and a negative wcwidth counts as 1 (egcpool.h:134-150), so a piece
+    # of width 0 has only characters with wcwidth 0. It uses wcwidth, like the C
+    # code, and not the Unicode categories of Ruby, which do not contain U+3164
+    # and U+FFA0 (letters with wcwidth 0) and change with the version of Ruby
+    # (ICH-683). A negative wcwidth counts too, for the ASCII locale: there
+    # every non-ASCII character gives -1, and nccell_load rejects it. The ASCII
+    # characters are skipped: a control character has wcwidth -1, but the text
+    # arrives without control characters except "\n".
     def zero_width_candidate?(str)
       str.each_codepoint.any? { |cp| cp >= 0x80 && !FFI.wcwidth(cp).positive? }
     end
 
-    # Byte di str dopo l'ultimo codepoint candidato (vedi
-    # {#zero_width_candidate?}), nil se non ce n'è. Cerca dalla fine: di
-    # solito l'ultimo candidato è vicino alla fine del segmento.
+    # Byte offset in str after the last candidate codepoint (see
+    # {#zero_width_candidate?}), nil if there is none. It searches from the end:
+    # usually the last candidate is near the end of the segment.
     def zero_width_end(str)
       tail = 0
       str.reverse.each_codepoint do |cp|
@@ -4412,26 +4484,26 @@ module Notcurses
       nil
     end
 
-    # Rifiuta un testo che notcurses scrive con un pezzo largo 0: quando lo
-    # scrive nella riga, il C lo mette in una cella propria e sposta il
-    # cursore di una colonna (notcurses.c:1957), che ncstrwidth non conta; con
-    # il cursore a fine riga
-    # (x == colonne) un pezzo largo 0 non va a capo (notcurses.c:1876-1890) e
-    # ncplane_cursor_move_yx lo rifiuta (notcurses.c:1903 e 749), dopo che il
-    # testo prima è già scritto. segments sono i pezzi di
-    # {#text_segments} che la scrittura passa al C: il C li divide uno per uno
-    # dal primo byte (notcurses.h:2277-2296), e un pezzo finisce quando un
-    # carattere si stacca dal primo carattere del pezzo, non dal precedente
-    # (egcpool.h:123): un grapheme di Ruby misurato da solo può dare pezzi
-    # diversi. Un segmento senza candidati non si carica; in un segmento di
-    # più grapheme la misura si ferma dopo il pezzo dell'ultimo candidato,
-    # perché un pezzo largo 0 comincia con un candidato. Un segmento di un
-    # solo grapheme corto già misurato nella chiamata non si ricarica
-    # (ICH-594).
-    # @return [Hash{String => Integer}] le colonne di ogni segmento di un solo
-    #   grapheme misurato, cioè la somma dei suoi pezzi: ncstrwidth le somma
-    #   allo stesso modo (notcurses.c:3304-3326), e chi scrive non rimisura il
-    #   grapheme
+    # Rejects a text that notcurses writes with a piece of width 0: when it
+    # writes the piece in the row, the C code puts it in a cell of its own and
+    # moves the cursor by one column (notcurses.c:1957), which ncstrwidth does
+    # not count; with the cursor at the end of the row (x == columns) a piece of
+    # width 0 does not wrap (notcurses.c:1876-1890) and ncplane_cursor_move_yx
+    # rejects it (notcurses.c:1903 and 749), after the text before it has
+    # already been written. segments are the pieces of {#text_segments} that the
+    # write passes to the C code: the C code splits them one by one from the
+    # first byte (notcurses.h:2277-2296), and a piece ends when a character
+    # breaks from the first character of the piece, not from the previous one
+    # (egcpool.h:123): a grapheme of Ruby measured on its own can give different
+    # pieces. A segment without candidates is not loaded; in a segment of more
+    # than one grapheme the measurement stops after the piece of the last
+    # candidate, because a piece of width 0 starts with a candidate. A segment
+    # of a single short grapheme already measured in the call is not loaded
+    # again (ICH-594).
+    # @return [Hash{String => Integer}] the columns of each segment of a single
+    #   grapheme that it has measured, that is, the sum of its pieces:
+    #   ncstrwidth adds them up in the same way (notcurses.c:3304-3326), and the
+    #   code that writes does not measure the grapheme again
     def zero_width_segments!(ptr, segments, name)
       columns = {}
       segments.each do |seg, single|
@@ -4464,33 +4536,33 @@ module Notcurses
       columns
     end
 
-    # Passa al blocco i pezzi in cui notcurses divide str (+nccell_load+), con
-    # le loro colonne. Un pezzo di più di 4 byte che l'egcpool del piano non ha
-    # spazio per caricare si carica su un piano temporaneo con il pool vuoto:
-    # la segmentazione non dipende dal pool, e lo spazio per la scrittura lo
-    # controlla il C, che prima rilascia gli EGC delle celle che sovrascrive
-    # (ICH-533). Il testo arriva UTF-8 valido e senza caratteri di controllo:
-    # allora +nccell_load+ fallisce solo in +egcpool_stash+, per un pezzo di
-    # più di 4 byte (+pool_blit_direct+, internal.h:1447-1468). Il testo si
-    # copia una volta in un buffer con il NUL finale, e ogni +nccell_load+
-    # riceve il puntatore al pezzo successivo: passare il resto del testo
-    # come String lo copierebbe a ogni pezzo, con un tempo che cresce con il
-    # quadrato dei pezzi (ICH-683). Il C vede al più {Util::MAX_EGC_BYTES} byte
-    # per volta: un pezzo più lungo non entra mai nell'egcpool, e con il pool
-    # vuoto il processo terminerebbe con SIGSEGV. Uno str di SPARE_BYTES byte
-    # o più si carica subito sul piano temporaneo: la misura di un testo che
-    # poi è rifiutato farebbe crescere l'egcpool di ptr, fino a 16 MiB, e
-    # resterebbe così fino a un erase (ICH-794). Uno str più corto (anche un
-    # segmento di un testo lungo) entra nei primi SPARE_BYTES byte del pool,
-    # quelli che alloca ogni EGC di più di 4 byte, e non vale il costo di un
-    # piano.
-    # @return [Integer] byte letti: meno di str.bytesize se notcurses rifiuta
-    #   un pezzo; il valore del break, se il blocco esce con break
-    # @raise [ArgumentError] se un pezzo non entra in nessun egcpool (più di
-    #   Util::MAX_EGC_BYTES byte)
+    # Passes to the block the pieces into which notcurses splits str
+    # (+nccell_load+), with their columns. A piece of more than 4 bytes that the
+    # egcpool of the plane has no room to load is loaded on a temporary plane
+    # with an empty pool: the segmentation does not depend on the pool, and the
+    # room for the write is checked by the C code, which first releases the EGCs
+    # of the cells that it overwrites (ICH-533). The text arrives as valid UTF-8
+    # and without control characters: so +nccell_load+ fails only in
+    # +egcpool_stash+, for a piece of more than 4 bytes (+pool_blit_direct+,
+    # internal.h:1447-1468). The text is copied once into a buffer with the
+    # final NUL, and each +nccell_load+ receives the pointer to the next piece:
+    # passing the rest of the text as a String would copy it for each piece,
+    # with a time that grows with the square of the number of pieces (ICH-683).
+    # The C code sees at most {Util::MAX_EGC_BYTES} bytes at a time: a longer
+    # piece never fits in the egcpool, and with an empty pool the process would
+    # end with a SIGSEGV. A str of SPARE_BYTES bytes or more is loaded directly
+    # on the temporary plane: the measurement of a text that is then rejected
+    # would make the egcpool of ptr grow, up to 16 MiB, and it would stay that
+    # way until an erase (ICH-794). A shorter str (also a segment of a long
+    # text) fits in the first SPARE_BYTES bytes of the pool, those that every
+    # EGC of more than 4 bytes allocates, and is not worth the cost of a plane.
+    # @return [Integer] bytes read: fewer than str.bytesize if notcurses rejects
+    #   a piece; the value of the break, if the block exits with break
+    # @raise [ArgumentError] if a piece does not fit in any egcpool (more than
+    #   Util::MAX_EGC_BYTES bytes)
     def nc_pieces(ptr, str)
       cell = FFI::NcCell.new
-      target = (str.bytesize < SPARE_BYTES) ? ptr : spare_plane(ptr) # la cella si rilascia sul suo piano
+      target = (str.bytesize < SPARE_BYTES) ? ptr : spare_plane(ptr) # the cell is released on its own plane
       buf = ::FFI::MemoryPointer.from_string(str)
       off = 0
       while off < str.bytesize
@@ -4503,7 +4575,7 @@ module Notcurses
         unless len.positive?
           break unless target.equal?(ptr) && str.bytesize - off > 4
 
-          target = spare_plane(ptr) # il caricamento fallito ha già rilasciato la cella
+          target = spare_plane(ptr) # the failed load has already released the cell
           next
         end
         yield str.byteslice(off, len), cell[:width]
@@ -4515,10 +4587,10 @@ module Notcurses
       FFI.ncplane_destroy(target) unless target.nil? || target.equal?(ptr)
     end
 
-    # Byte di str dove {#nc_pieces} mette un NUL temporaneo, perché il C veda
-    # al più Util::MAX_EGC_BYTES byte da off: il primo byte di un carattere,
-    # così il C non legge un carattere tagliato. nil se il resto del testo è
-    # più corto.
+    # Byte of str where {#nc_pieces} puts a temporary NUL, so that the C code
+    # sees at most Util::MAX_EGC_BYTES bytes from off: the first byte of a
+    # character, so that the C code does not read a cut character. nil if the
+    # rest of the text is shorter.
     def egc_window_end(str, off)
       return if str.bytesize - off <= Util::MAX_EGC_BYTES
 
@@ -4527,14 +4599,14 @@ module Notcurses
       cut
     end
 
-    # true se il pezzo che comincia al byte off finisce al byte cut anche senza
-    # il NUL temporaneo. utf8_egc_len (egcpool.h:104-154) decide la fine con
-    # tre dati: il primo carattere del pezzo (prevw), uno ZWJ già visto
-    # (injoin: dopo, ogni carattere si unisce) e un variation selector, che
-    # chiude il pezzo e ne fa parte. La sonda ha il primo carattere, uno ZWJ
-    # se il pezzo ne ha uno nel mezzo, l'ultimo carattere prima di cut e
-    # quello a cut: il C la divide prima dell'ultimo carattere se e solo se
-    # divide lì il pezzo intero. La sonda ha al più 15 byte.
+    # true if the piece that starts at byte off ends at byte cut even without
+    # the temporary NUL. utf8_egc_len (egcpool.h:104-154) decides the end from
+    # three facts: the first character of the piece (prevw), a ZWJ already seen
+    # (injoin: after it, every character joins) and a variation selector, which
+    # ends the piece and is part of it. The probe has the first character, a ZWJ
+    # if the piece has one in the middle, the last character before cut and the
+    # one at cut: the C code splits the probe before its last character if and
+    # only if it splits the whole piece there. The probe has at most 15 bytes.
     def piece_ends_at?(ptr, str, off, cut)
       first = str.byteslice(off, 4).scrub("")[0]
       last = str.byteslice(cut - 4, 4).scrub("")[-1]
@@ -4544,9 +4616,9 @@ module Notcurses
       nc_pieces(ptr, probe) { |piece, _| break piece.bytesize == probe.bytesize - after.bytesize } == true
     end
 
-    # nccell_load del pezzo che comincia al byte off di buf; con cut, il NUL
-    # temporaneo al byte cut ferma il C lì, e il byte torna com'era anche se
-    # la chiamata è interrotta.
+    # nccell_load of the piece that starts at byte off of buf; with cut, the
+    # temporary NUL at byte cut stops the C code there, and the byte goes back
+    # to what it was even if the call is interrupted.
     def load_piece(target, cell, buf, off, cut)
       return FFI.nccell_load_ptr(target, cell, buf + off) unless cut
 
@@ -4559,8 +4631,8 @@ module Notcurses
       end
     end
 
-    # Piano 1x1 figlio di ptr, con l'egcpool vuoto, per {#nc_pieces} e
-    # {#single_egc!}: il chiamante lo distrugge prima che arrivi un render.
+    # 1x1 child plane of ptr, with an empty egcpool, for {#nc_pieces} and
+    # {#single_egc!}: the caller destroys it before a render comes.
     def spare_plane(ptr)
       opts = FFI::NcPlaneOptions.new
       opts[:rows] = 1
@@ -4568,74 +4640,75 @@ module Notcurses
       Util.check_ptr!(FFI.ncplane_create(ptr, opts), PlaneError, "ncplane_create")
     end
 
-    # Quello che {#write_text!} ricava dal testo str, già controllato da
-    # output_text!, prima di scriverlo su un piano largo cols colonne: i
-    # grapheme cluster, se il testo ha caratteri che si legano, i pezzi per il
-    # C e le loro colonne. graphemes sono i grapheme cluster di str e columns
-    # le colonne dei grapheme misurati, se output_text! li ha già (nil = non
-    # segmentato).
+    # What {#write_text!} derives from the text str, already checked by
+    # output_text!, before it writes the text on a plane of width cols: the
+    # grapheme clusters, if the text has characters that join, the pieces for
+    # the C code and their columns. graphemes are the grapheme clusters of str
+    # and columns the columns of the measured graphemes, if output_text! already
+    # has them (nil = not segmented).
     #
-    # Sta fuori da write_text! perché per Ruby la ricerca con una regex su un
-    # testo lungo (da Ruby 3.2) e la divisione in grapheme cluster (su Ruby
-    # 3.1) sono attese: lì arriva un'interruzione rimandata con
-    # Thread.handle_interrupt(Object => :on_blocking), come il kill di
-    # {FdPlane#close}. Chi scrive più volte ({#puttext}) calcola il piano di
-    # ogni scrittura prima della prima: dopo non restano attese, e il testo
-    # non resta a metà (ICH-227).
-    # @return [Array] [grapheme cluster o nil, pezzi, colonne dei pezzi, cols]
-    # @raise [PlaneError] se cols è 1 e str ha un carattere largo 2
+    # It is outside write_text! because for Ruby a regex search on a long text
+    # (since Ruby 3.2) and the split into grapheme clusters (on Ruby 3.1) are
+    # waits: an interrupt deferred with Thread.handle_interrupt(Object =>
+    # :on_blocking), like the kill of {FdPlane#close}, arrives there. The code
+    # that writes more than once ({#puttext}) computes the plan of every write
+    # before the first one: after that no waits are left, and the text is not
+    # left half written (ICH-227).
+    # @return [Array] [grapheme clusters or nil, pieces, columns of the pieces,
+    #   cols]
+    # @raise [PlaneError] if cols is 1 and str has a character 2 columns wide
     def text_plan(str, graphemes, columns, cols)
       graphemes = write_graphemes(str, graphemes)
       narrow_plane_text!(str, graphemes) if cols == 1
       segments = text_segments(str, graphemes)
-      # le colonne di un grapheme già misurato da output_text! non si misurano di nuovo
+      # the columns of a grapheme already measured by output_text! are not measured again
       widths = segments.map { |seg, single| (single && columns&.[](seg)) || Util.segments_width(seg, [seg]) }
       [graphemes, segments, widths, cols]
     end
 
-    # I grapheme cluster con cui {#text_segments} divide str per la
-    # scrittura: graphemes, se il chiamante li ha già, oppure quelli di str se
-    # ha caratteri che si legano; nil se ogni codepoint è un grapheme cluster.
-    # Una regola sola per {#text_plan} e per la misura delle righe di
-    # {#puttext}, che deve vedere gli stessi segmenti della scrittura
-    # (ICH-683).
+    # The grapheme clusters with which {#text_segments} splits str for the
+    # write: graphemes, if the caller already has them, or those of str if it
+    # has characters that join; nil if every codepoint is a grapheme cluster. A
+    # single rule for {#text_plan} and for the measurement of the rows of
+    # {#puttext}, which must see the same segments as the write (ICH-683).
     def write_graphemes(str, graphemes)
       graphemes || (str.grapheme_clusters if !str.ascii_only? && str.match?(GRAPHEME_JOINERS))
     end
 
-    # Rifiuta str su un piano largo 1 colonna, se ha un carattere largo 2.
-    # graphemes sono i grapheme cluster del {#text_plan} di str: nil per un
-    # testo senza caratteri che si legano, dove ogni codepoint è un grapheme
-    # cluster. Non divide il testo e non lo cerca con una regex, che per Ruby
-    # sono attese: {#write_text!} lo chiama anche a metà testo, dopo un
-    # resize, e lì un'interruzione rimandata lascerebbe il testo a metà
-    # (ICH-227).
+    # Rejects str on a plane 1 column wide, if it has a character 2 columns
+    # wide. graphemes are the grapheme clusters of the {#text_plan} of str: nil
+    # for a text without characters that join, where every codepoint is a
+    # grapheme cluster. It does not split the text and does not search it with a
+    # regex, which for Ruby are waits: {#write_text!} also calls it in the
+    # middle of the text, after a resize, and there a deferred interrupt would
+    # leave the text half written (ICH-227).
     def narrow_plane_text!(str, graphemes)
       return unless (graphemes || str.each_char).any? { |g| Util.segments_width(g, [g]) > 1 }
 
       raise PlaneError, "un carattere largo 2 colonne non entra in un piano largo 1"
     end
 
-    # Scrive str, già controllato da output_text!, come {#putstr}. plan è il
-    # {#text_plan} di str. state è lo stato letto del piano: {#puttext} lo
-    # passa a ogni riga, e il piano si legge una volta sola (ICH-594). Sui
-    # piani che non scorrono e non crescono i segmenti non rileggono niente:
-    # il C sposta il cursore della larghezza scritta (notcurses.c:1956-1978) e
-    # non cambia le dimensioni. Sugli altri, dopo ogni segmento si rilegge.
+    # Writes str, already checked by output_text!, like {#putstr}. plan is the
+    # {#text_plan} of str. state is the state read from the plane: {#puttext}
+    # passes it for each row, and the plane is read only once (ICH-594). On
+    # planes that neither scroll nor grow the segments read nothing again: the C
+    # code moves the cursor by the width written (notcurses.c:1956-1978) and
+    # does not change the size. On the others, the state is read again after
+    # each segment.
     def write_text!(ptr, str, plan, state, y:, x:, align:, stained:)
       graphemes, segments, widths, planned_cols = plan
-      # il piano è sceso a 1 colonna dopo text_plan: lo stdplane che scorre, nel render di un a capo, o un piano
-      # con l'autogrow ristretto da un callback di resize
+      # the plane went down to 1 column after text_plan: the scrolling stdplane, in the render of a newline, or a plane
+      # with autogrow shrunk by a resize callback
       narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
-      # uno x: che non è Integer si rifiuta qui, con l'errore di coord!: la previsione dell'a capo lo prenderebbe per
-      # il cursore, e lo stdplane farebbe il render prima del rifiuto. Integer === e NilClass ===: dopo la lettura del
-      # puntatore non gira codice di x (ICH-773)
+      # an x: that is not an Integer is rejected here, with the error of coord!: the prediction of the newline would
+      # take it for the cursor, and the stdplane would do the render before the rejection. Integer === and NilClass ===:
+      # after the pointer has been read no code of x runs (ICH-773)
       raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
 
-      # con align: il testo parte da una colonna che lo contiene, non dal cursore: se non è più largo del piano non va a
-      # capo e il render non serve (ICH-622). Se è più largo text_target! lo rifiuta, ma dopo il render: il terminale può
-      # essersi allargato
+      # with align: the text starts from a column where it fits, not from the cursor: if it is not wider than the plane
+      # it does not wrap and the render is not needed (ICH-622). If it is wider, text_target! rejects it, but after the
+      # render: the terminal may have become wider
       sync_scrolling_stdplane!(ptr, state) do
         str.include?("\n") || total > state.cols - (align ? 0 : x || state.cursor[1])
       end
@@ -4644,15 +4717,16 @@ module Notcurses
       end
       written = 0
       last = segments.size - 1
-      # ogni a capo dello stdplane che scorre scrive un frame: l'EGC che va a capo può rilasciare il GVL (ICH-611)
+      # every newline of the scrolling stdplane writes a frame: the EGC that goes to the next row can release the GVL
+      # (ICH-611)
       breaking = !stained && scrolling_stdplane?(state)
       segments.each_with_index do |(seg, single), i|
-        # un piano che scorre o cresce cambia dimensioni e cursore a ogni scrittura, e lo scroll
-        # dello stdplane fa un render, che può restringerlo a metà testo
+        # a plane that scrolls or grows changes its size and cursor at each write, and the scroll of the stdplane runs a
+        # render, which can shrink it in the middle of the text
         clear_cut_glyphs!(ptr, size: state.dims) if i.positive? && !state.fixed?
         sy = i.zero? ? ty : -1
         sx = i.zero? ? tx : -1
-        # "\n" con il cursore oltre l'ultima colonna: due a capo nel C (vedi il YARD)
+        # "\n" with the cursor past the last column: two newlines in C (see the YARD docs)
         if seg.start_with?("\n") && (i.positive? || tx == -1) && state.cursor[1] == state.cols
           Util.check!(FFI.ncplane_cursor_move_yx(ptr, sy, state.cols - 1), PlaneError, "ncplane_cursor_move_yx")
           state.forget_cursor!
@@ -4675,16 +4749,17 @@ module Notcurses
       written
     end
 
-    # Pezzi in cui putstr divide str per il C: dopo ogni grapheme con uno ZWJ
-    # (notcurses 3.0.18 unisce a quel carattere tutto il resto), prima di ogni
-    # "\n" e intorno a ogni EGC di più di 4 byte, che passa dal pool e si
-    # scrive a parte (vedi {#with_glyph_kept}). Senza grapheme (un testo senza
-    # caratteri che si legano) ogni codepoint è un grapheme cluster: si
-    # divide solo prima di "\n".
-    # @return [Array<Array(String, Boolean)>] [pezzo, true se è un solo grapheme cluster]
+    # Pieces into which putstr splits str for the C code: after each grapheme
+    # with a ZWJ (notcurses 3.0.18 joins all the rest to that character), before
+    # each "\n" and around each EGC of more than 4 bytes, which goes through the
+    # pool and is written separately (see {#with_glyph_kept}). Without graphemes
+    # (a text without characters that join) every codepoint is a grapheme
+    # cluster: the text is split only before "\n".
+    # @return [Array<Array(String, Boolean)>] [piece, true if it is a single
+    #   grapheme cluster]
     def text_segments(str, graphemes)
       return str.split(/(?=\n)/).map { |seg| [seg, false] } unless graphemes
-      # un grapheme solo, per esempio un EGC da 6 MB: senza copiarlo e senza cercarvi lo ZWJ (ICH-683)
+      # a single grapheme, for example a 6 MB EGC: without copying it and without searching it for the ZWJ (ICH-683)
       return [[graphemes.first, true]] if graphemes.size == 1
 
       segments = []
@@ -4711,16 +4786,17 @@ module Notcurses
       segments
     end
 
-    # Esegue il blocco, la scrittura C di text in (y, x) (-1 = cursore), e ne
-    # restituisce il valore. Con l'egcpool pieno ncplane_put svuota il glifo di
-    # arrivo e gli dà gli stili e i colori del piano prima di fallire
-    # (notcurses.c:1914-1953): per un solo EGC di più di 4 byte, l'unico che
-    # passa dal pool, il wrapper legge prima quel glifo e, se la scrittura
-    # fallisce, lo riscrive e rimette il cursore (review di ICH-533). Una
-    # scrittura che andrà a capo non tocca la riga di arrivo. single dice se
-    # text è un solo grapheme cluster, e width quante colonne occupa: il
-    # chiamante li sa già, e il testo non si segmenta né si misura di nuovo
-    # (ICH-594). Cursore e colonne vengono dallo stato letto.
+    # Runs the block, the C write of text at (y, x) (-1 = cursor), and returns
+    # its value. With a full egcpool ncplane_put clears the target glyph and
+    # gives it the styles and the colors of the plane before it fails
+    # (notcurses.c:1914-1953): for a single EGC of more than 4 bytes, the only
+    # one that goes through the pool, the wrapper first reads that glyph and, if
+    # the write fails, rewrites it and puts the cursor back (review of ICH-533).
+    # A write that will go to the next row does not touch the target row. single
+    # says whether text is a single grapheme cluster, and width how many columns
+    # it takes: the caller already knows them, and the text is not segmented or
+    # measured again (ICH-594). The cursor and the columns come from the state
+    # that has been read.
     def with_glyph_kept(ptr, text, y, x, state, width:, single:)
       return yield unless single && text.bytesize > 4
 
@@ -4730,22 +4806,23 @@ module Notcurses
       kept = kept_glyph(ptr, ty, tx) if tx + width <= state.cols
       rc = yield
       if kept && rc != width
-        # pool_blit_direct scrive la larghezza prima di egcpool_stash (internal.h:1446-1466): dopo un EGC largo la
-        # cella di arrivo resta con gcluster 0 e larghezza 2, una metà destra, e ncplane_put del ripristino andrebbe a
-        # svuotare la cella a sinistra, in (0, 0) fuori dal framebuffer (notcurses.c:1920-1926). Con width > 1 il
-        # piano ha almeno due colonne: la regione 1x1 non è mai il piano intero (notcurses.c:2529-2537).
+        # pool_blit_direct writes the width before egcpool_stash (internal.h:1446-1466): after a wide EGC the target
+        # cell is left with gcluster 0 and width 2, a right half, and the ncplane_put of the restore would go and clear
+        # the cell to its left, which at (0, 0) is outside the framebuffer (notcurses.c:1920-1926). With width > 1 the
+        # plane has at least two columns: the 1x1 region is never the whole plane (notcurses.c:2529-2537).
         FFI.ncplane_erase_region(ptr, ty, tx, 1, 1) if width > 1
         restore_glyph!(ptr, kept, cy, cx, state.cols)
       end
       rc
     end
 
-    # [y, colonna, EGC, stili, canali] del glifo che copre (y, x); nil su un
-    # piano con un bitmap, dove il C rifiuta la scrittura prima di toccare le
-    # celle. ncplane_at_yx_cell dà "" per una cella vuota, dove ncplane_at_yx
-    # darebbe l'EGC e gli stili della base (notcurses.c:255-264). Se non
-    # riesce a copiare l'EGC nel pool pieno, la cella ha un EGC di più di 4
-    # byte: lo copia ncplane_at_yx, con strdup, senza passare dal pool.
+    # [y, column, EGC, styles, channels] of the glyph that covers (y, x); nil on
+    # a plane with a bitmap, where the C code rejects the write before it
+    # touches the cells. ncplane_at_yx_cell gives "" for an empty cell, where
+    # ncplane_at_yx would give the EGC and the styles of the base
+    # (notcurses.c:255-264). If it cannot copy the EGC into the full pool, the
+    # cell has an EGC of more than 4 bytes: ncplane_at_yx copies it, with
+    # strdup, without going through the pool.
     def kept_glyph(ptr, y, x)
       half = half_at(ptr, y, x)
       return nil if half.nil?
@@ -4764,13 +4841,13 @@ module Notcurses
       FFI.nccell_release(ptr, cell) if cell
     end
 
-    # Riscrive il glifo di kept_glyph e porta il cursore in (cy, cx), su un
-    # piano di cols colonne. Il C ha già rilasciato la copia vecchia
-    # (notcurses.c:1925-1929, egcpool.h:172-182): nel pool entra una copia del
-    # glifo, non due. Un EGC di più di 4 byte passa da put_egc_colored, con
-    # una copia sola; nccell_prime e ncplane_putc_yx ne terrebbero due, la
-    # nccell e la cella (ICH-591). Un EGC più corto, fuori dal pool, resta su
-    # quella strada.
+    # Rewrites the glyph of kept_glyph and moves the cursor to (cy, cx), on a
+    # plane of cols columns. The C code has already released the old copy
+    # (notcurses.c:1925-1929, egcpool.h:172-182): one copy of the glyph fits in
+    # the pool, not two. An EGC of more than 4 bytes goes through
+    # put_egc_colored, with a single copy; nccell_prime and ncplane_putc_yx
+    # would keep two, the nccell and the cell (ICH-591). A shorter EGC, outside
+    # the pool, stays on that path.
     def restore_glyph!(ptr, kept, cy, cx, cols)
       y, x, egc, styles, channels = kept
       if egc.bytesize > 4
@@ -4784,10 +4861,10 @@ module Notcurses
       FFI.nccell_release(ptr, cell) if cell
     end
 
-    # Motivo da aggiungere al messaggio di una scrittura di text fallita dopo
-    # cols colonne: l'EGC dove il C si è fermato, se è di più di 4 byte e
-    # l'egcpool del piano non ha spazio per caricarlo (ICH-533). Gli EGC prima
-    # restano scritti.
+    # Reason to add to the message of a write of text that failed after cols
+    # columns: the EGC where the C code stopped, if it has more than 4 bytes and
+    # the egcpool of the plane has no room to load it (ICH-533). The EGCs before
+    # it stay written.
     def egcpool_hint(ptr, text, cols = 0)
       stop = text.each_grapheme_cluster.find { |g| (cols -= Notcurses.strwidth(g)).negative? }
       return "" unless stop && stop.bytesize > 4
@@ -4798,25 +4875,25 @@ module Notcurses
       FFI.nccell_release(ptr, cell) if cell
     end
 
-    # Controlla dove scrivere un testo di total colonne e restituisce [y, x]
-    # per il C (-1 = cursore). Il blocco dà la larghezza del primo carattere:
-    # serve solo se il testo non entra, e un carattere non è mai più largo del
-    # testo che lo contiene. Con stained porta il cursore nella posizione di
-    # partenza. Legge lo stato dal state, solo ciò che serve. Lo chiamano
-    # metodi che sono già dentro Guard.run.
+    # Checks where to write a text of total columns and returns [y, x] for the C
+    # code (-1 = cursor). The block gives the width of the first character: it
+    # is needed only if the text does not fit, and a character is never wider
+    # than the text that contains it. With stained it moves the cursor to the
+    # starting position. It reads the state from state, only what is needed. The
+    # methods that call it are already inside Guard.run.
     def text_target!(str, total, state, y:, x:, align:, stained:)
       ptr = state.ptr
       clear_cut_glyphs!(ptr, size: state.dims)
       rows, cols = state.dims
       newline = str.include?("\n")
-      # NilClass === e non nil?: il puntatore è già letto, e nil? sarebbe codice dell'utente (ICH-780)
+      # NilClass === and not nil?: the pointer has already been read, and nil? would be user code (ICH-780)
       row = (NilClass === y) ? state.cursor[0] : coord!(y, "y", rows)
       col = if align
         raise ArgumentError, "align = #{Util.shown(align)} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
         raise ArgumentError, 'align: non ammette "\n"' if newline
         raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
 
-        FFI.notcurses_align(cols, Util.placement_align_value(align), total) # come halign, senza rileggere le colonne
+        FFI.notcurses_align(cols, Util.placement_align_value(align), total) # like halign, without rereading the columns
       else
         (NilClass === x) ? state.cursor[1] : coord!(x, "x", cols)
       end
@@ -4845,24 +4922,24 @@ module Notcurses
       [-1, -1]
     end
 
-    # Come Util.integer!(value, name, 0...limit), senza creare l'intervallo
-    # quando il valore è valido. Integer ===, come in Util.integer! (ICH-773).
+    # Like Util.integer!(value, name, 0...limit), without creating the range
+    # when the value is valid. Integer ===, as in Util.integer! (ICH-773).
     def coord!(value, name, limit)
       (Integer === value && value >= 0 && value < limit) ? value : Util.integer!(value, name, 0...limit)
     end
 
-    # Controlla l'EGC di {#putegc} e restituisce il testo UTF-8 e le sue colonne.
-    # Un EGC di al massimo 4 byte che ha già passato tutti i controlli si ricorda
-    # nel contesto (vedi {Context#checked_egcs}): la volta dopo non si controlla
-    # di nuovo. Un EGC che solleva un errore non si ricorda mai.
+    # Checks the EGC of {#putegc} and returns the UTF-8 text and its columns. An
+    # EGC of at most 4 bytes that has already passed all the checks is
+    # remembered in the context (see {Context#checked_egcs}): the next time it
+    # is not checked again. An EGC that raises an error is never remembered.
     # @return [Array(String, Integer)]
     def egc_to_write!(ptr, egc, stained)
       checked = @context.checked_egcs
-      # String === e una copia del core, anche come risultato: con una sottoclasse o un metodo singleton la ricerca
-      # chiamerebbe eql? dell'utente, e la String dell'utente arriverebbe al C (ICH-780)
+      # String === and a core copy, also as the result: with a subclass or a singleton method the lookup would call the
+      # user eql?, and the user String would reach the C code (ICH-780)
       if String === egc
         key = String.new(egc)
-        # un carattere ASCII stampabile, come in line_cell!: niente da controllare, largo 1 colonna, e mai nella cache
+        # a printable ASCII character, as in line_cell!: nothing to check, 1 column wide, and never in the cache
         printable = key.bytesize == 1 && key.ascii_only? && key.match?(PRINTABLE_ASCII_CHAR)
         cols = printable ? 1 : checked[key]
         if cols
@@ -4874,7 +4951,7 @@ module Notcurses
       text, graphemes = Cell.egc_with_graphemes!(egc, "egc")
       raise ArgumentError, "egc vuoto: serve un carattere" if text.empty?
 
-      # un carattere ASCII stampabile: niente da controllare, largo 1 colonna
+      # a printable ASCII character: nothing to check, 1 column wide
       ascii = text.match?(PRINTABLE_ASCII_CHAR)
       output_text!(ptr, text, "egc", graphemes) unless ascii
       Util.bool!(stained, "stained")
@@ -4888,9 +4965,9 @@ module Notcurses
       [text, cols]
     end
 
-    # Controlla che notcurses legga text come un solo EGC (+nccell_load+), e ne
-    # restituisce le colonne: sono quelle che +ncstrwidth+ somma sui pezzi
-    # (notcurses.c:3304-3326), senza una seconda chiamata (ICH-594).
+    # Checks that notcurses reads text as a single EGC (+nccell_load+), and
+    # returns its columns: they are those that +ncstrwidth+ adds up over the
+    # pieces (notcurses.c:3304-3326), without a second call (ICH-594).
     def single_egc!(ptr, text)
       pieces = 0
       cols = 0
@@ -4900,16 +4977,16 @@ module Notcurses
       end
       return cols if read == text.bytesize && pieces == 1
 
-      spare = spare_plane(ptr) # i pezzi del messaggio non fanno crescere l'egcpool di ptr
+      spare = spare_plane(ptr) # the pieces of the message do not make the egcpool of ptr grow
       raise Cell.split_error(spare, text) || CellError.new("notcurses non legge #{Util.egc_label(text)} come un solo carattere")
     ensure
       FFI.ncplane_destroy(spare) if spare
     end
 
-    # Copia le Cell in nccell temporanee del piano, esegue il blocco e le
-    # rilascia: una nccell non deve sopravvivere all'operazione. Una cella che
-    # non si carica è divisa da notcurses (CellError, controllo con il pool
-    # vuoto di {#nc_pieces}) o non trova spazio nell'egcpool (PlaneError).
+    # Copies the Cells into temporary nccells of the plane, runs the block and
+    # releases them: an nccell must not outlive the operation. A cell that does
+    # not load is split by notcurses (CellError, checked with the empty pool of
+    # {#nc_pieces}) or finds no room in the egcpool (PlaneError).
     def with_nccells(ptr, cells)
       ncs = cells.map { FFI::NcCell.new }
       cells.each_with_index do |cell, i|
@@ -4922,7 +4999,7 @@ module Notcurses
       ncs&.each { |nc| FFI.nccell_release(ptr, nc) }
     end
 
-    # {#with_nccells} per una sola cella: senza gli array (ICH-594).
+    # {#with_nccells} for a single cell: without the arrays (ICH-594).
     def with_nccell(ptr, cell)
       nc = FFI::NcCell.new
       unloadable_cell!(ptr, cell) unless cell.load_into(ptr, nc)
@@ -4931,35 +5008,36 @@ module Notcurses
       FFI.nccell_release(ptr, nc) if nc
     end
 
-    # Una cella che non si carica è divisa da notcurses (CellError, controllo
-    # con il pool vuoto di {#nc_pieces}) o non trova spazio nell'egcpool.
+    # A cell that does not load is split by notcurses (CellError, checked with
+    # the empty pool of {#nc_pieces}) or finds no room in the egcpool.
     def unloadable_cell!(ptr, cell)
       single_egc!(ptr, cell.egc)
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{Util.egc_label(cell.egc)}"
     end
 
-    # Prova la scrittura del blocco su una copia del piano e solleva
-    # PlaneError se lì fallisce: con un EGC di più di 4 byte una scrittura
-    # fallita cambia il piano. Il C rilascia e ricolora la cella di arrivo
-    # prima di copiare l'EGC nell'egcpool (notcurses.c:1914-1953), le linee e
-    # i box si fermano dopo le prime celle e lasciano nel pool la loro copia
-    # di lavoro (notcurses.c:2210-2214, 2271-2275), polyfill e gradient si
-    # fermano dopo le prime celle (fill.c:40-42, 259-263), set_base perde la
-    # base vecchia (internal.h:1449-1464). Con argomenti già controllati, una
-    # scrittura con un EGC lungo fallisce solo in egcpool_stash
-    # (egcpool.c:27-98). ncplane_dup copia framebuffer, cursore, cella base e
-    # pool byte per byte (notcurses.c:787-801, egcpool.h:219-233), quindi le
-    # nccell caricate su ptr valgono anche sulla copia; non copia scrolling,
-    # autogrow (flags 0, notcurses.c:779) e logrow, che il wrapper ripristina.
-    # Limiti: un callback Ruby di resize che cambia il pool durante la
-    # scrittura vera, e lo sprite di un piano con un bitmap (la copia non lo
-    # ha, ma il C rifiuta comunque prima di cambiare celle, notcurses.c:1853).
+    # Rehearses the write of the block on a copy of the plane and raises
+    # PlaneError if it fails there: with an EGC of more than 4 bytes a failed
+    # write changes the plane. The C code releases and recolors the target cell
+    # before it copies the EGC into the egcpool (notcurses.c:1914-1953), lines
+    # and boxes stop after the first cells and leave their working copy in the
+    # pool (notcurses.c:2210-2214, 2271-2275), polyfill and gradient stop after
+    # the first cells (fill.c:40-42, 259-263), set_base loses the old base
+    # (internal.h:1449-1464). With arguments that have already been checked, a
+    # write with a long EGC fails only in egcpool_stash (egcpool.c:27-98).
+    # ncplane_dup copies framebuffer, cursor, base cell and pool byte by byte
+    # (notcurses.c:787-801, egcpool.h:219-233), so the nccells loaded on ptr are
+    # valid on the copy too; it does not copy scrolling, autogrow (flags 0,
+    # notcurses.c:779) and logrow, which the wrapper restores. Limits: a Ruby
+    # resize callback that changes the pool during the real write, and the
+    # sprite of a plane with a bitmap (the copy does not have it, but the C code
+    # rejects the write anyway before it changes any cell, notcurses.c:1853).
     #
-    # @param egcs [Array<String>] EGC della scrittura: senza EGC lunghi niente prova
-    # @param state [WriteState, nil] stato già letto del piano: scrolling e
-    #   autogrow non si rileggono (ICH-594); nil = li legge rehearse!
-    # @yieldparam copy [::FFI::Pointer] la copia, da usare al posto di ptr
-    # @yieldreturn [Integer] il ritorno della funzione C
+    # @param egcs [Array<String>] EGCs of the write: without long EGCs there is
+    #   no rehearsal
+    # @param state [WriteState, nil] state of the plane already read: scrolling
+    #   and autogrow are not read again (ICH-594); nil = rehearse! reads them
+    # @yieldparam copy [::FFI::Pointer] the copy, to use in place of ptr
+    # @yieldreturn [Integer] the return value of the C function
     def rehearse!(ptr, *egcs, state: nil)
       long = egcs.select { |egc| egc.bytesize > 4 }
       return if long.empty?
@@ -4982,14 +5060,14 @@ module Notcurses
       raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
-    # Righe di {#puttext} per una larghezza di cols colonne e, per ognuna, il
-    # piano di scrittura di text_plan (nil per una riga vuota). Fa tutti i
-    # controlli del testo che dipendono dalle righe, prima della prima
-    # scrittura: vedi text_plan (ICH-227).
+    # Rows of {#puttext} for a width of cols columns and, for each one, the
+    # write plan of text_plan (nil for an empty row). It does all the checks of
+    # the text that depend on the rows, before the first write: see text_plan
+    # (ICH-227).
     # @return [Array(Array<String>, Array<Array, nil>)]
     def puttext_rows!(ptr, str, graphemes, cols)
       lines, too_wide = wrap_lines(str, cols)
-      # i grapheme di una riga sono quelli che text_plan userebbe: una riga che è tutto il testo riusa quelli del testo
+      # the graphemes of a row are those that text_plan would use: a row that is the whole text reuses those of the text
       measured = lines.map do |line|
         next if line.empty?
 
@@ -5008,8 +5086,8 @@ module Notcurses
         next if line.empty?
 
         plan = text_plan(line, line_graphemes, columns, cols)
-        # wrap_lines misura la parola intera, la scrittura i pezzi di text_plan: per pochi testi Unicode la
-        # seconda misura è più larga, e il rifiuto di text_target! arriverebbe dopo le righe precedenti
+        # wrap_lines measures the whole word, the write measures the pieces of text_plan: for a few Unicode texts the
+        # second measurement is wider, and the rejection by text_target! would come after the previous rows
         total = plan[2].sum
         raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
 
@@ -5018,11 +5096,11 @@ module Notcurses
       [lines, plans]
     end
 
-    # Righe del testo a capo sulle parole, per una larghezza di cols colonne,
-    # e il primo grapheme più largo di cols (nil se non c'è): chi chiama
-    # solleva l'errore dopo aver cercato nelle righe i pezzi larghi 0, così
-    # un glifo largo in una riga non nasconde il pezzo largo 0 di un'altra
-    # (ICH-683).
+    # Rows of the text wrapped at the words, for a width of cols columns, and
+    # the first grapheme wider than cols (nil if there is none): the caller
+    # raises the error after it has searched the rows for the pieces of width 0,
+    # so that a wide glyph in one row does not hide the piece of width 0 of
+    # another one (ICH-683).
     # @return [Array(Array<String>, String)]
     def wrap_lines(str, cols)
       too_wide = nil
@@ -5067,15 +5145,16 @@ module Notcurses
       ptrs.map(&:read_uint)
     end
 
-    # Cella di linee e riempimenti, larga 1 colonna. Una String usa stile e
-    # colori del piano.
+    # Cell of lines and fills, 1 column wide. A String uses the style and the
+    # colors of the plane.
     def line_cell!(cell, ptr)
-      # String === e Cell === e non is_a?, e una copia del core della String: il puntatore è già letto, e i metodi
-      # dell'argomento sarebbero codice dell'utente (ICH-780)
+      # String === and Cell === and not is_a?, and a core copy of the String: the pointer has already been read, and the
+      # methods of the argument would be user code (ICH-780)
       if String === cell
         cell = String.new(cell)
-        # come Cell.new con stili e colori del piano, senza convertirli in simboli e di nuovo in numeri (ICH-594)
-        # un carattere ASCII stampabile passa i controlli di Cell.egc! ed è largo 1 colonna
+        # like Cell.new with the styles and the colors of the plane, without converting them to symbols and back to
+        # numbers (ICH-594)
+        # a printable ASCII character passes the checks of Cell.egc! and is 1 column wide
         printable = cell.bytesize == 1 && cell.ascii_only? && cell.match?(PRINTABLE_ASCII_CHAR)
         text = printable ? cell : Cell.egc!(cell)
         cols = printable ? 1 : Util.segments_width(text, [text])
@@ -5087,7 +5166,7 @@ module Notcurses
       cell
     end
 
-    # Posizione di partenza di linee, box e riempimenti (nil = cursore).
+    # Starting position of lines, boxes and fills (nil = cursor).
     def line_start!(y, x, state = WriteState.new(to_ptr))
       Guard.run do
         clear_cut_glyphs!(to_ptr, size: state.dims)
@@ -5095,16 +5174,16 @@ module Notcurses
       end
     end
 
-    # Canali di una linea sfumata: entrambi o nessuno.
+    # Channels of a line with a color gradient: both or neither.
     def interp_channels!(from, to)
-      # NilClass === e non nil?: il puntatore è già letto (ICH-780)
+      # NilClass === and not nil?: the pointer has already been read (ICH-780)
       return [nil, nil] if NilClass === from && NilClass === to
       raise ArgumentError, "from: e to: vanno dati insieme" if NilClass === from || NilClass === to
 
       [Util.channels_value(from, "from"), Util.channels_value(to, "to")]
     end
 
-    # Rettangolo delle funzioni d'area dentro il piano: [y, x, righe, colonne].
+    # Rectangle of the area functions inside the plane: [y, x, rows, columns].
     def region!(y, x, rows, cols)
       prows, pcols = dims
       Util.integer!(y, "y", 0...prows)
@@ -5114,8 +5193,8 @@ module Notcurses
       [y, x, rows, cols]
     end
 
-    # Valori dei quattro angoli di gradient/stain (canali a 64 o 32 bit), con
-    # i vincoli del C sui colori.
+    # Values of the four corners of gradient/stain (64-bit or 32-bit channels),
+    # with the constraints of the C code on the colors.
     def corner_values(corners, bits)
       values = corners.each_with_index.map do |c, i|
         (bits == 64) ? Util.channels_value(c, CORNERS[i]) : Util.channel_value(c, CORNERS[i])
@@ -5136,7 +5215,8 @@ module Notcurses
       raise ArgumentError, "#{which}: i colori di palette non si possono sfumare" if chans.any?(&:palindex?)
     end
 
-    # Vincoli del C sugli angoli di un'area di una riga o di una colonna.
+    # Constraints of the C code on the corners of an area of one row or one
+    # column.
     def corners_shape!(corners, rows, cols, rows_rule:)
       ul, ur, ll, lr = corners
       if rows_rule && rows == 1 && cols == 1
@@ -5162,10 +5242,10 @@ module Notcurses
       found
     end
 
-    # Le 6 nccell temporanee di un box (ul ur ll lr hl vl). Il blocco riceve
-    # prima il piano su cui disegnare: una copia per la prova di {#rehearse!},
-    # poi ptr. Gli argomenti dell'utente si convertono prima di leggere il
-    # puntatore (ICH-789).
+    # The 6 temporary nccells of a box (ul ur ll lr hl vl). The first argument
+    # of the block is the plane to draw on: a copy for the rehearsal of
+    # {#rehearse!}, then ptr. The user arguments are converted before the
+    # pointer is read (ICH-789).
     def with_box_cells(set, styles, channels, &block)
       Guard.run do
         case set
@@ -5215,7 +5295,7 @@ module Notcurses
       end
       raise CellError, "nccells_#{set}_box fallita" if rc.negative?
 
-      yield(ptr, *ncs) # i glifi dei set hanno al massimo 3 byte: non passano dall'egcpool, niente prova
+      yield(ptr, *ncs) # the glyphs of the sets have at most 3 bytes: they do not go through the egcpool, no rehearsal
     ensure
       ncs&.each { |nc| FFI.nccell_release(ptr, nc) }
     end
@@ -5227,10 +5307,10 @@ module Notcurses
       value
     end
 
-    # Passi di una dissolvenza da 0 a fc.iterations in duration secondi: a ogni
-    # passo render della pila, blocco, attesa; in ritardo salta i passi
-    # scaduti, ma esegue sempre l'ultimo.
-    # @return [Symbol, nil] :stop se il blocco ha fermato la dissolvenza
+    # Steps of a fade from 0 to fc.iterations in duration seconds: at each step,
+    # render of the pile, block, wait; when it is late it skips the expired
+    # steps, but it always runs the last one.
+    # @return [Symbol, nil] :stop if the block has stopped the fade
     def fade_steps(fc, kind, duration, block)
       max = fc.iterations
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -5250,10 +5330,11 @@ module Notcurses
 
     public
 
-    # Un wrapper chiuso è uguale solo ai wrapper nati nella sua stessa
-    # generazione: il C può dare l'indirizzo di un piano distrutto a un piano nuovo.
-    # @param other [Object] oggetto da confrontare
-    # @return [Boolean] stesso piano C (anche con wrapper diversi)
+    # A closed wrapper is equal only to the wrappers created in its own
+    # generation: the C code can give the address of a destroyed plane to a new
+    # plane.
+    # @param other [Object] object to compare
+    # @return [Boolean] same C plane (even with different wrappers)
     def ==(other)
       return false unless Plane === other && other.address == address && other.context.equal?(@context)
 
@@ -5266,28 +5347,30 @@ module Notcurses
 
     protected
 
-    # @return [Integer] generazione del contesto alla creazione del wrapper
+    # @return [Integer] generation of the context when the wrapper was created
     attr_reader :born
 
-    # Colonne dell'ultimo controllo dei bordi (vedi clear_cut_glyphs!); nil =
-    # la prossima scrittura controlla di nuovo.
+    # Columns at the last check of the edges (see clear_cut_glyphs!); nil = the
+    # next write checks again.
     # @return [Integer, nil]
     attr_accessor :cut_glyphs_cols
   end
 
-  # Fotografia dei colori di un piano per una dissolvenza passo per passo
-  # (+struct ncfadectx*+), da {Plane#fade_context}.
+  # Snapshot of the colors of a plane for a step-by-step fade (+struct
+  # ncfadectx*+), from {Plane#fade_context}.
   #
-  # Ogni passo cambia i colori del piano e basta: il render (per esempio
-  # {Plane#render_pile}) e l'attesa tra i passi sono del chiamante. La
-  # fotografia è solo memoria, non dipende dalla vita del piano o del
-  # contesto: {#close} la libera, e se dimentichi di chiuderla la libera il GC.
+  # Each step changes only the colors of the plane: the render (for example
+  # {Plane#render_pile}) and the wait between the steps are up to the caller.
+  # The snapshot is only memory, it does not depend on the life of the plane or
+  # of the context: {#close} frees it, and if you forget to close it the GC
+  # frees it.
   #
-  # Su un piano che ha fatto scroll ogni riga tiene i suoi colori (vedi "Righe
-  # dopo uno scroll" in {Plane}), anche sullo stdplane. I colori restano legati
-  # alle righe in memoria: se il piano scorre dopo la fotografia, la riga nuova
-  # prende i colori fotografati della riga uscita. Dopo un resize del piano i
-  # colori non corrispondono più (senza rischi per la memoria).
+  # On a plane that has scrolled each row keeps its own colors (see
+  # "Rows after a scroll" in {Plane}), also on the stdplane. The colors stay
+  # bound to the rows in memory: if the plane scrolls after the snapshot, the
+  # new row takes the snapshot colors of the row that scrolled out. After a
+  # resize of the plane the colors no longer match (without risks for the
+  # memory).
   #
   # @example
   #   plane.fade_context do |fc|
@@ -5303,28 +5386,28 @@ module Notcurses
     RELEASER = ->(ptr) { FFI.ncfadectx_free(ptr) }
     private_constant :RELEASER
 
-    # Callback dei passi: senza callback il C renderizza la pila standard (non
-    # quella del piano) e dorme tenendo il GVL.
+    # Callback of the steps: without a callback the C code renders the standard
+    # pile (not the pile of the plane) and sleeps while it holds the GVL.
     NOOP_FADER = ::FFI::Function.new(:int, %i[pointer pointer pointer pointer]) { 0 }
     private_constant :NOOP_FADER
 
-    # @return [Plane] piano fotografato
+    # @return [Plane] plane of the snapshot
     attr_reader :plane
 
-    # @return [Integer] numero di passi, 1..255 (la componente di colore più
-    #   alta del piano)
+    # @return [Integer] number of steps, 1..255 (the highest color component of
+    #   the plane)
     attr_reader :iterations
 
-    # Fotografa i colori del piano (+ncfadectx_setup+).
+    # Takes a snapshot of the colors of the plane (+ncfadectx_setup+).
     #
     # @param plane [Plane]
-    # @raise [TypeError] se plane non è un Plane
-    # @raise [PlaneError] se il terminale non permette le dissolvenze
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError] if plane is not a Plane
+    # @raise [PlaneError] if the terminal does not allow fades
+    # @raise [ClosedError] if the plane is closed
     def initialize(plane)
       Guard.run do
-        # Plane ===, stato chiuso e @ptr senza metodi dell'utente; il setup lavora su questo puntatore, con il
-        # metodo privato legato, e non chiama to_ptr del piano (ICH-789)
+        # Plane ===, closed state and @ptr without user methods; the setup works on this pointer, with the bound private
+        # method, and does not call to_ptr of the plane (ICH-789)
         ptr = Util.ptr_of(plane, Plane, "plane")
         raw = Plane.instance_method(:fade_setup_ptr).bind_call(plane, ptr)
         raise TypeError, "ncfadectx_setup: #{Util.class_name(raw)} non è ::FFI::Pointer" unless ::FFI::Pointer === raw
@@ -5340,7 +5423,7 @@ module Notcurses
       end
     end
 
-    # Libera la fotografia (+ncfadectx_free+). Idempotente.
+    # Frees the snapshot (+ncfadectx_free+). Idempotent.
     # @return [nil]
     def close
       Guard.run do
@@ -5353,14 +5436,14 @@ module Notcurses
     end
     alias_method :free, :close
 
-    # Colori di un passo verso il nero (+ncplane_fadeout_iteration+): 0 =
-    # colori fotografati, {#iterations} = nero. Cambia anche la cella base.
+    # Colors of a step toward black (+ncplane_fadeout_iteration+): 0 = snapshot
+    # colors, {#iterations} = black. It also changes the base cell.
     #
     # @param iteration [Integer] 0..iterations
     # @return [self]
-    # @raise [TypeError, ArgumentError] se iteration è fuori intervallo
-    # @raise [PlaneError] se notcurses segnala un errore
-    # @raise [ClosedError] se la fotografia o il piano sono chiusi
+    # @raise [TypeError, ArgumentError] if iteration is out of range
+    # @raise [PlaneError] if notcurses reports an error
+    # @raise [ClosedError] if the snapshot or the plane is closed
     def fadeout(iteration)
       Guard.run do
         plane_ptr = Util.ptr_of(@plane, Plane, "plane")
@@ -5370,14 +5453,14 @@ module Notcurses
       end
     end
 
-    # Colori di un passo dal nero (+ncplane_fadein_iteration+): 0 = nero,
-    # {#iterations} = colori fotografati. La cella base non cambia.
+    # Colors of a step from black (+ncplane_fadein_iteration+): 0 = black,
+    # {#iterations} = snapshot colors. The base cell does not change.
     #
     # @param iteration [Integer] 0..iterations
     # @return [self]
-    # @raise [TypeError, ArgumentError] se iteration è fuori intervallo
-    # @raise [PlaneError] se notcurses segnala un errore
-    # @raise [ClosedError] se la fotografia o il piano sono chiusi
+    # @raise [TypeError, ArgumentError] if iteration is out of range
+    # @raise [PlaneError] if notcurses reports an error
+    # @raise [ClosedError] if the snapshot or the plane is closed
     def fadein(iteration)
       Guard.run do
         plane_ptr = Util.ptr_of(@plane, Plane, "plane")
@@ -5389,7 +5472,8 @@ module Notcurses
 
     private
 
-    # fuori da 0..iterations il C schiarisce oltre l'originale o non cambia nulla
+    # outside 0..iterations the C code makes the colors brighter than the
+    # original or changes nothing
     def iteration!(value) = Util.integer!(value, "iteration", 0..@iterations)
   end
 end

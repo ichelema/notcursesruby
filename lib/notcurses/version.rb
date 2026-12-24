@@ -3,21 +3,21 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Versione della gem (del binding Ruby, non della libreria C).
+  # Version of the gem (of the Ruby binding, not of the C library).
   VERSION = "0.2.3"
 
-  # Versione degli header C da cui è stato generato il layer FFI.
+  # Version of the C headers from which the FFI layer was generated.
   HEADER_VERSION = [FFI::NOTCURSES_VERSION_MAJOR, FFI::NOTCURSES_VERSION_MINOR,
     FFI::NOTCURSES_VERSION_PATCH].join(".").freeze
 
-  # Versione della libreria notcurses caricata a runtime (+notcurses_version+).
+  # Version of the notcurses library loaded at runtime (+notcurses_version+).
   #
-  # @return [String] per esempio "3.0.18", in UTF-8
+  # @return [String] for example "3.0.18", in UTF-8
   def self.lib_version
     FFI.notcurses_version.force_encoding(Encoding::UTF_8)
   end
 
-  # Componenti numerici della versione caricata a runtime
+  # Numeric components of the version loaded at runtime
   # (+notcurses_version_components+).
   #
   # @return [Array(Integer, Integer, Integer, Integer)] major, minor, patch, tweak
@@ -27,14 +27,14 @@ module Notcurses
     ptrs.map(&:read_int)
   end
 
-  # Numero di versione confrontabile (+NOTCURSES_VERSION_COMPARABLE+).
+  # Comparable version number (+NOTCURSES_VERSION_COMPARABLE+).
   #
   # @param major [Integer] 0..255
   # @param minor [Integer] 0..255
   # @param patch [Integer] 0..255
   # @return [Integer] +(major << 16) + (minor << 8) + patch+
-  # @raise [TypeError] se un argomento non è Integer
-  # @raise [ArgumentError] se un argomento è fuori da 0..255
+  # @raise [TypeError] if an argument is not an Integer
+  # @raise [ArgumentError] if an argument is outside 0..255
   def self.version_comparable(major, minor, patch)
     Util.uint8!(major, "major")
     Util.uint8!(minor, "minor")

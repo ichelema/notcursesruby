@@ -4,45 +4,48 @@
 
 module Notcurses
   module UI
-    # Contenitore: dispone i figli in righe (+direction: :vertical+) o in
-    # colonne (+:horizontal+), nell'ordine di creazione, con un bordo e un
-    # titolo facoltativi. Ogni figlio occupa tutto lo spazio trasversale.
+    # Container: arranges the children in rows (+direction: :vertical+) or in
+    # columns (+:horizontal+), in order of creation, with an optional border and
+    # an optional title. Each child takes all the space across the axis.
     #
-    # Lungo l'asse, prima i figli con +size:+ ricevono la loro dimensione,
-    # nell'ordine di creazione e finché c'è spazio; poi il resto si divide fra
-    # gli altri in proporzione a +weight:+ (default 1). Un figlio che resta
-    # senza spazio è nascosto ({Component#visible?} false).
+    # Along the axis, first the children with +size:+ receive their size, in
+    # order of creation and as long as there is space; then the rest is divided
+    # among the others in proportion to +weight:+ (default 1). A child that is
+    # left without space is hidden ({Component#visible?} false).
     #
     # @example
-    #   form = Notcurses::UI::Container.new(app.root, border: true, title: 'Accesso')
-    #   Notcurses::UI::Label.new(form, text: 'Nome:', size: 1)
+    #   form = Notcurses::UI::Container.new(app.root, border: true, title: 'Login')
+    #   Notcurses::UI::Label.new(form, text: 'Name:', size: 1)
     #   row = Notcurses::UI::Container.new(form, direction: :horizontal, size: 1)
     class Container
       include Component
 
-      # @return [Array<Symbol>] direzioni ammesse
+      # @return [Array<Symbol>] allowed directions
       DIRECTIONS = %i[vertical horizontal].freeze
 
-      # @return [Symbol] :vertical o :horizontal
+      # @return [Symbol] :vertical or :horizontal
       attr_reader :direction
 
-      # @return [String, nil] titolo, nel bordo in alto
+      # @return [String, nil] title, in the top border
       attr_reader :title
 
-      # @param parent [Container, App] contenitore (un'App solo per {App#root})
-      # @param direction [Symbol] :vertical (figli in righe) o :horizontal
-      #   (figli in colonne)
-      # @param border [Boolean] true = bordo arrotondato; i figli stanno dentro
-      # @param title [String, nil] titolo nel bordo in alto (con border: true),
-      #   tagliato alla larghezza
-      # @param channels [Channels, Integer] colori del bordo e dello sfondo
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @raise [ArgumentError] con una direzione sconosciuta, un titolo con
-      #   caratteri non ammessi (come {Label}), size e weight insieme, se
-      #   channels ha lo sfondo con alpha :highcontrast, o come {Component}
-      # @raise [TypeError] se un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore o l'App sono chiusi
+      # @param parent [Container, App] container (an App only for {App#root})
+      # @param direction [Symbol] :vertical (children in rows) or :horizontal
+      #   (children in columns)
+      # @param border [Boolean] true = rounded border; the children are inside
+      #   it
+      # @param title [String, nil] title in the top border (with border: true),
+      #   truncated to the width
+      # @param channels [Channels, Integer] colors of the border and of the
+      #   background
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @raise [ArgumentError] with an unknown direction, a title with
+      #   characters that are not allowed (like {Label}), size and weight
+      #   together, if channels has the background with alpha :highcontrast, or
+      #   like {Component}
+      # @raise [TypeError] if an argument has the wrong type
+      # @raise [ClosedError] if the container or the App is closed
       def initialize(parent, direction: :vertical, border: false, title: nil, channels: 0, size: nil, weight: nil)
         raise ArgumentError, "direction = #{direction.inspect} non valida: usa :vertical o :horizontal" unless DIRECTIONS.include?(direction)
 
@@ -55,27 +58,27 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # @return [Boolean] true se il contenitore ha il bordo
+      # @return [Boolean] true if the container has the border
       def border? = @border
 
-      # @return [Array<Component>] figli, nell'ordine di creazione
+      # @return [Array<Component>] children, in order of creation
       def children = @children.dup
 
-      # Come {Component#layout}, poi dispone i figli.
+      # Like {Component#layout}, then arranges the children.
       #
-      # @param rows [Integer] righe, >= 0
-      # @param cols [Integer] colonne, >= 0
+      # @param rows [Integer] rows, >= 0
+      # @param cols [Integer] columns, >= 0
       # @return [self]
-      # @raise [TypeError, ArgumentError] se rows o cols non sono interi >= 0
-      # @raise [ClosedError] se il contenitore è chiuso
-      # @raise [Exception] l'eccezione del disegno di un figlio
+      # @raise [TypeError, ArgumentError] if rows or cols is not an integer >= 0
+      # @raise [ClosedError] if the container is closed
+      # @raise [Exception] the exception of the drawing of a child
       def layout(rows, cols)
         super
         layout_children if @visible
         self
       end
 
-      # Aggiunge un figlio e rifà il layout. Lo chiama il figlio alla creazione.
+      # Adds a child and does the layout again. The child calls it at creation.
       #
       # @param child [Component]
       # @return [self]
@@ -86,21 +89,21 @@ module Notcurses
         self
       end
 
-      # Toglie un figlio e rifà il layout (non durante la chiusura del
-      # contenitore); se nessuno ha il focus, l'App lo dà a un componente che
-      # il layout ha mostrato ({App#restore_focus}). Lo chiama il figlio alla
-      # chiusura.
+      # Removes a child and does the layout again (not during the close of the
+      # container); if no component has the focus, the App gives it to a
+      # component that the layout has shown ({App#restore_focus}). The child
+      # calls it when it closes.
       #
       # @param child [Component]
       # @return [self]
-      # @raise [Exception] la prima eccezione, del disegno di un figlio o del
-      #   componente che prende il focus
+      # @raise [Exception] the first exception, of the drawing of a child or of
+      #   the component that takes the focus
       # @api private
       def remove_child(child)
         @children.delete(child)
         return self unless @visible && !@closing
 
-        # un fratello nascosto può avere ora lo spazio, anche se il suo primo disegno solleva (ICH-461)
+        # a hidden sibling may have the space now, even if its first drawing raises (ICH-461)
         Util.run_steps(-> { @app.keeping_focus { layout_children } }, -> { @app.restore_focus })
         self
       end
@@ -121,7 +124,7 @@ module Notcurses
 
       def close_parts
         @closing = true
-        # anche con un Ctrl-C o un throw gli altri figli si chiudono: nessun piano resta aperto (ICH-459)
+        # even with a Ctrl-C or a throw the other children close: no plane stays open (ICH-459)
         Util.run_steps(*children.reverse.map { |child| -> { child.close } })
       end
 
@@ -144,9 +147,8 @@ module Notcurses
         end
       end
 
-      # Spazio lungo l'asse per ogni figlio: le dimensioni fisse
-      # nell'ordine, poi il resto per peso, con arrotondamento cumulativo (la
-      # somma è esatta).
+      # Space along the axis for each child: the fixed sizes in order, then the
+      # rest by weight, with cumulative rounding (the sum is exact).
       def distribute(space)
         left = space
         fixed = @children.map do |child|

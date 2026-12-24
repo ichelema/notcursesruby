@@ -3,14 +3,14 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Framework per le applicazioni interattive, scritto in Ruby sopra il
-  # wrapper: il ciclo degli eventi ({EventLoop}), il focus e la consegna
-  # dell'input ({App}), il resize e i widget composti ({Container}, {Label},
+  # Framework for interactive applications, written in Ruby on top of the
+  # wrapper: the event loop ({EventLoop}), the focus and the delivery of the
+  # input ({App}), the resize and the composite widgets ({Container}, {Label},
   # {Button}, {TextInput}, {ListView}, {LogView}, {Dialog}).
   #
-  # Thread: solo il thread che esegue {EventLoop#run} chiama notcurses, tranne
-  # il thread di input del contesto, che durante run legge i tasti; gli altri
-  # thread passano dal ciclo con {EventLoop#post}.
+  # Threads: only the thread that runs {EventLoop#run} calls notcurses, except
+  # for the input thread of the context, which reads the keys during run; the
+  # other threads go through the loop with {EventLoop#post}.
   module UI
   end
 end

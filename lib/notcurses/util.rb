@@ -6,9 +6,9 @@ require "fcntl"
 require "io/nonblock"
 
 module Notcurses
-  # Funzioni di supporto comuni ai wrapper: validazione ai confini, stringhe,
-  # memoria ALLOC, codici di errore, conversione dei simboli Ruby nelle costanti
-  # C, protezione dei callback.
+  # Support functions shared by the wrappers: validation at the boundaries,
+  # strings, ALLOC memory, error codes, conversion of Ruby symbols into C
+  # constants, protection of the callbacks.
   #
   # @api private
   module Util
@@ -21,8 +21,8 @@ module Notcurses
     UINT64 = (0..0xffff_ffff_ffff_ffff)
     NONNEG_INT = (0..0x7fff_ffff)
     INT64 = (-0x8000_0000_0000_0000..0x7fff_ffff_ffff_ffff)
-    # Secondi di attesa dell'input: oltre time_t IO#wait_readable solleva
-    # RangeError; 2^31 - 1 (circa 68 anni) sta anche in un time_t a 32 bit.
+    # Seconds of wait for the input: beyond time_t IO#wait_readable raises
+    # RangeError; 2^31 - 1 (about 68 years) also fits in a 32-bit time_t.
     TIMEOUT = (0.0..0x7fff_ffff.to_f)
 
     ALPHAS = {
@@ -49,7 +49,7 @@ module Notcurses
       struck: FFI::NCSTYLE_STRUCK
     }.freeze
 
-    # Nomi di notcurses_str_blitter/notcurses_lex_blitter come simboli.
+    # Names of notcurses_str_blitter/notcurses_lex_blitter as symbols.
     BLITTERS = {
       default: FFI::NCBLIT_DEFAULT,
       ascii: FFI::NCBLIT_1x1,
@@ -63,9 +63,10 @@ module Notcurses
       eight_by_one: FFI::NCBLIT_8x1
     }.freeze
 
-    # Blitter delle immagini (Visual, Plane#as_rgba, Direct): 4x1 e 8x1 servono
-    # solo ai plot. Il loro blitset ha egcs NULL (blit.c:1279, 1282): con i
-    # quadranti ncplane_as_rgba va in SIGSEGV e i blit tagliano l'immagine.
+    # Blitters for the images (Visual, Plane#as_rgba, Direct): only the plots
+    # need 4x1 and 8x1. Their blitset has a NULL egcs (blit.c:1279, 1282): on a
+    # terminal with quadrants ncplane_as_rgba causes a SIGSEGV and the blits cut
+    # the image.
     IMAGE_BLITTERS = BLITTERS.except(:four_by_one, :eight_by_one).freeze
 
     SCALES = {
@@ -105,156 +106,160 @@ module Notcurses
       kitty_selfref: FFI::NCPIXEL_KITTY_SELFREF
     }.freeze
 
-    # Versione di notcurses dei layout privati che il wrapper legge
+    # notcurses version of the private layouts that the wrapper reads
     # (Context::Internals, Plane::Internals, Visual::Internals,
-    # Reader::Internals): internal.h, egcpool.h, fbuf.h, visual-details.h e
-    # reader.c di quella versione.
+    # Reader::Internals): internal.h, egcpool.h, fbuf.h, visual-details.h and
+    # reader.c of that version.
     PRIVATE_LAYOUT_VERSION = [3, 0, 18].freeze
 
-    # true se la libreria caricata ha i layout privati del wrapper
-    # (PRIVATE_LAYOUT_VERSION): solo allora i workaround leggono i campi privati.
+    # true if the loaded library has the private layouts of the wrapper
+    # (PRIVATE_LAYOUT_VERSION): only then do the workarounds read the private
+    # fields.
     #
     # @return [Boolean]
     def private_layouts? = Notcurses.lib_version_components.first(3) == PRIVATE_LAYOUT_VERSION
 
-    # --- validazione ---
+    # --- validation ---
 
-    # Nome della classe di value per un messaggio d'errore, senza chiamare
-    # metodi di value: un oggetto dell'utente può ridefinire class, o derivare
-    # da BasicObject e non averlo (ICH-773). Kernel#class e Module#to_s si
-    # chiedono a ogni chiamata: in una costante un UnboundMethod non è
-    # leggibile da un Ractor non principale, e i messaggi di {string!} servono
-    # anche nei job di EventLoop#background (ICH-780).
-    # @param value [BasicObject] valore rifiutato
-    # @return [String] nome della classe, come Module#to_s
+    # Name of the class of value for an error message, without calling methods
+    # of value: a user object can redefine class, or derive from BasicObject and
+    # not have it (ICH-773). Kernel#class and Module#to_s are looked up at each
+    # call: a non-main Ractor cannot read an UnboundMethod in a constant, and
+    # the messages of {string!} are also needed in the jobs of
+    # EventLoop#background (ICH-780).
+    # @param value [BasicObject] rejected value
+    # @return [String] name of the class, like Module#to_s
     def class_name(value) = Module.instance_method(:to_s).bind_call(Kernel.instance_method(:class).bind_call(value))
 
-    # true se error dice che a value manca uno dei metodi names: un
-    # NoMethodError con value come destinatario e uno di quei nomi. Un
-    # NoMethodError nato dentro un metodo che value ha (su un altro oggetto, su
-    # un altro metodo, o sollevato a mano, senza destinatario) dà false
-    # (ICH-773). BasicObject#equal? del core si chiede a ogni chiamata, come in
-    # {class_name}: in una costante non sarebbe leggibile da un Ractor non
-    # principale (ICH-780).
-    # @param error [NoMethodError] errore da esaminare
-    # @param value [BasicObject] valore controllato
-    # @param names [Array<Symbol>] metodi chiesti a value
+    # true if error says that value does not have one of the methods names: a
+    # NoMethodError with value as the receiver and one of those names. A
+    # NoMethodError raised inside a method that value has (on another object, on
+    # another method, or raised by hand, without a receiver) gives false
+    # (ICH-773). BasicObject#equal? of the core is looked up at each call, as in
+    # {class_name}: in a constant, a non-main Ractor could not read it
+    # (ICH-780).
+    # @param error [NoMethodError] error to examine
+    # @param value [BasicObject] checked value
+    # @param names [Array<Symbol>] methods requested from value
     # @return [Boolean]
     def missing_on?(error, value, *names)
       return false unless names.include?(error.name)
 
       BasicObject.instance_method(:equal?).bind_call(error.receiver, value)
-    rescue ArgumentError # NameError#receiver: nessun destinatario
+    rescue ArgumentError # NameError#receiver: no receiver
       false
     end
 
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @param range [Range] intervallo ammesso
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @param range [Range] allowed range
     # @return [Integer] value
-    # @raise [TypeError] se value non è Integer
-    # @raise [ArgumentError] se value è fuori da range
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside range
     def integer!(value, name, range)
-      # Integer === e non is_a?: un oggetto che ridefinisce is_a? arriverebbe al C, e ruby-ffi ne chiama to_int
-      # nella conversione, dopo la lettura dei puntatori (ICH-773)
+      # Integer === and not is_a?: an object that redefines is_a? would reach the C code, and ruby-ffi calls its to_int
+      # in the conversion, after the pointers have been read (ICH-773)
       raise TypeError, "#{name} deve essere Integer, non #{class_name(value)}" unless Integer === value
       raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" unless range.cover?(value)
 
       value
     end
 
-    # int del C (32 bit con segno).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # C int (32 bits, signed).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def int!(value, name) = integer!(value, name, INT32)
 
-    # unsigned del C (32 bit).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # C unsigned (32 bits).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def uint!(value, name) = integer!(value, name, UINT32)
 
     # uint8_t (0..255).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def uint8!(value, name) = integer!(value, name, UINT8)
 
     # uint16_t (0..65535).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def uint16!(value, name) = integer!(value, name, UINT16)
 
     # uint32_t.
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def uint32!(value, name) = integer!(value, name, UINT32)
 
     # uint64_t.
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def uint64!(value, name) = integer!(value, name, UINT64)
 
     # int64_t.
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def int64!(value, name) = integer!(value, name, INT64)
 
-    # int del C non negativo (dimensioni, conteggi).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # Non-negative C int (sizes, counts).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Integer] value
-    # @raise [TypeError] se value non è un Integer
-    # @raise [ArgumentError] se value è fuori dall'intervallo
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside the range
     def nonneg_int!(value, name) = integer!(value, name, NONNEG_INT)
 
-    # Regione per le funzioni C con begy, begx (-1 = cursore) e leny, lenx (0
-    # = fino al bordo). In Ruby nil vale cursore o «fino al bordo», e i valori
-    # speciali del C sono rifiutati.
-    # @param y [Integer, nil] riga di partenza, >= 0; nil = riga del cursore
-    # @param x [Integer, nil] colonna di partenza, >= 0; nil = colonna del cursore
-    # @param rows [Integer, nil] righe, >= 1; nil = fino al bordo
-    # @param cols [Integer, nil] colonne, >= 1; nil = fino al bordo
-    # @return [Array(Integer, Integer, Integer, Integer)] begy, begx, leny, lenx del C
-    # @raise [TypeError] se un valore non è Integer né nil
-    # @raise [ArgumentError] se y o x sono negativi, o rows o cols valgono meno di 1
+    # Region for the C functions with begy, begx (-1 = cursor) and leny, lenx (0 =
+    # up to the edge). In Ruby nil means the cursor or "up to the edge", and the
+    # special values of C are rejected.
+    # @param y [Integer, nil] starting row, >= 0; nil = row of the cursor
+    # @param x [Integer, nil] starting column, >= 0; nil = column of the cursor
+    # @param rows [Integer, nil] rows, >= 1; nil = up to the edge
+    # @param cols [Integer, nil] columns, >= 1; nil = up to the edge
+    # @return [Array(Integer, Integer, Integer, Integer)] begy, begx, leny, lenx
+    #   of C
+    # @raise [TypeError] if a value is neither Integer nor nil
+    # @raise [ArgumentError] if y or x is negative, or if rows or cols is less
+    #   than 1
     def c_region(y, x, rows, cols)
-      # NilClass === e non nil?: i chiamanti hanno già letto il puntatore, e nil? sarebbe codice dell'utente (ICH-780)
+      # NilClass === and not nil?: the callers have already read the pointer, and nil? would be user code (ICH-780)
       [(NilClass === y) ? -1 : nonneg_int!(y, "y"),
         (NilClass === x) ? -1 : nonneg_int!(x, "x"),
         (NilClass === rows) ? 0 : integer!(rows, "rows", 1..UINT32.max),
         (NilClass === cols) ? 0 : integer!(cols, "cols", 1..UINT32.max)]
     end
 
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @param range [Range, nil] intervallo ammesso, o nil per nessun limite
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @param range [Range, nil] allowed range, or nil for no limit
     # @return [Float]
-    # @raise [TypeError] se value non è Numeric reale, o se il suo to_f non
-    #   restituisce un Float
-    # @raise [ArgumentError] se value non è finito o è fuori da range
+    # @raise [TypeError] if value is not a real Numeric, or if its to_f does not
+    #   return a Float
+    # @raise [ArgumentError] if value is not finite or is outside range
     def float!(value, name, range = nil)
-      # conta l'esito della chiamata, non respond_to?: un proxy può gestire i metodi con method_missing. Un metodo che
-      # manca a value dà TypeError; un NoMethodError nato dentro un metodo che value ha si propaga (ICH-773)
+      # the result of the call counts, not respond_to?: a proxy can handle the methods with method_missing. A method
+      # that value does not have gives TypeError; a NoMethodError raised inside a method that value has propagates
+      # (ICH-773)
       real = begin
         value.is_a?(Numeric) && value.real?
       rescue NoMethodError => e
@@ -269,10 +274,10 @@ module Notcurses
 
         raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
       end
-      # un to_f ridefinito può restituire un oggetto dell'utente, che arriverebbe al C (ICH-773)
+      # a redefined to_f can return a user object, which would reach the C code (ICH-773)
       raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
 
-      # value nel messaggio solo se è un numero del core: il to_s di un altro Numeric è codice dell'utente (ICH-773)
+      # value in the message only if it is a core number: the to_s of another Numeric is user code (ICH-773)
       shown = (Integer === value || Float === value || Rational === value) ? value : f
       raise ArgumentError, "#{name} = #{shown} non è un numero finito" unless f.finite?
       raise ArgumentError, "#{name} = #{shown} fuori dall'intervallo #{range}" if range && !range.cover?(f)
@@ -280,38 +285,38 @@ module Notcurses
       f
     end
 
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
     # @return [Boolean] value
-    # @raise [TypeError] se value non è true o false
+    # @raise [TypeError] if value is not true or false
     def bool!(value, name)
       raise TypeError, "#{name} deve essere true o false, non #{shown(value)}" unless [true, false].include?(value)
 
       value
     end
 
-    # Booleano Ruby come intero C (per i parametri +unsigned+ usati come bool).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Integer] 1 o 0
-    # @raise [TypeError] se value non è true o false
+    # Ruby boolean as a C integer (for the +unsigned+ parameters used as bool).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @return [Integer] 1 or 0
+    # @raise [TypeError] if value is not true or false
     def c_bool(value, name) = bool!(value, name) ? 1 : 0
 
-    # Stringa da passare al C: UTF-8 valido, senza NUL interni.
+    # String to pass to the C code: valid UTF-8, with no NUL inside.
     #
-    # Una String BINARY (ASCII-8BIT) è letta come byte UTF-8; le altre
-    # codifiche sono convertite in UTF-8. Il risultato è sempre una String del
-    # core, diversa da value: i metodi di una sottoclasse di String, o i metodi
-    # singleton di value, non vengono chiamati.
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [String] stringa UTF-8
-    # @raise [TypeError] se value non è String
-    # @raise [ArgumentError] se value contiene NUL, non è UTF-8 valido o non è
-    #   convertibile in UTF-8
+    # A BINARY String (ASCII-8BIT) is read as UTF-8 bytes; the other encodings
+    # are converted to UTF-8. The result is always a core String, and never
+    # value itself: the methods of a String subclass, or the singleton methods
+    # of value, are not called.
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @return [String] UTF-8 string
+    # @raise [TypeError] if value is not a String
+    # @raise [ArgumentError] if value contains NUL, is not valid UTF-8 or cannot
+    #   be converted to UTF-8
     def string!(value, name)
-      # String === e una copia del core: molti chiamanti hanno già letto il puntatore, e is_a? o i metodi di una
-      # sottoclasse sarebbero codice dell'utente. String.new non chiama metodi dell'argomento (ICH-780)
+      # String === and a copy made by the core: many callers have already read the pointer, and is_a? or the methods of
+      # a subclass would be user code. String.new does not call methods of the argument (ICH-780)
       raise TypeError, "#{name} deve essere String, non #{class_name(value)}" unless String === value
 
       s = String.new(value)
@@ -328,56 +333,56 @@ module Notcurses
       raise ArgumentError, "#{name} non è convertibile in UTF-8 (#{e.message})"
     end
 
-    # Come {string!}, ma accetta nil (NULL).
-    # @param value [String, nil] stringa da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [String, nil] stringa UTF-8, o nil
-    # @raise [TypeError] se value non è String né nil
-    # @raise [ArgumentError] se value contiene NUL o non è UTF-8 valido
+    # Like {string!}, but accepts nil (NULL).
+    # @param value [String, nil] string to check
+    # @param name [String] name used in the error message
+    # @return [String, nil] UTF-8 string, or nil
+    # @raise [TypeError] if value is neither String nor nil
+    # @raise [ArgumentError] if value contains NUL or is not valid UTF-8
     def string_or_nil!(value, name) = (NilClass === value) ? nil : string!(value, name)
 
-    # Stringa NUL-terminata in memoria C, da tenere referenziata finché il C
-    # la usa (campi const char* delle struct di opzioni).
-    # @param value [String, nil] stringa da copiare
-    # @param name [String] nome usato nel messaggio d'errore
+    # NUL-terminated string in C memory, to keep referenced as long as the C
+    # code uses it (const char* fields of the option structs).
+    # @param value [String, nil] string to copy
+    # @param name [String] name used in the error message
     # @return [::FFI::MemoryPointer, nil]
-    # @raise [TypeError] se value non è String né nil
-    # @raise [ArgumentError] se value contiene NUL o non è UTF-8 valido
+    # @raise [TypeError] if value is neither String nor nil
+    # @raise [ArgumentError] if value contains NUL or is not valid UTF-8
     def c_string(value, name)
       return nil if NilClass === value
 
       ::FFI::MemoryPointer.from_string(string!(value, name))
     end
 
-    # Copia di un Array dell'utente in un Array del core, prima di usarlo dopo
-    # la lettura di un puntatore: +Array.new+ non chiama i metodi della
-    # sottoclasse né i metodi singleton (ICH-789).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Array] copia del core con gli stessi elementi
-    # @raise [TypeError] se value non è Array
+    # Copy of a user Array into a core Array, for use after a pointer has been
+    # read: +Array.new+ calls neither the methods of the subclass nor the
+    # singleton methods (ICH-789).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @return [Array] core copy with the same elements
+    # @raise [TypeError] if value is not an Array
     def array!(value, name)
       raise TypeError, "#{name} deve essere Array, non #{class_name(value)}" unless Array === value
 
       Array.new(value)
     end
 
-    # Come {array!}, per un Hash: +Hash#update+ su un Hash vuoto del core non
-    # chiama i metodi della sottoclasse né i metodi singleton (ICH-789).
-    # @param value [Object] valore da controllare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Hash] copia del core con le stesse coppie
-    # @raise [TypeError] se value non è Hash
+    # Like {array!}, for a Hash: +Hash#update+ on an empty core Hash calls
+    # neither the methods of the subclass nor the singleton methods (ICH-789).
+    # @param value [Object] value to check
+    # @param name [String] name used in the error message
+    # @return [Hash] core copy with the same pairs
+    # @raise [TypeError] if value is not a Hash
     def hash!(value, name)
       raise TypeError, "#{name} deve essere Hash, non #{class_name(value)}" unless Hash === value
 
       {}.update(value)
     end
 
-    # Come +Array(value)+, senza chiamare +to_ary+ o +to_a+ dell'argomento: un
-    # Array (anche sottoclasse) diventa una copia del core, nil un Array vuoto,
-    # ogni altro valore un Array con quel solo elemento (ICH-789).
-    # @param value [Object] un valore o un Array di valori
+    # Like +Array(value)+, without calling +to_ary+ or +to_a+ of the argument:
+    # an Array (also a subclass) becomes a core copy, nil an empty Array, any
+    # other value an Array with only that element (ICH-789).
+    # @param value [Object] a value or an Array of values
     # @return [Array]
     def list(value)
       case value
@@ -387,21 +392,21 @@ module Notcurses
       end
     end
 
-    # @param value [Object] oggetto del wrapper (o +nil+ se nil_ok)
-    # @param klass [Class] classe attesa, con {Resource}
-    # @param name [String] nome usato nel messaggio d'errore
-    # @param nil_ok [Boolean] se true, nil diventa NULL
+    # @param value [Object] object of the wrapper (or +nil+ if nil_ok)
+    # @param klass [Class] expected class, with {Resource}
+    # @param name [String] name used in the error message
+    # @param nil_ok [Boolean] if true, nil becomes NULL
     # @return [::FFI::Pointer]
-    # @raise [TypeError] se value non è un'istanza di klass, o il suo @ptr non è
-    #   un ::FFI::Pointer non NULL
-    # @raise [ClosedError] se value o il suo proprietario sono chiusi
+    # @raise [TypeError] if value is not an instance of klass, or if its @ptr is
+    #   not a non-NULL ::FFI::Pointer
+    # @raise [ClosedError] if value or its owner is closed
     def ptr_of(value, klass, name, nil_ok: false)
-      # Module#=== e non nil? o is_a?: un oggetto che mente passerebbe il suo to_ptr al C (ICH-780)
+      # Module#=== and not nil? or is_a?: an object that lies would pass its to_ptr to the C code (ICH-780)
       return ::FFI::Pointer::NULL if nil_ok && NilClass === value
       raise TypeError, "#{name} deve essere #{klass.name}, non #{class_name(value)}" unless klass === value
 
-      # closed? e @ptr si leggono con i metodi del wrapper: un to_ptr o un closed? ridefinito (sottoclasse o
-      # singleton) è codice dell'utente e può chiudere l'oggetto e restituire il puntatore liberato (ICH-789)
+      # closed? and @ptr are read with the methods of the wrapper: a redefined to_ptr or closed? (subclass or singleton)
+      # is user code, and it can close the object and return the freed pointer (ICH-789)
       raise ClosedError, "#{class_name(value)}: oggetto già chiuso" if klass.instance_method(:closed?).bind_call(value)
 
       ptr = Kernel.instance_method(:instance_variable_get).bind_call(value, :@ptr)
@@ -413,22 +418,22 @@ module Notcurses
       ptr
     end
 
-    # Contesto di un piano ricevuto come argomento: si legge dall'ivar con il
-    # metodo del core legato, non con +context+ (un metodo ridefinito può
-    # chiudere il piano, ICH-789).
-    # @param plane [Plane] piano ricevuto
-    # @return [Context] contesto del piano
-    # @raise [TypeError] se plane non è un Notcurses::Plane
+    # Context of a plane received as an argument: it is read from the ivar with
+    # the bound core method, not with +context+ (a redefined method can close
+    # the plane, ICH-789).
+    # @param plane [Plane] received plane
+    # @return [Context] context of the plane
+    # @raise [TypeError] if plane is not a Notcurses::Plane
     def context_of(plane)
       raise TypeError, "plane deve essere Notcurses::Plane, non #{class_name(plane)}" unless Plane === plane
 
       Kernel.instance_method(:instance_variable_get).bind_call(plane, :@context)
     end
 
-    # Il testo spezzato dopo ogni grapheme cluster con uno ZWJ (U+200D):
-    # notcurses 3.0.18 unisce al carattere con lo ZWJ tutto quello che segue.
-    # @param str [String] testo UTF-8 valido
-    # @return [Array<String>] [str] se str non contiene ZWJ
+    # The text split after each grapheme cluster with a ZWJ (U+200D): notcurses
+    # 3.0.18 joins everything that follows to the character with the ZWJ.
+    # @param str [String] valid UTF-8 text
+    # @return [Array<String>] [str] if str does not contain a ZWJ
     def zwj_segments(str)
       return [str] unless str.include?("\u200D")
 
@@ -441,15 +446,15 @@ module Notcurses
       segments
     end
 
-    # Colonne di un testo già spezzato da {zwj_segments}: la somma di
-    # +ncstrwidth+ sui pezzi. {Notcurses.strwidth} la usa, e {Plane#putstr}
-    # la chiama sui pezzi che ha già spezzato, senza segmentare di nuovo il
-    # testo (ICH-594).
+    # Columns of a text already split by {zwj_segments}: the sum of +ncstrwidth+
+    # over the pieces. {Notcurses.strwidth} uses it, and {Plane#putstr} calls it
+    # on the pieces that it has already split, without segmenting the text again
+    # (ICH-594).
     # @api private
-    # @param text [String] testo intero, per il messaggio d'errore
-    # @param segments [Array<String>] i pezzi di text
-    # @return [Integer] colonne, >= 0
-    # @raise [ArgumentError] se notcurses non riesce a misurare un pezzo
+    # @param text [String] whole text, for the error message
+    # @param segments [Array<String>] the pieces of text
+    # @return [Integer] columns, >= 0
+    # @raise [ArgumentError] if notcurses cannot measure a piece
     def segments_width(text, segments)
       validbytes = ::FFI::MemoryPointer.new(:int)
       offset = 0
@@ -465,27 +470,30 @@ module Notcurses
       end
     end
 
-    # EGC per un messaggio d'errore: l'inizio e i byte di un EGC lungo (un EGC
-    # può avere milioni di segni combinanti).
-    # @param egc [String] EGC UTF-8
-    # @return [String] egc.inspect, oppure l'inizio e i byte
+    # EGC for an error message: the start and the number of bytes of a long EGC
+    # (an EGC can have millions of combining marks).
+    # @param egc [String] UTF-8 EGC
+    # @return [String] egc.inspect, or the start and the number of bytes
     def egc_label(egc) = (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte)" : egc.inspect
 
-    # Byte di un carattere che il C carica nell'egcpool di un piano senza
-    # rischi: con il NUL finale uno più lungo supera POOL_MAXIMUM_BYTES (16 MiB,
-    # egcpool.h:36), che egcpool_grow rifiuta (egcpool.h:61-63), e con il pool
-    # vuoto egcpool_stash legge poi pool->pool NULL (egcpool.c:50-66): SIGSEGV.
+    # Maximum number of bytes of a character that the C code loads into the
+    # egcpool of a plane without risk: with the final NUL a longer one exceeds
+    # POOL_MAXIMUM_BYTES (16 MiB, egcpool.h:36), which egcpool_grow rejects
+    # (egcpool.h:61-63), and with an empty pool egcpool_stash then reads a NULL
+    # pool->pool (egcpool.c:50-66): SIGSEGV.
     # @api private
     MAX_EGC_BYTES = (1 << 24) - 1
 
-    # Rifiuta un testo più lungo di un carattere dell'egcpool. margin sono i
-    # byte che il C può unire al testo nello stesso carattere.
+    # Rejects a text longer than a character of the egcpool. margin is the
+    # number of bytes that the C code can join to the text in the same
+    # character.
     # @api private
-    # @param text [String] testo UTF-8
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param text [String] UTF-8 text
+    # @param name [String] name used in the error message
     # @param margin [Integer]
     # @return [String] text
-    # @raise [ArgumentError] se text occupa più di MAX_EGC_BYTES - margin byte
+    # @raise [ArgumentError] if text takes more than MAX_EGC_BYTES - margin
+    #   bytes
     def egc_bytes!(text, name, margin: 0)
       limit = MAX_EGC_BYTES - margin
       return text if text.bytesize <= limit
@@ -493,32 +501,33 @@ module Notcurses
       raise ArgumentError, "#{name} = #{egc_label(text)} supera #{limit} byte: non entra nell'egcpool di notcurses (16 MiB)"
     end
 
-    # {egc_bytes!} per un testo che un widget passa intero al C. Conta il testo
-    # e non i suoi caratteri, e lascia 2 byte: il C scrive alcuni testi come
-    # " %s " (selector.c:103, 630, 718), e i due spazi si uniscono a un testo
-    # che comincia con uno ZWJ (egcpool.h:130-132).
+    # {egc_bytes!} for a text that a widget passes whole to the C code. It
+    # counts the text and not its characters, and leaves 2 bytes: the C code
+    # writes some texts as " %s " (selector.c:103, 630, 718), and the two spaces
+    # join a text that starts with a ZWJ (egcpool.h:130-132).
     # @api private
-    # @param text [String] testo UTF-8
-    # @param name [String] nome usato nel messaggio d'errore
+    # @param text [String] UTF-8 text
+    # @param name [String] name used in the error message
     # @return [String] text
-    # @raise [ArgumentError] se text occupa più di MAX_EGC_BYTES - 2 byte
+    # @raise [ArgumentError] if text takes more than MAX_EGC_BYTES - 2 bytes
     def widget_bytes!(text, name) = egc_bytes!(text, name, margin: 2)
 
-    # Indicatori regionali: due in fila formano una bandiera.
+    # Regional indicators: two in a row make a flag.
     REGIONAL_INDICATOR = /[\u{1F1E6}-\u{1F1FF}]/
 
-    # Rifiuta un indicatore regionale da solo (un grapheme cluster con un solo
-    # indicatore): notcurses 3.0.18 lo conta largo 1 colonna (+wcwidth+),
-    # Ghostty 1.4 e Kitty 0.51 lo disegnano largo 2 (misurato il 2026-11-23),
-    # e il testo dopo si sposta sullo schermo (ICH-586). Una bandiera è larga
-    # 2 per notcurses e per i due terminali.
+    # Rejects a lone regional indicator (a grapheme cluster with only one
+    # indicator): notcurses 3.0.18 counts it as 1 column wide (+wcwidth+),
+    # Ghostty 1.4 and Kitty 0.51 draw it 2 columns wide (measured on
+    # 2026-11-23), and the text after it shifts on the screen (ICH-586). A flag
+    # is 2 columns wide for notcurses and for the two terminals.
     # @api private
-    # @param str [String] testo UTF-8 valido
-    # @param name [String] nome usato nel messaggio d'errore
-    # @param graphemes [Array<String>, nil] i grapheme cluster di str, se il
-    #   chiamante li ha già: evita una nuova passata sul testo (ICH-594)
+    # @param str [String] valid UTF-8 text
+    # @param name [String] name used in the error message
+    # @param graphemes [Array<String>, nil] the grapheme clusters of str, if the
+    #   caller already has them: this avoids another pass over the text
+    #   (ICH-594)
     # @return [void]
-    # @raise [ArgumentError] se str contiene un indicatore regionale da solo
+    # @raise [ArgumentError] if str contains a lone regional indicator
     def lone_regional_indicator!(str, name, graphemes = nil)
       return unless str.match?(REGIONAL_INDICATOR)
 
@@ -530,43 +539,45 @@ module Notcurses
                            "formano una bandiera)"
     end
 
-    # Virama che uniscono la consonante dopo in un coniugato (Indic_Conjunct_Break=Linker di Unicode 17):
-    # devanagari, bengali, gujarati, oriya, telugu, malayalam, birmano, khmer, tai tham, balinese, sundanese,
-    # giavanese, meetei mayek, kharoshthi, chakma, tulu-tigalari, dives akuru, zanabazar, soyombo, kawi. Kitty 0.51
-    # disegna il coniugato largo 1 colonna, notcurses 3.0.18 e Ghostty 1.4 largo 2 (ICH-590).
+    # Viramas that join the next consonant into a conjunct (Indic_Conjunct_Break=Linker of Unicode 17): Devanagari,
+    # Bengali, Gujarati, Oriya, Telugu, Malayalam, Burmese, Khmer, Tai Tham, Balinese, Sundanese, Javanese, Meetei
+    # Mayek, Kharoshthi, Chakma, Tulu-Tigalari, Dives Akuru, Zanabazar, Soyombo, Kawi. Kitty 0.51 draws the conjunct 1
+    # column wide, while notcurses 3.0.18 and Ghostty 1.4 make it 2 columns wide (ICH-590).
     CONJUNCT_LINKERS = [0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0,
       0xAAF6, 0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42].pack("U*").freeze
-    # Cerca sui byte: un testo senza i byte con cui cominciano i virama (0xE0, 0xE1, 0xEA, 0xF0: ASCII, CJK) esce in
-    # 3-5 ms per 6 MB; un testo indiano, thai o emoji senza virama la paga a ogni carattere (6 MB in 94-219 ms,
-    # 2026-12-08).
-    # frozen: Regexp.union, a differenza di un letterale, non lo è, e un Ractor non principale non la leggerebbe
+    # Searches the bytes: a text without the bytes with which the viramas start (0xE0, 0xE1, 0xEA, 0xF0), like ASCII and
+    # CJK, takes 3-5 ms per 6 MB; an Indic, Thai or emoji text without viramas pays for the search at each character (6
+    # MB in 94-219 ms, 2026-12-08).
+    # frozen: Regexp.union, unlike a literal, does not return a frozen Regexp, and a non-main Ractor could not read it
     CONJUNCT_LINKER_BYTES = Regexp.union(CONJUNCT_LINKERS.chars.map(&:b)).freeze
     CONJUNCT_LINKER = /[#{CONJUNCT_LINKERS}](?![\u200C\u200D])/
 
-    # Il testo con U+200C (ZWNJ) dopo ogni virama di {CONJUNCT_LINKERS} che non ha già dopo U+200C o U+200D.
+    # The text with U+200C (ZWNJ) after each virama of {CONJUNCT_LINKERS} that
+    # is not already followed by U+200C or U+200D.
     # @api private
-    # @param str [String] testo UTF-8 valido
-    # @return [String] String nuova
+    # @param str [String] valid UTF-8 text
+    # @return [String] a new String
     def break_conjuncts(str)
       return str.dup unless str.b.match?(CONJUNCT_LINKER_BYTES)
 
       str.gsub(CONJUNCT_LINKER, "\\0\u200C")
     end
 
-    # --- dal C a Ruby ---
+    # --- from C to Ruby ---
 
-    # Stringa restituita da un :string di FFI (copia BINARY) in UTF-8.
-    # @param str [String, nil] stringa restituita da FFI
+    # String returned by a :string of FFI (BINARY copy), in UTF-8.
+    # @param str [String, nil] string returned by FFI
     # @return [String, nil]
     def utf8(str)
       str&.force_encoding(Encoding::UTF_8)
     end
 
-    # Legge un char* allocato dal C (memoria ALLOC), lo libera con {free} e
-    # restituisce la String UTF-8. NULL diventa nil.
-    # @param ptr [::FFI::Pointer, nil] puntatore a un char* allocato dal C
-    # @return [String, nil] UTF-8 valido: i byte che non sono UTF-8 valido
-    #   diventano U+FFFD
+    # Reads a char* allocated by the C code (ALLOC memory), frees it with {free}
+    # and returns the UTF-8 String. NULL becomes nil.
+    # @param ptr [::FFI::Pointer, nil] pointer to a char* allocated by the C
+    #   code
+    # @return [String, nil] valid UTF-8: the bytes that are not valid UTF-8
+    #   become U+FFFD
     def take_string(ptr)
       return nil if ptr.nil? || ptr.null?
 
@@ -577,33 +588,34 @@ module Notcurses
       end
     end
 
-    # Libera memoria ALLOC del C di notcurses con +ncpalette_free+, solo free(p)
-    # dentro libnotcurses-core: usa l'allocatore di notcurses anche con
-    # LD_PRELOAD (ICH-449). Dal fix di ICH-483 anche FFI.free è ncpalette_free
-    # (il perché è nel commento di free in ffi/functions.rb).
-    # @param ptr [::FFI::Pointer] puntatore non NULL allocato dal C
+    # Frees ALLOC memory of the C code of notcurses with +ncpalette_free+, which
+    # is only a free(p) inside libnotcurses-core: it uses the allocator of
+    # notcurses even with LD_PRELOAD (ICH-449). Since the fix of ICH-483
+    # FFI.free is ncpalette_free too (the reason is in the comment of free in
+    # ffi/functions.rb).
+    # @param ptr [::FFI::Pointer] non-NULL pointer allocated by the C code
     # @return [void]
     def free(ptr) = FFI.ncpalette_free(FFI::NcPalette.new(ptr))
 
-    # @param rc [Integer] codice restituito dal C
-    # @param error [Class] eccezione da sollevare
-    # @param what [String] nome della funzione C, per il messaggio d'errore
+    # @param rc [Integer] code returned by the C function
+    # @param error [Class] exception to raise
+    # @param what [String] name of the C function, for the error message
     # @return [Integer] rc
-    # @raise [error] se rc < 0
+    # @raise [error] if rc < 0
     def check!(rc, error, what)
       raise error, "#{what} fallita (#{rc})" if rc.negative?
 
       rc
     end
 
-    # @param ptr [::FFI::Pointer, nil] puntatore restituito dal C
-    # @param error [Class] eccezione da sollevare
-    # @param what [String] nome della funzione C, per il messaggio d'errore
+    # @param ptr [::FFI::Pointer, nil] pointer returned by the C function
+    # @param error [Class] exception to raise
+    # @param what [String] name of the C function, for the error message
     # @return [::FFI::Pointer] ptr
-    # @raise [error] se ptr è nil o NULL
-    # @raise [TypeError] se ptr non è nil né un ::FFI::Pointer
+    # @raise [error] if ptr is nil or NULL
+    # @raise [TypeError] if ptr is neither nil nor a ::FFI::Pointer
     def check_ptr!(ptr, error, what)
-      # NilClass === e ::FFI::Pointer === non chiamano nil? o null? dell'argomento (ICH-789)
+      # NilClass === and ::FFI::Pointer === do not call nil? or null? of the argument (ICH-789)
       raise error, "#{what} ha restituito NULL" if NilClass === ptr
       raise TypeError, "#{what}: #{class_name(ptr)} non è ::FFI::Pointer" unless ::FFI::Pointer === ptr
       raise error, "#{what} ha restituito NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
@@ -611,84 +623,85 @@ module Notcurses
       ptr
     end
 
-    # Bit di un flag se l'opzione booleana è attiva: si combinano con +|+.
-    # @param value [Object] opzione booleana
-    # @param bit [Integer] bit da attivare
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Integer] bit oppure 0
-    # @raise [TypeError] se value non è true o false
+    # Bit of a flag if the boolean option is on: the bits are combined with +|+.
+    # @param value [Object] boolean option
+    # @param bit [Integer] bit to turn on
+    # @param name [String] name used in the error message
+    # @return [Integer] bit or 0
+    # @raise [TypeError] if value is not true or false
     def flag(value, bit, name) = bool!(value, name) ? bit : 0
 
-    # --- simboli <-> costanti C ---
+    # --- symbols <-> C constants ---
 
-    # Testo di un argomento per un messaggio d'errore, senza chiamarne metodi:
-    # una String (anche sottoclasse) mostra i byte originali con
-    # String#inspect legato; i valori del core con inspect; ogni altro oggetto
-    # con la classe (ICH-773, ICH-780, ICH-789).
-    # @param value [BasicObject] valore da mostrare
+    # Text of an argument for an error message, without calling its methods: a
+    # String (also a subclass) shows the original bytes with the bound
+    # String#inspect; the core values use inspect; any other object shows its
+    # class (ICH-773, ICH-780, ICH-789).
+    # @param value [BasicObject] value to show
     # @return [String]
     def shown(value)
-      # nessun metodo di value: String#inspect del core per ogni String (anche con un suo inspect), inspect per i
-      # valori del core che non possono averne uno proprio, la classe per ogni altro oggetto (ICH-773)
+      # no method of value: String#inspect of the core for each String (also one with an inspect of its own), inspect
+      # for the core values that cannot have one of their own, the class for any other object (ICH-773)
       case value
-      when String then String.instance_method(:inspect).bind_call(value) # a ogni chiamata, per i Ractor (ICH-780)
+      when String then String.instance_method(:inspect).bind_call(value) # at each call, for the Ractors (ICH-780)
       when Symbol, Integer, Float, NilClass, TrueClass, FalseClass then value.inspect
       else "#<#{class_name(value)}>"
       end
     end
 
-    # Simbolo della tabella, oppure una delle costanti C intere della tabella.
-    # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C
-    # @param value [Symbol, Integer] simbolo o costante C
-    # @param name [String] nome usato nel messaggio d'errore
-    # @return [Integer] valore C
-    # @raise [ArgumentError] se value non è una chiave né un valore di table
+    # Symbol of the table, or one of the integer C constants of the table.
+    # @param table [Hash{Symbol => Integer}] table of symbols and C constants
+    # @param value [Symbol, Integer] symbol or C constant
+    # @param name [String] name used in the error message
+    # @return [Integer] C value
+    # @raise [ArgumentError] if value is neither a key nor a value of table
     def enum_value(table, value, name)
       return value if Integer === value && table.value?(value)
-      # solo un Symbol arriva alla tabella: di un altro oggetto la ricerca chiamerebbe hash ed eql? (ICH-773).
-      # I valori sono Integer, quindi nil vuol dire solo «chiave assente».
+      # only a Symbol reaches the table: for any other object the lookup would call its hash and eql? (ICH-773). The
+      # values are Integer, so nil only means "missing key".
       found = table[value] if Symbol === value
       return found if found
 
       raise ArgumentError, "#{name} = #{shown(value)} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
     end
 
-    # @param table [Hash{Symbol => Integer}] tabella simboli e costanti C
-    # @param value [Integer] costante C
-    # @return [Symbol, Integer] simbolo del valore C (il valore stesso se sconosciuto)
+    # @param table [Hash{Symbol => Integer}] table of symbols and C constants
+    # @param value [Integer] C constant
+    # @return [Symbol, Integer] symbol of the C value (the value itself if unknown)
     def enum_symbol(table, value)
       table.key(value) || value
     end
 
-    # Alpha come simbolo (:opaque, :blend, :transparent, :highcontrast) o come
-    # costante NCALPHA_*.
-    # @param alpha [Symbol, Integer] simbolo o costante NCALPHA_*
+    # Alpha as a symbol (:opaque, :blend, :transparent, :highcontrast) or as an
+    # NCALPHA_* constant.
+    # @param alpha [Symbol, Integer] symbol or NCALPHA_* constant
     # @return [Integer]
-    # @raise [ArgumentError] se alpha non è valido
+    # @raise [ArgumentError] if alpha is not valid
     def alpha_value(alpha) = enum_value(ALPHAS, alpha, "alpha")
 
-    # @param value [Integer] costante NCALPHA_*
+    # @param value [Integer] NCALPHA_* constant
     # @return [Symbol]
     def alpha_symbol(value) = enum_symbol(ALPHAS, value)
 
-    # @param align [Symbol, Integer] simbolo o costante NCALIGN_*
+    # @param align [Symbol, Integer] symbol or NCALIGN_* constant
     # @return [Integer]
-    # @raise [ArgumentError] se align non è valido
+    # @raise [ArgumentError] if align is not valid
     def align_value(align) = enum_value(ALIGNS, align, "align")
 
-    # Bit validi di un canale: i bit 0x87000000 sono di servizio (con tutti e
-    # quattro attivi il rasterizzatore non emette lo sfondo) e alcuni setter C
-    # li copiano dove non devono: il wrapper non li passa mai al C.
+    # Valid bits of a channel: the bits 0x87000000 are service bits (with all
+    # four on, the rasterizer does not emit the background) and some C setters
+    # copy them where they must not: the wrapper never passes them to the C
+    # code.
     CHANNEL_MASK = 0x78ff_ffff
     CHANNELS_MASK = (CHANNEL_MASK << 32) | CHANNEL_MASK
 
-    # Valore uint64_t di un parametro channels: {Channels} o Integer, senza i
-    # bit di servizio.
-    # @param value [Channels, Integer] canali
-    # @param name [String] nome usato nel messaggio d'errore
+    # uint64_t value of a channels parameter: {Channels} or Integer, without the
+    # service bits.
+    # @param value [Channels, Integer] channels
+    # @param name [String] name used in the error message
     # @return [Integer]
-    # @raise [TypeError] se value non è Channels né Integer
-    # @raise [ArgumentError] se value Integer è fuori da uint64_t
+    # @raise [TypeError] if value is neither Channels nor Integer
+    # @raise [ArgumentError] if an Integer value is outside uint64_t
     def channels_value(value, name = "channels")
       case value
       when Channels then uint64!(own_value(Channels, value), name) & CHANNELS_MASK
@@ -697,26 +710,26 @@ module Notcurses
       end
     end
 
-    # Valore di un {Channels}, {Channel} o {Pixel} letto con il reader di klass,
-    # non con quello di value: una sottoclasse può ridefinire value, e il
-    # chiamante può aver già letto un puntatore. L'UnboundMethod si chiede a
-    # ogni chiamata: in una costante non sarebbe leggibile da un Ractor non
-    # principale. Una sottoclasse che salta initialize può mettere in @value
-    # un oggetto qualsiasi: il chiamante lo valida (ICH-780).
-    # @param klass [Class] Channels, Channel o Pixel
-    # @param value [Object] istanza di klass
-    # @return [Object] il valore letto, da validare
-    # @raise [TypeError] se value non è un'istanza di klass
+    # Value of a {Channels}, {Channel} or {Pixel} read with the reader of klass,
+    # not with that of value: a subclass can redefine value, and the caller may
+    # have already read a pointer. The UnboundMethod is looked up at each call:
+    # in a constant, a non-main Ractor could not read it. A subclass that skips
+    # initialize can put any object in @value: the caller validates it
+    # (ICH-780).
+    # @param klass [Class] Channels, Channel or Pixel
+    # @param value [Object] instance of klass
+    # @return [Object] the value read, to validate
+    # @raise [TypeError] if value is not an instance of klass
     def own_value(klass, value) = klass.instance_method(:value).bind_call(value)
 
-    # Come {channels_value}, per i colori di scrittura di un piano: notcurses
-    # non ammette l'alpha :highcontrast per lo sfondo (+ncplane_set_channels+).
-    # @param value [Channels, Integer] canali
-    # @param name [String] nome usato nel messaggio d'errore
+    # Like {channels_value}, for the write colors of a plane: notcurses does not
+    # allow alpha :highcontrast for the background (+ncplane_set_channels+).
+    # @param value [Channels, Integer] channels
+    # @param name [String] name used in the error message
     # @return [Integer]
-    # @raise [TypeError] se value non è Channels né Integer
-    # @raise [ArgumentError] se value Integer è fuori da uint64_t o lo sfondo
-    #   ha alpha :highcontrast
+    # @raise [TypeError] if value is neither Channels nor Integer
+    # @raise [ArgumentError] if an Integer value is outside uint64_t or the
+    #   background has alpha :highcontrast
     def plane_channels_value(value, name = "channels")
       channels = channels_value(value, name)
       raise ArgumentError, "#{name}: l'alpha :highcontrast non è ammessa per lo sfondo" if Channels.new(value: channels).bg_alpha == :highcontrast
@@ -724,13 +737,13 @@ module Notcurses
       channels
     end
 
-    # Valore uint32_t di un parametro channel: {Channel} o Integer, senza i bit
-    # di servizio.
-    # @param value [Channel, Integer] canale
-    # @param name [String] nome usato nel messaggio d'errore
+    # uint32_t value of a channel parameter: {Channel} or Integer, without the
+    # service bits.
+    # @param value [Channel, Integer] channel
+    # @param name [String] name used in the error message
     # @return [Integer]
-    # @raise [TypeError] se value non è Channel né Integer
-    # @raise [ArgumentError] se value Integer è fuori da uint32_t
+    # @raise [TypeError] if value is neither Channel nor Integer
+    # @raise [ArgumentError] if an Integer value is outside uint32_t
     def channel_value(value, name = "channel")
       case value
       when Channel then uint32!(own_value(Channel, value), name) & CHANNEL_MASK
@@ -739,11 +752,11 @@ module Notcurses
       end
     end
 
-    # Allineamento usato per calcolare una posizione: rifiuta :unaligned, per
-    # cui notcurses_align restituisce -INT_MAX.
-    # @param align [Symbol, Integer] simbolo o costante NCALIGN_*
+    # Alignment used to compute a position: it rejects :unaligned, for which
+    # notcurses_align returns -INT_MAX.
+    # @param align [Symbol, Integer] symbol or NCALIGN_* constant
     # @return [Integer]
-    # @raise [ArgumentError] se align non è valido
+    # @raise [ArgumentError] if align is not valid
     def placement_align_value(align)
       value = align_value(align)
       raise ArgumentError, "align = :unaligned non ammesso: usa :left, :center, :right, :top o :bottom" if value == FFI::NCALIGN_UNALIGNED
@@ -751,61 +764,62 @@ module Notcurses
       value
     end
 
-    # @param blitter [Symbol, Integer] simbolo o costante NCBLIT_*
+    # @param blitter [Symbol, Integer] symbol or NCBLIT_* constant
     # @return [Integer]
-    # @raise [ArgumentError] se blitter non è valido
+    # @raise [ArgumentError] if blitter is not valid
     def blitter_value(blitter) = enum_value(BLITTERS, blitter, "blitter")
 
-    # @param blitter [Symbol, Integer] simbolo o costante NCBLIT_* di {IMAGE_BLITTERS}
+    # @param blitter [Symbol, Integer] symbol or NCBLIT_* constant of {IMAGE_BLITTERS}
     # @return [Integer]
-    # @raise [ArgumentError] se blitter non è valido o è :four_by_one o :eight_by_one
+    # @raise [ArgumentError] if blitter is not valid or is :four_by_one or :eight_by_one
     def image_blitter_value(blitter) = enum_value(IMAGE_BLITTERS, blitter, "blitter")
 
-    # @param scale [Symbol, Integer] simbolo o costante NCSCALE_*
+    # @param scale [Symbol, Integer] symbol or NCSCALE_* constant
     # @return [Integer]
-    # @raise [ArgumentError] se scale non è valido
+    # @raise [ArgumentError] if scale is not valid
     def scale_value(scale) = enum_value(SCALES, scale, "scale")
 
-    # Stili come maschera Integer (0..0xffff), simbolo o Array di simboli.
-    # @param styles [Integer, Symbol, Array<Symbol>] stili
+    # Styles as an Integer mask (0..0xffff), a symbol or an Array of symbols.
+    # @param styles [Integer, Symbol, Array<Symbol>] styles
     # @return [Integer]
-    # @raise [ArgumentError] se uno stile non è valido
+    # @raise [ArgumentError] if a style is not valid
     def styles_value(styles)
       case styles
       when Integer then uint16!(styles, "styles")
       when Symbol then enum_value(STYLES, styles, "styles")
-      # la copia del core e class_name: il reduce o il class di un argomento dell'utente sono codice dell'utente (ICH-789)
+      # the copy made by the core and class_name: reduce or class of a user argument are user code (ICH-789)
       when Array then Array.new(styles).reduce(0) { |mask, s| mask | enum_value(STYLES, s, "styles") }
       else raise TypeError, "styles deve essere Integer, Symbol o Array di Symbol, non #{class_name(styles)}"
       end
     end
 
-    # Stili di più argomenti (on_styles(*styles), off_styles(*styles)) in una
-    # sola maschera.
-    # @param list [Array<Integer, Symbol, Array<Symbol>>] stili
+    # Styles of several arguments (on_styles(*styles), off_styles(*styles)) in a
+    # single mask.
+    # @param list [Array<Integer, Symbol, Array<Symbol>>] styles
     # @return [Integer]
-    # @raise [TypeError, ArgumentError] se list non è Array o uno stile non è valido
+    # @raise [TypeError, ArgumentError] if list is not an Array or a style is
+    #   not valid
     def styles_mask(list) = array!(list, "styles").reduce(0) { |mask, s| mask | styles_value(s) }
 
-    # @param mask [Integer] maschera di stili
-    # @return [Array<Symbol>] stili attivi nella maschera
+    # @param mask [Integer] mask of styles
+    # @return [Array<Symbol>] styles that are on in the mask
     def styles_symbols(mask)
       STYLES.select { |_sym, bit| (mask & bit) != 0 }.keys
     end
 
     # --- callback ---
 
-    # Esegue il blocco di un callback chiamato dal C. Un'eccezione Ruby non deve
-    # attraversare i frame C: viene salvata in box (solo la prima) e il C riceve
-    # fallback. Il wrapper la rilancia con {reraise!} dopo il ritorno al Ruby.
-    # Anche break, return e throw, che non sono eccezioni, si fermano qui: in box
-    # finisce una LocalJumpError. Thread#kill invece passa (FdPlane e
-    # Subprocess fermano così il thread di lettura).
-    # Il blocco gira in un contesto bloccante ({Guard.blocking}): sotto un Fiber
-    # scheduler il callback non si sospende a metà della chiamata C.
-    # @param box [Array<Exception>] contenitore della prima eccezione
-    # @param fallback [Object] valore restituito al C se il blocco solleva
-    # @return [Object] il valore del blocco, o fallback se solleva
+    # Runs the block of a callback called by the C code. A Ruby exception must
+    # not cross the C frames: it is saved in box (only the first one) and the C
+    # code receives fallback. The wrapper raises it again with {reraise!} after
+    # the return to Ruby. break, return and throw, which are not exceptions,
+    # stop here too: box receives a LocalJumpError. Thread#kill instead goes
+    # through (this is how FdPlane and Subprocess stop the reading thread). The
+    # block runs in a blocking context ({Guard.blocking}): under a Fiber
+    # scheduler the callback is not suspended in the middle of the C call.
+    # @param box [Array<Exception>] container of the first exception
+    # @param fallback [Object] value returned to the C code if the block raises
+    # @return [Object] the value of the block, or fallback if it raises
     def guard(box, fallback)
       state = :running
       result = Guard.blocking { yield }
@@ -822,21 +836,21 @@ module Notcurses
       end
     end
 
-    # Esegue il blocco in un contesto bloccante, dove sleep e I/O non passano
-    # dal Fiber scheduler (ICH-604). Un callback chiamato da notcurses gira
-    # dentro una chiamata C: se si sospende, un altro Fiber può rientrare in
-    # notcurses, e la pila dei frame di ffi, che tiene l'eccezione del
-    # callback, è per thread e non per Fiber (ffi 1.17.4,
-    # ext/ffi_c/Thread.c:57-91, Function.c:613-616 e 1017). Su Ruby 4.0 il
-    # Fiber si sospende anche senza I/O: dopo un segnale i punti bloccanti
-    # chiamano l'hook yield dello scheduler (thread.c:207-235). Senza uno
-    # scheduler per il Fiber corrente (nessuno scheduler, oppure Fiber già
-    # bloccante) esegue il blocco e basta: Fiber.current.blocking? non basta,
-    # perché è falso in ogni Fiber.new anche senza scheduler. Su Ruby 3.1,
-    # senza Fiber.blocking, usa un Fiber bloccante nuovo: dentro il blocco
-    # cambiano Fiber.current e i valori locali al Fiber, e un throw diventa
+    # Runs the block in a blocking context, where sleep and I/O do not go
+    # through the Fiber scheduler (ICH-604). A callback called by notcurses runs
+    # inside a C call: if it is suspended, another Fiber can re-enter notcurses,
+    # and the stack of the ffi frames, which holds the exception of the
+    # callback, is per thread and not per Fiber (ffi 1.17.4,
+    # ext/ffi_c/Thread.c:57-91, Function.c:613-616 and 1017). On Ruby 4.0 the
+    # Fiber is suspended even without I/O: after a signal the blocking points
+    # call the yield hook of the scheduler (thread.c:207-235). Without a
+    # scheduler for the current Fiber (no scheduler, or a Fiber that is already
+    # blocking) it only runs the block: Fiber.current.blocking? is not enough,
+    # because it is false in every Fiber.new even without a scheduler. On Ruby
+    # 3.1, without Fiber.blocking, it uses a new blocking Fiber: inside the
+    # block Fiber.current and the Fiber-local values change, and a throw becomes
     # UncaughtThrowError.
-    # @return [Object] il valore del blocco
+    # @return [Object] the value of the block
     def blocking(&block)
       return yield unless Fiber.current_scheduler
       return Fiber.blocking(&block) if Fiber.respond_to?(:blocking)
@@ -844,10 +858,10 @@ module Notcurses
       Fiber.new(blocking: true, &block).resume
     end
 
-    # Rilancia la prima eccezione salvata da {guard} e svuota box.
-    # @param box [Array<Exception>] contenitore riempito da {guard}
-    # @return [nil] se box è vuoto
-    # @raise [Exception] la prima eccezione salvata
+    # Raises again the first exception saved by {guard} and empties box.
+    # @param box [Array<Exception>] container filled by {guard}
+    # @return [nil] if box is empty
+    # @raise [Exception] the first saved exception
     def reraise!(box)
       return if box.empty?
 
@@ -856,18 +870,17 @@ module Notcurses
       raise error
     end
 
-    # Esegue i passi in ordine: ogni passo gira anche se uno prima solleva
-    # (con ogni eccezione, anche Interrupt) o esce con throw, perché i passi
-    # rimasti girano in un ensure. Vince la prima uscita: la prima eccezione,
-    # anche se dopo dei passi escono con throw; senza eccezioni prima, il
-    # primo throw, e le eccezioni e i throw dei passi rimasti si perdono.
-    # Durante un Thread#kill i passi rimasti girano, poi il thread si ferma
-    # (se un passo rimasto non esce a sua volta con throw). Lo usano la
-    # chiusura dei componenti di Notcurses::UI (ICH-459) e
-    # Plane#resize_marginalized (ICH-760).
-    # @param steps [Array<#call>] i passi
+    # Runs the steps in order: each step runs even if an earlier one raises (any
+    # exception, also Interrupt) or exits with throw, because the remaining
+    # steps run in an ensure. The first exit wins: the first exception, even if
+    # later steps exit with throw; without earlier exceptions, the first throw,
+    # and the exceptions and the throws of the remaining steps are lost. During
+    # a Thread#kill the remaining steps run, then the thread stops (unless a
+    # remaining step in turn exits with throw). The close of the Notcurses::UI
+    # components (ICH-459) and Plane#resize_marginalized (ICH-760) use it.
+    # @param steps [Array<#call>] the steps
     # @return [nil]
-    # @raise [Exception] la prima eccezione dei passi
+    # @raise [Exception] the first exception of the steps
     def run_steps(*steps)
       error = nil
       started = 0
@@ -881,47 +894,48 @@ module Notcurses
         end
         finished = true
       ensure
-        unless finished # un passo è uscito con throw (o un Thread#kill): i passi rimasti girano lo stesso
+        unless finished # a step exited with throw (or a Thread#kill): the remaining steps run anyway
           steps.drop(started).each { |step| run_step_after_exit(step) }
-          raise error if error && Thread.current.status != "aborting" # la prima eccezione vale più del throw; non ferma un kill
+          raise error if error && Thread.current.status != "aborting" # the first exception beats the throw; never stops a kill
         end
       end
       raise error if error
     end
 
-    # Un passo rimasto di {run_steps} dopo un'uscita non locale: la sua
-    # eccezione o il suo throw non sostituiscono la prima uscita. Durante un
-    # Thread#kill non trattiene niente, come {guard}.
-    # @param step [#call] il passo
+    # Runs a remaining step of {run_steps} after a non-local exit: its exception
+    # or its throw does not replace the first exit. During a Thread#kill it
+    # holds nothing back, like {guard}.
+    # @param step [#call] the step
     # @return [nil]
     def run_step_after_exit(step)
       step.call
       nil
     rescue Exception # rubocop:disable Lint/RescueException
-      nil # vince la prima uscita
+      nil # the first exit wins
     ensure
-      return nil unless Thread.current.status == "aborting" # rubocop:disable Lint/EnsureReturn -- ferma il throw del passo
+      return nil unless Thread.current.status == "aborting" # rubocop:disable Lint/EnsureReturn -- stops a throw from step
     end
 
-    # Thread interno dell'init di {Context} e {Direct}: chiama il C e, se il
-    # chiamante non adotta il contesto, esegue il rollback. Il thread è
-    # l'unico proprietario del rollback: un secondo Ctrl-C o un Thread#kill
-    # del chiamante non lo saltano (ICH-226). Il chiamante scrive in go true
-    # per partire (false: rinuncia prima dell'init), poi true se adotta il
-    # puntatore letto da ready. Il thread rimanda le interruzioni per tutta
-    # la sua vita: anche all'uscita del processo il rollback finisce. Un
-    # errore del rollback viene scartato (ICH-577): il join del chiamante lo
-    # rilancerebbe al posto dell'eccezione per cui il chiamante ha rinunciato.
-    # Alla fine il thread chiude il terminale salvato in {PendingInit#tty}.
-    # @param go [Thread::Queue] le decisioni del chiamante
-    # @param ready [Thread::Queue] il puntatore, o l'eccezione della chiamata C
-    # @param start [Proc] la chiamata C dell'init
-    # @param undo [Proc] il rollback: riceve il puntatore, o nil se l'init non
-    #   è partito
-    # @return [PendingInit] l'init in corso, con il thread
+    # Internal thread of the init of {Context} and {Direct}: it calls the C
+    # function and, if the caller does not adopt the context, runs the rollback.
+    # The thread is the only owner of the rollback: a second Ctrl-C or a
+    # Thread#kill of the caller does not skip it (ICH-226). The caller pushes
+    # true into go to start the init (false: it gives up before the init), then
+    # true if it adopts the pointer read from ready. The thread defers the
+    # interrupts for its whole life: the rollback finishes even at the exit of
+    # the process. An error of the rollback is discarded (ICH-577): the join of
+    # the caller would raise it instead of the exception for which the caller
+    # gave up. At the end the thread closes the terminal saved in
+    # {PendingInit#tty}.
+    # @param go [Thread::Queue] the decisions of the caller
+    # @param ready [Thread::Queue] the pointer, or the exception of the C call
+    # @param start [Proc] the C call of the init
+    # @param undo [Proc] the rollback: it receives the pointer, or nil if the
+    #   init has not started
+    # @return [PendingInit] the init in progress, with the thread
     def init_thread(go, ready, start, undo)
       pending = PendingInit.new
-      pending.thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- il thread è il proprietario del rollback
+      pending.thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- the thread owns the rollback
         Thread.current.report_on_exception = false
         Thread.handle_interrupt(Object => :never) do
           ptr = nil
@@ -937,7 +951,7 @@ module Notcurses
           begin
             undo.call(ptr)
           rescue Exception # rubocop:disable Lint/RescueException
-            nil # il registro, il FILE* e TERM li sistema comunque l'ensure di undo
+            nil # the ensure of undo takes care of the registry, the FILE* and TERM anyway
           end
         ensure
           close_init_tty(pending.tty)
@@ -946,43 +960,43 @@ module Notcurses
       pending
     end
 
-    # Secondi che {Context.new} e {Direct.new}, interrotti da un segnale,
-    # concedono al terminale per rispondere alle query dell'init (ICH-576).
+    # Seconds that {Context.new} and {Direct.new}, interrupted by a signal, give
+    # the terminal to answer the queries of the init (ICH-576).
     INIT_GRACE = 2
 
-    # Un init di {Context} o {Direct} in corso (ICH-576): il thread di
-    # {init_thread}, la scadenza dell'attesa (Float del clock monotono, nil
-    # finché nessuno rinuncia per un segnale o il processo non esce) e il
-    # terminale di {save_init_tty}. Con un terminale che non risponde mai
-    # l'init resta per sempre nel C (+pthread_cond_wait+ senza timeout,
-    # in.c:2924-2925), e nessun segnale lo sveglia.
+    # An init of {Context} or {Direct} in progress (ICH-576): the thread of
+    # {init_thread}, the deadline of the wait (Float of the monotonic clock, nil
+    # until a caller gives up because of a signal or the process exits) and the
+    # terminal of {save_init_tty}. With a terminal that never answers the init
+    # stays in the C code forever (+pthread_cond_wait+ without a timeout,
+    # in.c:2924-2925), and no signal wakes it up.
     PendingInit = Struct.new(:thread, :deadline, :tty)
 
-    # Clock monotono, in secondi.
+    # Monotonic clock, in seconds.
     # @return [Float]
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    # dup2 della libc: un -1 diventa SystemCallError. Il fd to perde il suo
+    # dup2 of the libc: a -1 becomes SystemCallError. The target fd loses its
     # close_on_exec.
-    # @param from [Integer] il fd da copiare
-    # @param to [Integer] il fd che diventa una copia di from
+    # @param from [Integer] the fd to copy
+    # @param to [Integer] the fd that becomes a copy of from
     # @return [void]
-    # @raise [SystemCallError] se dup2 fallisce
+    # @raise [SystemCallError] if dup2 fails
     def dup2!(from, to)
       raise SystemCallError.new("dup2", ::FFI.errno) if FFI.dup2(from, to) == -1
     end
 
-    # Salva, prima dell'init, il terminale che il C cambia mentre aspetta le
-    # risposte alle query: il termios (+cbreak_mode+, termdesc.c:1371-1381)
-    # e i flag del fd 0 (O_NONBLOCK, in.c:1973). Il terminale è quello del C
-    # (+get_tty_fd+, fd.c:455-485): l'output se è un tty, altrimenti
-    # /dev/tty. Con un FILE* passato come output il fd non si conosce, e vale
-    # /dev/tty.
-    # @param output [String, ::FFI::Pointer, nil] l'output dell'init
-    # @param seq [String] le sequenze che annullano quelle mandate dall'init
-    #   (pop della tastiera kitty, uscita dallo schermo alternativo)
-    # @return [Array(IO, FFI::Termios, Integer, String), nil] nil senza un tty:
-    #   allora il C non interroga il terminale e non aspetta
+    # Saves, before the init, the terminal state that the C code changes while
+    # it waits for the replies to the queries: the termios (+cbreak_mode+,
+    # termdesc.c:1371-1381) and the flags of fd 0 (O_NONBLOCK, in.c:1973). The
+    # terminal is that of the C code (+get_tty_fd+, fd.c:455-485): the output if
+    # it is a tty, otherwise /dev/tty. With a FILE* passed as output the fd is
+    # not known, and /dev/tty is used.
+    # @param output [String, ::FFI::Pointer, nil] the output of the init
+    # @param seq [String] the sequences that undo those sent by the init (pop of
+    #   the kitty keyboard, exit from the alternate screen)
+    # @return [Array(IO, FFI::Termios, Integer, String), nil] nil without a tty:
+    #   in that case the C code does not query the terminal and does not wait
     def save_init_tty(output, seq)
       io = IO.for_fd(1, autoclose: false) if output.nil?
       io = File.open(output, File::RDWR | File::NOCTTY | File::NONBLOCK) if output.is_a?(String) && File.chardev?(output)
@@ -1002,27 +1016,27 @@ module Notcurses
       nil
     end
 
-    # fcntl sul fd 0 del processo, anche se +$stdin+ è stato riassegnato.
-    # @param cmd [Integer] F_GETFL o F_SETFL
-    # @param arg [Integer] i flag di F_SETFL
-    # @return [Integer, nil] il risultato, nil se il fd 0 è chiuso
+    # fcntl on fd 0 of the process, even if +$stdin+ has been reassigned.
+    # @param cmd [Integer] F_GETFL or F_SETFL
+    # @param arg [Integer] the flags of F_SETFL
+    # @return [Integer, nil] the result, nil if fd 0 is closed
     def fd0_fcntl(cmd, arg = 0)
       IO.for_fd(0, autoclose: false).fcntl(cmd, arg)
     rescue SystemCallError, IOError
       nil
     end
 
-    # Percorso per riaprire il terminale del fd con un open nuovo (ICH-610).
-    # notcurses mette il fd 0 in O_NONBLOCK (in.c:1973), e in un terminale
-    # il fd 1 condivide il file aperto del fd 0 (stesso open), quindi anche il
-    # flag: le scritture stdio di Direct ricevono EAGAIN invece di aspettare
-    # (termdesc.h:258-284). Un open nuovo ha un file aperto suo, bloccante;
-    # anche il tty di notcurses ne è un dup (fd.c:455-485). Il percorso
-    # /proc/self/fd/N (Linux) riapre lo stesso terminale.
-    # @param fd [Integer] il fd da riaprire
-    # @return [String, nil] nil se il fd non è un terminale scrivibile, se
-    #   /proc manca (macOS) o se il fd punta a /dev/tty o al master di un pty
-    #   (/dev/ptmx: un open nuovo darebbe un altro pty)
+    # Path to reopen the terminal of the fd with a new open (ICH-610). notcurses
+    # sets O_NONBLOCK on fd 0 (in.c:1973), and in a terminal fd 1 shares the
+    # open file description of fd 0 (same open), and so also the flag: the stdio
+    # writes of Direct get EAGAIN instead of waiting (termdesc.h:258-284). A new
+    # open has an open file description of its own, which is blocking; the tty
+    # of notcurses is a dup of it too (fd.c:455-485). The path /proc/self/fd/N
+    # (Linux) reopens the same terminal.
+    # @param fd [Integer] the fd to reopen
+    # @return [String, nil] nil if the fd is not a writable terminal, if /proc
+    #   is missing (macOS) or if the fd points to /dev/tty or to the master of a
+    #   pty (/dev/ptmx: a new open would give another pty)
     def tty_reopen_path(fd)
       io = IO.for_fd(fd, autoclose: false)
       return unless io.tty? && (io.fcntl(Fcntl::F_GETFL) & Fcntl::O_ACCMODE) != Fcntl::O_RDONLY
@@ -1035,22 +1049,24 @@ module Notcurses
     end
 
     # @param fd [Integer]
-    # @return [Boolean, nil] il flag O_NONBLOCK del fd; nil se il fd è chiuso
+    # @return [Boolean, nil] the O_NONBLOCK flag of the fd; nil if the fd is
+    #   closed
     def nonblock?(fd)
       IO.for_fd(fd, autoclose: false).nonblock?
     rescue SystemCallError, IOError
       nil
     end
 
-    # Spegne O_NONBLOCK del fd se l'init l'ha acceso (ripiego di ICH-610,
-    # quando il terminale non si riapre con {tty_reopen_path}). Il flag è del
-    # file aperto: si spegne anche sul fd 0 che lo condivide, e lo stop di
-    # notcurses rimette quello di prima dell'init (in.c:2663). Il thread di
-    # input di notcurses legge il fd 0 una volta sola dopo ogni poll che
-    # segnala dati (in.c:2179, 2556-2568): un fd 0 bloccante non lo ferma.
+    # Turns off O_NONBLOCK of the fd if the init turned it on (fallback of
+    # ICH-610, when the terminal cannot be reopened with {tty_reopen_path}). The
+    # flag belongs to the open file description: it is also turned off on fd 0,
+    # which shares it, and the stop of notcurses puts back the one from before
+    # the init (in.c:2663). The input thread of notcurses reads fd 0 only once
+    # after each poll that reports data (in.c:2179, 2556-2568): a blocking fd 0
+    # does not stop it.
     # @param fd [Integer]
-    # @param before [Boolean, nil] il flag prima dell'init ({nonblock?})
-    # @return [Boolean] true se il flag era acceso e l'ha spento
+    # @param before [Boolean, nil] the flag before the init ({nonblock?})
+    # @return [Boolean] true if the flag was on and has been turned off
     def undo_nonblock(fd, before)
       return false unless before == false && nonblock?(fd)
 
@@ -1060,10 +1076,10 @@ module Notcurses
       false
     end
 
-    # Ripristina il terminale salvato da {save_init_tty}, come il percorso
-    # d'errore dell'init nel C (termdesc.c:1538-1552): prima le sequenze, poi
-    # il termios; poi i flag del fd 0.
-    # @param tty [Array, nil] il valore di {save_init_tty}
+    # Restores the terminal saved by {save_init_tty}, like the error path of the
+    # init in the C code (termdesc.c:1538-1552): first the sequences, then the
+    # termios; then the flags of fd 0.
+    # @param tty [Array, nil] the value of {save_init_tty}
     # @return [void]
     def restore_init_tty(tty)
       return unless tty
@@ -1074,12 +1090,12 @@ module Notcurses
       fd0_fcntl(Fcntl::F_SETFL, stdin_flags) if stdin_flags
     end
 
-    # Chiude l'IO di {save_init_tty}, ma non quello del fd 1 preso in
-    # prestito con autoclose: false (ICH-628): Ruby non chiude i fd 0-2, e su
-    # Ruby 3.1-3.4 IO#close avviserebbe gli altri thread che usano lo stesso
-    # numero di fd, la cui operazione (per esempio un $stdout.write) solleva
-    # IOError. Il GC di quell'IO non avvisa nessuno.
-    # @param tty [Array, nil] il valore di {save_init_tty}
+    # Closes the IO of {save_init_tty}, but not the one of fd 1 borrowed with
+    # autoclose: false (ICH-628): Ruby does not close fds 0-2, and on Ruby
+    # 3.1-3.4 IO#close would notify the other threads that use the same fd
+    # number, whose operation (for example a $stdout.write) raises IOError. The
+    # GC of that IO does not notify anyone.
+    # @param tty [Array, nil] the value of {save_init_tty}
     # @return [void]
     def close_init_tty(tty)
       io = tty&.first
@@ -1088,14 +1104,14 @@ module Notcurses
       nil
     end
 
-    # Il chiamante di new ha rinunciato all'init e aspetta il rollback del
-    # thread di init. Dopo un segnale (SignalException: SIGTERM, Ctrl-C) o
-    # un exit (SystemExit, anche da un gestore +trap+ del segnale) aspetta al
-    # più fino alla scadenza di INIT_GRACE secondi (ICH-576): con un
-    # terminale che non risponde mai l'init non torna. Con le altre eccezioni
-    # (error nil per Thread#kill) aspetta senza limite (ICH-226).
-    # @param pending [PendingInit, nil] l'init in corso
-    # @param error [Exception, nil] l'eccezione per cui il chiamante rinuncia
+    # Waits for the rollback of the init thread, after the caller of new has
+    # given up the init. After a signal (SignalException: SIGTERM, Ctrl-C) or an
+    # exit (SystemExit, also from a +trap+ handler of the signal) it waits at
+    # most until the deadline of INIT_GRACE seconds (ICH-576): with a terminal
+    # that never answers the init does not return. With the other exceptions
+    # (error is nil for Thread#kill) it waits without a limit (ICH-226).
+    # @param pending [PendingInit, nil] the init in progress
+    # @param error [Exception, nil] the exception for which the caller gives up
     # @return [void]
     def await_init(pending, error)
       return unless pending
@@ -1105,25 +1121,26 @@ module Notcurses
       pending.thread.join([pending.deadline - monotonic, 0].max)
     end
 
-    # Dall'hook +at_exit+: se il processo esce con un init fermo nel C, Ruby
-    # aspetterebbe per sempre il thread di init (+rb_thread_terminate_all+,
-    # dopo gli hook). Un thread di controllo aspetta l'init fino alla
-    # scadenza, e fino a un secondo in più per gli hook +at_exit+ ancora da
-    # eseguire; poi ripristina il terminale ({restore_init_tty}) e chiude il
-    # processo come farebbe Ruby con error ({force_exit}). Il thread nasce con
-    # le interruzioni rimandate: il kill dell'uscita non lo ferma.
-    # @param pending [PendingInit, nil] l'init in corso
-    # @param error [Exception, nil] l'eccezione dell'uscita (+$!+)
+    # Called from the +at_exit+ hook: if the process exits with an init stuck in
+    # the C code, Ruby would wait forever for the init thread
+    # (+rb_thread_terminate_all+, after the hooks). A watchdog thread waits for
+    # the init until the deadline, and up to one second more for the +at_exit+
+    # hooks that still have to run; then it restores the terminal
+    # ({restore_init_tty}) and ends the process as Ruby would do with error
+    # ({force_exit}). The thread is created with the interrupts deferred: the
+    # kill at exit does not stop it.
+    # @param pending [PendingInit, nil] the init in progress
+    # @param error [Exception, nil] the exception of the exit (+$!+)
     # @return [void]
     def watch_init(pending, error)
       return unless pending&.thread&.alive?
 
       pending.deadline ||= monotonic + INIT_GRACE
       Thread.handle_interrupt(Object => :never) do
-        Thread.new do # rubocop:disable ThreadSafety/NewThread -- deve sopravvivere al kill dell'uscita
+        Thread.new do # rubocop:disable ThreadSafety/NewThread -- it must survive the kill at exit
           Thread.current.report_on_exception = false
           init = pending.thread
-          # Thread.main non è più vivo quando Ruby, finiti gli hook, aspetta gli altri thread
+          # Thread.main is no longer alive when Ruby, after the end of the hooks, waits for the other threads
           until !init.alive? || (monotonic > pending.deadline && (!Thread.main.alive? || monotonic > pending.deadline + 1))
             init.join(0.05)
           end
@@ -1139,13 +1156,13 @@ module Notcurses
       end
     end
 
-    # Chiude il processo senza aspettare gli altri thread, con l'esito che
-    # Ruby darebbe all'uscita per error: la morte per il segnale di una
-    # SignalException (con il backtrace di Interrupt su stderr, come Ruby),
-    # lo stato di una SystemExit, 0 senza errore, 1 con il messaggio per le
-    # altre eccezioni. Salta finalizzatori e +atexit+ del C.
-    # @param error [Exception, nil] l'eccezione dell'uscita
-    # @return [void] non torna
+    # Ends the process without waiting for the other threads, with the outcome
+    # that Ruby would give at exit for error: death by the signal of a
+    # SignalException (with the backtrace of Interrupt on stderr, like Ruby),
+    # the status of a SystemExit, 0 without an error, 1 with the message for the
+    # other exceptions. It skips the finalizers and the +atexit+ functions of C.
+    # @param error [Exception, nil] the exception of the exit
+    # @return [void] does not return
     def force_exit(error)
       [$stdout, $stderr].each do |io|
         io.flush
@@ -1159,7 +1176,7 @@ module Notcurses
         warn error.full_message(highlight: false) if error.is_a?(Interrupt)
         Signal.trap(error.signo, "SYSTEM_DEFAULT")
         Process.kill(error.signo, Process.pid)
-        sleep 1 # un segnale il cui default non chiude il processo
+        sleep 1 # a signal whose default does not end the process
         Process.exit!(128 + error.signo)
       else
         warn error.full_message(highlight: false)
@@ -1167,10 +1184,11 @@ module Notcurses
       end
     end
 
-    # Blocco opzionale dei metodi che creano risorse: senza blocco restituisce
-    # la risorsa, con il blocco la passa al blocco e la chiude alla fine.
-    # @param resource [#close] risorsa da passare al blocco
-    # @return [Object] la risorsa, o il valore del blocco
+    # Optional block of the methods that create resources: without a block it
+    # returns the resource, with a block it passes the resource to the block and
+    # closes it at the end.
+    # @param resource [#close] resource to pass to the block
+    # @return [Object] the resource, or the value of the block
     def with_resource(resource)
       return resource unless block_given?
 
@@ -1181,27 +1199,27 @@ module Notcurses
       end
     end
 
-    # Crea una risorsa con una chiamata C bloccante (+blocking: true+) e la
-    # incapsula con le eccezioni asincrone rimandate (ICH-474): un
-    # Thread#raise, un Timeout o un Thread#kill arrivano a risorsa già
-    # assegnata, e l'ensure la chiude. Durante la chiamata Ruby sveglia
-    # comunque il C (+open+ di una FIFO senza writer esce con EINTR). Su
-    # Ruby 3.1, 3.2 e 3.3 l'Interrupt di un segnale non si rimanda e può
-    # ancora perdere la risorsa. Resta una finestra anche dopo la consegna:
-    # un'eccezione arrivata al ritorno di questo metodo (o del chiamante),
-    # con la risorsa già passata al chiamante, la lascia senza proprietario.
-    # Con user si comporta come {with_resource}.
-    # @param user [Proc, nil] il blocco del chiamante
-    # @yieldreturn [#close] la risorsa creata
-    # @return [Object] la risorsa, o il valore di user
+    # Creates a resource with a blocking C call (+blocking: true+) and wraps it
+    # with the asynchronous exceptions deferred (ICH-474): a Thread#raise, a
+    # Timeout or a Thread#kill arrives when the resource is already assigned,
+    # and the ensure closes it. During the call Ruby wakes up the C code anyway
+    # (+open+ of a FIFO without a writer exits with EINTR). On Ruby 3.1, 3.2 and
+    # 3.3 the Interrupt of a signal cannot be deferred and can still lose the
+    # resource. A window also remains after the handover: an exception that
+    # arrives on return from this method (or from the caller), with the resource
+    # already passed to the caller, leaves the resource without an owner. With
+    # user it behaves like {with_resource}.
+    # @param user [Proc, nil] the block of the caller
+    # @yieldreturn [#close] the created resource
+    # @return [Object] the resource, or the value of user
     def create_resource(user = nil)
       resource = nil
       keep = false
       begin
         Thread.handle_interrupt(Object => :never) { resource = yield }
       ensure
-        # punto di consegna dopo la chiamata C: in un thread con :on_blocking (FdPlane) il kill di close
-        # arriverebbe solo all'attesa successiva
+        # delivery point after the C call: in a thread with :on_blocking (FdPlane) the kill of close would arrive only
+        # at the next wait
         sleep 0 if Thread.pending_interrupt?
       end
       return user.call(resource) if user

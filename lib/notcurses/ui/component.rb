@@ -4,47 +4,48 @@
 
 module Notcurses
   module UI
-    # Colori dei componenti con il focus, tranne {Button} (e della voce scelta
-    # di un {ListView} con il focus): bianco su blu, leggibili su un terminale
-    # chiaro e su uno scuro.
+    # Colors of the components with the focus, except {Button} (and of the
+    # selected item of a {ListView} with the focus): white on blue, readable on
+    # a light terminal and on a dark one.
     FOCUSED_CHANNELS = Channels.rgb(0xff, 0xff, 0xff, 0x00, 0x5f, 0xaf)
 
-    # Colori di un {TextInput} senza il focus: nero su grigio chiaro, così il
-    # campo si vede anche vuoto.
+    # Colors of a {TextInput} without the focus: black on light gray, so the
+    # field is visible even when it is empty.
     FIELD_CHANNELS = Channels.rgb(0x00, 0x00, 0x00, 0xbc, 0xbc, 0xbc)
 
-    # Testo dei componenti: controllo, taglio, a capo e pulizia.
+    # Text of the components: check, truncation, wrapping and cleaning.
     # @api private
     module Text
-      # Caratteri che notcurses può scrivere come EGC di larghezza zero, con le
-      # categorie Unicode di Ruby: un primo filtro, con un messaggio proprio.
-      # Non vede U+3164 e U+FFA0 (lettere con wcwidth 0) e, su Ruby 3.1-3.4, i
-      # segni di Unicode 14 e successivi: il controllo esatto, con +wcwidth+ e
-      # i pezzi del C, lo fa {Plane#check_text!} (ICH-683).
+      # Characters that notcurses can write as zero-width EGCs, with the Unicode
+      # categories of Ruby: a first filter, with a message of its own. It does
+      # not see U+3164 and U+FFA0 (letters with wcwidth 0) and, on Ruby 3.1-3.4,
+      # the marks of Unicode 14 and later: {Plane#check_text!} does the exact
+      # check, with +wcwidth+ and the pieces into which the C code splits the
+      # text (ICH-683).
       ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}ᅠ-ᇿힰ-퟿]/
 
       module_function
 
-      # Controlla il testo di un componente con le regole di {Plane#putstr},
-      # così un errore esce alla creazione e non a un layout successivo. Le
-      # regole che dipendono da notcurses (i grapheme che notcurses 3.0.18
-      # divide con un pezzo largo 0, come il keycap "1️⃣") le controlla
-      # {Plane#check_text!} su plane.
+      # Checks the text of a component with the rules of {Plane#putstr}, so an
+      # error comes out at the creation and not at a later layout.
+      # {Plane#check_text!} checks on plane the rules that depend on notcurses
+      # (the graphemes that notcurses 3.0.18 splits with a piece 0 columns wide,
+      # like the keycap "1️⃣").
       #
-      # @param text [String] testo
-      # @param name [String] nome usato nel messaggio d'errore
-      # @param plane [Plane, nil] piano per il controllo di notcurses: quello
-      #   del componente, o quello di {host} prima della creazione; nil = solo
-      #   le regole che Ruby vede da solo
-      # @param newlines [Boolean] true = "\n" ammesso (separa le righe)
-      # @return [String] copia UTF-8 frozen
-      # @raise [TypeError] se text non è String
-      # @raise [ArgumentError] se text non è UTF-8 valido o contiene NUL, TAB,
-      #   "\n" (senza newlines), un altro carattere di controllo, U+2028,
-      #   U+2029, un carattere di larghezza zero isolato, un indicatore
-      #   regionale da solo (notcurses lo conta largo 1, i terminali lo
-      #   disegnano largo 2), un grapheme che notcurses scrive con un pezzo
-      #   largo 0 o un carattere di 16 MiB o più ({Plane#check_text!})
+      # @param text [String] text
+      # @param name [String] name used in the error message
+      # @param plane [Plane, nil] plane for the check of notcurses: the one of
+      #   the component, or the one of {host} before the creation; nil = only
+      #   the rules that Ruby sees by itself
+      # @param newlines [Boolean] true = "\n" allowed (it separates the lines)
+      # @return [String] frozen UTF-8 copy
+      # @raise [TypeError] if text is not a String
+      # @raise [ArgumentError] if text is not valid UTF-8 or contains NUL, TAB,
+      #   "\n" (without newlines), another control character, U+2028, U+2029, an
+      #   isolated zero-width character, a lone regional indicator (notcurses
+      #   counts it as 1 column wide, the terminals draw it 2 columns wide), a
+      #   grapheme that notcurses writes with a piece 0 columns wide or a
+      #   character of 16 MiB or more ({Plane#check_text!})
       def check!(text, name, plane, newlines: false)
         str = Util.string!(text, name)
         raise ArgumentError, "#{name} contiene un TAB: espandilo prima (per esempio con String#gsub)" if str.include?("\t")
@@ -60,12 +61,12 @@ module Notcurses
         -str
       end
 
-      # Piano per {check!} quando il componente non ha ancora il suo: quello
-      # del contenitore, o lo stdplane per un'App.
+      # Plane for {check!} when the component does not have its own yet: the one
+      # of the container, or the stdplane for an App.
       #
-      # @param parent [Object] il genitore passato al costruttore
-      # @return [Plane, nil] nil se parent non è un Container o un'App, o se è
-      #   chiuso: l'errore lo dà poi la creazione del componente
+      # @param parent [Object] the parent passed to the constructor
+      # @return [Plane, nil] nil if parent is not a Container or an App, or if
+      #   it is closed: the creation of the component then gives the error
       def host(parent)
         case parent
         when Container then parent.plane unless parent.closed?
@@ -73,15 +74,15 @@ module Notcurses
         end
       end
 
-      # @param grapheme [String] un grapheme cluster
-      # @return [Boolean] true se notcurses lo misura largo 0 colonne
+      # @param grapheme [String] a grapheme cluster
+      # @return [Boolean] true if notcurses measures it 0 columns wide
       def zero_width?(grapheme) = grapheme.match?(ZERO_WIDTH) && Notcurses.strwidth(grapheme).zero?
 
-      # Il prefisso più lungo di str che entra in cols colonne, senza
-      # spezzare un grapheme cluster.
+      # The longest prefix of str that fits in cols columns, without splitting a
+      # grapheme cluster.
       #
-      # @param str [String] testo senza caratteri di controllo
-      # @param cols [Integer] colonne disponibili
+      # @param str [String] text without control characters
+      # @param cols [Integer] available columns
       # @return [String]
       def truncate(str, cols)
         return "" unless cols.positive?
@@ -99,12 +100,12 @@ module Notcurses
         out
       end
 
-      # Righe del testo a capo sulle parole per cols colonne: "\n" chiude un
-      # paragrafo, gli spazi fra le parole diventano uno, una parola più larga
-      # di cols va a capo dove serve.
+      # Lines of the text, word-wrapped to cols columns: "\n" ends a paragraph,
+      # the spaces between the words become one, a word wider than cols wraps
+      # where needed.
       #
-      # @param str [String] testo senza caratteri di controllo, tranne "\n"
-      # @param cols [Integer] colonne, >= 1
+      # @param str [String] text without control characters, except "\n"
+      # @param cols [Integer] columns, >= 1
       # @return [Array<String>]
       def wrap(str, cols)
         str.split("\n", -1).flat_map do |paragraph|
@@ -133,12 +134,11 @@ module Notcurses
         end
       end
 
-      # Una riga di byte qualsiasi resa scrivibile: UTF-8 non valido,
-      # caratteri di controllo, U+2028, U+2029 e caratteri di larghezza zero
-      # isolati diventano "?"; TAB diventa spazi fino alla colonna multipla
-      # di 8.
+      # A line of arbitrary bytes made writable: invalid UTF-8, control
+      # characters, U+2028, U+2029 and isolated zero-width characters become
+      # "?"; TAB becomes spaces up to the next column that is a multiple of 8.
       #
-      # @param bytes [String] riga senza "\n", in qualsiasi codifica
+      # @param bytes [String] line without "\n", in any encoding
       # @return [String] UTF-8
       def clean(bytes)
         str = bytes.dup.force_encoding(Encoding::UTF_8).scrub("?")
@@ -149,8 +149,8 @@ module Notcurses
         str.each_grapheme_cluster.map { |g| zero_width?(g) ? "?" : g }.join
       end
 
-      # @param str [String] testo senza caratteri di controllo tranne TAB
-      # @return [String] str con i TAB espansi (tabulazioni ogni 8 colonne)
+      # @param str [String] text without control characters except TAB
+      # @return [String] str with the TABs expanded (tab stops every 8 columns)
       def expand_tabs(str)
         col = 0
         str.split(/(\t)/).map do |part|
@@ -167,33 +167,33 @@ module Notcurses
     end
     private_constant :Text
 
-    # Protocollo dei componenti di un'{App}: i widget composti ({Container},
-    # {Label}, {Button}, {TextInput}, {ListView}, {LogView}, {Dialog}) e i
-    # componenti scritti dall'utente.
+    # Protocol of the components of an {App}: the composite widgets
+    # ({Container}, {Label}, {Button}, {TextInput}, {ListView}, {LogView},
+    # {Dialog}) and the components written by the user.
     #
-    # Ogni componente ha un piano proprio, figlio del piano del contenitore
-    # (dello stdplane per {App#root} e per un {Dialog}). Il contenitore decide
-    # posizione e dimensioni con {#layout}; a ogni layout il componente
-    # ridisegna tutto dal proprio stato ({#redraw}), così non dipende dal
-    # contenuto del piano dopo un resize. Con 0 righe o 0 colonne il
-    # componente è nascosto: il piano diventa 1x1 fuori dallo schermo, e Tab e
-    # mouse lo saltano.
+    # Each component has a plane of its own, a child of the plane of the
+    # container (of the stdplane for {App#root} and for a {Dialog}). The
+    # container decides position and size with {#layout}; at each layout the
+    # component redraws everything from its own state ({#redraw}), so it does
+    # not depend on the content of the plane after a resize. With 0 rows or 0
+    # columns the component is hidden: the plane becomes 1x1 outside the screen,
+    # and Tab and the mouse skip it.
     #
-    # Ciclo di vita: {#close} chiude i figli, toglie il componente dal
-    # contenitore (che rifà il layout) e dall'App, poi chiude il piano.
-    # {App#close} (anche da {Context#close}) chiude tutti i componenti.
+    # Lifecycle: {#close} closes the children, removes the component from the
+    # container (which does the layout again) and from the App, then closes the
+    # plane. {App#close} (also from {Context#close}) closes all the components.
     #
-    # Thread: come {App}, solo dal thread del ciclo.
+    # Threads: like {App}, only from the thread of the loop.
     #
-    # Per scrivere un componente: la classe include il modulo, alla fine di
-    # +initialize+ chiama +attach_component!(parent, size:, weight:)+ e
-    # implementa il metodo privato +draw+, che disegna su {#plane} (già
-    # cancellato). Se +draw+ solleva durante la creazione, il componente si
-    # chiude e +new+ propaga l'eccezione. Un componente focusabile
-    # ridefinisce {#focusable?} e {#offer_input}, e disegna lo stato del
-    # focus da {#focused?}.
+    # To write a component: the class includes the module, calls
+    # +attach_component!(parent, size:, weight:)+ at the end of +initialize+ and
+    # implements the private method +draw+, which draws on {#plane} (already
+    # erased). If +draw+ raises during the creation, the component closes and
+    # +new+ propagates the exception. A focusable component redefines
+    # {#focusable?} and {#offer_input}, and draws the state of the focus from
+    # {#focused?}.
     #
-    # @example Un orologio
+    # @example A clock
     #   class Clock
     #     include Notcurses::UI::Component
     #
@@ -210,66 +210,66 @@ module Notcurses
     module Component
       include Resource
 
-      # Posizione dei piani nascosti, fuori dallo schermo.
+      # Position of the hidden planes, outside the screen.
       OFFSCREEN = -65_536
       private_constant :OFFSCREEN
 
       # @return [App]
       attr_reader :app
 
-      # @return [Container, nil] contenitore; nil per {App#root} e {Dialog}
+      # @return [Container, nil] container; nil for {App#root} and {Dialog}
       attr_reader :parent
 
-      # @return [Integer, nil] dimensione fissa lungo l'asse del contenitore,
-      #   o nil (si usa il peso)
+      # @return [Integer, nil] fixed size along the axis of the container, or
+      #   nil (the weight is used)
       # @api private
       attr_reader :layout_size
 
-      # @return [Integer] quota dello spazio che resta dopo le dimensioni fisse
+      # @return [Integer] share of the space that remains after the fixed sizes
       # @api private
       attr_reader :layout_weight
 
       # @return [Context]
       def context = @app.context
 
-      # @return [Plane] piano del componente
-      # @raise [ClosedError] se il componente è chiuso
+      # @return [Plane] plane of the component
+      # @raise [ClosedError] if the component is closed
       def plane
         to_ptr
         @plane
       end
 
-      # Gestisce un evento. {App} lo offre al componente con il focus (al
-      # componente sotto il mouse per il mouse), poi ai contenitori sopra di
-      # lui, fino a quando uno lo consuma. I rilasci dei tasti non arrivano ai
-      # componenti; quelli del mouse sì. Il rilascio che chiude un drag arriva
-      # al componente della pressione, non a quello sotto il mouse (vedi
+      # Handles an event. {App} offers it to the component with the focus (for
+      # the mouse, to the component under it), then to the containers above that
+      # component, until one consumes it. The key releases do not reach the
+      # components; the mouse releases do. The release that ends a drag reaches
+      # the component of the press, not the one under the mouse (see
       # {#offer_drag}).
       #
-      # @param input [Input] l'evento
-      # @return [Boolean] true se il componente consuma l'evento (default false)
+      # @param input [Input] the event
+      # @return [Boolean] true if the component consumes the event (default
+      #   false)
       def offer_input(input)
         false
       end
 
-      # Gestisce un movimento del mouse durante un drag partito su questo
-      # componente (cattura del puntatore). notcurses consegna il movimento
-      # con un tasto premuto come una nuova pressione dello stesso tasto:
-      # {App} la offre qui, al componente che ha ricevuto la prima pressione
-      # di BUTTON1..3, poi ai contenitori sopra di lui, anche quando il
-      # puntatore è uscito dal componente ({Input#y} e {Input#x} possono
-      # stare fuori dal piano). Il focus non cambia. Il rilascio che chiude
-      # il drag arriva a {#offer_input} di questo componente. Un movimento che
-      # nessuno consuma arriva a {App#on_input}.
+      # Handles a movement of the mouse during a drag that started on this
+      # component (pointer capture). notcurses delivers the movement with a
+      # button pressed as a new press of the same button: {App} offers it here,
+      # to the component that received the first press of BUTTON1..3, then to
+      # the containers above it, even when the pointer has left the component
+      # ({Input#y} and {Input#x} can be outside the plane). The focus does not
+      # change. The release that ends the drag reaches {#offer_input} of this
+      # component. A movement that nobody consumes reaches {App#on_input}.
       #
-      # Se il componente si chiude, si nasconde o esce dalla radice attiva
-      # (si apre un {Dialog}), anche dentro questo metodo, la cattura cade:
-      # l'evento non sale più ai contenitori, e il resto del drag, rilascio
-      # compreso, va solo a {App#on_input}, anche se il componente torna
-      # visibile o il dialogo si chiude. Sulla console Linux (gpm) {App} non
-      # riconosce il drag: questo metodo non viene chiamato.
+      # If the component closes, hides or leaves the active root (a {Dialog}
+      # opens), even inside this method, the capture is dropped: the event no
+      # longer goes up to the containers, and the rest of the drag, release
+      # included, goes only to {App#on_input}, even if the component becomes
+      # visible again or the dialog closes. On the Linux console (gpm) {App}
+      # does not recognize the drag: this method is not called.
       #
-      # @example Un cursore che segue il mouse
+      # @example A cursor that follows the mouse
       #   class Slider
       #     include Notcurses::UI::Component
       #
@@ -292,60 +292,61 @@ module Notcurses
       #     end
       #
       #     def draw
-      #       @pos = @pos.clamp(0, plane.dim_x - 1) # anche dopo un resize che stringe il piano
+      #       @pos = @pos.clamp(0, plane.dim_x - 1) # also after a resize that narrows the plane
       #       plane.putstr('#', y: 0, x: @pos)
       #     end
       #   end
       #   slider = Slider.new(app.root)
       #
-      # @param input [Input] il movimento: una pressione del tasto del drag
-      # @return [Boolean] true se il componente consuma il movimento (default
+      # @param input [Input] the movement: a press of the button of the drag
+      # @return [Boolean] true if the component consumes the movement (default
       #   false)
       def offer_drag(input)
         false
       end
 
-      # @return [Boolean] true se il componente può avere il focus (default false)
+      # @return [Boolean] true if the component can have the focus (default
+      #   false)
       def focusable? = false
 
-      # @return [Boolean] true se il componente ha il focus
+      # @return [Boolean] true if the component has the focus
       def focused? = !closed? && @app.focused.equal?(self)
 
-      # Chiede il focus ad {App#focus}.
+      # Asks {App#focus} for the focus.
       #
       # @return [self]
-      # @raise [ArgumentError] come {App#focus}
-      # @raise [ClosedError] se il componente è chiuso
+      # @raise [ArgumentError] like {App#focus}
+      # @raise [ClosedError] if the component is closed
       def focus
         @app.focus(self)
         self
       end
 
-      # @return [Boolean] false se il componente è chiuso, o se il contenitore
-      #   (o un suo antenato) non gli ha dato spazio
+      # @return [Boolean] false if the component is closed, or if the container
+      #   (or one of its ancestors) has not given it any space
       def visible?
         return false if closed? || !@visible
 
         @parent.nil? || @parent.visible?
       end
 
-      # Dà al componente le sue dimensioni e lo ridisegna. Lo chiama il
-      # contenitore, che prima sposta il piano. Con 0 righe o 0 colonne
-      # nasconde il componente (e il focus passa al successivo).
+      # Gives the component its size and redraws it. The container calls it,
+      # after it has moved the plane. With 0 rows or 0 columns it hides the
+      # component (and the focus passes to the next one).
       #
-      # @param rows [Integer] righe, >= 0
-      # @param cols [Integer] colonne, >= 0
+      # @param rows [Integer] rows, >= 0
+      # @param cols [Integer] columns, >= 0
       # @return [self]
-      # @raise [TypeError, ArgumentError] se rows o cols non sono interi >= 0
-      # @raise [ClosedError] se il componente è chiuso
-      # @raise [Exception] l'eccezione del disegno
+      # @raise [TypeError, ArgumentError] if rows or cols is not an integer >= 0
+      # @raise [ClosedError] if the component is closed
+      # @raise [Exception] the exception of the drawing
       def layout(rows, cols)
         to_ptr
         Util.nonneg_int!(rows, "rows")
         Util.nonneg_int!(cols, "cols")
         if rows.zero? || cols.zero?
           @visible = false
-          @app.release_capture(self) # prima del resize: un callback di resize di un piano figlio può sollevare
+          @app.release_capture(self) # before the resize: a resize callback of a child plane can raise
           @plane.resize(1, 1) unless @plane.dims == [1, 1]
           @plane.move(OFFSCREEN, OFFSCREEN)
           @app.release_focus(self)
@@ -357,12 +358,12 @@ module Notcurses
         self
       end
 
-      # Cancella il piano e lo ridisegna dallo stato del componente. Su un
-      # componente nascosto non fa nulla.
+      # Erases the plane and redraws it from the state of the component. On a
+      # hidden component it does nothing.
       #
       # @return [self]
-      # @raise [ClosedError] se il componente è chiuso
-      # @raise [Exception] l'eccezione del disegno
+      # @raise [ClosedError] if the component is closed
+      # @raise [Exception] the exception of the drawing
       def redraw
         to_ptr
         return self unless @visible
@@ -372,27 +373,28 @@ module Notcurses
         self
       end
 
-      # Posizione del cursore del terminale quando il componente ha il focus.
+      # Position of the terminal cursor when the component has the focus.
       #
-      # @return [Array(Integer, Integer), nil] [riga, colonna] nel piano del
-      #   componente, o nil (cursore nascosto; default)
+      # @return [Array(Integer, Integer), nil] [row, column] in the plane of the
+      #   component, or nil (hidden cursor; default)
       def cursor = nil
 
-      # Chiude il componente: i figli, poi il piano. Il focus passa al
-      # componente successivo; il contenitore rifà il layout. Idempotente.
-      # Se un passo solleva (il ridisegno del componente che prende il focus,
-      # la chiusura di un figlio, il layout del contenitore) o esce con
-      # throw, gli altri passi continuano; close rilancia la prima eccezione.
+      # Closes the component: the children, then the plane. The focus passes to
+      # the next component; the container does the layout again. Idempotent. If
+      # a step raises (the redraw of the component that takes the focus, the
+      # close of a child, the layout of the container) or exits with throw, the
+      # other steps continue; close raises the first exception again.
       #
       # @return [nil]
-      # @raise [PlaneError] se notcurses segnala un errore alla distruzione
-      #   del piano (il componente risulta comunque chiuso)
-      # @raise [Exception] la prima eccezione dei passi: il componente e i
-      #   figli risultano comunque chiusi
+      # @raise [PlaneError] if notcurses reports an error when it destroys the
+      #   plane (the component counts as closed anyway)
+      # @raise [Exception] the first exception of the steps: the component and
+      #   the children count as closed anyway
       def close
         return nil if @closed
 
-        # ogni passo gira anche se uno prima solleva, con ogni eccezione, o esce con throw: conta la prima (ICH-459)
+        # each step runs even if an earlier one raises, with any exception, or exits with throw: the first one counts
+        # (ICH-459)
         Util.run_steps(
           -> { @app.release_focus(self) },
           -> { close_parts },
@@ -408,22 +410,22 @@ module Notcurses
 
       private
 
-      # Crea il piano del componente e lo aggiunge al contenitore, che rifà
-      # il layout. Va chiamato alla fine di initialize.
+      # Creates the plane of the component and adds the component to the
+      # container, which does the layout again. It must be called at the end of
+      # initialize.
       #
-      # @param parent [Container, App] contenitore; un'App solo per
-      #   {App#root} e per un {Dialog}
-      # @param size [Integer, nil] dimensione fissa lungo l'asse del
-      #   contenitore (righe in un contenitore verticale, colonne in uno
-      #   orizzontale), >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1
-      #   (default 1)
+      # @param parent [Container, App] container; an App only for {App#root} and
+      #   for a {Dialog}
+      # @param size [Integer, nil] fixed size along the axis of the container
+      #   (rows in a vertical container, columns in a horizontal one), >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
       # @return [void]
-      # @raise [ArgumentError] con size e weight insieme, o con un'App che ha
-      #   già la radice per un componente che non è un Dialog
-      # @raise [TypeError] se parent non è un Container o un'App
-      # @raise [ClosedError] se il contenitore o l'App sono chiusi
-      # @raise [Exception] l'eccezione del disegno: il componente è già chiuso
+      # @raise [ArgumentError] with size and weight together, or with an App
+      #   that already has the root for a component that is not a Dialog
+      # @raise [TypeError] if parent is not a Container or an App
+      # @raise [ClosedError] if the container or the App is closed
+      # @raise [Exception] the exception of the drawing: the component is
+      #   already closed
       def attach_component!(parent, size:, weight:)
         raise ArgumentError, "usa size: oppure weight:, non entrambi" if size && weight
 
@@ -446,7 +448,7 @@ module Notcurses
         else raise TypeError, "parent deve essere Notcurses::UI::Container o App, non #{parent.class}"
         end
         @plane = host.create_child(rows: 1, cols: 1, y: OFFSCREEN, x: OFFSCREEN)
-        @plane.set_base(egc: " ") # opaco: un Dialog copre quello che sta sotto
+        @plane.set_base(egc: " ") # opaque: a Dialog covers what is under it
         @ptr = @plane.to_ptr
         @closed = false
         @visible = false
@@ -456,10 +458,10 @@ module Notcurses
         end
       end
 
-      # Esegue il blocco; se il blocco solleva, chiude il componente (che
-      # esce dal contenitore e dall'App), rimette il focus dove era e
-      # propaga l'eccezione originale, anche se la chiusura fallisce.
-      # @param before [Array] stato del focus da rimettere ({App#focus_state})
+      # Runs the block; if the block raises, closes the component (which leaves
+      # the container and the App), puts the focus back where it was and
+      # propagates the original exception, even if the close fails.
+      # @param before [Array] state of the focus to restore ({App#focus_state})
       # @return [void]
       def close_on_error(before = @app.focus_state)
         yield
@@ -467,28 +469,29 @@ module Notcurses
         begin
           close
         rescue
-          nil # conta l'errore della creazione, non quello della pulizia
+          nil # the error of the creation counts, not the one of the cleanup
         end
         begin
           @app.restore_focus_state(before)
         rescue
-          nil # before non può più avere il focus (chiuso, nascosto o fuori dal dialogo)
+          nil # before can no longer have the focus (closed, hidden or outside the dialog)
         end
         raise e
       end
 
-      # Disegno del componente sul piano già cancellato.
+      # Drawing of the component on the plane, which is already erased.
       # @return [void]
       def draw
       end
 
-      # Chiude le parti del componente prima del piano (i figli di un Container).
+      # Closes the parts of the component before the plane (the children of a
+      # Container).
       # @return [void]
       def close_parts
       end
 
-      # Scrive str nella riga y, dalla colonna x, tagliato a cols colonne e
-      # allineato in quello spazio, con stile e colori attuali del piano.
+      # Writes str in row y, from column x, truncated to cols columns and
+      # aligned in that space, with the current style and colors of the plane.
       def put_text(y, str, x: 0, cols: @plane.dim_x - x, align: :left)
         line = Text.truncate(str, cols)
         return if line.empty?
@@ -501,9 +504,9 @@ module Notcurses
       rescue ArgumentError, PlaneError
         raise if line.nil? || line.ascii_only?
 
-        # i grapheme che notcurses 3.0.18 divide con un pezzo largo 0 (il keycap "1️⃣"), e gli EGC lunghi senza
-        # spazio nell'egcpool (PlaneError), diventano "?": serve al testo di LogView (byte grezzi); il testo degli
-        # altri componenti lo rifiuta già Text.check! (ICH-232)
+        # the graphemes that notcurses 3.0.18 splits with a piece 0 columns wide (the keycap "1️⃣"), and the long EGCs
+        # without space in the egcpool (PlaneError), become "?": the text of LogView (raw bytes) needs this; Text.check!
+        # already rejects such text in the other components (ICH-232)
         @plane.move_cursor(y, x)
         line.each_grapheme_cluster do |g|
           @plane.putstr(g)
