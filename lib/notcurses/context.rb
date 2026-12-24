@@ -200,7 +200,7 @@ module Notcurses
   # Effects on the process while the context is active: a notcurses thread reads
   # stdin (fd 0, set to O_NONBLOCK; do not read STDIN from Ruby), the terminal
   # is in cbreak mode, and {#close} discards the unread input. termtype: changes
-  # ENV['TERM'] permanently (the wrapper restores it only if the init fails).
+  # +ENV['TERM']+ permanently (the wrapper restores it only if the init fails).
   #
   # Split sequences: notcurses needs each escape sequence in a single read.
   # During the init the wrapper takes care of this (reassemble_replies: of
@@ -321,7 +321,7 @@ module Notcurses
     # true).
     #
     # @param termtype [String, nil] terminfo entry of the terminal; nil = the
-    #   TERM variable. notcurses writes it to ENV['TERM']
+    #   TERM variable. notcurses writes it to +ENV['TERM']+
     # @param output [String, ::FFI::Pointer, nil] where to write the frames: nil =
     #   the stdout of the libc (fd 1); String = a path opened with fopen("w")
     #   and closed by {#close}; ::FFI::Pointer = a FILE* opened by the caller,

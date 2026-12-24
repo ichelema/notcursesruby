@@ -46,7 +46,8 @@ module Notcurses
     # @param plane [Plane] plane on which the block writes: it still belongs to
     #   the caller (it is not destroyed); the wrapper turns on its scrolling
     # @param program [String] program to run, not empty
-    # @param args [Array<String>] arguments (argv[1..]); argv[0] is program
+    # @param args [Array<String>] arguments, that is +argv[1..]+; +argv[0]+ is
+    #   program
     # @param env [Hash{String => String}, nil] nil = the child inherits the
     #   environment; a Hash = the only environment of the child (like
     #   +execvpe+). If the Hash contains PATH, the search for program uses that

@@ -36,8 +36,8 @@
 # re-enters notcurses in the middle of the call. Without a scheduler nothing
 # changes. On Ruby 3.1, which has no Fiber.blocking, under a scheduler the block
 # runs in a new blocking Fiber: Fiber.current is another Fiber, the Fiber-local
-# values (Thread.current[:key]) of the caller are not visible, and a throw out
-# of the block becomes UncaughtThrowError instead of LocalJumpError.
+# values of the caller, like +Thread.current[:key]+, are not visible, and a
+# throw out of the block becomes UncaughtThrowError instead of LocalJumpError.
 #
 # @example
 #   require 'notcurses'
