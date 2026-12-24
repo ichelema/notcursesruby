@@ -257,7 +257,7 @@ RSpec.describe Notcurses::ProgBar do
 
     it "validates the arguments and rejects the stdplane and the plane of another widget" do
       plane = new_plane(1, 4)
-      expect { described_class.new("piano") }.to raise_error(TypeError)
+      expect { described_class.new("plane") }.to raise_error(TypeError)
       expect { described_class.new(plane, ul_channel: Notcurses::Channels.new) }.to raise_error(TypeError)
       expect { described_class.new(plane, br_channel: 2**32) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, retrograde: :yes) }.to raise_error(TypeError)
