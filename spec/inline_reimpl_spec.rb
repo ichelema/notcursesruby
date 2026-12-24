@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # Differential suite of the Ruby reimplementations of the 236 static inline functions and of the 12 function macros of

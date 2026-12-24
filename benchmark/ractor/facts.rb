@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/media/shim.c
 # frozen_string_literal: true
 
 # Study ICH-601: the facts about the Ractors that the design uses, tested on the

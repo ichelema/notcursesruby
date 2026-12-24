@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
 # Study ICH-601: an application of Notcurses::UI starts JOBS computing jobs and

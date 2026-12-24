@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # The Big Swallow (1901) by James Williamson, presented by Notcurses for Ruby.

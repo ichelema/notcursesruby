@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
 # Application of benchmark/gvl/scroll.rb (study ICH-611), in a child process:

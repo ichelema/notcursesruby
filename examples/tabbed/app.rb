@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/poc/tabbed.c
 # frozen_string_literal: true
 
 # Manual test of Notcurses::Tabbed on a real terminal:

@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/nckeys.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"

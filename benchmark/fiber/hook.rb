@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
 # Study ICH-600: does the hook Fiber::Scheduler#blocking_operation_wait (Ruby

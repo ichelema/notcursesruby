@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
 # Study ICH-600, final code of ICH-606: measures Notcurses::UI without tasks

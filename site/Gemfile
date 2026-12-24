@@ -1,6 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
-#
 # Gems of the documentation site (.github/workflows/docs.yml). A separate
 # Gemfile: yard-galtzo requires Ruby >= 3.2, and the CI installs the main
 # Gemfile also with Ruby 3.1.
