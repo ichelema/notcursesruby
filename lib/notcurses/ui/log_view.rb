@@ -30,10 +30,11 @@ module Notcurses
     # therefore, the plane still shows the earlier text: to read it updated call
     # {#redraw}, and what the handler writes on the plane after {#append} is
     # erased by the render. An error of the drawing propagates out of {App#run}.
-    # If run exits without a render (because of the exception of a handler, of a
-    # task that stops the loop before the first iteration, or of an {#append} in
-    # the ensure of a task, which runs when run exits), the view is redrawn at
-    # the first render of the next run. Outside run the drawing is immediate.
+    # If run exits without a render (because a handler raises an exception,
+    # because a task stops the loop before the first iteration, or because of an
+    # {#append} in the ensure of a task, which runs when run exits), the view is
+    # redrawn at the first render of the next run. Outside run the drawing is
+    # immediate.
     #
     # Threads: {#append} only from the thread of the loop; the reader thread
     # passes the data with {EventLoop#post}. Without queue_limit
