@@ -140,7 +140,8 @@ RSpec.describe Notcurses::Context do
 
     it "validates the options before it starts notcurses" do
       expect { NcHelpers.open_context(output: 42) }.to raise_error(TypeError)
-      expect { NcHelpers.open_context(output: ::FFI::Pointer::NULL) }.to raise_error(ArgumentError)
+      expect { NcHelpers.open_context(output: ::FFI::Pointer::NULL) }
+        .to raise_error(ArgumentError, /use nil for stdout/)
       expect { NcHelpers.open_context(output: "/no/such/path/out") }.to raise_error(Notcurses::InitError)
       expect { NcHelpers.open_context(loglevel: :noisy) }.to raise_error(ArgumentError)
       expect { NcHelpers.open_context(scrolling: "yes") }.to raise_error(TypeError)

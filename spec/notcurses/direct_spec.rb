@@ -214,7 +214,7 @@ RSpec.describe Notcurses::Direct do
     it "validates the options before it starts notcurses" do
       allow(ffi).to receive(:ncdirect_init).and_call_original
       expect { open_direct(output: 42) }.to raise_error(TypeError)
-      expect { open_direct(output: ::FFI::Pointer::NULL) }.to raise_error(ArgumentError)
+      expect { open_direct(output: ::FFI::Pointer::NULL) }.to raise_error(ArgumentError, /use nil for stdout/)
       expect { open_direct(termtype: 42) }.to raise_error(TypeError)
       expect { open_direct(core: "no") }.to raise_error(TypeError)
       expect { open_direct(drain_input: nil) }.to raise_error(TypeError)
