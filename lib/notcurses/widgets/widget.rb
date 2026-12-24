@@ -4,8 +4,8 @@
 
 module Notcurses
   # Common parts of the notcurses widgets (Selector, MultiSelector, Menu,
-  # Reader, Reel, Tabbed, Tree, Plot, ProgBar) and of the other C objects tied
-  # to a plane (FdPlane, Subprocess).
+  # Reader, Reel, Tabbed, Tree, Plot, ProgBar) and of the other objects tied to
+  # a plane (FdPlane, Subprocess).
   #
   # Lifecycle. A widget belongs to its {Context}, which closes it before
   # +notcurses_stop+ and before {Context#drop_planes} (with some widgets still
