@@ -5,10 +5,5 @@
 /coverage/
 /*.gem
 /.review-tmp/
-# clone locale dei sorgenti C (memory/conoscenza/ambiente.md)
+# clone locale dei sorgenti C
 /notcurses/
-
-CLAUDE_FABLE.md
-CLAUDE_GPT.md
-CLAUDE_OPUS.md
-CLAUDE_SONNET.md
