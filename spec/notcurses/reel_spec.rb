@@ -127,7 +127,7 @@ RSpec.describe Notcurses::Reel do
       plane = new_plane
       expect { described_class.new(plane, border_mask: 16) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, tablet_mask: -1) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, border_mask: [:upper]) }.to raise_error(ArgumentError, /side/)
+      expect { described_class.new(plane, border_mask: [:upper]) }.to raise_error(ArgumentError, /side :upper is not valid/)
       expect { described_class.new(plane, border_mask: "top") }.to raise_error(TypeError)
       expect { described_class.new(plane, focused_channels: "yellow") }.to raise_error(TypeError)
       expect { described_class.new(plane, infinite_scroll: 1) }.to raise_error(TypeError)
