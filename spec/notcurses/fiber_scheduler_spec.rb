@@ -4,13 +4,13 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-604: sotto un Fiber scheduler i callback chiamati da notcurses girano in
-# un contesto bloccante, così non si sospendono a metà della chiamata C.
+# ICH-604: under a Fiber scheduler the callbacks called by notcurses run in a
+# blocking context, so they are not suspended in the middle of the C call.
 RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
   include_context "con un contesto notcurses"
 
-  # Scheduler minimo: conta le chiamate a kernel_sleep e non sospende mai, così
-  # Fiber.schedule esegue il blocco fino in fondo.
+  # Minimal scheduler: it counts the calls to kernel_sleep and never suspends,
+  # so Fiber.schedule runs the block to the end.
   let(:scheduler_class) do
     Class.new do
       attr_reader :sleeps
@@ -40,11 +40,11 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     end
   end
 
-  # Fiber#blocking? è false in un Fiber non bloccante; Fiber.blocking esiste da Ruby 3.2.
+  # Fiber#blocking? is false in a non-blocking Fiber; Fiber.blocking exists since Ruby 3.2.
   let(:fiber_blocking_api) { Fiber.respond_to?(:blocking) }
 
-  # Esegue il blocco in un Fiber non bloccante sotto lo scheduler di prova.
-  # @return lo scheduler, con le chiamate a kernel_sleep contate
+  # Runs the block in a non-blocking Fiber under the test scheduler.
+  # @return the scheduler, with the calls to kernel_sleep counted
   def under_scheduler(&)
     scheduler = scheduler_class.new
     Fiber.set_scheduler(scheduler)
@@ -54,7 +54,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     Fiber.set_scheduler(nil)
   end
 
-  # Figlio dello stdplane; alla fine distrugge l'intera famiglia.
+  # Child of the stdplane; at the end it destroys the whole family.
   def with_parent
     parent = nc.stdplane.create_child(rows: 10, cols: 20)
     yield parent

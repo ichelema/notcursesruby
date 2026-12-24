@@ -6,14 +6,14 @@ require "timeout"
 require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Subprocess do
-  # ogni esempio usa processi e thread: un blocco del wrapper non deve fermare la suite
+  # each example uses processes and threads: a hang of the wrapper must not stop the suite
   around { |example| Timeout.timeout(20) { example.run } }
 
   def open_fds = NcHelpers.open_fd_count
 
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  # Queue#pop con un limite (Queue#pop(timeout:) richiede Ruby 3.2).
+  # Queue#pop with a limit (Queue#pop(timeout:) requires Ruby 3.2).
   def pop(queue, seconds = 5) = Timeout.timeout(seconds) { queue.pop }
 
   def wait_until(seconds = 5)
@@ -25,7 +25,7 @@ RSpec.describe Notcurses::Subprocess do
     end
   end
 
-  # true se il processo esiste ancora (anche zombie).
+  # true if the process still exists (even as a zombie).
   def process_exists?(pid)
     Process.kill(0, pid)
     true
@@ -33,7 +33,7 @@ RSpec.describe Notcurses::Subprocess do
     false
   end
 
-  # Output completo e stato di un comando: [output, status].
+  # Full output and status of a command: [output, status].
   def run_command(plane, *argv, **opts)
     out = +""
     done = Queue.new
@@ -80,13 +80,13 @@ RSpec.describe Notcurses::Subprocess do
       expect(status.exitstatus).to eq(3)
       wait_until { sub.done? }
       expect(sub.close).to equal(status)
-      expect(sub.close).to equal(status) # idempotente, restituisce ancora lo stato
+      expect(sub.close).to equal(status) # idempotent, it still returns the status
       expect(open_fds).to eq(before)
       expect(plane.contents(rows: 1)).to start_with("ciao")
     end
 
     it "il figlio legge da /dev/null, non dallo stdin del processo, e non eredita altri fd" do
-      # le spec girano con stdin su /dev/null: si controllano le opzioni passate a spawn
+      # the specs run with stdin on /dev/null: the check is on the options passed to spawn
       allow(Process).to receive(:spawn).and_call_original
       expect(Process).to receive(:spawn)
         .with(["cat", "cat"], hash_including(in: File::NULL, close_others: true)).and_call_original
@@ -94,7 +94,7 @@ RSpec.describe Notcurses::Subprocess do
       expect(out).to eq("")
       expect(status.exitstatus).to eq(0)
       sub.close
-      # ls apre 1 fd per leggere la cartella (GNU) o 2 (BSD, macOS): il riferimento è lo stesso ls con i soli 0, 1 e 2
+      # ls opens 1 fd to read the folder (GNU) or 2 (BSD, macOS): the reference is the same ls with only 0, 1 and 2
       list = ["sh", "-c", "ls #{NcHelpers::FD_DIR}"]
       baseline = IO.popen(list, in: File::NULL, err: File::NULL, close_others: true, &:read).split.size
       expect(baseline).to be_between(4, 5)
@@ -105,7 +105,7 @@ RSpec.describe Notcurses::Subprocess do
     end
 
     it "path: cerca nel PATH (execvp) oppure usa il percorso (execv)" do
-      out, status, sub = run_command(plane, "echo", "a b", "$HOME") # nessuna shell
+      out, status, sub = run_command(plane, "echo", "a b", "$HOME") # no shell
       expect([out, status.exitstatus]).to eq(["a b $HOME\n", 0])
       sub.close
       echo = ENV.fetch("PATH").split(":").map { |dir| File.join(dir, "echo") }.find { |f| File.executable?(f) }
@@ -126,7 +126,7 @@ RSpec.describe Notcurses::Subprocess do
       before = open_fds
       expect { described_class.new(plane, "/percorso/inesistente") { nil } }.to raise_error(Errno::ENOENT)
       expect(open_fds).to eq(before)
-      expect(plane).not_to be_scrolling # come il C: il piano si tocca solo dopo l'avvio
+      expect(plane).not_to be_scrolling # like the C code: the plane is touched only after the start
     end
 
     it "valida gli argomenti prima di avviare il processo" do
@@ -146,8 +146,8 @@ RSpec.describe Notcurses::Subprocess do
       expect { described_class.new(closed, "true") { nil } }.to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-789: plane.is_a?(Plane), env.nil?/env.is_a?(Hash), key.inspect sono codice dell'argomento; il puntatore del
-    # piano si legge con Util.ptr_of e l'Hash di env si copia con Util.hash!.
+    # ICH-789: plane.is_a?(Plane), env.nil?/env.is_a?(Hash), key.inspect are code of the argument; the pointer of the
+    # plane is read with Util.ptr_of, and the Hash of env is copied with Util.hash!.
     it "rifiuta plane, env e chiavi di env ospiti senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true, nil?: true)
       expect { described_class.new(liar, "true") { nil } }
@@ -173,8 +173,8 @@ RSpec.describe Notcurses::Subprocess do
       expect(sub.close).to be_a(Process::Status).or be_nil
     end
 
-    # ICH-789: Subprocess passa da FdPlane#start!, che attivava lo scrolling con plane.scrolling = true e chiamava
-    # to_ptr (e closed?) ridefiniti sul piano ricevuto; ora la chiamata C usa il puntatore di Util.ptr_of.
+    # ICH-789: Subprocess goes through FdPlane#start!, which enabled scrolling with plane.scrolling = true and called
+    # the to_ptr (and closed?) redefined on the received plane; now the C call uses the pointer of Util.ptr_of.
     it "new non chiama to_ptr né closed? ridefiniti sul piano" do
       calls = []
       plane.instance_variable_set(:@user_calls, calls)
@@ -204,7 +204,7 @@ RSpec.describe Notcurses::Subprocess do
       started = now
       status = sub.close
       expect(now - started).to be < 1
-      expect(status.termsig).to eq(9) # SIGKILL, come ncsubproc_destroy
+      expect(status.termsig).to eq(9) # SIGKILL, like ncsubproc_destroy
       expect(process_exists?(pid)).to be(false)
       expect(open_fds).to eq(before)
     end
@@ -238,7 +238,7 @@ RSpec.describe Notcurses::Subprocess do
       sub = described_class.new(plane, "sh", "-c", "sleep 3 & echo partito") { |_s, bytes| lines << bytes }
       expect(pop(lines)).to eq("partito\n")
       sleep 0.2
-      expect(sub).not_to be_done # sh è uscito, ma la pipe è ancora aperta
+      expect(sub).not_to be_done # sh has exited, but the pipe is still open
       started = now
       expect(sub.close.exitstatus).to eq(0)
       expect(now - started).to be < 1

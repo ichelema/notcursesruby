@@ -6,12 +6,12 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
-# Ciclo di vita degli oggetti del wrapper insieme: contesto, piani, pile,
-# visual, fotografie dei fade, GC, contesti esclusivi, uscita del processo.
+# Lifecycle of the wrapper objects together: context, planes, piles, visuals,
+# fade snapshots, GC, exclusive contexts, process exit.
 RSpec.describe "Ciclo di vita (integrazione)" do
   LIB = File.expand_path("../../lib", __dir__)
 
-  # Piani della pila di plane, contati con la navigazione dello z-order.
+  # Planes of the pile of plane, counted by walking the z-order.
   def pile_count(plane)
     count = 0
     cur = plane.pile_top
@@ -28,11 +28,11 @@ RSpec.describe "Ciclo di vita (integrazione)" do
 
   def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:, env: {"TERM" => "xterm-256color"})
 
-  # Inizio comune degli script figli: name è la funzione FFI che solleva
-  # Interrupt al ritorno, come Ruby consegna un SIGINT arrivato durante la
-  # chiamata C, quando $interrupt contiene :raise.
+  # Common start of the child scripts: name is the FFI function that raises
+  # Interrupt on return, the way Ruby delivers a SIGINT that arrived during the
+  # C call, when $interrupt contains :raise.
   def interrupt_prelude(name) = <<~RUBY
-    at_exit { puts "calls at exit=\#{$calls}" } # gira dopo l'at_exit del wrapper
+    at_exit { puts "calls at exit=\#{$calls}" } # runs after the at_exit of the wrapper
     require 'notcurses'
     $stdout.sync = true
     $calls = 0
@@ -89,7 +89,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     end
     NcHelpers.open_context do |nc|
       bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
-      nc.adopt(failing.new(nc)) # adottato dopo: si chiude per primo
+      nc.adopt(failing.new(nc)) # adopted later: it is closed first
       expect { nc.drop_planes }.to raise_error(SystemExit)
       expect(bar).to be_closed
       bar = Notcurses::ProgBar.new(nc.stdplane.create_child(rows: 1, cols: 10))
@@ -152,8 +152,8 @@ RSpec.describe "Ciclo di vita (integrazione)" do
   end
 
   it "un contesto lasciato aperto viene chiuso all'uscita del processo" do
-    # gli hook at_exit girano in ordine inverso: questo, registrato prima del
-    # require, gira dopo quello del wrapper
+    # the at_exit hooks run in reverse order: this one, registered before the
+    # require, runs after the one of the wrapper
     script = <<~RUBY
       at_exit { warn($nc.closed? ? 'chiuso' : 'aperto') }
       require 'notcurses'
@@ -232,7 +232,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
       rescue Interrupt
         puts "closed=#{planes.map(&:closed?).join(',')} generation grown=#{nc.generation > generation}"
       end
-      planes.last.close # il piano distrutto: senza invalidazione è un double free
+      planes.last.close # the destroyed plane: without the invalidation it is a double free
       planes.first.dims
       puts 'ancora usabile'
       nc.drop_planes
@@ -276,7 +276,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
       at_exit { puts "nipote active=#{Notcurses.active_context.inspect} calls=#{$calls}" unless Process.pid == $parent }
       require 'notcurses'
       $stdout.sync = true
-      # chiamate C che il close del nipote non deve fare
+      # C calls that the close of the grandchild must not make
       $calls = Hash.new(0)
       Notcurses::FFI.singleton_class.prepend(Module.new do
         def notcurses_stop(ptr) = super.tap { $calls[:notcurses_stop] += 1 }
@@ -291,8 +291,8 @@ RSpec.describe "Ciclo di vita (integrazione)" do
         klass.open(**opts, **extra) do
           t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           pid = fork
-          $calls.clear if pid.nil? # i conteggi copiati dal padre non contano
-          raise 'errore nel nipote' if pid.nil? # il nipote esce da open con il suo ensure, cioè close
+          $calls.clear if pid.nil? # the counts copied from the parent do not matter
+          raise 'errore nel nipote' if pid.nil? # the grandchild leaves open through its ensure, that is, close
           deadline = t0 + 3
           until (done = Process.wait2(pid, Process::WNOHANG))
             break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
@@ -325,7 +325,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
         d.flush
         d.putstr('PENDING_TOKEN')
         pid = fork
-        raise 'errore nel nipote' if pid.nil? # il nipote esce da open con il suo ensure, cioè close
+        raise 'errore nel nipote' if pid.nil? # the grandchild leaves open through its ensure, that is, close
         Process.wait(pid)
       end
       puts 'fine'
@@ -348,7 +348,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
         pid = fork
         if pid.nil?
           d.putstr('FROM_INTERMEDIATE')
-          inner = fork # il nipote e il figlio intermedio chiudono il Direct ereditato ed escono normalmente
+          inner = fork # the grandchild and the intermediate child close the inherited Direct and exit normally
           d.close
           Process.wait(inner) if inner
           exit 0
@@ -365,7 +365,7 @@ RSpec.describe "Ciclo di vita (integrazione)" do
     expect(status).to be_success, out
   end
 
-  # Ruby vieta Mutex#lock in un gestore trap: close deve liberare il registro lo stesso.
+  # Ruby forbids Mutex#lock in a trap handler: close must free the registry anyway.
   {"Notcurses::Context" => "**OPTS, suppress_banners: true", "Notcurses::Direct" => "**OPTS"}.each do |klass, args|
     it "#{klass}#close funziona dentro un gestore trap e libera il registro" do
       script = <<~RUBY

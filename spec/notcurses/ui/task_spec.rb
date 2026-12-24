@@ -4,18 +4,19 @@
 
 require_relative "../../support/nc_helpers"
 
-# rubocop:disable ThreadSafety/NewThread -- le spec provano stop e async da un altro thread e un pipe scritto da un thread
+# rubocop:disable ThreadSafety/NewThread -- the specs test stop and async from another thread and a pipe fed by a thread
 
-# ICH-607: EventLoop#async (anche App#async) crea un Task sopra lo scheduler
-# di run (ICH-606): il blocco attende I/O, sleep e code senza fermare il ciclo,
-# e il Task si ferma (stop), si attende (wait) e cede il ciclo (pass).
+# ICH-607: EventLoop#async (also App#async) creates a Task on top of the
+# scheduler of run (ICH-606): the block waits for I/O, sleep and queues without
+# stopping the loop, and the Task can be stopped (stop), can be waited for
+# (wait) and yields the loop (pass).
 RSpec.describe Notcurses::UI::Task do
   include_context "con un contesto notcurses"
 
   def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  # Ciclo con un timer di sicurezza: un risveglio mancato fa fallire l'esempio
-  # (:timeout) invece di bloccare la suite.
+  # Loop with a safety timer: a missed wake-up makes the example fail (:timeout)
+  # instead of hanging the suite.
   def new_loop(context = nc)
     ev = Notcurses::UI::EventLoop.new(context)
     ev.after(5) { ev.stop && (@timed_out = true) }
@@ -80,7 +81,7 @@ RSpec.describe Notcurses::UI::Task do
         ev.async { seen << :never }
       rescue Notcurses::Error => e
         error = e
-        ev.post { ev.async { seen << :posted && ev.stop } } # il consiglio del messaggio
+        ev.post { ev.async { seen << :posted && ev.stop } } # the advice of the message
       end
     end
     expect(run_loop(ev)).to eq(:stop)
@@ -172,7 +173,7 @@ RSpec.describe Notcurses::UI::Task do
         rescue Notcurses::Error => e
           results[:error] = e
         end
-        ev.async do # il consiglio del messaggio: attendere da un task
+        ev.async do # the advice of the message: wait from a task
           results[:advice] = worker.wait
           ev.stop
         end
@@ -330,7 +331,7 @@ RSpec.describe Notcurses::UI::Task do
           task.stop
         rescue Notcurses::Error => e
           error = e
-          ev.post do # il consiglio del messaggio
+          ev.post do # the advice of the message
             task.stop
             ev.stop
           end
@@ -348,7 +349,7 @@ RSpec.describe Notcurses::UI::Task do
     ev.post do
       inner = Notcurses::UI::EventLoop.new(nc)
       task = inner.async do
-        sleep 0.01 # non finisce durante i 0,1 s del run annidato
+        sleep 0.01 # does not finish during the 0.1 s of the nested run
         seen << :slept
         sleep 10
       ensure
@@ -368,7 +369,7 @@ RSpec.describe Notcurses::UI::Task do
     seen = []
     task = waiter = nil
     ev.post do
-      # da un Fiber che l'handler riprende con resume il task parte al giro successivo, che non arriva
+      # from a Fiber that the handler resumes with resume the task starts in the next iteration, which does not come
       task = Enumerator.new { |y| y << ev.async { seen << :never } }.next
       waiter = Thread.new { task.wait }
       sleep 0.01 until waiter.status == "sleep"
@@ -392,7 +393,7 @@ RSpec.describe Notcurses::UI::Task do
         sleep 10
       ensure
         seen << :ensure
-        sleep 0.01 # all'uscita di run questa attesa non finisce più
+        sleep 0.01 # on exit from run this wait no longer ends
         seen << :never
       end
       waiter = Thread.new { task.wait }
@@ -408,8 +409,8 @@ RSpec.describe Notcurses::UI::Task do
     waiter&.kill
   end
 
-  # Il thread del ciclo è quello di run, non quello che crea il task: prima
-  # del fix wait da un handler bloccava il processo, quindi un processo figlio.
+  # The thread of the loop is the one of run, not the one that creates the task:
+  # before the fix wait from a handler hung the process, hence a child process.
   it "un task creato da un altro thread prima di run: wait da un handler solleva Error, stop lo ferma" do
     script = <<~RUBY
       require "notcurses"
@@ -508,14 +509,14 @@ RSpec.describe Notcurses::UI::Task do
     expect(ret).to be_a(described_class)
   end
 
-  # Un flusso sempre pronto (/dev/zero) non fa mai attendere il task: senza
-  # pass il ciclo resta fermo nel task. Il figlio legge i tasti da un pipe sul fd 0.
+  # A stream that is always ready (/dev/zero) never makes the task wait: without pass the loop stays stopped in the
+  # task. The child reads the keys from a pipe on fd 0.
   it "con un flusso sempre pronto e pass, input e render continuano" do
     script = <<~RUBY
       require "notcurses"
       $stdout.sync = true
       keys_r, keys_w = IO.pipe
-      STDIN.reopen(keys_r) # notcurses legge i tasti dal fd 0
+      STDIN.reopen(keys_r) # notcurses reads the keys from fd 0
       opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: false }
       Notcurses::Context.open(**opts) do |nc|
         ev = Notcurses::UI::EventLoop.new(nc)

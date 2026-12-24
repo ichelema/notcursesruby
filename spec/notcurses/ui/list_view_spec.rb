@@ -61,12 +61,12 @@ RSpec.describe Notcurses::UI::ListView do
     expect(view.selected).to eq(3)
     app.dispatch(syn(Notcurses::Key::SCROLL_UP, y: y, x: x))
     expect(view.selected).to eq(2)
-    app.dispatch(syn(Notcurses::Key::SCROLL_DOWN, y: y, x: x)) # la rotella non ha rilascio: ogni passo conta
+    app.dispatch(syn(Notcurses::Key::SCROLL_DOWN, y: y, x: x)) # the wheel has no release: each step counts
     app.dispatch(syn(Notcurses::Key::SCROLL_DOWN, y: y, x: x))
     expect(view.selected).to eq(4)
     short = list(3, items: %w[solo])
     sy, sx = short.plane.abs_yx
-    expect(app.dispatch(syn(Notcurses::Key::BUTTON1, y: sy + 2, x: sx))).to be(false) # sotto l'ultima voce
+    expect(app.dispatch(syn(Notcurses::Key::BUTTON1, y: sy + 2, x: sx))).to be(false) # below the last item
     expect(app.focused).to equal(short)
   end
 

@@ -4,18 +4,18 @@
 
 require_relative "../support/nc_helpers"
 
-# Chiusura di Context, Direct e Visual mentre un'operazione del wrapper è in
-# corso: da un gestore trap che torna al codice interrotto (ICH-464) o da un
-# altro thread durante una chiamata C senza GVL (ICH-475). Ogni scenario gira
-# in un processo figlio con un timeout. Gli hook sul modulo FFI aprono la
-# finestra esatta e controllano l'ordine: una funzione C chiamata con un
-# puntatore già passato al suo distruttore fa uscire il figlio con 6, anche
-# quando l'use-after-free non andrebbe in crash.
+# Close of Context, Direct and Visual while a wrapper operation is in progress:
+# from a trap handler that returns to the interrupted code (ICH-464) or from
+# another thread during a C call without the GVL (ICH-475). Each scenario runs
+# in a child process with a timeout. The hooks on the FFI module open the exact
+# window and check the order: a C function called with a pointer already passed
+# to its destructor makes the child exit with 6, even when the use-after-free
+# would not crash.
 RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
   def mkv_path = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
 
-  # MALLOC_PERTURB_ riempie la memoria liberata: un use-after-free sfuggito
-  # agli hook va più spesso in crash.
+  # MALLOC_PERTURB_ fills the freed memory: a use-after-free that the hooks have
+  # missed crashes more often.
   def run_child(script, timeout: 20)
     NcHelpers.run_child(script, timeout:, env: {"TERM" => "xterm-256color", "MALLOC_PERTURB_" => "165"})
   end
@@ -28,9 +28,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     output
   end
 
-  # Inizio comune: $freed segna le radici e i visual passati al distruttore;
-  # use! fa uscire subito il figlio con 6 se il puntatore è già stato liberato.
-  # $stops conta gli stop delle radici.
+  # Common start: $freed marks the roots and the visuals passed to the
+  # destructor; use! makes the child exit at once with 6 if the pointer has
+  # already been freed. $stops counts the stops of the roots.
   def prelude = <<~RUBY
     require 'notcurses'
     $stdout.sync = true
@@ -48,7 +48,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       def notcurses_stop(nc) = ($stops += 1; $freed[nc.address] = true; super)
       def ncdirect_stop(n) = ($stops += 1; $freed[n.address] = true; super)
       def ncvisual_destroy(v) = (use!(v, :ncvisual_destroy); $freed[v.address] = true; super)
-      # malloc può riusare l'indirizzo di un oggetto liberato
+      # malloc can reuse the address of a freed object
       def notcurses_init(*) = super.tap { |p| $freed.delete(p.address) }
       def ncdirect_init(*) = super.tap { |p| $freed.delete(p.address) }
       def ncvisual_from_file(*) = super.tap { |p| $freed.delete(p.address) }
@@ -58,13 +58,12 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     MKV = #{mkv_path.inspect}
   RUBY
 
-  # Punti in cui un'eccezione asincrona può arrivare: le righe (:line) dei
-  # metodi scelti da target e il ritorno dei metodi C chiamati da quelle righe
-  # (:c_return, dove Ruby consegna le interruzioni). Con target che
-  # restituisce :c_return, di quel metodo solo i ritorni dei metodi C.
-  # record_points li conta in una prima esecuzione senza eccezioni;
-  # interrupt_at solleva Interrupt una volta, la n-esima volta che il punto
-  # viene raggiunto.
+  # Points at which an asynchronous exception can arrive: the lines (:line) of
+  # the methods chosen by target and the return of the C methods called from
+  # those lines (:c_return, where Ruby delivers the interrupts). When target
+  # returns :c_return, only the returns of the C methods of that method.
+  # record_points counts them in a first run without exceptions; interrupt_at
+  # raises Interrupt once, the n-th time that the point is reached.
   def interrupt_points = <<~RUBY
     def line_of(klass, meth, text)
       file, first = klass.instance_method(meth).source_location
@@ -119,13 +118,13 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           return unless $armed == where
 
           $armed = nil
-          Process.kill('USR1', Process.pid) # il gestore gira prima del ritorno di kill
+          Process.kill('USR1', Process.pid) # the handler runs before kill returns
         end
         Notcurses::FFI.singleton_class.prepend(Module.new do
           def notcurses_stdplane(nc) = (fire(:before); use!(nc, :notcurses_stdplane); super)
           def ncpile_render(n) = super.tap { fire(:between) }
           def ncpile_rasterize(n) = (use!($nc_ptr, :ncpile_rasterize); super.tap { fire(:after) })
-          # con release_gvl: true (default) e nessun altro thread, il frame lo scrive la gemella (ICH-609)
+          # with release_gvl: true (default) and no other thread, the twin function writes the frame (ICH-609)
           def ncpile_rasterize_nogvl(n) = (use!($nc_ptr, :ncpile_rasterize_nogvl); super.tap { fire(:after) })
         end)
         nc = nil
@@ -232,7 +231,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       it "#{mode}: un close durante l'attesa di un tasto dà ClosedError" do
         expect_exit(<<~RUBY)
           #{prelude}
-          keep_open, _w = IO.pipe # stdin aperto e vuoto: nessun evento, nessun EOF
+          keep_open, _w = IO.pipe # stdin open and empty: no event, no EOF
           STDIN.reopen(keep_open)
           root = #{(mode == "direct_get") ? "Notcurses::Direct.new(**OPTS)" : "Notcurses::Context.new(**OPTS, suppress_banners: true)"}
           trap('USR1') { root.close }
@@ -258,7 +257,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         begin
           v.stream(blitter: :ascii) do |_plane, _at|
             calls += 1
-            Process.kill('USR1', Process.pid) if calls == 2 # il gestore gira qui, dentro il callback
+            Process.kill('USR1', Process.pid) if calls == 2 # the handler runs here, inside the callback
             nil
           end
           exit 3
@@ -289,7 +288,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     it "trap { close; exit } durante un'operazione esce con il proprio stato e ferma notcurses una volta" do
       output = expect_exit(<<~RUBY, status: 7)
         #{prelude}
-        at_exit { puts "stops=\#{$stops}" } # gira prima dell'at_exit del wrapper
+        at_exit { puts "stops=\#{$stops}" } # runs before the at_exit of the wrapper
         Notcurses::FFI.singleton_class.prepend(Module.new do
           def ncpile_render(n) = super.tap { Process.kill('USR1', Process.pid) if $armed; $armed = false }
           def ncpile_rasterize(n) = (use!($nc_ptr, :ncpile_rasterize); super)
@@ -305,11 +304,11 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       expect(output).to include("stops=1")
     end
 
-    # Un'eccezione asincrona (un secondo Ctrl+C) può arrivare a ogni riga e al
-    # ritorno di ogni metodo C. interrupt_points la solleva una volta in ognuno
-    # di questi punti di close, di Guard e di release_native! fino alla
-    # chiamata dello stop esclusa: dopo, un close ripetuto ferma notcurses una
-    # sola volta e libera il registro.
+    # An asynchronous exception (a second Ctrl+C) can arrive at every line and
+    # on return from every C method. interrupt_points raises it once at each of
+    # these points of close, of Guard and of release_native!, up to but not
+    # including the call of the stop: afterwards, a repeated close stops
+    # notcurses only once and frees the registry.
     {
       "Context" => ["Notcurses::Context.new(**CTX_OPTS)", "stop_notcurses(@ptr)"],
       "Direct" => ["Notcurses::Direct.new(**OPTS)", "FFI.ncdirect_stop(@ptr)"]
@@ -324,7 +323,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
             if t.path.end_with?('/notcurses/guard.rb')
               %i[defer settle_if_idle settle].include?(t.method_id)
             elsif t.defined_class == KLASS
-              # mute_stdout! (Direct, ICH-222): il fd 1 su /dev/null durante lo stop
+              # mute_stdout! (Direct, ICH-222): fd 1 on /dev/null during the stop
               %i[close mute_stdout!].include?(t.method_id) ||
                 (t.method_id == :release_native! && t.lineno < STOP_LINE)
             end
@@ -366,8 +365,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           if t.path.end_with?('/notcurses/guard.rb')
             %i[defer settle_if_idle settle running_here?].include?(t.method_id)
           elsif t.defined_class == Notcurses::Visual
-            # di visual_guard solo i ritorni dei metodi C: Ruby consegna un'interruzione all'uscita del blocco,
-            # prima dell'ensure, non all'inizio della sua prima riga
+            # for visual_guard only the returns of the C methods: Ruby delivers an interrupt at the exit of the block,
+            # before the ensure, not at the start of its first line
             next :c_return if t.method_id == :visual_guard
 
             t.method_id == :close || (t.method_id == :release_native! && t.lineno < DESTROY_LINE)
@@ -377,7 +376,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         actions = {
           'close' => ->(v) { v.close },
           'close dentro decode' => ->(v) { $close_inside = -> { v.close }; v.decode },
-          # ICH-682: la distruzione rinviata dall'uscita del pin di un metodo che non è decode
+          # ICH-682: the destruction deferred by the exit of the pin of a method that is not decode
           'close dentro dims' => ->(v) { $close_inside_geom = -> { v.close }; v.dims }
         }
         bad = []
@@ -403,10 +402,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
   end
 
   describe "chiusura da un altro thread durante una chiamata C senza GVL (ICH-475)" do
-    # Il thread entra nell'operazione e resta nella "chiamata C" (uno sleep con
-    # le interruzioni rinviate, come una chiamata FFI blocking) mentre il thread
-    # principale chiude; poi l'operazione chiama il C vero.
-    # $in_window contiene i puntatori che il thread sta usando nella finestra.
+    # The thread enters the operation and stays in the "C call" (a sleep with
+    # the interrupts deferred, like a blocking FFI call) while the main thread
+    # closes; then the operation calls the real C function. $in_window holds the
+    # pointers that the thread is using in the window.
     def thread_prelude = <<~RUBY
       $inside = Queue.new
       def window(*ptrs, what)
@@ -419,10 +418,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     RUBY
 
-    # All'uscita Ruby termina il thread anche dentro la finestra, mentre una
-    # chiamata C vera continua: questo at_exit, registrato prima di quello del
-    # wrapper, gira subito dopo e controlla che non abbia liberato i puntatori
-    # in uso.
+    # At exit Ruby terminates the thread even inside the window, while a real C
+    # call continues: this at_exit, registered before the one of the wrapper,
+    # runs right after it and checks that it has not freed the pointers in use.
     def exit_check = <<~RUBY
       at_exit do
         if $in_window&.any? { |p| $freed[p.address] }
@@ -628,9 +626,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Il repro della issue, con i tempi veri della chiamata C senza GVL: prima
-    # del fix 1 uscita su 60 era un SIGSEGV, quindi è una spec di regressione;
-    # le spec qui sopra aprono la finestra in modo deterministico.
+    # The repro of the issue, with the real timing of the C call without the
+    # GVL: before the fix 1 exit out of 60 was a SIGSEGV, so it is a regression
+    # spec; the specs above open the window in a deterministic way.
     it "il repro della issue (exit con un thread dentro decode_loop) esce con 0 in 20 corse su 20" do
       script = <<~RUBY
         require 'notcurses'
@@ -644,10 +642,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     end
   end
 
-  # Per ICH-540, dopo il prelude: $log registra l'ordine delle chiamate C, fire
-  # manda USR1 al proprio pid dal punto armato in $armed (il gestore gira prima
-  # del ritorno di kill), e un piano o un widget passato al suo distruttore che
-  # torna al C fa uscire il figlio con 6 (use! del prelude).
+  # For ICH-540, after the prelude: $log records the order of the C calls, fire
+  # sends USR1 to its own pid from the point armed in $armed (the handler runs
+  # before kill returns), and a plane or a widget passed to its destructor that
+  # goes back to the C code makes the child exit with 6 (use! of the prelude).
   def plane_hooks = <<~RUBY
     $log = []
     $armed = nil
@@ -671,9 +669,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
   RUBY
 
   describe "gestore trap che chiude un piano o un widget durante un'operazione (ICH-540)" do
-    # dims interrotta prima della chiamata C da un gestore che chiude l'oggetto:
-    # dims restituisce il suo valore, la chiamata dopo solleva ClosedError, e
-    # il distruttore arriva dopo la chiamata C
+    # dims interrupted before the C call by a handler that closes the object:
+    # dims returns its value, the next call raises ClosedError, and the
+    # destructor comes after the C call
     {
       "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 3)", "target.close", "[2, 3]",
         :ncplane_destroy],
@@ -689,7 +687,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           #{plane_hooks}
           #{setup}
           trap('USR1') { #{close} }
-          $log.clear # la creazione dei piani chiama già ncplane_dim_yx
+          $log.clear # the creation of the planes already calls ncplane_dim_yx
           $armed = :dim
           dims = target.dims
           begin
@@ -751,7 +749,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         dims = target.dims
         warn "errore: \#{err&.message} log=\#{$log.inspect}"
         ok = err && dims == [2, 3] && target.dims == [2, 3] && !$log.include?(:ncplane_destroy)
-        # il consiglio del messaggio: il gestore segna la richiesta, drop_planes gira dopo l'operazione
+        # the advice of the message: the handler records the request, drop_planes runs after the operation
         want = false
         trap('USR1') { want = true }
         $armed = :dim
@@ -771,15 +769,15 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           nc.drop_planes
           seen = [bar.closed?, $log.count(:ncprogbar_destroy)]
         end
-        Process.kill('USR1', Process.pid) # nessuna operazione in corso
+        Process.kill('USR1', Process.pid) # no operation in progress
         nc.stdplane.dims
         nc.close
         exit(seen == [true, 1] && $log.count(:ncprogbar_destroy) == 1 ? 0 : 4)
       RUBY
     end
 
-    # Il gestore arriva dentro il distruttore e chiude lo stesso oggetto: una
-    # sola distruzione
+    # The handler arrives inside the destructor and closes the same object: only
+    # one destruction
     {
       "Plane#close" => ["target = nc.stdplane.create_child(rows: 2, cols: 2)", "target.close", :destroy,
         "target.close", "$log.count(:ncplane_destroy) == 1 && target.closed?"],
@@ -846,10 +844,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       output = expect_exit(<<~RUBY, status: 7)
         #{prelude}
         #{plane_hooks}
-        at_exit { puts "log=\#{$log.inspect}" } # gira prima dell'at_exit del wrapper
+        at_exit { puts "log=\#{$log.inspect}" } # runs before the at_exit of the wrapper
         target = nc.stdplane.create_child(rows: 2, cols: 2)
         trap('USR1') { target.close; exit 7 }
-        $log.clear # la creazione del piano chiama già ncplane_dim_yx
+        $log.clear # the creation of the plane already calls ncplane_dim_yx
         $armed = :dim
         target.dims
         exit 3
@@ -877,11 +875,11 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Una chiamata rimasta in coda (simulata: per esempio dopo un'eccezione
-    # asincrona fra l'esecuzione e l'uscita dalla coda), rieseguita da un
-    # gestore a riposo con un altro thread in un'operazione: la riesecuzione
-    # usa la chiusura immediata e non si rimette in coda all'infinito (review
-    # della PR #66, finding 6)
+    # A call left in the queue (simulated: for example after an asynchronous
+    # exception between the run and the removal from the queue), run again by an
+    # idle handler with another thread in an operation: the new run uses the
+    # immediate close and does not queue itself again forever (review of PR #66,
+    # finding 6)
     it "una chiamata rimasta, rieseguita in un gestore a riposo con un altro thread in un'operazione, distrugge subito" do
       expect_exit(<<~RUBY, timeout: 10)
         #{prelude}
@@ -899,7 +897,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         seen = nil
         trap('USR1') do
           later << kept
-          nc.stdplane.dims # l'uscita di questa operazione riesegue la chiamata
+          nc.stdplane.dims # the exit of this operation runs the call again
           seen = [target.closed?, later.size]
         end
         Process.kill('USR1', Process.pid)
@@ -911,9 +909,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # La chiamata rinviata appartiene al Fiber dell'operazione interrotta: le
-    # operazioni degli altri Fiber non la eseguono (review della PR #66,
-    # finding 4)
+    # The deferred call belongs to the Fiber of the interrupted operation: the
+    # operations of the other Fibers do not run it (review of PR #66, finding 4)
     it "Enumerator su Visual#stream interrotto prima del callback: il close aspetta la fine dello stream" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -943,10 +940,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Ruby 3.1 con un Fiber scheduler: Guard.exclusive esegue la chiamata C in
-    # un Fiber bloccante nuovo, sulla cui pila non c'è la run dell'operazione
-    # (review della PR #66, finding 5). Dalla 3.2 il Fiber è lo stesso, e la
-    # spec passa anche senza il fix.
+    # Ruby 3.1 with a Fiber scheduler: Guard.exclusive runs the C call in a new
+    # blocking Fiber, whose stack does not have the run of the operation (review
+    # of PR #66, finding 5). Since 3.2 the Fiber is the same, and the spec
+    # passes also without the fix.
     it "un close dal gestore durante render_pile sotto un Fiber scheduler si rinvia alla fine del render" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -979,11 +976,11 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Ruby 3.1 con un Fiber scheduler: anche il callback chiamato dal C gira in
-    # un Fiber bloccante nuovo (Util.guard), e la parte del callback di Tree
-    # fuori da callback_scope (prepare_item) non vedeva la run di
-    # Tree#redraw (review della PR #66, round 2, finding 1). Dalla 3.2 la spec
-    # passa anche senza il fix.
+    # Ruby 3.1 with a Fiber scheduler: the callback called by the C code also
+    # runs in a new blocking Fiber (Util.guard), and the part of the Tree
+    # callback outside callback_scope (prepare_item) did not see the run of
+    # Tree#redraw (review of PR #66, round 2, finding 1). Since 3.2 the spec
+    # passes also without the fix.
     it "un close dal gestore nel callback di Tree#redraw sotto un Fiber scheduler si rinvia alla fine del redraw" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1020,10 +1017,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Il controllo dei widget aperti di family_destroy avviene alla
-    # riesecuzione: un close del widget nello stesso gestore, anche lui
-    # rinviato, conta (il consiglio «chiudi prima il widget»; review della PR
-    # #66, finding 3)
+    # The check of family_destroy for open widgets happens when the call is run
+    # again: a close of the widget in the same handler, deferred as well, counts
+    # (the advice "close the widget first"; review of PR #66, finding 3)
     it "gestore { bar.close; parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1049,9 +1045,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Con il contesto in chiusura il close rieseguito non fa niente: il widget
-    # resta fra i figli, e lo stop lo distrugge prima di notcurses_stop
-    # (review della PR #66, finding 2)
+    # While the context is closing, the close that is run again does nothing:
+    # the widget stays among the children, and the stop destroys it before
+    # notcurses_stop (review of PR #66, finding 2)
     it "gestore { bar.close; nc.close } con un altro thread in un'operazione: un ncprogbar_destroy, prima dello stop" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1073,10 +1069,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Un metodo di Tabbed, Tree o Reel è una sola operazione: il gestore che
-    # chiude il widget nella chiamata C del metodo, o in un suo passo interno
-    # (Plane#dims), rinvia la distruzione alla fine del metodo (review della
-    # PR #66, finding 1)
+    # A method of Tabbed, Tree or Reel is a single operation: the handler that
+    # closes the widget in the C call of the method, or in one of its inner
+    # steps (Plane#dims), defers the destruction to the end of the method
+    # (review of PR #66, finding 1)
     tabbed = "w = Notcurses::Tabbed.new(nc.stdplane.create_child(rows: 4, cols: 20))\nw.add('a') { |_t, _c| }"
     tabbed_hooks = "def nctabbed_redraw(p) = (fire(:redraw); use!(p, :nctabbed_redraw); $log << :redraw; super)\n" \
                    "def nctabbed_destroy(p) = (destroyed!(p, :nctabbed_destroy); super)"
@@ -1121,9 +1117,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # Un Fiber sospeso nel blocco di un tablet tiene in corso l'operazione di
-    # Reel#redraw, come un callback C: lo stop resta rinviato, e la ripresa lo
-    # completa (YARD di Context#close)
+    # A Fiber suspended in the block of a tablet keeps the operation of
+    # Reel#redraw in progress, like a C callback: the stop stays deferred, and
+    # the resume completes it (YARD of Context#close)
     it "Enumerator sul blocco di un tablet di Reel: lo stop resta rinviato, la ripresa lo completa" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1146,8 +1142,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     end
   end
 
-  # Per ICH-541, dopo il prelude: ogni funzione ncdirect* chiamata con un
-  # puntatore già passato a ncdirect_stop fa uscire il figlio con 6.
+  # For ICH-541, after the prelude: each ncdirect* function called with a
+  # pointer already passed to ncdirect_stop makes the child exit with 6.
   def direct_hooks = <<~RUBY
     Notcurses::FFI.singleton_class.prepend(Module.new do
       Notcurses::FFI.singleton_methods.grep(/\\Ancdirect/).each do |name|
@@ -1183,7 +1179,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
 
     it "Enumerator su Direct#stream lasciato a metà: l'hook at_exit ferma notcurses" do
       output = expect_exit(<<~RUBY)
-        at_exit { puts "stops=\#{$stops}" } # registrato prima del require: gira dopo l'hook del wrapper
+        at_exit { puts "stops=\#{$stops}" } # registered before the require: it runs after the hook of the wrapper
         #{prelude}
         #{direct_hooks}
         d = Notcurses::Direct.new(**OPTS)
@@ -1234,7 +1230,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         d = Notcurses::Direct.new(**OPTS)
         armed = true
         begin
-          # il raster dello stesso frame solleva ClosedError: il blocco non gira, lo stop avviene all'uscita del frame
+          # the raster of the same frame raises ClosedError: the block does not run, the stop happens at the exit of the
+          # frame
           d.stream(MKV) { log << [:block, $stops] }
           exit 3
         rescue Notcurses::ClosedError
@@ -1296,8 +1293,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Limite residuo: il blocco di Visual#stream gira in un callback C, e dopo
-    # il callback il C usa ancora il contesto (ffmpeg.c:513-548)
+    # Remaining limit: the block of Visual#stream runs in a C callback, and
+    # after the callback the C code still uses the context (ffmpeg.c:513-548)
     it "Enumerator sul blocco di Visual#stream: lo stop resta rinviato, la ripresa lo completa" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1318,16 +1315,16 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     end
   end
 
-  # ICH-668: un gestore trap che chiude il visual durante un'operazione che lo
-  # usa, e poi chiama decode, decode_loop o stream, non lo fa distruggere
-  # dall'uscita di visual_guard: la distruzione resta all'uscita
-  # dell'operazione più esterna.
+  # ICH-668: a trap handler that closes the visual during an operation that uses
+  # it, and then calls decode, decode_loop or stream, does not make the exit of
+  # visual_guard destroy it: the destruction stays at the exit of the outermost
+  # operation.
   describe "gestore trap che chiude il visual e chiama decode, decode_loop o stream (ICH-668)" do
-    # Il gestore gira al ritorno di ncvisual_resize_noninterpolative (a rotate
-    # restano la lettura dei campi privati e put_bytes) o subito prima di
-    # ncvisual_blit. ncvisual_destroy con un'operazione in corso fa uscire il
-    # figlio con 6 prima di liberare il visual: anche senza il fix il puntatore
-    # non viene usato dopo il rilascio.
+    # The handler runs on return from ncvisual_resize_noninterpolative (rotate
+    # still has to read the private fields and call put_bytes) or right before
+    # ncvisual_blit. ncvisual_destroy with an operation in progress makes the
+    # child exit with 6 before it frees the visual: even without the fix the
+    # pointer is not used after the release.
     ops = {
       "rotate" => ["def ncvisual_resize_noninterpolative(v, *rest) = super.tap { fire }",
         "v.rotate(Math::PI / 2)", :write],
@@ -1348,7 +1345,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
 
               $armed = false
               $watch = true
-              Process.kill('USR1', Process.pid) # il gestore gira prima del ritorno di kill
+              Process.kill('USR1', Process.pid) # the handler runs before kill returns
             end
             Notcurses::FFI.singleton_class.prepend(Module.new do
               #{hook}
@@ -1383,9 +1380,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # Fuori da un'operazione esterna la distruzione resta all'uscita di stream,
-    # nel suo thread, anche con un'operazione in corso in un altro thread: la
-    # Guard.run di stream non conta come operazione esterna.
+    # Outside an outer operation the destruction stays at the exit of stream, in
+    # its thread, even with an operation in progress in another thread: the
+    # Guard.run of stream does not count as an outer operation.
     it "Visual#close durante Visual#stream distrugge il visual al ritorno, anche con un'operazione di un altro thread" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1394,7 +1391,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         Notcurses::FFI.singleton_class.prepend(Module.new do
           def ncvisual_stream(nc, v, *rest)
             $inside << true
-            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # la chiamata C senza GVL
+            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # the C call without the GVL
             super
           end
           def ncvisual_destroy(v) = ($destroyed[v.address] = Thread.current; super)
@@ -1422,10 +1419,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Review di ICH-668 (finding 2): dentro un'altra operazione del thread la
-    # distruzione va in coda anche se l'operazione esterna non usa il visual
-    # chiuso (decode di v2 nel blocco di v1.stream, close da un altro thread
-    # durante la decodifica): avviene all'uscita di v1.stream (YARD di close).
+    # Review of ICH-668 (finding 2): inside another operation of the thread the
+    # destruction is queued even if the outer operation does not use the closed
+    # visual (decode of v2 in the block of v1.stream, close from another thread
+    # during the decoding): it happens at the exit of v1.stream (YARD of close).
     it "Visual#decode nel blocco di stream di un altro visual: il close da un altro thread aspetta lo stream" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1435,7 +1432,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
           def ncvisual_decode(v)
             return super unless v.address == $v2
             $inside << true
-            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # la chiamata C senza GVL
+            Thread.handle_interrupt(Object => :never) { sleep 0.3 } # the C call without the GVL
             super
           end
           def ncvisual_destroy(v) = ($destroyed << v.address; super)
@@ -1461,13 +1458,13 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
     end
   end
 
-  # ICH-682: un close che arriva mentre un'operazione usa il visual, da un
-  # Fiber o da un thread creato dal gestore trap (la cui pila non ha la run
-  # interrotta) o dal gestore mentre un altro thread usa il visual, lascia la
-  # distruzione all'uscita dell'operazione. Il gestore gira dentro la chiamata
-  # C dell'operazione, prima dell'ultimo uso del puntatore; ncvisual_destroy
-  # del visual bersaglio con un'operazione in corso fa uscire il figlio con 6
-  # prima di liberarlo.
+  # ICH-682: a close that arrives while an operation uses the visual, from a
+  # Fiber or a thread created by the trap handler (whose stack does not have the
+  # interrupted run) or from the handler while another thread uses the visual,
+  # leaves the destruction to the exit of the operation. The handler runs inside
+  # the C call of the operation, before the last use of the pointer;
+  # ncvisual_destroy of the target visual with an operation in progress makes
+  # the child exit with 6 before it frees the visual.
   describe "gestore trap che chiude il visual da un Fiber o da un thread nuovo, o mentre un altro thread lo usa (ICH-682)" do
     ops = {
       "rotate" => ["def ncvisual_resize_noninterpolative(v, *rest) = super.tap { fire }",
@@ -1483,9 +1480,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       "Enumerator#next" => ->(body) { "Enumerator.new { |y| #{body}; y << nil }.next" }
     }
 
-    # hook e action: la riga di ops; handler: corpo del gestore; worker:
-    # l'operazione gira in un thread non principale, che manda il segnale e
-    # aspetta la fine del gestore.
+    # hook and action: the entry of ops; handler: body of the handler; worker:
+    # the operation runs in a thread that is not the main one, which sends the
+    # signal and waits for the end of the handler.
     def script(hook, action, handler, worker: false)
       <<~RUBY
         #{prelude}
@@ -1498,8 +1495,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
 
           $armed = false
           $watch = true
-          Process.kill('USR1', Process.pid) # il gestore gira nel thread principale
-          $handled.pop if #{worker} # il worker riprende dopo la fine del gestore
+          Process.kill('USR1', Process.pid) # the handler runs in the main thread
+          $handled.pop if #{worker} # the worker resumes after the end of the handler
         end
         Notcurses::FFI.singleton_class.prepend(Module.new do
           #{hook}
@@ -1530,7 +1527,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Chiamata nel gestore che registra se è riuscita o ha sollevato ClosedError.
+    # Call in the handler that records whether it succeeded or raised
+    # ClosedError.
     def call_body(call)
       "begin; #{call}; $log << :eseguita; rescue Notcurses::ClosedError; $log << :closed_error; end"
     end
@@ -1574,12 +1572,13 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
   end
 
   describe "piano o widget chiuso da un Fiber o da un thread nuovo del gestore, o da un altro thread (ICH-725)" do
-    # Dopo plane_hooks. $using conta le chiamate C in corso su un piano: un
-    # distruttore che parte intanto fa uscire il figlio con 6, prima del C.
-    # Guard.busy qui non serve: la distruzione a riposo gira dentro la Guard.run
-    # della forma immediata. $in_use è un blocco eseguito una volta dentro la
-    # prima chiamata C; $worker_fire fa mandare il segnale a un thread non
-    # principale, che riprende dopo la fine del gestore ($handled).
+    # After plane_hooks. $using counts the C calls in progress on a plane: a
+    # destructor that starts in the meantime makes the child exit with 6, before
+    # the C call. Guard.busy is of no use here: the idle destruction runs inside
+    # the Guard.run of the immediate form. $in_use is a block run once inside
+    # the first C call; $worker_fire makes a thread that is not the main one
+    # send the signal, and that thread resumes after the end of the handler
+    # ($handled).
     def idle_hooks = <<~RUBY
       $using = 0
       $in_use = nil
@@ -1593,7 +1592,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         end
         if $worker_fire && !Thread.current.equal?(Thread.main)
           $worker_fire = false
-          Process.kill('USR1', Process.pid) # il gestore gira nel thread principale
+          Process.kill('USR1', Process.pid) # the handler runs in the main thread
           $handled.pop
         end
         yield
@@ -1629,9 +1628,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       "Thread.new { }.join" => ->(body) { "Thread.new { #{body} }.join" }
     }
 
-    # dims del thread principale interrotta prima della chiamata C: il
-    # distruttore arriva dopo la chiamata C, una volta, e fino ad allora
-    # l'oggetto risulta aperto
+    # dims of the main thread interrupted before the C call: the destructor
+    # comes after the C call, once, and until then the object appears open
     targets.each do |name, (setup, close, dims, destroy)|
       launchers.each do |launcher, wrap|
         it "#{name} dal gestore con #{launcher}: la distruzione avviene dopo l'operazione interrotta" do
@@ -1645,7 +1643,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
               #{wrap.call(close)}
               seen = target.closed?
             end
-            $log.clear # la creazione dei piani chiama già ncplane_dim_yx
+            $log.clear # the creation of the planes already calls ncplane_dim_yx
             $armed = :dim
             dims = target.dims
             begin
@@ -1708,7 +1706,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         RUBY
       end
 
-      # la richiesta a riposo non passa davanti a quella del gestore (ICH-540)
+      # the idle request does not overtake the one of the handler (ICH-540)
       it "gestore { bar.close; #{launcher} con parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
         output = expect_exit(<<~RUBY)
           #{prelude}
@@ -1801,9 +1799,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # Un'eccezione asincrona al ritorno del distruttore C: il wrapper risulta
-    # già chiuso, e il lavoro rimasto in coda non chiama il distruttore una
-    # seconda volta (la seconda chiamata fa uscire il figlio con 6, prima del C)
+    # An asynchronous exception on return from the C destructor: the wrapper
+    # already appears closed, and the job left in the queue does not call the
+    # destructor a second time (the second call makes the child exit with 6,
+    # before the C call)
     {
       "Plane#close" => ["target.close", :ncplane_destroy],
       "Plane#family_destroy" => ["target.family_destroy", :ncplane_family_destroy]
@@ -1843,8 +1842,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # l'errore dell'ultima chiamata di later non lascia in coda un lavoro a
-    # riposo già eseguibile
+    # the error of the last call of later does not leave in the queue an idle
+    # job that can already run
     it "gestore { family_destroy con un widget aperto; Fiber.new { altro.close }.resume }: l'altro piano si chiude" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1871,8 +1870,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # le due code rispettano l'ordine delle richieste: il widget chiesto prima
-    # a riposo, poi la famiglia chiesta dal gestore
+    # the two queues respect the order of the requests: the widget, requested
+    # first as an idle job, then the family, requested by the handler
     launchers.each do |launcher, wrap|
       it "gestore { #{launcher} con bar.close; parent.family_destroy }: nessun errore, il widget e poi la famiglia" do
         output = expect_exit(<<~RUBY)
@@ -1903,8 +1902,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         expect(output).not_to include("chiusura rinviata fallita")
       end
 
-      # tre richieste alternate fra le due code, e un close ripetuto: l'ordine
-      # resta quello delle richieste (seconda review della PR #78)
+      # three requests that alternate between the two queues, and a repeated
+      # close: the order stays the one of the requests (second review of PR #78)
       {
         "other.close; #{launcher} con bar.close; parent.family_destroy" =>
           ["other.close", wrap.call("bar.close"), "parent.family_destroy"],
@@ -1942,9 +1941,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # Un'eccezione asincrona durante la pulizia dei wrapper, dopo il
-    # distruttore C: i wrapper sono già chiusi, e il lavoro rimasto in coda
-    # non chiede altro lavoro al C (seconda review della PR #78)
+    # An asynchronous exception during the cleanup of the wrappers, after the C
+    # destructor: the wrappers are already closed, and the job left in the queue
+    # does not ask the C code for more work (second review of PR #78)
     it "Plane#family_destroy a riposo interrotto durante la pulizia dei wrapper: tutta la famiglia è chiusa" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -1982,8 +1981,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         end
         closed = [target, *kids].map(&:closed?)
         warn "interrupted=\#{interrupted} closed=\#{closed.inspect} calls=\#{$calls}"
-        # prima di un'altra operazione, e senza at_exit: con un wrapper rimasto aperto il lavoro in coda
-        # chiederebbe al C i discendenti di un piano liberato (regola 11)
+        # before another operation, and without at_exit: with a wrapper left open the queued job would ask the C code
+        # for the descendants of a freed plane (rule 11)
         exit!(4) unless interrupted && closed.all?
         nc.stdplane.dims
         nc.stdplane.dims
@@ -1992,10 +1991,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # Un'eccezione asincrona prima del distruttore C, mentre family_destroy
-    # marca chiusi i discendenti: il C non è partito, nessun wrapper resta
-    # chiuso su un piano vivo, e la distruzione ripetuta chiude tutta la
-    # famiglia e pulisce il registro (terza review della PR #78)
+    # An asynchronous exception before the C destructor, while family_destroy
+    # marks the descendants closed: the C code has not started, no wrapper stays
+    # closed on a live plane, and the repeated destruction closes the whole
+    # family and cleans the registry (third review of PR #78)
     {
       "chiamato direttamente" => ["target.family_destroy", "target.family_destroy"],
       "a riposo" => [<<~CALL.chomp, "nc.stdplane.dims"]
@@ -2046,9 +2045,10 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       end
     end
 
-    # Limite scritto nello YARD di Plane#family_destroy: con un altro thread
-    # dentro un'operazione il close del widget chiesto prima da un Fiber nuovo
-    # aspetta quel thread, la distruzione chiesta dal gestore no (ICH-540)
+    # Limit written in the YARD of Plane#family_destroy: with another thread
+    # inside an operation, the close of the widget requested first by a new
+    # Fiber waits for that thread, the destruction requested by the handler does
+    # not (ICH-540)
     it "gestore { Fiber nuovo con bar.close; parent.family_destroy } con un altro thread in un'operazione: PlaneError" do
       expect_exit(<<~RUBY)
         #{prelude}
@@ -2075,7 +2075,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         release << 1
         t.join
         idle = [bar.closed?, parent.closed?]
-        parent.family_destroy # il consiglio dello YARD: ripetere la distruzione
+        parent.family_destroy # the advice of the YARD: repeat the destruction
         warn "err=\#{err&.message} during=\#{during.inspect} idle=\#{idle.inspect}"
         ok = err && during == [false, false] && idle == [true, false] && parent.closed?
         nc.close
@@ -2143,7 +2143,7 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
         dims = target.dims
         warn "errore: \#{err&.message} log=\#{$log.inspect}"
         ok = err && dims == [2, 3] && target.dims == [2, 3] && !$log.include?(:ncplane_destroy)
-        # il consiglio del messaggio: il gestore segna la richiesta, drop_planes gira dopo l'operazione
+        # the advice of the message: the handler records the request, drop_planes runs after the operation
         want = false
         trap('USR1') { Fiber.new { want = true }.resume }
         $armed = :dim
@@ -2177,8 +2177,8 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # il ramo rinviato non entra in Guard.run: lì aspetterebbe la porta del
-    # thread principale, fermo nel join
+    # the deferred branch does not enter Guard.run: there it would wait for the
+    # gate of the main thread, which is stopped in the join
     it "Plane#family_destroy dal gestore con Thread.new { }.join durante la scrittura senza GVL non si blocca" do
       expect_exit(<<~RUBY, timeout: 10)
         #{prelude}
@@ -2205,9 +2205,9 @@ RSpec.describe "Chiusura durante un'operazione in corso (integrazione)" do
       RUBY
     end
 
-    # i controlli che non toccano il C sollevano subito a chi chiede; l'errore
-    # della distruzione eseguita a riposo è un avviso, non esce dall'operazione
-    # che svuota la coda
+    # the checks that do not touch the C code raise at once in the code that
+    # asks; the error of the destruction run when idle is a warning, it does not
+    # leave the operation that empties the queue
     it "family_destroy da un thread non principale: il piano non posseduto solleva subito, il widget aperto dà un avviso" do
       output = expect_exit(<<~RUBY)
         #{prelude}

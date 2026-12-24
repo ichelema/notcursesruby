@@ -26,7 +26,7 @@ RSpec.describe Notcurses::Stats do
     after = nc.stats
     expect(before.renders).to be >= 1
     expect(after.renders).to eq(0)
-    # finché non ci sono campioni il C mette 1 << 62 nei minimi: il wrapper restituisce nil
+    # until there are samples the C code puts 1 << 62 in the minimums: the wrapper returns nil
     expect(after.render_min_ns).to be_nil
     expect(after.raster_min_bytes).to be_nil
     expect(after.raster_min_ns).to be_nil
@@ -44,13 +44,14 @@ RSpec.describe Notcurses::Stats do
       expect(value).to be_a(String).or be_nil
       expect(value.encoding).to eq(Encoding::UTF_8) if value
     end
-    # macOS: prefisso fisso "macOS" (util.c:100-108); altrove il sysname di uname
+    # macOS: fixed prefix "macOS" (util.c:100-108); elsewhere the sysname of
+    # uname
     expect(Notcurses.osversion).to start_with(::FFI::Platform.mac? ? "macOS" : "Linux")
   end
 
   it "accountname sostituisce con U+FFFD i byte di LOGNAME che non sono UTF-8" do
     old = ENV.fetch("LOGNAME", nil)
-    ENV["LOGNAME"] = "Jos\xE9".b # nome Latin-1
+    ENV["LOGNAME"] = "Jos\xE9".b # Latin-1 name
     name = Notcurses.accountname
     expect(name).to eq("Jos�")
     expect(name).to be_valid_encoding
@@ -63,9 +64,9 @@ RSpec.describe Notcurses::Stats do
     expect(Notcurses::Util.take_string(Notcurses::FFI.strdup("kitty 0.35.2"))).to eq("kitty 0.35.2")
   end
 
-  # ICH-789: Stats.collect chiamava context.to_ptr senza controllo: un oggetto qualsiasi con to_ptr arrivava a
-  # notcurses_stats_alloc/notcurses_stats (SIGSEGV con un puntatore invalido). I controlli e i messaggi non
-  # devono chiamare metodi dell'argomento.
+  # ICH-789: Stats.collect called context.to_ptr without a check: any object with to_ptr reached
+  # notcurses_stats_alloc/notcurses_stats (SIGSEGV with an invalid pointer). The checks and the messages must not call
+  # methods of the argument.
   describe "oggetti dell'utente (ICH-789)" do
     it "collect rifiuta un contesto finto senza chiamarne i metodi né arrivare al C" do
       fake_class = Class.new do
@@ -119,7 +120,7 @@ RSpec.describe Notcurses::Stats do
     end
   end
 
-  # Struct ncstats con i valori di stats (per provare il costruttore).
+  # Struct ncstats with the values of stats (to test the constructor).
   def stats_struct(stats)
     st = Notcurses::FFI::NcStats.new
     stats.to_h.each { |k, v| st[k] = v.nil? ? 1 << 62 : v }

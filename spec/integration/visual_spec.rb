@@ -5,10 +5,10 @@
 require "tmpdir"
 require_relative "../support/nc_helpers"
 
-# Flussi completi di Notcurses::Visual. Le fixture (spec/fixtures/visual/) sono
-# descritte in spec/notcurses/visual_spec.rb: rgbw.png (2x4, righe rossa,
-# verde, blu, bianca), frames.mkv (8x8, 4 frame rosso, verde, blu, bianco) e
-# raw_rgba.nut (gli stessi 4 frame in rawvideo rgba, decodificati senza copia).
+# Complete flows of Notcurses::Visual. The fixtures (spec/fixtures/visual/) are
+# described in spec/notcurses/visual_spec.rb: rgbw.png (2x4, rows red, green,
+# blue, white), frames.mkv (8x8, 4 frames red, green, blue, white) and
+# raw_rgba.nut (the same 4 frames in rawvideo rgba, decoded without a copy).
 RSpec.describe "Notcurses::Visual (integrazione)" do
   fixtures = File.expand_path("../fixtures/visual", __dir__)
 
@@ -17,7 +17,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
   let(:raw) { File.join(fixtures, "raw_rgba.nut") }
   let(:frame_colors) { [0xff0000, 0x00ff00, 0x0000ff, 0xffffff] }
 
-  # Colore di sfondo della cella (y, x), letto con il C.
+  # Background color of the cell (y, x), read with the C function.
   def bg(plane, y, x)
     c = Notcurses::FFI::NcCell.new
     Notcurses::FFI.ncplane_at_yx_cell(plane.to_ptr, y, x, c)
@@ -25,7 +25,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
     c[:channels] & 0xffffff
   end
 
-  # [pile, piani] secondo notcurses_debug
+  # [piles, planes] according to notcurses_debug
   def census(nc)
     text = nc.debug
     [text.scan(" pile *").size, text.lines.grep(/\A\d{4} off/).size]
@@ -44,7 +44,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       end
       nc.render
       expect(bg(plane, 1, 2)).to eq((100 << 16) | (120 << 8) | 7)
-      expect(bg(plane, 2, 3)).to eq(0x010203) # il piano resta disegnato dopo la chiusura del visual
+      expect(bg(plane, 2, 3)).to eq(0x010203) # the plane stays drawn after the visual is closed
       plane.close
     end
 
@@ -56,7 +56,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
 
         nc.stdplane.create_child(rows: geom.rcelly, cols: geom.rcellx) do |plane|
           visual.blit(plane: plane, blitter: :half)
-          expect([bg(plane, 0, 0), bg(plane, 1, 1)]).to eq([0x00ff00, 0xffffff]) # metà inferiore delle celle
+          expect([bg(plane, 0, 0), bg(plane, 1, 1)]).to eq([0x00ff00, 0xffffff]) # lower half of the cells
         end
 
         child = visual.blit(plane: nc.stdplane, child: true, blitter: :ascii, y: :bottom, x: :right)
@@ -87,7 +87,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
             break unless video.decode
           end
           expect(video.decode).to be(false)
-          expect(video.decode_loop).to be(false) # riavvolto: di nuovo il primo frame
+          expect(video.decode_loop).to be(false) # rewound: the first frame again
           expect(video.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
         end
       end
@@ -137,10 +137,10 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
         end.to raise_error(IOError, "interrotto dal callback")
       end
       expect(calls).to eq(1)
-      expect(census(nc)).to eq(before) # il piano creato dallo stream è stato distrutto
+      expect(census(nc)).to eq(before) # the plane created by the stream was destroyed
       expect(nc.callback_errors).to be_empty
       plane = nc.stdplane.create_child(rows: 1, cols: 1)
-      expect(plane.close).to be_nil # fuori dal callback i piani si distruggono di nuovo
+      expect(plane.close).to be_nil # outside the callback planes can be destroyed again
       expect(nc.render).to equal(nc)
     end
 
@@ -164,7 +164,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
         rgb = [0x11, 0x22, 0x33] * 4
         Notcurses::Visual.blit_rgb_packed(rgb.pack("C*"), plane: plane, rows: 2, cols: 2, blitter: :ascii)
         expect(bg(plane, 1, 1)).to eq(0x112233)
-        expect(census(nc)).to eq([before[0], before[1] + 1]) # i blit di buffer non creano piani
+        expect(census(nc)).to eq([before[0], before[1] + 1]) # the buffer blits do not create planes
         plane.close
       end
       expect(census(nc)).to eq(before)
@@ -185,10 +185,11 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(visual.close).to be_nil
     end
 
-    # ICH-726: un ncvisual non usa piani (visual-details.h:22-29), e drop_planes chiude solo i figli con un piano
+    # ICH-726: an ncvisual does not use planes (visual-details.h:22-29), and drop_planes closes only the children with a
+    # plane
     it "Context#drop_planes lascia aperti i visual, e Context#close li chiude" do
-      # closed? è vero anche solo perché il contesto è chiuso: conta le distruzioni nel C, e lo stop che deve
-      # seguirle (un ncvisual distrutto dopo notcurses_stop va in crash, ffmpeg.c:735)
+      # closed? is true even just because the context is closed: the example counts the destroys in the C code, and the
+      # stop that must follow them (an ncvisual destroyed after notcurses_stop crashes, ffmpeg.c:735)
       events = []
       allow(Notcurses::FFI).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
         events << [:destroy, ptr.address]
@@ -211,7 +212,7 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
         expect([pixel, video]).to all(satisfy { |v| !v.closed? })
         nc.drop_planes
         expect(pixel.blit(plane: nc.stdplane, child: true, blitter: :ascii)).not_to be_closed
-        # un decode solo: alla fine del video il blit abortisce anche su master (libswscale)
+        # only one decode: at the end of the video the blit aborts on master too (libswscale)
         expect(video.decode).to be(true)
         expect(video.blit(plane: nc.stdplane, child: true, blitter: :ascii)).not_to be_closed
         pixel.close
@@ -234,13 +235,13 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
     end
   end
 
-  # ICH-748: a fine media avcodec_receive_frame svuota il frame di ffmpeg (av_frame_unref, ffmpeg.c:350;
-  # avcodec.h:2411-2414) e ffmpeg_decode restituisce 1 (ffmpeg.c:325). Ogni chiamata C che legge il frame passa
-  # il suo formato (-1) a sws_getCachedContext (ffmpeg.c:595), e libswscale fa abortire il processo: un caso per
-  # processo figlio, con l'uscita e i colori delle celle disegnate (Visual#at legge i pixel del visual, che
-  # restano, e passa anche senza il fix).
+  # ICH-748: at the end of the media avcodec_receive_frame empties the ffmpeg frame (av_frame_unref, ffmpeg.c:350;
+  # avcodec.h:2411-2414) and ffmpeg_decode returns 1 (ffmpeg.c:325). Every C call that reads the frame passes its format
+  # (-1) to sws_getCachedContext (ffmpeg.c:595), and libswscale makes the process abort: one case per child process,
+  # with the exit status and the colors of the drawn cells (Visual#at reads the pixels of the visual, which stay, and
+  # passes even without the fix).
   context "dopo la fine del media (ICH-748)" do
-    # Esegue body in un processo figlio con un contesto nc e restituisce l'output.
+    # Runs body in a child process with a context nc and returns the output.
     def after_end(body)
       script = <<~RUBY
         require "notcurses"
@@ -267,13 +268,13 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
-      expect(status.exitstatus).to eq(0), out # un abort esce con SIGABRT: exitstatus nil
+      expect(status.exitstatus).to eq(0), out # an abort exits with SIGABRT: exitstatus nil
       expect(out).to include("uscita pulita")
       out
     end
 
-    # La copia è esatta (pixel uguali, anche con il padding delle righe di frames.mkv: 8 pixel, 32 byte) e lascia il
-    # frame valido per il blit successivo.
+    # The copy is exact (equal pixels, also with the padding of the rows of frames.mkv: 8 pixels, 32 bytes) and leaves
+    # the frame valid for the next blit.
     it "blit su un'immagine dopo decode false disegna l'unico frame" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(PNG)
@@ -308,8 +309,8 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("stream true", "blit ffffff ffffff")
     end
 
-    # Review della PR #86: dentro il blocco il frame che il C ha appena disegnato è valido, ma dopo il blocco il C
-    # decodifica ancora fino alla fine. Un blit dello stesso visual nel blocco non deve togliere il segno della fine.
+    # Review of PR #86: inside the block the frame that the C code has just drawn is valid, but after the block the C
+    # code still decodes until the end. A blit of the same visual in the block must not remove the mark of the end.
     it "blit dopo uno stream che ha disegnato lo stesso visual nel blocco" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)
@@ -355,9 +356,9 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("resize [4, 4] ffffff ffffff")
     end
 
-    # Un gestore trap consegnato al ritorno di ncvisual_stream, prima che il wrapper esca dal metodo: il C ha già
-    # svuotato il frame con l'ultima decodifica. Il segnale parte da un thread creato nel blocco dell'ultimo frame,
-    # che gira quando il thread principale torna nel C senza il GVL.
+    # A trap handler delivered on the return of ncvisual_stream, before the wrapper leaves the method: the C code has
+    # already emptied the frame with the last decode. The signal comes from a thread created in the block of the last
+    # frame, which runs when the main thread goes back into the C code without the GVL.
     it "un gestore trap che fa blit al ritorno di uno stream arrivato alla fine" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)
@@ -376,8 +377,8 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("gestore ffffff ffffff")
     end
 
-    # Terza review della PR #86: lo stesso gestore con lo stream dentro il blocco di un altro stream. Il thread è
-    # dentro un callback (il blocco esterno), ma non dentro un callback dello stream che è arrivato alla fine.
+    # Third review of PR #86: the same handler with the stream inside the block of another stream. The thread is inside
+    # a callback (the outer block), but not inside a callback of the stream that has reached the end.
     it "un gestore trap che fa blit al ritorno di uno stream arrivato alla fine, dentro il blocco di un altro stream" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)
@@ -401,14 +402,14 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out).to include("gestore annidato ffffff ffffff")
     end
 
-    # Un gestore trap che porta il video alla fine, consegnato al ritorno della decodifica del thread principale:
-    # lo stato che il decode principale lascia non deve nascondere il frame svuotato dal gestore.
+    # A trap handler that brings the video to the end, delivered on the return of the decode of the main thread: the
+    # state that the main decode leaves must not hide the frame emptied by the handler.
     it "un gestore trap che decodifica fino alla fine durante decode, poi blit" do
       out = after_end(<<~RUBY)
         v = Notcurses::Visual.from_file(MKV)
         2.times { v.decode }
         trap("USR1") { to_end(v) }
-        killer = Thread.new { Process.kill("USR1", Process.pid) } # gira quando decode lascia il GVL
+        killer = Thread.new { Process.kill("USR1", Process.pid) } # runs when decode releases the GVL
         v.decode
         killer.join
         puts "blit \#{colors(v.blit(plane: nc.stdplane, child: true, blitter: :ascii), [0, 0], [7, 7])}"
@@ -417,13 +418,13 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
     end
   end
 
-  # ICH-763: con rawvideo rgba ffmpeg decodifica senza copia in RGBA (force_rgba, ffmpeg.c:241-243), e i pixel del
-  # visual sono il buffer del frame di ffmpeg (owndata falso): a fine media, o dopo un errore di decodifica, il C
-  # libera quel buffer e at/blit leggono memoria liberata. Un caso per processo figlio, come ICH-748.
+  # ICH-763: with rawvideo rgba ffmpeg decodes without a copy to RGBA (force_rgba, ffmpeg.c:241-243), and the pixels of
+  # the visual are the buffer of the ffmpeg frame (owndata false): at the end of the media, or after a decoding error,
+  # the C code frees that buffer and at/blit read freed memory. One case per child process, like ICH-748.
   context "dopo la fine del media, pixel del decoder (ICH-763)" do
-    # Con MALLOC_PERTURB_ la memoria liberata si riempie di 0xa5 e GLIBC_TUNABLES toglie la tcache: sul codice
-    # attuale tutti i 64 pixel letti dopo la fine sono sbagliati (senza queste variabili solo i primi 4).
-    # Esegue body in un processo figlio con un contesto nc e restituisce l'output.
+    # With MALLOC_PERTURB_ the freed memory is filled with 0xa5 and GLIBC_TUNABLES removes the tcache: without the fix
+    # all the 64 pixels read after the end are wrong (without these variables only the first 4).
+    # Runs body in a child process with a context nc and returns the output.
     def decoder_end(body)
       script = <<~RUBY
         require "notcurses"
@@ -477,9 +478,9 @@ RSpec.describe "Notcurses::Visual (integrazione)" do
       expect(out.lines.map(&:chomp)).to include("stream true", "pixel ffffff", "blit ffffff ffffff")
     end
 
-    # 900 byte: header e due frame da 256 byte più 82 byte del terzo; from_file decodifica il rosso, il primo decode
-    # il verde, il secondo solleva VisualError sul terzo frame troncato (a 700 byte from_file fallisce, a 1000
-    # stesso errore sul terzo frame).
+    # 900 bytes: header and two frames of 256 bytes plus 82 bytes of the third one; from_file decodes the red one, the
+    # first decode the green one, the second decode raises VisualError on the truncated third frame (at 700 bytes
+    # from_file fails, at 1000 the same error on the third frame).
     it "decode su un file troncato a metà: dopo l'errore i pixel sono l'ultimo frame buono" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "truncated.nut")

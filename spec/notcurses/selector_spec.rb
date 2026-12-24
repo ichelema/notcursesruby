@@ -4,7 +4,7 @@
 
 require_relative "../support/nc_helpers"
 
-# Evento finto che si dichiara Notcurses::Input e chiude il widget quando risponde (ICH-789).
+# Fake event that claims to be a Notcurses::Input and closes the widget when it answers (ICH-789).
 class SelectorFakeInput
   attr_reader :calls
 
@@ -33,8 +33,8 @@ class SelectorFakeInput
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in id: Input#initialize congela l'istanza, quindi l'hook si
-# passa al costruttore (ICH-789).
+# Real event, a subclass of Input, that runs a hook in id: Input#initialize freezes the instance, so the hook is passed
+# to the constructor (ICH-789).
 class SelectorHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -52,7 +52,7 @@ RSpec.describe Notcurses::Selector do
 
   def ev(id, **opts) = Notcurses::Input.synthesize(id, **opts)
 
-  # Testo della riga y del piano, letto con le funzioni raw.
+  # Text of row y of the plane, read with the raw functions.
   def row_text(plane, y)
     (0...plane.dim_x).map do |x|
       Notcurses::Util.take_string(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, y, x, nil, nil))
@@ -78,7 +78,7 @@ RSpec.describe Notcurses::Selector do
       expect(sel.context).to equal(nc)
       expect(plane).to be_widget_plane
       expect(plane).not_to be_owned
-      expect(plane.dims).to eq([9, 10]) # 2 (titolo) + 4 + 3 voci; 2 + 3 + 5 colonne
+      expect(plane.dims).to eq([9, 10]) # 2 (title) + 4 + 3 items; 2 + 3 + 5 columns
       expect(row_text(plane, 1)).to include("Titolo")
       expect((0...9).map { |y| row_text(plane, y) }.join).to include("bb").and include("due")
       expect(planes).to eq(before)
@@ -106,7 +106,7 @@ RSpec.describe Notcurses::Selector do
     it "max_display limita le voci visibili e default sceglie la voce iniziale" do
       described_class.open(new_plane, items: %w[a b c d e], max_display: 2, default: 4) do |sel|
         expect(sel.selected).to eq("e")
-        expect(sel.plane.dim_y).to eq(6) # 4 + 2 voci visibili
+        expect(sel.plane.dim_y).to eq(6) # 4 + 2 visible items
       end
     end
 
@@ -127,7 +127,7 @@ RSpec.describe Notcurses::Selector do
         expect([sel.selected, sel.next_item, sel.prev_item]).to eq([nil, nil, nil])
         expect(sel.add_item("primo").selected).to eq("primo")
       end
-      # la chiusura di un selettore vuoto non passa il char** al C (segfault in 3.0.18)
+      # closing an empty selector does not pass the char** to the C code (segfault in 3.0.18)
       empty = described_class.new(new_plane)
       expect { empty.close }.not_to raise_error
     end
@@ -140,7 +140,7 @@ RSpec.describe Notcurses::Selector do
         expect(sel.offer_input(ev(key::SCROLL_DOWN))).to be true
         expect(sel.selected).to eq("b")
         expect(sel.offer_input(ev(key::SCROLL_UP))).to be true
-        expect(sel.offer_input(ev(key::PGDOWN))).to be true # una pagina = 2 voci visibili
+        expect(sel.offer_input(ev(key::PGDOWN))).to be true # a page = 2 visible items
         expect(sel.selected).to eq("c")
         expect(sel.offer_input(ev(key::PGUP))).to be true
         expect(sel.selected).to eq("a")
@@ -157,12 +157,12 @@ RSpec.describe Notcurses::Selector do
     it "offer_input con un clic seleziona la voce sotto il mouse" do
       described_class.open(new_plane(y: 2, x: 3), items: %w[a b c]) do |sel|
         y, x = sel.plane.abs_yx
-        # senza titolo: riga 0 bordo, riga 1 freccia su, voci dalla riga 2
+        # without a title: row 0 border, row 1 up arrow, items from row 2
         expect(sel.offer_input(ev(key::BUTTON1, evtype: :release, y: y + 4, x: x + 3))).to be true
         expect(sel.selected).to eq("c")
         expect(sel.offer_input(ev(key::BUTTON1, evtype: :release, y: y + 2, x: x + 3))).to be true
         expect(sel.selected).to eq("a")
-        expect(sel.offer_input(ev(key::BUTTON1, evtype: :release, y: 0, x: 0))).to be false # fuori dal piano
+        expect(sel.offer_input(ev(key::BUTTON1, evtype: :release, y: 0, x: 0))).to be false # outside the plane
         expect(sel.offer_input(ev(key::BUTTON1, evtype: :press, y: y + 3, x: x + 3))).to be false
       end
     end
@@ -197,8 +197,8 @@ RSpec.describe Notcurses::Selector do
       plane.close
     end
 
-    # ICH-789: title, secondary e footer chiedevano nil? all'argomento: un oggetto che risponde true saltava text! e
-    # arrivava NULL al C. Ora si usa NilClass === e il messaggio mostra la classe senza chiamare metodi.
+    # ICH-789: title, secondary and footer asked the argument nil?: an object that answers true skipped text!, and NULL
+    # reached the C code. Now NilClass === is used, and the message shows the class without calling methods.
     it "rifiuta titolo, secondary e footer che si dichiarano nil senza chiamarne i metodi (ICH-789)" do
       %i[title secondary footer].each do |field|
         plane = new_plane
@@ -219,7 +219,8 @@ RSpec.describe Notcurses::Selector do
       end
     end
 
-    # ICH-789: items Hash/Array dell'utente (sottoclassi con to_a/each_with_index ridefiniti) ora si copiano col core.
+    # ICH-789: the items Hash/Array of the user (subclasses with redefined to_a/each_with_index) are now copied with the
+    # core methods.
     it "copia items Hash e Array dell'utente senza chiamarne i metodi (ICH-789)" do
       hash_class = Class.new(Hash) do
         def to_a = raise("to_a dell'utente")
@@ -239,8 +240,8 @@ RSpec.describe Notcurses::Selector do
       end
     end
 
-    # ICH-789: desc.nil? girava dopo ptr = to_ptr: un desc che risponde nil? true e chiude il selettore faceva
-    # arrivare al C il puntatore liberato. Ora desc si valida prima del puntatore e con NilClass ===.
+    # ICH-789: desc.nil? ran after ptr = to_ptr: a desc that answers true to nil? and closes the selector made the freed
+    # pointer reach the C code. Now desc is validated before the pointer and with NilClass ===.
     it "add_item rifiuta desc che si dichiara nil senza chiamarne i metodi (ICH-789)" do
       described_class.open(new_plane, items: ["uno"]) do |sel|
         hostile = NcHelpers::Hostile.new(nil?: true) { |name| sel.close if name == :nil? }
@@ -251,7 +252,7 @@ RSpec.describe Notcurses::Selector do
       end
     end
 
-    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    # ICH-789: an event that claims to be an Input but is not one: Input === rejects it without calling its methods.
     it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       described_class.open(new_plane, items: ["uno"]) do |sel|
         fake = SelectorFakeInput.new { sel.close }
@@ -261,8 +262,8 @@ RSpec.describe Notcurses::Selector do
       end
     end
 
-    # ICH-789: un Input vero con id ridefinito (sottoclasse) girava dopo ptr = to_ptr; chiudendo il selettore il C
-    # riceveva il puntatore liberato. Il codice dell'evento ora gira prima e il puntatore si rilegge dopo.
+    # ICH-789: a real Input with a redefined id (subclass) ran after ptr = to_ptr; when it closed the selector the C
+    # code received the freed pointer. Now the code of the event runs first, and the pointer is read again after it.
     it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
       sel = described_class.new(new_plane, items: ["uno"])
       event = SelectorHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { sel.close })
@@ -282,7 +283,7 @@ RSpec.describe Notcurses::Selector do
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       first = described_class.new(new_plane, items: %w[a])
       expect { described_class.new(first.plane) }.to raise_error(Notcurses::WidgetError, /widget/)
-      expect(first.selected).to eq("a") # il C avrebbe distrutto il piano e l'altro widget
+      expect(first.selected).to eq("a") # the C code would have destroyed the plane and the other widget
       first.close
       raw = Notcurses::FFI.ncplane_create(std.to_ptr, Notcurses::FFI::NcPlaneOptions.new.tap { |o| o[:rows] = o[:cols] = 1 })
       borrowed = nc.top
@@ -333,7 +334,7 @@ RSpec.describe Notcurses::Selector do
       expect(sel.selected).to eq("a")
       expect { parent.family_destroy }.to raise_error(Notcurses::PlaneError, /widget/)
       sel.close
-      expect(grandchild).not_to be_closed # i figli del piano passano al genitore
+      expect(grandchild).not_to be_closed # the children of the plane go to the parent
       expect(grandchild.parent).to eq(parent)
       parent.family_destroy
       expect(grandchild).to be_closed
@@ -343,7 +344,7 @@ RSpec.describe Notcurses::Selector do
       plane = new_plane
       child = plane.create_child(rows: 1, cols: 1, resize: ->(_p) { raise "resize rifiutato" })
       expect { described_class.new(plane, items: %w[a]) }.to raise_error(RuntimeError, "resize rifiutato")
-      expect(plane).to be_closed # il C distrugge il piano quando la creazione fallisce
+      expect(plane).to be_closed # the C code destroys the plane when the creation fails
       expect(child).not_to be_closed
       child.close
     end

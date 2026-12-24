@@ -40,7 +40,7 @@ RSpec.describe "Notcurses::Util.run_steps" do
   it "un Thread#kill durante un passo ferma il thread anche dopo un'eccezione raccolta (ICH-459)" do
     log = []
     ready = Queue.new
-    # rubocop:disable ThreadSafety/NewThread -- il thread da fermare
+    # rubocop:disable ThreadSafety/NewThread -- the thread to stop
     thread = Thread.new do
       run_steps(-> { raise "primo" }, lambda {
         ready << true
@@ -55,6 +55,6 @@ RSpec.describe "Notcurses::Util.run_steps" do
     sleep 0.01 until thread.status == "sleep"
     thread.kill
     expect(thread.value).to be_nil
-    expect(log).to eq([:terzo]) # i passi rimasti girano, poi il thread muore
+    expect(log).to eq([:terzo]) # the remaining steps run, then the thread dies
   end
 end

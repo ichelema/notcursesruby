@@ -7,7 +7,7 @@ require_relative "../support/nc_helpers"
 RSpec.describe Notcurses::Channel do
   let(:rng) { Random.new(20_261_025) }
 
-  # Valore dell'inline FFI che modifica un uint32_t*.
+  # Value of the inline FFI function that modifies a uint32_t*.
   def ffi_set32(value)
     ptr = ::FFI::MemoryPointer.new(:uint32)
     ptr.write_uint32(value)
@@ -113,7 +113,7 @@ RSpec.describe Notcurses::Channel do
     expect(described_class.default.inspect).to include("default")
   end
 
-  # ICH-789: == chiama is_a? dell'argomento; un oggetto che si dichiara Channel arriva a value.
+  # ICH-789: == calls is_a? of the argument; an object that claims to be a Channel reaches value.
   describe "oggetti dell'utente (ICH-789)" do
     it "== rifiuta un oggetto che si dichiara Channel senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true, value: 0)
@@ -204,8 +204,8 @@ RSpec.describe Notcurses::Channels do
     expect(described_class.combine(white, navy)).not_to eq(described_class.combine(navy, white))
   end
 
-  # ICH-789: combine, with_channels e with_fg/with_bg chiamavano is_a? e value dell'argomento; un oggetto che si
-  # dichiara Channel/Channels o una sottoclasse con value ridefinito arrivava al C con il valore dell'utente.
+  # ICH-789: combine, with_channels and with_fg/with_bg called is_a? and value of the argument; an object that claims to
+  # be a Channel/Channels or a subclass with a redefined value reached the C code with the user value.
   describe "oggetti dell'utente (ICH-789)" do
     it "== rifiuta un oggetto che si dichiara Channels senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true, value: 0)

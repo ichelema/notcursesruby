@@ -2,20 +2,18 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Suite differenziale delle reimplementazioni Ruby delle 236 static inline e delle
-# 12 macro funzione di notcurses 3.0.18 (lib/notcurses/ffi/inline_reimpl.rb).
+# Differential suite of the Ruby reimplementations of the 236 static inline functions and of the 12 function macros of
+# notcurses 3.0.18 (lib/notcurses/ffi/inline_reimpl.rb).
 #
-# Ogni inline è confrontata con la stessa funzione C compilata in libnotcurses-ffi.so
-# (NcOracle, spec/support/nc_oracle.rb). Il blocco di ogni caso gira due volte, con
-# m = Notcurses::FFI e con m = NcOracle, su buffer, struct e piani separati ma
-# costruiti allo stesso modo; si confrontano il valore restituito (con il tipo Ruby),
-# la classe dell'eventuale eccezione, la memoria scritta e lo stato completo dei piani.
-# Le macro non hanno oracolo: i valori attesi vengono da un programma C compilato con
-# gcc sugli header di notcurses 3.0.17 (locale it_IT.UTF-8) e sono copiati qui;
-# notcurses.h, direct.h e nckeys.h della 3.0.18 sono uguali, e cambia solo la
-# versione (NOTCURSES_VERSION_COMPARABLE della versione corrente, 196_626).
+# Each inline is compared with the same C function compiled in libnotcurses-ffi.so (NcOracle,
+# spec/support/nc_oracle.rb). The block of each case runs twice, with m = Notcurses::FFI and with m = NcOracle, on
+# separate buffers, structs and planes built in the same way; the comparison covers the returned value (with the Ruby
+# type), the class of the exception, if any, the written memory and the full state of the planes. The macros have no
+# oracle: the expected values come from a C program compiled with gcc against the headers of notcurses 3.0.17 (locale
+# it_IT.UTF-8) and are copied here; notcurses.h, direct.h and nckeys.h of 3.0.18 are the same, and only the version
+# changes (NOTCURSES_VERSION_COMPARABLE of the current version, 196_626).
 #
-# Uso: bundle exec rspec < /dev/null      (seme dei casi casuali: NC_SPEC_SEED)
+# Usage: bundle exec rspec < /dev/null      (seed of the random cases: NC_SPEC_SEED)
 
 require "zlib"
 require "notcurses/ffi"
@@ -25,14 +23,15 @@ module InlineReimplSpec
   F = Notcurses::FFI
   O = NcOracle
   SEED = Integer(ENV.fetch("NC_SPEC_SEED", "20261025"))
-  NRAND = 1000 # casi casuali per ogni funzione pura, oltre ai bordi
-  NPLANE = 1000 # casi per le funzioni con contesto notcurses
-  NDIRECT = 400 # casi per le funzioni ncdirect
+  NRAND = 1000 # random cases for each pure function, besides the boundaries
+  NPLANE = 1000 # cases for the functions with a notcurses context
+  NDIRECT = 400 # cases for the ncdirect functions
   M32 = 0xffff_ffff
   M64 = 0xffff_ffff_ffff_ffff
   SKIP = O::AVAILABLE ? {} : {skip: "oracolo libnotcurses-ffi non disponibile (#{O::LOAD_ERROR})"}
 
-  # Le 236 static inline (gli stessi simboli esportati da libnotcurses-ffi.so).
+  # The 236 static inline functions (the same symbols exported by
+  # libnotcurses-ffi.so).
   INLINE_NAMES = %i[
     ncbprefix nccapability_canchangecolor nccell_bchannel nccell_bg_alpha nccell_bg_default_p
     nccell_bg_palindex nccell_bg_palindex_p nccell_bg_rgb nccell_bg_rgb8 nccell_channels nccellcmp nccell_cols
@@ -87,45 +86,45 @@ module InlineReimplSpec
     NOTCURSES_VERSION_COMPARABLE
   ].freeze
 
-  # Il va_list di System V x86_64 si costruisce a mano (Helpers#va_list).
+  # The System V x86_64 va_list is built by hand (Helpers#va_list).
   VA_LIST_SYSV = ::FFI::Platform::ARCH == "x86_64" && !::FFI::Platform.windows?
 
-  # Inline non confrontabili con l'oracolo su questa piattaforma, con il motivo.
+  # Inlines that cannot be compared with the oracle on this platform, with the
+  # reason.
   NOT_COMPARABLE = (VA_LIST_SYSV ? {} : {ncplane_vprintf: "va_list costruibile da Ruby solo con l'ABI System V x86_64"}).freeze
 
-  # Confronti con l'oracolo ristretti, con il motivo (il resto della funzione è confrontato).
+  # Restricted comparisons with the oracle, with the reason (the rest of the function is compared).
   PARTIAL = {
     nccell_load_ucs32: "con UTF-8 < 4 byte il C copia utf8[4] non inizializzato (UB): lì il riferimento è " \
                        "NcOracle.nccell_load_egc32 sullo stesso UTF-8 completato con zeri; oracolo diretto per " \
                        "le sequenze di 4 byte e gli errori"
   }.freeze
 
-  COVERED = {} # nome => gruppi che lo confrontano; lo riempie DSL#diff al caricamento del file
+  COVERED = {} # name => groups that compare it; DSL#diff fills it when the file is loaded
 
-  # Bug di notcurses 3.0.18 che colpiscono allo stesso modo oracolo e reimplementazione
-  # (crash o UB): i generatori dei casi non li esercitano.
-  # - glifo largo o TAB scritto all'ultima colonna (x == lenx-1): ncplane_put scrive la
-  #   cella successiva fuori riga (sull'ultima riga fuori dal framebuffer, heap corrotto).
-  #   Sui piani scorrevoli niente x esplicita == lenx-1 e niente TAB; altrove i TAB solo
-  #   a inizio riga (x <= 1) su piani larghi almeno 12 colonne.
-  # - ncplane_putegc_stained con il cursore a x == lenx sull'ultima riga: legge fuori dal
-  #   framebuffer. Le *_stained girano su piani non scorrevoli col cursore sopra l'ultima riga.
-  # - ncplane_vline_interp/ncplane_vline con len == 0xffffffff: SIGFPE (divisione per zero).
-  # - free() sul buffer di ncpile_render_to_buffer; ncpile_render_to_file seguita da
-  #   notcurses_stop (double free): mai usate qui.
-  # - ncdirect_core_init con un contesto notcurses attivo fallisce: i gruppi ncdirect hanno
-  #   un proprio contesto che non si sovrappone mai a quello notcurses.
-  # - ncplane_resize con area > INT_MAX (calcolo int in overflow, buffer troppo piccolo): solo
-  #   dimensioni piccole, o (unsigned)-1 per una sola dimensione (malloc fallisce).
-  # - limiti di durata: ncplane_hline su piano scorrevole e ncdirect_box/hline/vline con
-  #   lunghezze enormi non terminano in tempi utili; lunghezze limitate.
-  # - celle incoerenti scritte con ncplane_putc (e quindi da hline/vline/box): EGC vuoto con
-  #   width >= 2 (ncplane_put la prende per la metà destra di un glifo largo e risale oltre
-  #   x == 0); width > lenx su piano scorrevole (scroll_down non ricontrolla, poi scrive fuori
-  #   da fb); EGC di più byte che inizia con '\n' (sfugge al filtro dei controlli, il cursore
-  #   non avanza: hline con len enorme gira ~2^32 volte). Trovate con ASan, i generatori le evitano.
+  # notcurses 3.0.18 bugs that affect the oracle and the reimplementation in the same way (crash or UB): the case
+  # generators do not exercise them.
+  # - wide glyph or TAB written at the last column (x == lenx-1): ncplane_put writes the next cell outside the row (on
+  #   the last row, outside the framebuffer, corrupted heap). On the scrolling planes no explicit x == lenx-1 and no
+  #   TAB; elsewhere the TABs only at the start of the row (x <= 1) on planes at least 12 columns wide.
+  # - ncplane_putegc_stained with the cursor at x == lenx on the last row: it reads outside the framebuffer. The
+  #   *_stained functions run on non-scrolling planes with the cursor above the last row.
+  # - ncplane_vline_interp/ncplane_vline with len == 0xffffffff: SIGFPE (division by zero).
+  # - free() on the buffer of ncpile_render_to_buffer; ncpile_render_to_file followed by notcurses_stop (double free):
+  #   never used here.
+  # - ncdirect_core_init with an active notcurses context fails: the ncdirect groups have a context of their own that
+  #   never overlaps the notcurses one.
+  # - ncplane_resize with area > INT_MAX (the int calculation overflows, buffer too small): only small sizes, or
+  #   (unsigned)-1 for a single dimension (malloc fails).
+  # - duration limits: ncplane_hline on a scrolling plane and ncdirect_box/hline/vline with huge lengths do not finish
+  #   in a useful time; limited lengths.
+  # - inconsistent cells written with ncplane_putc (and therefore by hline/vline/box): empty EGC with width >= 2
+  #   (ncplane_put takes it for the right half of a wide glyph and goes back past x == 0); width > lenx on a scrolling
+  #   plane (scroll_down does not check again, then writes outside fb); EGC of several bytes that starts with '\n' (it
+  #   escapes the filter of the control characters, the cursor does not advance: hline with a huge len loops ~2^32
+  #   times). Found with ASan, the generators avoid them.
 
-  # --- valori di bordo (requisito: 0, 1, 255, 256, 0xffffff, 0x1000000, 0x7fffffff, 0xffffffff, maschere, negativi)
+  # --- boundary values (requirement: 0, 1, 255, 256, 0xffffff, 0x1000000, 0x7fffffff, 0xffffffff, masks, negatives)
   B32 = [0, 1, 255, 256, 0xffffff, 0x100_0000, 0x7fff_ffff, 0x8000_0000, M32,
     F::NC_BGDEFAULT_MASK, F::NC_BG_RGB_MASK, F::NC_BG_PALETTE, F::NC_BG_ALPHA_MASK,
     F::NCALPHA_BLEND, F::NCALPHA_TRANSPARENT, F::NCALPHA_HIGHCONTRAST,
@@ -151,18 +150,18 @@ module InlineReimplSpec
     omit: [0, 1, -1]
   }.freeze
 
-  # [gcluster, gcluster_backstop, width, stylemask, channels] di celle di bordo
+  # [gcluster, gcluster_backstop, width, stylemask, channels] of boundary cells
   CELL_BOUNDS = [
     [0, 0, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 2, 0, 0], [0x41, 0, 2, 0, 0], [0x41, 0, 1, 0xffff, M64],
     [0x41, 0, 255, 0, F::NC_NOBACKGROUND_MASK], [M32, 0, 3, 0x1f, F::NC_BGDEFAULT_MASK * 0x1_0000_0001],
     [0x100_0000, 0, 1, 0, (F::NC_BG_PALETTE | F::NC_BGDEFAULT_MASK | 5) * 0x1_0000_0001]
   ].map { |a| a.pack("VCCvQ<") }.freeze
 
-  U32P = %i[uint32 chan32].freeze # uint32_t* inizializzato con un canale
-  U64P = %i[uint64 chan64].freeze # uint64_t* inizializzato con una coppia di canali
-  PIXP = %i[uint32 u32].freeze    # uint32_t* con un pixel
+  U32P = %i[uint32 chan32].freeze # uint32_t* initialized with a channel
+  U64P = %i[uint64 chan64].freeze # uint64_t* initialized with a pair of channels
+  PIXP = %i[uint32 u32].freeze    # uint32_t* with a pixel
 
-  # Funzioni pure: tipo semantico di ogni parametro (vedi Helpers#gen e #tmpl).
+  # Pure functions: semantic type of each parameter (see Helpers#gen and #tmpl).
   PURE = {
     nckey_synthesized_p: [:key], nckey_pua_p: [:key], nckey_supppuaa_p: [:key], nckey_supppuab_p: [:key],
     nckey_mouse_p: [:key],
@@ -212,9 +211,9 @@ module InlineReimplSpec
     ncqprefix: %i[umax dec buf omit], nciprefix: %i[umax dec buf omit], ncbprefix: %i[umax dec buf omit]
   }.freeze
 
-  # --- testo per put*/printf*/box*: ASCII, multibyte, emoji, combinanti, NUL interno,
-  # più lungo del piano, UTF-8 non valido, controlli, newline
-  FAMILY = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}" # EGC di 18 byte: va nell'egcpool
+  # --- text for put*/printf*/box*: ASCII, multibyte, emoji, combining marks, inner NUL, longer than the plane, invalid
+  # UTF-8, control characters, newline
+  FAMILY = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}" # EGC of 18 bytes: it goes into the egcpool
   TEXTS = ["", "a", "Hello", "àèìòù ñ", "Ελλάδα", "e\u{301}a\u{308}\u{323}", "日本語", "\u{1f600}",
     "\u{1f44d}\u{1f3fd}", FAMILY, "\u{1f1ee}\u{1f1f9}", "\u{2764}\u{fe0f}", "1\u{fe0f}\u{20e3}",
     "a日b\u{1f600}c", "x" * 40, "日" * 20, "riga1\nriga2", "\u{200b}z", "\u{ad}w", "ctl\u0001x",
@@ -229,16 +228,16 @@ module InlineReimplSpec
   BOX_STRS = [F::NCBOXLIGHT, F::NCBOXHEAVY, F::NCBOXROUND, F::NCBOXDOUBLE, F::NCBOXASCII, F::NCBOXOUTER,
     "abcdef", "ab", "", "日本語テキスト", "#{FAMILY}abcde", "a\0bcdef", "\xffabcde".b, "abcde\u0001",
     "abcde", "\u{1f600}" * 6, "e\u{301}" * 6].freeze
-  # code point per putwc*/pututf32: validi, larghi, combinanti, controlli, surrogati, oltre Unicode
+  # code points for putwc*/pututf32: valid, wide, combining, control, surrogates, beyond Unicode
   WCHARS = [0x41, 0x7a, 0xe9, 0x3b1, 0x4e00, 0x1f600, 0x301, 0x200b, 0xad, 0, 0x0a, 0x01, 0x7f, 0xd800,
     0xdfff, 0xfffd, 0x10_ffff, 0x11_0000, 0x1f_ffff, 0x20_0000, 0x7fff_ffff, -1, -0x8000_0000].freeze
-  # vettori wchar_t speciali (oltre a quelli ricavati da TEXTS); niente code point >= 0x200000
-  # per putwstr: glibc li codifica in 5-6 byte e il buffer C da 4 byte per carattere resta senza NUL
+  # special wchar_t vectors (besides the ones derived from TEXTS); no code point >= 0x200000 for putwstr: glibc encodes
+  # them in 5-6 bytes, and the C buffer of 4 bytes per character is left without a NUL
   WSPECIAL = [[0xd800, 0x41], [0x11_0000], [0x10_ffff, 0x41], [], [0x4e00, 0x301], [-1], [0x41, 0xdfff]].freeze
   CHARS = [65, 97, 0x20, 0, 1, 10, 0x7f, 0x80, 0xc3, 0xe9, 0xff, -1, -61, -128, 127, 256 + 65,
     0x7fff_ffff, -0x8000_0000].freeze
   ALIGNS = [F::NCALIGN_UNALIGNED, F::NCALIGN_LEFT, F::NCALIGN_CENTER, F::NCALIGN_RIGHT, -1, 7].freeze
-  # formato + varargs ruby-ffi (coppie tipo/valore)
+  # format + ruby-ffi varargs (type/value pairs)
   PRINTF = [
     ["%d-%s", :int, 42, :string, "x"],
     ["%s", :string, "Hello 日本 \u{1f600}"],
@@ -246,20 +245,20 @@ module InlineReimplSpec
     ["%c", :int, 0],
     ["%x %X %o", :uint, 0xdead_beef, :uint, 255, :uint, 8],
     ["%lu %ld", :ulong, M64, :long, -5],
-    ["%9000d", :int, 7], # oltre BUFSIZ: il C rialloca e ripete vsprintf
+    ["%9000d", :int, 7], # beyond BUFSIZ: the C code reallocates and repeats vsprintf
     ["%-12s|", :string, "àè"],
     ["senza argomenti"],
-    ["%s %s %s %s %s %s %s %s", *%w[a b c d e f g h].flat_map { |s| [:string, s] }], # oltre i registri
+    ["%s %s %s %s %s %s %s %s", *%w[a b c d e f g h].flat_map { |s| [:string, s] }], # beyond the registers
     [(["%.1f"] * 9).join(" "), *(1..9).flat_map { |i| [:double, i / 3.0] }],
     ["riga\n%d", :int, 1],
-    ["%s", :string, "a\0b"], # NUL interno in un argomento :string: ArgumentError da ruby-ffi
-    ["fmt\0nul"],            # NUL interno nel formato
+    ["%s", :string, "a\0b"], # inner NUL in a :string argument: ArgumentError from ruby-ffi
+    ["fmt\0nul"],            # inner NUL in the format
     ["%s", :string, "bad\xffbyte".b],
     ["%s", :string, "x" * 50],
     ["%s", :string, "日" * 12]
   ].freeze
 
-  # Valori attesi delle macro: output di macros.c (gcc -O0 macros.c -lnotcurses-core, LANG=it_IT.UTF-8).
+  # Expected values of the macros: output of macros.c (gcc -O0 macros.c -lnotcurses-core, LANG=it_IT.UTF-8).
   module Expected
     PRETERUNICODE = [
       [[0], 1115000], [[1], 1115001], [[2], 1115002], [[12], 1115012], [[20], 1115020], [[200], 1115200],
@@ -279,7 +278,7 @@ module InlineReimplSpec
       [[-1, -1, -1, -1, -1, -1], 4611403445012725503], [[65535, 0, 0, 0, 0, 0], 4611404544524419072],
       [[4660, 86, 120, 154, 188, 222], 5923454484378991838], [[0, 0, 0, 65535, 255, 255], 4611686023796097023]
     ].freeze
-    # [argomenti, [gcluster, gcluster_backstop, width, stylemask, channels]]
+    # [arguments, [gcluster, gcluster_backstop, width, stylemask, channels]]
     CELL_INIT = [
       [[65, 0, 0], [65, 0, 1, 0, 0]], [[0, 0, 0], [0, 0, 1, 0, 0]],
       [[122, 31, 4611686019501129728], [122, 0, 1, 31, 4611686019501129728]],
@@ -323,7 +322,7 @@ module InlineReimplSpec
       ["\xf0\x9f\x98\x80x", 9, 11], ["\xf0\x9f\x98\x80x", -1, 1], ["\xf0\x9f\x98\x80x", 2147483647, -2147483647],
       ["\xf0\x9f\x98\x80x", -2147483648, -2147483646]
     ].freeze
-    # [x, primo argomento printf, il secondo è x stesso?, snprintf("%*s|", NC*PREFIXFMT(x))]
+    # [x, first printf argument, is the second one x itself?, snprintf("%*s|", NC*PREFIXFMT(x))]
     PREFIXFMT = [
       ["1.00K", 7, true, "  1.00K|"], ["12.3\xc2\xb5", 8, true, "  12.3\xc2\xb5|"], ["", 7, true, "       |"],
       ["\xe6\x97\xa5\xe6\x9c\xac", 9, true, "   \xe6\x97\xa5\xe6\x9c\xac|"], ["1023.99Ki", 7, true, "1023.99Ki|"],
@@ -347,7 +346,7 @@ module InlineReimplSpec
     ].freeze
   end
 
-  # Vettore C di `type` con contenuto iniziale `values`: ogni lato ne riceve una copia nuova.
+  # C vector of `type` with the initial content `values`: each side receives a new copy of it.
   Mem = Struct.new(:type, :values) do
     def build
       ::FFI::MemoryPointer.new(type, values.size).tap { |p| p.public_send(:"put_array_of_#{type}", 0, values) }
@@ -357,7 +356,7 @@ module InlineReimplSpec
     def inspect = "#{type}[#{values.join(",")}]"
   end
 
-  # Struct C dai byte `bytes`; `size` > klass.size alloca un buffer più grande (palette, vedi tmpl).
+  # C struct from the bytes `bytes`; `size` > klass.size allocates a larger buffer (palette, see tmpl).
   Raw = Struct.new(:klass, :bytes, :size) do
     def build
       mp = ::FFI::MemoryPointer.new(:uint8, size || klass.size)
@@ -369,11 +368,11 @@ module InlineReimplSpec
     def inspect = "#{klass.name.split("::").last}(#{bytes.unpack1("H*")})"
   end
 
-  # Ricetta di un piano: dimensioni, scrolling, canali/stili, contenuto iniziale, cursore (cx :end = x == lenx).
+  # Recipe of a plane: size, scrolling, channels/styles, initial content, cursor (cx :end = x == lenx).
   PlaneSpec = Struct.new(:rows, :cols, :scroll, :chans, :styles, :fill, :cy, :cx) do
     def inspect = "#{rows}x#{cols}#{" scroll" if scroll} fill=#{fill.size} cur=#{cy},#{cx} ch=#{chans} st=#{styles}"
   end
-  CELL_PLANE = PlaneSpec.new(2, 4, false, 0, 0, [], 0, 0).freeze # piano (egcpool) per le nccell_*
+  CELL_PLANE = PlaneSpec.new(2, 4, false, 0, 0, [], 0, 0).freeze # plane (egcpool) for the nccell_* functions
 
   module LibcIO
     extend ::FFI::Library
@@ -394,11 +393,11 @@ module InlineReimplSpec
     end
   end
 
-  # Unico contesto notcurses della suite, su /dev/null.
+  # The only notcurses context of the suite, on /dev/null.
   module Ctx
     FLAGS = F::NCOPTION_SUPPRESS_BANNERS | F::NCOPTION_NO_QUIT_SIGHANDLERS |
       F::NCOPTION_NO_WINCH_SIGHANDLER | F::NCOPTION_DRAIN_INPUT
-    # terminfo fisso: con TERM assente o dumb (CI) notcurses_init restituirebbe NULL
+    # fixed terminfo: with TERM missing or dumb (CI) notcurses_init would return NULL
     TERMTYPE = "xterm-256color"
 
     class << self
@@ -409,7 +408,7 @@ module InlineReimplSpec
         @fp = F.fopen("/dev/null", "w")
         opts = F::NotcursesOptions.new
         opts[:flags] = FLAGS
-        @tt = ::FFI::MemoryPointer.from_string(TERMTYPE) # resta vivo quanto il contesto
+        @tt = ::FFI::MemoryPointer.from_string(TERMTYPE) # stays alive as long as the context
         opts[:termtype] = @tt
         nc = F.notcurses_init(opts, @fp)
         raise "notcurses_init su /dev/null fallita" if nc.null?
@@ -428,7 +427,7 @@ module InlineReimplSpec
     end
   end
 
-  # Contesto ncdirect: :null (fopen('/dev/null','w')) o :pipe (FILE* su una pipe, per leggere l'output).
+  # ncdirect context: :null (fopen('/dev/null','w')) or :pipe (FILE* on a pipe, to read the output).
   module Direct
     FLAGS = F::NCDIRECT_OPTION_NO_QUIT_SIGHANDLERS | F::NCDIRECT_OPTION_DRAIN_INPUT
 
@@ -439,7 +438,7 @@ module InlineReimplSpec
         raise "contesto notcurses attivo: ncdirect_core_init fallirebbe" if Ctx.nc
         if out == :pipe
           @rd, wr = IO.pipe
-          wr.autoclose = false # il descrittore passa al FILE*, lo chiude fclose
+          wr.autoclose = false # the descriptor goes to the FILE*, fclose closes it
           @fp = LibcIO.fdopen(wr.fileno, "w")
         else
           @fp = F.fopen("/dev/null", "w")
@@ -452,7 +451,7 @@ module InlineReimplSpec
         @d
       end
 
-      # byte scritti sul FILE* dall'ultima chiamata (solo :pipe)
+      # bytes written to the FILE* since the last call (only :pipe)
       def output
         F.ncdirect_flush(@d)
         out = +""
@@ -466,7 +465,7 @@ module InlineReimplSpec
 
       def stop
         return unless @d
-        InlineReimplSpec.quiet_stdout { F.ncdirect_stop(@d) } # scrive il reset dei colori su stdout
+        InlineReimplSpec.quiet_stdout { F.ncdirect_stop(@d) } # writes the reset of the colors to stdout
         F.fclose(@fp)
         @rd&.close
         @d = @rd = nil
@@ -474,7 +473,7 @@ module InlineReimplSpec
     end
   end
 
-  # Registra un esempio di confronto per un'inline o una macro.
+  # Registers a comparison example for an inline or a macro.
   module DSL
     def diff(name, min: 1, &body)
       raise ArgumentError, "#{name}: né inline né macro" unless INLINE_NAMES.include?(name) || MACRO_NAMES.include?(name)
@@ -494,9 +493,9 @@ module InlineReimplSpec
     def dd = Direct.d
     def pick(arr) = arr[@rng.rand(arr.size)]
 
-    # --- confronto
+    # --- comparison
 
-    # Esegue il caso con m = reimplementazione e m = oracolo; confronta i risultati normalizzati.
+    # Runs the case with m = reimplementation and m = oracle; compares the normalized results.
     def twin(name, desc)
       r = yield F
       o = yield O
@@ -507,7 +506,7 @@ module InlineReimplSpec
                           "#{first_diff(r, o)}"
     end
 
-    # Macro: confronto con il valore atteso calcolato in C.
+    # Macro: comparison with the expected value computed in C.
     def const_case(name, desc, got, exp)
       @ncase += 1
       expect(got).to eq(exp), "#{name}(#{desc}): ottenuto #{got.inspect}, atteso (C) #{exp.inspect}"
@@ -524,7 +523,7 @@ module InlineReimplSpec
       "prima differenza in /#{path.join("/")}: #{a.inspect[0, 300]} != #{b.inspect[0, 300]}"
     end
 
-    # Valore restituito (o classe dell'eccezione) in forma confrontabile, tipo Ruby compreso.
+    # Returned value (or class of the exception) in a form that can be compared, Ruby type included.
     def call
       norm(yield)
     rescue => e
@@ -541,7 +540,7 @@ module InlineReimplSpec
       end
     end
 
-    # char* restituito con ALLOC: contenuto, poi free()
+    # char* returned with ALLOC: content, then free()
     def heap(val)
       return val unless val.is_a?(::FFI::Pointer) && !val.null?
       s = val.read_string.b
@@ -549,11 +548,12 @@ module InlineReimplSpec
       [:heap, s]
     end
 
-    # --- generatori (requisito: bordi, negativi anche per i senza segno, casuali)
+    # --- generators (requirement: boundaries, negatives also for the unsigned
+    # types, random)
 
     def r32
       case @rng.rand(10)
-      when 0 then -@rng.rand(1..0x8000_0000) # negativo: FFI lo converte in complemento a 2
+      when 0 then -@rng.rand(1..0x8000_0000) # negative: FFI converts it to two's complement
       when 1 then pick(B32)
       else @rng.rand(2**32)
       end
@@ -593,16 +593,16 @@ module InlineReimplSpec
       end
     end
 
-    # Argomento di un caso puro: valore, oppure modello (Mem/Raw) da cui ogni lato costruisce la sua copia.
+    # Argument of a pure case: a value, or a template (Mem/Raw) from which each side builds its own copy.
     def tmpl(type, bound = nil)
       case type
       when Array then Mem.new(type[0], [bound.nil? ? gen(type[1]) : bound])
-      when :out then Mem.new(:uint, [@rng.rand(2**32)]) # unsigned* di uscita, contenuto iniziale casuale
+      when :out then Mem.new(:uint, [@rng.rand(2**32)]) # output unsigned*, random initial content
       when :buf then Mem.new(:uint8, Array.new(64) { @rng.rand(256) })
       when :cell then Raw.new(F::NcCell, bound || rcell)
       when :input then Raw.new(F::NcInput, bound || rinput)
       when :caps then Raw.new(F::NcCapabilities, bound || rcaps)
-      # chans[256] (idx == NCPALETTESIZE, accettato dal C) cade dentro il buffer allargato
+      # chans[256] (idx == NCPALETTESIZE, accepted by the C code) falls inside the enlarged buffer
       when :pal then Raw.new(F::NcPalette, @rng.bytes(F::NcPalette.size + 4), F::NcPalette.size + 8)
       else bound.nil? ? gen(type) : bound
       end
@@ -654,7 +654,7 @@ module InlineReimplSpec
         struct_bytes(F::NcInput, id: F::NCKEY_BUTTON1, evtype: F::NCTYPE_RELEASE, modifiers: 0x3f)]
     end
 
-    # secondo ncinput di ncinput_equal_p: copia del primo con una sola modifica (spesso ininfluente)
+    # second ncinput of ncinput_equal_p: a copy of the first one with a single change (often irrelevant)
     def perturb_input(bytes)
       struct_bytes(F::NcInput) do |s|
         s.pointer.put_bytes(0, bytes)
@@ -690,7 +690,7 @@ module InlineReimplSpec
       end
     end
 
-    # --- funzioni pure
+    # --- pure functions
 
     def mkcase(types)
       prev = nil
@@ -700,7 +700,7 @@ module InlineReimplSpec
       end
     end
 
-    # Bordi parametro per parametro, 40 casi con tutti i parametri ai bordi, NRAND casi casuali.
+    # Boundaries parameter by parameter, 40 cases with all the parameters at the boundaries, NRAND random cases.
     def pure(name, types)
       cases = []
       types.each_with_index do |t, i|
@@ -716,7 +716,7 @@ module InlineReimplSpec
       end
     end
 
-    # --- piani
+    # --- planes
 
     def rplane(scroll: @rng.rand(2).zero?, rows: nil, cols: nil, fill: true)
       rows ||= pick([1, 2, 3, 5])
@@ -727,7 +727,7 @@ module InlineReimplSpec
       PlaneSpec.new(rows, cols, scroll, r64 & M64, styles, fills, @rng.rand(rows), cx)
     end
 
-    # piano per le *_stained: non scorrevole, cursore sopra l'ultima riga (vedi bug noti)
+    # plane for the *_stained functions: not scrolling, cursor above the last row (see the known bugs)
     def rplane_stained
       ps = rplane(scroll: false, rows: pick([2, 3, 5]))
       ps.cy = @rng.rand(ps.rows - 1)
@@ -755,7 +755,7 @@ module InlineReimplSpec
       F.ncplane_set_channels(pl, ps.chans)
       F.ncplane_set_styles(pl, ps.styles)
       if ps.cx == :end
-        F.ncplane_putegc_yx(pl, ps.cy, ps.cols - 1, ".", nil) # lascia il cursore a x == lenx
+        F.ncplane_putegc_yx(pl, ps.cy, ps.cols - 1, ".", nil) # leaves the cursor at x == lenx
       else
         F.ncplane_cursor_move_yx(pl, ps.cy, ps.cx)
       end
@@ -787,8 +787,8 @@ module InlineReimplSpec
       [y.read_int, x.read_int, ay.read_int, ax.read_int]
     end
 
-    # Stato completo del piano: ogni cella (ncplane_at_yx: egc, stylemask, channels), cursore,
-    # dimensioni, posizione, canali, stili e scrolling del piano.
+    # Full state of the plane: each cell (ncplane_at_yx: egc, stylemask, channels), cursor, size, position, channels,
+    # styles and scrolling of the plane.
     def snap(pl)
       rows, cols = dims(pl)
       sm = ::FFI::MemoryPointer.new(:uint16)
@@ -811,14 +811,15 @@ module InlineReimplSpec
        styles: F.ncplane_styles(pl), scrolling: F.ncplane_scrolling_p(pl), cells: cells}
     end
 
-    # coordinate per le *_yx: dentro, sui bordi e fuori dal piano; mai x == lenx-1 se il piano scorre
+    # coordinates for the *_yx functions: inside, on the edges and outside the plane; never x == lenx-1 if the plane
+    # scrolls
     def rcoord(ps)
       x = pick([-1, -1, 0, ps.cols - 1, ps.cols, ps.cols + 3, -2, @rng.rand(ps.cols)])
       x = -1 if ps.scroll && x == ps.cols - 1
       [pick([-1, -1, 0, ps.rows - 1, ps.rows, -2, @rng.rand(ps.rows)]), x]
     end
 
-    # un TAB non può cadere a lenx-1: piano non scorrevole, largo, scrittura che parte a x <= 1
+    # a TAB cannot fall at lenx-1: non-scrolling, wide plane, write that starts at x <= 1
     def tab_ok?(ps, x)
       sx = (x == -1) ? ps.cx : x
       !ps.scroll && ps.cols >= 12 && sx.is_a?(Integer) && sx.between?(0, 1)
@@ -831,7 +832,7 @@ module InlineReimplSpec
 
     def wvec(cps) = Mem.new(:int32, cps + [0])
 
-    # vettore wchar_t terminato da 0, da un testo valido o da WSPECIAL
+    # wchar_t vector terminated by 0, from a valid text or from WSPECIAL
     def rwide(ps, x = -1, tabs: true)
       return wvec(pick(WSPECIAL)) if @rng.rand(6).zero?
       t = rtext(ps, x, tabs: tabs)
@@ -849,15 +850,15 @@ module InlineReimplSpec
       c
     end
 
-    # cella su un piano: [:trivial] | [:raw, byte] (EGC semplice) | [:load, egc, stylemask, channels]
+    # cell on a plane: [:trivial] | [:raw, bytes] (simple EGC) | [:load, egc, stylemask, channels]
     def rcellspec
       case @rng.rand(5)
       when 0 then [:trivial]
       when 1
         g = @rng.rand(2**32)
-        g ^= 0x100_0000 if (g >> 24) == 1 # mai "estesa": l'indice nell'egcpool sarebbe inventato
-        g = (g & ~0xff) | 0x41 if [0x09, 0x0a].include?(g & 0xff) # niente TAB né '\n' iniziale (bug noti)
-        w = (g & 0xff).zero? ? @rng.rand(0..1) : @rng.rand(0..3) # EGC vuoto: mai width >= 2 (bug noti)
+        g ^= 0x100_0000 if (g >> 24) == 1 # never "extended": the index in the egcpool would be made up
+        g = (g & ~0xff) | 0x41 if [0x09, 0x0a].include?(g & 0xff) # no TAB and no initial '\n' (known bugs)
+        w = (g & 0xff).zero? ? @rng.rand(0..1) : @rng.rand(0..3) # empty EGC: never width >= 2 (known bugs)
         [:raw, [g, 0, w, @rng.rand(2**16), r64 & M64].pack("VCCvQ<")]
       else [:load, pick(CELL_EGCS), @rng.rand(2**16), r64 & M64]
       end
@@ -876,7 +877,7 @@ module InlineReimplSpec
       c
     end
 
-    # byte della cella e, se estesa, l'EGC nell'egcpool del piano
+    # bytes of the cell and, if extended, the EGC in the egcpool of the plane
     def celldump(pl, c)
       ext = ((c[:gcluster] >> 24) == 1) ? F.nccell_extended_gcluster(pl, c)&.b : nil
       [c.pointer.get_bytes(0, F::NcCell.size).unpack1("H*"), ext]
@@ -887,9 +888,8 @@ module InlineReimplSpec
 
     def rstyles = @rng.rand(3).zero? ? r32 : @rng.rand(0..0x1f)
 
-    # va_list System V x86_64 { gp_offset, fp_offset, overflow_arg_area, reg_save_area }: con
-    # gp_offset = 48 e fp_offset = 176 (registri esauriti) va_arg legge tutto dall'area di overflow,
-    # un argomento ogni 8 byte.
+    # System V x86_64 va_list { gp_offset, fp_offset, overflow_arg_area, reg_save_area }: with gp_offset = 48 and
+    # fp_offset = 176 (registers exhausted) va_arg reads everything from the overflow area, one argument every 8 bytes.
     def va_list(varargs)
       pairs = varargs.each_slice(2).to_a
       area = ::FFI::MemoryPointer.new(:uint64, [pairs.size, 1].max)
@@ -910,10 +910,10 @@ module InlineReimplSpec
       [ap, keep]
     end
 
-    # stato del va_list dopo la chiamata: offset e avanzamento nell'area di overflow
+    # state of the va_list after the call: offsets and advance in the overflow area
     def va_state(ap, keep) = [ap.get_uint32(0), ap.get_uint32(4), ap.get_pointer(8).address - keep.first.address]
 
-    # pila separata per i test di z-order: R con figli A, B, C; A con A1, A2; B con B1
+    # separate pile for the z-order tests: R with children A, B, C; A with A1, A2; B with B1
     def zpile
       o = F::NcPlaneOptions.new
       o[:rows] = 2
@@ -946,7 +946,7 @@ module InlineReimplSpec
 
     def utf8_locale? = F.wcwidth(0x4e00) == 2
 
-    # azzera colori e stili dell'ncdirect, scarta l'output fin qui
+    # resets the colors and styles of the ncdirect, discards the output so far
     def dreset
       F.ncdirect_set_fg_default(dd)
       F.ncdirect_set_bg_default(dd)
@@ -954,8 +954,8 @@ module InlineReimplSpec
       Direct.output
     end
 
-    # *_capabilities() restituisce il puntatore interno al contesto: riscriverne i byte per la durata del blocco
-    # esercita i rami (colors < 256, niente UTF-8, ...) che il terminale di test non raggiunge.
+    # *_capabilities() returns the internal pointer of the context: rewriting its bytes for the duration of the block
+    # exercises the branches (colors < 256, no UTF-8, ...) that the test terminal does not reach.
     def with_caps(caps, bytes)
       ptr = caps.pointer
       saved = ptr.get_bytes(0, F::NcCapabilities.size)
@@ -976,7 +976,7 @@ module InlineReimplSpec
   end
 
   # ═══════════════════════════════════════
-  # Copertura
+  # Coverage
   # ═══════════════════════════════════════
   RSpec.describe "Notcurses::FFI inline: copertura", **SKIP do
     it "confronta tutte le 236 inline e le 12 macro: nessuna esclusa in silenzio" do
@@ -985,7 +985,7 @@ module InlineReimplSpec
       expect(INLINE_NAMES.uniq.size).to eq(236)
       expect(INLINE_NAMES.sort).to eq(O.attached_functions.keys.sort)
       expect(PURE.keys - INLINE_NAMES).to be_empty
-      # le reimplementazioni sono i metodi del modulo che non vengono da attach_function
+      # the reimplementations are the methods of the module that do not come from attach_function
       expect((F.singleton_methods(false) - F.attached_functions.keys).sort).to eq(all)
       expect((COVERED.keys + NOT_COMPARABLE.keys).sort).to eq(all)
       expect(COVERED.keys & NOT_COMPARABLE.keys).to be_empty
@@ -994,7 +994,7 @@ module InlineReimplSpec
   end
 
   # ═══════════════════════════════════════
-  # Funzioni pure: nessun contesto
+  # Pure functions: no context
   # ═══════════════════════════════════════
   RSpec.describe "Notcurses::FFI inline: funzioni pure", **SKIP do
     extend DSL
@@ -1006,7 +1006,7 @@ module InlineReimplSpec
   end
 
   # ═══════════════════════════════════════
-  # Funzioni con piano/contesto: un solo notcurses_init su /dev/null
+  # Functions with a plane/context: a single notcurses_init on /dev/null
   # ═══════════════════════════════════════
   RSpec.describe "Notcurses::FFI inline: con contesto notcurses", **SKIP do
     extend DSL
@@ -1016,7 +1016,7 @@ module InlineReimplSpec
     after(:all) { Ctx.stop }
 
     describe "Notcurses lifecycle" do
-      # Funzioni sulla pila standard condivisa: stesso nc per i due lati.
+      # Functions on the shared standard pile: the same nc for the two sides.
       def std_pile_rounds(rounds)
         planes = Array.new(4) { mkplane(PlaneSpec.new(2, 3, false, 0, 0, [], 0, 0)) }
         yield
@@ -1080,7 +1080,7 @@ module InlineReimplSpec
     end
 
     describe "Input" do
-      # con NCOPTION_DRAIN_INPUT (e stdin /dev/null) tornano subito: -1 e ncinput azzerato con id -1
+      # with NCOPTION_DRAIN_INPUT (and stdin /dev/null) they return at once: -1, and ncinput zeroed with id -1
       %i[notcurses_get_nblock notcurses_get_blocking].each do |fn|
         diff(fn, min: 20) do |name|
           25.times do |i|
@@ -1104,7 +1104,7 @@ module InlineReimplSpec
           ps = rplane
           small = ->(v) { v.clamp(0, 60) }
           ylen, xlen = case @rng.rand(8)
-          when 0 then [-1, @rng.rand(1..9)] # (unsigned)-1 x k: area int negativa, malloc fallisce
+          when 0 then [-1, @rng.rand(1..9)] # (unsigned)-1 x k: negative int area, malloc fails
           when 1 then [@rng.rand(1..9), -1]
           else [small.call(pick([0, 1, 2, ps.rows - 1, ps.rows, ps.rows + 1, 7, 40])),
             small.call(pick([0, 1, 2, ps.cols - 1, ps.cols, ps.cols + 1, 9, 50]))]
@@ -1153,7 +1153,7 @@ module InlineReimplSpec
         F.ncplane_family_destroy(root) if root
       end
 
-      # z-order su pile separate e identiche, una per lato
+      # z-order on separate and identical piles, one for each side
       %i[ncplane_move_top ncplane_move_bottom ncplane_move_family_top ncplane_move_family_bottom].each do |fn|
         diff(fn, min: NPLANE) do |name|
           NPLANE.times do
@@ -1358,7 +1358,7 @@ module InlineReimplSpec
               with_plane(ps) { |pl| [call { m.public_send(name, pl, *args) }, snap(pl)] }
             end
           end
-          # gclusters NULL con s == 0: il C restituisce 0 senza leggere la stringa
+          # NULL gclusters with s == 0: the C function returns 0 without reading the string
           ps = rplane
           args = (fn == :ncplane_putnstr) ? [0, nil] : [-1, -1, 0, nil]
           twin(name, -> { "#{ps.inspect} #{args.inspect}" }) do |m|
@@ -1445,7 +1445,7 @@ module InlineReimplSpec
 
       if VA_LIST_SYSV
         diff(:ncplane_vprintf, min: NPLANE) do |name|
-          # nel va_list un char* con NUL interno è solo una stringa C più corta: non serve
+          # in the va_list a char* with an inner NUL is only a shorter C string: not needed
           fmts = PRINTF.reject { |_, *va| va.each_slice(2).any? { |t, v| t == :string && v.include?("\0") } }
           NPLANE.times do
             ps = rplane
@@ -1540,7 +1540,8 @@ module InlineReimplSpec
       %i[ncplane_box_sized ncplane_perimeter].each do |fn|
         diff(fn, min: NPLANE) do |name|
           NPLANE.times do
-            # celle larghe fino a 3: su un piano che scorre, più strette del piano (scroll_down non ricontrolla)
+            # cells up to 3 columns wide: on a plane that scrolls, narrower than the plane (scroll_down does not check
+            # again)
             sc = @rng.rand(2).zero?
             ps = rplane(scroll: sc, rows: pick([1, 2, 3, 5, 6]), cols: pick(sc ? [6, 10] : [1, 2, 6, 10]))
             specs = Array.new(6) { rcellspec }
@@ -1562,7 +1563,7 @@ module InlineReimplSpec
         end
       end
 
-      # (n, styles, channels, ystop/ylen, xstop/xlen, ctlword) e perimetri (n, styles, channels, ctlword)
+      # (n, styles, channels, ystop/ylen, xstop/xlen, ctlword) and perimeters (n, styles, channels, ctlword)
       %i[ncplane_rounded_box ncplane_rounded_box_sized ncplane_double_box ncplane_ascii_box
         ncplane_double_box_sized ncplane_perimeter_rounded ncplane_perimeter_double].each do |fn|
         diff(fn, min: NPLANE) do |name|
@@ -1570,7 +1571,7 @@ module InlineReimplSpec
             ps = rplane(rows: pick([1, 2, 3, 5, 6]), cols: pick([1, 2, 6, 10]))
             sizes = fn.to_s.include?("perimeter") ? [] : Array.new(2) { pick([0, 1, 2, 3, 4, 5, 9, M32, -1]) }
             args = [rstyles, r64, *sizes, rctl]
-            u8 = @rng.rand(2).zero? # senza UTF-8 rounded/double ricadono sul box ASCII
+            u8 = @rng.rand(2).zero? # without UTF-8 rounded/double fall back to the ASCII box
             with_utf8(u8) do
               twin(name, -> { "#{ps.inspect} #{args.inspect} utf8=#{u8}" }) do |m|
                 with_plane(ps) { |pl| [call { m.public_send(name, pl, *args) }, snap(pl)] }
@@ -1641,7 +1642,7 @@ module InlineReimplSpec
         end
       end
 
-      # vedi PARTIAL: per UTF-8 < 4 byte il riferimento è nccell_load_egc32 sul buffer azzerato
+      # see PARTIAL: for UTF-8 < 4 bytes the reference is nccell_load_egc32 on the zeroed buffer
       diff(:nccell_load_ucs32, min: NPLANE) do |name|
         cps = [0x41, 0, 0x7f, 0x01, 0xe9, 0x7ff, 0x800, 0x4e00, 0xffff, 0x1_0000, 0x1f600, 0x10_ffff, 0x11_0000,
           0xd800, 0xdfff, 0x7fff_ffff, M32, -1]
@@ -1754,7 +1755,7 @@ module InlineReimplSpec
           vr = @rng.rand(1..6)
           vc = @rng.rand(1..6)
           data = @rng.bytes(vr * vc * 4)
-          prows = @rng.rand(10).zero? ? 0 : @rng.rand(1..4) # 0 righe: ncpile_create/ncplane_create falliscono
+          prows = @rng.rand(10).zero? ? 0 : @rng.rand(1..4) # 0 rows: ncpile_create/ncplane_create fail
           pcols = @rng.rand(1..8)
           kind = pick(%i[nil zero child childplane pixel])
           scaling = pick([F::NCSCALE_NONE, F::NCSCALE_SCALE, F::NCSCALE_STRETCH])
@@ -1782,14 +1783,14 @@ module InlineReimplSpec
               e
             end
             newp = (ret.is_a?(::FFI::Pointer) && !ret.null?) ? ret : nil
-            # piano nuovo: indirizzi diversi fra i lati, si confrontano contenuto e genitore
+            # new plane: the addresses differ between the sides, so the content and the parent are compared
             res = if ret.is_a?(StandardError) then [:raise, ret.class.name]
             elsif newp.nil? then norm(ret)
             else
               up = F.ncplane_parent(newp).address
               [:plane, snap(newp), {parent.address => :parent, newp.address => :root}.fetch(up, :other)]
             end
-            # vopts->n viene riscritto: NULL, il piano restituito, il genitore o altro
+            # vopts->n is rewritten: NULL, the returned plane, the parent or something else
             vstate = vopts && [vopts.pointer.get_bytes(8, F::NcVisualOptions.size - 8).unpack1("H*"),
               {0 => :null, newp&.address => :ret, parent.address => :parent}
                 .fetch(vopts[:n].address, :other)]
@@ -1830,8 +1831,8 @@ module InlineReimplSpec
       end
     end
 
-    # Macro: nessun oracolo, valori attesi da macros.c. Qui perché wcwidth/ncstrwidth dipendono
-    # dalla locale, che notcurses_init imposta dall'ambiente.
+    # Macros: no oracle, expected values from macros.c. They are here because wcwidth/ncstrwidth depend on the locale,
+    # which notcurses_init sets from the environment.
     describe "Macro" do
       diff(:preterunicode, min: 13) do |name|
         Expected::PRETERUNICODE.each { |args, exp| const_case(name, args, F.preterunicode(*args), exp) }
@@ -1907,7 +1908,7 @@ module InlineReimplSpec
   end
 
   # ═══════════════════════════════════════
-  # NcDirect (direct.h): contesto proprio, mai insieme a quello notcurses
+  # NcDirect (direct.h): its own context, never together with the notcurses one
   # ═══════════════════════════════════════
   RSpec.describe "Notcurses::FFI inline: NcDirect (ncdirect_core_init su /dev/null)", **SKIP do
     extend DSL
@@ -1957,7 +1958,7 @@ module InlineReimplSpec
     end
   end
 
-  # Stesse funzioni che scrivono sul terminale, con il FILE* su una pipe: confronto dei byte emessi.
+  # The same functions that write to the terminal, with the FILE* on a pipe: comparison of the emitted bytes.
   RSpec.describe "Notcurses::FFI inline: NcDirect, output su pipe", **SKIP do
     extend DSL
     include Helpers

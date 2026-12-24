@@ -44,7 +44,7 @@ RSpec.describe Notcurses::Palette do
     pal = nc.palette
     pal.set_rgb(3, 1, 2, 3)
     expect(pal.use).to equal(pal)
-    # una copia nuova della palette del contesto vede la voce; nessun altro esempio legge la voce 3
+    # a new copy of the palette of the context sees the entry; no other example reads entry 3
     expect(described_class.open(nc) { |p| p.rgb(3) }).to eq([1, 2, 3])
     nc.render
     pal.close
@@ -65,8 +65,8 @@ RSpec.describe Notcurses::Palette do
     expect { described_class.new(:nc) }.to raise_error(TypeError)
   end
 
-  # ICH-789: context.is_a?(Context), context.to_ptr e context.class sono codice dell'argomento; un oggetto che
-  # si dichiara Context arriva a ncpalette_new con il suo puntatore (SIGSEGV se invalido).
+  # ICH-789: context.is_a?(Context), context.to_ptr and context.class are code of the argument; an object that claims to
+  # be a Context reaches ncpalette_new with its pointer (SIGSEGV if it is not valid).
   describe "oggetti dell'utente (ICH-789)" do
     it "new rifiuta un contesto finto senza chiamarne i metodi né arrivare al C" do
       fake_class = Class.new do

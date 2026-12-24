@@ -6,19 +6,22 @@ require "open3"
 require "pathname"
 require_relative "../support/nc_helpers"
 
-# Fixture in spec/fixtures/visual/, create con ffmpeg n9.0.2 (non servono per
-# eseguire le spec):
-#   rgbw.png: 2x4 pixel opachi, righe rossa, verde, blu, bianca
-#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]].flat_map { |c| c * 2 }.pack("C*")' > rgbw.rgba
+# Fixtures in spec/fixtures/visual/, created with ffmpeg n9.0.2 (not needed to run the specs):
+#   rgbw.png: 2x4 opaque pixels, rows red, green, blue, white
+#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]]
+#       .flat_map { |c| c * 2 }.pack("C*")' > rgbw.rgba
 #     ffmpeg -f rawvideo -pixel_format rgba -video_size 2x4 -i rgbw.rgba -frames:v 1 rgbw.png
-#   frames.mkv: 8x8 pixel, 4 frame a 10 fps (rosso, verde, blu, bianco), FFV1 senza perdita
-#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]].map { |c| (c * 64).pack("C*") }.join' > frames.rgba
+#   frames.mkv: 8x8 pixels, 4 frames at 10 fps (red, green, blue, white), lossless FFV1
+#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]]
+#       .map { |c| (c * 64).pack("C*") }.join' > frames.rgba
 #     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba -c:v ffv1 frames.mkv
-#   raw_rgba.nut: gli stessi 8x8 pixel e 4 frame in rawvideo rgba (ffmpeg decodifica senza copia in RGBA, ICH-763)
-#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]].map { |c| (c * 64).pack("C*") }.join' > frames.rgba
-#     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba -c:v rawvideo -f nut raw_rgba.nut
+#   raw_rgba.nut: the same 8x8 pixels and 4 frames in rawvideo rgba (ffmpeg decodes without a copy into RGBA, ICH-763)
+#     ruby -e 'print [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]]
+#       .map { |c| (c * 64).pack("C*") }.join' > frames.rgba
+#     ffmpeg -f rawvideo -pixel_format rgba -video_size 8x8 -framerate 10 -i frames.rgba \
+#       -c:v rawvideo -f nut raw_rgba.nut
 RSpec.describe Notcurses::Visual do
-  # 4 righe x 2 colonne RGBA: rossa, verde, blu, bianca
+  # 4 rows x 2 columns RGBA: red, green, blue, white
   rgbw = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]].flat_map { |c| c * 2 }.pack("C*")
   fixtures = File.expand_path("../fixtures/visual", __dir__)
 
@@ -28,7 +31,8 @@ RSpec.describe Notcurses::Visual do
   let(:mkv) { File.join(fixtures, "frames.mkv") }
   let(:raw) { File.join(fixtures, "raw_rgba.nut") }
 
-  # [primo piano, sfondo, alpha dello sfondo] della cella (y, x), letti con il C.
+  # [foreground, background, alpha of the background] of the cell (y, x), read
+  # with the C functions.
   def cell(plane, y, x)
     c = Notcurses::FFI::NcCell.new
     Notcurses::FFI.ncplane_at_yx_cell(plane.to_ptr, y, x, c)
@@ -48,7 +52,7 @@ RSpec.describe Notcurses::Visual do
       expect { described_class.media_default_blitter }.to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-736: blit_rgb_packed controllava il contesto prima degli argomenti; ora fa come gli altri blit_*.
+    # ICH-736: blit_rgb_packed checked the context before the arguments; now it does the same as the other blit_*.
     it "blit_rgb_packed su un piano del contesto chiuso valida gli argomenti, poi solleva ClosedError" do
       plane = NcHelpers.open_context { |ctx| ctx.stdplane.create_child(rows: 1, cols: 1) }
       args = {plane: plane, rows: 1, cols: 1, blitter: :ascii}
@@ -57,8 +61,8 @@ RSpec.describe Notcurses::Visual do
       expect { described_class.blit_rgb_packed("\1\2\3", **args) }.to raise_error(Notcurses::ClosedError, /Plane/)
     end
 
-    # ICH-757: create_plane non legge più le dimensioni del contesto prima di build_options, che con margins:
-    # passa il calcolo al C; la lettura del puntatore del contesto resta prima delle opzioni
+    # ICH-757: create_plane no longer reads the size of the context before build_options, which with margins: passes the
+    # computation to the C code; the read of the pointer of the context stays before the options
     it "create_plane senza parent: su un contesto chiuso dà ClosedError prima degli errori sulle opzioni" do
       visual = NcHelpers.open_context { described_class.from_rgba(rgbw, rows: 4, cols: 2) }
       expect { visual.create_plane(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Context/)
@@ -74,14 +78,14 @@ RSpec.describe Notcurses::Visual do
 
     after { visual.close }
 
-    # Gli indirizzi dei ncvisual* che Notcurses::FFI.create restituisce, nell'ordine delle chiamate.
+    # The addresses of the ncvisual* that Notcurses::FFI.create returns, in the order of the calls.
     def spy_created(create)
       [].tap do |created|
         allow(ffi).to receive(create).and_wrap_original { |m, *args| m.call(*args).tap { |ptr| created << ptr.address } }
       end
     end
 
-    # Gli indirizzi passati a ncvisual_destroy; NULL è 0, e lì il C non fa niente (visual.c:1231-1232).
+    # The addresses passed to ncvisual_destroy; NULL is 0, and there the C function does nothing (visual.c:1231-1232).
     def spy_destroyed
       [].tap do |destroyed|
         allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
@@ -181,9 +185,10 @@ RSpec.describe Notcurses::Visual do
     describe ".from_palidx" do
       let(:palette) { [Notcurses::Channel.default, Notcurses::Channel.rgb(1, 2, 3)] }
 
-      # Prima (bug di 3.0.18, il C ignorava la palette): una voce di default diventava il colore sintetico
-      # [i, 220 - i / 2, i, 255 - i] e qualsiasi altra voce un pixel trasparente (0).
-      # (la quarta voce è un default reso trasparente: per il C non è più di default, ma nero trasparente)
+      # Before (3.0.18 bug, the C code ignored the palette): a default entry became the synthetic color [i, 220 - i / 2,
+      # i, 255 - i] and any other entry a transparent pixel (0).
+      # (the fourth entry is a default made transparent: for the C code it is no longer a default, but transparent
+      # black)
       it "i pixel hanno i colori della palette: RGB, trasparente, default = bianco" do
         colors = [Notcurses::Channel.rgb(10, 20, 30), Notcurses::Channel.rgb(40, 50, 60).with_alpha(:transparent),
           Notcurses::Channel.default, Notcurses::Channel.default.with_alpha(:transparent),
@@ -226,14 +231,14 @@ RSpec.describe Notcurses::Visual do
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [0]) }.to raise_error(TypeError)
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: 0) }.to raise_error(TypeError)
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: palette, pstride: 0) }.to raise_error(ArgumentError)
-        # righe di cols * pstride byte: oltre un int del C nel calcolo degli indirizzi
+        # rows of cols * pstride bytes: beyond a C int in the computation of the addresses
         expect do
           described_class.from_palidx("\x00".b, rows: 1000, cols: 1000, palette: palette, pstride: 5000)
         end.to raise_error(ArgumentError, /troppi/)
       end
 
-      # ICH-551: una voce con un indice di palette non ha un colore RGB (prima: l'indice 5 diventava il blu
-      # del pixel, [0, 0, 5, 255]).
+      # ICH-551: an entry with a palette index has no RGB color (before: index 5 became the blue of the pixel, [0, 0, 5,
+      # 255]).
       it "una voce con un indice di palette solleva ArgumentError" do
         index = Notcurses::Channel.palindex(5)
         expect { described_class.from_palidx("\x00".b, rows: 1, cols: 1, palette: [index]) }
@@ -264,13 +269,13 @@ RSpec.describe Notcurses::Visual do
           ffi.ncplane_set_bg_rgb(plane.to_ptr, 0x102030)
           2.times { |y| ffi.ncplane_putstr_yx(plane.to_ptr, y, 0, "   ") }
           plane.move_cursor(1, 2)
-          # senza argomenti tutto il piano, anche con il cursore altrove
+          # without arguments the whole plane, also with the cursor elsewhere
           described_class.from_plane(plane, blitter: :ascii) { |v| expect(v.dims).to eq([2, 3]) }
           described_class.from_plane(plane, blitter: :ascii, x: 1, rows: 1) { |v| expect(v.dims).to eq([1, 2]) }
-          # nil = cursore per y: e x:, fino al bordo per rows: e cols:
+          # nil = cursor for y: and x:, up to the edge for rows: and cols:
           described_class.from_plane(plane, blitter: :ascii, y: nil, x: nil) { |v| expect(v.dims).to eq([1, 1]) }
           described_class.from_plane(plane, blitter: :ascii, y: 0, x: nil, rows: nil) { |v| expect(v.dims).to eq([2, 1]) }
-          # -1 e 0, i valori speciali del C, sono rifiutati
+          # -1 and 0, the special values of the C code, are rejected
           expect { described_class.from_plane(plane, blitter: :ascii, y: -1) }.to raise_error(ArgumentError)
           expect { described_class.from_plane(plane, blitter: :ascii, x: -1) }.to raise_error(ArgumentError)
           expect { described_class.from_plane(plane, blitter: :ascii, rows: 0) }.to raise_error(ArgumentError)
@@ -338,8 +343,8 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe ".from_file e .open" do
-      # ICH-474: un'eccezione asincrona al ritorno di ncvisual_from_file arrivava prima che il wrapper incapsulasse
-      # il puntatore: il visual restava allocato, con il file aperto.
+      # ICH-474: an asynchronous exception on the return of ncvisual_from_file arrived before the wrapper encapsulated
+      # the pointer: the visual stayed allocated, with the file open.
       it "un Thread#raise al ritorno di ncvisual_from_file distrugge il visual creato dal C" do
         destroyed = []
         allow(ffi).to receive(:ncvisual_destroy).and_wrap_original do |m, ptr|
@@ -384,7 +389,7 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe "#close" do
-      # Le chiamate dei metodi d'istanza che usano il puntatore del visual v.
+      # The calls of the instance methods that use the pointer of the visual v.
       def pointer_calls(v, plane)
         [-> { v.dims }, -> { v.geometry }, -> { v.decode }, -> { v.decode_loop }, -> { v.rotate(1.0) },
           -> { v.resize(2, 2) }, -> { v.resize_noninterpolative(2, 2) }, -> { v.polyfill(0, 0, 0) },
@@ -403,9 +408,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Review di ICH-668 (finding 1): l'uscita di decode, decode_loop e stream su un visual già distrutto non
-      # mette in coda a Guard un'altra chiusura, anche dentro un'operazione del wrapper. Da ICH-682 ogni metodo
-      # occupa il visual con visual_guard.
+      # Review of ICH-668 (finding 1): the exit of decode, decode_loop and stream on a visual that is already destroyed
+      # does not queue another close in Guard, even inside a wrapper operation. Since ICH-682 every method occupies the
+      # visual with visual_guard.
       it "ogni metodo su un visual già distrutto non lo mette in coda a Guard" do
         v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
         v.close
@@ -415,8 +420,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-682: ogni metodo che usa il puntatore occupa il visual una volta sola, anche quando legge le
-      # dimensioni (point!, rotate e with_region non passano dal dims pubblico).
+      # ICH-682: every method that uses the pointer occupies the visual only once, also when it reads the size (point!,
+      # rotate and with_region do not go through the public dims).
       it "ogni metodo che usa il puntatore occupa il visual una volta sola per chiamata" do
         pins = 0
         allow(visual).to receive(:visual_guard).and_wrap_original do |original, **kwargs, &block|
@@ -495,19 +500,19 @@ RSpec.describe Notcurses::Visual do
       it "un visual che non viene da un file solleva VisualError" do
         expect { visual.decode }.to raise_error(Notcurses::VisualError)
         expect { visual.decode_loop }.to raise_error(Notcurses::VisualError)
-        # ICH-748: il C non tocca il frame (ffmpeg.c:310), e il blit dopo non ne fa una copia
+        # ICH-748: the C code does not touch the frame (ffmpeg.c:310), and the blit after it does not copy it
         allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_call_original
         visual.blit(plane: nc.stdplane, child: true, blitter: :ascii).close
         expect(ffi).not_to have_received(:ncvisual_resize_noninterpolative)
       end
     end
 
-    # ICH-763: con rawvideo rgba il decoder riempie il frame di ffmpeg e il visual lo usa senza copia
-    # (owndata falso): a fine media il C libera quel buffer. Il fix copia i pixel con
-    # ncvisual_resize_noninterpolative (owndata vero) prima di ogni chiamata C che decodifica, e in
-    # stream_function dopo ogni blocco che continua.
+    # ICH-763: with rawvideo rgba the decoder fills the ffmpeg frame and the visual uses it without a copy (owndata
+    # false): at the end of the media the C code frees that buffer. The fix copies the pixels with
+    # ncvisual_resize_noninterpolative (owndata true) before every C call that decodes, and in stream_function after
+    # every block that continues.
     describe "pixel del decoder (ICH-763)" do
-      # Registra :copia, :decode e :decode_loop nell'ordine delle chiamate C.
+      # Records :copia, :decode and :decode_loop in the order of the C calls.
       def record_pixel_events
         events = []
         allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_wrap_original do |m, *args|
@@ -568,8 +573,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Un visual appena aperto con from_file non ha il segno di ICH-748: refresh_frame! prima dello
-      # stream non copia. I frame sono 4 (rosso, verde, blu, bianco) e ognuno dei 4 blocchi continua.
+      # A visual just opened with from_file does not have the mark of ICH-748: refresh_frame! before the stream does not
+      # copy. There are 4 frames (red, green, blue, white) and each of the 4 blocks continues.
       it "stream fino alla fine copia i pixel dopo ogni blocco che continua" do
         events = record_pixel_events
         nc.stdplane.create_child(rows: 8, cols: 8) do |plane|
@@ -620,9 +625,9 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe "#rotate" do
-      # Review della PR #29 (round 2): un'eccezione asincrona durante la scrittura dei pixel lasciava il visual con
-      # le dimensioni nuove e i pixel in parte vecchi: ora è tutto ruotato o tutto com'era. Dal lotto 30 (ICH-554)
-      # i pixel si scrivono in blocco dopo il resize: l'eccezione arriva al ritorno del resize.
+      # Review of PR #29 (round 2): an asynchronous exception during the write of the pixels left the visual with the
+      # new size and with part of the pixels old: now it is all rotated or all as it was. Since batch 30 (ICH-554) the
+      # pixels are written in bulk after the resize: the exception arrives on the return of the resize.
       it "un Thread#raise durante la scrittura dei pixel non lascia un visual a metà" do
         pixels = [[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255], [4, 0, 0, 255], [5, 0, 0, 255], [6, 0, 0, 255]]
         reds = ->(v) { (0...v.dims[0]).map { |y| (0...v.dims[1]).map { |x| v.at(y, x).to_a[0] } } }
@@ -664,7 +669,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # 16 pixel opachi tutti diversi
+      # 16 opaque pixels, all different
       def distinct_visual(rows, cols)
         data = (0...rows).flat_map { |y| (0...cols).flat_map { |x| [10 + y, 20 + x, 30, 255] } }.pack("C*")
         described_class.from_rgba(data, rows: rows, cols: cols)
@@ -675,7 +680,7 @@ RSpec.describe Notcurses::Visual do
         (0...rows).map { |y| (0...cols).map { |x| visual.at(y, x).value } }
       end
 
-      # Prima (bug di 3.0.18, visual.c:746): la rotazione perdeva la prima riga e la prima colonna di pixel.
+      # Before (3.0.18 bug, visual.c:746): the rotation lost the first row and the first column of pixels.
       it "quattro rotazioni di π/2 riportano un 4x4 all'originale, pixel per pixel" do
         v = distinct_visual(4, 4)
         original = pixels_of(v)
@@ -740,8 +745,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Prima (bug di 3.0.18, visual.c:658-705): il C ruota il riquadro dei pixel opachi attorno al suo centro e i
-      # pixel attorno al centro dell'immagine; con bordi trasparenti diversi sui lati i pixel finivano fuori.
+      # Before (3.0.18 bug, visual.c:658-705): the C code rotates the box of the opaque pixels around its center and the
+      # pixels around the center of the image; with transparent borders that differ between the sides the pixels ended
+      # up outside.
       it "con bordi trasparenti diversi sui lati ruota il blocco opaco senza perdere pixel (prima: 0 pixel su 4)" do
         data = (0...16).flat_map { |i| i.divmod(4).then { |y, x| (y >= 2 && x >= 2) ? [10 + y, 20 + x, 30, 255] : Array.new(4, 0) } }
         described_class.from_rgba(data.pack("C*"), rows: 4, cols: 4) do |v|
@@ -768,8 +774,8 @@ RSpec.describe Notcurses::Visual do
         expect { visual.rotate(Float::NAN) }.to raise_error(ArgumentError)
       end
 
-      # ICH-554: l'algoritmo di Visual#rotate prima dell'accelerazione (lotto 6, ICH-223), riferimento pixel per
-      # pixel per quello nuovo.
+      # ICH-554: the algorithm of Visual#rotate before the speedup (batch 6, ICH-223), a pixel-by-pixel reference for
+      # the new one.
       def reference_rotation(pixels, rows, cols, rads)
         rads = -rads
         s = Math.sin(rads)
@@ -792,7 +798,8 @@ RSpec.describe Notcurses::Visual do
         data.each_slice(out_cols).to_a
       end
 
-      # 256x256 pixel distinti, con bordi trasparenti diversi sui lati (3 righe sopra, 5 colonne a destra)
+      # 256x256 distinct pixels, with transparent borders that differ between the sides (3 rows at the top, 5 columns on
+      # the right)
       def big_visual
         pixels = Array.new(256 * 256) do |i|
           y, x = i.divmod(256)
@@ -811,8 +818,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-554: con i campi privati di struct ncvisual (libreria 3.0.18) i pixel si leggono e si scrivono in
-      # blocco, non con una chiamata C per pixel.
+      # ICH-554: with the private fields of struct ncvisual (library 3.0.18) the pixels are read and written in bulk,
+      # not with one C call per pixel.
       it "legge e scrive i pixel in blocco, senza ncvisual_at_yx e ncvisual_set_yx (ICH-554)" do
         v, pixels = big_visual
         expect(ffi).not_to receive(:ncvisual_at_yx)
@@ -823,8 +830,8 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      # Review di ICH-554, round 3: la scrittura copre tutto il buffer di ncvisual_resize_noninterpolative, padding
-      # dell'ultima riga compreso (decisione del piano: una put_bytes di righe * rowstride byte).
+      # Review of ICH-554, round 3: the write covers the whole buffer of ncvisual_resize_noninterpolative, including the
+      # padding of the last row (decision of the plan: one put_bytes of rows * rowstride bytes).
       it "scrive righe * rowstride byte, con le righe con padding (review di ICH-554)" do
         writes = []
         allow_any_instance_of(FFI::Pointer).to receive(:put_bytes).and_wrap_original do |original, *args|
@@ -851,9 +858,9 @@ RSpec.describe Notcurses::Visual do
         v&.close
       end
 
-      # ICH-554: fra la lettura dei campi privati e la scrittura in blocco un gestore trap (o un callback) che
-      # rialloca il buffer del visual farebbe scrivere rotate in memoria liberata: durante la rotazione le
-      # operazioni che riallocano il buffer dello stesso visual sollevano VisualError.
+      # ICH-554: between the read of the private fields and the bulk write, a trap handler (or a callback) that
+      # reallocates the buffer of the visual would make rotate write into freed memory: during the rotation the
+      # operations that reallocate the buffer of the same visual raise VisualError.
       it "durante la rotazione rifiuta le operazioni che riallocano il buffer dello stesso visual (ICH-554)" do
         described_class.from_file(png) do |v|
           before = pixels_of(v)
@@ -878,12 +885,13 @@ RSpec.describe Notcurses::Visual do
           refused.each { |name, message| expect(message).to match(/Visual#rotate/), "#{name}: #{message}" }
           expect(v.dims).to eq([2, 4])
           expect(pixels_of(v)).to eq((0..1).map { |y| (0..3).map { |x| before[x][1 - y] } })
-          expect { v.resize(1, 1) }.not_to raise_error # finita la rotazione, il visual torna libero
+          expect { v.resize(1, 1) }.not_to raise_error # after the rotation the visual is free again
         end
       end
 
-      # ICH-748: dopo la fine del media blit e create_plane rimettono valido il frame con una copia che rialloca il
-      # buffer: durante la rotazione dello stesso visual sollevano VisualError, come resize, invece di copiare.
+      # ICH-748: after the end of the media blit and create_plane make the frame valid again with a copy that
+      # reallocates the buffer: during the rotation of the same visual they raise VisualError, like resize, instead of
+      # copying.
       it "dopo la fine del media, durante la rotazione blit e create_plane sollevano VisualError (ICH-748)" do
         described_class.from_file(png) do |v|
           expect(v.decode).to be(false)
@@ -904,20 +912,20 @@ RSpec.describe Notcurses::Visual do
           end
           planes = nc.stats.planes
           tp.enable { v.rotate(Math::PI / 2) }
-          expect(nc.stats.planes).to eq(planes) # ICH-764: create_plane distrugge il piano creato prima del rifiuto
+          expect(nc.stats.planes).to eq(planes) # ICH-764: create_plane destroys the plane created before the rejection
           expect(refused.map(&:first)).to eq(calls.keys)
           refused.each { |name, message| expect(message).to match(/Visual#rotate/), "#{name}: #{message}" }
-          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) # finita la rotazione, la copia riesce
-          # rgbw ruotato di π/2 (2x4): la prima riga è rossa, verde, blu, bianca
+          plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii) # after the rotation the copy succeeds
+          # rgbw rotated by π/2 (2x4): the first row is red, green, blue, white
           expect((0..3).map { |x| cell(plane, 0, x)[1] }).to eq([0xff0000, 0x00ff00, 0x0000ff, 0xffffff])
           plane.close
         end
       end
 
-      # Review di ICH-554: con il visual chiuso durante la rotazione (close rinviato da Guard) i metodi rifiutati
-      # sollevano ClosedError, come su master e come stream, e non VisualError. ICH-668: anche decode, decode_loop
-      # e stream, che all'uscita lasciano la distruzione alla fine di rotate (l'ordine lo prova
-      # spec/integration/close_guard_spec.rb, in un processo figlio).
+      # Review of ICH-554: with the visual closed during the rotation (close deferred by Guard) the rejected methods
+      # raise ClosedError, as on master and like stream, and not VisualError. ICH-668: also decode, decode_loop and
+      # stream, which on exit leave the destruction to the end of rotate (the order is tested by
+      # spec/integration/close_guard_spec.rb, in a child process).
       it "durante la rotazione un visual chiuso solleva ClosedError nei metodi rifiutati (review di ICH-554)" do
         described_class.from_file(png) do |v|
           errors = []
@@ -971,7 +979,7 @@ RSpec.describe Notcurses::Visual do
         expect(visual.at(0, 1)).to eq(Notcurses::Pixel.rgb(0, 255, 0))
       end
 
-      # ICH-780: pixel_value passava al C il value di una sottoclasse di Pixel, senza controllo.
+      # ICH-780: pixel_value passed to the C function the value of a subclass of Pixel, without a check.
       it "set e polyfill usano il valore di una sottoclasse di Pixel senza chiamarne value" do
         pixel = Class.new(Notcurses::Pixel) { def value = raise("value dell'utente") }
         visual.set(0, 1, pixel.new(value: Notcurses::Pixel.rgba(1, 2, 3, 4).value))
@@ -1074,8 +1082,8 @@ RSpec.describe Notcurses::Visual do
         plane.close
       end
 
-      # Review della PR #85: Internal.options legge il puntatore di parent; create_plane lo ricontrolla prima
-      # delle opzioni del piano (fino al lotto 49 lo faceva parent.dims). Un parent chiuso in mezzo non arriva al C.
+      # Review of PR #85: Internal.options reads the pointer of parent; create_plane checks it again before the options
+      # of the plane (up to batch 49 parent.dims did that). A parent closed in between does not reach the C code.
       it "con parent chiuso dopo le opzioni del visual dà ClosedError e non chiama il C" do
         parents = Array.new(2) { nc.stdplane.create_child(rows: 4, cols: 4) }
         allow(described_class.const_get(:Internal)).to receive(:options).and_wrap_original do |m, ctx, plane, **kw|
@@ -1088,8 +1096,8 @@ RSpec.describe Notcurses::Visual do
           .to raise_error(Notcurses::ClosedError, /Plane/)
       end
 
-      # ICH-762: Plane.build_options esegue codice dell'utente (respond_to? dell'oggetto resize:) dopo il controllo
-      # di f90a4a8; il puntatore salvato da Internal.options arrivava al C già liberato.
+      # ICH-762: Plane.build_options runs user code (respond_to? of the resize: object) after the check of f90a4a8; the
+      # pointer saved by Internal.options reached the C code already freed.
       it "con parent chiuso durante le opzioni del piano dà ClosedError e non chiama il C" do
         parent = nc.stdplane.create_child(rows: 4, cols: 4)
         resize = Object.new
@@ -1103,7 +1111,7 @@ RSpec.describe Notcurses::Visual do
           .to raise_error(Notcurses::ClosedError, /Plane/)
       end
 
-      # ICH-762: con una regione il ritaglio (Internal.crop) gira dopo build_options e prima del C.
+      # ICH-762: with a region the crop (Internal.crop) runs after build_options and before the C call.
       it "con parent chiuso durante il ritaglio della regione dà ClosedError, non chiama il C e distrugge la copia" do
         parent = nc.stdplane.create_child(rows: 4, cols: 4)
         copy = nil
@@ -1130,15 +1138,15 @@ RSpec.describe Notcurses::Visual do
         expect { visual.create_plane(rows: 2, cols: 2, parent: "std") }.to raise_error(TypeError)
       end
 
-      # ICH-764: create_plane crea il piano, controlla la geometria :pixel come blit (check_pixel_fit!, ICH-750) e solo
-      # poi chiama ncvisual_blit; ogni uscita senza un blit riuscito distrugge il piano nuovo. Nel processo di rspec
-      # non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel con la geometria data. Sul
-      # terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
+      # ICH-764: create_plane creates the plane, checks the :pixel geometry like blit (check_pixel_fit!, ICH-750) and
+      # only then calls ncvisual_blit; every exit without a successful blit destroys the new plane. In the rspec process
+      # there is no pixel terminal: a simulated ncvisual_geom resolves the blitter to :pixel with the given geometry. On
+      # the fake terminal (sixel and Kitty) the test is in spec/integration/pty_spec.rb.
       context "con il controllo :pixel fra la creazione del piano e il blit (ICH-764)" do
         let(:error) { Class.new(StandardError) }
 
-        # from_rgba chiama ncvisual_geom senza contesto (le misure in pixel): il visual nasce prima degli stub, che
-        # toccano solo le chiamate con un contesto
+        # from_rgba calls ncvisual_geom without a context (the size in pixels): the visual is created before the stubs,
+        # which affect only the calls with a context
         before { visual }
 
         def pixel_geom(**fields)
@@ -1186,8 +1194,8 @@ RSpec.describe Notcurses::Visual do
           expect(nc.stats.planes).to eq(before)
         end
 
-        # Review della PR #90: ncvisual_blit rifà il calcolo di ncvisual_geom (visual.c:1155-1160) e ne ripete il log; con
-        # la geometria fallita il blit non parte.
+        # Review of PR #90: ncvisual_blit does the computation of ncvisual_geom again (visual.c:1155-1160) and repeats
+        # its log; when the geometry has failed the blit does not start.
         it "con ncvisual_geom fallita non chiama ncvisual_blit, distrugge il piano e lo dice nel messaggio" do
           expect(ffi).not_to receive(:ncvisual_blit)
           before = nc.stats.planes
@@ -1210,7 +1218,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-759, come Context#create_pile: senza parent: il C calcola i margini dallo stdplane. area_dims simulata.
+      # ICH-759, like Context#create_pile: without parent: the C code computes the margins from the stdplane. area_dims
+      # is simulated.
       context "con margins: e un'area diversa da quella dello stdplane" do
         before { allow(nc).to receive(:area_dims).and_return([30, 100]) }
 
@@ -1272,7 +1281,7 @@ RSpec.describe Notcurses::Visual do
           expect(seen.size).to eq(4)
           expect(seen.map(&:first)).to all(be_a(Notcurses::Plane))
           expect(seen.map(&:last)).to all(be_a(Float))
-          expect(seen.first.first).to be_closed # piano creato da notcurses, distrutto alla fine
+          expect(seen.first.first).to be_closed # plane created by notcurses, destroyed at the end
         end
       end
 
@@ -1284,8 +1293,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-775: per il primo frame ncvisual_stream rifà ncvisual_geom e ncvisual_blit rifà lo stesso calcolo
-      # (ffmpeg.c:519-521, visual.c:1155-1160); senza plane: il wrapper chiamava comunque il C.
+      # ICH-775: for the first frame ncvisual_stream does ncvisual_geom again and ncvisual_blit does the same
+      # computation again (ffmpeg.c:519-521, visual.c:1155-1160); without plane: the wrapper called the C function
+      # anyway.
       it "senza plane: con la geometria rifiutata solleva prima del C e il visual resta usabile" do
         described_class.open(mkv) do |v|
           allow(ffi).to receive(:ncvisual_stream).and_call_original
@@ -1301,7 +1311,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Il log di notcurses va su stderr, che run_child unisce a stdout: una riga sola, con e senza plane:.
+      # The log of notcurses goes to stderr, which run_child merges into stdout: a single line, with and without plane:.
       it "con la geometria rifiutata il log di notcurses ha una sola riga, con e senza plane: (ICH-775)" do
         options = NcHelpers::CONTEXT_OPTIONS.merge(loglevel: :error)
         script = "OPTIONS = #{options.inspect}\nMKV = #{mkv.inspect}\n" + <<~'RUBY'
@@ -1333,12 +1343,12 @@ RSpec.describe Notcurses::Visual do
         expect(out.scan("esito VisualError: ncvisual_geom fallita (-1): il primo frame").size).to eq(2), out
       end
 
-      # ICH-748: fermato dal blocco, il C esce senza decodificare e il frame resta valido. Il wrapper non lo copia:
-      # la copia (ffmpeg_details_seed, ffmpeg.c:673-680) azzera la durata del frame, e lo stream nuovo mostrerebbe
-      # il primo frame subito invece che dopo i suoi 0,1 s (ffmpeg.c:531-535).
-      # Review della PR #86: anche un blit dello stesso visual nel blocco prima di :stop, o un'eccezione del blocco,
-      # lasciano il frame valido senza copia. Al secondo frame: il blocco del primo, che continua, ha già rimesso il
-      # segno della fine (la decodifica dopo un blocco che continua può arrivare alla fine del media).
+      # ICH-748: when the block stops it, the C code exits without decoding and the frame stays valid. The wrapper does
+      # not copy it: the copy (ffmpeg_details_seed, ffmpeg.c:673-680) zeroes the duration of the frame, and the new
+      # stream would show the first frame at once instead of after its 0.1 s (ffmpeg.c:531-535).
+      # Review of PR #86: a blit of the same visual in the block before :stop, or an exception of the block, also leaves
+      # the frame valid without a copy. At the second frame: the block of the first one, which continues, has already
+      # set the end mark again (the decoding after a block that continues can reach the end of the media).
       it "dopo uno stream fermato dal blocco, uno stream nuovo ha gli stessi tempi (ICH-748)" do
         nc.stdplane.create_child(rows: 8, cols: 8) do |other|
           stops = {
@@ -1389,7 +1399,7 @@ RSpec.describe Notcurses::Visual do
             }
             sleep 0.01 until ticks.positive?
             before = ticks
-            expect(v.stream(plane: plane, blitter: :ascii, timescale: 2)).to be(true) # 4 frame da 0,2 s
+            expect(v.stream(plane: plane, blitter: :ascii, timescale: 2)).to be(true) # 4 frames of 0.2 s
             during = ticks - before
             ticker.kill.join
             expect(during).to be >= 10
@@ -1412,7 +1422,7 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe ".blit_rgba, .blit_bgrx, .blit_rgb_loose, .blit_rgb_packed" do
-      # La funzione C che crea il visual temporaneo di ogni blit_*.
+      # The C function that creates the temporary visual of each blit_*.
       temporaries = {blit_rgba: :ncvisual_from_rgba, blit_bgrx: :ncvisual_from_rgba,
                      blit_rgb_loose: :ncvisual_from_rgba, blit_rgb_packed: :ncvisual_from_rgb_packed}
 
@@ -1430,7 +1440,7 @@ RSpec.describe Notcurses::Visual do
           expect(colors.call).to eq([0x112233, 0x445566])
           packed = rgba([0x11, 0x22, 0x33], [0x44, 0x55, 0x66])
           expect(described_class.blit_rgb_packed(packed, plane: plane, rows: 1, cols: 2, blitter: :ascii)).to equal(plane)
-          expect(colors.call).to eq([0x112233, 0x445566]) # ncblit_rgb_packed darebbe 112233, 223344
+          expect(colors.call).to eq([0x112233, 0x445566]) # ncblit_rgb_packed would give 112233, 223344
         end
       end
 
@@ -1452,8 +1462,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-562: il wrapper creava un ncvisual per il rettangolo del controllo dei glifi larghi, e ncblit_rgba ne
-      # creava un altro con gli stessi pixel (blit.c:1463). Ora il wrapper disegna il suo con ncvisual_blit.
+      # ICH-562: the wrapper created an ncvisual for the rectangle of the wide glyph check, and ncblit_rgba created
+      # another one with the same pixels (blit.c:1463). Now the wrapper draws its own with ncvisual_blit.
       it "blit_rgba crea un solo ncvisual (ICH-562)" do
         nc.stdplane.create_child(rows: 60, cols: 200) do |plane|
           allow(ffi).to receive(:ncvisual_from_rgba).and_call_original
@@ -1465,9 +1475,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-569: un'eccezione asincrona al ritorno di ncvisual_from_rgba, prima dell'ensure, lasciava allocato il
-      # visual temporaneo della geometria.
-      # ICH-736: blit_rgb_packed creava il temporaneo con from_rgb_packed, fuori da handle_interrupt.
+      # ICH-569: an asynchronous exception on the return of ncvisual_from_rgba, before the ensure, left the temporary
+      # visual of the geometry allocated.
+      # ICH-736: blit_rgb_packed created the temporary visual with from_rgb_packed, outside handle_interrupt.
       it "un Thread#raise al ritorno della creazione distrugge una volta il visual temporaneo" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
           temporaries.each do |blit, create|
@@ -1482,9 +1492,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-736: l'ensure di blit_buffer chiamava src.null? prima di ncvisual_destroy, e un'eccezione asincrona al
-      # ritorno di null? saltava la distruzione. Il thread si ferma al secondo null? sul puntatore del temporaneo:
-      # senza un null? nell'ensure il blocco finisce senza interruzioni.
+      # ICH-736: the ensure of blit_buffer called src.null? before ncvisual_destroy, and an asynchronous exception on
+      # the return of null? skipped the destruction. The thread stops at the second null? on the pointer of the
+      # temporary visual: without a null? in the ensure the block ends without interruptions.
       it "un Thread#raise nell'ensure prima della distruzione non lascia allocato il visual temporaneo (ICH-736)" do
         nc.stdplane.create_child(rows: 1, cols: 1) do |plane|
           temporaries.each do |blit, create|
@@ -1500,8 +1510,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-736: da un callback blit_rgb_packed chiudeva il temporaneo con Visual#close, che lì solleva VisualError:
-      # disegnava, sollevava e lasciava il temporaneo allocato fino alla chiusura del contesto.
+      # ICH-736: from a callback blit_rgb_packed closed the temporary visual with Visual#close, which raises VisualError
+      # there: it drew, raised and left the temporary visual allocated until the context was closed.
       it "blit_rgb_packed da un callback di resize disegna, restituisce il piano e distrugge il temporaneo (ICH-736)" do
         nc.stdplane.create_child(rows: 1, cols: 2) do |target|
           nc.stdplane.create_child(rows: 2, cols: 4, y: 2) do |parent|
@@ -1556,7 +1566,7 @@ RSpec.describe Notcurses::Visual do
             expect(&blit).to raise_error(Notcurses::VisualError, "#{what} ha restituito NULL")
           end
           expect(destroyed.uniq).to eq([0])
-          allow(ffi).to receive(:ncvisual_from_rgba).and_call_original # l'after del gruppo crea il let visual
+          allow(ffi).to receive(:ncvisual_from_rgba).and_call_original # the after of the group creates the let visual
         end
       end
 
@@ -1575,15 +1585,16 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-769: ncvisual_blit, ncblit_bgrx e ncblit_rgb_loose rifanno il calcolo di ncvisual_geom (visual.c:1155-1160)
-    # e ne ripetevano il log; con la geometria fallita il blocco del disegno non parte e l'errore è quello di
-    # Visual#create_plane, prima del C. blit(child: true) e blit senza piano restano il messaggio NULL di ncvisual_blit.
+    # ICH-769: ncvisual_blit, ncblit_bgrx and ncblit_rgb_loose do the computation of ncvisual_geom again
+    # (visual.c:1155-1160) and repeated its log; when the geometry has failed the drawing block does not start and the
+    # error is that of Visual#create_plane, before the C call. blit(child: true) and blit without a plane keep the NULL
+    # message of ncvisual_blit.
     context "con la geometria fallita prima del disegno (ICH-769)" do
       let(:geom_error) do
         /\Ancvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste opzioni\z/
       end
 
-      # from_rgba chiama ncvisual_geom senza contesto (le misure in pixel): il visual nasce prima delle spie
+      # from_rgba calls ncvisual_geom without a context (the size in pixels): the visual is created before the spies
       before { visual }
 
       it "blit(plane:) con pxoffx e un blitter di celle: VisualError prima del C e piano invariato" do
@@ -1656,9 +1667,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Review della PR #92: con plane: senza child: la geometria è già riuscita quando ncvisual_blit restituisce NULL
-      # (per esempio un'immagine di 1000x1 pixel con scale: :scale, che lo scaling riduce a 0 colonne), e i consigli
-      # sulla geometria non c'entrano.
+      # Review of PR #92: with plane: and without child: the geometry has already succeeded when ncvisual_blit returns
+      # NULL (for example an image of 1000x1 pixels with scale: :scale, which the scaling reduces to 0 columns), and the
+      # advice about the geometry does not apply.
       it "blit(plane:) con ncvisual_blit NULL dopo la geometria dà il messaggio senza consigli" do
         nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
           allow(ffi).to receive(:ncvisual_blit).and_return(::FFI::Pointer::NULL)
@@ -1667,7 +1678,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Il log di notcurses va su stderr, che run_child unisce a stdout: una riga sola per chiamata dopo il fix.
+      # The log of notcurses goes to stderr, which run_child merges into stdout: a single line per call after the fix.
       it "con la geometria fallita il log di notcurses ha una sola riga per ciascuno dei cinque blit" do
         options = NcHelpers::CONTEXT_OPTIONS.merge(loglevel: :error)
         script = "OPTIONS = #{options.inspect}\n" + <<~'RUBY'
@@ -1711,16 +1722,15 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-765: Internal.options scrive l'indirizzo del piano in vopts[:n], e il codice Ruby che segue (la coda delle
-    # opzioni, il ritaglio della regione, il controllo dei glifi larghi dopo la geometria, la preparazione dello
-    # stream) può chiudere il piano. Le chiamate C che riceverebbero il piano chiuso sono intercettate: sollevano
-    # invece di leggere memoria liberata, anche sul codice di prima del fix, e la spec controlla che non partano.
+    # ICH-765: Internal.options writes the address of the plane in vopts[:n], and the Ruby code that follows (the tail
+    # of the options, the crop of the region, the wide glyph check after the geometry, the preparation of the stream)
+    # can close the plane. The C calls that would receive the closed plane are intercepted: they raise instead of
+    # reading freed memory, also on the code from before the fix, and the spec checks that they do not run.
     describe "piano chiuso dopo le opzioni del visual (ICH-765)" do
       let(:target) { nc.stdplane.create_child(rows: 4, cols: 4) }
 
-      # Le chiamate C che hanno ricevuto plane dopo la sua chiusura, in vopts[:n] o come primo argomento
-      # (ncplane_*); al posto della chiamata solleva. La ncvisual_geom senza opzioni (le misure del visual,
-      # Internal.pixel_dims) passa.
+      # The C calls that received plane after its close, in vopts[:n] or as the first argument (ncplane_*); it raises in
+      # place of the call. The ncvisual_geom without options (the size of the visual, Internal.pixel_dims) goes through.
       def forbid_closed(plane)
         addr = plane.to_ptr.address
         [].tap do |reached|
@@ -1765,7 +1775,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # I quattro Visual.blit_* (Visual.blit_buffer) con l'immagine 4x2, sul piano dato.
+      # The four Visual.blit_* (Visual.blit_buffer) with the 4x2 image, on the given plane.
       def buffer_blits(**opts)
         rgb = rgbw.unpack("C*").each_slice(4).flat_map { |px| px.first(3) }.pack("C*")
         size = {rows: 4, cols: 2, blitter: :ascii, **opts}
@@ -1777,11 +1787,12 @@ RSpec.describe Notcurses::Visual do
         }
       end
 
-      # Esegue ogni chiamata su un piano nuovo; closer.call(plane) prepara la chiusura del piano durante la chiamata.
-      # Attesi: ClosedError, nessuna chiamata C sul piano chiuso e, per i Visual.blit_*, un solo temporaneo, distrutto.
+      # Runs each call on a new plane; closer.call(plane) prepares the close of the plane during the call.
+      # Expected: ClosedError, no C call on the closed plane and, for the Visual.blit_*, a single temporary visual,
+      # destroyed.
       def expect_closed_without_c(calls, closer)
-        visual # creato prima: la spia dei temporanei conta solo quelli dei Visual.blit_*
-        makers = %i[ncvisual_from_rgba ncvisual_from_rgb_packed] # le funzioni C dei temporanei
+        visual # created first: the spy of the temporary visuals counts only those of the Visual.blit_*
+        makers = %i[ncvisual_from_rgba ncvisual_from_rgb_packed] # the C functions of the temporary visuals
         calls.each do |name, call|
           plane = nc.stdplane.create_child(rows: 4, cols: 4)
           reached = forbid_closed(plane)
@@ -1790,7 +1801,7 @@ RSpec.describe Notcurses::Visual do
           closer.call(plane)
           expect { call.call(plane) }.to raise_error(Notcurses::ClosedError, /Plane/), name.to_s
           expect(reached).to be_empty, name.to_s
-          temporaries = created.flatten # i visual temporanei dei Visual.blit_*
+          temporaries = created.flatten # the temporary visuals of the Visual.blit_*
           expect(temporaries.size).to eq(name.start_with?("blit_") ? 1 : 0), name.to_s
           expect(temporaries - destroyed).to be_empty, name.to_s
         end
@@ -1812,11 +1823,12 @@ RSpec.describe Notcurses::Visual do
         end)
       end
 
-      # Il controllo dei glifi larghi (Plane#keeping_glyphs_whole) legge le misure del piano dopo la geometria; con y:
-      # oltre il piano il blit non tocca celle del piano e il disegno parte subito. Con un rettangolo sul piano
-      # keep_glyphs_whole leggerebbe prima le celle con il puntatore letto prima di dims: è un limite accettato
-      # (commento delle decisioni su ICH-765), non coperto dalla rilettura. Dal lotto 62 (ICH-789) il controllo legge
-      # le misure con la FFI e non con dims del piano: la chiusura si inietta dopo quella lettura C, nello stesso punto.
+      # The wide glyph check (Plane#keeping_glyphs_whole) reads the size of the plane after the geometry; with y: past
+      # the plane the blit does not touch cells of the plane and the drawing starts at once. With a rectangle on the
+      # plane keep_glyphs_whole would first read the cells with the pointer read before dims: it is an accepted limit
+      # (comment with the decisions on ICH-765), not covered by the re-read. Since batch 62 (ICH-789) the check reads
+      # the size with the FFI and not with dims of the plane: the close is injected after that C read, at the same
+      # point.
       it "blit(plane:) e i Visual.blit_* con il piano chiuso dopo la geometria: ClosedError, nessun disegno",
         :aggregate_failures do
         calls = {blit: ->(p) { visual.blit(plane: p, blitter: :ascii, y: 10) }, **buffer_blits(y: 10)}
@@ -1830,10 +1842,10 @@ RSpec.describe Notcurses::Visual do
         end)
       end
 
-      # Review completa della PR #91, finding 1: nel blocco di Visual.blit_buffer, dopo l'ultima rilettura, il C
-      # riceveva cols * 4 e alpha come oggetti dell'utente, e ruby-ffi ne chiama to_int nella conversione: un intero
-      # finto poteva chiudere il piano lì. Dal lotto 57 (ICH-773) Util.integer! rifiuta gli interi finti: i due metodi
-      # sollevano TypeError prima di ogni metodo del finto e prima del C.
+      # Full review of PR #91, finding 1: in the block of Visual.blit_buffer, after the last re-read, the C function
+      # received cols * 4 and alpha as user objects, and ruby-ffi calls their to_int in the conversion: a fake integer
+      # could close the plane there. Since batch 57 (ICH-773) Util.integer! rejects the fake integers: the two methods
+      # raise TypeError before any method of the fake and before the C call.
       it "blit_bgrx e blit_rgb_loose rifiutano gli interi finti dell'utente senza chiamarne i metodi né il C" do
         %i[ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
         fakes = [2, 2, 255].map { |v| NcHelpers::FakeInteger.new(v) }
@@ -1848,13 +1860,13 @@ RSpec.describe Notcurses::Visual do
         expect(fakes.map(&:calls)).to eq([[], [], []])
       end
 
-      # Review completa della PR #91, finding 2 e 5: dopo ncvisual_geom il wrapper usava ancora l'indirizzo salvato
-      # (ncplane_dim_x per check_pixel_fit!, ncplane_valign e ncplane_halign per y: e x: simbolici). Lo stub chiude il
-      # piano al ritorno di ncvisual_geom, come un Fiber ripreso in un gestore trap; per i casi :pixel risolve il
-      # blitter in :pixel, come le spec di ICH-764, con un bitmap che entra nel piano.
+      # Full review of PR #91, findings 2 and 5: after ncvisual_geom the wrapper still used the saved address
+      # (ncplane_dim_x for check_pixel_fit!, ncplane_valign and ncplane_halign for symbolic y: and x:). The stub closes
+      # the plane on the return of ncvisual_geom, like a Fiber resumed in a trap handler; for the :pixel cases it
+      # resolves the blitter to :pixel, like the specs of ICH-764, with a bitmap that fits in the plane.
       it "con il piano chiuso al ritorno di ncvisual_geom: ClosedError senza altre chiamate C sul piano",
         :aggregate_failures do
-        visual # from_rgba chiama ncvisual_geom senza contesto: il visual nasce prima dello stub
+        visual # from_rgba calls ncvisual_geom without a context: the visual is created before the stub
         calls = {
           "geometry :pixel" => [true, ->(p) { visual.geometry(plane: p, blitter: :ascii) }],
           "blit :pixel" => [true, ->(p) { visual.blit(plane: p, blitter: :ascii) }],
@@ -1894,10 +1906,10 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-789: il wrapper legge il puntatore, lo stato chiuso e il contesto del piano ricevuto con i metodi del wrapper
-    # (Util.ptr_of, Util.context_of), non con i metodi dell'oggetto; gli argomenti String, Array e Channel si copiano
-    # o si leggono nel core; Util.float! gira prima del puntatore usato dal C. Gli oggetti dell'utente chiudono il
-    # bersaglio o registrano le chiamate: senza il fix il C riceveva memoria liberata o metodi dell'utente.
+    # ICH-789: the wrapper reads the pointer, the closed state and the context of the received plane with the methods of
+    # the wrapper (Util.ptr_of, Util.context_of), not with the methods of the object; the String, Array and Channel
+    # arguments are copied or read in the core; Util.float! runs before the pointer used by the C function. The user
+    # objects close the target or record the calls: without the fix the C code received freed memory or user methods.
     describe "oggetti dell'utente (ICH-789)" do
       let(:rgb) { rgbw.unpack("C*").each_slice(4).flat_map { |px| px.first(3) }.pack("C*") }
       let(:channel) { Notcurses::Channel.rgb(10, 20, 30) }
@@ -1932,7 +1944,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper.
+      # User plane with the given methods redefined as singletons that record themselves and delegate to the wrapper.
       def recording_plane(plane, *names)
         plane.instance_variable_set(:@user_calls, [])
         plane.singleton_class.module_eval(names.map do |name|
@@ -2000,8 +2012,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-789: il controllo dei glifi larghi del blit gira sul piano ricevuto (Plane#keeping_glyphs_whole), che
-      # leggeva to_ptr e dims con i metodi del piano: un to_ptr singleton che chiude il piano dava SIGSEGV.
+      # ICH-789: the wide glyph check of the blit runs on the received plane (Plane#keeping_glyphs_whole), and it read
+      # to_ptr and dims with the methods of the plane: a singleton to_ptr that closes the plane caused a SIGSEGV.
       describe ".blit_rgba e #blit su un piano ricevuto" do
         it "non chiama un to_ptr singleton nel controllo dei glifi larghi" do
           nc.stdplane.create_child(rows: 4, cols: 4) do |plane|
@@ -2031,12 +2043,13 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-789: nel ramo :pixel di Internal.keeping_glyphs_whole il piano ricevuto si misura e si sposta con la FFI
-      # sul puntatore di Util.ptr_of, e lo stato chiuso con Plane#closed? legato al piano: dims, yx, move_rel,
-      # to_ptr e closed? ridefiniti sul piano non girano (prima clear_cut_lefts! chiamava to_ptr del piano).
+      # ICH-789: in the :pixel branch of Internal.keeping_glyphs_whole the received plane is measured and moved with the
+      # FFI on the pointer of Util.ptr_of, and the closed state is read with Plane#closed? bound to the plane: dims, yx,
+      # move_rel, to_ptr and closed? redefined on the plane do not run (before, clear_cut_lefts! called to_ptr of the
+      # plane).
       describe "blit :pixel su un piano ricevuto" do
-        # Geometria :pixel simulata come nelle spec di ICH-764: ncvisual_geom risolve in :pixel e ncvisual_blit
-        # lascia il piano com'è restituendone il puntatore.
+        # :pixel geometry simulated as in the specs of ICH-764: ncvisual_geom resolves to :pixel and ncvisual_blit
+        # leaves the plane as it is and returns its pointer.
         def pixel_blit_plane
           allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |m, *args|
             rc = m.call(*args)
@@ -2068,8 +2081,8 @@ RSpec.describe Notcurses::Visual do
           end
         end
 
-        # ICH-789: con to_ptr ridefinito che restituisce NULL, clear_cut_lefts! nell'ensure del ramo :pixel
-        # riceveva NULL (FFI::NullPointerError o crash). Il caso che può fare crash gira in un processo figlio.
+        # ICH-789: with a redefined to_ptr that returns NULL, clear_cut_lefts! in the ensure of the :pixel branch
+        # received NULL (FFI::NullPointerError or a crash). The case that can crash runs in a child process.
         it "con un to_ptr singleton che restituisce NULL non lo chiama e il blit riesce" do
           script = <<~RUBY
             require "notcurses"
@@ -2102,9 +2115,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-789: moved_since, align_in! e stream_aligner leggono misure, posizione e stato chiuso con la FFI sul
-      # puntatore di Util.ptr_of e con Plane#closed? legato: dims, yx, move_rel, to_ptr e closed? ridefiniti sul
-      # piano non girano.
+      # ICH-789: moved_since, align_in! and stream_aligner read the size, the position and the closed state with the FFI
+      # on the pointer of Util.ptr_of and with the bound Plane#closed?: dims, yx, move_rel, to_ptr and closed? redefined
+      # on the plane do not run.
       it "moved_since, align_in! e stream_aligner non chiamano i metodi ridefiniti del piano" do
         internal = described_class.const_get(:Internal)
         nc.stdplane.create_child(rows: 30, cols: 40) do |parent|
@@ -2124,11 +2137,11 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-789: Internal.pixel_buffer usava data.is_a?(String), data.bytesize e data.byteslice: un oggetto che si
-      # dichiara String passava e i suoi metodi giravano.
+      # ICH-789: Internal.pixel_buffer used data.is_a?(String), data.bytesize and data.byteslice: an object that claims
+      # to be a String went through and its methods ran.
       describe "pixel come String dell'utente" do
         it "i costruttori e i Visual.blit_* rifiutano un finto String senza chiamarne i metodi né il C" do
-          visual # creato prima delle spie: l'after del gruppo lo chiude senza richiamare ncvisual_from_rgba
+          visual # created before the spies: the after of the group closes it without calling ncvisual_from_rgba again
           fake = NcHelpers::Hostile.new(is_a?: true)
           %i[ncvisual_from_rgba ncvisual_from_rgb_packed ncvisual_from_rgb_loose ncvisual_from_bgra
             ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
@@ -2187,7 +2200,7 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-789: from_palidx usava palette.is_a?(Array), channel.is_a?(Channel) e i metodi del canale dell'utente.
+      # ICH-789: from_palidx used palette.is_a?(Array), channel.is_a?(Channel) and the methods of the user channel.
       describe ".from_palidx" do
         it "rifiuta palette e canali che si dichiarano Array o Channel senza chiamarne i metodi" do
           palette = NcHelpers::Hostile.new(is_a?: true)
@@ -2233,7 +2246,7 @@ RSpec.describe Notcurses::Visual do
 
       describe "Visual.blit_*" do
         it "rifiutano un oggetto che si dichiara Plane senza chiamarne i metodi né il C" do
-          visual # creato prima delle spie: l'after del gruppo lo chiude senza richiamare ncvisual_from_rgba
+          visual # created before the spies: the after of the group closes it without calling ncvisual_from_rgba again
           fake = NcHelpers::Hostile.new(nil?: false, is_a?: true)
           %i[ncvisual_from_rgba ncblit_bgrx ncblit_rgb_loose].each { |c| expect(ffi).not_to receive(c) }
           pixel_blits(fake).each do |name, call|
@@ -2588,7 +2601,7 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-486: il blitter scrive ogni cella da sola, come ncplane_gradient prima di ICH-450.
+    # ICH-486: the blitter writes each cell on its own, like ncplane_gradient before ICH-450.
     context "su metà di un glifo largo" do
       red = [255, 0, 0, 255].pack("C*")
       blits = {
@@ -2640,17 +2653,20 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-561: un blit :pixel riduce il piano allo sprixel tenendo l'origine (ncplane_resize in
-      # ncvisual_render_pixels, visual.c:1127) e taglia il glifo largo a cavallo del bordo nuovo. Nel processo di
-      # rspec non c'è un terminale a pixel: ncvisual_geom simulato risolve il blitter in :pixel e ncvisual_blit
-      # simulato fa lo stesso resize del C. Sul terminale finto (sixel e Kitty) prova spec/integration/pty_spec.rb.
+      # ICH-561: a :pixel blit shrinks the plane to the sprixel while it keeps the origin (ncplane_resize in
+      # ncvisual_render_pixels, visual.c:1127) and cuts the wide glyph that lies across the new edge. In the rspec
+      # process there is no pixel terminal: a simulated ncvisual_geom resolves the blitter to :pixel and a simulated
+      # ncvisual_blit does the same resize as the C code. On the fake terminal (sixel and Kitty) the test is in
+      # spec/integration/pty_spec.rb.
       context "con un blit :pixel che restringe il piano" do
-        # Piano 2x6 con un glifo largo nelle colonne 2-3 della riga 0 e second nella riga 1. Il blit simulato lo riduce
-        # a 3 colonne, poi restituisce il piano o il valore di during. Il blocco riceve il piano e la lambda del blit.
+        # 2x6 plane with a wide glyph in columns 2-3 of row 0 and second in row 1. The simulated blit shrinks it to 3
+        # columns, then returns the plane or the value of during. The block receives the plane and the lambda of the
+        # blit.
         def with_cut_plane(wide: "字", second: "A漢字B", during: nil)
           allow(ffi).to receive(:ncvisual_geom).and_wrap_original do |original, *args|
             rc = original.call(*args)
-            # una geometria :pixel ha le misure della cella in pixel: senza, check_pixel_fit! la rifiuta (ICH-750)
+            # a :pixel geometry has the size of the cell in pixels: without it, check_pixel_fit! rejects the geometry
+            # (ICH-750)
             args.last[:blitter] = ffi::NCBLIT_PIXEL
             args.last[:cdimy] = 16
             args.last[:cdimx] = 8
@@ -2677,9 +2693,9 @@ RSpec.describe Notcurses::Visual do
           end
         end
 
-        # Due EGC da 6 MB riempiono l'egcpool (16 MiB): quello largo viene tagliato dal blit, l'altro resta. Un terzo
-        # entra solo se il wrapper rilascia dal pool l'EGC tagliato; con la sola cella azzerata (nccell_init senza
-        # nccell_release) lo spazio resterebbe occupato (review della PR #56).
+        # Two EGCs of 6 MB fill the egcpool (16 MiB): the wide one is cut by the blit, the other one stays. A third one
+        # fits only if the wrapper releases the cut EGC from the pool; with the cell only zeroed (nccell_init without
+        # nccell_release) the space would stay occupied (review of PR #56).
         it "rilascia dall'egcpool l'EGC tagliato: un altro EGC da 6 MB entra solo dopo il blit" do
           kept = NcHelpers.big_egc("a")
           with_cut_plane(wide: NcHelpers.big_egc("字"), second: kept) do |plane, blit|
@@ -2717,8 +2733,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-549: il controllo legge i glifi sui lati del rettangolo del blit, non tutte le celle del piano
-      # (prima: 60x200 celle lette per un blit 1x1).
+      # ICH-549: the check reads the glyphs on the sides of the rectangle of the blit, not all the cells of the plane
+      # (before: 60x200 cells read for a 1x1 blit).
       def cell_reads
         reads = 0
         allow(ffi).to receive(:ncplane_at_yx_cell).and_wrap_original do |original, *args|
@@ -2743,17 +2759,17 @@ RSpec.describe Notcurses::Visual do
           end
         end
         expect(reads[0][0, 2]).to eq(reads[1][0, 2])
-        expect(reads[1][0]).to be <= 4 # una riga, due lati
+        expect(reads[1][0]).to be <= 4 # one row, two sides
         expect(reads[1][1]).to be <= 12
-        expect(reads[1][2]).to be <= 60 * 4 # il piano intero: le righe, non le celle
+        expect(reads[1][2]).to be <= 60 * 4 # the whole plane: the rows, not the cells
       end
 
-      # braille_blit non tocca una cella con soli pixel trasparenti (blit.c:1203-1206): sotto un'immagine con
-      # trasparenze un glifo largo resta coperto a metà anche dentro il rettangolo, non solo sui lati.
+      # braille_blit does not touch a cell with only transparent pixels (blit.c:1203-1206): under an image with
+      # transparent parts a wide glyph stays half covered also inside the rectangle, not only on the sides.
       it "il blitter :braille con pixel trasparenti non lascia metà orfane dentro il rettangolo" do
         on = [255, 0, 0, 255]
         off = [0, 0, 0, 0]
-        # celle 0, 1 e 2 del blit (4 righe x 2 colonne di pixel per cella); il glifo sta nelle celle 1 e 2
+        # cells 0, 1 and 2 of the blit (4 rows x 2 columns of pixels per cell); the glyph is in cells 1 and 2
         {2 => [on, on, off], 1 => [on, off, on]}.each do |orphan, cells|
           nc.stdplane.create_child(rows: 2, cols: 5) do |p|
             p.putstr("a漢bc", y: 0, x: 0)
@@ -2767,8 +2783,8 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # ICH-556: il controllo di :braille dentro il rettangolo leggeva ogni cella con ncplane_at_yx_cell (20 ms su
-      # un piano 60x200). Ora cerca le celle larghe in una copia del framebuffer e chiede al C solo quelle.
+      # ICH-556: the :braille check inside the rectangle read each cell with ncplane_at_yx_cell (20 ms on a 60x200
+      # plane). Now it looks for the wide cells in a copy of the framebuffer and asks the C code only for those.
       it "un blit :braille di un'immagine opaca senza glifi larghi legge celle che non crescono con l'area (ICH-556)" do
         reads = [[4, 8], [60, 200]].map do |rows, cols|
           nc.stdplane.create_child(rows: rows, cols: cols) do |p|
@@ -2799,9 +2815,9 @@ RSpec.describe Notcurses::Visual do
         end
       end
 
-      # Review di ICH-556: il controllo copia il framebuffer una riga alla volta, in Ruby. Un gestore trap che fra
-      # due righe rimpicciolisce il piano faceva leggere oltre il nuovo framebuffer (SIGSEGV). Qui il resize dopo la
-      # prima riga copiata fa da trap, e lo stub ferma ogni lettura fuori dal framebuffer prima della copia.
+      # Review of ICH-556: the check copies the framebuffer one row at a time, in Ruby. A trap handler that shrinks the
+      # plane between two rows made it read past the new framebuffer (SIGSEGV). Here the resize after the first copied
+      # row acts as the trap, and the stub stops every read outside the framebuffer before the copy.
       it "il controllo :braille non legge oltre il framebuffer se il piano si rimpicciolisce fra due righe" do
         internals = Notcurses::Plane.const_get(:Internals)
         cell = Notcurses::Plane.const_get(:CELL_BYTES)
@@ -2826,18 +2842,18 @@ RSpec.describe Notcurses::Visual do
           begin
             described_class.blit_rgba(red * (80 * 40), plane: p, rows: 80, cols: 40, blitter: :braille, y: 0, x: 0)
           rescue Notcurses::Error
-            nil # il blit sul piano rimpicciolito può fallire: conta solo la lettura
+            nil # the blit on the shrunken plane can fail: only the read matters
           end
           expect(shrunk).to be(true)
           expect(outside).to eq([])
         end
       end
 
-      # Round 2 della review di ICH-556: un trap che rimpicciolisce il piano fra il ritaglio del rettangolo e la
-      # prima copia lasciava wide_cells senza colonne da leggere (NoMethodError). Ora torna al controllo cella per
-      # cella, e l'errore del blit è quello di master. Il TracePoint fa da trap al ritorno di ncplane_dim_yx.
+      # Round 2 of the review of ICH-556: a trap that shrinks the plane between the crop of the rectangle and the first
+      # copy left wide_cells without columns to read (NoMethodError). Now it goes back to the check cell by cell, and
+      # the error of the blit is that of master. The TracePoint acts as the trap on the return of ncplane_dim_yx.
       it "il controllo :braille regge un piano rimpicciolito prima della prima copia (review di ICH-556)" do
-        # x: 1 lascia 0 colonne da leggere, x: 2 un numero negativo (round 3 della review)
+        # x: 1 leaves 0 columns to read, x: 2 a negative number (round 3 of the review)
         [1, 2].each do |x|
           nc.stdplane.create_child(rows: 2, cols: 4) do |p|
             shrunk = false
@@ -2864,10 +2880,10 @@ RSpec.describe Notcurses::Visual do
         region = lambda do |p|
           described_class.from_rgba(red * 2, rows: 1, cols: 2) { |v| v.blit(plane: p, blitter: :ascii, begx: 1, lenx: 1, x: 2) }
         end
-        # testo della riga con il glifo, riga del glifo, blit, cella che deve restare vuota
+        # text of the row with the glyph, row of the glyph, blit, cell that must stay empty
         [
-          # x: :right e x: :center su piani dove la colonna non coincide con il valore di NCALIGN_RIGHT (3) e
-          # NCALIGN_CENTER (2): senza ncplane_halign il controllo guarderebbe la colonna sbagliata
+          # x: :right and x: :center on planes where the column does not match the value of NCALIGN_RIGHT (3) and
+          # NCALIGN_CENTER (2): without ncplane_halign the check would look at the wrong column
           ["abcde漢", 0, ->(p) { one.call(p, y: 0, x: :right) }, 5],
           ["abcde漢fghij", 0, ->(p) { one.call(p, y: 0, x: :center) }, 6],
           ["ab漢", 2, ->(p) { one.call(p, y: :bottom, x: 3) }, 2],
@@ -2903,7 +2919,7 @@ RSpec.describe Notcurses::Visual do
     end
 
     describe "i blitter dei plot (:four_by_one, :eight_by_one)" do
-      # Senza quadranti il C li degrada a :half; con i quadranti taglia l'immagine.
+      # Without quadrants the C code degrades them to :half; with quadrants it cuts the image.
       it "blit, geometry, create_plane, stream e i blit_* li rifiutano prima del C" do
         %i[four_by_one eight_by_one].each do |b|
           expect { visual.blit(blitter: b) }.to raise_error(ArgumentError, /blitter/)
@@ -2921,8 +2937,9 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-636. Il percorso con il C (blit e stream :pixel sul terminale finto) è in spec/integration/pty_spec.rb; qui
-    # gli helper che tolgono gli allineamenti al C e spostano il piano dentro la sua area.
+    # ICH-636. The path with the C code (:pixel blit and stream on the fake terminal) is in
+    # spec/integration/pty_spec.rb; here are the helpers that take the alignments away from the C code and move the
+    # plane inside its area.
     describe "allineamento di un blit :pixel su un piano esistente" do
       let(:internal) { described_class.const_get(:Internal) }
 
@@ -2944,13 +2961,13 @@ RSpec.describe Notcurses::Visual do
           kid = plane.create_child(rows: 1, cols: 1, y: 1, x: 1)
           aligns = [Notcurses::FFI::NCALIGN_CENTER, Notcurses::FFI::NCALIGN_RIGHT]
           expect(internal.align_in!(plane, [4, 10], aligns, [0, 0])).to eq([1, 7])
-          expect([plane.yx, kid.yx]).to eq([[2, 9], [1, 1]]) # i figli seguono
+          expect([plane.yx, kid.yx]).to eq([[2, 9], [1, 1]]) # the children follow
           expect(internal.align_in!(plane, [4, 10], aligns, [1, 7])).to eq([1, 7])
           expect(plane.yx).to eq([2, 9])
-          plane.move_rel(0, -5) # uno spostamento di altri resta
+          plane.move_rel(0, -5) # a move by other code stays
           expect(internal.align_in!(plane, [6, 10], aligns, [1, 7])).to eq([2, 7])
           expect(plane.yx).to eq([3, 4])
-          # un piano più grande dell'area resta all'inizio, e senza assi simbolici non si sposta
+          # a plane larger than the area stays at the start, and without symbolic axes it does not move
           expect(internal.align_in!(plane, [1, 2], aligns, [0, 0])).to eq([0, 0])
           expect(plane.yx).to eq([3, 4])
           unaligned = [Notcurses::FFI::NCALIGN_UNALIGNED] * 2
@@ -2964,24 +2981,24 @@ RSpec.describe Notcurses::Visual do
           plane = parent.create_child(rows: 4, cols: 10, y: 2, x: 3)
           expect(visual.send(:stream_aligner, plane, internal.options(nc, plane))).to be_nil
           realign = visual.send(:stream_aligner, plane, internal.options(nc, plane, y: :bottom))
-          plane.resize(1, 2) # il C riduce il piano al bitmap del frame
+          plane.resize(1, 2) # the C code shrinks the plane to the bitmap of the frame
           realign.call(:frame)
           expect(plane.yx).to eq([5, 3])
-          plane.move_rel(0, 4) # il blocco sposta il piano fra due frame
+          plane.move_rel(0, 4) # the block moves the plane between two frames
           realign.call(:block_done)
           realign.call(:frame)
           expect(plane.yx).to eq([5, 7])
           realign.call(:block_done)
-          # seconda review della PR #80: un callback di resize sposta il piano dentro il C del frame dopo
+          # second review of PR #80: a resize callback moves the plane inside the C code of the next frame
           plane.move_rel(1, 1)
           realign.call(:frame)
-          expect(plane.yx).to eq([5, 8]) # y simbolico: torna nell'area; x numerico: il move resta
+          expect(plane.yx).to eq([5, 8]) # symbolic y: back in the area; numeric x: the move stays
           plane.close
-          expect { realign.call(:frame) }.not_to raise_error # piano chiuso: niente spostamento
+          expect { realign.call(:frame) }.not_to raise_error # closed plane: no move
         end
       end
 
-      # Review della PR #80: un frame scartato per un close del visual spostava comunque il piano.
+      # Review of PR #80: a frame discarded because of a close of the visual still moved the plane.
       it "lo stream allinea il frame prima del blocco, ma non quello scartato per un close del visual" do
         nc.stdplane.create_child(rows: 4, cols: 10) do |plane|
           frame = internal.options(nc, plane)
@@ -3002,7 +3019,7 @@ RSpec.describe Notcurses::Visual do
       end
     end
 
-    # ICH-750. Il controllo che rifiuta una geometria :pixel degenere o più larga del piano, prima della chiamata C.
+    # ICH-750. The check that rejects a :pixel geometry that is degenerate or wider than the plane, before the C call.
     describe "check_pixel_fit! (ICH-750)" do
       let(:internal) { described_class.const_get(:Internal) }
 
@@ -3044,10 +3061,10 @@ RSpec.describe Notcurses::Visual do
 
   context "con i quadranti (rxvt-256color, come Kitty e Ghostty)" do
     it "from_plane e as_rgba rifiutano i blitter dei plot invece di andare in SIGSEGV" do
-      # Su macOS notcurses non riconosce rxvt da TERM (unix_early_matches è dentro
-      # #ifndef __APPLE__, termdesc.c:1137-1155): senza un terminale vero niente quadranti.
+      # On macOS notcurses does not recognize rxvt from TERM (unix_early_matches is inside #ifndef __APPLE__,
+      # termdesc.c:1137-1155): without a real terminal there are no quadrants.
       skip "rxvt-256color attiva i quadranti solo fuori da macOS" if ::FFI::Platform.mac?
-      # Il blitset 4x1/8x1 ha egcs NULL (blit.c:1279, 1282): prima del fix il figlio moriva con 139.
+      # The 4x1/8x1 blitset has egcs NULL (blit.c:1279, 1282): before the fix the child died with 139.
       script = <<~'RUBY'
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'rxvt-256color', suppress_banners: true,

@@ -19,7 +19,7 @@ RSpec.describe Notcurses::UI::Button do
 
   it "disegna l'etichetta al centro di una riga colorata, con 3 spazi per lato o meno se il piano è stretto" do
     tall = described_class.new(row(3), "OK", size: 10) {}
-    expect(lines(tall)).to eq(["", "   OK   ", ""]) # contents salta le celle vuote
+    expect(lines(tall)).to eq(["", "   OK   ", ""]) # contents skips the empty cells
     expect(tall.plane.at(y: 1, x: 4).egc).to eq("O")
     expect(tall.label).to eq("OK")
     expect(tall).to be_focusable
@@ -45,11 +45,11 @@ RSpec.describe Notcurses::UI::Button do
     y, x = first.plane.abs_yx
     bx = second.plane.abs_yx.last
     app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 1))
-    app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 2)) # movimento con BUTTON1 premuto
+    app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 2)) # movement with BUTTON1 down
     app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 3))
     app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 3, evtype: :release))
     expect(hits).to eq([:a])
-    app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 1)) # da A trascinato su B
+    app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: x + 1)) # from A dragged onto B
     app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: bx + 1))
     app.dispatch(syn(Notcurses::Key::BUTTON1, y: y, x: bx + 1, evtype: :release))
     expect(hits).to eq(%i[a a])

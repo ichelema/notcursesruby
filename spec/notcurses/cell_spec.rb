@@ -76,14 +76,14 @@ RSpec.describe Notcurses::Cell do
         read = p.at(y: 0, x: 0)
         expect(read).to eq(cell)
         expect(read.width).to eq(2)
-        expect(p.at(y: 0, x: 1)).to eq(cell) # metà destra: il glifo della metà sinistra
+        expect(p.at(y: 0, x: 1)).to eq(cell) # right half: the glyph of the left half
         p.erase
         expect(p.at(y: 0, x: 0).egc).to eq(p.base.egc)
       end
     end
 
-    # ICH-586: notcurses conta un indicatore regionale da solo largo 1 colonna, Ghostty e Kitty lo disegnano largo 2,
-    # e il testo dopo si sposta sullo schermo
+    # ICH-586: notcurses counts a lone regional indicator as 1 column wide, Ghostty and Kitty draw it 2 columns wide,
+    # and the text after it shifts on the screen
     it "Cell.new rifiuta un indicatore regionale da solo e accetta la bandiera" do
       expect { described_class.new(egc: "\u{1F1EE}") }.to raise_error(ArgumentError, /indicatore regionale da solo/)
       expect(described_class.new(egc: "\u{1F1EE}\u{1F1F9}").egc).to eq("\u{1F1EE}\u{1F1F9}")
@@ -97,26 +97,26 @@ RSpec.describe Notcurses::Cell do
       end
     end
 
-    # ICH-217: notcurses 3.0.18 divide in più caratteri alcuni grapheme che per Ruby sono uno solo. Cell.new non ha un
-    # piano e li accetta; le scritture con una Cell sollevano CellError con il motivo e con che cosa usare (prima:
-    # "notcurses non accetta ... come un solo carattere", senza alternative).
+    # ICH-217: notcurses 3.0.18 splits into several characters some graphemes that are a single one for Ruby. Cell.new
+    # has no plane and accepts them; the writes with a Cell raise CellError with the reason and with what to use
+    # (before: "notcurses does not accept ... as a single character", without alternatives).
     describe "grapheme che notcurses divide (ICH-217)" do
       let(:split) do
-        {flag: "\u{1F1EE}\u{1F1F9}", # due indicatori regionali, larghi 1
-         ksha: "क\u094Dष", # coniugato devanagari: "क्" e "ष", larghi 1
-         jamo: "한", # hangul con jamo LVT: "하" e U+11AB, largo 0
-         keycap: "1\uFE0F\u20E3"} # "1️" e U+20E3, largo 0
+        {flag: "\u{1F1EE}\u{1F1F9}", # two regional indicators, each 1 column wide
+         ksha: "क\u094Dष", # Devanagari conjunct: "क्" and "ष", each 1 column wide
+         jamo: "한", # Hangul with LVT jamo: "하" and U+11AB, 0 columns wide
+         keycap: "1\uFE0F\u20E3"} # "1️" and U+20E3, width 0
       end
 
-      # Prima di Unicode 15.1 (Ruby 3.x) anche Ruby divide il coniugato in due grapheme (la regola GB9c manca):
-      # Cell.new lo rifiuta già con ArgumentError, come notcurses, e non c'è una differenza da spiegare.
+      # Before Unicode 15.1 (Ruby 3.x) Ruby also splits the conjunct into two graphemes (rule GB9c is missing): Cell.new
+      # already rejects it with ArgumentError, like notcurses, and there is no difference to explain.
       let(:ruby_conjunct) { split[:ksha].grapheme_clusters.size == 1 }
       let(:divided) { ruby_conjunct ? split : split.except(:ksha) }
 
       def message_for(name, egc)
         case name
-        # ICH-586: Ghostty 1.4 e Kitty 0.51 disegnano la bandiera larga 2, come notcurses (prima il messaggio diceva
-        # che molti terminali la disegnano più larga: lo faceva solo ncvt senza il modo 2027)
+        # ICH-586: Ghostty 1.4 and Kitty 0.51 draw the flag 2 columns wide, like notcurses (before, the message said
+        # that many terminals draw it wider: only ncvt without mode 2027 did that)
         when :flag, :ksha then /divide #{Regexp.escape(egc.inspect)} in 2 caratteri .*usa Plane#putstr(?!.*larga)/
         when :jamo then /#{Regexp.escape(egc.inspect)}.*largo 0.*Plane#putstr.*forma composta "\u{D55C}"/
         else /#{Regexp.escape(egc.inspect)}.*largo 0.*Plane#putstr/
@@ -136,7 +136,7 @@ RSpec.describe Notcurses::Cell do
           divided.each do |name, egc|
             cell = described_class.new(egc: egc)
             expect { p.putc(cell, y: 0, x: 0) }.to raise_error(Notcurses::CellError, message_for(name, egc)), name.to_s
-            # prima: set_base teneva il primo pezzo ("🇮", "하", "क्", "1️") senza errore
+            # before: set_base kept the first piece ("🇮", "하", "क्", "1️") without an error
             expect { p.set_base(egc: egc) }.to raise_error(Notcurses::CellError, message_for(name, egc)), name.to_s
           end
           expect([p.contents, p.base.egc]).to eq(["", ""])
@@ -211,8 +211,8 @@ RSpec.describe Notcurses::Cell do
     end
   end
 
-  # ICH-789: il messaggio di Cell.egc_with_graphemes! mostra i byte originali della String passata (String#inspect
-  # legato), non la copia UTF-8 di Util.string!, senza chiamare inspect di una sottoclasse.
+  # ICH-789: the message of Cell.egc_with_graphemes! shows the original bytes of the String passed (bound
+  # String#inspect), not the UTF-8 copy of Util.string!, without calling inspect of a subclass.
   describe "messaggi con i byte originali (ICH-789)" do
     it "egc! mostra i byte BINARY originali" do
       expect { Notcurses::Cell.egc!("\u00e9\t".b) }
@@ -233,9 +233,9 @@ RSpec.describe Notcurses::Cell do
     end
   end
 
-  # ICH-789: una Cell dell'utente (sottoclasse o con metodi singleton) va convertita in una Cell esatta prima della
-  # lettura del puntatore, leggendo le ivar validate: i suoi metodi possono chiudere il piano.
-  # finding 6 della review della PR #98 (ICH-789): == chiedeva is_a? e i campi all'argomento
+  # ICH-789: a user Cell (a subclass or one with singleton methods) must be converted into an exact Cell before the read
+  # of the pointer, by reading the validated ivars: its methods can close the plane.
+  # Finding 6 of the review of PR #98 (ICH-789): == asked the argument for is_a? and the fields
   it "== rifiuta un oggetto che si dichiara Cell senza chiamarne i metodi (ICH-789)" do
     liar = NcHelpers::Hostile.new(is_a?: true)
     expect(described_class.new(egc: "x") == liar).to be(false)
@@ -282,8 +282,8 @@ RSpec.describe Notcurses::Cell do
       expect(sneaky.instance_variable_get(:@calls)).to be_empty
     end
 
-    # Una Cell è un valore immutabile: prima la copia di dup si poteva cambiare, e own! si fidava dei suoi dati
-    # (review mirate della PR #103).
+    # A Cell is an immutable value: before, the copy made by dup could be changed, and own! trusted its data (targeted
+    # reviews of PR #103).
     it "dup e clone danno una copia congelata, uguale all'originale (ICH-794)", :aggregate_failures do
       [cell.dup, cell.clone, cell.clone(freeze: false)].each do |copy|
         expect(copy).to be_frozen
@@ -302,7 +302,7 @@ RSpec.describe Notcurses::Cell do
       expect(described_class.own!(NcHelpers.unfrozen_cell(cell))).to eq(cell)
     end
 
-    # Plane#at dà una Cell per ogni metà di una bandiera: Cell.new la rifiuta, ma riscriverla è legittimo.
+    # Plane#at gives a Cell for each half of a flag: Cell.new rejects it, but writing it again is legitimate.
     it "accetta la copia di una Cell letta dal piano che Cell.new rifiuterebbe (ICH-794)" do
       half = described_class.from_c("\u{1F1EE}", 0, 0)
       expect(described_class.own!(half.dup)).to eq(half)

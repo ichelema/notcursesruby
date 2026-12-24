@@ -6,9 +6,9 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
-# Blocchi di disegno dei tablet.
+# Drawing blocks of the tablets.
 module ReelSpecHelpers
-  # Scrive "nome.riga" su lines righe ("^" se il tablet è sopra il fuoco).
+  # Writes "name.row" on lines rows ("^" if the tablet is above the focus).
   def writer(name, lines = 1, log = nil)
     lambda do |tablet, from_top|
       log&.push([name, from_top, tablet.plane.dims])
@@ -18,7 +18,7 @@ module ReelSpecHelpers
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in release? (ICH-789).
+# Real event, a subclass of Input, that runs a hook in release? (ICH-789).
 class ReelHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -37,7 +37,7 @@ RSpec.describe Notcurses::Reel do
 
   let(:std) { nc.stdplane }
 
-  # un esempio fallito non lascia piani sullo schermo degli altri
+  # a failed example does not leave planes on the screen of the others
   after { nc.drop_planes }
 
   def new_plane(rows: 12, cols: 16) = std.create_child(rows: rows, cols: cols)
@@ -48,9 +48,9 @@ RSpec.describe Notcurses::Reel do
     reel
   end
 
-  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-  # che il metodo dell'utente non giri.
+  # to_ptr redefined on the plane (ICH-789): it records each call and returns
+  # the real pointer, so the C code does not receive freed memory and the spec
+  # checks that the user method does not run.
   def watch_to_ptr(plane)
     real = plane.to_ptr
     plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -62,7 +62,7 @@ RSpec.describe Notcurses::Reel do
 
   def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
-  # Righe dello schermo dopo un render, con i bordi in ASCII.
+  # Rows of the screen after a render, with the borders in ASCII.
   def screen(rows = 12, cols = 16)
     nc.render
     (0...rows).map do |y|
@@ -70,8 +70,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  # Piani dati visibili: dentro il bordo del reel, senza sovrapposizioni, e
-  # il tablet con il fuoco è disegnato.
+  # Visible data planes: inside the border of the reel, without overlaps, and
+  # the tablet with the focus is drawn.
   def check_layout!(reel)
     base = reel.plane.abs_y
     rows = reel.plane.dim_y
@@ -144,8 +144,8 @@ RSpec.describe Notcurses::Reel do
       plane.close
     end
 
-    # ICH-789: mask! passava i lati a SIDES.fetch: hash ed eql? dell'argomento decidevano la chiave e un non Symbol
-    # passava come :top. Ora Symbol === prima di fetch e il messaggio mostra la classe senza chiamare metodi.
+    # ICH-789: mask! passed the sides to SIDES.fetch: hash and eql? of the argument decided the key, and a non-Symbol
+    # passed as :top. Now Symbol === comes before fetch, and the message shows the class without calling methods.
     it "border_mask: rifiuta un lato che non è Symbol senza chiamarne i metodi (ICH-789)" do
       plane = new_plane
       side = NcHelpers::Hostile.new
@@ -156,7 +156,8 @@ RSpec.describe Notcurses::Reel do
       plane.close
     end
 
-    # ICH-789: un Array di lati dell'utente (sottoclasse con reduce ridefinito) si copia col core prima di reduce.
+    # ICH-789: an Array of sides of the user (a subclass with a redefined reduce) is copied with the core methods before
+    # reduce.
     it "border_mask: copia l'Array dell'utente senza chiamarne reduce (ICH-789)" do
       array_class = Class.new(Array) do
         def reduce(*) = raise("reduce dell'utente")
@@ -168,7 +169,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    # ICH-789: add chiedeva after.nil?: un oggetto che risponde true saltava index_of (Tablet ===).
+    # ICH-789: add asked after.nil?: an object that answers true skipped index_of (Tablet ===).
     it "add rifiuta after che si dichiara nil senza chiamarne i metodi (ICH-789)" do
       reel = new_reel
       hostile = NcHelpers::Hostile.new(nil?: true)
@@ -250,7 +251,7 @@ RSpec.describe Notcurses::Reel do
       log.clear
       reel.next
       expect(log).to eq([["t3", true, [8, 12]], ["t2", false, [8, 12]], ["t1", false, [8, 12]]])
-      expect(first_plane).to be_closed # il piano vale fino al ridisegno successivo
+      expect(first_plane).to be_closed # the plane is valid until the next redraw
       expect(tablets.first.plane).not_to be_nil
       reel.close
     end
@@ -267,7 +268,7 @@ RSpec.describe Notcurses::Reel do
       expect(zero.plane).to be_nil
       expect(screen(4)).to eq(["+--------------+", "|+------------+|", "|+------------+|", "|              |"])
       expect(reel.next).to equal(tante)
-      expect(tante.plane.dim_y).to eq(12) # tutto lo spazio dati: 16 righe meno due bordi
+      expect(tante.plane.dim_y).to eq(12) # the whole data space: 16 rows minus two borders
       expect(reel.next).to equal(neg)
       expect(neg.plane).to be_nil
       expect { reel.add(before: neg) { :righe } }.to raise_error(TypeError, /Integer/)
@@ -279,7 +280,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    # ICH-780: measure chiedeva rows.is_a?(Integer) al ritorno del blocco e poi chiamava il suo clamp.
+    # ICH-780: measure asked rows.is_a?(Integer) of the value returned by the block and then called its clamp.
     it "rifiuta un ritorno del blocco che si dichiara Integer senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       reel = new_reel
@@ -299,7 +300,7 @@ RSpec.describe Notcurses::Reel do
           expect(screen(6)).to eq(["+--------------+", "|a.0           |", "|              |", "|              |",
             "|              |", "+--------------+"])
         end
-        expect(reel.next).to equal(zero) # anche con il fuoco sul tablet alto 0
+        expect(reel.next).to equal(zero) # also with the focus on the tablet 0 rows high
         expect(reel.redraw).to equal(reel)
         expect(one.plane.contents).to eq("a.0")
         expect(zero.plane).to be_nil
@@ -372,7 +373,7 @@ RSpec.describe Notcurses::Reel do
       empty.close
     end
 
-    # ICH-789: offer_input usava input.is_a?(Input): un oggetto che si dichiara Input passava; ora Input ===.
+    # ICH-789: offer_input used input.is_a?(Input): an object that claims to be an Input passed; now Input ===.
     it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       reel = new_reel
       hostile = NcHelpers::Hostile.new(is_a?: true, class: "finta")
@@ -382,15 +383,15 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    # ICH-789: release? e id dell'evento girano prima della rilettura del puntatore; idle! dà ClosedError.
+    # ICH-789: release? and id of the event run before the pointer is read again; idle! gives ClosedError.
     it "offer_input rilegge il puntatore dopo l'evento e una chiusura in release? dà ClosedError (ICH-789)" do
       reel = new_reel
       event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61, evtype: :release).to_ffi, -> { reel.close })
       expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
 
-    # finding 4 della review della PR #98 (ICH-789): offer_input leggeva release? e id prima di idle!, così con un
-    # reel chiuso l'errore dell'evento usciva prima di ClosedError.
+    # finding 4 of the review of PR #98 (ICH-789): offer_input read release? and id before idle!, so with a closed reel
+    # the error of the event came out before ClosedError.
     it "offer_input su un reel chiuso dà ClosedError senza leggere l'evento (ICH-789)" do
       reel = new_reel
       reel.close
@@ -404,8 +405,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  # ICH-789: New, layout!, geometry, draw_border e measure usavano erase, dims, dim_y, dim_x, perimeter e
-  # create_child sul piano ricevuto: metodi di Plane che chiamano to_ptr. Ora usano Util.ptr_of e la FFI diretta.
+  # ICH-789: new, layout!, geometry, draw_border and measure used erase, dims, dim_y, dim_x, perimeter and create_child
+  # on the received plane: Plane methods that call to_ptr. Now they use Util.ptr_of and the direct FFI.
   describe "piano con to_ptr ridefinito (ICH-789)" do
     it "new cancella e disegna il bordo con la FFI diretta, senza to_ptr" do
       plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
@@ -613,7 +614,7 @@ RSpec.describe Notcurses::Reel do
           begin
             reel.add do |tablet, _from_top|
               hosted ||= make.call(tablet.plane.create_child(rows: 3, cols: 20))
-              0 # il reel distrugge il piano dati, con il figlio, in questo stesso ridisegno
+              0 # the reel destroys the data plane, with the child, in this same redraw
             end
           rescue Notcurses::WidgetError => e
             puts e.class
@@ -648,7 +649,7 @@ RSpec.describe Notcurses::Reel do
       expect(tablet).to be_closed
       expect(tablet.inspect).to include("chiuso")
       expect(reel.inspect).to include("chiuso")
-      expect(child).not_to be_closed # i figli dell'utente passano al genitore
+      expect(child).not_to be_closed # the children of the user go to the parent
       child.close
       [-> { reel.add { 1 } }, -> { reel.delete(tablet) }, -> { reel.redraw }, -> { reel.next }, -> { reel.prev },
         -> { reel.offer_input(Notcurses::Input.synthesize(Notcurses::Key::DOWN)) }, -> { reel.focused },

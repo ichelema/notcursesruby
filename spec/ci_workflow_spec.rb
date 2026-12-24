@@ -2,8 +2,8 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Le action di terzi ricevono i secret del workflow: un tag come v7 si sposta
-# a ogni release, uno SHA completo no (ICH-311).
+# Third-party actions receive the secrets of the workflow: a tag like v7 moves
+# at each release, a full SHA does not (ICH-311).
 RSpec.describe "Workflow della CI" do
   %w[ci.yml docs.yml].each do |name|
     it "#{name}: ogni action fuori da actions/ è fissata a uno SHA completo, con la versione in un commento" do

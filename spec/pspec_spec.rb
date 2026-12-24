@@ -8,8 +8,8 @@ require "open3"
 require "tmpdir"
 require "timeout"
 
-# bin/pspec su un progetto di prova: i gruppi, i totali, il seme unico, i
-# report e la coverage uniti, il timeout e i segnali.
+# bin/pspec on a test project: the groups, the totals, the single seed, the
+# merged reports and coverage, the timeout and the signals.
 RSpec.describe "bin/pspec" do
   root = File.expand_path("..", __dir__)
   script = File.join(root, "bin/pspec")
@@ -19,7 +19,8 @@ RSpec.describe "bin/pspec" do
     File.write(path, text)
   end
 
-  # Una spec che scrive in tmp/<nome> il pid del suo processo e il seme di rspec.
+  # A spec that writes the pid of its process and the seed of rspec into
+  # tmp/<name>.
   def probe_spec(name, body = "expect(1).to eq(1)")
     write(File.join(@dir, "spec/#{name}_spec.rb"), <<~RUBY)
       RSpec.describe "#{name}" do
@@ -32,7 +33,7 @@ RSpec.describe "bin/pspec" do
   end
 
   def env
-    # la CI di Ruby 3.1 usa un Gemfile senza lock, con BUNDLE_GEMFILE
+    # the CI of Ruby 3.1 uses a Gemfile without a lock, with BUNDLE_GEMFILE
     {"BUNDLE_GEMFILE" => @gemfile, "TERM" => "xterm-256color", "LANG" => "C.UTF-8", "LC_ALL" => "C.UTF-8"}
   end
 
@@ -57,7 +58,8 @@ RSpec.describe "bin/pspec" do
     write(File.join(@dir, "spec/support/spec_times.tsv"), "3.0\tspec/a_spec.rb\n2.0\tspec/b_spec.rb\n1.0\tspec/c_spec.rb\n")
     out, err, status = run_pspec("-j", "2")
     expect([status.exitstatus, err]).to eq([0, ""])
-    # LPT: a (3) nel primo, b (2) nel secondo, c (1) nel secondo (2 < 3), d (1, senza tempo) nel primo (3 = 3)
+    # LPT: a (3) into the first, b (2) into the second, c (1) into the second (2 < 3), d (1, without a time) into the
+    # first (3 = 3)
     expect(seen("a").first).to eq(seen("d").first)
     expect(seen("b").first).to eq(seen("c").first)
     expect(seen("a").first).not_to eq(seen("b").first)
@@ -99,7 +101,7 @@ RSpec.describe "bin/pspec" do
     expect(data["summary"]).to include("example_count" => 2, "failure_count" => 1)
     expect(data["examples"].map { |ex| [ex["file_path"], ex["status"]] }.sort)
       .to eq([["./spec/a_spec.rb", "passed"], ["./spec/b_spec.rb", "failed"]])
-    expect(out).to match(%r{^rspec \./spec/b_spec\.rb:\d+}) # senza --format il log resta progress
+    expect(out).to match(%r{^rspec \./spec/b_spec\.rb:\d+}) # without --format the log keeps the progress format
   end
 
   it "con --write-times riscrive i tempi solo se la suite è verde" do
@@ -157,7 +159,7 @@ RSpec.describe "bin/pspec" do
       end
     RUBY
     FileUtils.cp(File.join(root, "spec/support/coverage.rb"), File.join(@dir, "spec/support/coverage.rb"))
-    # ogni spec copre metà del file: solo il risultato unito arriva al 100 %
+    # each spec covers half of the file: only the merged result reaches 100 %
     probe_spec("a", "load File.join(#{@dir.inspect}, 'lib/fixture.rb'); expect(Fixture.one).to eq(1)")
     probe_spec("b", "load File.join(#{@dir.inspect}, 'lib/fixture.rb'); expect(Fixture.two).to eq(2)")
     _, _, status = run_pspec("-j", "2", "--coverage")

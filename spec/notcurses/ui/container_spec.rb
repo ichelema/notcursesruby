@@ -48,7 +48,7 @@ RSpec.describe Notcurses::UI::Container do
     box = described_class.new(app.root, border: true, title: "Titolo", size: 3)
     expect(box.title).to eq("Titolo")
     expect(box.plane.contents(y: 0, rows: 1, cols: 12)).to eq("╭ Titolo ───")
-    expect(box.plane.contents(y: 1, rows: 1, cols: 2)).to eq("│") # contents dà "" per le celle vuote
+    expect(box.plane.contents(y: 1, rows: 1, cols: 2)).to eq("│") # contents gives "" for the empty cells
     expect(box.plane.contents(y: 2, rows: 1, cols: 3)).to eq("╰──")
     small = described_class.new(app.root, direction: :horizontal, size: 3)
     tiny = described_class.new(small, border: true, title: "Lunghissimo", size: 6)
@@ -66,7 +66,7 @@ RSpec.describe Notcurses::UI::Container do
     expect(c.plane.dims).to eq([1, 1])
     expect(c.plane.abs_y).to be < -1000
     expect(a).to be_visible
-    a.close # lo spazio torna: il contenitore rifà il layout
+    a.close # the space comes back: the container redoes the layout
     expect(place(b)).to eq([[0, 0], [10, 80]])
     expect(place(c)).to eq([[10, 0], [14, 80]])
     expect(c).to be_visible
@@ -100,8 +100,8 @@ RSpec.describe Notcurses::UI::Container do
     expect(box.inspect).to include("chiuso")
   end
 
-  # Componente di prova: la chiusura solleva error (se c'è); con
-  # focusable: true il primo disegno con il focus solleva una volta.
+  # Test component: the close raises error (if there is one); with focusable:
+  # true the first draw with the focus raises once.
   let(:fragile_class) do
     Class.new do
       include Notcurses::UI::Component
@@ -119,7 +119,7 @@ RSpec.describe Notcurses::UI::Container do
       def draw
         return unless focused? && @can_focus == true
 
-        @can_focus = :drawn # il disegno successivo riesce
+        @can_focus = :drawn # the next draw succeeds
         raise "disegno con il focus"
       end
 
@@ -127,7 +127,7 @@ RSpec.describe Notcurses::UI::Container do
     end
   end
 
-  # true se nessun punto del piano di ogni componente porta più a lui (registro dell'App ripulito)
+  # true if no point of the plane of each component leads to it any more (registry of the App cleaned)
   def unreachable?(components, spots)
     components.zip(spots).all? { |c, (y, x)| !app.component_at(y, x).equal?(c) }
   end
@@ -137,7 +137,7 @@ RSpec.describe Notcurses::UI::Container do
     a = Notcurses::UI::Label.new(box, text: "a", size: 1)
     first = fragile_class.new(box, error: RuntimeError.new("primo"))
     b = Notcurses::UI::Label.new(box, text: "b", size: 1)
-    last = fragile_class.new(box, error: RuntimeError.new("ultimo")) # i figli si chiudono dall'ultimo
+    last = fragile_class.new(box, error: RuntimeError.new("ultimo")) # the children are closed starting from the last
     d = Notcurses::UI::Label.new(box, text: "d", size: 1)
     kids = [a, first, b, last, d]
     spots = kids.map { |k| k.plane.abs_yx }
@@ -163,7 +163,7 @@ RSpec.describe Notcurses::UI::Container do
     box = described_class.new(app.root, size: 2)
     button = Notcurses::UI::Button.new(box, "dentro", size: 1) {}
     label = Notcurses::UI::Label.new(box, text: "x", size: 1)
-    touchy = fragile_class.new(app.root, focusable: true) # prende il focus quando box si chiude
+    touchy = fragile_class.new(app.root, focusable: true) # takes the focus when box closes
     app.focus(button)
     spots = [button, label].map { |k| k.plane.abs_yx }
     expect { box.close }.to raise_error(RuntimeError, "disegno con il focus")
@@ -177,9 +177,9 @@ RSpec.describe Notcurses::UI::Container do
 
   it "close rilancia la prima eccezione anche se il layout dopo la chiusura ne solleva un'altra (ICH-459)" do
     first = RuntimeError.new("errore figlio")
-    box = described_class.new(app.root, size: nc.dims.first) # tutte le righe: il fratello è nascosto
+    box = described_class.new(app.root, size: nc.dims.first) # all the rows: the sibling is hidden
     kid = fragile_class.new(box, error: first)
-    sibling = fragile_class.new(app.root, focusable: true) # il layout lo mostra; con il focus solleva
+    sibling = fragile_class.new(app.root, focusable: true) # the layout shows it; with the focus it raises
     expect(sibling).not_to be_visible
     expect { box.close }.to raise_error { |e| expect(e).to equal(first) }
     expect([box, kid]).to all(be_closed)
@@ -187,7 +187,7 @@ RSpec.describe Notcurses::UI::Container do
     expect { app.root.layout(*nc.dims) }.not_to raise_error
   end
 
-  # Componente di prova: la chiusura esce con throw(:leave, :via).
+  # Test component: the close exits with throw(:leave, :via).
   let(:leaver_class) do
     Class.new do
       include Notcurses::UI::Component
@@ -213,7 +213,7 @@ RSpec.describe Notcurses::UI::Container do
   it "un throw dalla chiusura di un figlio non lascia aperti gli altri figli (ICH-459)" do
     box = described_class.new(app.root, size: 3)
     label = Notcurses::UI::Label.new(box, text: "a", size: 1)
-    kid = leaver_class.new(box) # i figli si chiudono dall'ultimo: label si chiude dopo il throw
+    kid = leaver_class.new(box) # the children are closed starting from the last: label is closed after the throw
     spots = [label, kid].map { |k| k.plane.abs_yx }
     expect(catch(:leave) { box.close }).to eq(:via)
     expect([box, label, kid]).to all(be_closed)
@@ -223,8 +223,8 @@ RSpec.describe Notcurses::UI::Container do
 
   it "un throw dopo un'eccezione della chiusura non toglie al chiamante la prima eccezione (ICH-459)" do
     box = described_class.new(app.root, size: 3)
-    kid = leaver_class.new(box) # si chiude per secondo ed esce con throw
-    stop = fragile_class.new(box, error: SystemExit.new(7)) # si chiude per primo e solleva
+    kid = leaver_class.new(box) # closed second, it exits with throw
+    stop = fragile_class.new(box, error: SystemExit.new(7)) # closed first, it raises
     expect { catch(:leave) { box.close } }.to raise_error(SystemExit) { |e| expect(e.status).to eq(7) }
     expect([box, kid, stop]).to all(be_closed)
     expect(app.root.children).to eq([])
@@ -251,14 +251,14 @@ RSpec.describe Notcurses::UI::Container do
 
       private
 
-      def draw # il primo disegno solleva, quelli dopo riescono
+      def draw # the first draw raises, the ones after it succeed
         error = @error
         @error = nil
         raise error if error
       end
     end
     first = RuntimeError.new("primo disegno")
-    wide = Notcurses::UI::Button.new(app.root, "Tutto", size: nc.dims.first) {} # tutte le righe: il fratello è nascosto
+    wide = Notcurses::UI::Button.new(app.root, "Tutto", size: nc.dims.first) {} # all the rows: the sibling is hidden
     sibling = late.new(app.root, first)
     expect([app.focused, sibling.visible?]).to eq([wide, false])
     expect { wide.close }.to raise_error { |e| expect(e).to equal(first) }

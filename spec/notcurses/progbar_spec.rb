@@ -8,13 +8,13 @@ require_relative "../support/nc_helpers"
 RSpec.describe Notcurses::ProgBar do
   def cell(plane, y, x) = Notcurses::Util.take_string(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, y, x, nil, nil))
 
-  # Celle lungo la barra: la riga 0 se orizzontale, la colonna 0 se verticale.
+  # Cells along the bar: row 0 if horizontal, column 0 if vertical.
   def cells(plane)
     rows, cols = plane.dims
     (cols > rows) ? (0...cols).map { |x| cell(plane, 0, x) } : (0...rows).map { |y| cell(plane, y, 0) }
   end
 
-  # Celle piene (il gradiente disegna mezzi blocchi) lungo la barra.
+  # Full cells (the gradient draws half blocks) along the bar.
   def filled(plane) = cells(plane).map { |c| c == "▀" }
 
   describe "con un contesto aperto" do
@@ -30,7 +30,7 @@ RSpec.describe Notcurses::ProgBar do
       bar = described_class.new(plane)
       expect(bar.plane).to equal(plane)
       expect(plane).to be_widget_plane
-      expect(bar.progress).to eq(0.0) # il C non inizializza il valore
+      expect(bar.progress).to eq(0.0) # the C code does not initialize the value
       expect(cells(plane)).to all(eq(""))
       expect(nc.stats.planes).to eq(before)
       bar.close
@@ -80,23 +80,23 @@ RSpec.describe Notcurses::ProgBar do
       value = 0.8333333333333333
       [[1, 18, false], [1, 18, true], [18, 1, false], [18, 1, true]].each do |rows, cols, retro|
         described_class.open(new_plane(rows, cols), retrograde: retro) do |bar|
-          expect { bar.progress = value }.not_to raise_error # il C restituirebbe -1 a barra disegnata a metà
+          expect { bar.progress = value }.not_to raise_error # the C function would return -1 with the bar half drawn
           expect(bar.progress).to be_within(1e-14).of(value)
           expect(filled(bar.plane).count(true)).to eq(14)
         end
       end
     end
 
-    # ICH-780: claim_plane! chiedeva plane.is_a?(Plane), e un oggetto che mente arrivava fino a plane.to_ptr.
+    # ICH-780: claim_plane! asked plane.is_a?(Plane), and an object that lies got as far as plane.to_ptr.
     it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       expect { described_class.new(liar) }.to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
       expect(liar.calls).to be_empty
     end
 
-    # ICH-789: claim_plane! chiedeva widget_plane? e owned? al piano: un metodo singleton poteva rispondere false e
-    # true, e il secondo ProgBar sullo stesso piano passava al C, che distruggeva piano e primo widget (SIGSEGV).
-    # In un processo figlio: con il codice vecchio il processo termina per il segnale.
+    # ICH-789: claim_plane! asked the plane widget_plane? and owned?: a singleton method could answer false and true,
+    # and the second ProgBar on the same plane reached the C code, which destroyed the plane and the first widget
+    # (SIGSEGV). In a child process: with the old code the process ends because of the signal.
     it "rifiuta un piano già dato a un widget anche se widget_plane? e owned? mentono (ICH-789)" do
       script = <<~'RUBY'
         require 'notcurses'
@@ -122,8 +122,8 @@ RSpec.describe Notcurses::ProgBar do
       expect(out).not_to include("secondo creato")
     end
 
-    # ICH-789: lo stdplane si riconosce confrontando gli indirizzi, non con stdplane? e owned? del piano, che un metodo
-    # singleton può falsificare: il widget prendeva lo stdplane e close lo distruggeva.
+    # ICH-789: the stdplane is recognized by comparing the addresses, not with stdplane? and owned? of the plane, which
+    # a singleton method can falsify: the widget took the stdplane and close destroyed it.
     it "rifiuta lo stdplane anche se stdplane? e owned? mentono (ICH-789)" do
       script = <<~'RUBY'
         require 'notcurses'
@@ -148,8 +148,9 @@ RSpec.describe Notcurses::ProgBar do
       expect(out).not_to include("creato")
     end
 
-    # ICH-789: float! chiama to_f dell'argomento per contratto; girava dopo la lettura del puntatore usata dal C.
-    # Ora to_f gira prima e il puntatore si rilegge dopo (to_ptr: controllo di chiusura, poi to_f, poi la rilettura).
+    # ICH-789: float! calls to_f of the argument by contract; it ran after the read of the pointer used by the C call.
+    # Now to_f runs first and the pointer is read again after it (to_ptr: check for the close, then to_f, then the
+    # second read).
     it "progress= valuta to_f prima di leggere il puntatore usato dal C e lo rilegge dopo (ICH-789)" do
       described_class.open(new_plane(1, 10)) do |bar|
         events = []
@@ -172,7 +173,7 @@ RSpec.describe Notcurses::ProgBar do
       end
     end
 
-    # ICH-789: un to_f che chiude la barra: errori di chiusura prima di ogni chiamata C con il puntatore liberato.
+    # ICH-789: a to_f that closes the bar: the errors for the close come before any C call with the freed pointer.
     it "progress= con to_f che chiude la barra dà ClosedError senza chiamare il C (ICH-789)" do
       bar = described_class.new(new_plane(1, 10))
       value = Class.new(Numeric) do
@@ -188,7 +189,7 @@ RSpec.describe Notcurses::ProgBar do
       expect { bar.progress = value }.to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-789: un to_f che ridimensiona il piano: edge_safe usa le dimensioni nuove e il C il puntatore riletto.
+    # ICH-789: a to_f that resizes the plane: edge_safe uses the new size, and the C call uses the pointer read again.
     it "progress= con to_f che ridimensiona il piano usa le dimensioni nuove (ICH-789)" do
       plane = new_plane(2, 10)
       bar = described_class.new(plane)
@@ -237,7 +238,7 @@ RSpec.describe Notcurses::ProgBar do
       end
     end
 
-    # Regola di 3.0.18 documentata, non aggirata (fill.c:192-197): fallisce se un notcurses nuovo la cambia.
+    # Documented rule of 3.0.18, not worked around (fill.c:192-197): it fails if a new notcurses changes it.
     it "su un piano largo una colonna sinistra e destra devono avere gli stessi colori" do
       dark = Notcurses::Channel.rgb(0, 80, 0)
       light = Notcurses::Channel.rgb(0, 255, 0)

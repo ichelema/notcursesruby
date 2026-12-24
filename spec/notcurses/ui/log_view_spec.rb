@@ -48,9 +48,10 @@ RSpec.describe Notcurses::UI::LogView do
     expect(lines(view)).to eq(["a       b", "x?y?z?[0m", "?solo"])
   end
 
-  # Review mirata di ICH-232: con l'egcpool pieno putstr solleva PlaneError, che il ripiego di put_text non prendeva.
+  # Targeted review of ICH-232: with the egcpool full putstr raises PlaneError, which the fallback of put_text did not
+  # catch.
   it "con l'egcpool pieno un EGC lungo diventa \"?\": append non solleva" do
-    view = log(3, cols: 4, max_line_bytes: 6_000_001) # consiglio dello YARD: righe più lunghe del default (ICH-596)
+    view = log(3, cols: 4, max_line_bytes: 6_000_001) # advice of the YARD: lines longer than the default (ICH-596)
     big = ->(c) { "#{c}#{"\u0301" * 3_000_000}\n" }
     expect { view.append(%w[a b c].map(&big).join) }.not_to raise_error
     expect(lines(view).map(&:bytesize)).to eq([6_000_001, 6_000_001, 1])
@@ -77,16 +78,16 @@ RSpec.describe Notcurses::UI::LogView do
 
   it "append con una stringa vuota non cambia le righe, anche con una riga non finita (ICH-282)" do
     view = log(3)
-    expect(view.append("")).to equal(view) # vista nuova
+    expect(view.append("")).to equal(view) # new view
     expect(view.lines).to eq([])
     view.append("x\n")
-    expect(view.append("")).to equal(view) # dopo una riga finita
+    expect(view.append("")).to equal(view) # after a finished line
     expect(view.lines).to eq(%w[x])
     view.clear
-    expect(view.append("")).to equal(view) # dopo clear
+    expect(view.append("")).to equal(view) # after clear
     expect(view.lines).to eq([])
     view.append("par")
-    view.append("") # con una riga non finita
+    view.append("") # with an unfinished line
     view.append("tial\n")
     expect(view.lines).to eq(%w[partial])
     view.append("")
@@ -106,7 +107,7 @@ RSpec.describe Notcurses::UI::LogView do
     expect(lines(view)).to eq(%w[1 2 3 4])
   end
 
-  # ICH-230: la riga non finita ha un limite in byte e "\r" sostituisce la riga.
+  # ICH-230: the unfinished line has a byte limit and "\r" replaces the line.
   def partial_bytes(view) = view.instance_variable_get(:@partial).bytesize
 
   it '1 MiB senza "\n" lascia la riga non finita entro max_line_bytes (default 65 536)' do
@@ -114,20 +115,20 @@ RSpec.describe Notcurses::UI::LogView do
     expect(view.max_line_bytes).to eq(65_536)
     256.times { view.append("x" * 4096) }
     expect(partial_bytes(view)).to eq(65_536)
-    view.append("y" * 1_048_576) # anche in un solo blocco
+    view.append("y" * 1_048_576) # also in a single chunk
     expect(view.lines).to eq(["y" * 65_536])
     expect(lines(view)).to eq(["y" * 12])
   end
 
   it "oltre il limite toglie i byte più vecchi senza spezzare un carattere UTF-8" do
     view = log(1, max_line_bytes: 4)
-    view.append("a漢字") # 7 byte: il taglio a 3 cade dentro 漢
+    view.append("a漢字") # 7 bytes: the cut at 3 falls inside 漢
     expect(view.lines).to eq(["字"])
     emoji = "😀".b
-    view.append(emoji[0, 2]) # metà di 😀 in coda: il taglio non la tocca
+    view.append(emoji[0, 2]) # half of 😀 at the end: the cut does not touch it
     view.append(emoji[2..])
     expect([view.lines, lines(view)]).to eq([["😀"], ["😀"]])
-    view.append("\n#{"\x80" * 10}".b) # UTF-8 non valido: salta al massimo 3 byte di continuazione
+    view.append("\n#{"\x80" * 10}".b) # invalid UTF-8: skips at most 3 continuation bytes
     expect([view.lines.last, partial_bytes(view)]).to eq(["�", 1])
   end
 
@@ -135,16 +136,16 @@ RSpec.describe Notcurses::UI::LogView do
     view = log(2)
     view.append("10%\r20%\r30%")
     expect(lines(view)).to eq(["30%", ""])
-    view.append("\r40%\r") # un "\r" in coda non cancella niente
+    view.append("\r40%\r") # a "\r" at the end does not erase anything
     expect([view.lines, lines(view)]).to eq([["40%"], ["40%", ""]])
     1000.times { |i| view.append("\r#{i}%") }
     expect([view.lines, partial_bytes(view)]).to eq([["999%"], 4])
-    view.append("\r") # "\r\n" in due blocchi vale "\n"
+    view.append("\r") # "\r\n" in two chunks is the same as "\n"
     view.append("\n")
     expect([view.lines, lines(view)]).to eq([["999%"], ["999%", ""]])
   end
 
-  # Review di ICH-230: i "\r" in coda contavano nel limite, e il taglio toglieva il testo.
+  # Review of ICH-230: the "\r" characters at the end counted toward the limit, and the cut removed the text.
   it 'i "\r" in coda oltre il limite non cancellano il testo della riga non finita' do
     view = log(1, max_line_bytes: 4)
     view.append("abc\r\r\r\r\r")
@@ -153,9 +154,9 @@ RSpec.describe Notcurses::UI::LogView do
     expect(view.lines).to eq(["abc"])
     view = log(1)
     view.append("progress 50%")
-    100.times { view.append("\r" * 1000) } # 100 000 byte di "\r", oltre il default
+    100.times { view.append("\r" * 1000) } # 100,000 bytes of "\r", beyond the default
     expect([view.lines, partial_bytes(view)]).to eq([["progress 50%"], 13])
-    # review mirata: il "\r" in coda non conta nel limite, anche con un testo lungo quanto il limite
+    # targeted review: the "\r" at the end does not count toward the limit, even with a text as long as the limit
     %w[😀 abcd].each do |text|
       view = log(1, max_line_bytes: 4)
       [text, "\r", "\n"].each { |data| view.append(data) }
@@ -169,7 +170,7 @@ RSpec.describe Notcurses::UI::LogView do
     expect([view.lines, lines(view)]).to eq([["20%", "ok", ""], ["20%", "ok", ""]])
   end
 
-  # ICH-596: anche le righe finite hanno il limite in byte.
+  # ICH-596: the finished lines have the limit in bytes too.
   it "una riga finita arrivata a blocchi da 8192 byte resta entro il limite (prima: 70 624 byte)" do
     view = log(1)
     chunk = "x" * 8192
@@ -186,7 +187,7 @@ RSpec.describe Notcurses::UI::LogView do
 
   it "il taglio di una riga finita non spezza un carattere UTF-8" do
     view = log(1)
-    view.append("a#{"漢" * 21_846}\n") # 65 539 byte: il taglio a 3 cade dentro il primo 漢
+    view.append("a#{"漢" * 21_846}\n") # 65,539 bytes: the cut at 3 falls inside the first 漢
     expect(view.lines).to eq(["漢" * 21_845])
   end
 
@@ -200,8 +201,8 @@ RSpec.describe Notcurses::UI::LogView do
     require "objspace"
     retained = ->(str) { ObjectSpace.memsize_of(str) + ObjectSpace.reachable_objects_from(str).grep(String).sum { ObjectSpace.memsize_of(_1) } }
     stored = ->(view) { view.instance_variable_get(:@lines) + [view.instance_variable_get(:@partial)] }
-    # 2000 byte: una fetta corta Ruby la copia nell'oggetto, una lunga condivide il buffer. La riga non finita "q"
-    # non cambia, ma è l'ultima parte di split: condivide il buffer di tutto il blocco.
+    # 2000 bytes: Ruby copies a short slice into the object, a long one shares the buffer. The unfinished line "q" does
+    # not change, but it is the last part of split: it shares the buffer of the whole chunk.
     tail = log(3)
     tail.append("#{"y" * 4_000_000}\r#{"d" * 2000}\n#{"w" * 4_000_000}\n#{"q" * 2000}")
     cut = log(1)
@@ -222,7 +223,7 @@ RSpec.describe Notcurses::UI::LogView do
     expect { view.clear }.to raise_error(Notcurses::ClosedError)
   end
 
-  # ICH-605: durante App#run append e clear ridisegnano la vista una volta sola, prima del render.
+  # ICH-605: during App#run append and clear redraw the view only once, before the render.
   describe "durante App#run" do
     def in_run
       app.post do
@@ -262,7 +263,7 @@ RSpec.describe Notcurses::UI::LogView do
       seen = nil
       in_run { seen = lines(view.append("uno\n").redraw) }
       expect(seen).to eq(["uno", ""])
-      in_run do # quello che l'handler scrive sul piano dopo append il render lo cancella
+      in_run do # the render erases what the handler writes on the plane after append
         view.append("due\n")
         view.plane.putstr("zz", y: 0, x: 4)
       end
@@ -316,7 +317,7 @@ RSpec.describe Notcurses::UI::LogView do
       in_run {}
     end
 
-    # Review di ICH-605: le viste dopo quella che solleva uscivano dalla coda senza disegno.
+    # Review of ICH-605: the views after the one that raises left the queue without being drawn.
     it "un errore del disegno di una vista non toglie il disegno alle viste dopo di essa" do
       first = log(2)
       second = log(2)
@@ -333,7 +334,7 @@ RSpec.describe Notcurses::UI::LogView do
     it "un task che scrive durante run: il render mostra le righe" do
       view = log(2)
       app.async do
-        sleep 0.01 # riprende in un giro del ciclo, che finisce con un render
+        sleep 0.01 # resumes in an iteration of the loop, which ends with a render
         view.append("da un task\n")
         app.stop
       end
@@ -343,7 +344,7 @@ RSpec.describe Notcurses::UI::LogView do
 
     it "run che esce senza un render: la vista si ridisegna al primo render del run successivo (YARD)" do
       view = log(2)
-      app.async do # parte prima del primo giro del ciclo e lo ferma: nessun render
+      app.async do # starts before the first iteration of the loop and stops it: no render
         view.append("prima\n")
         app.stop
       end
@@ -351,7 +352,7 @@ RSpec.describe Notcurses::UI::LogView do
       expect(lines(view)).to eq(["", ""])
       in_run {}
       expect(lines(view)).to eq(["prima", ""])
-      app.post do # l'eccezione di un handler esce da run prima del render
+      app.post do # the exception of a handler comes out of run before the render
         view.append("dopo\n")
         raise "handler"
       end
@@ -359,7 +360,7 @@ RSpec.describe Notcurses::UI::LogView do
       expect(lines(view)).to eq(["prima", ""])
       in_run {}
       expect(lines(view)).to eq(%w[prima dopo])
-      app.async do # review di ICH-605: l'ensure di un task gira all'uscita di run, dopo l'ultimo render
+      app.async do # review of ICH-605: the ensure of a task runs on exit from run, after the last render
         sleep
       ensure
         view.append("fine\n")

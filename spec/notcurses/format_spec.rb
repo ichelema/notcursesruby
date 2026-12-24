@@ -5,17 +5,17 @@
 require_relative "../support/nc_helpers"
 
 module FormatSpecJobs
-  # Job di EventLoop#background: gira in un Ractor non principale.
+  # Job of EventLoop#background: it runs in a Ractor that is not the main one.
   module BreakConjuncts
     def self.call(texts) = texts.map { |text| Notcurses.break_conjuncts(text) }
   end
 
-  # Job con un argomento sbagliato: il messaggio d'errore nomina la classe (ICH-780).
+  # Job with a wrong argument: the error message names the class (ICH-780).
   module StrwidthOf
     def self.call(value) = Notcurses.strwidth(value)
   end
 
-  # Job con un nome di blitter sbagliato: il messaggio d'errore mostra la String (ICH-780).
+  # Job with a wrong blitter name: the error message shows the String (ICH-780).
   module BlitterNameOf
     def self.call(value) = Notcurses.blitter_name(value)
   end
@@ -151,9 +151,9 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
     end
   end
 
-  # ICH-789: metric chiamava base == 1000 con include?, base.to_i e passava base (to_int di ruby-ffi) a ncnmetric;
-  # i messaggi di parse_blitter, parse_scale e strwidth chiamavano inspect dell'argomento; ucs32_to_utf8 validava
-  # con each dell'utente e scriveva l'Array vero.
+  # ICH-789: metric called base == 1000 with include?, base.to_i and passed base (to_int of ruby-ffi) to ncnmetric; the
+  # messages of parse_blitter, parse_scale and strwidth called inspect of the argument; ucs32_to_utf8 validated with the
+  # user each and wrote the real Array.
   describe "oggetti dell'utente (ICH-789)" do
     it "metric rifiuta una base che non è un numero senza chiamarne i metodi" do
       evil_class = Class.new do
@@ -189,7 +189,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect(evil.calls).to be_empty
     end
 
-    # finding 7 della review della PR #98: una base non numerica dava TypeError, su master ArgumentError
+    # finding 7 of the review of PR #98: a base that is not numeric gave TypeError, on master ArgumentError
     it "metric tiene ArgumentError per una base non numerica" do
       expect { Notcurses.metric(1500, base: "x") }.to raise_error(ArgumentError, 'base = "x" non valida: usa 1000 o 1024')
       expect { Notcurses.metric(1500, base: nil) }.to raise_error(ArgumentError, "base = nil non valida: usa 1000 o 1024")
@@ -224,7 +224,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect(text.calls).to be_empty
     end
 
-    # finding 3 della review della PR #98: il messaggio mostrava la copia UTF-8 di Util.string!
+    # finding 3 of the review of PR #98: the message showed the UTF-8 copy of Util.string!
     it "strwidth mostra i byte originali di una String BINARY" do
       expect { Notcurses.strwidth("\xC3\xA9\x01".b) }
         .to raise_error(ArgumentError, 'text = "\xC3\xA9\x01": notcurses non riesce a misurare il testo dal byte 2')
@@ -265,11 +265,11 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
     end
   end
 
-  # ICH-590: Kitty 0.51 disegna largo 1 colonna un coniugato che notcurses e Ghostty contano largo 2.
+  # ICH-590: Kitty 0.51 draws 1 column wide a conjunct that notcurses and Ghostty count as 2 columns wide.
   describe ".break_conjuncts" do
     zwnj = "\u200C"
     zwj = "\u200D"
-    # i virama che Kitty 0.51 unisce alla consonante dopo (InCB=Linker di Unicode 17)
+    # the viramas that Kitty 0.51 joins to the consonant after them (InCB=Linker of Unicode 17)
     linkers = [
       0x094D, 0x09CD, 0x0ACD, 0x0B4D, 0x0C4D, 0x0D4D, 0x1039, 0x17D2, 0x1A60, 0x1B44, 0x1BAB, 0xA9C0, 0xAAF6,
       0x10A3F, 0x11133, 0x113D0, 0x1193E, 0x11A47, 0x11A99, 0x11F42
@@ -303,7 +303,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
         expect(result.encoding).to eq(Encoding::UTF_8)
       end
       expect(Notcurses.break_conjuncts("क\u094Dष".b)).to eq("क\u094D#{zwnj}ष")
-      expect(Notcurses.break_conjuncts("abc")).not_to be_frozen # 'abc' è frozen (frozen_string_literal)
+      expect(Notcurses.break_conjuncts("abc")).not_to be_frozen # 'abc' is frozen (frozen_string_literal)
     end
 
     it "non cambia le colonne di notcurses" do
@@ -318,7 +318,7 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
       expect { Notcurses.break_conjuncts("a\0") }.to raise_error(ArgumentError)
     end
 
-    # Regola 21: Ruby 4.0 (Unicode 17) unisce i coniugati come Kitty, Ruby 3.1-3.4 no.
+    # Rule 21: Ruby 4.0 (Unicode 17) joins the conjuncts like Kitty, Ruby 3.1-3.4 does not.
     it "usa i virama che la versione di Unicode di Ruby unisce, quando Ruby unisce i coniugati" do
       if "क\u094Dष".grapheme_clusters.size == 1
         marks = [*0x300...0xD800, *0xE000..0x1FFFF].map { |cp| [cp].pack("U") }.grep(/\p{M}/)
@@ -333,8 +333,8 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
     context "con un piano" do
       include_context "con un contesto notcurses"
 
-      # Review della PR #67: una costante non frozen non si legge da un Ractor non principale. La prova passa da
-      # EventLoop#background, il caso d'uso.
+      # Review of PR #67: a constant that is not frozen cannot be read from a Ractor that is not the main one. The test
+      # goes through EventLoop#background, the use case.
       it "funziona in un job di EventLoop#background (un Ractor non principale), come Notcurses.strwidth" do
         texts = ["abc", [0x0915, 0x094D, 0x0937].pack("U*")]
         ev = Notcurses::UI::EventLoop.new(nc)
@@ -352,11 +352,11 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
         expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
       end
 
-      # Review della PR #96, finding 1: il messaggio d'errore di Util.string! leggeva il nome della classe con
-      # Util.class_name, che usava costanti UnboundMethod; da un Ractor non principale la loro lettura dà
-      # Ractor::IsolationError al posto del TypeError del contratto.
-      # Review mirata della PR #96, finding 1: anche il messaggio di Util.enum_value con una String usava una
-      # costante UnboundMethod (STRING_INSPECT), con lo stesso Ractor::IsolationError.
+      # Review of PR #96, finding 1: the error message of Util.string! read the name of the class with Util.class_name,
+      # which used UnboundMethod constants; from a Ractor that is not the main one, reading them gives
+      # Ractor::IsolationError instead of the TypeError of the contract.
+      # Targeted review of PR #96, finding 1: the message of Util.enum_value with a String also used an UnboundMethod
+      # constant (STRING_INSPECT), with the same Ractor::IsolationError.
       it "in un job di EventLoop#background un argomento sbagliato dà l'errore del contratto" do
         {FormatSpecJobs::StrwidthOf => [42, TypeError, /deve essere String, non Integer/],
          FormatSpecJobs::BlitterNameOf => ["x", ArgumentError, /blitter = "x" non valido/]}.each do |job, (arg, klass, text)|
@@ -374,8 +374,8 @@ RSpec.describe "Notcurses: funzioni di formattazione" do
         end
       end
 
-      # Review della PR #67 (regola 21): un virama che la versione di Unicode di Ruby non conosce (U+113D0 da
-      # Unicode 16, U+11F42 da Unicode 15) forma con U+200C un grapheme largo 0, e Plane#putstr lo rifiuta.
+      # Review of PR #67 (rule 21): a virama that the Unicode version of Ruby does not know (U+113D0 since Unicode 16,
+      # U+11F42 since Unicode 15) makes with U+200C a grapheme of width 0, and Plane#putstr rejects it.
       it "Plane#putstr rifiuta il testo del metodo per un virama che Ruby non conosce, e lo scrive negli altri casi" do
         [[0x11390, 0x113D0], [0x11F12, 0x11F42], [0x0915, 0x094D]].each do |consonant, virama|
           text = Notcurses.break_conjuncts([consonant, virama, consonant].pack("U*"))

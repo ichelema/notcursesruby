@@ -7,9 +7,9 @@ require "fcntl"
 require "io/console"
 require "pty"
 
-# ICH-576: le parti dell'uscita con un init fermo nel C che girano nel processo
-# di rspec. La spec di integrazione (spec/integration/pty_spec.rb) le prova in un
-# processo figlio, che SimpleCov non conta.
+# ICH-576: the parts of the exit with an init stuck in the C code that run in
+# the rspec process. The integration spec (spec/integration/pty_spec.rb) tests
+# them in a child process, which SimpleCov does not count.
 RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
   let(:util) { Notcurses::Util }
 
@@ -18,7 +18,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
       master, slave = PTY.open
       tty = util.save_init_tty(slave.path, "\e[<u")
       expect(tty).not_to be_nil
-      slave.raw! # come cbreak_mode dell'init: niente echo, modo non canonico
+      slave.raw! # like cbreak_mode of the init: no echo, non-canonical mode
       expect(slave.echo?).to be(false)
       util.restore_init_tty(tty)
       expect(slave.echo?).to be(true)
@@ -39,7 +39,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
     end
   end
 
-  # rubocop:disable ThreadSafety/NewThread -- thread di init finti
+  # rubocop:disable ThreadSafety/NewThread -- fake init threads
   describe "watch_init" do
     it "con un init già finito non avvia il thread di controllo" do
       pending_init = util::PendingInit.new(Thread.new {}.tap(&:join))
@@ -91,7 +91,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
       expect { status = exit_status(Interrupt.new) }.to output(/Interrupt/).to_stderr
       expect(Signal).to have_received(:trap).with(Signal.list["INT"], "SYSTEM_DEFAULT")
       expect(Process).to have_received(:kill).with(Signal.list["INT"], Process.pid)
-      expect(status).to eq(128 + Signal.list["INT"]) # se il default del segnale non chiude il processo
+      expect(status).to eq(128 + Signal.list["INT"]) # if the default of the signal does not end the process
       expect { exit_status(SignalException.new("TERM")) }.not_to output.to_stderr
     end
 

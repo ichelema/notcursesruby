@@ -4,14 +4,14 @@
 
 require_relative "../support/nc_helpers"
 
-# Audit ICH-225: ogni punto d'ingresso del wrapper che arriva a
-# cellcmp_and_dupfar di notcurses (copie di celle tra piani) viene esercitato
-# con glifi larghi (anche tagliati dai bordi) ed EGC di più di 4 byte in un
-# processo figlio sotto l'allocatore di debug di glibc. Una free sbagliata o un
-# heap corrotto fanno abortire il figlio.
+# ICH-225 audit: every entry point of the wrapper that reaches
+# cellcmp_and_dupfar of notcurses (copies of cells between planes) is exercised
+# with wide glyphs (also cut by the edges) and EGCs of more than 4 bytes in a
+# child process under the glibc debug allocator. A wrong free or a corrupted
+# heap makes the child abort.
 RSpec.describe "Copie di celle tra piani con glifi larghi" do
-  # Parte comune degli script figli: glifi di 8 byte (larghi) e di 7 byte
-  # (stretti) finiscono nell'egcpool; fill lascia buchi.
+  # Common part of the child scripts: glyphs of 8 bytes (wide) and of 7 bytes
+  # (narrow) end up in the egcpool; fill leaves gaps.
   common = <<~'RUBY'
     require 'notcurses'
     RNG = Random.new(1)
@@ -39,8 +39,8 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
     end
   RUBY
 
-  # Corpo comune dei due esempi di render: MODE è "std" (Context#render) o
-  # "pile" (Plane#render_pile su una seconda pila).
+  # Common body of the two render examples: MODE is "std" (Context#render) or
+  # "pile" (Plane#render_pile on a second pile).
   render = <<~RUBY
     ALPHAS = %i[opaque blend transparent highcontrast].freeze
     Notcurses::Context.open(**OPTS) do |nc|
@@ -120,17 +120,17 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
     expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
   end
 
-  # render.c:453 e 482 (ncpile_rasterize, da notcurses_render)
+  # render.c:453 and 482 (ncpile_rasterize, from notcurses_render)
   it "Context#render: piani con glifi larghi tagliati dai bordi non corrompono l'heap" do
     expect(NcHelpers.heap_check("MODE = 'std'\n" + common + render, timeout: 60)).to eq([0, "ok\n"])
   end
 
-  # render.c:453 e 482 (ncpile_rasterize, da ncpile_render)
+  # render.c:453 and 482 (ncpile_rasterize, from ncpile_render)
   it "Plane#render_pile: una seconda pila con glifi larghi non corrompe l'heap" do
     expect(NcHelpers.heap_check("MODE = 'pile'\n" + common + render, timeout: 60)).to eq([0, "ok\n"])
   end
 
-  # render.c:453 e 482 (fade_steps -> ncplane_render_pile)
+  # render.c:453 and 482 (fade_steps -> ncplane_render_pile)
   it "Plane: fadeout, fadein e pulse con glifi larghi non corrompono l'heap" do
     script = common + <<~RUBY
       Notcurses::Context.open(**OPTS) do |nc|
@@ -156,7 +156,7 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
     expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
   end
 
-  # notcurses.c:1810-1812 (ncplane_scrollup) e 1981-1984 (ncplane_put)
+  # notcurses.c:1810-1812 (ncplane_scrollup) and 1981-1984 (ncplane_put)
   it "Plane: scritture sullo stdplane che scorre con glifi larghi non corrompono l'heap" do
     script = common + <<~'RUBY'
       Notcurses::Context.open(**OPTS) do |nc|

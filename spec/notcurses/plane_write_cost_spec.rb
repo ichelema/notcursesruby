@@ -4,16 +4,17 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-594: le scritture di Plane leggono lo stato del piano una volta sola e
-# segmentano il testo in grapheme una volta sola. Le spec contano le chiamate,
-# senza soglie di tempo: un'esecuzione lenta non le fa fallire.
+# ICH-594: the writes of Plane read the state of the plane only once and segment
+# the text into graphemes only once. The specs count the calls, without time
+# thresholds: a slow run does not make them fail.
 RSpec.describe Notcurses::Plane, "costo delle scritture" do
   include_context "con un contesto notcurses"
 
-  # Funzioni FFI che leggono lo stato del piano, per tipo di stato. Si contano
-  # le funzioni del C: ncplane_dim_x e ncplane_dim_y, ncplane_cursor_x e
-  # ncplane_cursor_y sono reimplementate in Ruby sopra ncplane_dim_yx e
-  # ncplane_cursor_yx (inline_reimpl.rb), e una lettura varrebbe due volte.
+  # FFI functions that read the state of the plane, by kind of state. The
+  # functions of the C library are counted: ncplane_dim_x and ncplane_dim_y,
+  # ncplane_cursor_x and ncplane_cursor_y are reimplemented in Ruby on top of
+  # ncplane_dim_yx and ncplane_cursor_yx (inline_reimpl.rb), and one read would
+  # count twice.
   def state_functions
     {
       dims: %i[ncplane_dim_yx],
@@ -25,11 +26,11 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     }
   end
 
-  # Esegue il blocco e conta le letture dello stato del piano per tipo, le
-  # misure di larghezza del C (ncstrwidth) e le passate di Ruby sul testo in
-  # grapheme (each_grapheme_cluster e grapheme_clusters).
+  # Runs the block and counts the reads of the state of the plane by kind, the
+  # width measurements by the C code (ncstrwidth) and the passes of Ruby over
+  # the text as graphemes (each_grapheme_cluster and grapheme_clusters).
   #
-  # @return [Hash{Symbol => Integer}] zero per ciò che il blocco non chiama
+  # @return [Hash{Symbol => Integer}] zero for what the block does not call
   def count_work
     counts = Hash.new(0)
     active = true
@@ -53,19 +54,19 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     counts
   end
 
-  # Al massimo una lettura per tipo di stato.
+  # At most one read per kind of state.
   def expect_single_read(counts)
     %i[dims cursor scrolling autogrow].each do |kind|
       expect(counts[kind]).to be <= 1, "#{kind}: #{counts[kind]} letture invece di una al massimo"
     end
   end
 
-  # Al massimo una passata di Ruby sul testo in grapheme.
+  # At most one pass of Ruby over the text as graphemes.
   def expect_single_segmentation(counts)
     expect(counts[:graphemes]).to be <= 1, "#{counts[:graphemes]} passate sul testo in grapheme invece di una al massimo"
   end
 
-  # Piano figlio dello stdplane, distrutto con la sua famiglia alla fine.
+  # Child plane of the stdplane, destroyed with its family at the end.
   def with_plane(rows: 10, cols: 200, **opts)
     plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 0, x: 0, **opts)
     yield plane
