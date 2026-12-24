@@ -300,7 +300,8 @@ module Notcurses
     SPACE = FFI::NCKEY_SPACE
     # @!endgroup
 
-    # Code of a synthesized event (+preterunicode+): +PRETERUNICODEBASE + w+.
+    # Code of a synthesized event (+preterunicode+). It is
+    # <tt>PRETERUNICODEBASE + w</tt>.
     #
     # @param w [Integer] 0..(0xffffffff - PRETERUNICODEBASE); PRETERUNICODEBASE
     #   is past the last Unicode codepoint, so the codes do not collide with the

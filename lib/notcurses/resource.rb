@@ -18,7 +18,8 @@ module Notcurses
   #
   # @api private
   module Resource
-    # @return [Boolean] true after +close+/+destroy+, or if the owner is closed
+    # @return [Boolean] true after +close+ or +destroy+, or if the owner is
+    #   closed
     def closed?
       return true if @closed
       return true if @owner&.closed?

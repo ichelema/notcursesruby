@@ -11,7 +11,7 @@ module Notcurses
 
   class << self
     # Active context of the process (notcurses allows only one, of any type: a
-    # second +notcurses_init+/+ncdirect_init+ fails).
+    # second +notcurses_init+ or +ncdirect_init+ fails).
     #
     # @return [Context, Direct, nil]
     attr_reader :active_context

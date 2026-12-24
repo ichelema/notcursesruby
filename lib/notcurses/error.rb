@@ -10,8 +10,8 @@ module Notcurses
   # already active in the process (notcurses allows only one).
   class InitError < Error; end
 
-  # Use of an object after +close+/+destroy+, or after its owner has been closed
-  # (for example a plane after the context has been closed).
+  # Use of an object after +close+ or +destroy+, or after its owner has been
+  # closed (for example a plane after the context has been closed).
   class ClosedError < Error; end
 
   # +notcurses_render+, +ncpile_render+, +ncpile_rasterize+ or

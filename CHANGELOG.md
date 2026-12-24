@@ -235,6 +235,8 @@ All notable changes to notcursesruby. The format is based on
 - The page of the `Notcurses` module in the API documentation shows its description, with the rules for threads and
   Fibers: it showed only the first comment lines of a source file. In the pages of `Context`, `Direct`, `Subprocess`
   and `UI::EventLoop`, `ENV['TERM']`, `argv[0]` and `Thread.current[:x]` are code: they were links that led nowhere.
+  On the site the names in parentheses, as in "Resizes the plane (`ncplane_resize`)", are code too: they had a `+` on
+  each side.
 
 ### Known limitations
 
