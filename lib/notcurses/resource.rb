@@ -3,25 +3,24 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Ciclo di vita comune ai wrapper di puntatori opachi.
+  # Lifecycle shared by the wrappers of opaque pointers.
   #
-  # Ogni classe che include il modulo imposta +@ptr+, +@closed+ e,
-  # facoltativamente, +@owner+: la risorsa la cui chiusura invalida anche questa
-  # (per esempio il contesto per un piano, il widget per il piano del widget).
-  # Ogni classe definisce il proprio +close+, che chiama il distruttore C una
-  # sola volta.
+  # Each class that includes the module sets +@ptr+, +@closed+ and, optionally,
+  # +@owner+: the resource whose closing also invalidates this one (for example
+  # the context for a plane, the widget for the plane of the widget). Each class
+  # defines its own +close+, which calls the C destructor only once.
   #
-  # == Metodi ridefiniti
+  # == Redefined methods
   #
-  # Un metodo ridefinito (metodo singleton o sottoclasse) su un oggetto del
-  # wrapper non è supportato: vale per l'oggetto stesso, gli oggetti passati
-  # come argomento, il contesto e il proprietario. Il wrapper legge con i
-  # propri metodi solo il puntatore, lo stato «chiuso» e il contesto degli
-  # argomenti, e converte le {Cell} in valori (ICH-789).
+  # A redefined method (singleton method or subclass) on an object of the
+  # wrapper is not supported: this applies to the object itself, the objects
+  # passed as arguments, the context and the owner. The wrapper reads with its
+  # own methods only the pointer, the "closed" state and the context of the
+  # arguments, and converts each {Cell} into a value (ICH-789).
   #
   # @api private
   module Resource
-    # @return [Boolean] true dopo +close+/+destroy+, o se il proprietario è chiuso
+    # @return [Boolean] true after +close+/+destroy+, or if the owner is closed
     def closed?
       return true if @closed
       return true if @owner&.closed?
@@ -29,10 +28,10 @@ module Notcurses
       false
     end
 
-    # Puntatore C, per passare l'oggetto a una funzione FFI.
+    # C pointer, to pass the object to an FFI function.
     #
     # @return [::FFI::Pointer]
-    # @raise [ClosedError] se l'oggetto o il suo proprietario sono chiusi
+    # @raise [ClosedError] if the object or its owner is closed
     def to_ptr
       raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
 
@@ -46,15 +45,15 @@ module Notcurses
       format("#<%<cls>s 0x%<addr>x>", cls: self.class.name, addr: @ptr.address)
     end
 
-    # Costruttore con blocco: +Classe.open(...) { |obj| ... }+.
+    # Constructor with a block: +SomeClass.open(...) { |obj| ... }+.
     module ClassMethods
-      # Crea l'oggetto con +new+. Senza blocco restituisce l'oggetto; con il
-      # blocco lo passa al blocco, lo chiude alla fine (anche in caso di
-      # eccezione) e restituisce il valore del blocco.
+      # Creates the object with +new+. Without a block it returns the object;
+      # with a block it passes the object to the block, closes it at the end
+      # (also after an exception) and returns the value of the block.
       #
-      # @param args [Array] argomenti posizionali di +new+
-      # @param kwargs [Hash] argomenti con nome di +new+
-      # @return [Object] l'oggetto, o il valore del blocco
+      # @param args [Array] positional arguments of +new+
+      # @param kwargs [Hash] keyword arguments of +new+
+      # @return [Object] the object, or the value of the block
       def open(*args, **kwargs, &block)
         Util.with_resource(new(*args, **kwargs), &block)
       end

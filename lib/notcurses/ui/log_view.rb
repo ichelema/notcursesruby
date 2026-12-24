@@ -4,44 +4,42 @@
 
 module Notcurses
   module UI
-    # Ultime righe di un testo che cresce, per esempio l'uscita di un
-    # {Subprocess} o di un {FdPlane}. Le righe stanno in Ruby (al massimo
-    # max_lines): il piano non scorre mai, quindi un resize ridisegna tutto
-    # senza il bug delle righe permutate di notcurses 3.0.18.
+    # Last lines of a growing text, for example the output of a {Subprocess} or
+    # of an {FdPlane}. The lines are kept in Ruby (at most max_lines): the plane
+    # never scrolls, so a resize redraws everything without the bug of the
+    # permuted rows of notcurses 3.0.18.
     #
-    # {#append} accetta anche i byte grezzi del thread di lettura: la riga
-    # non finita (anche un carattere UTF-8 spezzato fra due blocchi) resta da
-    # parte fino al "\n" successivo. Ogni riga, finita o no, tiene al massimo
-    # max_line_bytes byte: oltre il limite i byte più vecchi escono, a partire
-    # da un inizio di carattere UTF-8. "\r" sostituisce la riga: resta
-    # l'ultimo pezzo non vuoto fra due "\r", e il limite vale per quel pezzo,
-    # quindi una barra di avanzamento mostra l'ultimo valore ("10%\r20%\r30%"
-    # mostra "30%") e la sua memoria resta limitata. I "\r" in coda non
-    # cancellano niente: "\r\n" vale "\n", anche in due blocchi. Memoria
-    # delle righe nel caso peggiore: max_lines righe da max_line_bytes byte,
-    # più la riga non finita (con i default 1000 righe da 65 536 byte,
-    # 62,5 MiB). Per tenere righe più lunghe alza max_line_bytes.
-    # Il testo viene ripulito solo al disegno, solo per le righe visibili
-    # (UTF-8 non valido e caratteri di controllo diventano "?", TAB diventa
-    # spazi). Non prende il focus.
+    # {#append} also accepts the raw bytes of the reader thread: the unfinished
+    # line (also a UTF-8 character split between two chunks) is set aside until
+    # the next "\n". Each line, finished or not, keeps at most max_line_bytes
+    # bytes: beyond the limit the oldest bytes are dropped, and the line then
+    # begins at the start of a UTF-8 character. "\r" replaces the line: the last
+    # non-empty piece between two "\r" remains, and the limit applies to that
+    # piece, so a progress bar shows the last value ("10%\r20%\r30%" shows
+    # "30%") and its memory stays limited. The "\r" characters at the end do not
+    # erase anything: "\r\n" is the same as "\n", even in two chunks. Memory of
+    # the lines in the worst case: max_lines lines of max_line_bytes bytes, plus
+    # the unfinished line (with the defaults 1000 lines of 65,536 bytes, 62.5
+    # MiB). To keep longer lines raise max_line_bytes. The text is cleaned only
+    # when it is drawn, only for the visible lines (invalid UTF-8 and control
+    # characters become "?", TAB becomes spaces). It does not take the focus.
     #
-    # Disegno: durante {App#run} {#append} e {#clear} cambiano subito
-    # {#lines}, ma il piano si ridisegna una volta sola, prima del render
-    # successivo: un flusso di blocchi costa un disegno per render, non uno
-    # per blocco. Dentro un handler, quindi, il piano mostra ancora il testo
-    # di prima: per leggerlo aggiornato chiama {#redraw}, e quello che
-    # l'handler scrive sul piano dopo {#append} il render lo cancella. Un
-    # errore del disegno esce da {App#run}. Se run esce senza un render (per
-    # l'eccezione di un handler, per un task che ferma il ciclo prima del
-    # primo giro, o per un {#append} nell'ensure di un task, che gira
-    # all'uscita di run), la vista si ridisegna al primo render del run
-    # successivo. Fuori da run il disegno è subito.
+    # Drawing: during {App#run} {#append} and {#clear} change {#lines} at once,
+    # but the plane is redrawn only once, before the next render: a stream of
+    # chunks costs one drawing per render, not one per chunk. Inside a handler,
+    # therefore, the plane still shows the earlier text: to read it updated call
+    # {#redraw}, and what the handler writes on the plane after {#append} is
+    # erased by the render. An error of the drawing propagates out of {App#run}.
+    # If run exits without a render (because of the exception of a handler, of a
+    # task that stops the loop before the first iteration, or of an {#append} in
+    # the ensure of a task, which runs when run exits), the view is redrawn at
+    # the first render of the next run. Outside run the drawing is immediate.
     #
-    # Thread: {#append} solo dal thread del ciclo; il thread di lettura passa
-    # i dati con {EventLoop#post}. Senza queue_limit ({EventLoop#initialize})
-    # un processo che scrive più in fretta del ciclo fa crescere la coda e la
-    # memoria; con queue_limit il thread di lettura attende quando la coda è
-    # piena, e il processo attende sulla pipe.
+    # Threads: {#append} only from the thread of the loop; the reader thread
+    # passes the data with {EventLoop#post}. Without queue_limit
+    # ({EventLoop#initialize}) a process that writes faster than the loop makes
+    # the queue and the memory grow; with queue_limit the reader thread waits
+    # when the queue is full, and the process waits on the pipe.
     #
     # @example
     #   app = Notcurses::UI::App.new(nc, queue_limit: 64)
@@ -52,30 +50,31 @@ module Notcurses
     class LogView
       include Component
 
-      # @return [Integer] righe tenute in memoria
+      # @return [Integer] lines kept in memory
       attr_reader :max_lines
 
-      # @return [Integer] byte tenuti al massimo in ogni riga, finita o no,
-      #   dopo l'ultimo "\r"; un "\r" in coda della riga non finita non conta.
-      #   {#lines} può restituire più byte: sostituisce i byte non validi con
-      #   U+FFFD (3 byte)
+      # @return [Integer] maximum number of bytes kept in each line, finished or
+      #   not, after the last "\r"; a "\r" at the end of the unfinished line
+      #   does not count. {#lines} can return more bytes: it replaces the
+      #   invalid bytes with U+FFFD (3 bytes)
       attr_reader :max_line_bytes
 
-      # @param parent [Container] contenitore
-      # @param max_lines [Integer] righe finite da tenere, >= 1: le più
-      #   vecchie escono per prime
-      # @param max_line_bytes [Integer] byte da tenere in ogni riga, finita o
-      #   no, >= 4 (un carattere UTF-8 spezzato in coda alla riga non finita
-      #   deve starci): i più vecchi escono per primi; un "\r" in coda non
-      #   conta
-      # @param channels [Channels, Integer] colori del testo e dello sfondo
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @raise [ArgumentError] se max_lines è minore di 1, se max_line_bytes
-      #   è minore di 4, con size e weight insieme, se channels ha lo sfondo
-      #   con alpha :highcontrast
-      # @raise [TypeError] se un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore è chiuso
+      # @param parent [Container] container
+      # @param max_lines [Integer] finished lines to keep, >= 1: the oldest ones
+      #   are dropped first
+      # @param max_line_bytes [Integer] bytes to keep in each line, finished or
+      #   not, >= 4 (a UTF-8 character split at the end of the unfinished line
+      #   must fit): the oldest ones are dropped first; a "\r" at the end does
+      #   not count
+      # @param channels [Channels, Integer] colors of the text and of the
+      #   background
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @raise [ArgumentError] if max_lines is less than 1, if max_line_bytes is
+      #   less than 4, with size and weight together, if channels has the
+      #   background with alpha :highcontrast
+      # @raise [TypeError] if an argument has the wrong type
+      # @raise [ClosedError] if the container is closed
       def initialize(parent, max_lines: 1000, max_line_bytes: 65_536, channels: 0, size: nil, weight: nil)
         @max_lines = Util.integer!(max_lines, "max_lines", 1..Util::NONNEG_INT.max)
         @max_line_bytes = Util.integer!(max_line_bytes, "max_line_bytes", 4..Util::NONNEG_INT.max)
@@ -85,25 +84,25 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Aggiunge testo e ridisegna: durante {App#run} prima del render
-      # successivo, fuori da run subito. In ogni riga "\r" sostituisce il
-      # testo prima di lui (resta l'ultimo pezzo non vuoto); ogni riga, finita
-      # o no, tiene al massimo {#max_line_bytes} byte di quel pezzo, gli
-      # ultimi.
+      # Adds text and redraws: during {App#run} before the next render, outside
+      # run at once. In each line "\r" replaces the text before it (the last
+      # non-empty piece remains); each line, finished or not, keeps at most
+      # {#max_line_bytes} bytes of that piece, the last ones.
       #
-      # @param data [String] testo o byte grezzi, anche con righe non finite
+      # @param data [String] text or raw bytes, also with unfinished lines
       # @return [self]
-      # @raise [TypeError] se data non è String
-      # @raise [ClosedError] se il componente è chiuso
+      # @raise [TypeError] if data is not a String
+      # @raise [ClosedError] if the component is closed
       def append(data)
         to_ptr
         raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
 
         parts = (@partial + data.b).split("\n", -1)
-        partial = parts.pop || "".b # "".split("\n", -1) è []
+        partial = parts.pop || "".b # "".split("\n", -1) is []
         text = bound(partial)
-        text = "".b + text if text.equal?(partial) # l'ultima parte di split condivide il buffer di tutto il blocco
-        # un solo "\r" in coda basta per "\r\n" in due blocchi; fuori dal limite, così non toglie testo nel taglio
+        text = "".b + text if text.equal?(partial) # the last part of split shares the buffer of the whole chunk
+        # a single "\r" at the end is enough for "\r\n" in two chunks; outside the limit, so it does not remove text in
+        # the cut
         text << "\r" if partial.end_with?("\r")
         @partial = text
         @lines.concat(parts.map { |line| bound(line) })
@@ -111,10 +110,10 @@ module Notcurses
         changed
       end
 
-      # Toglie tutte le righe e ridisegna, come {#append}.
+      # Removes all the lines and redraws, like {#append}.
       #
       # @return [self]
-      # @raise [ClosedError] se il componente è chiuso
+      # @raise [ClosedError] if the component is closed
       def clear
         to_ptr
         @lines.clear
@@ -122,9 +121,9 @@ module Notcurses
         changed
       end
 
-      # @return [Array<String>] righe in memoria, con la riga non finita in
-      #   fondo se c'è (il testo dopo "\r", senza i "\r" in coda); UTF-8,
-      #   con i byte non validi sostituiti da U+FFFD
+      # @return [Array<String>] lines in memory, with the unfinished line at the
+      #   end if there is one (the text after "\r", without the "\r" characters
+      #   at the end); UTF-8, with the invalid bytes replaced by U+FFFD
       def lines
         all = @partial.empty? ? @lines : @lines + [@partial[latest(@partial)]]
         all.map { |line| line.dup.force_encoding(Encoding::UTF_8).scrub }
@@ -132,24 +131,25 @@ module Notcurses
 
       private
 
-      # Durante run un solo disegno per render (ICH-605): 2,8 ms per un piano 60x200, contro 0,08 ms di append.
+      # During run a single drawing per render (ICH-605): 2.8 ms for a 60x200 plane, against 0.08 ms for append.
       def changed
         @app.running? ? @app.redraw_later(self) : redraw
         self
       end
 
-      # Byte del testo più recente di line: l'ultimo pezzo non vuoto fra due "\r", senza i "\r" in coda.
+      # Bytes of the most recent text of line: the last non-empty piece between two "\r", without the "\r" characters at
+      # the end.
       def latest(line)
         stop = line.rindex(/[^\r]/)&.succ || 0
         cr = stop.positive? && line.rindex("\r", stop - 1)
         (cr ? cr + 1 : 0)...stop
       end
 
-      # Il testo più recente di line ({latest}) senza i byte più vecchi oltre max_line_bytes: line stessa se non cambia,
-      # altrimenti una String nuova, perché una fetta lunga condivide il buffer di line e la riga tenuta tratterrebbe
-      # tutto il blocco (ICH-596: 20 righe da 4 MB tagliate a 65 536 byte trattenevano 80 MB). Il taglio parte da un
-      # inizio di carattere UTF-8: salta al massimo 3 byte di continuazione (0b10xxxxxx), quanti ne ha un carattere
-      # valido. Con max_line_bytes >= 4 il taglio resta prima dell'ultimo byte e non tocca un carattere spezzato in coda.
+      # The most recent text of line ({latest}) without the oldest bytes beyond max_line_bytes: line itself if it does
+      # not change, otherwise a new String, because a long slice shares the buffer of line and the kept line would hold
+      # the whole chunk (ICH-596: 20 lines of 4 MB cut to 65,536 bytes held 80 MB). The cut begins at the start of a
+      # UTF-8 character: it skips at most 3 continuation bytes (0b10xxxxxx), as many as a valid character has. With
+      # max_line_bytes >= 4 the cut stays before the last byte and does not touch a character split at the end.
       def bound(line)
         range = latest(line)
         cut = range.begin

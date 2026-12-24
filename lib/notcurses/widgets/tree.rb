@@ -3,126 +3,130 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Albero di voci navigabile (+struct nctree*+): voci annidate, una delle
-  # quali ha il fuoco; il blocco dato a {#initialize} disegna le voci visibili.
+  # Navigable tree of items (+struct nctree*+): nested items, one of which has
+  # the focus; the block given to {#initialize} draws the visible items.
   #
-  # Voci. +items+ è un Array: ogni elemento è una foglia (un oggetto qualsiasi
-  # che non sia un Array o un Hash) oppure un Hash, in cui ogni coppia
-  # +valore => figli+ è una voce con i suoi figli (un Array o un Hash dello
-  # stesso formato, anche vuoti). Una voce si indica con il suo percorso: un
-  # Array di indici, uno per livello ([1, 0] è il primo figlio della seconda
-  # voce).
+  # Items. +items+ is an Array: each element is a leaf (any object that is not
+  # an Array or a Hash) or a Hash, in which each pair +value => children+ is an
+  # item with its children (an Array or a Hash of the same format, which can
+  # also be empty). An item is identified by its path: an Array of indexes, one
+  # per level ([1, 0] is the first child of the second item).
   #
   # @example
   #   items = ['README', { 'lib' => ['notcurses.rb', { 'widgets' => ['tree.rb'] }] }]
   #   tree = Notcurses::Tree.new(plane, items: items, indent: 2) do |item_plane, value, distance|
-  #     next 0 unless item_plane # voce uscita dallo schermo
+  #     next 0 unless item_plane # item that has left the screen
   #     item_plane.putstr(distance.zero? ? "> #{value}" : value.to_s, y: 0, x: 0)
   #     1
   #   end
   #   tree.next
   #   tree.redraw
   #
-  # Disegno. Il blocco riceve +(plane, value, distance)+: il piano della voce,
-  # vuoto, largo quanto l'albero meno l'indentazione e alto quanto lo spazio
-  # rimasto nella direzione di disegno (per la voce con il fuoco, disegnata
-  # per prima, quanto l'albero); il valore della voce; la distanza
-  # dalla voce con il fuoco (0 = il fuoco, negativa per le voci sopra,
-  # positiva per quelle sotto). Il blocco restituisce le righe usate (Integer,
-  # ridotto a 1..righe del piano) e il piano viene ridotto a quelle righe. Per
-  # una voce sopra il fuoco che non entra, il blocco può scegliere la parte
-  # finale del suo contenuto. Una voce spinta fuori dallo schermo riceve plane
-  # nil (notcurses ha appena distrutto il suo piano) e il ritorno non conta.
-  # Il piano vale solo durante il blocco. Dentro il blocco non si possono
-  # chiamare i metodi dell'albero, creare widget né distruggere piani
-  # (WidgetError). break, return e throw non possono uscire dal blocco
-  # attraverso il C: diventano una LocalJumpError, che esce come
-  # un'eccezione del blocco.
+  # Drawing. The block receives +(plane, value, distance)+: the plane of the
+  # item, empty, as wide as the tree minus the indentation and as tall as the
+  # space left in the drawing direction (for the item with the focus, which is
+  # drawn first, as tall as the tree); the value of the item; the distance from
+  # the item with the focus (0 = the focus, negative for the items above,
+  # positive for those below). The block returns the number of rows used
+  # (Integer, limited to 1..rows of the plane) and the plane is reduced to those
+  # rows. For an item above the focus that does not fit, the block can choose
+  # the final part of its content. An item pushed off the screen receives a nil
+  # plane (notcurses has just destroyed its plane) and the return value does not
+  # count. The plane is valid only during the block. Inside the block it is not
+  # possible to call the methods of the tree, to create widgets or to destroy
+  # planes (WidgetError). break, return and throw cannot leave the block through
+  # the C code: they become a LocalJumpError, which comes out like an exception
+  # of the block.
   #
-  # Ridisegno: come in notcurses, disegnano solo {#initialize} e {#redraw};
-  # gli altri metodi cambiano lo stato e lasciano il ridisegno al chiamante.
+  # Redraw: as in notcurses, only {#initialize} and {#redraw} draw; the other
+  # methods change the state and leave the redraw to the caller.
   #
-  # Riga del fuoco. Le voci possono avere altezze diverse. A ogni {#redraw}
-  # la voce con il fuoco resta nella riga in cui era nell'ultimo disegno; se
-  # lì non sta intera, l'albero scorre solo quanto serve per mostrarla tutta.
-  # Una voce che non era disegnata entra dal fondo se viene dopo la voce che
-  # aveva il fuoco nell'ultimo disegno, dall'alto se viene prima (se quella
-  # voce è stata cancellata, vale il posto che aveva). Sopra la
-  # prima voce non restano righe vuote. In fondo non restano righe vuote se
-  # sopra ci sono voci nascoste o tagliate, per esempio dopo {#add},
-  # {#delete} o un resize: la voce con il fuoco scende di quelle righe (una
-  # voce è tagliata quando il blocco restituisce più righe di quelle del suo
-  # piano). Finché le voci entrano tutte nel
-  # piano, ogni voce sta quindi nella riga data dalle altezze delle voci
-  # sopra. Conta solo il fuoco al momento del disegno: vale lo stesso dopo
-  # più {#next} e {#prev}, {#goto}, {#add} e {#delete}. Una voce più alta
-  # dell'albero mostra le prime righe.
+  # Row of the focus. Items can have different heights. At each {#redraw} the
+  # item with the focus stays in the row where it was in the last drawing; if it
+  # does not fit there entirely, the tree scrolls only as much as needed to show
+  # all of it. An item that was not drawn enters from the bottom if it comes
+  # after the item that had the focus in the last drawing, and from the top if
+  # it comes before it (if that item has been deleted, the place that it had
+  # counts). No empty rows are left above the first item. No empty rows are left
+  # at the bottom if there are hidden or cut items above, for example after
+  # {#add}, {#delete} or a resize: the item with the focus moves down by those
+  # rows (an item is cut when the block returns more rows than those of its
+  # plane). As long as all the items fit in the plane, each item is therefore in
+  # the row given by the heights of the items above it. Only the focus at the
+  # time of the drawing counts: the same applies after several {#next} and
+  # {#prev}, {#goto}, {#add} and {#delete}. An item taller than the tree shows
+  # its first rows.
   #
-  # Ciclo di vita: l'albero prende possesso del piano e lo distrugge con
-  # {#close} (i figli del piano passano al suo genitore). Nel C non è legato
-  # al piano: il {Context} lo chiude prima di +notcurses_stop+ e di
-  # {Context#drop_planes}.
+  # Lifecycle: the tree takes ownership of the plane and destroys it with
+  # {#close} (the children of the plane move to its parent). In the C code it is
+  # not bound to the plane: the {Context} closes it before +notcurses_stop+ and
+  # before {Context#drop_planes}.
   #
-  # Bug di 3.0.18 aggirati dal wrapper:
-  # - +nctree_del+ legge +spec[-1]+ come ultimo indice (tree.c:253): il
-  #   wrapper mette l'ultimo indice davanti al vettore;
-  # - dopo +nctree_add+ (realloc, tree.c:182-186) e +nctree_del+ il fuoco del
-  #   C punta a memoria liberata: il wrapper riporta il fuoco sulla stessa
-  #   voce (HOME più +nctree_next+), o sulla voce che prende il posto di
-  #   quella cancellata;
-  # - +nctree_focused+, +nctree_next+, +nctree_prev+ e +nctree_offer_input+
-  #   su un albero vuoto dereferenziano NULL (tree.c:351,398,607): il wrapper
-  #   non chiama il C;
-  # - +nctree_del+ con il percorso vuoto causa un double free (tree.c:250):
-  #   rifiutato;
-  # - +nctree_goto+ è uno stub (tree.c:610-616): {#goto} è scritto in Ruby;
-  # - le voci di più righe sopra il fuoco si sovrapponevano e i piani già
-  #   creati non cambiavano altezza né larghezza (tree.c:419-456): il wrapper
-  #   impila le voci da sé e le adatta alla larghezza corrente dell'albero;
-  # - con voci di altezze diverse la riga del fuoco si spostava: +nctree_prev+
-  #   toglie alla riga l'altezza della voce che perde il fuoco e
-  #   +nctree_next+ la ferma all'ultima riga del piano, dove una voce di più
-  #   righe resta tagliata (tree.c:349-361,396-408): il wrapper sceglie la
-  #   riga da sé (vedi "Riga del fuoco");
-  # - un'indentazione più larga del piano crea piani di larghezza negativa
-  #   (tree.c:444): rifiutata.
+  # 3.0.18 bugs, worked around by the wrapper:
+  # - +nctree_del+ reads +spec[-1]+ as the last index (tree.c:253): the wrapper
+  #   puts the last index in front of the array;
+  # - after +nctree_add+ (realloc, tree.c:182-186) and +nctree_del+ the focus of
+  #   the C code points to freed memory: the wrapper moves the focus back to the
+  #   same item (HOME plus +nctree_next+), or to the item that takes the place
+  #   of the deleted one;
+  # - +nctree_focused+, +nctree_next+, +nctree_prev+ and +nctree_offer_input+ on
+  #   an empty tree dereference NULL (tree.c:351,398,607): the wrapper does not
+  #   call the C code;
+  # - +nctree_del+ with an empty path causes a double free (tree.c:250):
+  #   rejected;
+  # - +nctree_goto+ is a stub (tree.c:610-616): {#goto} is written in Ruby;
+  # - the items of several rows above the focus overlapped, and the planes
+  #   already created did not change height or width (tree.c:419-456): the
+  #   wrapper stacks the items by itself and adapts them to the current width of
+  #   the tree;
+  # - with items of different heights the row of the focus moved: +nctree_prev+
+  #   subtracts from the row the height of the item that loses the focus, and
+  #   +nctree_next+ stops it at the last row of the plane, where an item of
+  #   several rows stays cut (tree.c:349-361,396-408): the wrapper chooses the
+  #   row by itself (see "Row of the focus");
+  # - an indentation wider than the plane creates planes of negative width
+  #   (tree.c:444): rejected.
   class Tree
     include Widget
     extend Resource::ClassMethods
 
-    # Terminatore dei percorsi del C.
+    # Terminator of the C paths.
     UINT_MAX = 0xffff_ffff
     private_constant :UINT_MAX
 
-    # Voce interna: id (il curry passato al C), valore dell'utente, figli.
+    # Internal item: id (the curry passed to the C code), user value, children.
     Node = Struct.new(:id, :value, :children)
     private_constant :Node
 
-    # Crea l'albero sul piano (+nctree_create+) e lo disegna una prima volta.
+    # Creates the tree on the plane (+nctree_create+) and draws it for the first
+    # time.
     #
-    # @param plane [Plane] piano dell'albero, posseduto dal wrapper; diventa
-    #   dell'albero (non lo stdplane, non il piano di un altro widget)
-    # @param items [Array, Hash] voci (vedi la descrizione della classe)
-    # @param indent [Integer] colonne di indentazione per livello, 0..INT_MAX;
-    #   l'indentazione della voce più profonda deve stare nel piano
-    # @param draw [#call, nil] alternativa al blocco, utile con +open+:
+    # @param plane [Plane] plane of the tree, owned by the wrapper; its
+    #   ownership passes to the tree (not the stdplane, not the plane of another
+    #   widget)
+    # @param items [Array, Hash] items (see the description of the class)
+    # @param indent [Integer] columns of indentation per level, 0..INT_MAX; the
+    #   indentation of the deepest item must fit in the plane
+    # @param draw [#call, nil] alternative to the block, useful with +open+:
     #   +call(plane, value, distance)+
-    # @yieldparam plane [Plane, nil] piano della voce, nil se la voce esce dallo schermo
-    # @yieldparam value [Object] valore della voce
-    # @yieldparam distance [Integer] distanza dalla voce con il fuoco
-    # @yieldreturn [Integer] righe usate
-    # @raise [ArgumentError] senza blocco né draw: (o con entrambi), con voci o
-    #   indent non validi, con un'indentazione che non entra nel piano, o se il
-    #   blocco sposta una voce troppo a sinistra (vedi {#redraw})
-    # @raise [TypeError] se plane non è un Plane, le voci non sono Array/Hash o
-    #   draw: non risponde a call
-    # @raise [WidgetError] se il piano non si può dare all'albero (stdplane,
-    #   piano di un widget, piano preso in prestito); dentro un callback
-    #   chiamato da notcurses (piano intatto); se +nctree_create+ fallisce (in
-    #   quel caso notcurses ha distrutto il piano)
-    # @raise [Exception] l'eccezione del blocco durante il primo disegno: in
-    #   quel caso l'albero viene distrutto, con il piano
-    # @raise [ClosedError] se il piano è chiuso
+    # @yieldparam plane [Plane, nil] plane of the item, nil if the item leaves
+    #   the screen
+    # @yieldparam value [Object] value of the item
+    # @yieldparam distance [Integer] distance from the item with the focus
+    # @yieldreturn [Integer] rows used
+    # @raise [ArgumentError] with neither a block nor draw: (or with both), with
+    #   items or an indent that are not valid, with an indentation that does not
+    #   fit in the plane, or if the block moves an item too far to the left (see
+    #   {#redraw})
+    # @raise [TypeError] if plane is not a Plane, the items are not Array/Hash
+    #   or draw: does not respond to call
+    # @raise [WidgetError] if the plane cannot be given to the tree (stdplane,
+    #   plane of a widget, borrowed plane); inside a callback called by
+    #   notcurses (the plane stays intact); if +nctree_create+ fails (in that
+    #   case notcurses has destroyed the plane)
+    # @raise [Exception] the exception of the block during the first drawing: in
+    #   that case the tree is destroyed, with the plane
+    # @raise [ClosedError] if the plane is closed
     def initialize(plane, items: [], indent: 0, draw: nil, &block)
       Guard.run do
         raise ArgumentError, "passa il blocco di disegno oppure draw:, non entrambi" if draw && block
@@ -140,8 +144,8 @@ module Notcurses
         @indent = indent
         @drawing = false
         @next_id = 0
-        @rows = {} # id della voce => riga, dall'ultimo disegno riuscito
-        @pass = {} # lo stesso, per il disegno in corso
+        @rows = {} # id of the item => row, from the last successful drawing
+        @pass = {} # the same, for the drawing in progress
         @nodes = {}
         @roots = build_nodes(items, "items")
         check_indent!(max_depth(@roots), FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane")), ArgumentError)
@@ -164,31 +168,31 @@ module Notcurses
         @focus_id = @roots.first&.id
         return if @context.callback_errors.empty?
 
-        close_now # subito anche in un gestore trap: il widget non è mai uscito da new
+        close_now # at once, also in a trap handler: the widget has never left new
         @context.raise_callback_errors!
       end
     end
 
-    # Ridisegna le voci visibili (+nctree_redraw+), chiamando il blocco per
-    # ognuna. La riga della voce con il fuoco la sceglie il wrapper (vedi
-    # "Riga del fuoco" nella classe). Se il disegno lascia righe vuote sopra
-    # la prima voce, il wrapper disegna ancora senza quelle righe, finché ne
-    # restano; se lascia righe vuote in fondo con voci nascoste o tagliate
-    # sopra, disegna ancora con il fuoco più in basso. In questi casi il
-    # blocco viene chiamato più volte per le voci visibili.
+    # Redraws the visible items (+nctree_redraw+), calling the block for each
+    # one. The wrapper chooses the row of the item with the focus (see
+    # "Row of the focus" in the class). If the drawing leaves empty rows above
+    # the first item, the wrapper draws again without those rows, as long as
+    # there are any left; if it leaves empty rows at the bottom with hidden or
+    # cut items above, it draws again with the focus further down. In these
+    # cases the block is called more than once for the visible items.
     #
     # @return [self]
-    # @raise [WidgetError] se +nctree_redraw+ fallisce, se il piano è troppo
-    #   stretto per l'indentazione della voce più profonda, o dentro il blocco
-    # @raise [Exception] l'eccezione sollevata dal blocco (il disegno si ferma
-    #   lì; l'albero resta utilizzabile)
-    # @raise [ArgumentError] se il blocco ha spostato una voce così a sinistra
-    #   che il suo piano, largo fino al bordo destro dell'albero, avrebbe più di
-    #   2^31 - 1 celle (vedi {Plane#resize}) con le righe usate o, nei disegni
-    #   dopo, con quelle libere. La voce resta in quella colonna, e i disegni
-    #   dopo possono fallire allo stesso modo prima di chiamare il blocco:
-    #   {#delete} la toglie
-    # @raise [ClosedError] se l'albero è chiuso
+    # @raise [WidgetError] if +nctree_redraw+ fails, if the plane is too narrow
+    #   for the indentation of the deepest item, or inside the block
+    # @raise [Exception] the exception raised by the block (the drawing stops
+    #   there; the tree stays usable)
+    # @raise [ArgumentError] if the block has moved an item so far to the left
+    #   that its plane, which extends to the right edge of the tree, would have
+    #   more than 2^31 - 1 cells (see {Plane#resize}) with the rows used or, in
+    #   later drawings, with the free ones. The item stays in that column, and
+    #   later drawings can fail in the same way before they call the block:
+    #   {#delete} removes it
+    # @raise [ClosedError] if the tree is closed
     def redraw
       Guard.run do
         ptr = idle!
@@ -196,7 +200,7 @@ module Notcurses
         check_indent!(max_depth(@roots), cols, WidgetError)
         rc = draw_pass(ptr)
         unless rc.zero? || @nodes.empty?
-          # la riga attiva del C può essere oltre il piano dopo un resize (tree.c:522)
+          # the active row of the C code can be past the plane after a resize (tree.c:522)
           refocus(ptr, focused_node(ptr).id)
           rc = draw_pass(ptr)
         end
@@ -205,11 +209,11 @@ module Notcurses
 
         focus = focused_node(ptr).id
         close_top_gap(ptr, focus)
-        # righe vuote in fondo con voci nascoste o tagliate sopra: il fuoco scende di quelle righe, una volta sola
+        # empty rows at the bottom with hidden or cut items above: the focus moves down by those rows, only once
         free = FFI.ncplane_dim_y(Util.ptr_of(@plane, Plane, "plane")) - @frontier_bottom
         if free.positive? && (@cut_above || !@pass.key?(@roots.first.id))
           Util.check!(draw_pass(ptr, @pass.fetch(focus) + free), WidgetError, "nctree_redraw")
-          close_top_gap(ptr, focus) # le voci sopra possono usare meno righe di quelle liberate
+          close_top_gap(ptr, focus) # the items above can use fewer rows than those freed
         end
         @rows = @pass
         @focus_id = focus
@@ -217,24 +221,24 @@ module Notcurses
       end
     end
 
-    # Passa un evento all'albero (+nctree_offer_input+): frecce su e giù,
-    # PgUp e PgDn (una voce), Home (prima voce), End (ultima). Non ridisegna:
-    # chiama {#redraw}.
+    # Passes an event to the tree (+nctree_offer_input+): the Up and Down
+    # arrows, PgUp and PgDn (one item), Home (first item), End (last). It does
+    # not redraw: call {#redraw}.
     #
-    # @param input [Input] evento
-    # @return [Boolean] true se l'evento è stato consumato; false per gli
-    #   altri eventi, per i rilasci di tasto e su un albero vuoto
-    # @raise [TypeError] se input non è un Input
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @param input [Input] event
+    # @return [Boolean] true if the event was consumed; false for the other
+    #   events, for key releases and on an empty tree
+    # @raise [TypeError] if input is not an Input
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def offer_input(input)
       raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 
       Guard.run do
-        idle! # ClosedError prima dell'evento (ICH-789)
+        idle! # ClosedError before the event (ICH-789)
         return false if @nodes.empty?
 
-        # l'evento si legge prima della lettura del puntatore usata dal C (ICH-789)
+        # the event is read before the read of the pointer that the C code uses (ICH-789)
         ni = input.to_ffi
         raise TypeError, "input.to_ffi deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ni)}" unless FFI::NcInput === ni
 
@@ -242,11 +246,11 @@ module Notcurses
       end
     end
 
-    # Valore della voce con il fuoco (+nctree_focused+).
+    # Value of the item with the focus (+nctree_focused+).
     #
-    # @return [Object, nil] nil se l'albero è vuoto
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Object, nil] nil if the tree is empty
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def focused
       Guard.run do
         ptr = idle!
@@ -254,11 +258,11 @@ module Notcurses
       end
     end
 
-    # Percorso della voce con il fuoco.
+    # Path of the item with the focus.
     #
-    # @return [Array<Integer>, nil] nil se l'albero è vuoto
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Array<Integer>, nil] nil if the tree is empty
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def focused_path
       Guard.run do
         ptr = idle!
@@ -266,13 +270,14 @@ module Notcurses
       end
     end
 
-    # Sposta il fuoco sulla voce successiva in pre-ordine: il primo figlio, poi
-    # il fratello, poi il fratello di un antenato (+nctree_next+). All'ultima
-    # voce il fuoco non cambia. Non ridisegna.
+    # Moves the focus to the next item in pre-order: the first child, then the
+    # sibling, then the sibling of an ancestor (+nctree_next+). At the last item
+    # the focus does not change. It does not redraw.
     #
-    # @return [Object, nil] valore della voce con il fuoco; nil se l'albero è vuoto
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Object, nil] value of the item with the focus; nil if the tree is
+    #   empty
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def next
       Guard.run do
         ptr = idle!
@@ -280,12 +285,13 @@ module Notcurses
       end
     end
 
-    # Sposta il fuoco sulla voce precedente in pre-ordine (+nctree_prev+).
-    # Alla prima voce il fuoco non cambia. Non ridisegna.
+    # Moves the focus to the previous item in pre-order (+nctree_prev+). At the
+    # first item the focus does not change. It does not redraw.
     #
-    # @return [Object, nil] valore della voce con il fuoco; nil se l'albero è vuoto
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Object, nil] value of the item with the focus; nil if the tree is
+    #   empty
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def prev
       Guard.run do
         ptr = idle!
@@ -293,46 +299,46 @@ module Notcurses
       end
     end
 
-    # Sposta il fuoco sulla voce del percorso. Scritto in Ruby: +nctree_goto+
-    # di 3.0.18 è uno stub che non sposta il fuoco (tree.c:610-616). Il
-    # wrapper porta il fuoco sulla prima voce e poi lo avanza con
-    # +nctree_next+. Non ridisegna.
+    # Moves the focus to the item at the path. Written in Ruby: +nctree_goto+ of
+    # 3.0.18 is a stub that does not move the focus (tree.c:610-616). The
+    # wrapper moves the focus to the first item and then advances it with
+    # +nctree_next+. It does not redraw.
     #
-    # @param path [Array<Integer>] percorso di una voce esistente
-    # @return [Object] valore della voce
-    # @raise [ArgumentError, TypeError] se il percorso non è valido
-    # @raise [WidgetError] dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @param path [Array<Integer>] path of an existing item
+    # @return [Object] value of the item
+    # @raise [ArgumentError, TypeError] if the path is not valid
+    # @raise [WidgetError] inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def goto(path)
       Guard.run do
-        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        idle! # ClosedError before the errors of the path (ICH-789)
         p = path!(path)
-        ptr = idle! # riletto dopo il percorso dell'utente (ICH-789)
+        ptr = idle! # read again after the path from the user (ICH-789)
         node = node_at(p)
         refocus(ptr, node.id)
         node.value
       end
     end
 
-    # Aggiunge una voce senza figli nella posizione del percorso
-    # (+nctree_add+): l'ultimo indice va da 0 al numero dei fratelli (in fondo).
-    # Il fuoco resta sulla voce che lo aveva; in un albero vuoto passa alla
-    # nuova voce. Non ridisegna.
+    # Adds an item without children at the position of the path (+nctree_add+):
+    # the last index goes from 0 to the number of siblings (at the end). The
+    # focus stays on the item that had it; in an empty tree it goes to the new
+    # item. It does not redraw.
     #
-    # @param path [Array<Integer>] posizione della nuova voce
-    # @param value [Object] valore della voce
+    # @param path [Array<Integer>] position of the new item
+    # @param value [Object] value of the item
     # @return [self]
-    # @raise [ArgumentError, TypeError] se il percorso non è valido, o se
-    #   l'indentazione del nuovo livello non entra nel piano
-    # @raise [WidgetError] se +nctree_add+ fallisce, o dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @raise [ArgumentError, TypeError] if the path is not valid, or if the
+    #   indentation of the new level does not fit in the plane
+    # @raise [WidgetError] if +nctree_add+ fails, or inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def add(path, value)
       Guard.run do
-        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        idle! # ClosedError before the errors of the path (ICH-789)
         p = path!(path, insert: true)
-        cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane")) # letto prima del puntatore usato dal C (ICH-789)
+        cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane")) # read before the pointer for the C call (ICH-789)
         check_indent!(p.size, cols, ArgumentError)
-        ptr = idle! # riletto dopo il percorso e la larghezza dell'utente (ICH-789)
+        ptr = idle! # read again after the path and the width from the user (ICH-789)
         focus_id = @nodes.empty? ? nil : focused_node(ptr).id
         node = new_node(value, [])
         item = FFI::NcTreeItem.new
@@ -353,26 +359,27 @@ module Notcurses
       end
     end
 
-    # Cancella la voce del percorso e tutti i suoi discendenti (+nctree_del+),
-    # con i loro piani. Se il fuoco era dentro la parte cancellata passa alla
-    # voce che prende il suo posto in pre-ordine (o all'ultima). Non ridisegna.
+    # Deletes the item at the path and all its descendants (+nctree_del+), with
+    # their planes. If the focus was inside the deleted part, it goes to the
+    # item that takes its place in pre-order (or to the last one). It does not
+    # redraw.
     #
-    # @param path [Array<Integer>] percorso di una voce esistente, non vuoto
+    # @param path [Array<Integer>] path of an existing item, not empty
     # @return [self]
-    # @raise [ArgumentError, TypeError] se il percorso non è valido (anche
-    #   vuoto: in 3.0.18 porta a un double free)
-    # @raise [WidgetError] se +nctree_del+ fallisce, o dentro il blocco di disegno
-    # @raise [ClosedError] se l'albero è chiuso
+    # @raise [ArgumentError, TypeError] if the path is not valid (also if it is
+    #   empty: in 3.0.18 it leads to a double free)
+    # @raise [WidgetError] if +nctree_del+ fails, or inside the drawing block
+    # @raise [ClosedError] if the tree is closed
     def delete(path)
       Guard.run do
-        idle! # ClosedError prima degli errori del percorso (ICH-789)
+        idle! # ClosedError before the errors of the path (ICH-789)
         p = path!(path)
-        ptr = idle! # riletto dopo il percorso dell'utente (ICH-789)
+        ptr = idle! # read again after the path from the user (ICH-789)
         victim = node_at(p)
         gone = preorder([victim]).map(&:id)
         focus_id = focused_node(ptr).id
         index = preorder(@roots).index(victim)
-        # nctree_del legge spec[-1] come ultimo indice (tree.c:253): l'ultimo indice va anche davanti
+        # nctree_del reads spec[-1] as the last index (tree.c:253): the last index also goes in front
         buf = ::FFI::MemoryPointer.new(:uint, p.size + 2)
         buf.write_array_of_uint([p.last] + p + [UINT_MAX])
         rc = FFI.nctree_del(ptr, buf + ::FFI.type_size(:uint))
@@ -383,7 +390,7 @@ module Notcurses
         return self if @roots.empty?
 
         order = preorder(@roots)
-        # il fuoco dell'ultimo disegno non c'è più: in follows_last_focus? vale la voce che lo precedeva
+        # the focus of the last drawing is gone: in follows_last_focus? the item that preceded it counts
         @focus_id = index.zero? ? nil : order[index - 1].id if gone.include?(@focus_id)
         focus_id = order[[index, order.size - 1].min].id if gone.include?(focus_id)
         refocus(ptr, focus_id)
@@ -391,8 +398,8 @@ module Notcurses
       end
     end
 
-    # @return [Integer] numero di voci, a tutti i livelli
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Integer] number of items, at all levels
+    # @raise [ClosedError] if the tree is closed
     def count
       Guard.run do
         to_ptr
@@ -401,14 +408,14 @@ module Notcurses
     end
     alias_method :size, :count
 
-    # @return [Boolean] true se l'albero non ha voci
-    # @raise [ClosedError] se l'albero è chiuso
+    # @return [Boolean] true if the tree has no items
+    # @raise [ClosedError] if the tree is closed
     def empty? = count.zero?
 
-    # Piano dell'albero (+nctree_plane+): quello dato a {#initialize}.
+    # Plane of the tree (+nctree_plane+): the one given to {#initialize}.
     #
     # @return [Plane]
-    # @raise [ClosedError] se l'albero è chiuso
+    # @raise [ClosedError] if the tree is closed
     def plane = Guard.run { @context.plane_for(FFI.nctree_plane(to_ptr)) }
 
     private
@@ -419,7 +426,7 @@ module Notcurses
       end
     end
 
-    # Puntatore dell'albero, fuori dal blocco di disegno.
+    # Pointer of the tree, outside the drawing block.
     def idle!
       Guard.run do
         raise WidgetError, "Notcurses::Tree: metodo non permesso dentro il blocco di disegno" if @drawing
@@ -428,11 +435,12 @@ module Notcurses
       end
     end
 
-    # Un disegno del C. focus_row forza la riga della voce con il fuoco.
-    # @return [Integer] esito di nctree_redraw
+    # One drawing by the C code. focus_row forces the row of the item with the
+    # focus.
+    # @return [Integer] result of nctree_redraw
     def draw_pass(ptr, focus_row = nil)
       @pass = {}
-      @cut_above = false # una voce sopra il fuoco ha chiesto più righe di quelle libere
+      @cut_above = false # an item above the focus has asked for more rows than the free ones
       @focus_row = focus_row
       rc = FFI.nctree_redraw(ptr)
       @context.planes_destroyed!
@@ -442,23 +450,24 @@ module Notcurses
       @focus_row = nil
     end
 
-    # Ridisegna finché sopra la prima voce restano righe vuote. Ogni disegno
-    # alza il fuoco di almeno una riga: i disegni sono al massimo quante le
-    # righe del piano.
+    # Redraws as long as empty rows are left above the first item. Each drawing
+    # moves the focus up by at least one row: there are at most as many drawings
+    # as there are rows in the plane.
     def close_top_gap(ptr, focus)
       while (gap = @pass[@roots.first.id])&.positive?
         Util.check!(draw_pass(ptr, @pass.fetch(focus) - gap), WidgetError, "nctree_redraw")
       end
     end
 
-    # Trampolino di nctreecb. Il wrapper decide da sé la posizione delle voci:
-    # il C mette le voci sopra il fuoco a partire dalla loro prima riga, non
-    # cambia l'altezza dei piani già creati e sbaglia la riga del fuoco
-    # (vedi focus_row). Le frontiere seguono quelle del C, che le ricalcola
-    # dalla posizione finale dei piani (tree.c:469-474).
+    # Trampoline of nctreecb. The wrapper decides the position of the items by
+    # itself: the C code places the items above the focus starting from their
+    # first row, does not change the height of the planes already created and
+    # gets the row of the focus wrong (see focus_row). The frontiers follow
+    # those of the C code, which computes them again from the final position of
+    # the planes (tree.c:469-474).
     def draw_item(plane_ptr, curry, distance)
       Util.guard(@context.callback_errors, -1) do
-        @context.planes_destroyed! if plane_ptr.null? # il C ha appena distrutto il piano della voce
+        @context.planes_destroyed! if plane_ptr.null? # the C code has just destroyed the plane of the item
         node = @nodes.fetch(curry.address)
         avail = prepare_item(plane_ptr, distance) unless plane_ptr.null?
         @drawing = true
@@ -472,10 +481,10 @@ module Notcurses
       end
     end
 
-    # Piano vuoto alto quanto lo spazio libero nella direzione di disegno. Il
-    # fuoco (distance 0) arriva per primo e ha tutto l'albero: la sua riga si
-    # sceglie dopo, quando il blocco ha detto quante righe usa.
-    # @return [Integer] righe disponibili
+    # Empty plane as tall as the free space in the drawing direction. The focus
+    # (distance 0) comes first and has the whole tree: its row is chosen later,
+    # when the block has said how many rows it uses.
+    # @return [Integer] available rows
     def prepare_item(ptr, distance)
       height = FFI.ncplane_dim_y(@tree_plane.address_ptr)
       avail = if distance.zero?
@@ -492,10 +501,10 @@ module Notcurses
       avail
     end
 
-    # Riduce il piano alle righe usate e lo mette nella riga del fuoco o
-    # contro la sua frontiera.
+    # Reduces the plane to the rows used and puts it in the row of the focus or
+    # against its frontier.
     def place_item(ptr, rows, distance, avail, id)
-      # Integer === e non is_a?: il puntatore del piano della voce è già letto (ICH-780)
+      # Integer === and not is_a?: the pointer of the plane of the item has already been read (ICH-780)
       raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{Util.class_name(rows)}" unless Integer === rows
 
       @cut_above ||= distance.negative? && rows > avail
@@ -514,14 +523,16 @@ module Notcurses
       @pass[id] = y
     end
 
-    # Riga della voce con il fuoco, fra 0 e last (l'ultima riga in cui la voce
-    # sta intera). La riga attiva del C non serve: nctree_prev le toglie
-    # l'altezza della voce che perde il fuoco invece di quella che lo prende
-    # (tree.c:349-361), e nctree_next la ferma all'ultima riga senza guardare
-    # l'altezza della voce nuova (tree.c:396-408). Il wrapper tiene la voce
-    # nella riga dell'ultimo disegno; una voce che non era disegnata entra dal
-    # fondo se segue il fuoco di allora, dall'alto negli altri casi. Dopo il
-    # disegno il C rilegge la riga attiva dalla posizione del piano (tree.c:550).
+    # Row of the item with the focus, between 0 and last (the last row where the
+    # item fits entirely). The active row of the C code is of no use:
+    # nctree_prev subtracts from it the height of the item that loses the focus
+    # instead of that of the item that takes it (tree.c:349-361), and
+    # nctree_next stops it at the last row without looking at the height of the
+    # new item (tree.c:396-408). The wrapper keeps the item in the row of the
+    # last drawing; an item that was not drawn enters from the bottom if it
+    # follows the item that had the focus then, from the top in the other cases.
+    # After the drawing the C code reads the active row again from the position
+    # of the plane (tree.c:550).
     def focus_row(id, last)
       row = @focus_row || @rows[id]
       row ||= follows_last_focus?(id) ? last : 0
@@ -534,9 +545,9 @@ module Notcurses
       !before.nil? && order.index(id) > before
     end
 
-    # Anche la larghezza: il C la fissa solo alla creazione del piano (tree.c:456).
-    # Almeno 1 colonna: il blocco può aver spostato il piano oltre il bordo destro.
-    # Spostato molto a sinistra, il piano può superare il limite di Plane.area! (ICH-792).
+    # The width too: the C code sets it only when it creates the plane (tree.c:456). At least 1 column: the block may
+    # have moved the plane past the right edge. When it has been moved far to the left, the plane can exceed the limit
+    # of Plane.area! (ICH-792).
     def resize_item(ptr, rows)
       cols = [FFI.ncplane_dim_x(@tree_plane.address_ptr) - FFI.ncplane_x(ptr), 1].max
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
@@ -546,7 +557,7 @@ module Notcurses
       Util.check!(rc, WidgetError, "ncplane_resize_simple")
     end
 
-    # Voci Ruby dalle voci dell'utente.
+    # Ruby items from the user items.
     # @return [Array<Node>]
     def build_nodes(items, name)
       if Hash === items
@@ -556,7 +567,7 @@ module Notcurses
       end
       raise TypeError, "#{name} deve essere un Array o un Hash, non #{Util.class_name(items)}" unless Array === items
 
-      # copia del core: i metodi di una sottoclasse di Array o Hash sono codice dell'utente (ICH-789)
+      # core copy: the methods of a subclass of Array or Hash are user code (ICH-789)
       Util.array!(items, name).each_with_index.flat_map do |entry, i|
         case entry
         when Hash
@@ -570,11 +581,11 @@ module Notcurses
     end
 
     def new_node(value, children)
-      @next_id += 1 # curry non nullo e univoco (goto_last_item si ferma su un curry ripetuto)
+      @next_id += 1 # non-null, unique curry (goto_last_item stops on a repeated curry)
       @nodes[@next_id] = Node.new(@next_id, value, children)
     end
 
-    # Vettore C di nctree_item per un livello; keep tiene vivi i vettori annidati.
+    # C array of nctree_item for one level; keep keeps the nested arrays alive.
     def item_array(nodes, keep)
       return ::FFI::Pointer::NULL if nodes.empty?
 
@@ -593,16 +604,16 @@ module Notcurses
       nodes.map { |node| 1 + max_depth(node.children) }.max || 0
     end
 
-    # La voce più profonda deve avere almeno una colonna (tree.c:444).
+    # The deepest item must have at least one column (tree.c:444).
     def check_indent!(depth, cols, error)
       return if depth.zero? || ((depth - 1) * @indent) < cols
 
       raise error, "indent #{@indent} al livello #{depth} non entra nel piano largo #{cols}"
     end
 
-    # @return [Array<Integer>] path, validato
+    # @return [Array<Integer>] path, validated
     def path!(path, insert: false)
-      path = Util.array!(path, "path") # copia del core: i metodi della sottoclasse sono dell'utente (ICH-789)
+      path = Util.array!(path, "path") # core copy: the methods of the subclass are user code (ICH-789)
       raise ArgumentError, "path vuoto: indica almeno un indice" if path.empty?
 
       nodes = @roots
@@ -622,7 +633,7 @@ module Notcurses
 
     def node_at(path) = level(path[0...-1])[path.last]
 
-    # Figli della voce del percorso ([] = le voci di primo livello).
+    # Children of the item at the path ([] = the top-level items).
     def level(path) = path.reduce(@roots) { |nodes, idx| nodes[idx].children }
 
     def preorder(nodes, out = [])
@@ -645,8 +656,8 @@ module Notcurses
 
     def focused_node(ptr) = @nodes.fetch(FFI.nctree_focused(ptr).address)
 
-    # Fuoco sulla voce id: HOME (goto_first_item ricalcola curitem e percorso,
-    # tree.c:113-124), poi nctree_next fino alla voce. Solo su un albero non vuoto.
+    # Focus on the item id: HOME (goto_first_item computes curitem and the path again, tree.c:113-124), then nctree_next
+    # up to the item. Only on a tree that is not empty.
     def refocus(ptr, id)
       ni = FFI::NcInput.new
       ni[:id] = FFI::NCKEY_HOME

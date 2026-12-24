@@ -3,36 +3,37 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Parti comuni dei widget di notcurses (Selector, MultiSelector, Menu,
-  # Reader, Reel, Tabbed, Tree, Plot, ProgBar) e degli altri oggetti C legati a
-  # un piano (FdPlane, Subprocess).
+  # Common parts of the notcurses widgets (Selector, MultiSelector, Menu,
+  # Reader, Reel, Tabbed, Tree, Plot, ProgBar) and of the other C objects tied
+  # to a plane (FdPlane, Subprocess).
   #
-  # Ciclo di vita. Un widget appartiene al suo {Context}, che lo chiude prima di
-  # +notcurses_stop+ e prima di {Context#drop_planes} (con alcuni widget vivi il
-  # C farebbe un double free). Quasi tutti i widget prendono possesso del piano
-  # ricevuto e lo distruggono alla chiusura: da quel momento {Plane#close} su
-  # quel piano non fa nulla, il suo callback di resize non si può cambiare e il
-  # piano risulta chiuso quando il widget si chiude. Il GC non distrugge mai un
-  # widget: chiudilo con {#close}, o usa +open+ con un blocco.
+  # Lifecycle. A widget belongs to its {Context}, which closes it before
+  # +notcurses_stop+ and before {Context#drop_planes} (with some widgets still
+  # alive the C code would do a double free). Almost all the widgets take
+  # ownership of the plane that they receive and destroy it on close: from the
+  # moment they take it, {Plane#close} on that plane does nothing, its resize
+  # callback cannot be changed, and the plane is closed when the widget closes.
+  # The GC never destroys a widget: close it with {#close}, or use +open+ with a
+  # block.
   #
-  # Thread: come per il resto di notcurses, usa un widget da un solo thread
-  # alla volta.
+  # Threads: as for the rest of notcurses, use a widget from only one thread at
+  # a time.
   #
-  # Per chi scrive un widget: la classe include il modulo, estende
-  # {Resource::ClassMethods}, implementa il metodo privato +destroy_native+ (il
-  # distruttore C, chiamato una sola volta da {#close}), tiene i
-  # +::FFI::Function+ in +@callbacks+ e, dopo una creazione riuscita, chiama
+  # For those who write a widget: the class includes the module, extends
+  # {Resource::ClassMethods}, implements the private method +destroy_native+
+  # (the C destructor, called only once by {#close}), keeps every
+  # +::FFI::Function+ in +@callbacks+ and, after a successful creation, calls
   # +attach!+.
   module Widget
     include Resource
 
-    # @return [Context] contesto del widget
+    # @return [Context] context of the widget
     attr_reader :context
 
-    # Piano del widget.
+    # Plane of the widget.
     #
     # @return [Plane]
-    # @raise [ClosedError] se il widget è chiuso
+    # @raise [ClosedError] if the widget is closed
     def plane
       Guard.run do
         to_ptr
@@ -40,23 +41,23 @@ module Notcurses
       end
     end
 
-    # Distrugge il widget e, se è suo, il piano. Idempotente.
+    # Destroys the widget and, if the widget owns it, the plane. Idempotent.
     #
-    # Da un gestore +trap+ che ha interrotto un'operazione del wrapper (per
-    # esempio sul piano del widget), la distruzione avviene alla fine
-    # dell'operazione interrotta: fino ad allora il widget resta aperto. Un
-    # errore della distruzione esce dall'operazione interrotta (ICH-540).
+    # From a +trap+ handler that has interrupted a wrapper operation (for
+    # example on the plane of the widget), the destruction happens at the end of
+    # the interrupted operation: until then the widget stays open. An error of
+    # the destruction is raised by the interrupted operation (ICH-540).
     #
-    # Con un'operazione del wrapper in corso che non è del chiamante (un Fiber
-    # o un thread creato da un gestore +trap+, un thread non principale: i
-    # casi e i limiti di {Plane#close}), la distruzione aspetta che nessuna
-    # operazione sia in corso nel processo: fino ad allora il widget resta
-    # aperto, e un errore della distruzione diventa un avviso su stderr
-    # (ICH-725).
+    # With a wrapper operation in progress that does not belong to the caller (a
+    # Fiber or a thread created by a +trap+ handler, a thread that is not the
+    # main one: the cases and the limits of {Plane#close}), the destruction
+    # waits until no operation is in progress in the process: until then the
+    # widget stays open, and an error of the destruction becomes a warning on
+    # stderr (ICH-725).
     #
     # @return [nil]
-    # @raise [WidgetError] dentro un callback chiamato da notcurses (il C sta
-    #   ancora usando il widget)
+    # @raise [WidgetError] inside a callback called by notcurses (the C code is
+    #   still using the widget)
     def close
       mode = Guard.deferral
       return close_now unless mode
@@ -69,16 +70,16 @@ module Notcurses
     end
     alias_method :destroy, :close
 
-    # {#close} eseguito subito, anche da un gestore +trap+: lo usa il wrapper
-    # quando chiude un widget dentro una sua operazione (per esempio
-    # {Context#drop_planes}, che poi distrugge i piani). Una sola operazione
-    # per tutta la chiusura: le chiamate rinviate non girano a metà. Con il
-    # contesto in chiusura non fa niente: il widget resta fra i figli, e lo
-    # chiude lo stop.
+    # {#close} run at once, also from a +trap+ handler: the wrapper uses it when
+    # it closes a widget inside one of its own operations (for example
+    # {Context#drop_planes}, which then destroys the planes). A single operation
+    # covers the whole close: the deferred calls do not run halfway through it.
+    # While the context is closing it does nothing: the widget stays among the
+    # children, and the stop closes it.
     #
     # @api private
     # @return [nil]
-    # @raise [WidgetError] come {#close}
+    # @raise [WidgetError] like {#close}
     def close_now
       Guard.run do
         return nil if closed?
@@ -99,21 +100,21 @@ module Notcurses
 
     private
 
-    # Controlla un piano da dare a un widget che ne prende possesso.
+    # Checks a plane that is given to a widget that takes ownership of it.
     #
     # @return [Plane] plane
-    # @raise [TypeError] se plane non è un Plane
-    # @raise [WidgetError] se il piano è lo stdplane, appartiene già a un widget
-    #   (il C distruggerebbe il piano e l'altro widget) o non è posseduto dal
-    #   wrapper (piano preso in prestito)
-    # @raise [ClosedError] se il piano è chiuso
+    # @raise [TypeError] if plane is not a Plane
+    # @raise [WidgetError] if the plane is the stdplane, already belongs to a
+    #   widget (the C code would destroy the plane and the other widget) or is
+    #   not owned by the wrapper (borrowed plane)
+    # @raise [ClosedError] if the plane is closed
     def claim_plane!(plane)
       Guard.run do
-        # Plane === e non is_a?: un oggetto che mente arriverebbe fino al suo to_ptr (ICH-780)
+        # Plane === and not is_a?: an object that lies would get as far as its own to_ptr (ICH-780)
         raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
 
-        # lo stato del piano (puntatore, stdplane, widget, posseduto) si legge senza metodi del piano: un metodo
-        # singleton di stdplane?, widget_plane? o owned? potrebbe mentire (ICH-789)
+        # the state of the plane (pointer, stdplane, widget, owned) is read without methods of the plane: a singleton
+        # method stdplane?, widget_plane? or owned? could lie (ICH-789)
         ptr = Util.ptr_of(plane, Plane, "plane")
         ctx = Util.context_of(plane)
         stdptr = FFI.notcurses_stdplane(Util.ptr_of(ctx, Context, "context"))
@@ -127,11 +128,11 @@ module Notcurses
       end
     end
 
-    # Completa una creazione riuscita.
+    # Completes a successful creation.
     #
-    # @param ptr [::FFI::Pointer] puntatore C del widget
-    # @param plane [Plane] piano del widget
-    # @param owns_plane [Boolean] true se il distruttore C distrugge il piano
+    # @param ptr [::FFI::Pointer] C pointer of the widget
+    # @param plane [Plane] plane of the widget
+    # @param owns_plane [Boolean] true if the C destructor destroys the plane
     def attach!(ptr, plane, owns_plane: true)
       @ptr = ptr
       @context = Util.context_of(plane)
@@ -144,17 +145,18 @@ module Notcurses
       @context.adopt(self)
     end
 
-    # Creazione fallita dopo la quale il C ha distrutto il piano ricevuto.
+    # Failed creation after which the C code has destroyed the plane that it
+    # received.
     def plane_destroyed_on_failure!(plane)
       ctx = Util.context_of(plane)
       plane.invalidate!
       ctx.planes_destroyed!
     end
 
-    # Testo per il C: UTF-8 valido, che entra nell'egcpool (vedi
-    # {Util.widget_bytes!}), senza caratteri di controllo. Per questi
-    # ncstrwidth restituisce -1, e il C non sempre lo controlla (titoli e
-    # descrizioni: larghezza (unsigned)-1 e layout rotto, selector.c:308, 413,
+    # Text for the C code: valid UTF-8 that fits in the egcpool (see
+    # {Util.widget_bytes!}), without control characters. For control characters
+    # ncstrwidth returns -1, and the C code does not always check it (titles and
+    # descriptions: width (unsigned)-1 and a broken layout, selector.c:308, 413,
     # 909-913, menu.c:159).
     def text!(value, name)
       text = Util.string!(value, name)
@@ -165,9 +167,9 @@ module Notcurses
       Util.widget_bytes!(text, name)
     end
 
-    # Voci di items come Array del core: un Hash diventa le sue coppie. Copie
-    # del core, perché i metodi di una sottoclasse di Array o Hash sono codice
-    # dell'utente (ICH-789).
+    # Entries of items as a core Array: a Hash becomes its pairs. They are core
+    # copies, because the methods of a subclass of Array or Hash are user code
+    # (ICH-789).
     def item_list(items)
       case items
       when Hash then Util.hash!(items, "items").to_a
@@ -176,8 +178,8 @@ module Notcurses
       end
     end
 
-    # MemoryPointer di un testo già validato (tenuta in keep fino al ritorno
-    # del C), NULL per nil.
+    # MemoryPointer of a text that is already validated (held in keep until the
+    # C function returns), NULL for nil.
     def c_text(text, keep)
       return ::FFI::Pointer::NULL if text.nil?
 
@@ -185,9 +187,10 @@ module Notcurses
       keep.last
     end
 
-    # Struct C dell'evento; nil per un evento vuoto (id 0, come allo scadere
-    # del timeout di notcurses_get, o (uint32_t)-1), da non offrire al C: per
-    # esempio un id 0 apre la prima sezione di un menu (menu.c:746).
+    # C struct of the event; nil for an empty event (id 0, as when the timeout
+    # of notcurses_get expires, or (uint32_t)-1), which must not be offered to
+    # the C code: for example an id 0 opens the first section of a menu
+    # (menu.c:746).
     def input_struct(input)
       raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
 

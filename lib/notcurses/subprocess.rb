@@ -3,28 +3,28 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Avvia un programma e passa a un blocco il suo output (stdout e stderr
-  # insieme), che il blocco scrive su un piano: l'equivalente di +ncsubproc+,
-  # scritto in Ruby puro con +Process.spawn+ e il thread di lettura di
-  # {FdPlane}.
+  # Starts a program and passes its output (stdout and stderr together) to a
+  # block, which writes it on a plane: the equivalent of +ncsubproc+, written in
+  # pure Ruby with +Process.spawn+ and the reading thread of {FdPlane}.
   #
-  # Perché non il C: in 3.0.18 +ncsubproc_destroy+ con il figlio ancora vivo
-  # va in deadlock con Ruby (aspetta un thread C che aspetta il GVL), lascia
-  # aperti 3 fd per processo, il figlio eredita lo stdin di notcurses, un exec
-  # fallito non viene segnalato, il SIGKILL del destroy può colpire un PID
-  # riciclato e +restart_period+ è ignorato. Qui:
-  # - un exec fallito solleva subito (Errno::ENOENT, Errno::EACCES, ...);
-  # - lo stdin del figlio è /dev/null e il figlio non eredita altri fd;
-  # - {#close} uccide il figlio solo se non è ancora stato raccolto (SIGKILL,
-  #   come il C), lo raccoglie e chiude tutti i fd.
+  # Why not the C version: in 3.0.18 +ncsubproc_destroy+ with the child still
+  # alive deadlocks with Ruby (it waits for a C thread that waits for the GVL),
+  # leaves 3 fds open per process, the child inherits the stdin of notcurses, a
+  # failed exec is not reported, the SIGKILL of the destroy can hit a recycled
+  # PID and +restart_period+ is ignored. Here:
+  # - a failed exec raises at once (Errno::ENOENT, Errno::EACCES, ...);
+  # - the stdin of the child is /dev/null and the child does not inherit other
+  #   fds;
+  # - {#close} kills the child only if it has not been reaped yet (SIGKILL, as
+  #   in C), reaps it and closes all the fds.
   #
-  # Differenze dal C: on_done: arriva quando l'output è finito (EOF della
-  # pipe) e il figlio è uscito, con il Process::Status; il C lo chiama
-  # all'uscita del figlio, anche con dati ancora da leggere, senza lo stato.
-  # Un nipote che tiene aperta la pipe ritarda on_done: fino alla sua uscita
-  # (o a {#close}).
+  # Differences from C: on_done: arrives when the output has ended (EOF of the
+  # pipe) and the child has exited, with the Process::Status; the C code calls
+  # it at the exit of the child, even with data still to read, without the
+  # status. A grandchild that keeps the pipe open delays on_done: until its own
+  # exit (or until {#close}).
   #
-  # Thread, piano, errori del blocco: come {FdPlane}.
+  # Threads, plane, errors of the block: as in {FdPlane}.
   #
   # @example
   #   plane = nc.stdplane.create_child(rows: 10, cols: 60)
@@ -32,55 +32,54 @@ module Notcurses
   #   sub = Notcurses::Subprocess.new(plane, 'ls', '-l', on_done: ->(_s, status) { done << status }) do |s, bytes|
   #     s.plane.putstr(bytes.force_encoding('UTF-8').scrub('?').gsub(/[\x00-\x09\x0b-\x1f\x7f]/, ' '))
   #   end
-  #   status = done.pop(timeout: 5) # Queue#pop(timeout:) richiede Ruby 3.2
+  #   status = done.pop(timeout: 5) # Queue#pop(timeout:) requires Ruby 3.2
   #   nc.render
   #   sub.close
   class Subprocess < FdPlane
-    # Secondi di attesa del figlio dopo il SIGKILL di {#close}: oltre, close
-    # restituisce nil (un figlio bloccato nel kernel, stato D).
+    # Seconds of wait for the child after the SIGKILL of {#close}: after that,
+    # close returns nil (a child blocked in the kernel, state D).
     KILL_TIMEOUT = 5.0
 
-    # Avvia program con gli argomenti args (Ruby puro: sostituisce
-    # +ncsubproc_createv+, +ncsubproc_createvp+ e +ncsubproc_createvpe+) e
-    # un thread che legge il suo output. Il programma è eseguito senza shell:
-    # gli argomenti non vengono interpretati.
+    # Starts program with the arguments args (pure Ruby: replaces
+    # +ncsubproc_createv+, +ncsubproc_createvp+ and +ncsubproc_createvpe+) and a
+    # thread that reads its output. The program runs without a shell: the
+    # arguments are not interpreted.
     #
-    # @param plane [Plane] piano su cui il blocco scrive: resta del chiamante
-    #   (non viene distrutto); il wrapper vi attiva lo scrolling
-    # @param program [String] programma da eseguire, non vuoto
-    # @param args [Array<String>] argomenti (argv[1..]); argv[0] è program
-    # @param env [Hash{String => String}, nil] nil = il figlio eredita
-    #   l'ambiente; un Hash = l'unico ambiente del figlio (come +execvpe+). Se
-    #   l'Hash contiene PATH, la ricerca di program usa quel PATH (il C usa
-    #   quello del processo)
-    # @param path [Boolean] true = cerca program nel PATH se non contiene "/"
-    #   (+execvp+); false = program è un percorso, relativo alla directory
-    #   corrente se non contiene "/" (+execv+)
-    # @param on_data [#call, nil] alternativa al blocco, utile con +open+:
+    # @param plane [Plane] plane on which the block writes: it still belongs to
+    #   the caller (it is not destroyed); the wrapper turns on its scrolling
+    # @param program [String] program to run, not empty
+    # @param args [Array<String>] arguments (argv[1..]); argv[0] is program
+    # @param env [Hash{String => String}, nil] nil = the child inherits the
+    #   environment; a Hash = the only environment of the child (like
+    #   +execvpe+). If the Hash contains PATH, the search for program uses that
+    #   PATH (the C code uses that of the process)
+    # @param path [Boolean] true = searches for program in the PATH if it does
+    #   not contain "/" (+execvp+); false = program is a path, relative to the
+    #   current directory if it does not contain "/" (+execv+)
+    # @param on_data [#call, nil] alternative to the block, useful with +open+:
     #   +call(subprocess, bytes)+
-    # @param on_done [#call, nil] chiamato una volta, nel thread di lettura,
-    #   quando l'output è finito e il figlio è uscito: +call(subprocess,
-    #   status)+, con status un Process::Status, o nil se il figlio è stato
-    #   raccolto da altri (per esempio +Process.wait+ senza pid). Non viene
-    #   chiamato dopo {#close} né dopo un'eccezione nel blocco
-    # @yieldparam subprocess [Subprocess] questo oggetto
-    # @yieldparam bytes [String] byte letti, come in {FdPlane#initialize}
-    # @raise [SystemCallError] se il programma non si può eseguire
-    #   (Errno::ENOENT, Errno::EACCES, ...)
-    # @raise [ArgumentError] se manca il blocco dei dati, se ci sono sia il
-    #   blocco sia on_data:, se program è vuoto, se un nome di env è vuoto o
-    #   contiene "=", se un testo non è UTF-8 valido o contiene NUL
-    # @raise [TypeError] se un argomento non è del tipo giusto
-    # @raise [ClosedError] se il piano è chiuso
-    # @raise [ThreadError] se il thread non si può creare (il figlio viene
-    #   ucciso)
+    # @param on_done [#call, nil] called once, in the reading thread, when the
+    #   output has ended and the child has exited: +call(subprocess, status)+,
+    #   with status a Process::Status, or nil if other code has reaped the child
+    #   (for example +Process.wait+ without a pid). It is not called after
+    #   {#close} nor after an exception in the block
+    # @yieldparam subprocess [Subprocess] this object
+    # @yieldparam bytes [String] bytes read, as in {FdPlane#initialize}
+    # @raise [SystemCallError] if the program cannot be run (Errno::ENOENT,
+    #   Errno::EACCES, ...)
+    # @raise [ArgumentError] if the data block is missing, if both the block and
+    #   on_data: are given, if program is empty, if a name in env is empty or
+    #   contains "=", if a text is not valid UTF-8 or contains NUL
+    # @raise [TypeError] if an argument does not have the right type
+    # @raise [ClosedError] if the plane is closed
+    # @raise [ThreadError] if the thread cannot be created (the child is killed)
     def initialize(plane, program, *args, env: nil, path: true, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
       Util.ptr_of(plane, Plane, "plane")
       argv = [Util.string!(program, "program")] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
       raise ArgumentError, "program è vuoto" if argv.first.empty?
 
-      # execv: un nome senza "/" è relativo alla directory corrente (fd.c:205)
+      # execv: a name without "/" is relative to the current directory (fd.c:205)
       command = (Util.bool!(path, "path") || argv.first.include?("/")) ? argv.first : "./#{argv.first}"
       environment = (NilClass === env) ? nil : env!(env)
       reader = spawn!(environment, [command, argv.first], argv.drop(1))
@@ -94,29 +93,29 @@ module Notcurses
       end
     end
 
-    # @return [Integer] PID del figlio (per esempio per mandargli un segnale
-    #   con +Process.kill+ prima di {#close})
-    # @raise [ClosedError] se il sottoprocesso è chiuso
+    # @return [Integer] PID of the child (for example to send it a signal with
+    #   +Process.kill+ before {#close})
+    # @raise [ClosedError] if the subprocess is closed
     def pid
       to_ptr
       @pid
     end
 
-    # @return [Boolean] true quando l'output è finito e il figlio è uscito (o
-    #   dopo un'eccezione nel blocco)
-    # @raise [ClosedError] se il sottoprocesso è chiuso
+    # @return [Boolean] true when the output has ended and the child has exited
+    #   (or after an exception in the block)
+    # @raise [ClosedError] if the subprocess is closed
     def done? = super
 
-    # Ferma la lettura, uccide il figlio con SIGKILL se non è già stato
-    # raccolto, lo raccoglie e chiude la pipe (Ruby puro: sostituisce
-    # +ncsubproc_destroy+). Per il thread di lettura vale quanto detto in
-    # {FdPlane#close}. Non distrugge il piano. Idempotente.
+    # Stops the reading, kills the child with SIGKILL if it has not been reaped
+    # yet, reaps it and closes the pipe (pure Ruby: replaces
+    # +ncsubproc_destroy+). For the reading thread, what {FdPlane#close} says
+    # applies. It does not destroy the plane. Idempotent.
     #
-    # @return [Process::Status, nil] stato di uscita del figlio (anche alle
-    #   chiamate successive); nil se il figlio è stato raccolto da altri o non
-    #   è uscito entro {KILL_TIMEOUT} secondi dal SIGKILL
-    # @raise [Exception] la prima eccezione sollevata dal blocco o da on_done:
-    #   (una volta sola)
+    # @return [Process::Status, nil] exit status of the child (also on later
+    #   calls); nil if other code has reaped the child or if it has not exited
+    #   within {KILL_TIMEOUT} seconds of the SIGKILL
+    # @raise [Exception] the first exception raised by the block or by on_done:
+    #   (only once)
     def close = super
     alias_method :destroy, :close
 
@@ -134,8 +133,9 @@ module Notcurses
       end
     end
 
-    # Avvia il figlio con stdout e stderr sulla pipe e stdin da /dev/null.
-    # @return [IO] lato di lettura della pipe
+    # Starts the child with stdout and stderr on the pipe and stdin from
+    # /dev/null.
+    # @return [IO] read end of the pipe
     def spawn!(environment, command, args)
       reader, writer = IO.pipe
       begin
@@ -146,31 +146,31 @@ module Notcurses
         reader.close
         raise
       ensure
-        writer.close # il figlio ne ha una copia: senza chiuderla qui la pipe non arriverebbe mai a EOF
+        writer.close # the child has a copy of it: if it is not closed here the pipe never reaches EOF
       end
-      @waiter = Process.detach(@pid) # unico a raccogliere il figlio: niente kill a un PID riciclato
+      @waiter = Process.detach(@pid) # the only one that reaps the child: no kill to a recycled PID
       reader
     end
 
-    # Fine dell'output: aspetta l'uscita del figlio e chiama on_done:.
+    # End of the output: waits for the exit of the child and calls on_done:.
     def finish(_error)
       status = Thread.handle_interrupt(Object => :immediate) { @waiter.value }
       @on_done&.call(self, status) unless @stopping
     end
 
-    # @return [Process::Status, nil] il valore di {#close}
+    # @return [Process::Status, nil] the value of {#close}
     def shutdown
       kill_child
       super
       @waiter.join(KILL_TIMEOUT)&.value
     end
 
-    # SIGKILL solo a un figlio non ancora raccolto: finché il waiter è vivo il
-    # PID non può essere riciclato.
+    # SIGKILL only to a child that has not been reaped yet: as long as the
+    # waiter is alive the PID cannot be recycled.
     def kill_child
       Process.kill(:KILL, @pid) if @waiter.alive?
     rescue SystemCallError
-      nil # uscito nel frattempo (ESRCH) o non più nostro (EPERM)
+      nil # exited in the meantime (ESRCH) or no longer ours (EPERM)
     end
   end
 end

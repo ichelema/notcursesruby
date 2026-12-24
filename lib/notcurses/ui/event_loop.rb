@@ -4,30 +4,30 @@
 
 module Notcurses
   module UI
-    # Timer di un {EventLoop}, creato da {EventLoop#after} o {EventLoop#every}:
-    # una scadenza che il ciclo controlla a ogni giro, non un thread né uno
-    # sleep. Il blocco gira nel thread del ciclo.
+    # Timer of an {EventLoop}, created by {EventLoop#after} or
+    # {EventLoop#every}: a deadline that the loop checks at each iteration, not
+    # a thread and not a sleep. The block runs in the thread of the loop.
     class Timer
-      # @return [Float, nil] secondi fra due esecuzioni; nil per un timer di
+      # @return [Float, nil] seconds between two executions; nil for a timer of
       #   {EventLoop#after}
       attr_reader :interval
 
-      # @return [Float] scadenza, sull'orologio CLOCK_MONOTONIC
+      # @return [Float] deadline, on the CLOCK_MONOTONIC clock
       # @api private
       attr_accessor :deadline
 
-      # @return [Integer] ordine di creazione: decide fra due scadenze uguali
+      # @return [Integer] creation order: decides between two equal deadlines
       # @api private
       attr_reader :seq
 
-      # Lo crea {EventLoop}: non chiamarlo direttamente.
+      # {EventLoop} creates it: do not call it directly.
       #
-      # @param deadline [Float] prima scadenza (CLOCK_MONOTONIC)
-      # @param interval [Float, nil] secondi fra due esecuzioni, nil = una volta
-      # @param seq [Integer] ordine di creazione
-      # @param block [Proc] blocco da eseguire, riceve il timer
-      # @param internal [Boolean] scadenza di un'attesa del Fiber scheduler
-      #   di run: non conta come lavoro del giro
+      # @param deadline [Float] first deadline (CLOCK_MONOTONIC)
+      # @param interval [Float, nil] seconds between two executions, nil = once
+      # @param seq [Integer] creation order
+      # @param block [Proc] block to run, receives the timer
+      # @param internal [Boolean] deadline of a wait of the Fiber scheduler of
+      #   run: it does not count as work of the iteration
       # @api private
       def initialize(deadline, interval, seq, block, internal: false)
         @deadline = deadline
@@ -38,7 +38,7 @@ module Notcurses
         @internal = internal
       end
 
-      # Ferma il timer: il blocco non viene più chiamato. Idempotente.
+      # Stops the timer: the block is no longer called. Idempotent.
       #
       # @return [self]
       def cancel
@@ -46,16 +46,16 @@ module Notcurses
         self
       end
 
-      # @return [Boolean] true finché il blocco può ancora essere chiamato
+      # @return [Boolean] true as long as the block can still be called
       def active? = @active
 
-      # @return [Boolean] true per la scadenza di un'attesa del Fiber
-      #   scheduler di run
+      # @return [Boolean] true for the deadline of a wait of the Fiber scheduler
+      #   of run
       # @api private
       def internal? = @internal
 
-      # Esegue il blocco. Un timer di {EventLoop#after} diventa inattivo prima
-      # del blocco.
+      # Runs the block. A timer of {EventLoop#after} becomes inactive before the
+      # block.
       #
       # @return [void]
       # @api private
@@ -71,106 +71,106 @@ module Notcurses
       end
     end
 
-    # Ciclo degli eventi: attende l'input del terminale, i blocchi degli altri
-    # thread ({#post}) e i timer, consegna ogni evento e rende lo schermo al
-    # massimo una volta per giro. Si usa da solo, oppure attraverso {App}, che
-    # aggiunge componenti e focus.
+    # Event loop: waits for the input of the terminal, the blocks of the other
+    # threads ({#post}) and the timers, delivers each event and renders the
+    # screen at most once per iteration. It is used on its own, or through
+    # {App}, which adds components and focus.
     #
-    # Un giro di {#run}: +IO.select+ sul pipe del thread di input del
-    # contesto (che legge i tasti da notcurses, vedi {#run}) e su un pipe di
-    # risveglio, con il timeout del primo timer; poi, nell'ordine, il resize
-    # segnalato, tutto l'input pronto, i blocchi di {#post}, i timer scaduti, e
-    # un {Context#render} se il giro ha consegnato qualcosa. {#run} rende anche
-    # lo schermo all'avvio. Il primo giro di ogni {#run} non attende: consegna
-    # subito gli eventi che il run precedente ha lasciato (uscito con {#stop}
-    # o con un'eccezione).
+    # One iteration of {#run}: +IO.select+ on the pipe of the input thread of
+    # the context (which reads the keys from notcurses, see {#run}) and on a
+    # wake-up pipe, with the timeout of the first timer; then, in this order,
+    # the signaled resize, all the input that is ready, the blocks of {#post},
+    # the expired timers, and a {Context#render} if the iteration has delivered
+    # something. {#run} also renders the screen at startup. The first iteration
+    # of each {#run} does not wait: it delivers at once the events that the
+    # previous run has left (when it exited with {#stop} or with an exception).
     #
-    # Thread. Gli handler, i timer e i blocchi di {#post} girano nel thread
-    # che esegue {#run}. Solo quel thread chiama notcurses, tranne il thread di
-    # input del contesto, che durante run legge i tasti con
-    # +notcurses_getvec+ (notcurses lo permette in parallelo al render; vedi
-    # {Context#get}). {#post}, {#try_post} e {#stop} sono gli unici
-    # metodi per gli altri thread e per i gestori +trap+ (usano una Queue e un
-    # byte sul pipe, senza attendere un Mutex, che in un trap non si può
-    # usare). Con
-    # queue_limit ({#initialize}) la coda di {#post} ha un limite, e un
-    # produttore più veloce del ciclo attende (vedi {#post}). Gli altri
-    # metodi si chiamano dal thread del ciclo, o prima di {#run}. Il ciclo non
-    # aggiunge lock: un altro thread che chiama notcurses durante {#run} lo fa
-    # insieme al ciclo. Per +FdPlane+ e +Subprocess+ il blocco del thread di
-    # lettura passa i dati con {#post} (vedi {LogView}). Il render rilascia il
-    # GVL mentre scrive il frame, se nessun altro thread è dentro il wrapper
-    # (release_gvl: di {Context#initialize}): gli altri thread Ruby girano, ma
-    # i task di {#async} restano fermi fino alla fine del render, perché lo
-    # scheduler dei Fiber non vede le chiamate FFI.
+    # Threads. The handlers, the timers and the blocks of {#post} run in the
+    # thread that runs {#run}. Only that thread calls notcurses, except for the
+    # input thread of the context, which during run reads the keys with
+    # +notcurses_getvec+ (notcurses allows it in parallel with the render; see
+    # {Context#get}). {#post}, {#try_post} and {#stop} are the only methods for
+    # the other threads and for the +trap+ handlers (they use a Queue and a byte
+    # on the pipe, without waiting for a Mutex, which cannot be used in a trap).
+    # With queue_limit ({#initialize}) the queue of {#post} has a limit, and a
+    # producer faster than the loop waits (see {#post}). The other methods must
+    # be called from the thread of the loop, or before {#run}. The loop does not
+    # add locks: another thread that calls notcurses during {#run} does so at
+    # the same time as the loop. For +FdPlane+ and +Subprocess+ the block of the
+    # reader thread passes the data with {#post} (see {LogView}). The render
+    # releases the GVL while it writes the frame, if no other thread is inside
+    # the wrapper (release_gvl: of {Context#initialize}): the other Ruby threads
+    # run, but the tasks of {#async} stay stopped until the end of the render,
+    # because the Fiber scheduler does not see the FFI calls.
     #
-    # Resize. Se il contesto non ha il gestore di SIGWINCH di notcurses
-    # ({Context#no_winch_sighandler?}, il default), {#run} installa
-    # +trap('WINCH')+ e lo toglie alla fine: il gestore sveglia il ciclo, che
-    # chiama {Context#refresh} e gli handler di {#on_resize}. Con il gestore
-    # di notcurses il ciclo reagisce invece a {Key::RESIZE}, che notcurses 3.0.18
-    # mette in coda solo quando arriva altro input. In entrambi i casi, se dopo
-    # un render le dimensioni sono cambiate (resize perso), il giro successivo
-    # le applica. Gli handler partono solo se le dimensioni cambiano.
+    # Resize. If the context does not have the SIGWINCH handler of notcurses
+    # ({Context#no_winch_sighandler?}, the default), {#run} installs
+    # +trap('WINCH')+ and removes it at the end: the handler wakes up the loop,
+    # which calls {Context#refresh} and the handlers of {#on_resize}. With the
+    # handler of notcurses the loop reacts instead to {Key::RESIZE}, which
+    # notcurses 3.0.18 queues only when other input arrives. In both cases, if
+    # after a render the size has changed (missed resize), the next iteration
+    # applies it. The handlers run only if the size changes.
     #
-    # Terminale più piccolo dei margini del contesto (margins: di
-    # {Context#initialize}). Il ciclo salta il disegno e continua: input, timer e
-    # task girano, gli handler di {#on_resize} no. Il disegno riprende, con gli
-    # aggiornamenti arrivati nel frattempo, al resize che riallarga il terminale.
-    # Fino ad allora lo schermo resta fermo, ma tasti e clic arrivano ai
-    # componenti: per esempio Invio attiva il {Button} con il focus. Se il codice
-    # dell'utente chiama {Context#render} o {Context#refresh} in un handler, un
-    # timer o un task, {TerminalTooSmallError} esce da {#run} come ogni altra
-    # eccezione.
+    # Terminal smaller than the margins of the context (margins: of
+    # {Context#initialize}). The loop skips the drawing and continues: input,
+    # timers and tasks run, the handlers of {#on_resize} do not. The drawing
+    # resumes, with the updates that arrived in the meantime, at the resize that
+    # makes the terminal large enough again. Until then the screen stays frozen,
+    # but keys and clicks reach the components: for example Enter activates the
+    # {Button} with the focus. If user code calls {Context#render} or
+    # {Context#refresh} in a handler, a timer or a task, {TerminalTooSmallError}
+    # propagates out of {#run} like any other exception.
     #
-    # Ctrl+Z e fg. Senza il gestore di notcurses manca anche quello di SIGCONT,
-    # che dopo la ripresa ridisegna tutto lo schermo: {#run} installa allora
-    # anche +trap('CONT')+, con le stesse regole di WINCH. Dopo fg il ciclo
-    # chiama {Context#refresh}, che toglie dallo schermo il testo scritto dalla
-    # shell; gli handler di {#on_resize} partono solo se le dimensioni sono
-    # cambiate. Con il gestore di notcurses arriva invece {Key::SIGNAL} a
-    # {#on_input}. Mentre il processo è fermo il terminale resta nel modo di
-    # notcurses (schermo alternativo, tracciamento del mouse): notcurses 3.0.18
-    # non gestisce SIGTSTP.
+    # Ctrl+Z and fg. Without the handler of notcurses, its SIGCONT handler,
+    # which redraws the whole screen after the process resumes, is missing too:
+    # in that case {#run} also installs +trap('CONT')+, with the same rules as
+    # WINCH. After fg the loop calls {Context#refresh}, which removes from the
+    # screen the text written by the shell; the handlers of {#on_resize} run
+    # only if the size has changed. With the handler of notcurses, {#on_input}
+    # receives {Key::SIGNAL} instead. While the process is stopped the terminal
+    # stays in the mode of notcurses (alternate screen, mouse tracking):
+    # notcurses 3.0.18 does not handle SIGTSTP.
     #
-    # Un contesto che scarta l'input ({Context#drain_input?}) non viene
-    # ascoltato: il ciclo serve solo timer, {#post} e resize.
+    # The loop does not listen to a context that discards the input
+    # ({Context#drain_input?}): it serves only timers, {#post} and resize.
     #
-    # Task. Durante {#run} il ciclo è anche il Fiber scheduler del thread:
-    # {#async} crea un {Task}, un Fiber che parte subito e gira fino alla prima
-    # attesa, e che si può fermare ({Task#stop}) e attendere ({Task#wait});
-    # +Fiber.schedule+ in un handler crea un task senza il {Task}. Quando un
-    # task attende I/O (un pipe, un socket), +sleep+, una Queue, un Mutex o
-    # +Timeout.timeout+, il ciclo continua a consegnare eventi, e riprende il
-    # task nel giro in cui l'attesa finisce. Gli handler restano sul Fiber del
-    # ciclo, che è bloccante: dentro un handler +sleep+ e l'I/O fermano il
-    # ciclo come senza task, anche in un Fiber che l'handler riprende con
-    # resume (per esempio +Enumerator#next+), e un +Fiber.schedule+ chiamato lì
-    # parte al giro successivo. Un task che legge un flusso sempre pronto non
-    # attende mai, e ferma il ciclo finché non cede con {Task#pass} (o
-    # +sleep(0)+). All'uscita di run i task ancora in attesa ricevono
-    # {Task::Stop}, che non deriva da StandardError, e i loro ensure girano;
-    # per un run annidato all'uscita del run esterno (vedi {#run}).
+    # Tasks. During {#run} the loop is also the Fiber scheduler of the thread:
+    # {#async} creates a {Task}, a Fiber that starts at once and runs until its
+    # first wait, and that can be stopped ({Task#stop}) and waited for
+    # ({Task#wait}); +Fiber.schedule+ in a handler creates a task without the
+    # {Task} object. When a task waits for I/O (a pipe, a socket), +sleep+, a
+    # Queue, a Mutex or +Timeout.timeout+, the loop continues to deliver events,
+    # and resumes the task in the iteration in which the wait ends. The handlers
+    # stay on the Fiber of the loop, which is blocking: inside a handler +sleep+
+    # and I/O stop the loop as they do without tasks, even in a Fiber that the
+    # handler resumes with resume (for example +Enumerator#next+), and a
+    # +Fiber.schedule+ called in such a Fiber starts in the next iteration. A
+    # task that reads a stream that is always ready never waits, and stops the
+    # loop until it yields with {Task#pass} (or +sleep(0)+). When run exits, the
+    # tasks that are still waiting receive {Task::Stop}, which does not inherit
+    # from StandardError, and their ensure clauses run; for a nested run this
+    # happens when the outer run exits (see {#run}).
     #
-    # Calcolo. Un task divide il tempo del thread del ciclo, e un calcolo
-    # pesante lo ferma comunque: {#background} esegue il calcolo in un
-    # Ractor, su un altro core, e consegna il risultato al ciclo.
+    # Computation. A task shares the time of the thread of the loop, and a heavy
+    # computation stops the loop anyway: {#background} runs the computation in a
+    # Ractor, on another core, and delivers the result to the loop.
     #
-    # Chiudere un IO su cui un task attende. Su Ruby 4.0 un close da un altro
-    # task o da un altro thread dà IOError al task; un close da un handler
-    # solleva Error e lascia l'IO aperto, perché close attenderebbe per
-    # sempre la fine dell'operazione del task. Su Ruby 3.1-3.4 non chiudere
-    # quell'IO dal thread del ciclo: per un difetto di Ruby close lascia
-    # l'attesa del task legata alla sua memoria, e quando il task esce
-    # dall'attesa il processo può andare in crash (segmentation fault con Ruby
-    # 3.4.12). Chiudilo dopo che il task ha smesso di attenderlo.
+    # Closing an IO that a task waits on. On Ruby 4.0 a close from another task
+    # or from another thread raises IOError in the task; a close from a handler
+    # raises Error and leaves the IO open, because close would wait forever for
+    # the end of the operation of the task. On Ruby 3.1-3.4 do not close that IO
+    # from the thread of the loop: because of a Ruby defect, close leaves the
+    # wait of the task linked to the memory of the close call, and when the task
+    # leaves the wait the process can crash (segmentation fault with Ruby
+    # 3.4.12). Close it after the task has stopped waiting on it.
     #
     # @example
     #   Notcurses::Context.open do |nc|
     #     ev = Notcurses::UI::EventLoop.new(nc)
     #     ev.on_key('q') { ev.stop }
     #     ev.every(1) { nc.stdplane.putstr(Time.now.strftime('%T'), y: 0, x: 0) }
-    #     ev.run # => :stop, :eof o :interrupt
+    #     ev.run # => :stop, :eof or :interrupt
     #   end
     class EventLoop
       MOD_CTRL = FFI::NCKEY_MOD_CTRL
@@ -178,15 +178,16 @@ module Notcurses
       MOD_SHIFT = FFI::NCKEY_MOD_SHIFT
       MOD_OTHER = FFI::NCKEY_MOD_META | FFI::NCKEY_MOD_SUPER | FFI::NCKEY_MOD_HYPER
       MOD_LOCKS = FFI::NCKEY_MOD_CAPSLOCK | FFI::NCKEY_MOD_NUMLOCK
-      # i segnali che notcurses alza per Ctrl+C, Ctrl+Z e Ctrl+\ (in.c:506-516)
+      # the signals that notcurses raises for Ctrl+C, Ctrl+Z and Ctrl+\
+      # (in.c:506-516)
       LINE_SIGNALS = {"C".ord => "INT", "Z".ord => "STOP", "\\".ord => "QUIT"}.freeze
-      # id con cui arriva ogni tasto di segnale: senza Ctrl notcurses non lo fa maiuscolo, e la ripetizione e il
-      # rilascio di un tasto tenuto arrivano senza Ctrl se l'utente lascia prima Ctrl
+      # id with which each signal key arrives: without Ctrl notcurses does not make it uppercase, and the repeat and the
+      # release of a held key arrive without Ctrl if the user releases Ctrl first
       SIGNAL_KEYS = {"C".ord => "C".ord, "c".ord => "C".ord, "Z".ord => "Z".ord, "z".ord => "Z".ord,
                      "\\".ord => "\\".ord}.freeze
-      # Gli id che il thread di input passa a line_signal: C, Z e \ sempre, c e z solo mentre il tasto è tenuto
-      # (held, {Context#held_signal_keys}). Ogni evento filtrato costa un Input e rallenta lo svuotamento della coda:
-      # una raffica di c o z non deve perdere il Ctrl+C prima di una raffica di altre lettere.
+      # The ids that the input thread passes to line_signal: C, Z and \ always, c and z only while the key is held
+      # (held, {Context#held_signal_keys}). Each filtered event costs an Input and slows down the emptying of the queue:
+      # a burst of c or z must not lose the Ctrl+C sooner than a burst of other letters does.
       SignalIds = Struct.new(:held) do
         def key?(id)
           key = SIGNAL_KEYS[id]
@@ -198,14 +199,14 @@ module Notcurses
       # @return [Context]
       attr_reader :context
 
-      # @param context [Context] contesto aperto
-      # @param queue_limit [Integer, nil] blocchi di {#post} in coda, al
-      #   massimo: oltre, gli altri thread attendono. nil (il default) lascia
-      #   la coda senza limite
-      # @raise [TypeError] se context non è un Context, o queue_limit non è un
-      #   Integer o nil
-      # @raise [ArgumentError] se queue_limit non è fra 1 e 2**31 - 1
-      # @raise [ClosedError] se il contesto è chiuso
+      # @param context [Context] open context
+      # @param queue_limit [Integer, nil] maximum number of {#post} blocks in
+      #   the queue: beyond it, the other threads wait. nil (the default) leaves
+      #   the queue without a limit
+      # @raise [TypeError] if context is not a Context, or queue_limit is not an
+      #   Integer or nil
+      # @raise [ArgumentError] if queue_limit is not between 1 and 2**31 - 1
+      # @raise [ClosedError] if the context is closed
       def initialize(context, queue_limit: nil)
         raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
 
@@ -214,7 +215,7 @@ module Notcurses
         @context = context
         @queue_limit = queue_limit
         @queue = queue_limit ? SizedQueue.new(queue_limit) : Queue.new
-        @loop_thread = nil # il thread dell'ultimo run: i suoi post non attendono
+        @loop_thread = nil # the thread of the last run: its posts do not wait
         @timers = []
         @seq = 0
         @key_bindings = []
@@ -225,131 +226,136 @@ module Notcurses
         @stop_requested = false
         @resize_requested = false
         @wake_w = nil
-        @scheduler = nil # Scheduler durante run, se run lo ha installato
-        @tasks = [] # Task di async creati fuori da run: partono all'avvio di run
-        @jobs = {} # Job di background non ancora consegnati: ricevono cancel all'uscita di run
-        @dirty = false # lavoro di un giro non ancora reso
+        @scheduler = nil # Scheduler during run, if run has installed it
+        @tasks = [] # Tasks of async created outside run: they start when run starts
+        @jobs = {} # Jobs of background not delivered yet: they receive cancel when run exits
+        @dirty = false # work of an iteration that is not rendered yet
         @frame = 0.0
         @last_render = 0.0
       end
 
-      # Esegue il ciclo nel thread corrente fino a {#stop}, alla fine
-      # dell'input ({Key::EOF}) o a un Interrupt. Per ricevere Ctrl-C come
-      # Interrupt (con il default no_quit_sighandlers: true del contesto) il
-      # ciclo deve girare nel thread principale. Un'eccezione di un handler
-      # esce da run dopo aver tolto i trap e chiuso il pipe di risveglio. Se
-      # un handler chiude il contesto, run esce alla fine del giro.
+      # Runs the loop in the current thread until {#stop}, the end of the input
+      # ({Key::EOF}) or an Interrupt. To receive Ctrl-C as an Interrupt (with
+      # the default no_quit_sighandlers: true of the context) the loop must run
+      # in the main thread. An exception of a handler propagates out of run
+      # after run has removed the traps and closed the wake-up pipe. If a
+      # handler closes the context, run exits at the end of the iteration.
       #
-      # Tasti di controllo. Di default il terminale consuma Ctrl+S e Ctrl+Q
-      # (controllo di flusso, IXON) e trasforma Ctrl+C, Ctrl+Z e Ctrl+\ in
-      # segnali (ISIG): Ctrl-C fa uscire run con :interrupt. Con
-      # no_flow_control: true Ctrl+S e Ctrl+Q arrivano a {#on_key}; con
-      # no_linesigs: true arrivano Ctrl+C, Ctrl+Z e Ctrl+\, e Ctrl-C non ferma
-      # più il ciclo: serve un tasto di uscita dell'applicazione. run tocca
-      # solo i flag attivi all'avvio e alla fine, anche dopo un'eccezione, li
-      # riattiva: il terminale torna com'era prima di run. Se un handler ha
-      # chiuso il contesto, notcurses ha già ripristinato il terminale e run
-      # non lo tocca. run legge e cambia IXON e ISIG sul terminale da cui
-      # notcurses legge i tasti (stdin se è un tty, altrimenti /dev/tty).
+      # Control keys. By default the terminal consumes Ctrl+S and Ctrl+Q (flow
+      # control, IXON) and turns Ctrl+C, Ctrl+Z and Ctrl+\ into signals (ISIG):
+      # Ctrl-C makes run exit with :interrupt. With no_flow_control: true Ctrl+S
+      # and Ctrl+Q reach {#on_key}; with no_linesigs: true Ctrl+C, Ctrl+Z and
+      # Ctrl+\ reach it, and Ctrl-C no longer stops the loop: the application
+      # needs an exit key of its own. run touches only the flags that are on at
+      # startup, and at the end, even after an exception, it turns them on
+      # again: the terminal goes back to its state before run. If a handler has
+      # closed the context, notcurses has already restored the terminal and run
+      # does not touch it. run reads and changes IXON and ISIG on the terminal
+      # from which notcurses reads the keys (stdin if it is a tty, otherwise
+      # /dev/tty).
       #
-      # Con il protocollo tastiera kitty (Kitty, Ghostty) Ctrl+C arriva come
-      # sequenza e non come byte, e il terminale non alza il segnale. notcurses
-      # lo alzerebbe da un flag suo, che stty non cambia, solo con Ctrl da solo
-      # e anche per la ripetizione e il rilascio: all'avvio run gli toglie
-      # questo compito ({Context#linesigs_disable}, poi rimette ISIG com'era),
-      # se il flag è acceso ({Context#linesigs_flag?}). Durante run un thread
-      # di input del contesto legge i tasti appena arrivano, anche mentre un
-      # handler, un timer o un blocco di {#post} occupa il ciclo. Con ISIG
-      # attivo il thread alza subito lo stesso segnale (SIGINT, SIGSTOP,
-      # SIGQUIT) al processo, una volta per pressione, e il ciclo non consegna
-      # questi tasti (con o senza CapsLock e NumLock, nemmeno ripetizioni e
-      # rilasci). La ripetizione e il rilascio del tasto che ha alzato il
-      # segnale non arrivano nemmeno ai run successivi, anche con no_linesigs,
-      # anche di un altro EventLoop sullo stesso contesto, anche dopo la
-      # pressione di un altro tasto di segnale, anche se l'utente lascia Ctrl
-      # prima del tasto. Lo stesso vale per il Ctrl+C di
-      # xterm con modifyOtherKeys ("\e[27;5;99~"). I byte di controllo (0x03
-      # con intr rimappato, input da una pipe) arrivano invece come tasti,
-      # anche con kitty. run legge ISIG solo all'avvio: stty,
-      # {Context#linesigs_disable} o {Context#linesigs_enable} durante run non
-      # cambiano la scelta ({Context#linesigs_enable} ridà il compito a
-      # notcurses: due segnali per pressione); per i tasti serve no_linesigs.
+      # With the kitty keyboard protocol (Kitty, Ghostty) Ctrl+C arrives as a
+      # sequence and not as a byte, and the terminal does not raise the signal.
+      # notcurses would raise it, from a flag of its own that stty does not
+      # change, only with Ctrl alone and also for the repeat and the release: at
+      # startup run takes this duty away from notcurses
+      # ({Context#linesigs_disable}, then it restores ISIG to its previous
+      # state), if the flag is on ({Context#linesigs_flag?}). During run an
+      # input thread of the context reads the keys as soon as they arrive, even
+      # while a handler, a timer or a block of {#post} occupies the loop. With
+      # ISIG on, the thread immediately raises the same signal (SIGINT, SIGSTOP,
+      # SIGQUIT) in the process, once per press, and the loop does not deliver
+      # these keys (with or without CapsLock and NumLock, and not even the
+      # repeats and the releases). The repeat and the release of the key that
+      # raised the signal do not reach later runs either, even with no_linesigs,
+      # even those of another EventLoop on the same context, even after another
+      # signal key has been pressed, even if the user releases Ctrl before the
+      # key. The same applies to the Ctrl+C of xterm with modifyOtherKeys
+      # ("\e[27;5;99~"). The control bytes (0x03 with a remapped intr, input
+      # from a pipe) arrive as keys instead, also with kitty. run reads ISIG
+      # only at startup: stty, {Context#linesigs_disable} or
+      # {Context#linesigs_enable} during run do not change the choice
+      # ({Context#linesigs_enable} gives the duty back to notcurses: two signals
+      # per press); to receive the keys, no_linesigs is required.
       #
-      # Il thread di input tiene vuota la coda di notcurses (8192 eventi). Due
-      # limiti: il thread ha bisogno del GVL per leggere, quindi un handler che
-      # lo tiene (codice Ruby per un quanto di 100 ms, una chiamata C che non lo
-      # rilascia per tutta la sua durata) ritarda il segnale, e se intanto
-      # arrivano più di 8192 tasti notcurses scarta quelli in più, anche
-      # Ctrl+C, senza segnale; notcurses consegna gli eventi
-      # (+notcurses_getvec+, circa 1,5 µs l'uno) più lentamente di quanto li
-      # mette in coda, quindi anche con il thread libero una raffica lunga può
-      # riempire la coda. Nelle prove su un pty finto, con la macchina scarica,
-      # 10000 tasti in un colpo non hanno perso niente; con altri processi che
-      # occupano la CPU anche il Ctrl+C dopo 10000 tasti si è perso, di rado, e
-      # con 20000-50000 tasti, sotto carico, in circa una corsa su sei.
+      # The input thread keeps the queue of notcurses (8192 events) empty. Two
+      # limits: the thread needs the GVL to read, so a handler that holds it
+      # (Ruby code holds it for a time slice of 100 ms, a C call that does not
+      # release it holds it for its whole duration) delays the signal, and if
+      # more than 8192 keys arrive in the meantime notcurses discards the extra
+      # ones, Ctrl+C included, without a signal; notcurses delivers the events
+      # (+notcurses_getvec+, about 1.5 µs each) more slowly than it queues them,
+      # so even with the thread free a long burst can fill the queue. In the
+      # tests on a fake pty, on an idle machine, 10000 keys in one burst did not
+      # lose anything; with other processes that occupied the CPU even the
+      # Ctrl+C after 10000 keys was lost, rarely, and with 20000-50000 keys,
+      # under load, in about one test run out of six.
       #
-      # Un secondo Ctrl+C (o un'altra eccezione asincrona) mentre run fa
-      # pulizia arriva alla fine della pulizia: run solleva Interrupt invece di
-      # restituire :interrupt, con il terminale, i trap e il thread di input
-      # già a posto. Su Ruby 3.1, 3.2 e 3.3 l'Interrupt di un segnale non si
-      # rimanda: interrompe la pulizia, che ricomincia (i suoi passi sono
-      # idempotenti) e finisce prima che run lo sollevi. Limite di queste
-      # versioni (ICH-539): un secondo segnale consegnato dopo l'interruzione,
-      # prima che la pulizia ricominci, fa uscire run con l'Interrupt e salta
-      # i passi rimasti. Secondo il passo interrotto, i trap di WINCH e CONT
-      # di run restano installati, i pipe di risveglio restano aperti, ISIG o
-      # IXON non tornano com'erano, e {#running?} resta true: un nuovo run
-      # dello stesso ciclo solleva Error, e serve un altro EventLoop. Servono
-      # due segnali, il secondo in pochi passi di codice: nelle prove con 200
-      # segnali a 0,2 ms di distanza la finestra non si è mai vista.
+      # A second Ctrl+C (or another asynchronous exception) while run cleans up
+      # arrives at the end of the cleanup: run raises Interrupt instead of
+      # returning :interrupt, with the terminal, the traps and the input thread
+      # already back in order. On Ruby 3.1, 3.2 and 3.3 the Interrupt of a
+      # signal cannot be deferred: it interrupts the cleanup, which starts again
+      # (its steps are idempotent) and finishes before run raises the Interrupt.
+      # Limit of these versions (ICH-539): a second signal delivered after the
+      # interruption, before the cleanup starts again, makes run exit with the
+      # Interrupt and skips the remaining steps. Depending on the step that was
+      # interrupted, the WINCH and CONT traps of run stay installed, the wake-up
+      # pipes stay open, ISIG or IXON do not go back to their previous state,
+      # and {#running?} stays true: a new run of the same loop raises Error, and
+      # another EventLoop is needed. This takes two signals, the second one
+      # within a few steps of code: in the tests with 200 signals 0.2 ms apart
+      # the window was never seen.
       #
-      # Dopo run il flag di notcurses resta spento: fuori da run un Ctrl+C di
-      # kitty non alza segnali e resta in coda, e il thread di input del run
-      # successivo lo tratta quando lo legge. {Context#linesigs_enable} ridà il compito a notcurses,
-      # con le ripetizioni e i rilasci. Con un contesto che scarta l'input
-      # ({Context#drain_input?}) run non legge i tasti e lascia il compito a
-      # notcurses, che scarta il tasto e alza il segnale. Limiti di notcurses
-      # 3.0.18: senza un terminale (input da una pipe, niente /dev/tty)
-      # linesigs_disable non spegne il flag; con input e output su due
-      # terminali diversi notcurses cambia ISIG su quello di output, run su
-      # quello di input; un Ctrl+C arrivato prima della presa in carico (al
-      # primo run, o dopo {Context#linesigs_enable}) lo alza notcurses, e il
-      # tasto resta in coda: il thread di input lo alza di nuovo, e con
-      # no_linesigs lo consegna a {#on_key}; all'avvio di run un byte 0x03
-      # arrivato nell'istante in cui ISIG è spento è un tasto.
+      # After run the flag of notcurses stays off: outside run a Ctrl+C of kitty
+      # raises no signals and stays in the queue, and the input thread of the
+      # next run handles it when it reads it. {Context#linesigs_enable} gives
+      # the duty back to notcurses, with the repeats and the releases. With a
+      # context that discards the input ({Context#drain_input?}) run does not
+      # read the keys and leaves the duty to notcurses, which discards the key
+      # and raises the signal. Limits of notcurses 3.0.18: without a terminal
+      # (input from a pipe, no /dev/tty) linesigs_disable does not turn the flag
+      # off; with input and output on two different terminals notcurses changes
+      # ISIG on the output one, run on the input one; for a Ctrl+C that arrived
+      # before run took over the duty (at the first run, or after
+      # {Context#linesigs_enable}) notcurses raises the signal, and the key
+      # stays in the queue: the input thread raises the signal again, while with
+      # no_linesigs it delivers the key to {#on_key}; when run starts, a 0x03
+      # byte that arrives at the moment in which ISIG is off is a key.
       #
-      # Fiber scheduler. run installa lo scheduler dei task (vedi la classe)
-      # e lo toglie alla fine. Con un task ancora pronto (che ha ceduto il
-      # ciclo, o è appena stato sbloccato) il ciclo rende al massimo max_fps
-      # volte al secondo; quando sta per attendere, o per uscire, rende subito.
-      # Uno scheduler di un'altra libreria già attivo nel thread (per esempio
-      # dentro +Async { }+) fa sollevare Error. Un run in un handler di un altro
-      # run usa lo scheduler di quello: i suoi task restano fermi fino alla
-      # fine del run annidato, e i task avviati dal run annidato non avanzano
-      # finché il run annidato non esce e restano vivi fino all'uscita del run
-      # esterno. Chiamato da un Fiber non bloccante, run esegue il ciclo in un
-      # contesto bloccante; su Ruby 3.1 è un Fiber nuovo, e gli handler non
-      # vedono i valori locali al Fiber (+Thread.current[:x]+).
-      # Un'eccezione che un task non gestisce, anche nel suo ensure all'uscita,
-      # esce da run come quella di un handler.
+      # Fiber scheduler. run installs the scheduler of the tasks (see the class)
+      # and removes it at the end. With a task that is still ready (it has
+      # yielded to the loop, or has just been unblocked) the loop renders at
+      # most max_fps times per second; when it is about to wait, or to exit, it
+      # renders at once. A scheduler of another library that is already active
+      # in the thread (for example inside +Async { }+) makes run raise Error. A
+      # run in a handler of another run uses the scheduler of that run: the
+      # tasks of the outer run stay stopped until the end of the nested run, and
+      # the tasks started by the nested run do not advance until the nested run
+      # exits, and stay alive until the outer run exits. Called from a
+      # non-blocking Fiber, run runs the loop in a blocking context; on Ruby 3.1
+      # this is a new Fiber, and the handlers do not see the Fiber-local values
+      # (+Thread.current[:x]+). An exception that a task does not handle, also
+      # in its ensure at the exit, propagates out of run like the exception of a
+      # handler.
       #
-      # @param no_flow_control [Boolean] disattiva IXON durante run
-      # @param no_linesigs [Boolean] disattiva ISIG durante run
+      # @param no_flow_control [Boolean] turns IXON off during run
+      # @param no_linesigs [Boolean] turns ISIG off during run
       #   ({Context#linesigs_disable})
-      # @param max_fps [Numeric] render al secondo, al massimo, con un task
-      #   ancora pronto: un numero finito maggiore di 0
-      # @return [Symbol] :stop, :eof o :interrupt
-      # @raise [Error] se il ciclo è già in esecuzione, o se nel thread è attivo
-      #   il Fiber scheduler di un'altra libreria
-      # @raise [ClosedError] se il contesto è chiuso
-      # @raise [ContextError] se il terminale rifiuta il cambio di IXON o ISIG;
-      #   un errore del ripristino finale non sostituisce l'eccezione di un
-      #   handler, che resta quella sollevata
-      # @raise [TypeError] se no_flow_control o no_linesigs non è un Boolean, o
-      #   max_fps non è un numero
-      # @raise [ArgumentError] se max_fps non è un numero finito maggiore di 0
-      # @raise [Exception] l'eccezione di un handler, di un timer, di un blocco
-      #   di {#post}, di un task o di un job di {#background}
+      # @param max_fps [Numeric] maximum number of renders per second with a
+      #   task that is still ready: a finite number greater than 0
+      # @return [Symbol] :stop, :eof or :interrupt
+      # @raise [Error] if the loop is already running, or if the Fiber scheduler
+      #   of another library is active in the thread
+      # @raise [ClosedError] if the context is closed
+      # @raise [ContextError] if the terminal rejects the change of IXON or
+      #   ISIG; an error of the final restore does not replace the exception of
+      #   a handler, which stays the one that is raised
+      # @raise [TypeError] if no_flow_control or no_linesigs is not a Boolean,
+      #   or max_fps is not a number
+      # @raise [ArgumentError] if max_fps is not a finite number greater than 0
+      # @raise [Exception] the exception of a handler, of a timer, of a block of
+      #   {#post}, of a task or of a job of {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
         no_flow_control = Util.bool!(no_flow_control, "no_flow_control")
         no_linesigs = Util.bool!(no_linesigs, "no_linesigs")
@@ -370,48 +376,52 @@ module Notcurses
         ixon = false
         linesigs = false
         filter = nil
-        # qui e non nell'ensure: fra l'ingresso nell'ensure e il begin protetto un Interrupt salterebbe la pulizia
+        # here and not in the ensure: between the entry into the ensure and the protected begin an Interrupt would skip
+        # the cleanup
         pending = nil
         interrupted = nil
         task_error = nil
         done = false
         begin
           ixon = @context.flow_control_disable if no_flow_control
-          # senza ISIG noto linesigs? solleva: con no_linesigs come prima, senza il ciclo non alza segnali
+          # linesigs? raises an error if ISIG is not known: with no_linesigs this happens as before, without it the loop
+          # raises no signals
           isig = (no_linesigs || !FFI::ISIG.nil?) && @context.linesigs?
           if FFI::ISIG && !@context.drain_input?
             if @context.linesigs_flag?
-              # notcurses alza i segnali dei tasti kitty e xterm da un flag suo, che stty non cambia, anche per
-              # ripetizioni e rilasci (in.c:506): solo linesigs_disable lo spegne, insieme a ISIG
-              linesigs = isig # da qui ISIG può restare spento: restore_terminal lo riaccende
+              # notcurses raises the signals of the kitty and xterm keys from a flag of its own, which stty does not
+              # change, also for repeats and releases (in.c:506): only linesigs_disable turns it off, together with ISIG
+              linesigs = isig # from here ISIG can stay off: restore_terminal turns it on again
               @context.linesigs_disable
               if isig && !no_linesigs
                 @context.isig_enable
                 linesigs = false
               end
             elsif no_linesigs && isig
-              # flag già spento: linesigs_disable scriverebbe un avviso (in.c:2841), basta ISIG
+              # flag already off: linesigs_disable would write a warning (in.c:2841), ISIG is enough
               linesigs = true
               @context.isig_disable
             end
           elsif no_linesigs && isig
-            # con drain_input notcurses scarta i tasti senza metterli in coda (in.c:518): il segnale resta suo
+            # with drain_input notcurses discards the keys without queuing them (in.c:518): the signal stays its duty
             @context.linesigs_disable
             linesigs = true
           end
           @line_signals = isig && !no_linesigs
           wake_r, @wake_w = IO.pipe
-          # prima del thread di input: il SIGINT di un Ctrl+C già in coda non deve arrivare fra i due trap
+          # before the input thread: the SIGINT of a Ctrl+C that is already in the queue must not arrive between the two
+          # traps
           if @context.no_winch_sighandler?
             @old_winch = Signal.trap("WINCH") { resize_signal }
-            # lo stesso flag toglie anche il gestore di SIGCONT di notcurses: dopo fg serve un refresh
+            # the same flag also removes the SIGCONT handler of notcurses: after fg a refresh is needed
             @old_cont = Signal.trap("CONT") { resize_signal }
             winch = true
           end
-          # il thread di input del contesto legge i tasti e alza i segnali appena arrivano, anche con il
-          # ciclo occupato; @input diventa leggibile quando ci sono eventi da consegnare
+          # the input thread of the context reads the keys and raises the signals as soon as they arrive, even with the
+          # loop busy; @input becomes readable when there are events to deliver
           unless @context.drain_input?
-            # il filtro esiste prima dell'avvio: l'ensure lo toglie anche se un Interrupt arriva prima di @input
+            # the filter exists before the start: the ensure removes it even if an Interrupt arrives before @input is
+            # set
             filter = ->(input) { line_signal(input) }
             @input = @context.input_reader_start(SignalIds.new(@context.held_signal_keys), &filter)
           end
@@ -419,35 +429,37 @@ module Notcurses
           @dims = @context.dims
           render_frame
           @frame = frame
-          # un run annidato usa lo scheduler del run esterno
+          # a nested run uses the scheduler of the outer run
           Fiber.set_scheduler(@scheduler = Scheduler.new(self)) unless outer
-          # gli handler girano sul Fiber del ciclo, che deve essere bloccante: sleep e I/O non passano dallo scheduler
+          # the handlers run on the Fiber of the loop, which must be blocking: sleep and I/O do not go through the
+          # scheduler
           Util.blocking { cycle([@input, wake_r].compact, wake_r) }
           @reason
         rescue Interrupt
           :interrupt
         rescue Exception => e # rubocop:disable Lint/RescueException
-          # l'eccezione con cui run esce: nell'ensure $! è anche quella di un rescue esterno che chiama run
+          # the exception with which run exits: in the ensure $! is also the exception of an outer rescue that calls run
           pending = e
           raise
         ensure
           begin
-            # un secondo Ctrl+C (o un'altra eccezione asincrona) arriva dopo la pulizia, non a metà
+            # a second Ctrl+C (or another asynchronous exception) arrives after the cleanup, not halfway through it
             Thread.handle_interrupt(Object => :never) do
-              # per primo: i passi seguenti (join del thread di input) girano senza scheduler, anche fuori da
-              # Util.blocking; close ferma i task in attesa, e gli ensure dei task girano con il contesto aperto
+              # first of all: the next steps (join of the input thread) run without a scheduler, also outside
+              # Util.blocking; close stops the waiting tasks, and the ensure clauses of the tasks run with the context
+              # open
               if @scheduler
                 Fiber.set_scheduler(nil)
                 task_error ||= @scheduler.failure
                 @scheduler = nil
               end
-              # anche con il risultato già nella coda di post: il blocco non arriva più
+              # even with the result already in the queue of post: the block is no longer called
               @jobs.each_key(&:cancel)
               @jobs.clear
-              # da qui il thread di input non alza più segnali
+              # from here the input thread raises no more signals
               stopped = @context.input_reader_stop(filter) if filter
               interrupted ||= stopped
-              # nil vorrebbe dire IGNORE, che i processi figli erediterebbero
+              # nil would mean IGNORE, which the child processes would inherit
               if winch
                 Signal.trap("WINCH", @old_winch || "SYSTEM_DEFAULT")
                 Signal.trap("CONT", @old_cont || "SYSTEM_DEFAULT")
@@ -462,8 +474,8 @@ module Notcurses
               done = true
             end
           rescue SignalException => e
-            # su Ruby 3.1, 3.2 e 3.3 handle_interrupt non rimanda l'Interrupt di un segnale: la pulizia, fatta di passi
-            # idempotenti, ricomincia
+            # on Ruby 3.1, 3.2 and 3.3 handle_interrupt does not defer the Interrupt of a signal: the cleanup, made of
+            # idempotent steps, starts again
             interrupted ||= e
             retry unless done
           end
@@ -472,10 +484,10 @@ module Notcurses
         end
       end
 
-      # Chiede a {#run} di uscire alla fine del giro, senza consegnare altri
-      # eventi: restituisce :stop. Si può chiamare da qualsiasi thread e da un
-      # gestore +trap+. Chiamato quando run non gira, vale per il run
-      # successivo, che esce dopo il render iniziale.
+      # Asks {#run} to exit at the end of the iteration, without delivering
+      # other events: run returns :stop. It can be called from any thread and
+      # from a +trap+ handler. If it is called while run is not in progress, it
+      # applies to the next run, which exits after the initial render.
       #
       # @return [self]
       def stop
@@ -484,32 +496,33 @@ module Notcurses
         self
       end
 
-      # Esegue il blocco nel thread del ciclo, al giro successivo, nell'ordine
-      # di arrivo. Si può chiamare da qualsiasi thread e da un gestore +trap+.
-      # Un blocco aggiunto quando run non gira aspetta il run successivo.
+      # Runs the block in the thread of the loop, in the next iteration, in
+      # order of arrival. It can be called from any thread and from a +trap+
+      # handler. A block added while run is not in progress waits for the next
+      # run.
       #
-      # Senza queue_limit ({#initialize}) la coda non ha limite: un produttore
-      # più veloce del ciclo la fa crescere. Con queue_limit e la coda piena,
-      # post da un altro thread attende che il ciclo tolga un blocco, anche
-      # quando run non gira (fino al run successivo); un Thread#kill durante
-      # l'attesa lascia la coda com'era. Dal thread del ciclo (handler, timer,
-      # blocchi di post, task di {#async}, gestori +trap+ del thread che
-      # esegue run) post non attende, perché solo quel thread svuota la coda:
-      # con la coda piena accoda oltre il limite. Il thread del ciclo è quello
-      # dell'ultimo run, anche dopo la sua fine; prima del primo run non c'è, e
-      # un thread che riempie la coda prima di chiamare run si blocca nel post
-      # che attende. In un gestore +trap+ post non attende mai, in qualunque
-      # thread giri run: lì un'attesa non si fermerebbe nemmeno con Ctrl+C.
-      # Con la coda piena accoda oltre il limite; per scartare il blocco, nel
-      # trap usa {#try_post}. Anche il risultato di un job di {#background}
-      # entra oltre il limite, un blocco per job. Mentre arrivano blocchi
-      # oltre il limite, un altro thread che attende può accodare per un
-      # momento oltre il limite anche lui: la coda torna al limite quando il
-      # ciclo toglie quei blocchi.
+      # Without queue_limit ({#initialize}) the queue has no limit: a producer
+      # faster than the loop makes it grow. With queue_limit and the queue full,
+      # post from another thread waits for the loop to remove a block, even
+      # while run is not in progress (until the next run); a Thread#kill during
+      # the wait leaves the queue as it was. From the thread of the loop
+      # (handlers, timers, blocks of post, tasks of {#async}, +trap+ handlers of
+      # the thread that runs run) post does not wait, because only that thread
+      # empties the queue: with the queue full it queues beyond the limit. The
+      # thread of the loop is the one of the last run, even after that run has
+      # ended; before the first run there is none, and a thread that fills the
+      # queue before it calls run hangs in the post that waits. In a +trap+
+      # handler post never waits, whatever thread run is in: there not even
+      # Ctrl+C would stop a wait. With the queue full it queues beyond the
+      # limit; to discard the block, use {#try_post} in the trap. The result of
+      # a job of {#background} also enters beyond the limit, one block per job.
+      # While blocks arrive beyond the limit, another thread that waits can also
+      # queue beyond the limit for a moment: the queue goes back to the limit
+      # when the loop removes those blocks.
       #
-      # @yield blocco da eseguire nel thread del ciclo
+      # @yield block to run in the thread of the loop
       # @return [self]
-      # @raise [ArgumentError] senza blocco
+      # @raise [ArgumentError] without a block
       def post(&block)
         raise ArgumentError, "post: serve un blocco" unless block
 
@@ -518,14 +531,14 @@ module Notcurses
         self
       end
 
-      # Come {#post}, ma non attende mai: con queue_limit ({#initialize}) e la
-      # coda piena non accoda il blocco, anche dal thread del ciclo. Si può
-      # chiamare da qualsiasi thread e da un gestore +trap+.
+      # Like {#post}, but it never waits: with queue_limit ({#initialize}) and
+      # the queue full it does not queue the block, not even from the thread of
+      # the loop. It can be called from any thread and from a +trap+ handler.
       #
-      # @yield blocco da eseguire nel thread del ciclo
-      # @return [Boolean] true se il blocco è in coda, false se la coda è
-      #   piena; senza queue_limit sempre true
-      # @raise [ArgumentError] senza blocco
+      # @yield block to run in the thread of the loop
+      # @return [Boolean] true if the block is in the queue, false if the queue
+      #   is full; without queue_limit always true
+      # @raise [ArgumentError] without a block
       def try_post(&block)
         raise ArgumentError, "try_post: serve un blocco" unless block
         return false unless enqueue(block, :try)
@@ -534,12 +547,12 @@ module Notcurses
         true
       end
 
-      # Come {#post}, ma con la coda piena accoda sempre oltre il limite: per
-      # il thread di consegna dei job di {#background}, uno per processo, che
-      # non deve attendere sulla coda di un ciclo e fermare gli altri cicli.
-      # Un blocco in più per job, e i job partono dal thread del ciclo.
+      # Like {#post}, but with the queue full it always queues beyond the limit:
+      # for the delivery thread of the jobs of {#background}, one per process,
+      # which must not wait on the queue of one loop and stop the other loops.
+      # One extra block per job, and the jobs start from the thread of the loop.
       #
-      # @yield blocco da eseguire nel thread del ciclo
+      # @yield block to run in the thread of the loop
       # @return [void]
       # @api private
       def post_result(&block)
@@ -547,19 +560,20 @@ module Notcurses
         wake
       end
 
-      # Crea un {Task}: il blocco gira in un Fiber dello scheduler di {#run},
-      # e attende I/O, +sleep+, Queue, Mutex e +Timeout.timeout+ senza fermare
-      # il ciclo. Durante run il blocco parte subito, fino alla prima attesa;
-      # fuori da run parte all'avvio del run successivo. Come +Fiber.schedule+:
-      # chiamato da un Fiber che un handler riprende con resume (per esempio
-      # +Enumerator#next+), il blocco parte al giro successivo.
+      # Creates a {Task}: the block runs in a Fiber of the scheduler of {#run},
+      # and waits for I/O, +sleep+, Queue, Mutex and +Timeout.timeout+ without
+      # stopping the loop. During run the block starts at once and runs until
+      # its first wait; outside run it starts when the next run starts. Like
+      # +Fiber.schedule+: called from a Fiber that a handler resumes with resume
+      # (for example +Enumerator#next+), the block starts in the next iteration.
       #
-      # @yieldparam task [Task] il task
+      # @yieldparam task [Task] the task
       # @return [Task]
-      # @raise [ArgumentError] senza blocco
-      # @raise [Error] durante run, da un thread diverso da quello del ciclo
-      # @raise [Exception] l'eccezione che il blocco solleva prima della prima
-      #   attesa
+      # @raise [ArgumentError] without a block
+      # @raise [Error] during run, from a thread other than the thread of the
+      #   loop
+      # @raise [Exception] the exception that the block raises before its first
+      #   wait
       def async(&block)
         raise ArgumentError, "async: serve un blocco" unless block
 
@@ -572,94 +586,94 @@ module Notcurses
         task
       end
 
-      # Esegue job.call(*args) in un Ractor e passa il risultato al blocco,
-      # nel thread del ciclo, tramite la coda di {#post} (ICH-608); con
-      # queue_limit ({#initialize}) il risultato entra anche nella coda piena,
-      # oltre il limite, un blocco per job. Il ciclo continua a
-      # consegnare eventi mentre il job calcola: un calcolo di qualche
-      # centinaio di ms in un handler, o in un Thread, ritarda ogni tasto
-      # di altrettanto. Il wrapper e notcurses restano nel Ractor principale:
-      # il job fa solo calcolo su dati Ruby e restituisce dati Ruby, per
-      # esempio pixel RGBA che il blocco disegna con {Visual.from_rgba} o
-      # {Visual.blit_rgba}. Chiamato fuori da run, il job parte subito, e il
-      # risultato arriva al run successivo.
+      # Runs job.call(*args) in a Ractor and passes the result to the block, in
+      # the thread of the loop, through the queue of {#post} (ICH-608); with
+      # queue_limit ({#initialize}) the result also enters a full queue, beyond
+      # the limit, one block per job. The loop continues to deliver events while
+      # the job computes: a computation of a few hundred ms in a handler, or in
+      # a Thread, delays each key by the same time. The wrapper and notcurses
+      # stay in the main Ractor: the job only computes on Ruby data and returns
+      # Ruby data, for example RGBA pixels that the block draws with
+      # {Visual.from_rgba} or {Visual.blit_rgba}. Called outside run, the job
+      # starts at once, and the result arrives in the next run.
       #
-      # Il job. Un oggetto condivisibile fra Ractor che risponde a call, di
-      # solito un modulo con +self.call+: una lambda del programma non va,
-      # perché il suo self (main) non è condivisibile. Il job può usare le
-      # librerie caricate prima nel Ractor principale, ma non le costanti che
-      # non sono frozen (Ractor::IsolationError), e su Ruby 3.1 non può
-      # chiamare +require+.
+      # The job. An object that is shareable between Ractors and responds to
+      # call, usually a module with +self.call+: a lambda of the program does
+      # not work, because its self (main) is not shareable. The job can use the
+      # libraries loaded earlier in the main Ractor, but not the constants that
+      # are not frozen (Ractor::IsolationError), and on Ruby 3.1 it cannot call
+      # +require+.
       #
-      # Gli argomenti. Un argomento non condivisibile viene copiato qui, nel
-      # thread del ciclo, che resta fermo per la copia: 59-92 ms per un Array
-      # di 200 000 String nelle prove. Un input grande va passato frozen (per
-      # esempio con +Ractor.make_shareable+), e allora non si copia. Un
-      # argomento che non si può copiare (per esempio un Proc) fa sollevare
-      # qui.
+      # The arguments. An argument that is not shareable is copied here, in the
+      # thread of the loop, which stays stopped during the copy: 59-92 ms for an
+      # Array of 200,000 Strings in the tests. A large input must be passed
+      # frozen (for example with +Ractor.make_shareable+), and then it is not
+      # copied. An argument that cannot be copied (for example a Proc) makes
+      # this call raise.
       #
-      # Il risultato. Non si copia: è il valore finale del Ractor del job, e
-      # arriva al blocco com'è, anche con un Proc dentro (ICH-619). Un Thread,
-      # un IO, un Mutex o un oggetto con memoria nativa (per esempio un
-      # FFI::MemoryPointer) nel risultato non sono supportati: appartengono al
-      # Ractor del job, che è finito. Nelle prove, 5 per caso su Ruby 3.1.7,
-      # 3.4.12 e 4.0.7, il thread del ciclo si è fermato al massimo 16 ms
-      # mentre un job creava e consegnava 200 000 String, e 2 ms con 16 MB di
-      # String o 1 000 000 di Float (con la copia di prima, fino a 62 ms).
+      # The result. It is not copied: it is the final value of the Ractor of the
+      # job, and it reaches the block as it is, even with a Proc inside
+      # (ICH-619). A Thread, an IO, a Mutex or an object with native memory (for
+      # example an FFI::MemoryPointer) in the result are not supported: they
+      # belong to the Ractor of the job, which has ended. In the tests, 5 per
+      # case on Ruby 3.1.7, 3.4.12 and 4.0.7, the thread of the loop stopped for
+      # at most 16 ms while a job created and delivered 200,000 Strings, and for
+      # 2 ms with 16 MB of String data or 1,000,000 Floats (with the copy of the
+      # earlier implementation, up to 62 ms).
       #
-      # Gli errori. Uno StandardError del job arriva a on_error:, nel thread
-      # del ciclo, com'è: con la sua classe e il backtrace del job, anche un
-      # NoMethodError. Senza on_error:, e per le altre eccezioni, esce da
-      # {#run} come quella di un handler. Un'eccezione del blocco o di
-      # on_error: esce da {#run}.
+      # The errors. A StandardError of the job reaches on_error:, in the thread
+      # of the loop, as it is: with its class and the backtrace of the job, even
+      # a NoMethodError. Without on_error:, and for the other exceptions, it
+      # propagates out of {#run} like the exception of a handler. An exception
+      # of the block or of on_error: propagates out of {#run}.
       #
-      # La cancellazione. Dopo {Job#cancel} non arrivano né il blocco né
-      # on_error:, anche se il risultato è già in coda. Il calcolo si ferma
-      # solo se il job controlla {Job.cancelled?}. All'uscita di {#run} ogni
-      # job non ancora consegnato riceve {Job#cancel}; run non attende i
-      # Ractor, e un job che non controlla {Job.cancelled?} gira fino alla
-      # fine, o fino all'uscita del processo. Un background che esce con
-      # un'eccezione (per esempio un Ctrl+C durante la copia degli argomenti)
-      # annulla subito il suo job, che può essere già partito.
+      # The cancellation. After {Job#cancel} neither the block nor on_error: is
+      # called, even if the result is already in the queue. The computation
+      # stops only if the job checks {Job.cancelled?}. When {#run} exits, each
+      # job not delivered yet receives {Job#cancel}; run does not wait for the
+      # Ractors, and a job that does not check {Job.cancelled?} runs to its end,
+      # or until the process exits. A background call that exits with an
+      # exception (for example a Ctrl+C during the copy of the arguments)
+      # cancels its job at once, and the job may have started already.
       #
-      # La consegna. Un solo thread per processo consegna i risultati di
-      # tutti i job: il job scrive il suo id in un pipe, e il thread prende il
-      # valore finale del Ractor con +take+ (Ruby 3.x) o +value+ (Ruby 4.0),
-      # senza attendere messaggi di Ractor. Su Ruby 3.x il thread lo prende
-      # quando il Ractor del job è finito: due thread dello stesso Ractor che
-      # attendono insieme un Ractor si bloccano, e così l'applicazione può
-      # attendere i suoi Ractor (+take+, +value+, +Ractor.select+,
-      # +Ractor.receive+) anche mentre i job consegnano. Un thread lasciato
-      # vivo dal job ritarda la fine del suo Ractor: su Ruby 3.x il risultato
-      # di quel job arriva lo stesso, dopo circa 1 s, e intanto gli altri job
-      # consegnano. Nel figlio di +fork+ il primo
-      # background riparte con un pipe e un thread suoi, e i job del padre non
-      # arrivano al figlio.
+      # The delivery. A single thread per process delivers the results of all
+      # the jobs: the job writes its id in a pipe, and the thread takes the
+      # final value of the Ractor with +take+ (Ruby 3.x) or +value+ (Ruby 4.0),
+      # without waiting for Ractor messages. On Ruby 3.x the thread takes it
+      # when the Ractor of the job has ended, because two threads of the same
+      # Ractor that wait for a Ractor at the same time hang: in this way the
+      # application can wait for its own Ractors (+take+, +value+,
+      # +Ractor.select+, +Ractor.receive+) even while the jobs deliver. A thread
+      # that the job leaves alive delays the end of its Ractor: on Ruby 3.x the
+      # result of that job arrives anyway, after about 1 s, and in the meantime
+      # the other jobs deliver. In the child of +fork+ the first background
+      # starts again with a pipe and a thread of its own, and the jobs of the
+      # parent do not reach the child.
       #
-      # Limite di Ruby 3.3 e 3.4. Con molti job al lavoro, un'attesa di
-      # Ractor dell'applicazione (+take+, +value+, +Ractor.select+,
-      # +Ractor.receive+) può bloccare il processo intero, per un difetto di
-      # Ruby nell'attesa dei Ractor: nelle prove, con 8 job per 20 volte, 300
-      # String per risultato e un thread che attende di continuo un suo
-      # Ractor, 3 esecuzioni su 30 su Ruby 3.3.13 e 1 su 30 su 3.4.12, mai su
-      # Ruby 3.1.7, 3.2.11 e 4.0.7. background stesso non attende
-      # Ractor: prima di ICH-619 il suo thread di consegna, fermo in
-      # +Ractor.receive+, bloccava così il processo circa un'esecuzione su
-      # quattro con 8 job per 20 volte e 300 String per risultato.
+      # Limit of Ruby 3.3 and 3.4. With many jobs at work, a Ractor wait of the
+      # application (+take+, +value+, +Ractor.select+, +Ractor.receive+) can
+      # hang the whole process, because of a Ruby defect in the wait for
+      # Ractors: in the tests, with 8 jobs 20 times, 300 Strings per result and
+      # a thread that continuously waits for a Ractor of its own, 3 runs out of
+      # 30 on Ruby 3.3.13 and 1 out of 30 on 3.4.12, never on Ruby 3.1.7, 3.2.11
+      # and 4.0.7. background itself does not wait for Ractors: before ICH-619
+      # its delivery thread, stopped in +Ractor.receive+, hung the process in
+      # this way in about one run out of four with 8 jobs 20 times and 300
+      # Strings per result.
       #
-      # Le prestazioni. Le misure dello studio ICH-601, con 4 job su 4 core:
-      # la latenza dei tasti migliora su tutte le versioni (mediana da 188-442
-      # ms a 0,1-8,4 ms), mentre il tempo totale dipende dalla versione: su
-      # Ruby 3.x un carico che crea molti oggetti può essere più lento del
-      # calcolo in serie (fino a 0,70x), su Ruby 4.0 i carichi provati vanno
-      # da 1,75x a 3,09x più veloci. Un job che crea Array molto grandi
-      # (+unpack+ e +pack+ di milioni di byte) ferma anche il thread del
-      # ciclo, per decine di ms.
+      # The performance. The measurements of the study ICH-601, with 4 jobs on 4
+      # cores: the latency of the keys improves on all the versions (median from
+      # 188-442 ms to 0.1-8.4 ms), while the total time depends on the version:
+      # on Ruby 3.x a workload that creates many objects can be slower than the
+      # serial computation (down to 0.70x), on Ruby 4.0 the tested workloads are
+      # from 1.75x to 3.09x faster. A job that creates very large Arrays
+      # (+unpack+ and +pack+ of millions of bytes) also stops the thread of the
+      # loop, for tens of ms.
       #
-      # Il primo Ractor del processo scriverebbe un warning «experimental» su
-      # stderr, cioè sullo schermo: background spegne la categoria
-      # +Warning[:experimental]+ intorno a ogni +Ractor.new+, e per quel momento
-      # un altro thread non vede i suoi warning sperimentali.
+      # The first Ractor of the process would write an "experimental" warning to
+      # stderr, that is, on the screen: background turns off the category
+      # +Warning[:experimental]+ around each +Ractor.new+, and for that moment
+      # another thread does not see its own experimental warnings.
       #
       # @example
       #   module Histogram
@@ -667,25 +681,26 @@ module Notcurses
       #   end
       #
       #   job = app.background(Histogram, File.binread(path).freeze,
-      #                        on_error: ->(e) { log.append("errore: #{e.message}\n") }) do |counts|
-      #     log.append("#{counts.size} byte diversi\n")
+      #                        on_error: ->(e) { log.append("error: #{e.message}\n") }) do |counts|
+      #     log.append("#{counts.size} different bytes\n")
       #   end
       #   app.on_key('c') { job.cancel }
       #
-      # @param job [#call] oggetto condivisibile fra Ractor, di solito un
-      #   modulo con +self.call+
-      # @param args [Array] argomenti di job.call: si copiano, salvo quelli
-      #   condivisibili
-      # @param on_error [#call, nil] riceve lo StandardError del job, nel
-      #   thread del ciclo
-      # @yieldparam result [Object] il valore di job.call(*args)
+      # @param job [#call] object shareable between Ractors, usually a module
+      #   with +self.call+
+      # @param args [Array] arguments of job.call: they are copied, except the
+      #   shareable ones
+      # @param on_error [#call, nil] receives the StandardError of the job, in
+      #   the thread of the loop
+      # @yieldparam result [Object] the value of job.call(*args)
       # @return [Job]
-      # @raise [ArgumentError] senza blocco, o se job non risponde a call o
-      #   non è condivisibile
-      # @raise [TypeError] se on_error non risponde a call
-      # @raise [Error] durante run, da un thread diverso da quello del ciclo
-      # @raise [Exception] l'errore di +Ractor.new+, per esempio un argomento
-      #   che non si può copiare
+      # @raise [ArgumentError] without a block, or if job does not respond to
+      #   call or is not shareable
+      # @raise [TypeError] if on_error does not respond to call
+      # @raise [Error] during run, from a thread other than the thread of the
+      #   loop
+      # @raise [Exception] the error of +Ractor.new+, for example an argument
+      #   that cannot be copied
       def background(job, *args, on_error: nil, &block)
         raise ArgumentError, "background: serve un blocco" unless block
         unless job.respond_to?(:call) && Ractor.shareable?(job)
@@ -697,36 +712,38 @@ module Notcurses
           raise Error, "EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }"
         end
 
-        # il job entra fra quelli del ciclo prima di partire; se l'avvio esce con un'eccezione, Job.start lo annulla e lo
-        # toglie
+        # the job joins the jobs of the loop before it starts; if the start exits with an exception, Job.start cancels
+        # the job and removes it
         Job.start(self, job, args, block, on_error) { |started| @jobs[started] = true }
       end
 
-      # Esegue il blocco una volta, dopo seconds secondi (dal thread del ciclo).
+      # Runs the block once, in the thread of the loop, after the given number
+      # of seconds.
       #
-      # @param seconds [Numeric] attesa, >= 0
-      # @yieldparam timer [Timer] il timer
+      # @param seconds [Numeric] wait, >= 0
+      # @yieldparam timer [Timer] the timer
       # @return [Timer]
-      # @raise [ArgumentError] senza blocco, o se seconds è negativo o non finito
-      # @raise [TypeError] se seconds non è un numero
+      # @raise [ArgumentError] without a block, or if seconds is negative or not
+      #   finite
+      # @raise [TypeError] if seconds is not a number
       def after(seconds, &block)
         raise ArgumentError, "after: serve un blocco" unless block
 
         add_timer(Util.float!(seconds, "seconds", 0.0..), nil, block)
       end
 
-      # Esegue il blocco ogni seconds secondi (dal thread del ciclo). Se il
-      # ciclo è in ritardo di più di un intervallo, le esecuzioni perse non
-      # vengono recuperate. Un'eccezione del blocco esce da {#run}, e il timer
-      # resta programmato: scatta ancora nel run successivo, fino a
-      # {Timer#cancel}.
+      # Runs the block in the thread of the loop, each time the given number of
+      # seconds has passed. If the loop is late by more than one interval, the
+      # missed executions are not made up for. An exception of the block
+      # propagates out of {#run}, and the timer stays scheduled: it fires again
+      # in the next run, until {Timer#cancel}.
       #
-      # @param seconds [Numeric] intervallo, > 0
-      # @yieldparam timer [Timer] il timer (per esempio per {Timer#cancel})
+      # @param seconds [Numeric] interval, > 0
+      # @yieldparam timer [Timer] the timer (for example for {Timer#cancel})
       # @return [Timer]
-      # @raise [ArgumentError] senza blocco, o se seconds non è un numero
-      #   finito maggiore di 0
-      # @raise [TypeError] se seconds non è un numero
+      # @raise [ArgumentError] without a block, or if seconds is not a finite
+      #   number greater than 0
+      # @raise [TypeError] if seconds is not a number
       def every(seconds, &block)
         raise ArgumentError, "every: serve un blocco" unless block
 
@@ -736,63 +753,64 @@ module Notcurses
         add_timer(interval, interval, block)
       end
 
-      # Tasto globale: il blocco riceve l'evento quando nessun altro lo
-      # consuma (in {App}: dopo il componente con il focus e i suoi
-      # contenitori). Vale il primo tasto registrato che corrisponde, e
-      # l'evento risulta consumato.
+      # Global key: the block receives the event when nobody else consumes it
+      # (in {App}: after the component with the focus and its containers). The
+      # first registered key that matches applies, and the event counts as
+      # consumed.
       #
-      # Corrispondenza: solo pressioni e ripetizioni (non i rilasci né il
-      # mouse); Ctrl, Alt e Shift come chiesti, CapsLock e NumLock ignorati,
-      # Meta, Super e Hyper assenti. Con ctrl: true una lettera ASCII vale
-      # anche maiuscola: notcurses consegna Ctrl+c come 'C' con Ctrl. Un
-      # carattere stampabile corrisponde al carattere digitato
-      # ({Input#eff_text}, per esempio '!' per Shift+1), quindi Shift non conta
-      # (è già nel carattere, per esempio 'Q'); conta per gli altri codici,
-      # come {Key::TAB} (Shift+Tab).
+      # Matching: only presses and repeats (not the releases or the mouse);
+      # Ctrl, Alt and Shift as requested, CapsLock and NumLock ignored, Meta,
+      # Super and Hyper absent. With ctrl: true an ASCII letter also matches in
+      # uppercase: notcurses delivers Ctrl+c as 'C' with Ctrl. A printable
+      # character matches the typed character ({Input#eff_text}, for example '!'
+      # for Shift+1), so Shift does not count (it is already in the character,
+      # for example 'Q'); it counts for the other codes, like {Key::TAB}
+      # (Shift+Tab).
       #
-      # Limite del protocollo tastiera kitty (Kitty, Ghostty): Alt o Ctrl con
-      # Shift e un simbolo arrivano come il tasto senza Shift e senza testo
-      # (Alt+Shift+1 è "\e[49;4u", con eff_text "1"), quindi
-      # on_key('!', alt: true) corrisponde solo sui terminali classici.
+      # Limit of the kitty keyboard protocol (Kitty, Ghostty): Alt or Ctrl with
+      # Shift and a symbol arrive as the key without Shift and without text
+      # (Alt+Shift+1 is "\e[49;4u", with eff_text "1"), so on_key('!', alt:
+      # true) matches only on the classic terminals.
       #
-      # Tasti di controllo: notcurses 3.0.18 toglie al terminale solo ECHO,
-      # ICANON e ICRNL, quindi di default Ctrl+C, Ctrl+Z e Ctrl+\ restano
-      # segnali (ISIG) e Ctrl+S e Ctrl+Q restano il controllo di flusso (IXON):
-      # non arrivano qui. Arrivano con {#run}(no_flow_control: true) per
-      # Ctrl+S e Ctrl+Q e con {#run}(no_linesigs: true) per Ctrl+C, Ctrl+Z e
-      # Ctrl+\. Vale anche con il protocollo kitty, dove CapsLock e NumLock si
-      # aggiungono ai modificatori: {#run} li alza come segnali (vedi {#run}).
-      # {#dispatch} di un evento costruito li consegna sempre.
+      # Control keys: notcurses 3.0.18 turns off only ECHO, ICANON and ICRNL in
+      # the terminal, so by default Ctrl+C, Ctrl+Z and Ctrl+\ stay signals
+      # (ISIG) and Ctrl+S and Ctrl+Q stay the flow control (IXON): they do not
+      # arrive here. They arrive with {#run}(no_flow_control: true) for Ctrl+S
+      # and Ctrl+Q and with {#run}(no_linesigs: true) for Ctrl+C, Ctrl+Z and
+      # Ctrl+\. This also applies with the kitty protocol, where CapsLock and
+      # NumLock are added to the modifiers: {#run} raises these keys as signals
+      # (see {#run}). {#dispatch} of a constructed event always delivers them.
       #
-      # @param key [String, Integer] un carattere (String di un codepoint) o
-      #   un codice: codepoint o costante {Key}
-      # @param ctrl [Boolean] con Ctrl
-      # @param alt [Boolean] con Alt
-      # @param shift [Boolean] con Shift (solo per i codici non stampabili)
-      # @yieldparam input [Input] l'evento
+      # @param key [String, Integer] a character (a String of one codepoint) or
+      #   a code: a codepoint or a {Key} constant
+      # @param ctrl [Boolean] with Ctrl
+      # @param alt [Boolean] with Alt
+      # @param shift [Boolean] with Shift (only for the codes that are not
+      #   printable)
+      # @yieldparam input [Input] the event
       # @return [self]
-      # @raise [ArgumentError] senza blocco, o con una String che non è un
-      #   solo codepoint
-      # @raise [TypeError] se key non è String né Integer, o un'opzione non è
-      #   un Boolean
+      # @raise [ArgumentError] without a block, or with a String that is not a
+      #   single codepoint
+      # @raise [TypeError] if key is neither a String nor an Integer, or an
+      #   option is not a Boolean
       def on_key(key, ctrl: false, alt: false, shift: false, &block)
         raise ArgumentError, "on_key: serve un blocco" unless block
 
         id = key_id(key)
         ctrl = Util.bool!(ctrl, "ctrl")
-        id -= 0x20 if ctrl && id.between?(0x61, 0x7a) # 'a'..'z': notcurses li consegna in maiuscolo con Ctrl
+        id -= 0x20 if ctrl && id.between?(0x61, 0x7a) # 'a'..'z': notcurses delivers them in uppercase with Ctrl
         @key_bindings << [id, ctrl, Util.bool!(alt, "alt"), Util.bool!(shift, "shift"), block]
         self
       end
 
-      # Handler dell'input che nessuno ha consumato (né un componente, né
-      # {#on_key}, né la navigazione del focus di {App}). Tutti gli handler
-      # vengono chiamati, nell'ordine di registrazione; il valore del blocco
-      # non conta.
+      # Handler of the input that nobody has consumed (neither a component, nor
+      # {#on_key}, nor the focus navigation of {App}). All the handlers are
+      # called, in order of registration; the value of the block does not
+      # matter.
       #
-      # @yieldparam input [Input] l'evento
+      # @yieldparam input [Input] the event
       # @return [self]
-      # @raise [ArgumentError] senza blocco
+      # @raise [ArgumentError] without a block
       def on_input(&block)
         raise ArgumentError, "on_input: serve un blocco" unless block
 
@@ -800,13 +818,13 @@ module Notcurses
         self
       end
 
-      # Handler del resize del terminale, chiamati quando le dimensioni
-      # cambiano (in {App} dopo il layout dei componenti).
+      # Handlers of the terminal resize, called when the size changes (in {App},
+      # after the layout of the components).
       #
-      # @yieldparam rows [Integer] righe dell'area di rendering
-      # @yieldparam cols [Integer] colonne dell'area di rendering
+      # @yieldparam rows [Integer] rows of the rendering area
+      # @yieldparam cols [Integer] columns of the rendering area
       # @return [self]
-      # @raise [ArgumentError] senza blocco
+      # @raise [ArgumentError] without a block
       def on_resize(&block)
         raise ArgumentError, "on_resize: serve un blocco" unless block
 
@@ -814,15 +832,15 @@ module Notcurses
         self
       end
 
-      # Consegna un evento come se arrivasse dal terminale: prima {#on_key},
-      # poi, se nessun tasto corrisponde, gli handler di {#on_input}. Serve per
-      # gli eventi costruiti con {Input.synthesize} e nei test. {Key::EOF} e
-      # {Key::RESIZE} li gestisce solo {#run}.
+      # Delivers an event as if it came from the terminal: first {#on_key},
+      # then, if no key matches, the handlers of {#on_input}. It is meant for
+      # the events constructed with {Input.synthesize} and for tests. Only
+      # {#run} handles {Key::EOF} and {Key::RESIZE}.
       #
       # @param input [Input]
-      # @return [Boolean] true se un tasto di {#on_key} ha consumato l'evento
-      # @raise [TypeError] se input non è un Input
-      # @raise [Exception] l'eccezione di un handler
+      # @return [Boolean] true if a key of {#on_key} has consumed the event
+      # @raise [TypeError] if input is not an Input
+      # @raise [Exception] the exception of a handler
       def dispatch(input)
         input!(input)
         return true if key_binding(input)
@@ -831,10 +849,10 @@ module Notcurses
         false
       end
 
-      # @return [Boolean] true durante {#run}
+      # @return [Boolean] true during {#run}
       def running? = @running
 
-      # Inserisce un timer nella lista, per scadenza e poi per creazione.
+      # Inserts a timer in the list, by deadline and then by creation.
       #
       # @param timer [Timer]
       # @return [Timer] timer
@@ -847,11 +865,11 @@ module Notcurses
         timer
       end
 
-      # Timer interno del Fiber scheduler di run: la scadenza di un'attesa di
-      # un task. Non conta come lavoro del giro.
+      # Internal timer of the Fiber scheduler of run: the deadline of a wait of
+      # a task. It does not count as work of the iteration.
       #
-      # @param seconds [Float] attesa, >= 0
-      # @yield il blocco, nel thread del ciclo
+      # @param seconds [Float] wait, >= 0
+      # @yield the block, in the thread of the loop
       # @return [Timer]
       # @api private
       def add_internal_timer(seconds, &block)
@@ -859,9 +877,9 @@ module Notcurses
         schedule(Timer.new(clock + seconds, nil, @seq, block, internal: true))
       end
 
-      # Ferma timer e lo toglie dalla lista: un task che attende con un
-      # timeout e riparte prima lascerebbe altrimenti un timer fermo nella
-      # lista per ogni attesa, fino alla scadenza.
+      # Stops timer and removes it from the list: otherwise a task that waits
+      # with a timeout and resumes earlier would leave a stopped timer in the
+      # list for each wait, until the deadline.
       #
       # @param timer [Timer]
       # @return [nil]
@@ -875,7 +893,7 @@ module Notcurses
         nil
       end
 
-      # Toglie job dai job aperti: il suo risultato è arrivato al ciclo.
+      # Removes job from the open jobs: its result has reached the loop.
       #
       # @param job [Job]
       # @return [void]
@@ -884,22 +902,23 @@ module Notcurses
         @jobs.delete(job)
       end
 
-      # Sveglia il ciclo: un byte sul pipe di risveglio. Da qualsiasi thread e
-      # dai gestori +trap+; senza run non fa niente.
+      # Wakes up the loop: one byte on the wake-up pipe. From any thread and
+      # from the +trap+ handlers; without run it does nothing.
       #
       # @return [void]
       # @api private
       def wake
         @wake_w&.write_nonblock("\0", exception: false)
       rescue IOError, Errno::EPIPE
-        nil # pipe chiuso da run in un altro thread: il ciclo è finito
+        nil # pipe closed by run in another thread: the loop has ended
       end
 
       private
 
       def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-      # @return [Float] secondi fra due render con un task ancora pronto
+      # @return [Float] seconds between two renders with a task that is still
+      #   ready
       def frame_interval(max_fps)
         fps = Util.float!(max_fps, "max_fps")
         raise ArgumentError, "max_fps = #{max_fps}: serve un numero maggiore di 0" unless fps.positive?
@@ -907,20 +926,20 @@ module Notcurses
         1.0 / fps
       end
 
-      # I giri di run, nel Fiber bloccante del ciclo. Il primo giro non attende:
-      # il run precedente può aver lasciato eventi nella coda di notcurses con il
-      # pipe di prontezza già vuoto.
+      # The iterations of run, in the blocking Fiber of the loop. The first
+      # iteration does not wait: the previous run may have left events in the
+      # queue of notcurses with the readiness pipe already empty.
       def cycle(watched, wake_r)
         @scheduler&.loop_fiber = Fiber.current
-        @tasks.shift.start until @tasks.empty? # dal Fiber del ciclo: ogni task parte subito
+        @tasks.shift.start until @tasks.empty? # from the Fiber of the loop: each task starts at once
         wait = false
         until @stop_requested
-          # prima di select_timeout: un IO chiuso rende pronto il task
+          # before select_timeout: a closed IO makes the task ready
           readers, writers, priority = @scheduler ? @scheduler.io_sets : Scheduler::NO_IO
           begin
             ready = IO.select(readers.empty? ? watched : watched + readers, writers, priority, wait ? select_timeout : 0)
           rescue IOError
-            # un altro thread ha chiuso l'IO di un task durante IO.select: il giro dopo io_sets lo trova chiuso
+            # another thread has closed the IO of a task during IO.select: in the next iteration io_sets finds it closed
             raise unless [readers, writers, priority].any? { |ios| ios.any?(&:closed?) }
 
             ready = nil
@@ -931,12 +950,12 @@ module Notcurses
         end
       end
 
-      # @raise [TypeError] se input non è un Input
+      # @raise [TypeError] if input is not an Input
       def input!(input)
         raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
       end
 
-      # @return [Integer] il codice di key
+      # @return [Integer] the code of key
       def key_id(key)
         case key
         when Integer then Util.uint32!(key, "key")
@@ -953,17 +972,18 @@ module Notcurses
         schedule(Timer.new(clock + delay, interval, @seq, block))
       end
 
-      # Gestore di trap('WINCH') e trap('CONT'): solo un flag e un byte sul pipe.
+      # Handler of trap('WINCH') and trap('CONT'): only a flag and a byte on the
+      # pipe.
       def resize_signal
         @resize_requested = true
         wake
       end
 
-      # Riattiva IXON e ISIG tolti da run, tentando entrambi; il flag dei
-      # segnali di notcurses resta spento (vedi {#run}), salvo con drain_input.
-      # Con il contesto chiuso notcurses_stop ha già ripristinato il terminale
-      # di prima dell'init. Un errore non sostituisce pending, l'eccezione che
-      # sta uscendo da run.
+      # Turns on again the IXON and ISIG flags that run has turned off, trying
+      # both; the signal flag of notcurses stays off (see {#run}), except with
+      # drain_input. With the context closed, notcurses_stop has already
+      # restored the terminal as it was before the init. An error does not
+      # replace pending, the exception that is propagating out of run.
       def restore_terminal(ixon, linesigs, pending)
         return if @context.closed?
 
@@ -983,27 +1003,28 @@ module Notcurses
         raise error if error && !pending
       end
 
-      # true se post gira in un gestore trap: lì Ruby rinvia gli altri
-      # segnali, e un'attesa non si fermerebbe nemmeno con Ctrl+C. Ruby non ha
-      # un'API per saperlo: Mutex#lock solleva ThreadError in un trap, e un
-      # Mutex nuovo non è mai conteso. Solleva anche in un finalizer che il GC
-      # esegue con la stessa maschera dei trap (non sempre: dipende da come
-      # Ruby lo esegue), dove i segnali sono rinviati allo stesso modo: lì
-      # post accoda oltre il limite. I gestori girano nel thread principale:
-      # negli altri thread, e senza limite, nessuna sonda.
+      # true if post runs in a trap handler: there Ruby defers the other
+      # signals, and not even Ctrl+C would stop a wait. Ruby has no API to know
+      # this: Mutex#lock raises ThreadError in a trap, and a new Mutex is never
+      # contended. It also raises in a finalizer that the GC runs with the same
+      # mask as the traps (not always: it depends on how Ruby runs it), where
+      # the signals are deferred in the same way: there post queues beyond the
+      # limit. The handlers run in the main thread: in the other threads, and
+      # without a limit, there is no probe.
       def trap_context?
         @queue_limit && Thread.current.equal?(Thread.main) && Mutex.new.synchronize { false }
       rescue ThreadError
         true
       end
 
-      # Accoda un blocco di post. Con il limite: :wait attende un posto, :try
-      # restituisce false con la coda piena, :over allarga la coda di un posto
-      # (dal thread del ciclo, ma anche dal thread di consegna dei job). Solo
-      # run_posted riporta max verso il limite: niente contatori a parte,
-      # che un trap o un kill fra due passi lascerebbero incoerenti.
+      # Queues a block of post. With the limit: :wait waits for a slot, :try
+      # returns false with the queue full, :over widens the queue by one slot
+      # (from the thread of the loop, but also from the delivery thread of the
+      # jobs). Only run_posted brings max back toward the limit: there are no
+      # separate counters, which a trap or a kill between two steps would leave
+      # inconsistent.
       #
-      # @return [Boolean] false solo per :try con la coda piena
+      # @return [Boolean] false only for :try with the queue full
       def enqueue(block, mode)
         if @queue_limit.nil? || mode == :wait
           @queue.push(block)
@@ -1011,7 +1032,7 @@ module Notcurses
           @queue.push(block, true)
         end
         true
-      rescue ThreadError # coda piena; un altro thread può prendere il posto nuovo prima di questo push
+      rescue ThreadError # queue full; another thread can take the new slot before this push
         return false if mode == :try
 
         @queue.max += 1
@@ -1025,10 +1046,10 @@ module Notcurses
         end
       end
 
-      # Timeout di IO.select: 0 con blocchi in coda, un resize da applicare o
-      # un task pronto, nil senza timer. Al massimo un giorno: oltre time_t
-      # IO.select solleva RangeError (after(Float::MAX)); il ciclo si sveglia,
-      # non trova timer scaduti e riattende.
+      # Timeout of IO.select: 0 with blocks in the queue, a resize to apply or a
+      # ready task, nil without timers. At most one day: beyond time_t IO.select
+      # raises RangeError (after(Float::MAX)); the loop wakes up, finds no
+      # expired timers and waits again.
       def select_timeout
         return 0 if @resize_requested || !@queue.empty? || @scheduler&.ready?
 
@@ -1038,8 +1059,8 @@ module Notcurses
 
       def live? = !@stop_requested && !@context.closed?
 
-      # @param ready [Array(Array<IO>, Array<IO>, Array<IO>), nil] il risultato
-      #   di IO.select, per i task che attendono un IO
+      # @param ready [Array(Array<IO>, Array<IO>, Array<IO>), nil] the result of
+      #   IO.select, for the tasks that wait on an IO
       def step(ready = nil)
         worked = false
         worked |= handle_resize(refresh: true) if @resize_requested && live?
@@ -1052,13 +1073,13 @@ module Notcurses
         else
           ran = @scheduler&.ran!
           @dirty = true if worked || ran
-          # con un task ancora pronto il giro successivo non attende: al massimo un render ogni @frame secondi
+          # with a task that is still ready the next iteration does not wait: at most one render every @frame seconds
           throttled = !@stop_requested && @scheduler&.ready? && clock - @last_render < @frame
           render_frame if @dirty && !throttled
         end
       end
 
-      # @return [Boolean] true se ha consegnato almeno un evento
+      # @return [Boolean] true if it has delivered at least one event
       def read_input
         worked = false
         while live? && (input = @context.get(timeout: 0))
@@ -1068,28 +1089,28 @@ module Notcurses
             @reason = :eof
             @stop_requested = true
           when Key::RESIZE then handle_resize(refresh: true)
-          else dispatch(input) # i tasti di segnale li ha già scartati il thread di input (line_signal)
+          else dispatch(input) # the input thread has already discarded the signal keys (line_signal)
           end
         end
         worked
       end
 
-      # Solo i blocchi in coda all'inizio del passo.
+      # Only the blocks that are in the queue at the start of the step.
       def run_posted
         count = @queue.size
         count.times do
           break unless live?
 
-          # prima del pop: la coda allargata dai post del thread del ciclo torna verso il limite senza svegliare
-          # un produttore in attesa
+          # before the pop: the queue widened by the posts of the thread of the loop goes back toward the limit without
+          # waking up a waiting producer
           @queue.max -= 1 if @queue_limit && @queue.max > @queue_limit
           @queue.pop(true).call
         end
         count.positive?
       end
 
-      # Solo i timer scaduti e già creati all'inizio del passo: un timer
-      # creato o riprogrammato qui scade dopo.
+      # Only the timers that have expired and already exist at the start of the
+      # step: a timer created or rescheduled here expires later.
       def run_timers
         now = clock
         limit = @seq
@@ -1098,11 +1119,11 @@ module Notcurses
           @timers.shift
           next unless timer.active?
 
-          worked = true unless timer.internal? # il task ripartito conta da sé (Scheduler#ran!)
+          worked = true unless timer.internal? # the resumed task counts by itself (Scheduler#ran!)
           begin
             timer.fire
           ensure
-            # anche se il blocco solleva: un every attivo resta programmato
+            # even if the block raises: an active every stays scheduled
             reschedule(timer) if timer.interval && timer.active?
           end
         end
@@ -1112,17 +1133,17 @@ module Notcurses
       def reschedule(timer)
         now = clock
         timer.deadline += timer.interval
-        timer.deadline = now + timer.interval if timer.deadline <= now # niente raffiche dopo un ritardo
+        timer.deadline = now + timer.interval if timer.deadline <= now # no bursts after a delay
         schedule(timer)
       end
 
-      # @return [Boolean] true se le dimensioni sono cambiate
+      # @return [Boolean] true if the size has changed
       def handle_resize(refresh:)
         @resize_requested = false
         begin
           dims = refresh ? @context.refresh : @context.dims
         rescue TerminalTooSmallError
-          return false # frame saltato: il resize che riallarga il terminale torna qui
+          return false # skipped frame: the resize that makes the terminal large enough again comes back here
         end
         return false if dims == @dims
 
@@ -1131,7 +1152,7 @@ module Notcurses
         true
       end
 
-      # Nuove dimensioni: {App} vi aggiunge il layout.
+      # New size: {App} adds the layout here.
       def resized(rows, cols)
         @resize_handlers.each { |handler| handler.call(rows, cols) }
       end
@@ -1140,17 +1161,17 @@ module Notcurses
         begin
           @context.render
           @dirty = false
-          # resize non segnalato (prima di run, o con il gestore di notcurses): lo applica il giro successivo
+          # resize that was not signaled (before run, or with the handler of notcurses): the next iteration applies it
           @resize_requested = true if @context.dims != @dims
         rescue TerminalTooSmallError
-          # frame saltato (ICH-816): resta da disegnare anche al primo render di run, prima del ciclo. Senza
-          # @resize_requested, che toglierebbe l'attesa a ogni giro
+          # skipped frame (ICH-816): it is still to be drawn, also at the first render of run, before the loop. Without
+          # @resize_requested, which would remove the wait from each iteration
           @dirty = true
         end
-        @last_render = clock # anche per un frame saltato: max_fps limita pure i tentativi
+        @last_render = clock # also for a skipped frame: max_fps limits the attempts too
       end
 
-      # @return [Boolean] true se un tasto di on_key ha consumato l'evento
+      # @return [Boolean] true if a key of on_key has consumed the event
       def key_binding(input)
         return false if input.release? || input.mouse?
 
@@ -1164,27 +1185,26 @@ module Notcurses
       def key_match?((id, ctrl, alt, shift, _block), input)
         mods = input.modifiers
         return false unless mods.nobits?(MOD_OTHER) && mods.anybits?(MOD_CTRL) == ctrl && mods.anybits?(MOD_ALT) == alt
-        # un carattere vale per il testo digitato: con il protocollo kitty id è il tasto senza Shift
+        # a character matches the typed text: with the kitty protocol id is the key without Shift
         return (input.eff_text.empty? ? input.id : input.eff_text.ord) == id if printable?(id)
 
         input.id == id && mods.anybits?(MOD_SHIFT) == shift
       end
 
-      # Filtro del thread di input ({Context#input_reader_start}), chiamato in
-      # quel thread per gli eventi con un id di SignalIds: alza il segnale
-      # appena il tasto arriva, una volta per pressione, anche con CapsLock o
-      # NumLock (protocollo kitty) e con il ciclo occupato. run ha tolto il
-      # compito a notcurses 3.0.18, che lo alzerebbe solo con Ctrl da solo e
-      # anche per ripetizioni e rilasci (in.c:506). Con ISIG attivo questi
-      # tasti non vengono consegnati.
-      # Un byte classico non è un segnale: notcurses controlla Ctrl prima di
-      # trasformare 0x03 in 'C' (in.c:539), e il campo ctrl della struct resta
-      # falso (anche con kitty, che lo fa :press). La ripetizione e il rilascio
-      # del tasto che ha alzato il segnale non arrivano nemmeno ai run dopo,
-      # anche senza Ctrl (l'utente lascia Ctrl prima del tasto): il tasto resta
-      # in {Context#held_signal_keys} fino al suo rilascio o a una sua nuova
-      # pressione, con o senza Ctrl.
-      # @return [Boolean] true se l'evento va scartato
+      # Filter of the input thread ({Context#input_reader_start}), called in
+      # that thread for the events with an id of SignalIds: it raises the signal
+      # as soon as the key arrives, once per press, also with CapsLock or
+      # NumLock (kitty protocol) and with the loop busy. run has taken this duty
+      # away from notcurses 3.0.18, which would raise the signal only with Ctrl
+      # alone and also for repeats and releases (in.c:506). With ISIG on, these
+      # keys are not delivered. A classic byte is not a signal: notcurses checks
+      # Ctrl before it turns 0x03 into 'C' (in.c:539), and the ctrl field of the
+      # struct stays false (also with kitty, which makes it :press). The repeat
+      # and the release of the key that raised the signal do not reach the later
+      # runs either, even without Ctrl (the user releases Ctrl before the key):
+      # the key stays in {Context#held_signal_keys} until its release or until
+      # it is pressed again, with or without Ctrl.
+      # @return [Boolean] true if the event must be discarded
       def line_signal(input)
         key = SIGNAL_KEYS[input.id]
         return false unless key
@@ -1199,8 +1219,8 @@ module Notcurses
         return false unless @line_signals && input.ctrl_field? && (input.modifiers & ~MOD_LOCKS) == MOD_CTRL
 
         if input.press?
-          held[key] = true # prima del segnale: il thread principale lo gestisce subito, anche con un altro run
-          # raise() come notcurses: pid 0 colpirebbe anche il gruppo (i figli di Subprocess)
+          held[key] = true # before the signal: the main thread handles it at once, even with another run
+          # like raise() in notcurses: pid 0 would also hit the group (the children of Subprocess)
           Process.kill(LINE_SIGNALS[key], Process.pid)
         end
         true

@@ -3,154 +3,158 @@
 # frozen_string_literal: true
 
 module Notcurses
-  # Operazioni del wrapper in corso nel processo e chiusure fisiche in attesa.
+  # Wrapper operations in progress in the process, and physical closes that are
+  # waiting.
   #
-  # Un close di {Context} o {Direct} chiamato mentre un'operazione del
-  # wrapper usa i puntatori C (da un gestore +trap+ che poi torna al codice
-  # interrotto, o da un altro thread durante una chiamata C senza GVL) segna
-  # subito la radice chiusa per le chiamate nuove, ma rinvia lo stop: lo
-  # esegue l'ultima operazione che esce, nel suo thread. Lo stesso vale per
-  # +ncvisual_destroy+ di un {Visual#close} chiamato dentro un'operazione del
-  # thread corrente (un gestore +trap+, vedi {running_here?}), e per quello
-  # che l'uscita di un metodo di {Visual} su un visual chiuso durante il
-  # metodo esegue dentro la sua operazione o dentro un'altra operazione del
-  # thread (ICH-668, ICH-682). Il contatore è unico per il processo perché
-  # notcurses ammette un solo contesto.
+  # A close of {Context} or {Direct} called while a wrapper operation uses the C
+  # pointers (from a +trap+ handler that then returns to the interrupted code,
+  # or from another thread during a C call without the GVL) marks the root
+  # closed for new calls at once, but defers the stop: the last operation that
+  # exits runs it, in its own thread. The same applies to the +ncvisual_destroy+
+  # of a {Visual#close} called inside an operation of the current thread (a
+  # +trap+ handler, see {running_here?}), and to what the exit of a {Visual}
+  # method does, on a visual closed during the method, inside its own operation
+  # or inside another operation of the thread (ICH-668, ICH-682). There is a
+  # single counter for the process because notcurses allows only one context.
   #
-  # Un oggetto è in coda al massimo una volta ({defer}); un close ripetuto, o
-  # l'hook at_exit, rimette in coda una chiusura che un'eccezione asincrona ha
-  # tolto dalla coda, e +release_native!+ esegue la chiusura una volta sola.
+  # An object is in the queue at most once ({defer}); a repeated close, or the
+  # at_exit hook, queues again a close that an asynchronous exception has
+  # removed from the queue, and +release_native!+ runs the close only once.
   #
-  # Gli oggetti che il contesto possiede ({Plane#close}, {Plane#family_destroy},
-  # {Widget#close}) usano una seconda coda, +@later+ (ICH-540): chiamati da un
-  # gestore +trap+ che ha interrotto un'operazione ({deferral} :fiber), mettono
-  # in coda la loro forma immediata ({later}, +close_now+ e
-  # +family_destroy_now+), che il thread principale esegue all'uscita
-  # dell'operazione più esterna del Fiber interrotto (un Enumerator può
-  # sospendere un Fiber dentro un'operazione mentre gli altri Fiber del thread
-  # ne aprono e chiudono altre). La forma immediata non si rimette in coda,
-  # anche se gira dentro un altro gestore. Fino ad allora l'oggetto resta
-  # aperto: non c'è uno stato a metà da annullare se l'operazione interrotta
-  # distrugge lo stesso oggetto, perché la chiamata rieseguita ricontrolla se
-  # l'oggetto è chiuso.
+  # The objects that the context owns ({Plane#close}, {Plane#family_destroy},
+  # {Widget#close}) use a second queue, +@later+ (ICH-540): when they are called
+  # from a +trap+ handler that has interrupted an operation ({deferral} :fiber),
+  # they queue their immediate form ({later}, +close_now+ and
+  # +family_destroy_now+), which the main thread runs at the exit of the
+  # outermost operation of the interrupted Fiber (an Enumerator can suspend a
+  # Fiber inside an operation while the other Fibers of the thread open and
+  # close others). The immediate form does not queue itself again, even if it
+  # runs inside another handler. Until then the object stays open: there is no
+  # half-done state to undo if the interrupted operation destroys the same
+  # object, because the call, when it runs, checks again whether the object is
+  # closed.
   #
-  # Chi non ha l'operazione in corso sulla sua pila non può usare +@later+: un
-  # Fiber o un thread creato dal gestore, un gestore a riposo mentre un altro
-  # thread è in un'operazione, un thread non principale ({deferral} :idle,
-  # ICH-725). La forma immediata va allora nella prima coda come {IdleJob}
-  # ({defer_idle}), e gira quando nessuna operazione è in corso nel processo,
-  # nel thread la cui uscita svuota le operazioni; fino ad allora l'oggetto
-  # resta aperto. Un IdleJob aspetta le chiamate di +@later+ ancora in attesa,
-  # resta in coda finché non ha finito, e il suo errore è un avviso.
+  # Code that does not have the operation in progress on its own stack cannot
+  # use +@later+: a Fiber or a thread created by the handler, an idle handler
+  # while another thread is in an operation, a thread that is not the main one
+  # ({deferral} :idle, ICH-725). The immediate form then goes into the first
+  # queue as an {IdleJob} ({defer_idle}), and runs when no operation is in
+  # progress in the process, in the thread whose exit empties the operations;
+  # until then the object stays open. An IdleJob waits for the +@later+ calls
+  # that are still pending, stays in the queue until it has finished, and its
+  # error is a warning.
   #
-  # Nessun lock. Ogni aggiornamento è una sola chiamata C (+<<+ e +pop+ di un
-  # Array per le operazioni in corso, +[]=+ e +shift+ di un Hash per identità
-  # per la coda), che né un gestore trap né un cambio di thread interrompono a
-  # metà: con un intero e <tt>+= 1</tt>, su Ruby 3.1 un aggiornamento si
-  # perdeva fra il thread principale e il lettore di un {Subprocess} fermato
-  # con Thread#kill. Chi chiude scrive lo stato di chiusura e la coda prima di
-  # leggere le operazioni in corso; chi esce toglie la sua prima di leggere la
-  # coda: almeno uno dei due vede l'altro, e +shift+ dà ogni voce della coda a
-  # uno solo.
+  # No locks. Each update is a single C call (+<<+ and +pop+ of an Array for the
+  # operations in progress, +[]=+ and +shift+ of an identity Hash for the
+  # queue), which neither a trap handler nor a thread switch interrupts halfway:
+  # with an integer and <tt>+= 1</tt>, on Ruby 3.1 an update was lost between
+  # the main thread and the reader of a {Subprocess} stopped with Thread#kill.
+  # The code that closes writes the closed state and the queue before it reads
+  # the operations in progress; the code that exits removes its own operation
+  # before it reads the queue: at least one of the two sees the other, and
+  # +shift+ gives each entry of the queue to only one of them.
   #
-  # == Porta esclusiva (ICH-609)
+  # == Exclusive gate (ICH-609)
   #
-  # Due chiamate C del wrapper non si sovrappongono perché tengono il GVL.
-  # Una chiamata che lo rilascia per aspettare il terminale (la scrittura del
-  # frame) passa da {exclusive}: rilascia il GVL solo se nessun altro thread è
-  # dentro un'operazione del wrapper, e intanto chi entra in {run} da un altro
-  # thread aspetta all'ingresso. Le operazioni che tengono il GVL si alternano
-  # come prima: il wrapper non serializza i metodi.
+  # Two C calls of the wrapper do not overlap because they hold the GVL. A call
+  # that releases it to wait for the terminal (the write of the frame) goes
+  # through {exclusive}: it releases the GVL only if no other thread is inside a
+  # wrapper operation, and meanwhile any other thread that enters {run} waits at
+  # the entry. The operations that hold the GVL alternate as before: the wrapper
+  # does not serialize the methods.
   #
-  # Stato, accanto alle operazioni e alla coda:
-  # - +@gate+: un Mutex preso solo con +try_lock+. Dice chi può scrivere
-  #   +@exclusive+; nessuno lo aspetta, quindi una porta occupata fa tenere il
-  #   GVL alla chiamata, non ferma nessuno.
-  # - +@exclusive+: il Thread dentro una chiamata senza GVL, o nil. Lo legge
-  #   ogni {run}: è l'unico costo sul percorso veloce.
-  # - +@waiting+: un elemento per ogni thread fermo all'ingresso.
-  # - +@handing+: un elemento per ogni thread che, alla fine della sua
-  #   chiamata senza GVL, cede il GVL a chi aspetta (+hand_off+). La sua
-  #   operazione resta in +@ops+, perché continua dopo (una scrittura per EGC
-  #   usa ancora il puntatore del piano), ma chi prende la porta non la
-  #   conta (review della PR #51).
+  # State, next to the operations and the queue:
+  # - +@gate+: a Mutex taken only with +try_lock+. It says who can write
+  #   +@exclusive+; nobody waits for it, so a busy gate makes the call hold the
+  #   GVL and does not stop anyone.
+  # - +@exclusive+: the Thread inside a call without the GVL, or nil. Each {run}
+  #   reads it: it is the only cost on the fast path.
+  # - +@waiting+: one element for each thread stopped at the entry.
+  # - +@handing+: one element for each thread that, at the end of its call
+  #   without the GVL, hands the GVL over to the threads that wait (+hand_off+).
+  #   Its operation stays in +@ops+, because it continues afterwards (a write by
+  #   EGC still uses the pointer of the plane), but the thread that takes the
+  #   gate does not count it (review of PR #51).
   #
-  # Protocollo, con gli stessi passi indivisibili del contatore. Chi entra in
-  # {run} scrive la sua operazione, poi legge +@exclusive+: se è di un altro
-  # thread toglie la sua operazione, aspetta e ricomincia. Chi vuole
-  # l'esclusiva è già dentro una {run}: prende +@gate+, scrive +@exclusive+,
-  # poi conta le operazioni; con la sola sua rilascia il GVL, altrimenti
-  # libera la porta e tiene il GVL. Almeno uno dei due vede l'altro: mentre
-  # un thread è nel C senza GVL nessun altro thread è nel corpo di una {run}.
+  # Protocol, with the same indivisible steps as the counter. A thread that
+  # enters {run} writes its operation, then reads +@exclusive+: if it belongs to
+  # another thread, it removes its operation, waits and starts again. A thread
+  # that wants the exclusive access is already inside a {run}: it takes +@gate+,
+  # writes +@exclusive+, then counts the operations; if its own is the only one
+  # it releases the GVL, otherwise it frees the gate and holds the GVL. At least
+  # one of the two sees the other: while a thread is in the C code without the
+  # GVL, no other thread is in the body of a {run}.
   #
-  # Il proprietario è il Thread, non il Fiber: un callback interno del
-  # wrapper (:marginalized, :placewithin) chiamato dal C dentro la chiamata
-  # esclusiva rientra in {run} dallo stesso thread e passa, anche su Ruby
-  # 3.1, dove {Util.blocking} lo esegue in un Fiber nuovo. Un callback
-  # dell'utente non gira mai a porta chiusa (veto di {exclusive}): potrebbe
-  # aspettare un altro thread che usa il wrapper. Chi
-  # aspetta usa +sleep+, che funziona anche in un gestore +trap+ (Mutex#lock
-  # lì solleva ThreadError), e non è un'operazione in corso: non impedisce
-  # l'esclusiva del render successivo e non rinvia la chiusura del contesto,
-  # salvo il thread che aspetta dentro +hand_off+: la sua operazione resta in
-  # corso e rinvia la chiusura (+@handing+).
-  # Un figlio creato con +fork+ (Process._fork) riparte con la porta vuota: il
-  # thread che la teneva nel figlio non esiste.
+  # The owner is the Thread, not the Fiber: an internal callback of the wrapper
+  # (:marginalized, :placewithin) called by the C code inside the exclusive call
+  # re-enters {run} from the same thread and passes, also on Ruby 3.1, where
+  # {Util.blocking} runs it in a new Fiber. A user callback never runs with the
+  # gate closed (veto of {exclusive}): it could wait for another thread that
+  # uses the wrapper. The threads that wait use +sleep+, which also works in a
+  # +trap+ handler (Mutex#lock raises ThreadError there), and they do not count
+  # as an operation in progress: they do not prevent the exclusive access of the
+  # next render and do not defer the close of the context, except for the thread
+  # that waits inside +hand_off+: its operation stays in progress and defers the
+  # close (+@handing+). A child created with +fork+ (Process._fork) starts again
+  # with an empty gate: the thread that held it does not exist in the child.
   #
-  # Le misure sono in benchmark/gvl/ (studio ICH-602): run.rb per le pause
-  # degli altri thread, facts.rb con i contatori di gate.rb per la porta.
+  # The measurements are in benchmark/gvl/ (study ICH-602): run.rb for the
+  # pauses of the other threads, facts.rb with the counters of gate.rb for the
+  # gate.
   #
   # @api private
   module Guard
-    # Ogni quanti secondi chi aspetta all'ingresso rilegge la porta.
+    # How often, in seconds, a thread that waits at the entry reads the gate
+    # again.
     WAIT_STEP_S = 0.0002
-    # Per quanti secondi al più il thread esclusivo, alla fine della
-    # chiamata, cede il GVL a chi ha aspettato: senza, in un ciclo di render
-    # stretto chi aspetta non entra mai.
+    # For how many seconds at most the exclusive thread, at the end of the call,
+    # hands the GVL over to the threads that have waited: without this, in a
+    # tight render loop the threads that wait never get in.
     HAND_OFF_S = 0.002
     HAND_OFF_STEP_S = 0.0001
-    # Chiave locale al Fiber (Thread#[]): nel Fiber bloccante nuovo di
-    # {blocking} (Ruby 3.1 con uno scheduler) il Fiber dell'operazione, la
-    # cui run non è sulla pila del Fiber nuovo.
+    # Fiber-local key (Thread#[]): in the new blocking Fiber of {blocking} (Ruby
+    # 3.1 with a scheduler), the Fiber of the operation, whose run is not on the
+    # stack of the new Fiber.
     OP_FIBER = :notcurses_guard_op_fiber
     private_constant :WAIT_STEP_S, :HAND_OFF_S, :HAND_OFF_STEP_S, :OP_FIBER
 
-    # rubocop:disable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable -- stato del
-    # processo, aggiornato senza punti di interruzione
-    @ops = [] # un elemento per operazione in corso
-    @pending = {}.compare_by_identity # chiusure in coda, in ordine di arrivo: oggetto => true
+    # rubocop:disable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable -- state of the
+    # process, updated without interruption points
+    @ops = [] # one element per operation in progress
+    @pending = {}.compare_by_identity # queued closes, in order of arrival: object => true
     @gate = Mutex.new
     @exclusive = nil
-    @waiting = [] # un elemento per thread fermo all'ingresso
-    @handing = [] # un elemento per thread dentro hand_off: la sua operazione continua dopo
-    @later = [] # [Fiber, chiamata] rinviate da un gestore trap del thread principale (ICH-540)
+    @waiting = [] # one element per thread stopped at the entry
+    @handing = [] # one element per thread inside hand_off: its operation continues afterwards
+    @later = [] # [Fiber, call] deferred by a trap handler of the main thread (ICH-540)
 
-    # Chiusura di un oggetto del contesto rinviata a quando nessuna operazione
-    # è in corso nel processo ({defer_idle}, ICH-725). Il lavoro è la forma
-    # immediata della chiusura (+close_now+, +family_destroy_now+), che
-    # ricontrolla da sé se l'oggetto è già chiuso. Chi lo esegue non è chi ha
-    # chiesto la chiusura: un errore del wrapper diventa un avviso e non esce
-    # dall'operazione, estranea, che svuota la coda.
+    # Close of an object of the context, deferred until no operation is in
+    # progress in the process ({defer_idle}, ICH-725). The job is the immediate
+    # form of the close (+close_now+, +family_destroy_now+), which checks again
+    # by itself whether the object is already closed. The code that runs the job
+    # is not the code that asked for the close: an error of the wrapper becomes
+    # a warning and does not leave the unrelated operation that empties the
+    # queue.
     class IdleJob
-      # L'ultima chiamata di {Guard.later} in coda al momento della richiesta
-      # (o nil): il lavoro aspetta solo le chiamate chieste prima di lui.
+      # The last {Guard.later} call in the queue at the time of the request (or
+      # nil): the job waits only for the calls requested before it.
       # @return [Array, nil]
       attr_accessor :after
 
       def initialize(&job)
         @job = job
-        @claims = [] # richieste di esecuzione: esegue solo la prima
+        @claims = [] # requests to run the job: only the first one runs it
       end
 
-      # Esegue il lavoro e lo toglie dalla coda. Con un'eccezione asincrona
-      # il lavoro resta in coda, per l'uscita dell'operazione successiva: il
-      # lavoro ricontrolla se l'oggetto è già chiuso. Ogni richiesta toglie
-      # la sua voce da +@claims+ con una sola chiamata C, la prima
-      # dell'ensure: un'eccezione asincrona, che arriva al ritorno di una
-      # chiamata C, non lascia il lavoro intestato a un'esecuzione finita.
+      # Runs the job and removes it from the queue. After an asynchronous
+      # exception the job stays in the queue, for the exit of the next
+      # operation: the job checks again whether the object is already closed.
+      # Each request removes its entry from +@claims+ with a single C call, the
+      # first of the ensure: an asynchronous exception, which arrives on return
+      # from a C call, does not leave the job assigned to a finished run.
       #
-      # @return [Boolean] false se un altro thread lo sta eseguendo
-      # @raise [Exception] un'eccezione asincrona arrivata durante il lavoro
+      # @return [Boolean] false if another thread is running it
+      # @raise [Exception] an asynchronous exception that arrived during the job
       def release_native!
         claim = Object.new
         done = false
@@ -175,26 +179,26 @@ module Notcurses
     end
 
     class << self
-      # @return [Integer] operazioni del wrapper in corso
+      # @return [Integer] wrapper operations in progress
       def busy = @ops.size
 
-      # Esegue il blocco come operazione in corso: una chiusura richiesta
-      # durante il blocco avviene alla sua uscita (o a quella dell'ultima
-      # operazione ancora in corso). Se un altro thread è in una chiamata
-      # senza GVL ({exclusive}), prima aspetta che finisca. All'uscita
-      # dell'operazione più esterna del thread principale esegue le chiamate
-      # rinviate con {later}.
+      # Runs the block as an operation in progress: a close requested during the
+      # block happens at its exit (or at the exit of the last operation still in
+      # progress). If another thread is in a call without the GVL ({exclusive}),
+      # it first waits for that call to finish. At the exit of the outermost
+      # operation of the main thread it runs the calls deferred with {later}.
       #
-      # @return [Object] il valore del blocco
-      # @raise [Exception] l'eccezione del blocco, oppure l'errore della
-      #   chiusura o della chiamata rinviata eseguita all'uscita
+      # @return [Object] the value of the block
+      # @raise [Exception] the exception of the block, or the error of the close
+      #   or of the deferred call run at the exit
       def run
         @ops << true
         counted = true
         begin
           while (owner = @exclusive) && !owner.equal?(Thread.current)
-            # chi aspetta non è un'operazione in corso: come all'uscita, prima toglie la sua, poi legge la coda
-            counted = false # rubocop:disable Lint/UselessAssignment -- letto dall'ensure se un'eccezione arriva qui
+            # a thread that waits is not an operation in progress: as at the exit, it first removes its own, then reads
+            # the queue
+            counted = false # rubocop:disable Lint/UselessAssignment -- read by the ensure if an exception arrives here
             @ops.pop
             settle(nil) if @ops.empty? && !@pending.empty?
             wait_gate
@@ -206,8 +210,8 @@ module Notcurses
           failed = e
           raise
         ensure
-          if counted # una sola volta per chiamata, anche se l'ensure gira di nuovo
-            counted = false # rubocop:disable Lint/UselessAssignment -- letto da un ensure rieseguito
+          if counted # only once per call, even if the ensure runs again
+            counted = false # rubocop:disable Lint/UselessAssignment -- read by an ensure that runs again
             @ops.pop
             settle(failed) if @ops.empty? && !@pending.empty?
           end
@@ -215,50 +219,52 @@ module Notcurses
         end
       end
 
-      # Esegue il blocco, da dentro una {run} del thread, e gli dice se la
-      # chiamata C può rilasciare il GVL. Con enabled il blocco gira dentro
-      # {Util.blocking} e <tt>Thread.handle_interrupt(Object => :never)</tt>:
-      # un'eccezione asincrona (Thread#raise, Timeout) arriva alla sua uscita,
-      # dopo il valore di ritorno del C; senza, arriverebbe dentro ruby-ffi al
-      # ritorno del C e il valore si perderebbe. Annidata in un'altra
-      # operazione dello stesso thread, con la porta occupata o con un altro
-      # thread dentro il wrapper, free è false: la chiamata tiene il GVL. Su
-      # Ruby 3.1 con uno scheduler il blocco gira in un Fiber nuovo, che
-      # segna il Fiber dell'operazione per {running_here?} e {later}.
+      # Runs the block, from inside a {run} of the thread, and tells it whether
+      # the C call can release the GVL. With enabled the block runs inside
+      # {Util.blocking} and <tt>Thread.handle_interrupt(Object => :never)</tt>:
+      # an asynchronous exception (Thread#raise, Timeout) arrives at its exit,
+      # after the return value of the C function; without this, it would arrive
+      # inside ruby-ffi on return from the C function, and the value would be
+      # lost. When it is nested in another operation of the same thread, when
+      # the gate is busy or when another thread is inside the wrapper, free is
+      # false: the call holds the GVL. On Ruby 3.1 with a scheduler the block
+      # runs in a new Fiber, which records the Fiber of the operation for
+      # {running_here?} and {later}.
       #
-      # La porta si chiude solo attorno a una chiamata C che non può chiamare
-      # un callback Ruby dell'utente: un callback che aspetta un altro thread
-      # che usa il wrapper resterebbe fermo per sempre (review della PR #50).
-      # veto dice se la chiamata può farlo; si legge prima della porta e di
-      # nuovo a porta chiusa, dopo il conteggio: chi registra un callback lo fa
-      # dentro una {run}, quindi o è ancora dentro (free false) o il veto è già
-      # vero.
+      # The gate closes only around a C call that cannot call a user Ruby
+      # callback: a callback that waits for another thread that uses the wrapper
+      # would stay stopped forever (review of PR #50). veto says whether the
+      # call can do so; it is read before the gate and again with the gate
+      # closed, after the count: the code that registers a callback does it
+      # inside a {run}, so either it is still inside (free is false) or the veto
+      # is already true.
       #
-      # @param enabled [Boolean] false = free è false e il blocco gira come
-      #   prima (Context.new con release_gvl: false)
-      # @param veto [#call, nil] true = la chiamata C può chiamare un callback
-      #   Ruby dell'utente: free è false
-      # @yieldparam free [Boolean] true = nessun altro thread è dentro il
-      #   wrapper, e nessuno entra finché il blocco non torna
-      # @return [Object] il valore del blocco
-      # @raise [Exception] l'eccezione del blocco
+      # @param enabled [Boolean] false = free is false and the block runs as
+      #   before (Context.new with release_gvl: false)
+      # @param veto [#call, nil] true = the C call can call a user Ruby
+      #   callback: free is false
+      # @yieldparam free [Boolean] true = no other thread is inside the wrapper,
+      #   and none enters until the block returns
+      # @return [Object] the value of the block
+      # @raise [Exception] the exception of the block
       def exclusive(enabled, veto: nil)
         return yield false unless enabled && !veto&.call
 
         blocking do
           Thread.handle_interrupt(Object => :never) do
-            nested = @gate.owned? # annidata nello stesso Fiber: la porta è già di questo thread
+            nested = @gate.owned? # nested in the same Fiber: the gate already belongs to this thread
             free = false
             begin
               if !nested && @gate.try_lock
-                @exclusive = Thread.current # prima il flag…
-                # …poi le operazioni in corso (solo la mia, oltre a chi cede la porta) e il veto
+                @exclusive = Thread.current # first the flag...
+                # ...then the operations in progress (only mine, besides the threads that hand the gate over) and the
+                # veto
                 free = @ops.size - @handing.size == 1 && !veto&.call
                 leave_gate unless free
               end
               yield free
             ensure
-              # sullo stato, non su free: un'eccezione arrivata dopo try_lock non lascia la porta chiusa
+              # based on the state, not on free: an exception that arrives after try_lock does not leave the gate closed
               if !nested && @gate.owned?
                 leave_gate
                 hand_off unless @waiting.empty?
@@ -268,30 +274,30 @@ module Notcurses
         end
       end
 
-      # {Util.blocking} per il codice che gira dentro un'operazione del
-      # thread: la chiamata C di {exclusive} e i callback chiamati dal C
-      # ({Util.guard}). Su Ruby 3.1 con uno scheduler la run dell'operazione
-      # non è sulla pila del Fiber bloccante nuovo: il blocco scrive per primo
-      # il Fiber dell'operazione in OP_FIBER, letto da {running_here?} e
-      # {later}. Il ciclo di EventLoop, fuori dalle operazioni, usa
-      # {Util.blocking}.
+      # {Util.blocking} for the code that runs inside an operation of the
+      # thread: the C call of {exclusive} and the callbacks called by the C code
+      # ({Util.guard}). On Ruby 3.1 with a scheduler the run of the operation is
+      # not on the stack of the new blocking Fiber: the first thing the block
+      # does is to write the Fiber of the operation in OP_FIBER, which
+      # {running_here?} and {later} read. The loop of EventLoop, outside the
+      # operations, uses {Util.blocking}.
       #
-      # @return [Object] il valore del blocco
-      # @raise [Exception] l'eccezione del blocco
+      # @return [Object] the value of the block
+      # @raise [Exception] the exception of the block
       def blocking
         op_fiber = Fiber.current
         Util.blocking do
-          Thread.current[OP_FIBER] = op_fiber unless Fiber.current.equal?(op_fiber) # per primo: vedi OP_FIBER
+          Thread.current[OP_FIBER] = op_fiber unless Fiber.current.equal?(op_fiber) # first of all: see OP_FIBER
           yield
         end
       end
 
-      # Mette in coda la chiusura fisica di obj (+release_native!+). Il
-      # chiamante ha già segnato obj chiuso per le chiamate nuove. Un oggetto
-      # già in coda non entra una seconda volta: l'uscita di ogni metodo su un
-      # visual chiuso e non ancora distrutto chiede di nuovo la chiusura
-      # (ICH-682). Controllo e inserimento sono una sola chiamata C: un
-      # gestore +trap+ non gira fra i due.
+      # Queues the physical close of obj (+release_native!+). The caller has
+      # already marked obj closed for new calls. An object already in the queue
+      # does not enter a second time: the exit of each method on a visual that
+      # is closed and not yet destroyed asks for the close again (ICH-682). The
+      # check and the insertion are a single C call: a +trap+ handler does not
+      # run between the two.
       #
       # @param obj [Context, Direct, Visual]
       # @return [nil]
@@ -300,19 +306,19 @@ module Notcurses
         nil
       end
 
-      # true se il thread corrente è dentro un'operazione del wrapper: per
-      # esempio un gestore +trap+ che ha interrotto {run}. Legge la pila del
-      # Fiber, quindi costa solo a chi lo chiama ({Visual#close} e l'uscita di
-      # un metodo di {Visual} su un visual chiuso); nel Fiber nuovo di
-      # {blocking} su Ruby 3.1 legge il segno di blocking. Un
-      # gestore +trap+ che gira nell'+ensure+ di una {run}, dopo che ha tolto
-      # la sua operazione, vede ancora il suo frame: la risposta può essere
-      # vera, e la chiusura va in coda fino all'uscita dell'ultima operazione
-      # del processo (finestra ammessa, come le altre dei gestori +trap+).
+      # true if the current thread is inside a wrapper operation: for example a
+      # +trap+ handler that has interrupted {run}. It reads the stack of the
+      # Fiber, so only its callers pay the cost ({Visual#close} and the exit of
+      # a {Visual} method on a closed visual); in the new Fiber of {blocking} on
+      # Ruby 3.1 it reads the mark of blocking. A +trap+ handler that runs in
+      # the +ensure+ of a {run}, after it has removed its operation, still sees
+      # its frame: the answer can be true, and the close stays in the queue
+      # until the exit of the last operation of the process (accepted window,
+      # like the others of the +trap+ handlers).
       #
-      # @param own [Integer] {run} del chiamante che non contano: per esempio
-      #   1 per l'uscita di {Visual#stream}, che apre la sua {run} subito
-      #   prima di occupare il visual (ICH-668)
+      # @param own [Integer] number of {run} calls of the caller that do not
+      #   count: for example 1 for the exit of {Visual#stream}, which opens its
+      #   {run} right before it occupies the visual (ICH-668)
       # @return [Boolean]
       def running_here?(own: 0)
         return false if @ops.size <= own
@@ -321,28 +327,31 @@ module Notcurses
         caller_locations.count { |l| l.path == __FILE__ && l.base_label == "run" } > own
       end
 
-      # Come deve chiudere un oggetto del contesto chi chiama adesso
+      # How the current caller must close an object of the context
       # ({Plane#close}, {Plane#family_destroy}, {Widget#close}):
-      # - nil: subito. Nessuna operazione in corso, oppure il thread
-      #   principale fuori dai gestori +trap+ (anche dentro un'operazione), o
-      #   un thread non principale con le sole sue operazioni in corso.
-      # - :fiber: il chiamante è un gestore +trap+ con l'operazione interrotta
-      #   sulla sua pila ({running_here?}): la chiusura va in {later} (ICH-540).
-      #   Vale anche in un gestore a riposo dentro un'operazione aperta dal
-      #   gestore stesso: per questo il wrapper che chiude un oggetto dentro
-      #   una sua operazione usa la chiusura immediata (+close_now+; per
-      #   esempio +drop_planes+ chiude i widget prima di distruggerne i piani).
-      # - :idle: c'è un'operazione in corso che non è sulla pila del
-      #   chiamante, e il chiamante è in un gestore +trap+ (un Fiber nuovo
-      #   creato dal gestore, o un gestore a riposo mentre un altro thread è
-      #   in un'operazione) o in un thread non principale (anche quello creato
-      #   da un gestore): la chiusura va in {defer_idle} (ICH-725).
+      # - nil: at once. No operation is in progress, or the caller is the main
+      #   thread outside the +trap+ handlers (also inside an operation), or a
+      #   thread that is not the main one with only its own operations in
+      #   progress.
+      # - :fiber: the caller is a +trap+ handler with the interrupted operation
+      #   on its stack ({running_here?}): the close goes into {later} (ICH-540).
+      #   This also applies in an idle handler inside an operation opened by the
+      #   handler itself: for this reason, when the wrapper closes an object
+      #   inside one of its own operations it uses the immediate close
+      #   (+close_now+; for example +drop_planes+ closes the widgets before it
+      #   destroys their planes).
+      # - :idle: there is an operation in progress that is not on the stack of
+      #   the caller, and the caller is in a +trap+ handler (a new Fiber created
+      #   by the handler, or an idle handler while another thread is in an
+      #   operation) or in a thread that is not the main one (including one
+      #   created by a handler): the close goes into {defer_idle} (ICH-725).
       #
-      # Ruby non dice se si è in un trap: lì Mutex#synchronize solleva
-      # ThreadError, anche su un Mutex nuovo (comportamento provato da Ruby
-      # 3.1 a 4.0, non documentato). La risposta segue il Fiber: un Fiber
-      # creato fuori dal gestore e ripreso dentro il gestore non risulta in un
-      # trap, e chiude subito (limite ammesso, nello YARD di {Plane#close}).
+      # Ruby does not say whether the code is in a trap: there Mutex#synchronize
+      # raises ThreadError, even on a new Mutex (behavior tested from Ruby 3.1
+      # to 4.0, not documented). The answer follows the Fiber: a Fiber created
+      # outside the handler and resumed inside the handler does not appear to be
+      # in a trap, and closes at once (accepted limit, in the YARD of
+      # {Plane#close}).
       #
       # @return [Symbol, nil]
       def deferral
@@ -355,31 +364,31 @@ module Notcurses
             return running_here? ? :fiber : :idle
           end
         end
-        return nil if Thread.current[OP_FIBER] # Fiber bloccante di Ruby 3.1: dentro un'operazione di questo thread
+        return nil if Thread.current[OP_FIBER] # blocking Fiber of Ruby 3.1: inside an operation of this thread
 
         own = caller_locations.count { |l| l.path == __FILE__ && l.base_label == "run" }
         (@ops.size > own) ? :idle : nil
       end
 
-      # Mette in coda la chiusura di un oggetto del contesto, eseguita quando
-      # nessuna operazione è in corso nel processo, dal thread la cui uscita
-      # svuota le operazioni (ICH-725). Non entra in {run}: un thread creato
-      # da un gestore +trap+ durante una chiamata senza GVL del thread
-      # principale aspetterebbe lì la porta, con il principale fermo nel join.
-      # Lo stesso lavoro non entra due volte (vedi {defer}).
+      # Queues the close of an object of the context, which runs when no
+      # operation is in progress in the process, from the thread whose exit
+      # empties the operations (ICH-725). It does not enter {run}: a thread
+      # created by a +trap+ handler during a call without the GVL of the main
+      # thread would wait there for the gate, with the main thread stopped in
+      # the join. The same job does not enter twice (see {defer}).
       #
-      # @param job [IdleJob] sempre lo stesso per la stessa chiusura
+      # @param job [IdleJob] always the same one for the same close
       # @return [nil]
-      # @raise [Exception] un'eccezione asincrona arrivata durante la
-      #   chiusura, se nessuna operazione è in corso
+      # @raise [Exception] an asynchronous exception that arrived during the
+      #   close, if no operation is in progress
       def defer_idle(job)
-        # una richiesta ripetuta tiene il posto della prima, ancora in coda
+        # a repeated request keeps the place of the first one, still in the queue
         job.after = @later.last unless @pending.key?(job)
         @pending[job] = true
         settle_if_idle
       end
 
-      # Toglie dalla coda un lavoro eseguito.
+      # Removes from the queue a job that has run.
       #
       # @param job [IdleJob]
       # @return [nil]
@@ -388,10 +397,10 @@ module Notcurses
         nil
       end
 
-      # Mette in coda una chiamata che il thread principale esegue
-      # all'uscita dell'operazione più esterna del Fiber corrente, cioè di
-      # quello interrotto dal gestore (vedi {deferral}). La chiamata
-      # ricontrolla da sé se l'oggetto è già chiuso.
+      # Queues a call that the main thread runs at the exit of the outermost
+      # operation of the current Fiber, that is, the one interrupted by the
+      # handler (see {deferral}). The call checks again by itself whether the
+      # object is already closed.
       #
       # @return [nil]
       def later(&job)
@@ -399,18 +408,18 @@ module Notcurses
         nil
       end
 
-      # Esegue le chiusure in coda se nessuna operazione è in corso.
+      # Runs the queued closes if no operation is in progress.
       #
       # @return [nil]
-      # @raise [Exception] l'errore di una chiusura
+      # @raise [Exception] the error of a close
       def settle_if_idle
         settle(nil) if @ops.empty? && !@pending.empty?
         nil
       end
 
-      # Nel figlio di un fork: la porta torna vuota. Il thread che la teneva
-      # nel padre nel figlio non esiste, e ogni {run} lo aspetterebbe per
-      # sempre.
+      # In the child of a fork: the gate becomes empty again. The thread that
+      # held it in the parent does not exist in the child, and each {run} would
+      # wait for it forever.
       #
       # @return [nil]
       def reset_gate_after_fork
@@ -424,12 +433,12 @@ module Notcurses
       private
 
       def leave_gate
-        @exclusive = nil # per primo: chi aspetta legge solo questo
+        @exclusive = nil # first of all: the threads that wait read only this
         @gate.unlock
       end
 
-      # Aspetta la fine della chiamata senza GVL di un altro thread. sleep e
-      # non Mutex#lock: vale anche in un gestore trap.
+      # Waits for another thread to finish its call without the GVL. sleep and
+      # not Mutex#lock: it also works in a trap handler.
       def wait_gate
         @waiting << true
         begin
@@ -439,31 +448,31 @@ module Notcurses
         end
       end
 
-      # Cede il GVL finché chi ha aspettato all'ingresso è entrato, al più
-      # HAND_OFF_S. Intanto l'operazione di questo thread è in +@handing+ (il
-      # C è già tornato), che {exclusive} non conta: chi entra può avere a sua
-      # volta l'esclusiva, per esempio il blocco di un FdPlane che fa un
-      # render. Poi esce da +@handing+ e aspetta, di nuovo in +@handing+, se
-      # nel frattempo un altro thread è in una chiamata senza GVL.
-      # L'operazione resta in +@ops+, quindi nessuna chiusura rinviata avviene:
-      # l'operazione continua dopo la chiamata, e una scrittura per EGC usa
-      # ancora il puntatore (review della PR #51).
+      # Hands the GVL over until the threads that have waited at the entry are
+      # in, for HAND_OFF_S at most. Meanwhile the operation of this thread is in
+      # +@handing+ (the C function has already returned), which {exclusive} does
+      # not count: a thread that enters can in turn have the exclusive access,
+      # for example the block of an FdPlane that renders. Then this thread
+      # leaves +@handing+ and waits, in +@handing+ again, if in the meantime
+      # another thread is in a call without the GVL. The operation stays in
+      # +@ops+, so no deferred close happens: the operation continues after the
+      # call, and a write by EGC still uses the pointer (review of PR #51).
       #
-      # Un'eccezione che la maschera di {exclusive} non rinvia (un gestore
-      # trap che solleva, l'Interrupt di un segnale su Ruby 3.1-3.3) arriva
-      # dopo una chiamata C qualsiasi: il flag handing cambia subito prima di
-      # ogni scrittura di +@handing+, quindi l'ensure toglie l'elemento solo se
-      # c'è (review della PR #51).
+      # An exception that the mask of {exclusive} does not defer (a trap handler
+      # that raises, the Interrupt of a signal on Ruby 3.1-3.3) can arrive after
+      # any C call: the handing flag changes right before each write of
+      # +@handing+, so the ensure removes the element only if it is there
+      # (review of PR #51).
       def hand_off
         handing = false
         begin
-          handing = true # il flag subito prima della chiamata C: un'eccezione arriva solo dopo
+          handing = true # the flag right before the C call: an exception arrives only after the call
           @handing << true
           limit = Util.monotonic + HAND_OFF_S
           sleep HAND_OFF_STEP_S until @waiting.empty? || Util.monotonic > limit
           loop do
             handing = false
-            @handing.pop # prima di leggere la porta: chi la prende dopo conta questa operazione
+            @handing.pop # before reading the gate: a thread that takes it later counts this operation
             break unless (owner = @exclusive) && !owner.equal?(Thread.current)
 
             handing = true
@@ -475,18 +484,19 @@ module Notcurses
         end
       end
 
-      # Con failed (un'eccezione già in volo dal blocco) l'errore di una
-      # chiusura diventa un avviso: non sostituisce quella eccezione.
+      # With failed (an exception already in flight from the block) the error of
+      # a close becomes a warning: it does not replace that exception.
       #
-      # Un {IdleJob} resta in coda finché non ha finito, e si toglie da sé:
-      # un'eccezione asincrona arrivata prima o durante la chiusura non perde
-      # la richiesta. Se un altro thread lo sta eseguendo il giro si ferma.
+      # An {IdleJob} stays in the queue until it has finished, and removes
+      # itself: an asynchronous exception that arrives before or during the
+      # close does not lose the request. If another thread is running it, the
+      # loop stops.
       def settle(failed)
         while @ops.empty? && (obj = ready)
           begin
             if obj.is_a?(IdleJob)
               break unless obj.release_native!
-            elsif @pending.delete(obj) # delete: una sola esecuzione per oggetto
+            elsif @pending.delete(obj) # delete: only one run per object
               obj.release_native!
             end
           rescue Exception => e # rubocop:disable Lint/RescueException
@@ -498,41 +508,42 @@ module Notcurses
         end
       end
 
-      # La prossima chiusura di +@pending+ da eseguire. Un {IdleJob} aspetta
-      # le chiamate di {later} chieste prima di lui e ancora in coda
-      # ({IdleJob#after}): le due code rispettano l'ordine delle richieste
-      # dello stesso gestore, per esempio il close di un widget e il
-      # family_destroy del suo antenato, in tutti e due i versi. Vale se
-      # nessun altro thread è dentro un'operazione: altrimenti gli {IdleJob}
-      # aspettano quel thread e le chiamate di {later} no, anche quelle
-      # chieste dopo (limite nello YARD di {Plane#family_destroy}). +keys+ è una
-      # copia: un gestore +trap+ può scrivere la coda durante la ricerca.
+      # The next close of +@pending+ to run. An {IdleJob} waits for the {later}
+      # calls requested before it and still in the queue ({IdleJob#after}): the
+      # two queues keep the order of the requests of the same handler, for
+      # example the close of a widget and the family_destroy of its ancestor, in
+      # either order. This holds if no other thread is inside an operation:
+      # otherwise each {IdleJob} waits for that thread and the {later} calls do
+      # not, including the ones requested afterwards (limit in the YARD of
+      # {Plane#family_destroy}). +keys+ is a copy: a +trap+ handler can write
+      # the queue during the search.
       def ready
         return @pending.first&.first if @later.empty?
 
         @pending.keys.find { |obj| !obj.is_a?(IdleJob) || !@later.include?(obj.after) }
       end
 
-      # Le chiamate di {later}, solo nel thread principale all'uscita
-      # dell'operazione più esterna del loro Fiber: dentro un'operazione
-      # annidata (anche la chiamata rieseguita, che apre la sua) o in un
-      # gestore che ha interrotto un'operazione, sulla pila c'è un'altra run.
-      # Davanti alla chiamata di un altro Fiber ancora vivo si ferma: la sua
-      # operazione può essere sospesa (un Enumerator), e le chiamate dopo
-      # aspettano con lei, nell'ordine della coda. La chiamata
-      # esce dalla coda dopo l'esecuzione: un'eccezione asincrona fra le due
-      # la fa rieseguire, e la chiamata ricontrolla se l'oggetto è chiuso;
-      # un'eccezione asincrona durante la chiamata la toglie dalla coda come
-      # un suo errore. Un ClosedError vuol dire che l'oggetto è già chiuso.
-      # Un errore non ferma le chiamate dopo: esce alla fine, e gli errori
-      # successivi diventano avvisi, come tutti con failed (un'eccezione già
-      # in volo) e come in settle. Dopo ogni chiamata girano gli {IdleJob}
-      # che la aspettavano ({ready}), prima della chiamata successiva.
+      # Runs the {later} calls, only in the main thread, at the exit of the
+      # outermost operation of their Fiber: inside a nested operation (also that
+      # of the deferred call itself, which opens its own) or in a handler that
+      # has interrupted an operation, there is another run on the stack. It
+      # stops in front of the call of another Fiber that is still alive: the
+      # operation of that Fiber can be suspended (an Enumerator), and the calls
+      # after it wait with it, in the order of the queue. A call leaves the
+      # queue after it has run: an asynchronous exception between the two makes
+      # it run again, and the call checks again whether the object is closed; an
+      # asynchronous exception during the call removes it from the queue, like
+      # an error of the call itself. A ClosedError means that the object is
+      # already closed. An error does not stop the calls after it: it is raised
+      # at the end, and the errors that follow become warnings, as they all do
+      # with failed (an exception already in flight) and as in settle. After
+      # each call, each {IdleJob} that was waiting for it ({ready}) runs, before
+      # the next call.
       def resume(failed)
-        # prima della pila, che costa: la chiamata in testa di un Fiber sospeso può restarci a lungo
+        # before reading the stack, which is expensive: the call of a suspended Fiber can stay at the head for long
         return unless Thread.current.equal?(Thread.main) && runnable?(@later.first)
 
-        # su Ruby 3.1-3.3, con un'eccezione in volo, l'ensure di run ha un frame suo ("ensure in run")
+        # on Ruby 3.1-3.3, with an exception in flight, the ensure of run has its own frame ("ensure in run")
         runs = caller_locations.count do |l|
           l.path == __FILE__ && l.base_label == "run" && !l.label.start_with?("ensure in ", "rescue in ")
         end
@@ -553,16 +564,16 @@ module Notcurses
             end
           end
           @later.shift
-          # gli IdleJob che aspettavano questa chiamata, prima della successiva e anche se la chiamata ha
-          # sollevato: l'errore è quello registrato qui, non $!, che dentro un rescue di chi chiama è
-          # un'eccezione già gestita
+          # each IdleJob that was waiting for this call, before the next call and even if this call has raised: the
+          # error is the one recorded here, not $!, which inside a rescue of the caller is an exception already handled
           settle(failed || error) if @ops.empty? && !@pending.empty?
         end
         raise error if error
       end
 
-      # true se la chiamata in coda (una voce [Fiber, chiamata] di {later})
-      # può girare nel Fiber corrente: è sua, o il suo Fiber è finito.
+      # true if the queued call (a [Fiber, call] entry of {later}) can run in
+      # the current Fiber: it belongs to this Fiber, or its own Fiber has
+      # finished.
       def runnable?(entry)
         return false unless entry
 
@@ -573,13 +584,13 @@ module Notcurses
     # rubocop:enable ThreadSafety/ClassInstanceVariable, ThreadSafety/MutableClassInstanceVariable
   end
 
-  # Nel figlio di ogni fork (Process._fork, Ruby >= 3.1) azzera la porta di
-  # {Guard}. Process.daemon non passa da Process._fork, ma con un contesto
-  # aperto solleva un errore prima del fork (DaemonGuard in context.rb).
+  # Resets the gate of {Guard} in the child of every fork (Process._fork, Ruby
+  # >= 3.1). Process.daemon does not go through Process._fork, but with an open
+  # context it raises an error before the fork (DaemonGuard in context.rb).
   # @api private
   module GuardForkReset
-    # @return [Integer] il valore di Process._fork (0 nel figlio, il pid del
-    #   figlio nel padre)
+    # @return [Integer] the value of Process._fork (0 in the child, the pid of
+    #   the child in the parent)
     def _fork
       pid = super
       Guard.reset_gate_after_fork if pid.zero?
