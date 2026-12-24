@@ -25,6 +25,10 @@ require "rbconfig"
 
 ROOT = File.expand_path("../..", __dir__)
 TIMEOUT_S = 5
+# Dal clone locale dei sorgenti o dal pacchetto installato, come NcHelpers.image_path delle spec
+IMAGE = [File.join(ROOT, "notcurses/data"), "/usr/share/notcurses", "/usr/local/share/notcurses",
+  "/opt/homebrew/share/notcurses"].map { |dir| File.join(dir, "changes.jpg") }.find { |path| File.file?(path) } ||
+  abort("changes.jpg assente: installa il pacchetto notcurses")
 
 PRELUDE = <<~RUBY
   $stdout.sync = true
@@ -207,16 +211,14 @@ FACTS = [
   RUBY
   ["ncvisual_from_file senza contesto, nel Ractor principale", <<~RUBY],
     require "notcurses"
-    path = "#{ROOT}/notcurses/data/changes.jpg"
-    abort "\#{path} assente: serve notcurses/data (submodule o link)" unless File.exist?(path)
+    path = #{IMAGE.dump}
     v = Notcurses::FFI.ncvisual_from_file(path)
     puts v.null? ? "NULL: il motore delle immagini lo installa notcurses_init (media/shim.c:12)" : "un ncvisual"
   RUBY
   ["ncvisual_from_file in un Ractor, con un Context aperto nel Ractor principale", <<~RUBY],
     require "notcurses"
     Warning[:experimental] = false
-    path = "#{ROOT}/notcurses/data/changes.jpg"
-    abort "\#{path} assente: serve notcurses/data (submodule o link)" unless File.exist?(path)
+    path = #{IMAGE.dump}
     Notcurses::Context.open(output: File::NULL, termtype: "xterm-256color", suppress_banners: true) do
       ok = WAIT.(Ractor.new(path) { |p| v = Notcurses::FFI.ncvisual_from_file(p); r = !v.null?; Notcurses::FFI.ncvisual_destroy(v) if r; r })
       $stdout.puts ok ? "un ncvisual: funziona, ma la regola 3 vuole notcurses in un solo thread alla volta" : "NULL"
