@@ -232,6 +232,9 @@ All notable changes to notcursesruby. The format is based on
   instead of 0.3 s, and with three 2.4 s instead of 0.9 s.
 - `examples/the_big_swallow/app.rb` can be left with Esc too: before, such a reply could close it at the start.
 - `Context.new(output:)` with a NULL pointer: the message now says that nil is for stdout; it said /dev/tty.
+- The page of the `Notcurses` module in the API documentation shows its description, with the rules for threads and
+  Fibers: it showed only the first comment lines of a source file. In the pages of `Context`, `Direct`, `Subprocess`
+  and `UI::EventLoop`, `ENV['TERM']`, `argv[0]` and `Thread.current[:x]` are code: they were links that led nowhere.
 
 ### Known limitations
 

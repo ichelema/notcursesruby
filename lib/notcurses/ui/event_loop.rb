@@ -332,10 +332,10 @@ module Notcurses
       # the tasks started by the nested run do not advance until the nested run
       # exits, and stay alive until the outer run exits. Called from a
       # non-blocking Fiber, run runs the loop in a blocking context; on Ruby 3.1
-      # this is a new Fiber, and the handlers do not see the Fiber-local values
-      # (+Thread.current[:x]+). An exception that a task does not handle, also
-      # in its ensure at the exit, propagates out of run like the exception of a
-      # handler.
+      # this is a new Fiber, and the handlers do not see the Fiber-local values,
+      # like +Thread.current[:x]+. An exception that a task does not handle,
+      # also in its ensure at the exit, propagates out of run like the exception
+      # of a handler.
       #
       # @param no_flow_control [Boolean] turns IXON off during run
       # @param no_linesigs [Boolean] turns ISIG off during run

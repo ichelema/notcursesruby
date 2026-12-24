@@ -49,7 +49,7 @@ module Notcurses
   #
   # Effects on the process while the context is active: fd 0 in O_NONBLOCK
   # (except for the fallback of output: nil in {#initialize}) and the terminal
-  # in cbreak ({#close} restores both); termtype: changes ENV['TERM']
+  # in cbreak ({#close} restores both); termtype: changes +ENV['TERM']+
   # permanently (the wrapper restores it only if the init fails).
   #
   # Threads: notcurses is not thread-safe; use the context from one thread at a
@@ -217,7 +217,7 @@ module Notcurses
     # DirectError, as with an open context.
     #
     # @param termtype [String, nil] terminfo entry of the terminal; nil = the
-    #   TERM variable. notcurses writes it to ENV['TERM']
+    #   TERM variable. notcurses writes it to +ENV['TERM']+
     # @param output [String, ::FFI::Pointer, nil] where to write: nil = the
     #   terminal of stdout (fd 1); String = a path opened with fopen("w") and
     #   closed by {#close}; ::FFI::Pointer = a FILE* opened by the caller, which
