@@ -6,7 +6,7 @@ A [link](https://github.com/ichelema/notcursesruby) shows its address.
 
 ## Images
 
-![notcurses logo](../../notcurses/data/notcurses.png)
+![notcurses logo](images/notcurses.png)
 
 A small image ![gem](images/gem.png) stays inside its line of text. A taller image takes
 rows of its own:

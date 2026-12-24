@@ -15,3 +15,6 @@ The FFI layer in lib/notcurses/ffi.rb and lib/notcurses/ffi/ is generated from
 the notcurses 3.0.18 public headers. lib/notcurses/ffi/inline_reimpl.rb
 reimplements the static inline functions of those headers and quotes their C
 source in comments.
+
+The logo in examples/markdown/images/notcurses.png is a copy of
+data/notcurses.png from the notcurses sources. The gem does not contain it.
