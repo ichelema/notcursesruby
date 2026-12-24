@@ -1149,7 +1149,8 @@ module Notcurses
         kind = Plane.resize_kind(callback)
         raise PlaneError, "resize :marginalized: the plane was not created with margins:" if kind == :marginalized && @margins.nil?
 
-        # user_resize! and the FFI::Function come after the state checks: on the stdplane they have no effect (ICH-789)
+        # user_resize! and the FFI::Function come after the state checks: a call that the stdplane rejects has no side
+        # effects (ICH-789)
         fn, value = Plane.resize_function(@context, callback, kind: kind)
         if fn.is_a?(::FFI::Function) && !@generation.nil?
           raise PlaneError, "Ruby callback on a borrowed plane: get the plane from its creator"
@@ -4457,10 +4458,10 @@ module Notcurses
     # of width 0 has only characters with wcwidth 0. It uses wcwidth, like the C
     # code, and not the Unicode categories of Ruby, which do not contain U+3164
     # and U+FFA0 (letters with wcwidth 0) and change with the version of Ruby
-    # (ICH-683). A negative wcwidth counts too, for the ASCII locale: there
-    # every non-ASCII character gives -1, and nccell_load rejects it. The ASCII
-    # characters are skipped: a control character has wcwidth -1, but the text
-    # arrives without control characters except "\n".
+    # (ICH-683). A codepoint with a negative wcwidth is a candidate too, for the
+    # ASCII locale: there every non-ASCII character gives -1, and nccell_load
+    # rejects it. The ASCII characters are skipped: a control character has
+    # wcwidth -1, but the text arrives without control characters except "\n".
     def zero_width_candidate?(str)
       str.each_codepoint.any? { |cp| cp >= 0x80 && !FFI.wcwidth(cp).positive? }
     end

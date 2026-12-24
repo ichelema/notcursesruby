@@ -333,12 +333,12 @@ module Notcurses
     # the uninitialized flag of the separators (menu.c:172-175, 722), and a
     # click on a separator could remove the selection; the C code also looks for
     # the items in columns other than those in which they are drawn (see
-    # {#mouse_selected}), and after a resize those columns can be outside the
-    # plane. For a click outside the bar the wrapper finds the item under the
-    # click by itself and does not pass the click to the C code: it moves the
-    # selection to the item with +ncmenu_nextitem+. If the open section does not
-    # fit in the plane, notcurses does not draw it and no item receives the
-    # click.
+    # {#mouse_selected}), and after a resize the columns in which it looks can
+    # be outside the plane. For a click outside the bar the wrapper finds the
+    # item under the click by itself and does not pass the click to the C code:
+    # it moves the selection to the item with +ncmenu_nextitem+. If the open
+    # section does not fit in the plane, notcurses does not draw it and no item
+    # receives the click.
     #
     # @param input [Input] event, for example from {Context#get}
     # @return [Boolean] true if the menu has consumed the event; also false for
