@@ -25,8 +25,8 @@ module Notcurses
     def acquire_context(ctx)
       @context_lock.synchronize do
         if @active_context
-          raise InitError, "un #{@active_context.class.name} è già attivo: notcurses ammette un solo " \
-                           "contesto per processo (chiudi quello attivo prima di aprirne un altro)"
+          raise InitError, "a #{@active_context.class.name} is already active: notcurses allows only one " \
+                           "context per process (close the active one before you open another)"
         end
 
         @active_context = ctx
@@ -82,7 +82,7 @@ module Notcurses
       ctx.init_relay&.close unless ctx.pending_init
     end
   rescue => e
-    warn "notcurses: chiusura del contesto all'uscita fallita: #{e.message}"
+    warn "notcurses: closing the context at exit failed: #{e.message}"
   end
 
   # The libraries stay loaded until the end of the process (ICH-737). With the
@@ -118,8 +118,8 @@ module Notcurses
       ctx = Notcurses.active_context
       if ctx&.pid == Process.pid
         raise ctx.is_a?(Direct) ? DirectError : ContextError,
-          "Process.daemon con un #{ctx.class.name} aperto: il processo che lo ha creato uscirebbe senza " \
-          "ripristinare il terminale (chiudi il contesto prima di Process.daemon)"
+          "Process.daemon with an open #{ctx.class.name}: the process that created it would exit without " \
+          "restoring the terminal (close the context before Process.daemon)"
       end
 
       super
@@ -528,8 +528,8 @@ module Notcurses
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
         if ptr.null?
-          raise InitError, "notcurses_init ha restituito NULL (terminfo non trovata per TERM o termtype? " \
-                           "locale non UTF-8? margini troppo grandi?)"
+          raise InitError, "notcurses_init returned NULL (terminfo not found for TERM or termtype? " \
+                           "locale not UTF-8? margins too large?)"
         end
 
         @ptr = ptr
@@ -740,7 +740,7 @@ module Notcurses
       end
       raise first_error if first_error
       # notcurses_stop returns the OR of several return values: any value other than 0 is an error
-      raise ContextError, "notcurses_stop fallita (#{rc})" unless rc.zero?
+      raise ContextError, "notcurses_stop failed (#{rc})" unless rc.zero?
 
       nil
     end
@@ -842,8 +842,8 @@ module Notcurses
       min_rows, min_cols = @min_dims
       return if (rows >= min_rows && cols >= min_cols) || rows.zero? || cols.zero?
 
-      raise TerminalTooSmallError, "il terminale è #{rows}x#{cols}, ma i margini del contesto chiedono almeno " \
-                                   "#{min_rows}x#{min_cols} (righe x colonne)"
+      raise TerminalTooSmallError, "the terminal is #{rows}x#{cols}, but the margins of the context need at least " \
+                                   "#{min_rows}x#{min_cols} (rows x columns)"
     rescue SystemCallError
       nil
     end
@@ -861,8 +861,8 @@ module Notcurses
     def margins_crossed!(name)
       return unless @tty
 
-      raise TerminalTooSmallError, "#{name}: il terminale è sceso sotto i margini del contesto durante la chiamata, " \
-                                   "servono almeno #{@min_dims.join("x")} (righe x colonne)"
+      raise TerminalTooSmallError, "#{name}: the terminal became smaller than the margins of the context during the call, " \
+                                   "at least #{@min_dims.join("x")} is required (rows x columns)"
     end
 
     # Size of the stdplane (+notcurses_stddim_yx+): the same as {#dims}.
@@ -1013,8 +1013,8 @@ module Notcurses
       # before the guard: inside the operation of the guard even an idle handler would appear to interrupt one
       # only in the main thread: a thread that is not the main one waits at the entry of the operation, as before
       if Thread.current.equal?(Thread.main) && Guard.deferral
-        raise ContextError, "drop_planes da un gestore trap durante un'operazione del wrapper: i piani sono in uso " \
-                            "(segna la richiesta nel gestore e chiama drop_planes fuori dal gestore)"
+        raise ContextError, "drop_planes from a trap handler during a wrapper operation: the planes are in use " \
+                            "(record the request in the handler and call drop_planes outside the handler)"
       end
 
       drop_planes_now
@@ -1051,7 +1051,7 @@ module Notcurses
       autogrow: false, vscroll: false, resize: nil, &block)
       created = Guard.run do
         if Symbol === y || Symbol === x
-          raise ArgumentError, "create_pile: y: e x: devono essere Integer (una pila non ha un genitore a cui allinearsi)"
+          raise ArgumentError, "create_pile: y: and x: must be Integer (a pile has no parent to align to)"
         end
 
         to_ptr # a closed context raises ClosedError before the errors about the options
@@ -1069,7 +1069,7 @@ module Notcurses
             planes_destroyed!
           end
         end
-        raise PlaneError, "ncplane_resize_simple fallita: la radice non ha le misure dei margini" unless fitted
+        raise PlaneError, "ncplane_resize_simple failed: the root does not have the size set by the margins" unless fitted
 
         plane = Plane.new(ptr, owned: true, context: self)
         plane.adopt_options!(keep)
@@ -1486,7 +1486,7 @@ module Notcurses
     def linesigs?
       Guard.run do
         to_ptr
-        raise ContextError, "segnali da tastiera: ISIG non noto su #{RUBY_PLATFORM}" unless FFI::ISIG
+        raise ContextError, "keyboard signals: ISIG is not known on #{RUBY_PLATFORM}" unless FFI::ISIG
 
         input_tty { |fd| termios(fd)[:c_lflag].anybits?(FFI::ISIG) }
       end
@@ -1505,7 +1505,7 @@ module Notcurses
     def isig_enable
       Guard.run do
         to_ptr
-        raise ContextError, "segnali da tastiera: ISIG non noto su #{RUBY_PLATFORM}" unless FFI::ISIG
+        raise ContextError, "keyboard signals: ISIG is not known on #{RUBY_PLATFORM}" unless FFI::ISIG
 
         input_tty { |fd| tty_flag!(fd, :c_lflag, FFI::ISIG, true) }
         self
@@ -1525,7 +1525,7 @@ module Notcurses
     def isig_disable
       Guard.run do
         to_ptr
-        raise ContextError, "segnali da tastiera: ISIG non noto su #{RUBY_PLATFORM}" unless FFI::ISIG
+        raise ContextError, "keyboard signals: ISIG is not known on #{RUBY_PLATFORM}" unless FFI::ISIG
 
         input_tty { |fd| tty_flag!(fd, :c_lflag, FFI::ISIG, false) }
         self
@@ -1655,7 +1655,7 @@ module Notcurses
         ptr = to_ptr
         Tempfile.create("notcurses-debug") do |tmp|
           fp = FFI.fopen(tmp.path, "w")
-          raise ContextError, "fopen(#{tmp.path}) fallita" if fp.null?
+          raise ContextError, "fopen(#{tmp.path}) failed" if fp.null?
 
           begin
             FFI.notcurses_debug(ptr, fp)
@@ -1721,8 +1721,8 @@ module Notcurses
       running = @rotating[address]
       return unless running
 
-      raise PlaneError, "#{what} durante #{running} dello stesso piano (da un callback o da un gestore trap): " \
-                        "il framebuffer è in uso; riprova dopo la rotazione"
+      raise PlaneError, "#{what} during #{running} of the same plane (from a callback or from a trap handler): " \
+                        "the framebuffer is in use; try again after the rotation"
     end
 
     # Runs the block with the plane marked as being rotated. The state is per
@@ -1829,7 +1829,7 @@ module Notcurses
     # @raise [Error] (of the class error) if a callback called by the C code is
     #   in progress
     def check_not_in_callback!(what, error)
-      raise error, "#{what} non è permesso dentro un callback chiamato da notcurses" if @callback_depth.positive?
+      raise error, "#{what} is not allowed inside a callback called by notcurses" if @callback_depth.positive?
     end
 
     private
@@ -1979,7 +1979,7 @@ module Notcurses
     # Sets IXON to the value of on, on the terminal fd.
     # @return [Boolean] the previous value
     def ixon!(fd, on)
-      raise ContextError, "controllo di flusso: IXON non noto su #{RUBY_PLATFORM}" unless FFI::IXON
+      raise ContextError, "flow control: IXON is not known on #{RUBY_PLATFORM}" unless FFI::IXON
 
       tty_flag!(fd, :c_iflag, FFI::IXON, on)
     end
@@ -2005,22 +2005,22 @@ module Notcurses
     end
 
     def termios_check!(rc, what)
-      raise ContextError, "#{what} fallita (#{SystemCallError.new(nil, ::FFI.errno).message})" if rc.negative?
+      raise ContextError, "#{what} failed (#{SystemCallError.new(nil, ::FFI.errno).message})" if rc.negative?
     end
 
     def open_output(output)
       case output
       when NilClass then [::FFI::Pointer::NULL, false]
       when ::FFI::Pointer
-        raise ArgumentError, "output è un puntatore NULL: usa nil per /dev/tty" if output.null?
+        raise ArgumentError, "output is a NULL pointer: use nil for stdout" if output.null?
 
         [output, false]
       when String
         fp = FFI.fopen(Util.string!(output, "output"), "w")
-        raise InitError, "fopen(#{Util.shown(output)}, \"w\") fallita" if fp.null?
+        raise InitError, "fopen(#{Util.shown(output)}, \"w\") failed" if fp.null?
 
         [fp, true]
-      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{Util.class_name(output)}"
+      else raise TypeError, "output must be nil, String or ::FFI::Pointer (FILE*), not #{Util.class_name(output)}"
       end
     end
 
@@ -2048,19 +2048,19 @@ module Notcurses
       sides.each { |name, v| opts[name] = Util.uint!(v, name.to_s) }
       return if NilClass === margins
 
-      raise ArgumentError, "usa margins: oppure margin_t/r/b/l:, non entrambi" unless sides.values.all?(&:zero?)
+      raise ArgumentError, "use margins: or margin_t/r/b/l:, not both" unless sides.values.all?(&:zero?)
 
       case margins
       when String
         rc = FFI.notcurses_lex_margins(Util.string!(margins, "margins"), opts)
-        raise ArgumentError, "margins = #{Util.shown(margins)} non valido (notcurses_lex_margins)" if rc.negative?
+        raise ArgumentError, "margins = #{Util.shown(margins)} is not valid (notcurses_lex_margins)" if rc.negative?
       when Array
         # copy made by the core: size and [] of an Array subclass are user code (ICH-789)
         list = Util.array!(margins, "margins")
-        raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless list.size == 4
+        raise TypeError, "margins must be [top, right, bottom, left]" unless list.size == 4
 
         sides.each_key.with_index { |name, i| opts[name] = Util.uint!(list[i], "margins") }
-      else raise TypeError, "margins deve essere [alto, destra, basso, sinistra] o String, non #{Util.class_name(margins)}"
+      else raise TypeError, "margins must be [top, right, bottom, left] or String, not #{Util.class_name(margins)}"
       end
     end
 
@@ -2087,7 +2087,7 @@ module Notcurses
       Guard.run do
         ni = FFI::NcInput.new
         id = FFI.notcurses_get_nblock(to_ptr, ni)
-        raise InputError, "notcurses_get: errore di input (o input scartato con drain_input)" if id == 0xffff_ffff
+        raise InputError, "notcurses_get: input error (or input discarded with drain_input)" if id == 0xffff_ffff
 
         Input.new(ni) unless id.zero?
       end
@@ -2140,7 +2140,7 @@ module Notcurses
     def getvec_into(buf, slots)
       Guard.run do
         n = FFI.notcurses_getvec(to_ptr, FFI::Timespec.new, buf, slots)
-        raise InputError, "notcurses_getvec: errore di input" if n.negative?
+        raise InputError, "notcurses_getvec: input error" if n.negative?
 
         n
       end

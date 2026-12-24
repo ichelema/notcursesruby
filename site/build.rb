@@ -29,7 +29,7 @@ system("yard", "doc", "--fail-on-warning", "--plugin", "galtzo", "--template-pat
     target = Regexp.last_match(1)
     next link if File.file?(File.join("doc", target))
 
-    abort "#{page}: il link #{target} non esiste" unless File.exist?(target)
+    abort "#{page}: the link #{target} does not exist" unless File.exist?(target)
     %(href="#{REPOSITORY}/blob/#{ref}/#{target}")
   end
   html.scan(/<img[^>]* src="([^":?]+)"/).flatten.uniq.each do |image|

@@ -59,7 +59,7 @@ module Jobs
 
   # A job that raises, for the error path.
   module Fail
-    def self.call(*) = raise(ArgumentError, "job fallito")
+    def self.call(*) = raise(ArgumentError, "job failed")
   end
 
   # A long job that checks the cancellation (Notcurses::UI::Job.cancelled?:

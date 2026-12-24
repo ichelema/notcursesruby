@@ -49,7 +49,7 @@ module FfiLayoutSpec
       for (; *s; s++) printf("%02x", (unsigned char)*s);
       puts("");
     }
-    /* UTF-8 a mano: nessuna dipendenza dal locale */
+    /* UTF-8 by hand: no dependency on the locale */
     static void pw(const char *k, const wchar_t *s) {
       printf("%s\\t", k);
       for (; *s; s++) {
@@ -131,42 +131,42 @@ module FfiLayoutSpec
   # A compile error of the generated program is a failure, not a skip.
   def self.run(checks)
     cc = compiler
-    return ["nessun compilatore C trovato (CC, cc, gcc, clang)", nil] unless cc
+    return ["no C compiler found (CC, cc, gcc, clang)", nil] unless cc
 
     Dir.mktmpdir("ffi_layout") do |dir|
       exe = File.join(dir, "layout")
       probe = File.join(dir, "probe.c")
       File.write(probe, "#include <notcurses/notcurses.h>\nint main(void) { return 0; }\n")
       out, st = Open3.capture2e(cc, *cflags, probe, "-o", exe)
-      return ["#include <notcurses/notcurses.h> non compila con #{cc}: #{out}", nil] unless st.success?
+      return ["#include <notcurses/notcurses.h> does not compile with #{cc}: #{out}", nil] unless st.success?
 
       src = File.join(dir, "layout.c")
       File.write(src, c_source(checks))
       out, st = Open3.capture2e(cc, *cflags, src, "-o", exe)
-      raise "il programma C generato non compila:\n#{out}" unless st.success?
+      raise "the generated C program does not compile:\n#{out}" unless st.success?
 
       out, st = Open3.capture2e(exe)
-      raise "il programma C generato è fallito:\n#{out}" unless st.success?
+      raise "the generated C program failed:\n#{out}" unless st.success?
 
       [nil, out.lines.to_h { |l| l.chomp.split("\t", 2) }]
     end
   end
 end
 
-RSpec.describe "Layout FFI contro gli header C" do
-  it "ogni classe di structs.rb ha il suo tipo C" do
+RSpec.describe "FFI layout against the C headers" do
+  it "each class of structs.rb has its C type" do
     expect(FfiLayoutSpec.struct_classes).to match_array(FfiLayoutSpec::C_TYPES.keys)
   end
 
   # No constant is left out without the spec noticing it: a new Integer/String
   # constant ends up in the C program and, without a macro of the same name, the
   # program does not compile.
-  it "ogni costante è una struct, un Integer o una String" do
+  it "each constant is a struct, an Integer or a String" do
     others = Notcurses::FFI.constants(false) - FfiLayoutSpec.struct_classes - FfiLayoutSpec.constant_names
     expect(others).to be_empty
   end
 
-  context "con un compilatore C e gli header di notcurses" do
+  context "with a C compiler and the notcurses headers" do
     before(:all) do
       @checks = FfiLayoutSpec.checks
       reason, @c = FfiLayoutSpec.run(@checks)
@@ -179,20 +179,20 @@ RSpec.describe "Layout FFI contro gli header C" do
       expect(checks.to_h { |c| [c.key, @c[c.key]] }).to eq(checks.to_h { |c| [c.key, c.expected] })
     end
 
-    it "sizeof, alignment, offset e dimensione dei campi delle struct coincidono" do
+    it "sizeof, alignment, offset and size of the fields of the structs match" do
       compare(:struct)
     end
 
-    it "Termios: offset dei flag e sizeof(struct termios) <= Termios.size" do
+    it "Termios: offsets of the flags and sizeof(struct termios) <= Termios.size" do
       compare(:termios)
       expect(Integer(@c["Termios sizeof"])).to be <= Notcurses::FFI::Termios.size
     end
 
-    it "le costanti Integer coincidono, come signed 64 bit" do
+    it "the Integer constants match, as signed 64 bit" do
       compare(:integer)
     end
 
-    it "le costanti String coincidono, in UTF-8" do
+    it "the String constants match, in UTF-8" do
       compare(:string)
     end
   end

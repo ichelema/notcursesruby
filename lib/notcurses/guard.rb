@@ -167,7 +167,7 @@ module Notcurses
           rescue ClosedError
             nil
           rescue Error => e
-            warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+            warn "notcurses: deferred close failed: #{e.message} (#{e.class})"
           end
           done = true
         ensure
@@ -502,7 +502,7 @@ module Notcurses
           rescue Exception => e # rubocop:disable Lint/RescueException
             raise unless failed
 
-            warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+            warn "notcurses: deferred close failed: #{e.message} (#{e.class})"
             break
           end
         end
@@ -558,7 +558,7 @@ module Notcurses
             nil
           rescue Exception => e # rubocop:disable Lint/RescueException
             if failed || error
-              warn "notcurses: chiusura rinviata fallita: #{e.message} (#{e.class})"
+              warn "notcurses: deferred close failed: #{e.message} (#{e.class})"
             else
               error = e
             end

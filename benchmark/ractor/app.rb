@@ -55,8 +55,8 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
       data, rows, cols = value
       Notcurses::Visual.blit_rgba(data, plane: image, rows: rows, cols: cols, scale: :stretch)
       "#{cols}x#{rows} px"
-    when "Jobs::PlotData" then "#{value.size} campioni, ultimo #{value.last.round(2)}"
-    else "#{value} grapheme"
+    when "Jobs::PlotData" then "#{value.size} samples, last #{value.last.round(2)}"
+    else "#{value} graphemes"
     end
     nc.stdplane.putstr("#{done}/#{JOBS} #{text}".ljust(60), y: 0, x: 0)
     next unless done == JOBS

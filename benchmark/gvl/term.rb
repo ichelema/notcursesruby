@@ -28,7 +28,7 @@ end
 
 def median(values) = percentile(values, 0.5)
 
-def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
+def fmt(value, digits = 1) = format("%.#{digits}f", value)
 
 # Fake terminal with a fixed speed, on a 60x200 pty: answers DA1 and the query
 # of the cursor position, even if the query arrives split between two reads.
@@ -128,7 +128,7 @@ class Terminal
   # Reads at most n bytes without waiting and returns how many it has read.
   def take(n)
     data = @master.read_nonblock(n, exception: false)
-    raise IOError, "EOF sul master" if data.nil?
+    raise IOError, "EOF on the master" if data.nil?
 
     t = now
     if data == :wait_readable
@@ -172,15 +172,15 @@ class Child
 
   # The next line of the child, whole.
   def line
-    raise "il figlio non risponde entro #{fmt(@timeout, 0)} s" unless @res_r.wait_readable(@timeout)
+    raise "the child does not answer within #{fmt(@timeout, 0)} s" unless @res_r.wait_readable(@timeout)
 
-    @res_r.gets || raise("il figlio ha chiuso il canale")
+    @res_r.gets || raise("the child closed the channel")
   end
 
   # The next line of the child, which must start with word, without word.
   def expect(word)
     got = line
-    raise "atteso #{word}, arrivato #{got.inspect}" unless got.start_with?(word)
+    raise "expected #{word}, got #{got.inspect}" unless got.start_with?(word)
 
     got.delete_prefix(word).strip
   end
@@ -198,11 +198,11 @@ class Child
     unless status
       Process.kill(:KILL, @pid)
       Process.wait(@pid)
-      return "bloccato: SIGKILL dopo #{fmt(@timeout, 0)} s"
+      return "hung: SIGKILL after #{fmt(@timeout, 0)} s"
     end
     return nil if status.success?
 
-    status.signaled? ? "morto per SIG#{Signal.signame(status.termsig)}" : "uscito con #{status.exitstatus}"
+    status.signaled? ? "killed by SIG#{Signal.signame(status.termsig)}" : "exited with #{status.exitstatus}"
   end
 
   private

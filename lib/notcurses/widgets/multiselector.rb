@@ -95,7 +95,7 @@ module Notcurses
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
-          raise WidgetError, "ncmultiselector_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncmultiselector_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
         @count = entries.size
@@ -145,7 +145,7 @@ module Notcurses
         ni = input_struct(input)
         ptr = to_ptr
         rows = FFI.ncplane_dim_y(FFI.ncmultiselector_plane(ptr))
-        raise WidgetError, "il piano del MultiSelector deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
+        raise WidgetError, "the plane of the MultiSelector must have at least 2 rows (it has #{rows})" if rows < 2
         return false if ni.nil?
 
         FFI.ncmultiselector_offer_input(ptr, ni)
@@ -161,19 +161,19 @@ module Notcurses
     #   create function segfaults, selector.c:942, 951)
     def item_entries(items)
       items = item_list(items)
-      raise ArgumentError, "items deve avere almeno una voce (con 0 voci lo spazio va in segfault in 3.0.18)" if items.empty?
+      raise ArgumentError, "items must have at least one item (with 0 items the space key segfaults in 3.0.18)" if items.empty?
 
       items.each_with_index.map do |item, i|
         item = [item] if String === item
         item = Util.array!(item, "items[#{i}]") if Array === item
         unless Array === item && item.size.between?(1, 3)
           raise TypeError,
-            "items[#{i}] deve essere una String o [opzione, descrizione, selezionata], non #{Util.shown(item)}"
+            "items[#{i}] must be a String or [option, description, selected], not #{Util.shown(item)}"
         end
 
         option, desc, on = item
-        [text!(option, "items[#{i}] (opzione)"), text!(desc || "", "items[#{i}] (descrizione)"),
-          Util.bool!((NilClass === on) ? false : on, "items[#{i}] (selezionata)")]
+        [text!(option, "items[#{i}] (option)"), text!(desc || "", "items[#{i}] (description)"),
+          Util.bool!((NilClass === on) ? false : on, "items[#{i}] (selected)")]
       end
     end
 
@@ -189,8 +189,8 @@ module Notcurses
         need_cols = [longest + 7, width(secondary) + 2, width(footer) + 2, width(title) + 4].max
         return if rows >= need_rows && cols >= need_cols
 
-        raise WidgetError, "il genitore del piano (#{rows}x#{cols}) è troppo piccolo per il selettore multiplo " \
-                           "(servono #{need_rows} righe e #{need_cols} colonne)"
+        raise WidgetError, "the parent of the plane (#{rows}x#{cols}) is too small for the multiselector " \
+                           "(it needs #{need_rows} rows and #{need_cols} columns)"
       end
     end
 

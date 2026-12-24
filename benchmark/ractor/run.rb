@@ -51,7 +51,7 @@ end
 
 def median(values) = percentile(values, 0.5)
 
-def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
+def fmt(value, digits = 1) = format("%.#{digits}f", value)
 
 # Fake terminal: answers DA1 and the query of the cursor position.
 class Terminal
@@ -100,11 +100,11 @@ class Child
 
   # The next line of the child, which must start with word.
   def expect(word, timeout = TIMEOUT_S)
-    raise "#{word}: il figlio non risponde" unless @res_r.wait_readable(timeout)
+    raise "#{word}: the child does not answer" unless @res_r.wait_readable(timeout)
 
     line = @res_r.gets
-    raise "#{word}: il figlio ha chiuso il canale" unless line
-    raise "atteso #{word}, arrivato #{line.inspect}" unless line.start_with?(word)
+    raise "#{word}: the child closed the channel" unless line
+    raise "expected #{word}, got #{line.inspect}" unless line.start_with?(word)
 
     line.delete_prefix(word).strip
   end
@@ -160,10 +160,10 @@ ensure
   err&.close!
 end
 
-puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} core, #{JOBS} job, mediana di #{REPS} ripetizioni, " \
-     "un tasto ogni #{fmt(INTERVAL_MS)} ms", ""
-puts "| Carico | Modello | Fino all'ultimo risultato ms | Tasti nel calcolo | Latenza mediana ms | " \
-     "Latenza p99 ms | Latenza max ms | Render nel calcolo | Byte su stderr |"
+puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} cores, #{JOBS} jobs, median of #{REPS} repetitions, " \
+     "a key every #{fmt(INTERVAL_MS)} ms", ""
+puts "| Workload | Model | Until the last result ms | Keys during the computation | Median latency ms | " \
+     "Latency p99 ms | Latency max ms | Renders during the computation | Bytes on stderr |"
 puts "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 LOADS.each do |load|
   MODELS.each do |model|

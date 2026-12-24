@@ -66,8 +66,8 @@ module Notcurses
 
       # @return [String]
       def inspect
-        format("#<%<cls>s %<kind>s%<state>s>", cls: self.class.name, kind: @interval ? "ogni #{@interval}s" : "una volta",
-          state: @active ? "" : " (fermo)")
+        format("#<%<cls>s %<kind>s%<state>s>", cls: self.class.name, kind: @interval ? "every #{@interval}s" : "once",
+          state: @active ? "" : " (stopped)")
       end
     end
 
@@ -208,7 +208,7 @@ module Notcurses
       # @raise [ArgumentError] if queue_limit is not between 1 and 2**31 - 1
       # @raise [ClosedError] if the context is closed
       def initialize(context, queue_limit: nil)
-        raise TypeError, "context deve essere Notcurses::Context, non #{context.class}" unless context.is_a?(Context)
+        raise TypeError, "context must be Notcurses::Context, not #{context.class}" unless context.is_a?(Context)
 
         Util.integer!(queue_limit, "queue_limit", 1..Util::NONNEG_INT.max) unless queue_limit.nil?
         context.to_ptr
@@ -360,12 +360,12 @@ module Notcurses
         no_flow_control = Util.bool!(no_flow_control, "no_flow_control")
         no_linesigs = Util.bool!(no_linesigs, "no_linesigs")
         frame = frame_interval(max_fps)
-        raise Error, "EventLoop#run: il ciclo è già in esecuzione" if @running
+        raise Error, "EventLoop#run: the loop is already running" if @running
 
         outer = Fiber.scheduler
         if outer && !outer.is_a?(Scheduler)
-          raise Error, "EventLoop#run: nel thread è già attivo il Fiber scheduler #{outer.class} (per esempio " \
-                       "dentro Async { }): chiama run fuori da quello scheduler"
+          raise Error, "EventLoop#run: the thread already has an active Fiber scheduler, #{outer.class} (for example " \
+                       "inside Async { }): call run outside that scheduler"
         end
 
         @context.to_ptr
@@ -524,7 +524,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] without a block
       def post(&block)
-        raise ArgumentError, "post: serve un blocco" unless block
+        raise ArgumentError, "post: a block is required" unless block
 
         enqueue(block, (Thread.current.equal?(@loop_thread) || trap_context?) ? :over : :wait)
         wake
@@ -540,7 +540,7 @@ module Notcurses
       #   is full; without queue_limit always true
       # @raise [ArgumentError] without a block
       def try_post(&block)
-        raise ArgumentError, "try_post: serve un blocco" unless block
+        raise ArgumentError, "try_post: a block is required" unless block
         return false unless enqueue(block, :try)
 
         wake
@@ -575,10 +575,10 @@ module Notcurses
       # @raise [Exception] the exception that the block raises before its first
       #   wait
       def async(&block)
-        raise ArgumentError, "async: serve un blocco" unless block
+        raise ArgumentError, "async: a block is required" unless block
 
         if @running && !Fiber.scheduler.is_a?(Scheduler)
-          raise Error, "EventLoop#async: chiamalo dal thread del ciclo; da un altro thread usa post { async { ... } }"
+          raise Error, "EventLoop#async: call it from the thread of the loop; from another thread use post { async { ... } }"
         end
 
         task = Task.new(block)
@@ -702,14 +702,14 @@ module Notcurses
       # @raise [Exception] the error of +Ractor.new+, for example an argument
       #   that cannot be copied
       def background(job, *args, on_error: nil, &block)
-        raise ArgumentError, "background: serve un blocco" unless block
+        raise ArgumentError, "background: a block is required" unless block
         unless job.respond_to?(:call) && Ractor.shareable?(job)
-          raise ArgumentError, "background: job deve rispondere a call ed essere condivisibile fra Ractor (di solito " \
-                               "un modulo con self.call), non #{job.class}"
+          raise ArgumentError, "background: job must respond to call and be shareable between Ractors (usually " \
+                               "a module with self.call), not #{job.class}"
         end
-        raise TypeError, "on_error: deve rispondere a call, non #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
+        raise TypeError, "on_error: must be an object that responds to call, not #{on_error.class}" unless on_error.nil? || on_error.respond_to?(:call)
         if @running && !Fiber.scheduler.is_a?(Scheduler)
-          raise Error, "EventLoop#background: chiamalo dal thread del ciclo; da un altro thread usa post { background(...) }"
+          raise Error, "EventLoop#background: call it from the thread of the loop; from another thread use post { background(...) }"
         end
 
         # the job joins the jobs of the loop before it starts; if the start exits with an exception, Job.start cancels
@@ -727,7 +727,7 @@ module Notcurses
       #   finite
       # @raise [TypeError] if seconds is not a number
       def after(seconds, &block)
-        raise ArgumentError, "after: serve un blocco" unless block
+        raise ArgumentError, "after: a block is required" unless block
 
         add_timer(Util.float!(seconds, "seconds", 0.0..), nil, block)
       end
@@ -745,10 +745,10 @@ module Notcurses
       #   number greater than 0
       # @raise [TypeError] if seconds is not a number
       def every(seconds, &block)
-        raise ArgumentError, "every: serve un blocco" unless block
+        raise ArgumentError, "every: a block is required" unless block
 
         interval = Util.float!(seconds, "seconds", 0.0..)
-        raise ArgumentError, "every: seconds deve essere maggiore di 0" unless interval.positive?
+        raise ArgumentError, "every: seconds must be greater than 0" unless interval.positive?
 
         add_timer(interval, interval, block)
       end
@@ -794,7 +794,7 @@ module Notcurses
       # @raise [TypeError] if key is neither a String nor an Integer, or an
       #   option is not a Boolean
       def on_key(key, ctrl: false, alt: false, shift: false, &block)
-        raise ArgumentError, "on_key: serve un blocco" unless block
+        raise ArgumentError, "on_key: a block is required" unless block
 
         id = key_id(key)
         ctrl = Util.bool!(ctrl, "ctrl")
@@ -812,7 +812,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] without a block
       def on_input(&block)
-        raise ArgumentError, "on_input: serve un blocco" unless block
+        raise ArgumentError, "on_input: a block is required" unless block
 
         @input_handlers << block
         self
@@ -826,7 +826,7 @@ module Notcurses
       # @return [self]
       # @raise [ArgumentError] without a block
       def on_resize(&block)
-        raise ArgumentError, "on_resize: serve un blocco" unless block
+        raise ArgumentError, "on_resize: a block is required" unless block
 
         @resize_handlers << block
         self
@@ -921,7 +921,7 @@ module Notcurses
       #   ready
       def frame_interval(max_fps)
         fps = Util.float!(max_fps, "max_fps")
-        raise ArgumentError, "max_fps = #{max_fps}: serve un numero maggiore di 0" unless fps.positive?
+        raise ArgumentError, "max_fps = #{max_fps}: it must be a number greater than 0" unless fps.positive?
 
         1.0 / fps
       end
@@ -952,7 +952,7 @@ module Notcurses
 
       # @raise [TypeError] if input is not an Input
       def input!(input)
-        raise TypeError, "input deve essere Notcurses::Input, non #{input.class}" unless input.is_a?(Input)
+        raise TypeError, "input must be Notcurses::Input, not #{input.class}" unless input.is_a?(Input)
       end
 
       # @return [Integer] the code of key
@@ -960,10 +960,10 @@ module Notcurses
         case key
         when Integer then Util.uint32!(key, "key")
         when String
-          raise ArgumentError, "key = #{Util.shown(key)}: serve un solo carattere (un codepoint)" unless Util.string!(key, "key").length == 1
+          raise ArgumentError, "key = #{Util.shown(key)}: it must be a single character (one codepoint)" unless Util.string!(key, "key").length == 1
 
           key.ord
-        else raise TypeError, "key deve essere String o Integer, non #{key.class}"
+        else raise TypeError, "key must be String or Integer, not #{key.class}"
         end
       end
 

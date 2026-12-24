@@ -132,7 +132,7 @@ module Notcurses
         @focused_channels = Util.channels_value(focused_channels, "focused_channels")
         @infinite_scroll = Util.bool!(infinite_scroll, "infinite_scroll")
         @circular = Util.bool!(circular, "circular")
-        raise ArgumentError, "circular: true richiede infinite_scroll: true" if @circular && !@infinite_scroll
+        raise ArgumentError, "circular: true requires infinite_scroll: true" if @circular && !@infinite_scroll
 
         @tablets = []
         @focused = nil
@@ -194,12 +194,12 @@ module Notcurses
     def add(after: nil, before: nil, &block)
       Guard.run do
         idle!
-        raise ArgumentError, "add richiede un blocco che disegna il tablet" unless block
+        raise ArgumentError, "add requires a block that draws the tablet" unless block
 
         ai = (NilClass === after) ? nil : index_of(after, "after")
         bi = (NilClass === before) ? nil : index_of(before, "before")
         if ai && bi && bi != (ai + 1) % @tablets.size
-          raise ArgumentError, "add: before deve essere il tablet subito dopo after"
+          raise ArgumentError, "add: before must be the tablet that directly follows after"
         end
 
         tablet = Tablet.new(self, block)
@@ -294,7 +294,7 @@ module Notcurses
     # @raise [Exception] the exception of a block during the redraw
     # @raise [ClosedError] if the reel is closed
     def offer_input(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
+      raise TypeError, "input must be Notcurses::Input, not #{Util.class_name(input)}" unless Input === input
 
       Guard.run do
         idle! # ClosedError before the errors of the event (ICH-789)
@@ -356,7 +356,7 @@ module Notcurses
     # Pointer of the plane of the reel, outside the blocks of the tablets.
     def idle!
       Guard.run do
-        raise WidgetError, "Notcurses::Reel: metodo non permesso dentro il blocco di un tablet" if @drawing
+        raise WidgetError, "Notcurses::Reel: method not allowed inside the block of a tablet" if @drawing
 
         to_ptr
       end
@@ -369,24 +369,24 @@ module Notcurses
       when Array
         Util.array!(value, name).reduce(0) do |mask, side|
           unless Symbol === side
-            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+            raise ArgumentError, "#{name}: side #{Util.shown(side)} is not valid: use :top, :right, :bottom or :left"
           end
 
           mask | SIDES.fetch(side) do
-            raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left"
+            raise ArgumentError, "#{name}: side #{Util.shown(side)} is not valid: use :top, :right, :bottom or :left"
           end
         end
-      else raise TypeError, "#{name} deve essere Integer o Array di Symbol, non #{Util.class_name(value)}"
+      else raise TypeError, "#{name} must be Integer or Array of Symbol, not #{Util.class_name(value)}"
       end
     end
 
     # @return [Integer] index of an open tablet of this reel
     def index_of(tablet, name)
-      raise TypeError, "#{name} deve essere Notcurses::Tablet, non #{Util.class_name(tablet)}" unless Tablet === tablet
+      raise TypeError, "#{name} must be Notcurses::Tablet, not #{Util.class_name(tablet)}" unless Tablet === tablet
 
       # closed? of the Tablet is read with the method of the wrapper: a redefined method is user code (ICH-789)
       i = Tablet.instance_method(:closed?).bind_call(tablet) ? nil : @tablets.index { |t| t.equal?(tablet) }
-      raise ArgumentError, "#{name} non è un tablet aperto di questo Reel" unless i
+      raise ArgumentError, "#{name} is not an open tablet of this Reel" unless i
 
       i
     end
@@ -539,7 +539,7 @@ module Notcurses
         tablet.planes = [border, data]
         rows = @context.callback_scope { tablet.callback.call(tablet, from_top) }
         # Integer === and not is_a?: an object that lies would get as far as clamp (ICH-780)
-        raise TypeError, "il blocco del tablet deve restituire le righe usate (Integer), non #{Util.class_name(rows)}" unless Integer === rows
+        raise TypeError, "the block of the tablet must return the number of rows used (Integer), not #{Util.class_name(rows)}" unless Integer === rows
 
         @heights[tablet] = rows.clamp(0, [geo.data_rows, data.dim_y].min)
       end
@@ -684,7 +684,7 @@ module Notcurses
         next if own.nil?
         next unless descendants(own.first).any? { |plane| plane.widget_plane? && own.none? { |o| o.equal?(plane) } }
 
-        raise WidgetError, "un piano di un tablet ospita un widget aperto: chiudi prima quel widget"
+        raise WidgetError, "a plane of a tablet holds an open widget: close that widget first"
       end
     end
   end
@@ -721,7 +721,7 @@ module Notcurses
     #   returned 0
     # @raise [ClosedError] if the tablet is closed
     def plane
-      raise ClosedError, "Notcurses::Tablet: oggetto già chiuso" if closed?
+      raise ClosedError, "Notcurses::Tablet: object already closed" if closed?
 
       (@planes && @planes.size == 2) ? @planes.last : nil
     end
@@ -738,6 +738,6 @@ module Notcurses
     end
 
     # @return [String]
-    def inspect = closed? ? "#<Notcurses::Tablet (chiuso)>" : "#<Notcurses::Tablet y=#{@y.inspect}>"
+    def inspect = closed? ? "#<Notcurses::Tablet (closed)>" : "#<Notcurses::Tablet y=#{@y.inspect}>"
   end
 end

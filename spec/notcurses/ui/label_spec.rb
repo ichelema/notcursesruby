@@ -5,7 +5,7 @@
 require_relative "../../support/nc_helpers"
 
 RSpec.describe Notcurses::UI::Label do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
 
   let(:app) { Notcurses::UI::App.new(nc) }
 
@@ -16,7 +16,7 @@ RSpec.describe Notcurses::UI::Label do
 
   def lines(component) = Array.new(component.plane.dim_y) { |y| component.plane.contents(y: y, rows: 1) }
 
-  it "una riga del piano per ogni riga del testo, tagliata alla larghezza; le righe in più non si vedono" do
+  it "one row of the plane for each line of the text, cut to the width; the extra lines are not visible" do
     label = described_class.new(row(2), text: "uno\nabcd漢字\ntre", size: 6)
     expect(label.plane.dims).to eq([2, 6])
     expect(lines(label)).to eq(%w[uno abcd漢]) # 字 does not fit: it would need 8 columns
@@ -25,7 +25,7 @@ RSpec.describe Notcurses::UI::Label do
     expect(label).not_to be_focusable
   end
 
-  it "align: :center e :right allineano ogni riga nella larghezza" do
+  it "align: :center and :right align each line within the width" do
     center = described_class.new(row(1), text: "ab", align: :center, size: 6)
     right = described_class.new(row(1), text: "漢", align: :right, size: 5)
     expect(center.plane.contents(y: 0, rows: 1, x: 2, cols: 2)).to eq("ab")
@@ -33,7 +33,7 @@ RSpec.describe Notcurses::UI::Label do
     expect(right.plane.at(y: 0, x: 3).egc).to eq("漢")
   end
 
-  it "taglia e allinea il testo con una sequenza ZWJ" do
+  it "cuts and aligns the text with a ZWJ sequence" do
     dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # one grapheme: 2 columns
     left = described_class.new(row(1), text: "#{dev} sviluppatrice molto brava", size: 10)
     right = described_class.new(row(1), text: "#{dev}ab", align: :right, size: 10)
@@ -42,7 +42,7 @@ RSpec.describe Notcurses::UI::Label do
     expect(right.plane.at(y: 0, x: 9).egc).to eq("b")
   end
 
-  it "scrive con gli stili e i colori dati; lo sfondo vuoto usa gli stessi colori" do
+  it "writes with the given styles and colors; the empty background uses the same colors" do
     channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255)
     label = described_class.new(row(1), text: "x", styles: [:bold], channels: channels, size: 3)
     cell = label.plane.at(y: 0, x: 0)
@@ -51,7 +51,7 @@ RSpec.describe Notcurses::UI::Label do
     expect(label.plane.base.channels).to eq(channels)
   end
 
-  it "text= ridisegna; il testo è una copia, e un testo non ammesso solleva subito" do
+  it "text= redraws; the text is a copy, and a text that is not allowed raises at once" do
     label = described_class.new(row(1), text: "prima", size: 10)
     source = +"dopo"
     label.text = source
@@ -69,7 +69,7 @@ RSpec.describe Notcurses::UI::Label do
   end
 
   # ICH-232: Text.check! applied only the rules that Ruby sees; the keycap passed and became "?" when it was drawn.
-  it 'un grapheme che notcurses 3.0.18 divide con un pezzo largo 0 (keycap) è ArgumentError (prima: "?")' do
+  it 'a grapheme that notcurses 3.0.18 splits with a piece 0 columns wide (keycap) is ArgumentError (before: "?")' do
     keycap = "1\uFE0F\u20E3"
     expect { described_class.new(row(1), text: "#{keycap} ok", size: 6) }
       .to raise_error(ArgumentError, /#{Regexp.escape(keycap.inspect)}/)
@@ -81,20 +81,20 @@ RSpec.describe Notcurses::UI::Label do
 
   # ICH-586: notcurses counts a lone regional indicator as 1 column wide, Ghostty and Kitty draw it 2 columns wide: the
   # layout (Text.truncate, Text.wrap) and the screen no longer agree on the columns.
-  it "un indicatore regionale da solo è ArgumentError, una bandiera no" do
+  it "a lone regional indicator is ArgumentError, a flag is not" do
     lone = "\u{1F1EE}"
     flag = "\u{1F1EE}\u{1F1F9}"
-    expect { described_class.new(row(1), text: "#{lone} ok", size: 6) }.to raise_error(ArgumentError, /indicatore regionale da solo/)
-    expect { described_class.new(row(1), text: "#{flag}#{lone}", size: 6) }.to raise_error(ArgumentError, /indicatore regionale/)
+    expect { described_class.new(row(1), text: "#{lone} ok", size: 6) }.to raise_error(ArgumentError, /lone regional indicator/)
+    expect { described_class.new(row(1), text: "#{flag}#{lone}", size: 6) }.to raise_error(ArgumentError, /regional indicator/)
     label = described_class.new(row(1), text: "#{flag} ok", size: 6)
     expect(label.plane.contents(y: 0, rows: 1)).to eq("#{flag} ok")
-    expect { label.text = "a\n#{lone}" }.to raise_error(ArgumentError, /indicatore regionale da solo/)
+    expect { label.text = "a\n#{lone}" }.to raise_error(ArgumentError, /lone regional indicator/)
     expect(label.text).to eq("#{flag} ok")
   end
 
   # Review of ICH-232: the check of the text before the creation loads the EGCs into the pool of the container, which is
   # not the plane where the component will write; with that pool full it raised PlaneError.
-  it "un testo con un EGC lungo è accettato anche con l'egcpool del contenitore pieno (prima: PlaneError)" do
+  it "a text with a long EGC is accepted even with the egcpool of the container full (before: PlaneError)" do
     big = ->(c) { "#{c}#{"\u0301" * 3_000_000}" }
     box = row(2)
     2.times { |y| box.plane.putstr(big.call("a"), y: y, x: 0) }
@@ -102,7 +102,7 @@ RSpec.describe Notcurses::UI::Label do
     expect(label.text).to eq(big.call("b"))
   end
 
-  it "channels con lo sfondo :highcontrast solleva alla creazione, anche senza spazio (ICH-291)" do
+  it "channels with the :highcontrast background raises at creation, even without space (ICH-291)" do
     box = Notcurses::UI::Container.new(app.root, size: 3)
     expect { described_class.new(box, text: "x", channels: 0x3000_0000) }.to raise_error(ArgumentError, /highcontrast/)
     expect(box.children).to eq([])
@@ -112,7 +112,7 @@ RSpec.describe Notcurses::UI::Label do
     expect { app.root.layout(30, 100) }.not_to raise_error
   end
 
-  it "chiuso: text= e plane sollevano ClosedError" do
+  it "closed: text= and plane raise ClosedError" do
     label = described_class.new(row(1), text: "x", size: 3)
     label.close
     expect { label.text = "y" }.to raise_error(Notcurses::ClosedError)

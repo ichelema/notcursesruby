@@ -37,7 +37,7 @@ module Notcurses
       # @raise [TypeError] if an argument has the wrong type
       # @raise [ClosedError] if the container is closed
       def initialize(parent, label, channels: CHANNELS, focused_channels: ACTIVE_CHANNELS, size: nil, weight: nil, &block)
-        raise ArgumentError, "Button: serve un blocco" unless block
+        raise ArgumentError, "Button: a block is required" unless block
 
         @label = Text.check!(label, "label", Text.host(parent))
         @channels = Util.plane_channels_value(channels, "channels")

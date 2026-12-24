@@ -7,7 +7,7 @@ require_relative "../support/nc_helpers"
 RSpec.describe "Notcurses::Util.run_steps" do
   def run_steps(...) = Notcurses::Util.run_steps(...)
 
-  it "rilancia la prima eccezione anche se due passi dopo escono con throw (ICH-459)" do
+  it "raises the first exception again even if two later steps exit with throw (ICH-459)" do
     error = SystemExit.new(7)
     ran = []
     expect do
@@ -20,7 +20,7 @@ RSpec.describe "Notcurses::Util.run_steps" do
     expect(ran).to eq([:ultimo])
   end
 
-  it "fra due throw prosegue il primo, e i passi rimasti girano (ICH-459)" do
+  it "with two throws the first one goes on, and the remaining steps run (ICH-459)" do
     ran = []
     result = catch(:a) do
       inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo }) }
@@ -30,19 +30,19 @@ RSpec.describe "Notcurses::Util.run_steps" do
     expect(ran).to eq([:ultimo])
   end
 
-  it "dopo un throw l'eccezione di un passo rimasto si perde, anche un Interrupt: vince la prima uscita (ICH-459)" do
+  it "after a throw the exception of a remaining step is lost, even an Interrupt: the first exit wins (ICH-459)" do
     ran = []
     result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :ultimo }) }
     expect(result).to eq(:va)
     expect(ran).to eq([:ultimo])
   end
 
-  it "un Thread#kill durante un passo ferma il thread anche dopo un'eccezione raccolta (ICH-459)" do
+  it "a Thread#kill during a step stops the thread even after a collected exception (ICH-459)" do
     log = []
     ready = Queue.new
     # rubocop:disable ThreadSafety/NewThread -- the thread to stop
     thread = Thread.new do
-      run_steps(-> { raise "primo" }, lambda {
+      run_steps(-> { raise "first" }, lambda {
         ready << true
         sleep
       }, -> { log << :terzo })

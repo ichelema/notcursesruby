@@ -96,7 +96,7 @@ module Notcurses
       # @param geom [FFI::NcVgeom] struct filled in by +ncvisual_geom+
       # @raise [TypeError] if geom is not an FFI::NcVgeom
       def initialize(geom)
-        raise TypeError, "geom deve essere Notcurses::FFI::NcVgeom, non #{Util.class_name(geom)}" unless FFI::NcVgeom === geom
+        raise TypeError, "geom must be Notcurses::FFI::NcVgeom, not #{Util.class_name(geom)}" unless FFI::NcVgeom === geom
 
         @pixy = geom[:pixy]
         @pixx = geom[:pixx]
@@ -135,7 +135,7 @@ module Notcurses
 
       # @return [String]
       def inspect
-        "#<Notcurses::Visual::Geometry #{@pixy}x#{@pixx} px -> #{@rcelly}x#{@rcellx} celle blitter=#{@blitter.inspect}>"
+        "#<Notcurses::Visual::Geometry #{@pixy}x#{@pixx} px -> #{@rcelly}x#{@rcellx} cells blitter=#{@blitter.inspect}>"
       end
     end
 
@@ -155,7 +155,7 @@ module Notcurses
     #   Context
     def initialize(ptr, context, file: false)
       Util.check_ptr!(ptr, VisualError, "ncvisual*")
-      raise TypeError, "context deve essere Notcurses::Context, non #{Util.class_name(context)}" unless Context === context
+      raise TypeError, "context must be Notcurses::Context, not #{Util.class_name(context)}" unless Context === context
 
       @ptr = ptr
       @context = context
@@ -219,14 +219,14 @@ module Notcurses
     def self.from_file(path, &block)
       ctx = Internal.context!
       file = Util.string!(File.path(path), "path")
-      raise ArgumentError, "path è vuoto" if file.empty?
+      raise ArgumentError, "path is empty" if file.empty?
 
       Util.create_resource(block) do
         # the C call does not use the context: a close during the read stops the context at once
         ptr = FFI.ncvisual_from_file(file)
         if ptr.null?
-          raise VisualError, "ncvisual_from_file(#{file.inspect}) ha restituito NULL (file inesistente, non " \
-                             "multimediale o senza stream video? contesto aperto con core: true?)"
+          raise VisualError, "ncvisual_from_file(#{file.inspect}) returned NULL (missing file, not a multimedia " \
+                             "file, or no video stream? context opened with core: true?)"
         end
         Guard.run do
           ctx.to_ptr # context closed during the read: the visual no longer has a context to belong to
@@ -370,16 +370,16 @@ module Notcurses
       Util.integer!(pstride, "pstride", 1..Util::INT32.max)
       palette = Util.array!(palette, "palette")
       unless (1..FFI::NCPALETTESIZE).cover?(palette.size)
-        raise ArgumentError, "palette ha #{palette.size} voci: ne servono da 1 a #{FFI::NCPALETTESIZE}"
+        raise ArgumentError, "palette has #{palette.size} entries: it needs from 1 to #{FFI::NCPALETTESIZE}"
       end
 
       colors = palette.each_with_index.map do |channel, i|
-        raise TypeError, "palette[#{i}] deve essere Notcurses::Channel, non #{Util.class_name(channel)}" unless Channel === channel
+        raise TypeError, "palette[#{i}] must be Notcurses::Channel, not #{Util.class_name(channel)}" unless Channel === channel
 
         # value read with the bound reader of the core, and an exact channel: value, alpha and the other methods of the
         # subclass do not run (ICH-789)
         channel = Channel.new(value: Util.own_value(Channel, channel))
-        raise ArgumentError, "palette[#{i}] ha un indice di palette, non un colore RGB" if channel.palindex?
+        raise ArgumentError, "palette[#{i}] has a palette index, not an RGB color" if channel.palindex?
 
         r, g, b = channel.default? ? [255, 255, 255] : channel.rgb
         [r, g, b, (channel.alpha == :transparent) ? 0 : 255].pack("C4")
@@ -388,7 +388,7 @@ module Notcurses
       indices = buf.get_bytes(0, rows * cols * pstride)
       rgba = Array.new(rows * cols) do |i|
         index = indices.getbyte(i * pstride)
-        colors.fetch(index) { raise VisualError, "indice #{index} di data >= palette.size (#{colors.size})" }
+        colors.fetch(index) { raise VisualError, "index #{index} in data >= palette.size (#{colors.size})" }
       end.join
       from_rgba(rgba, rows: rows, cols: cols, &block)
     end
@@ -416,7 +416,7 @@ module Notcurses
     # @raise [ClosedError] if the plane is closed
     def self.from_plane(plane, blitter:, y: 0, x: 0, rows: nil, cols: nil, &block)
       created = Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+        raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
         begy, begx, leny, lenx = Util.c_region(y, x, rows, cols)
         # pointer and context of the plane read with the methods of the wrapper: a user to_ptr or context does not run
@@ -424,8 +424,8 @@ module Notcurses
         plane_ptr = Util.ptr_of(plane, Plane, "plane")
         ctx = Util.context_of(plane)
         ptr = FFI.ncvisual_from_plane(plane_ptr, Util.image_blitter_value(blitter), begy, begx, leny, lenx)
-        wrap(ctx, ptr, "ncvisual_from_plane (blitter :default o :pixel? regione fuori dal piano? celle " \
-                       "con glifi diversi da spazi e blocchi?)")
+        wrap(ctx, ptr, "ncvisual_from_plane (blitter :default or :pixel? region outside the plane? cells " \
+                       "with glyphs other than spaces and blocks?)")
       end
       # the block runs outside the operation (ICH-541): a Fiber suspended in the block does not keep the stop waiting
       Util.with_resource(created, &block)
@@ -620,7 +620,7 @@ module Notcurses
     # @raise [ClosedError] if the plane is closed
     def self.blit_rgb_packed(data, plane:, rows:, cols:, rowstride: nil, alpha: 255, **options)
       Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+        raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
         Util.uint8!(alpha, "alpha")
         buf = Internal.pixel_buffer(data, rows, cols, 3, rowstride)
@@ -636,7 +636,7 @@ module Notcurses
     # @return [Visual] the visual created; with a block, the value of the block
     # @raise [VisualError] if ptr is NULL
     def self.wrap(ctx, ptr, what, &block)
-      raise VisualError, "#{what} ha restituito NULL" if ptr.null?
+      raise VisualError, "#{what} returned NULL" if ptr.null?
 
       Util.with_resource(new(ptr, ctx), &block)
     end
@@ -663,7 +663,7 @@ module Notcurses
     # @raise [VisualError] if the C function fails
     def self.blit_buffer(plane, rows, cols, what, options, pixels:, packed_alpha: nil)
       Guard.run do
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+        raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
         ctx = Util.context_of(plane)
         vopts = Internal.options(ctx, plane, **options)
@@ -681,7 +681,7 @@ module Notcurses
             end
           end
           if src.null?
-            raise VisualError, "#{what}: ncvisual_from_#{packed_alpha ? "rgb_packed" : "rgba"} ha restituito NULL"
+            raise VisualError, "#{what}: ncvisual_from_#{packed_alpha ? "rgb_packed" : "rgba"} returned NULL"
           end
 
           # read again (ICH-765) before the geometry and before the drawing, as in Visual#blit: the last part of
@@ -909,7 +909,7 @@ module Notcurses
         # code does not touch it (ffmpeg.c:310)
         mark = @frame_spent = Object.new if @file
         rc = FFI.ncvisual_decode(ptr)
-        raise VisualError, "ncvisual_decode fallita (il visual non viene da un file?)" if rc.negative?
+        raise VisualError, "ncvisual_decode failed (the visual does not come from a file?)" if rc.negative?
 
         frame_restored(mark) if rc.zero?
         rc.zero?
@@ -948,7 +948,7 @@ module Notcurses
         own_pixels!(ptr, "Visual#decode_loop")
         mark = @frame_spent = Object.new if @file
         rc = FFI.ncvisual_decode_loop(ptr)
-        raise VisualError, "ncvisual_decode_loop fallita (il visual non viene da un file?)" if rc.negative?
+        raise VisualError, "ncvisual_decode_loop failed (the visual does not come from a file?)" if rc.negative?
 
         # after the rewind (1) the C code checks only the error of the second decode, not the end (ffmpeg.c:568-572):
         # the mark stays
@@ -1015,7 +1015,7 @@ module Notcurses
             bulk = Internal.buffer(ptr, rows, cols)
             bytes = bulk ? Internal.read_buffer(bulk, rows, cols) : Internal.read_pixels(ptr, rows, cols)
             rotated = Internal.rotate_pixels(bytes, rows, cols, rads)
-            raise VisualError, "ncvisual_rotate fallita (nessun pixel opaco?)" if rotated.nil?
+            raise VisualError, "ncvisual_rotate failed (no opaque pixels?)" if rotated.nil?
 
             data, new_rows, new_cols = rotated
             Internal.dims!(new_rows, new_cols)
@@ -1333,11 +1333,11 @@ module Notcurses
             ctx.raise_callback_errors!
             # with plane: without child: a rejected geometry already raises in Internal.keeping_glyphs_whole (ICH-769),
             # and the hints, which are all geometry errors, do not apply
-            raise VisualError, "ncvisual_blit ha restituito NULL" unless created
+            raise VisualError, "ncvisual_blit returned NULL" unless created
 
-            raise VisualError, "ncvisual_blit ha restituito NULL (blitter non disponibile con no_degrade? " \
-                               "pxoffy/pxoffx con un blitter di celle? con child: true, un bitmap :pixel senza " \
-                               "scaling più grande del genitore?)"
+            raise VisualError, "ncvisual_blit returned NULL (blitter not available with no_degrade? " \
+                               "pxoffy/pxoffx with a cell blitter? with child: true, a :pixel bitmap without " \
+                               "scaling that is larger than the parent?)"
           end
           result = created ? Plane.new(ptr, owned: true, context: ctx) : plane
           ctx.raise_callback_errors!
@@ -1402,7 +1402,7 @@ module Notcurses
           ctx = @context
           vopts = Internal.options(ctx, parent, **options)
           if NilClass === parent && (Symbol === y || Symbol === x)
-            raise ArgumentError, "create_plane: y: e x: simbolici richiedono parent: (una pila non ha un genitore)"
+            raise ArgumentError, "create_plane: symbolic y: and x: require parent: (a pile has no parent)"
           end
 
           # a closed parent or context gives ClosedError before the errors about the options, even if the parent was
@@ -1421,13 +1421,13 @@ module Notcurses
             # the TAM with the size of the plane and the process aborts (visual.c:1075-1095, internal.h:777-783)
             newn = parent ? FFI.ncplane_create(vopts[:n], opts) : FFI.ncpile_create(ctx.to_ptr, opts)
             if newn.null?
-              failed = "il piano non è stato creato (#{parent ? "ncplane_create" : "ncpile_create"} ha restituito NULL)"
+              failed = "the plane was not created (#{parent ? "ncplane_create" : "ncpile_create"} returned NULL)"
               next newn
             end
             drawn = false
             begin
               unless parent || Plane.fit_new_root(ctx, newn, keep[:margins])
-                failed = "ncplane_resize_simple fallita: il piano non ha le misure dei margini"
+                failed = "ncplane_resize_simple failed: the plane does not have the size set by the margins"
                 next ::FFI::Pointer::NULL
               end
               vopts[:n] = newn
@@ -1453,7 +1453,7 @@ module Notcurses
           end
           if ptr.null?
             ctx.raise_callback_errors!
-            raise VisualError, failed || "ncvisual_blit ha restituito NULL"
+            raise VisualError, failed || "ncvisual_blit returned NULL"
           end
           plane = Plane.new(ptr, owned: true, context: ctx)
           plane.adopt_options!(keep)
@@ -1476,8 +1476,8 @@ module Notcurses
     def subtitle_plane(parent)
       Guard.run do
         visual_guard do
-          raise TypeError, "parent deve essere Notcurses::Plane, non #{Util.class_name(parent)}" unless Plane === parent
-          raise ArgumentError, "parent appartiene a un altro contesto" unless Util.context_of(parent).equal?(@context)
+          raise TypeError, "parent must be Notcurses::Plane, not #{Util.class_name(parent)}" unless Plane === parent
+          raise ArgumentError, "parent belongs to another context" unless Util.context_of(parent).equal?(@context)
 
           parent_ptr = Util.ptr_of(parent, Plane, "plane")
           ptr = FFI.ncvisual_subtitle_plane(parent_ptr, to_ptr)
@@ -1605,10 +1605,10 @@ module Notcurses
         visual_guard(own_runs: 1) do # the Guard.run of stream is not an outer operation
           to_ptr # closed visual: ClosedError before the errors about timescale (ICH-789)
           reshape_free!("Visual#stream")
-          raise VisualError, "stream: il visual non viene da un file (from_file/open)" unless @file
+          raise VisualError, "stream: the visual does not come from a file (from_file/open)" unless @file
 
           scale = Util.float!(timescale, "timescale")
-          raise ArgumentError, "timescale = #{scale} deve essere > 0" unless scale.positive?
+          raise ArgumentError, "timescale = #{scale} must be > 0" unless scale.positive?
           ptr = to_ptr # read again after the user to_f: the pointer used by the C code (ICH-789)
 
           ctx = @context
@@ -1625,7 +1625,7 @@ module Notcurses
           # rejected earlier, and the plane stays as it was (ICH-750). Also without plane:, where the C code would
           # repeat the computation and its log in ncvisual_geom and ncvisual_blit (ffmpeg.c:519-521,
           # visual.c:1155-1160): n is NULL in both (ICH-775)
-          raise VisualError, "ncvisual_geom fallita (#{rc}): il primo frame non si può disegnare nel piano" unless blitter
+          raise VisualError, "ncvisual_geom failed (#{rc}): the first frame cannot be drawn in the plane" unless blitter
           if plane && blitter == FFI::NCBLIT_PIXEL
             Internal.check_pixel_fit!(geom, FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane"))) # re-read (ICH-765)
             realign = stream_aligner(plane, vopts)
@@ -1650,7 +1650,7 @@ module Notcurses
           frame_restored(mark) if rc.negative? && ctx.callback_errors.size > errors
           ctx.raise_callback_errors!
           to_ptr # a close that arrived during the stream has stopped it at the next frame: ClosedError
-          raise VisualError, "ncvisual_stream fallita (#{rc})" if rc.negative?
+          raise VisualError, "ncvisual_stream failed (#{rc})" if rc.negative?
 
           rc.zero?
         end
@@ -1681,8 +1681,8 @@ module Notcurses
       return unless @reshaping
 
       to_ptr # a visual closed during the rotation raises ClosedError, as in stream and as outside the rotation
-      raise VisualError, "#{name} durante Visual#rotate dello stesso visual (da un gestore trap o da un callback): " \
-                         "il buffer dei pixel è in uso"
+      raise VisualError, "#{name} during Visual#rotate of the same visual (from a trap handler or from a callback): " \
+                         "the pixel buffer is in use"
     end
 
     # Makes the ffmpeg frame, which the C code empties at the end of the media,
@@ -1707,7 +1707,7 @@ module Notcurses
       # after the block. Not in a callback opened before the stream (the stream runs in the block of another stream)
       return if mark.equal?(@stream_mark) && @context.thread_callback_depth > @stream_depth
 
-      copy_pixels!(ptr, name, "l'ultimo frame del media")
+      copy_pixels!(ptr, name, "the last frame of the media")
       frame_restored(mark)
     end
 
@@ -1736,7 +1736,7 @@ module Notcurses
       return unless Util.private_layouts?
       return if Internals.new(ptr)[:owndata]
 
-      copy_pixels!(ptr, name, "i pixel del decoder")
+      copy_pixels!(ptr, name, "the pixels of the decoder")
     end
 
     # Copies the pixels of the visual into a buffer of its own, at the same size
@@ -1747,7 +1747,7 @@ module Notcurses
       reshape_free!(name) # the copy reallocates the buffer that rotate is writing
       rows, cols = Internal.pixel_dims(ptr)
       Util.check!(FFI.ncvisual_resize_noninterpolative(ptr, rows, cols), VisualError,
-        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) per #{purpose}")
+        "#{name}: ncvisual_resize_noninterpolative(#{rows}, #{cols}) for #{purpose}")
     end
 
     # Runs the block as an operation in progress on the visual: each instance
@@ -1874,12 +1874,12 @@ module Notcurses
       Util.uint!(begx, "begx")
       Util.uint!(leny, "leny")
       Util.uint!(lenx, "lenx")
-      raise ArgumentError, "regione da (#{begy}, #{begx}) fuori dal visual #{rows}x#{cols}" if begy >= rows || begx >= cols
+      raise ArgumentError, "region from (#{begy}, #{begx}) outside the #{rows}x#{cols} visual" if begy >= rows || begx >= cols
 
       leny = rows - begy if leny.zero?
       lenx = cols - begx if lenx.zero?
       if begy + leny > rows || begx + lenx > cols
-        raise ArgumentError, "regione (#{begy}, #{begx}) #{leny}x#{lenx} fuori dal visual #{rows}x#{cols}"
+        raise ArgumentError, "region (#{begy}, #{begx}) #{leny}x#{lenx} outside the #{rows}x#{cols} visual"
       end
       return yield(ptr, nil) if leny == rows && lenx == cols
 
@@ -1899,7 +1899,7 @@ module Notcurses
       Util.uint!(x, "x")
       ptr = yield
       rows, cols = Internal.pixel_dims(ptr)
-      raise ArgumentError, "(#{y}, #{x}) fuori dal visual #{rows}x#{cols}" unless y < rows && x < cols
+      raise ArgumentError, "(#{y}, #{x}) outside the #{rows}x#{cols} visual" unless y < rows && x < cols
 
       ptr
     end
@@ -1912,8 +1912,8 @@ module Notcurses
 
       # VisualError message when ncvisual_geom rejects the options before the drawing ({Visual#create_plane},
       # {keeping_glyphs_whole}, ICH-764 and ICH-769).
-      GEOMETRY_FAILED = "ncvisual_geom ha restituito un errore: il visual non si può disegnare nel piano con queste " \
-                        "opzioni"
+      GEOMETRY_FAILED = "ncvisual_geom returned an error: the visual cannot be drawn in the plane with these " \
+                        "options"
 
       # The active context: in 3.0.18 an ncvisual created without a context
       # crashes when it is destroyed (details NULL, ffmpeg.c:735).
@@ -1921,7 +1921,7 @@ module Notcurses
         ctx = Notcurses.active_context
         return ctx if Context === ctx && !ctx.closed?
 
-        raise ClosedError, "nessun Notcurses::Context attivo: un Visual si crea solo con un contesto aperto"
+        raise ClosedError, "no active Notcurses::Context: a Visual can be created only with an open context"
       end
 
       # ncvisual_options from Ruby options; plane stays referenced by the
@@ -1931,14 +1931,14 @@ module Notcurses
         Guard.run do
           vopts = FFI::NcVisualOptions.new
           unless NilClass === plane
-            raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
-            raise ArgumentError, "plane appartiene a un altro contesto" unless Util.context_of(plane).equal?(ctx)
+            raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
+            raise ArgumentError, "plane belongs to another context" unless Util.context_of(plane).equal?(ctx)
 
             vopts[:n] = Util.ptr_of(plane, Plane, "plane")
           end
           vopts[:y], vflag = Plane.position(y, "y", %i[top center bottom], FFI::NCVISUAL_OPTION_VERALIGNED)
           vopts[:x], hflag = Plane.position(x, "x", %i[left center right], FFI::NCVISUAL_OPTION_HORALIGNED)
-          raise ArgumentError, "y: e x: simbolici richiedono plane:" if NilClass === plane && (vflag | hflag).positive?
+          raise ArgumentError, "symbolic y: and x: require plane:" if NilClass === plane && (vflag | hflag).positive?
 
           vopts[:scaling] = Util.scale_value(scale)
           vopts[:blitter] = Util.image_blitter_value(blitter)
@@ -1959,7 +1959,7 @@ module Notcurses
 
       def child!(vopts, plane, child)
         return unless Util.bool!(child, "child")
-        raise ArgumentError, "child: true richiede plane: (il genitore del piano nuovo)" if NilClass === plane
+        raise ArgumentError, "child: true requires plane: (the parent of the new plane)" if NilClass === plane
 
         vopts[:flags] |= FFI::NCVISUAL_OPTION_CHILDPLANE
       end
@@ -2025,7 +2025,7 @@ module Notcurses
             # read again after ncvisual_geom (ICH-765): check_not_rotating! uses the address from this new read
             # (ICH-789)
             ptr = Util.ptr_of(plane, Plane, "plane")
-            ctx.check_not_rotating!("il blit :pixel", ptr.address)
+            ctx.check_not_rotating!("the :pixel blit", ptr.address)
             check_pixel_fit!(geom, FFI.ncplane_dim_x(ptr))
             aligns = unalign!(vopts)
             symbolic = !aligns.all?(FFI::NCALIGN_UNALIGNED)
@@ -2086,15 +2086,15 @@ module Notcurses
         rpixx = geom[:rpixx]
         zero = [rcelly, rcellx, rpixy, rpixx].any?(&:zero?)
         if zero || rpixy > rcelly * geom[:cdimy] || rpixx > rcellx * geom[:cdimx]
-          raise VisualError, "bitmap :pixel degenere: #{rpixy}x#{rpixx} pixel in #{rcelly}x#{rcellx} celle (lo " \
-                             "scaling lo riduce a zero, o pxoffy/pxoffx superano il bitmap): il C lascerebbe il " \
-                             "piano in uno stato che fa abortire il processo al close"
+          raise VisualError, "degenerate :pixel bitmap: #{rpixy}x#{rpixx} pixels in #{rcelly}x#{rcellx} cells (the " \
+                             "scaling reduces it to zero, or pxoffy/pxoffx exceed the bitmap): the C code would leave the " \
+                             "plane in a state that aborts the process on close"
         end
         return if rcellx <= cols
 
-        raise VisualError, "il bitmap :pixel occupa #{rcellx} colonne, il piano ne ha #{cols}: con lo scaling il " \
-                           "C somma pxoffx alla larghezza del piano (con pxoffx: 0 il bitmap non supera la larghezza " \
-                           "del piano)"
+        raise VisualError, "the :pixel bitmap takes #{rcellx} columns, the plane has #{cols}: with scaling the " \
+                           "C code adds pxoffx to the width of the plane (with pxoffx: 0 the bitmap does not exceed the width " \
+                           "of the plane)"
       end
 
       # Raises if the plane of vopts is being rotated and blitter is :pixel:
@@ -2106,7 +2106,7 @@ module Notcurses
       def stream_not_rotating!(ctx, vopts, blitter)
         return unless blitter == FFI::NCBLIT_PIXEL && !vopts[:n].null?
 
-        ctx.check_not_rotating!("lo stream :pixel", vopts[:n].address)
+        ctx.check_not_rotating!("the :pixel stream", vopts[:n].address)
       end
 
       # Removes from vopts the alignments of y: and x:, for a :pixel blit on an
@@ -2175,7 +2175,7 @@ module Notcurses
         Util.integer!(cols, "cols", 1..Util::INT32.max)
         return if rows * ((cols * [bpp, 4].max) + ROW_ALIGN) <= Util::INT32.max
 
-        raise ArgumentError, "#{rows}x#{cols} pixel: troppi per notcurses (le dimensioni in byte sono int del C)"
+        raise ArgumentError, "#{rows}x#{cols} pixels: too many for notcurses (the sizes in bytes are C ints)"
       end
 
       # Packed copy (stride cols * bpp) of the rows of data: the C code never
@@ -2184,15 +2184,15 @@ module Notcurses
       # @return [::FFI::MemoryPointer]
       def pixel_buffer(data, rows, cols, bpp, stride)
         # String === and a copy made by the core: is_a?, bytesize and byteslice of the argument are user code (ICH-789)
-        raise TypeError, "data deve essere String, non #{Util.class_name(data)}" unless String === data
+        raise TypeError, "data must be String, not #{Util.class_name(data)}" unless String === data
 
         data = String.new(data)
         dims!(rows, cols, bpp)
         line = cols * bpp
         stride = Util.integer!(stride || line, "rowstride", line..Util::INT32.max)
-        raise ArgumentError, "rowstride = #{stride} non è un multiplo di #{bpp}" unless (stride % bpp).zero?
+        raise ArgumentError, "rowstride = #{stride} is not a multiple of #{bpp}" unless (stride % bpp).zero?
         if data.bytesize < rows * stride
-          raise ArgumentError, "data ha #{data.bytesize} byte: ne servono rows * rowstride = #{rows * stride}"
+          raise ArgumentError, "data has #{data.bytesize} bytes: it needs rows * rowstride = #{rows * stride}"
         end
 
         bytes = if stride == line
@@ -2356,20 +2356,20 @@ module Notcurses
       #   buffers
       def sixel_check!(text)
         start = text.index(/[#-]/)
-        raise ArgumentError, "sixel senza dati: manca '#' o '-' dopo l'intestazione" if start.nil?
+        raise ArgumentError, "sixel without data: '#' or '-' is missing after the header" if start.nil?
 
         body = text[start...(text.index("\e", start) || text.size)]
         return if SIXEL_BODY.match?(body) && body.scan(/#(\d+)/).all? { |(n)| n.to_i < SIXEL_COLORS }
 
-        raise ArgumentError, 'sixel non accettato: ammessi "#n" (n < 65535) con ";2;r;g;b" facoltativo, ' \
-                             'dati "?".."~", "!n" seguito da un dato, "$" e "-"'
+        raise ArgumentError, 'sixel not accepted: it can contain "#n" (n < 65535) with an optional ";2;r;g;b", ' \
+                             'data "?".."~", "!n" followed by a data character, "$" and "-"'
       end
 
       def pixel_value(pixel)
         case pixel
         when Pixel then Util.uint32!(Util.own_value(Pixel, pixel), "pixel") # not the value of a subclass (ICH-780)
         when Integer then Util.uint32!(pixel, "pixel")
-        else raise TypeError, "pixel deve essere Notcurses::Pixel o Integer, non #{Util.class_name(pixel)}"
+        else raise TypeError, "pixel must be Notcurses::Pixel or Integer, not #{Util.class_name(pixel)}"
         end
       end
     end

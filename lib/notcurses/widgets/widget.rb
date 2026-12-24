@@ -111,18 +111,18 @@ module Notcurses
     def claim_plane!(plane)
       Guard.run do
         # Plane === and not is_a?: an object that lies would get as far as its own to_ptr (ICH-780)
-        raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+        raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
         # the state of the plane (pointer, stdplane, widget, owned) is read without methods of the plane: a singleton
         # method stdplane?, widget_plane? or owned? could lie (ICH-789)
         ptr = Util.ptr_of(plane, Plane, "plane")
         ctx = Util.context_of(plane)
         stdptr = FFI.notcurses_stdplane(Util.ptr_of(ctx, Context, "context"))
-        raise WidgetError, "lo stdplane non si può dare a un widget" if ptr.address == stdptr.address
+        raise WidgetError, "the stdplane cannot be given to a widget" if ptr.address == stdptr.address
 
         ivar = Kernel.instance_method(:instance_variable_get)
-        raise WidgetError, "il piano appartiene già a un widget" if ivar.bind_call(plane, :@widget_plane) == true
-        raise WidgetError, "il piano non è posseduto dal wrapper (preso in prestito?)" unless ivar.bind_call(plane, :@owned)
+        raise WidgetError, "the plane already belongs to a widget" if ivar.bind_call(plane, :@widget_plane) == true
+        raise WidgetError, "the wrapper does not own the plane (borrowed?)" unless ivar.bind_call(plane, :@owned)
 
         plane
       end
@@ -161,7 +161,7 @@ module Notcurses
     def text!(value, name)
       text = Util.string!(value, name)
       if text.match?(/\p{Cc}/) || FFI.ncstrwidth(text, nil, nil).negative?
-        raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo o non stampabili"
+        raise ArgumentError, "#{name} = #{Util.shown(value)} contains control or non-printable characters"
       end
 
       Util.widget_bytes!(text, name)
@@ -174,7 +174,7 @@ module Notcurses
       case items
       when Hash then Util.hash!(items, "items").to_a
       when Array then Util.array!(items, "items")
-      else raise TypeError, "items deve essere un Array o un Hash, non #{Util.class_name(items)}"
+      else raise TypeError, "items must be an Array or a Hash, not #{Util.class_name(items)}"
       end
     end
 
@@ -192,13 +192,13 @@ module Notcurses
     # the C code: for example an id 0 opens the first section of a menu
     # (menu.c:746).
     def input_struct(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
+      raise TypeError, "input must be Notcurses::Input, not #{Util.class_name(input)}" unless Input === input
 
       id = input.id
       return nil if id.zero? || (Integer === id && id == 0xffff_ffff)
 
       ni = input.to_ffi
-      raise TypeError, "input.to_ffi deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ni)}" unless FFI::NcInput === ni
+      raise TypeError, "input.to_ffi must be Notcurses::FFI::NcInput, not #{Util.class_name(ni)}" unless FFI::NcInput === ni
 
       ni
     end

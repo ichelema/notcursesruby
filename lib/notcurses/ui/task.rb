@@ -92,11 +92,11 @@ module Notcurses
       #   loop that runs it: from a handler, outside run or from the task itself
       def wait
         return @value if finished?
-        raise Error, "Task#wait: un task non può attendere sé stesso" if Fiber.current.equal?(@fiber)
+        raise Error, "Task#wait: a task cannot wait for itself" if Fiber.current.equal?(@fiber)
 
         unless suspendable?
-          raise Error, "Task#wait: il task non è finito, e qui l'attesa fermerebbe il ciclo che lo fa avanzare " \
-                       "(un handler, o fuori da run): attendi da un altro task, per esempio app.async { task.wait }"
+          raise Error, "Task#wait: the task has not finished, and here the wait would stop the loop that runs it " \
+                       "(a handler, or outside run): wait from another task, for example app.async { task.wait }"
         end
 
         @finished.pop
@@ -118,7 +118,7 @@ module Notcurses
       # @raise [Stop] if called from the task itself
       def stop
         if @thread && !Thread.current.equal?(@thread)
-          raise Error, "Task#stop: chiamalo dal thread del ciclo; da un altro thread usa post { task.stop }"
+          raise Error, "Task#stop: call it from the thread of the loop; from another thread use post { task.stop }"
         end
         return self if finished?
 

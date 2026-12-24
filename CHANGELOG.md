@@ -26,6 +26,9 @@ All notable changes to notcursesruby. The format is based on
 
 ### Changed
 
+- The API documentation and the error messages are in English, like the comments in the code; they were in Italian.
+  The exception classes do not change: only code that compares the text of a message needs an update. `inspect` of a
+  closed object ends with `(closed)`. The entries of the older versions, below, quote the messages as they were.
 - Each example has its own folder: `examples/demo.rb` is now `examples/demo/app.rb`, and so on for the others. The
   texts on the screen are in English, and the shortcuts of the `menu` example follow the new names (Alt+e for "Edit",
   Alt+h for "Help"). In the repository each folder also has a README and a recording; the gem contains only the
@@ -230,6 +233,7 @@ All notable changes to notcursesruby. The format is based on
   terminal that answers at once, opening takes 2.2 ms instead of 1.7 ms; with one other Ruby thread that computes, 0.8 s
   instead of 0.3 s, and with three 2.4 s instead of 0.9 s.
 - `examples/the_big_swallow/app.rb` can be left with Esc too: before, such a reply could close it at the start.
+- `Context.new(output:)` with a NULL pointer: the message now says that nil is for stdout; it said /dev/tty.
 
 ### Known limitations
 

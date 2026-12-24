@@ -8,7 +8,7 @@ require_relative "support/nc_helpers"
 # ICH-805: plane_snapshot reads the cells with the EGC in the egcpool from the framebuffer and not with Plane#at. The
 # "plane unchanged" specs rely on it: it must see every difference that it saw with Plane#at.
 RSpec.describe NcHelpers, ".plane_snapshot" do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
 
   let(:long) { "a#{"\u{1D167}" * 20}" }
   let(:wide) { "漢#{"\u{1D167}" * 20}" }
@@ -27,7 +27,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     plane.send(:internals, plane.to_ptr)[:fb].put_uint8((x * cell.size) + cell.offset_of(:width), 0)
   end
 
-  it "di una cella lunga dà EGC, stili, colori e larghezza di Plane#at", :aggregate_failures do
+  it "of a long cell gives the EGC, styles, colors and width of Plane#at", :aggregate_failures do
     nc.stdplane.create_child(rows: 1, cols: 6) do |p|
       p.styles = :italic
       p.channels = Notcurses::Channels.rgb(1, 2, 3, 4, 5, 6)
@@ -43,29 +43,29 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     end
   end
 
-  it "distingue due celle lunghe che cambiano in un solo dettaglio", :aggregate_failures do
+  it "tells apart two long cells that differ in a single detail", :aggregate_failures do
     before = snapshot_of { |p| p.putstr(long, y: 0, x: 0) }
     expect(snapshot_of { |p| p.putstr(long, y: 0, x: 0) }).to eq(before)
 
     {
-      "ultimo carattere" => ->(p) { p.putstr("#{long.chop}\u{1D168}", y: 0, x: 0) },
-      "un carattere in meno" => ->(p) { p.putstr(long.chop, y: 0, x: 0) },
-      "stile" => lambda do |p|
+      "last character" => ->(p) { p.putstr("#{long.chop}\u{1D168}", y: 0, x: 0) },
+      "one character less" => ->(p) { p.putstr(long.chop, y: 0, x: 0) },
+      "style" => lambda do |p|
         p.styles = :bold
         p.putstr(long, y: 0, x: 0)
         p.styles = []
       end,
-      "colore" => lambda do |p|
+      "color" => lambda do |p|
         p.channels = Notcurses::Channels.rgb(1, 2, 3, 4, 5, 6)
         p.putstr(long, y: 0, x: 0)
         p.channels = 0
       end,
-      "colonna" => ->(p) { p.putstr(long, y: 0, x: 1) && p.move_cursor(0, 1) }
+      "column" => ->(p) { p.putstr(long, y: 0, x: 1) && p.move_cursor(0, 1) }
     }.each { |name, write| expect(snapshot_of(&write)).not_to eq(before), name }
   end
 
-  it "vede la larghezza che il C tiene nella cella lunga" do
-    skip "servono i campi privati di notcurses 3.0.18" unless Notcurses::Util.private_layouts?
+  it "sees the width that the C code keeps in the long cell" do
+    skip "needs the private fields of notcurses 3.0.18" unless Notcurses::Util.private_layouts?
 
     before = snapshot_of { |p| p.putstr(long, y: 0, x: 0) }
     after = snapshot_of do |p|
@@ -75,8 +75,8 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     expect(after).not_to eq(before)
   end
 
-  it "vede la metà destra persa di un glifo lungo" do
-    skip "servono i campi privati di notcurses 3.0.18" unless Notcurses::Util.private_layouts?
+  it "sees the lost right half of a long glyph" do
+    skip "needs the private fields of notcurses 3.0.18" unless Notcurses::Util.private_layouts?
 
     before = snapshot_of { |p| p.putstr(wide, y: 0, x: 0) }
     after = snapshot_of do |p|
@@ -86,7 +86,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     expect(after).not_to eq(before)
   end
 
-  it "trova le righe di un piano che ha fatto scroll" do
+  it "finds the rows of a plane that has scrolled" do
     rows = nc.stdplane.create_child(rows: 2, cols: 6, vscroll: true) do |p|
       p.putstr("x\ny\n#{long}", y: 0, x: 0)
       described_class.plane_snapshot(p).first
@@ -95,10 +95,10 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
   end
 
   # Plane#at copies into the egcpool the EGC of the cell that it reads, also from the right half of a wide glyph.
-  it "non tocca l'egcpool del piano, che la scrittura provata deve trovare com'era", :aggregate_failures do
-    skip "servono i campi privati di notcurses 3.0.18" unless Notcurses::Util.private_layouts?
+  it "does not touch the egcpool of the plane, which the rehearsed write must find as it was", :aggregate_failures do
+    skip "needs the private fields of notcurses 3.0.18" unless Notcurses::Util.private_layouts?
 
-    {"stretto" => long, "largo" => wide, "da 5 byte" => "a\u{301}\u{302}"}.each do |name, egc|
+    {"narrow" => long, "wide" => wide, "5 bytes long" => "a\u{301}\u{302}"}.each do |name, egc|
       nc.stdplane.create_child(rows: 1, cols: 4) do |p|
         p.putstr(egc, y: 0, x: 0)
         pool = -> { p.send(:internals, p.to_ptr).then { |st| [st[:poolsize], st[:poolused], st[:poolwrite]] } }
@@ -109,7 +109,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     end
   end
 
-  it "senza i campi privati legge le celle lunghe con Plane#at" do
+  it "without the private fields reads the long cells with Plane#at" do
     nc.stdplane.create_child(rows: 1, cols: 4) do |p|
       p.putstr(long, y: 0, x: 0)
       allow(p).to receive(:internals).and_return(nil)
@@ -132,20 +132,20 @@ RSpec.describe NcHelpers, ".image_path" do
 
   def image_path = described_class.image_path("a.png", dirs: [@clone, @package])
 
-  it "preferisce la prima cartella, il clone" do
+  it "prefers the first folder, the clone" do
     [@clone, @package].each { |dir| File.write(File.join(dir, "a.png"), "") }
     expect(image_path).to eq(File.join(@clone, "a.png"))
   end
 
-  it "passa al pacchetto se il clone c'è ma non ha quel file" do
+  it "falls back to the package if the clone exists but does not have that file" do
     File.write(File.join(@clone, "b.png"), "")
     File.write(File.join(@package, "a.png"), "")
     expect(image_path).to eq(File.join(@package, "a.png"))
   end
 
   # On Debian the images are not in the package of the library: the remedy names the package that contains them.
-  it "solleva un errore con il nome dell'immagine, le cartelle e i pacchetti se manca ovunque" do
+  it "raises an error with the name of the image, the folders and the packages if it is missing everywhere" do
     expect { image_path }.to raise_error(RuntimeError,
-      /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}: .*notcurses su Arch, notcurses-data su Debian/)
+      /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}: .*notcurses.* on Arch, notcurses-data on Debian/)
   end
 end

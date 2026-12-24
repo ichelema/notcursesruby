@@ -71,7 +71,7 @@ end
 
 def median(values) = percentile(values, 0.5)
 
-def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
+def fmt(value, digits = 1) = format("%.#{digits}f", value)
 
 # Fake terminal: answers DA1, the query of the cursor position and, with kitty,
 # the query of the flags of the kitty keyboard protocol.
@@ -129,11 +129,11 @@ class Child
 
   # The next line of the child, which must start with word.
   def expect(word)
-    raise "#{word}: il figlio non risponde" unless @res_r.wait_readable(TIMEOUT_S)
+    raise "#{word}: the child does not answer" unless @res_r.wait_readable(TIMEOUT_S)
 
     line = @res_r.gets
-    raise "#{word}: il figlio ha chiuso il canale" unless line
-    raise "atteso #{word}, arrivato #{line.inspect}" unless line.start_with?(word)
+    raise "#{word}: the child closed the channel" unless line
+    raise "expected #{word}, got #{line.inspect}" unless line.start_with?(word)
 
     line.delete_prefix(word).strip
   end
@@ -184,7 +184,7 @@ def keys_bench(model)
     end
     term.type("q")
     res = child.result
-    raise "tasti persi: #{res["t1"].size} di #{KEYS}" unless res["t1"].size == KEYS
+    raise "lost keys: #{res["t1"].size} of #{KEYS}" unless res["t1"].size == KEYS
 
     lat = res["t1"].zip(sent).map { |t1, t0| (t1 - t0) / 1000.0 }
     # two windows of IDLE_S / 4 and IDLE_S with the same fixed cost (wake-up and unchanged render)
@@ -232,7 +232,7 @@ def ctrlc_once(model, kind)
     if kind == "kitty"
       deadline = now + 5e9
       sleep 0.01 until term.kitty? || now > deadline
-      raise "kitty non acceso" unless term.kitty?
+      raise "kitty protocol not turned on" unless term.kitty?
     end
     term.type("b")
     busy = child.expect("busy").to_i
@@ -254,9 +254,9 @@ def ctrlc_bench(model)
 end
 
 def print_keys(rows)
-  puts "### keys: tasto → handler (#{KEYS} tasti, uno ogni #{fmt(INTERVAL_MS)} ms)", ""
-  puts "| Modello | Mediana µs | p99 µs | Max µs | CPU per tasto µs | CPU a ciclo fermo µs/s | " \
-       "Risveglio e render invariato µs | Render |"
+  puts "### keys: key → handler (#{KEYS} keys, one every #{fmt(INTERVAL_MS)} ms)", ""
+  puts "| Model | Median µs | p99 µs | Max µs | CPU per key µs | CPU with the loop idle µs/s | " \
+       "Wake-up and unchanged render µs | Renders |"
   puts "| --- | --- | --- | --- | --- | --- | --- | --- |"
   rows.each do |r|
     puts "| #{r[:model]} | #{fmt(r[:med])} | #{fmt(r[:p99])} | #{fmt(r[:max])} | #{fmt(r[:cpu_event])} | " \
@@ -266,8 +266,8 @@ def print_keys(rows)
 end
 
 def print_pipe(rows)
-  puts "### pipe: riga → handler (#{KEYS} righe), poi #{PIPE_MB} MB di seguito", ""
-  puts "| Modello | Handler | Mediana µs | p99 µs | Max µs | MB/s | CPU ms per MB | Render nel flusso | Blocchi |"
+  puts "### pipe: line → handler (#{KEYS} lines), then #{PIPE_MB} MB back to back", ""
+  puts "| Model | Handler | Median µs | p99 µs | Max µs | MB/s | CPU ms per MB | Renders in the stream | Chunks |"
   puts "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   rows.each do |r|
     puts "| #{r[:model]} | #{r[:mode]} | #{fmt(r[:med])} | #{fmt(r[:p99])} | #{fmt(r[:max])} | #{fmt(r[:mb_s])} | " \
@@ -277,8 +277,8 @@ def print_pipe(rows)
 end
 
 def print_ctrlc(rows)
-  puts "### ctrlc: Ctrl+C → Interrupt con un handler occupato per #{BUSY_MS} ms (#{REPS} ripetizioni)", ""
-  puts "| Modello | Tasto | Mediana ms | Max ms | Handler ancora da fare ms | Uscita di run |"
+  puts "### ctrlc: Ctrl+C → Interrupt with a handler busy for #{BUSY_MS} ms (#{REPS} repetitions)", ""
+  puts "| Model | Key | Median ms | Max ms | Handler time left ms | Exit of run |"
   puts "| --- | --- | --- | --- | --- | --- |"
   rows.each do |r|
     reasons = r[:reasons].map { |k, v| "#{k} x#{v}" }.join(", ")
@@ -289,9 +289,9 @@ end
 
 benches = ARGV.empty? ? BENCH_MODELS.keys : ARGV
 only = ENV["MODELS"]&.split(",")
-puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} core", ""
+puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} cores", ""
 benches.each do |bench|
-  models = BENCH_MODELS.fetch(bench) { abort "banco sconosciuto: #{bench}" }
+  models = BENCH_MODELS.fetch(bench) { abort "unknown bench: #{bench}" }
   models &= only if only
   case bench
   when "keys" then print_keys(models.map { |m| keys_bench(m) })

@@ -103,7 +103,7 @@ module Notcurses
       # @param host [Plane, nil] plane for the check of notcurses (see {Text.check!})
       # @raise [TypeError, ArgumentError] if the items are not allowed
       def items!(items, host)
-        raise TypeError, "items deve essere Array, non #{items.class}" unless items.is_a?(Array)
+        raise TypeError, "items must be Array, not #{items.class}" unless items.is_a?(Array)
 
         items.each_with_index.map { |item, i| Text.check!(item, "items[#{i}]", host) }.freeze
       end

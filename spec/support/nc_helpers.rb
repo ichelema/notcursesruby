@@ -112,7 +112,7 @@ module NcHelpers
       @calls << name
       @on_call&.call(name)
       # with the receiver, as for a method that is really missing: Util.float! tells them apart this way (missing_on?)
-      @answers.fetch(name) { ::Kernel.raise ::NoMethodError.new("Hostile non risponde a #{name}", name, receiver: self) }
+      @answers.fetch(name) { ::Kernel.raise ::NoMethodError.new("Hostile does not respond to #{name}", name, receiver: self) }
     end
   end
 
@@ -144,8 +144,8 @@ module NcHelpers
   #   pass too
   def image_path(name, dirs: IMAGE_DIRS)
     dirs.map { |dir| File.join(dir, name) }.find { |path| File.file?(path) } ||
-      raise("immagine #{name} assente in #{dirs.join(", ")}: installa le immagini di notcurses " \
-        "(pacchetto notcurses su Arch, notcurses-data su Debian)")
+      raise("image #{name} missing in #{dirs.join(", ")}: install the notcurses images " \
+        "(notcurses package on Arch, notcurses-data on Debian)")
   end
 
   # Runs script in a child Ruby process under {MALLOC_DEBUG}, with lib/ in the
@@ -202,7 +202,7 @@ module NcHelpers
         nil
       end
       collector.join(1) || collector.kill.join
-      output << "\n[run_child: dopo #{grace} s un processo discendente tiene aperto l'output]\n"
+      output << "\n[run_child: after #{grace} s a descendant process holds the output open]\n"
       timed_out = true
     end
     [output.force_encoding(reader.external_encoding), done.last, timed_out]
@@ -348,7 +348,7 @@ module NcHelpers
   # @param egc [String]
   # @return [String] egc, or start, bytes and hash if it exceeds 32 bytes
   def snapshot_egc(egc)
-    (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte, #{egc.hash})" : egc
+    (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} bytes, #{egc.hash})" : egc
   end
 
   # The cell (y, x) of {plane_snapshot} if its EGC is in the egcpool, read from
@@ -403,9 +403,9 @@ module NcHelpers
         end
         begin
           trace.enable { #{call} }
-          puts 'non interrotto'
+          puts 'not interrupted'
         rescue Interrupt
-          puts 'interrotto'
+          puts 'interrupted'
         end
       end
     RUBY
@@ -449,7 +449,7 @@ module NcHelpers
     end
     # rubocop:enable ThreadSafety/NewThread
     if paused.pop
-      thread.raise(error, "interrotto")
+      thread.raise(error, "interrupted")
       resume << true
     end
     [thread.value, returned]
@@ -482,7 +482,7 @@ end
 # Group with a shared Context: @nc in before(:all), closed in after(:all). The
 # examples must not close the context or leave open planes that other examples
 # need.
-RSpec.shared_context "con un contesto notcurses" do
+RSpec.shared_context "with a notcurses context" do
   before(:all) { @nc = NcHelpers.open_context }
   after(:all) { @nc&.close }
 

@@ -60,12 +60,12 @@ module Notcurses
       # @raise [Exception] the exception of the drawing: the dialog is already
       #   closed and the focus is back where it was
       def initialize(app, text:, title: nil, buttons: ["OK"], channels: 0, &block)
-        raise TypeError, "app deve essere Notcurses::UI::App, non #{app.class}" unless app.is_a?(App)
+        raise TypeError, "app must be Notcurses::UI::App, not #{app.class}" unless app.is_a?(App)
 
         host = Text.host(app)
         @text = Text.check!(text, "text", host, newlines: true)
-        raise TypeError, "buttons deve essere Array, non #{buttons.class}" unless buttons.is_a?(Array)
-        raise ArgumentError, "buttons è vuoto: serve almeno un pulsante" if buttons.empty?
+        raise TypeError, "buttons must be Array, not #{buttons.class}" unless buttons.is_a?(Array)
+        raise ArgumentError, "buttons is empty: at least one button is required" if buttons.empty?
 
         @buttons = buttons.each_with_index.map { |label, i| Text.check!(label, "buttons[#{i}]", host) }.freeze
         @block = block

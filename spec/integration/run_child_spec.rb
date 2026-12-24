@@ -10,7 +10,7 @@ require_relative "../support/nc_helpers"
 # stays blocked in File.open(fifo, "w") as long as nobody opens the FIFO for
 # reading. Each example calls run_child in a thread with a limit: if run_child
 # does not return, the example fails without stopping the suite.
-RSpec.describe "NcHelpers.run_child (integrazione)" do
+RSpec.describe "NcHelpers.run_child (integration)" do
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
   # Script of the child: it starts the blocked grandchild, writes its pid and
@@ -20,7 +20,7 @@ RSpec.describe "NcHelpers.run_child (integrazione)" do
       $stdout.sync = true
       nipote = spawn(RbConfig.ruby, "-e", "File.open(ARGV[0], 'w') { }", #{@fifo.dump})
       File.write(#{@pid_file.dump}, nipote.to_s)
-      puts "nipote avviato"
+      puts "grandchild started"
       #{rest}
     RUBY
   end
@@ -58,32 +58,32 @@ RSpec.describe "NcHelpers.run_child (integrazione)" do
     end
   end
 
-  it "al timeout ferma anche il nipote che tiene aperto l'output e restituisce l'output del figlio" do
+  it "at the timeout it also stops the grandchild that holds the output open and returns the output of the child" do
     result, elapsed = bounded_run("sleep", timeout: 2)
-    expect(result).not_to be_nil, "run_child non è tornato entro 15 s: il nipote tiene aperta la pipe"
+    expect(result).not_to be_nil, "run_child did not return within 15 s: the grandchild holds the pipe open"
     out, status, timed_out = result
     expect(timed_out).to be(true)
     expect(status.termsig).to eq(Signal.list.fetch("KILL")), status.inspect
-    expect(out).to include("nipote avviato")
+    expect(out).to include("grandchild started")
     expect(elapsed).to be < 6
     expect(gone?(File.read(@pid_file).to_i)).to be(true)
   end
 
-  it "se il figlio esce e un nipote tiene aperto l'output, torna dopo grace secondi con timed_out vero" do
+  it "if the child exits and a grandchild holds the output open, it returns after grace seconds with timed_out true" do
     result, elapsed = bounded_run("", timeout: 10, grace: 1)
-    expect(result).not_to be_nil, "run_child non è tornato entro 15 s: il nipote tiene aperta la pipe"
+    expect(result).not_to be_nil, "run_child did not return within 15 s: the grandchild holds the pipe open"
     out, status, timed_out = result
     expect(status.exitstatus).to eq(0), out
     expect(timed_out).to be(true)
-    expect(out).to include("nipote avviato", "un processo discendente tiene aperto l'output")
+    expect(out).to include("grandchild started", "a descendant process holds the output open")
     expect(elapsed).to be < 5
   end
 
-  it "se il figlio esce e un nipote tiene aperto l'output, dopo grace secondi ferma anche il nipote orfano" do
-    skip "i processi che tengono la pipe si trovano in /proc: solo Linux" unless File.directory?("/proc/self/fd")
+  it "if the child exits and a grandchild holds the output open, after grace seconds it also stops the orphaned grandchild" do
+    skip "the processes that hold the pipe are found in /proc: Linux only" unless File.directory?("/proc/self/fd")
 
     result, = bounded_run("", timeout: 10, grace: 1)
-    expect(result).not_to be_nil, "run_child non è tornato entro 15 s: il nipote tiene aperta la pipe"
+    expect(result).not_to be_nil, "run_child did not return within 15 s: the grandchild holds the pipe open"
     expect(gone?(File.read(@pid_file).to_i)).to be(true)
   end
 end

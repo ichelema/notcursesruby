@@ -7,7 +7,7 @@ require "rbconfig"
 require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Plane do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
 
   let(:std) { nc.stdplane }
 
@@ -36,8 +36,8 @@ RSpec.describe Notcurses::Plane do
   # Writes text at (y, x) with the raw function (the output of Plane is tested elsewhere).
   def raw_put(plane, y, x, text) = Notcurses::FFI.ncplane_putstr_yx(plane.to_ptr, y, x, text)
 
-  describe "creazione e distruzione" do
-    it "create_child crea un figlio posseduto, chiuso dal blocco" do
+  describe "creation and destruction" do
+    it "create_child creates an owned child, closed by the block" do
       kept = nil
       result = std.create_child(rows: 10, cols: 20, y: 3, x: 4) do |parent|
         child = parent.create_child(rows: 2, cols: 3, y: 1, x: 2, name: "figlio")
@@ -57,7 +57,7 @@ RSpec.describe Notcurses::Plane do
       kept.close
     end
 
-    it "accetta gli allineamenti come simboli" do
+    it "accepts the alignments as symbols" do
       with_parent do |parent|
         c = parent.create_child(rows: 2, cols: 4, y: :bottom, x: :center)
         expect(c.yx).to eq([8, 8])
@@ -71,7 +71,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-757: without the flag the C code leaves margin_b and margin_r uninitialized (ncplane_resize_marginalized reads
     # them)
-    it "margins: passa NCPLANE_OPTION_MARGINALIZED: il C calcola dimensioni e posizione e ricorda basso e destra" do
+    it "margins: passes NCPLANE_OPTION_MARGINALIZED: the C code computes the size and the position and remembers bottom and right" do
       with_parent do |parent|
         sent = nil
         allow(Notcurses::FFI).to receive(:ncplane_create).and_wrap_original do |m, ptr, opts|
@@ -93,7 +93,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-757: with the flag the C code does the computation that the wrapper did in Ruby (Plane.marginalized_dims),
     # also for the root of a pile (notcurses_term_dim_yx, like Context#dims) and for Visual#create_plane
-    it "margins: dà le dimensioni e la posizione di Plane.marginalized_dims (figlio, radice di pila, visual)" do
+    it "margins: gives the size and the position of Plane.marginalized_dims (child, root of a pile, visual)" do
       big = 0x7fff_ffff
       all = [[0, 0, 0, 0], [1, 2, 3, 4], [4, 3, 2, 1], [5, 10, 5, 10], [9, 19, 9, 19], [10, 20, 10, 20],
         [20, 30, 40, 50], [big, 0, 0, 0], [0, big, 0, 0], [0, 0, big, 0], [0, 0, 0, big], [big, big, big, big]]
@@ -113,7 +113,7 @@ RSpec.describe Notcurses::Plane do
       visual&.close
     end
 
-    it "margins: su un piano chiuso dà ClosedError prima degli errori sulle opzioni" do
+    it "margins: on a closed plane gives ClosedError before the errors about the options" do
       closed = std.create_child(rows: 2, cols: 2)
       closed.close
       expect { closed.create_child(margins: [1, 2, 3]) }.to raise_error(Notcurses::ClosedError, /Plane/)
@@ -123,7 +123,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-757: ncplane_dup creates the copy without NCPLANE_OPTION_MARGINALIZED (notcurses.c:766-781), so without the
     # margins in the C code: resize_marginalized of the copy uses the Ruby margins (the C margins of the copy are not
     # read)
-    it "la copia di duplicate di un piano con margins: torna ai margini con resize_marginalized" do
+    it "the copy that duplicate makes of a plane with margins: goes back to the margins with resize_marginalized" do
       with_parent do |parent|
         copy = parent.create_child(margins: [1, 2, 3, 4]).duplicate
         parent.resize(12, 30)
@@ -135,7 +135,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "valida le opzioni" do
+    it "validates the options" do
       with_parent do |parent|
         expect { parent.create_child(rows: 0, cols: 1) }.to raise_error(ArgumentError)
         expect { parent.create_child(rows: 1, cols: nil) }.to raise_error(TypeError)
@@ -148,7 +148,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "close distrugge solo il piano: i figli passano al genitore" do
+    it "close destroys only the plane: the children pass to the parent" do
       with_parent do |parent|
         mid = parent.create_child(rows: 4, cols: 4, y: 1, x: 1)
         leaf = mid.create_child(rows: 1, cols: 1, y: 1, x: 1)
@@ -162,7 +162,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "la distruzione di una radice fa dei figli le radici di nuove pile" do
+    it "destroying a root makes its children the roots of new piles" do
       root = nc.create_pile(rows: 4, cols: 4)
       a = root.create_child(rows: 1, cols: 1)
       root.close
@@ -170,7 +170,7 @@ RSpec.describe Notcurses::Plane do
       a.close
     end
 
-    it "family_destroy distrugge i discendenti e solo quelli" do
+    it "family_destroy destroys the descendants and only those" do
       with_parent do |parent|
         a = parent.create_child(rows: 2, cols: 2)
         b = a.create_child(rows: 1, cols: 1)
@@ -183,7 +183,7 @@ RSpec.describe Notcurses::Plane do
       expect { std.family_destroy }.to raise_error(Notcurses::PlaneError)
     end
 
-    it "duplicate copia contenuto e posizione (bug di posizione e z-order di 3.0.18 aggirati)" do
+    it "duplicate copies content and position (3.0.18 position and z-order bugs, worked around)" do
       with_parent do |parent|
         c = parent.create_child(rows: 2, cols: 3, y: 2, x: 1, vscroll: true, name: "orig")
         raw_put(c, 0, 0, "abc")
@@ -208,7 +208,7 @@ RSpec.describe Notcurses::Plane do
     end
 
     # ncplane_dup of 3.0.18 creates the copy with flags = 0 and copies only halign (notcurses.c:779, 791-796) (ICH-216).
-    it "duplicate copia il flag fixed e l'allineamento verticale (prima: la copia scorreva e non si riallineava)" do
+    it "duplicate copies the fixed flag and the vertical alignment (before: the copy scrolled and did not realign)" do
       with_parent(rows: 4, cols: 4, vscroll: true) do |p|
         fixed = p.create_child(rows: 1, cols: 1, y: 3, fixed: true)
         loose = p.create_child(rows: 1, cols: 1, y: 3)
@@ -231,7 +231,7 @@ RSpec.describe Notcurses::Plane do
   end
 
   describe "resize" do
-    it "resize tiene l'origine e il contenuto" do
+    it "resize keeps the origin and the content" do
       with_parent do |parent|
         raw_put(parent, 0, 0, "xy")
         expect(parent.resize(2, 5)).to equal(parent)
@@ -242,7 +242,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "resize_region conserva una regione e rifiuta i casi rotti di 3.0.18" do
+    it "resize_region keeps a region and rejects the broken cases of 3.0.18" do
       with_parent(rows: 3, cols: 4) do |p|
         raw_put(p, 0, 0, "abcd")
         p.resize_region(rows: 4, cols: 6, keep_y: 0, keep_x: 1, keep_rows: 1, keep_cols: 2, y_off: -1, x_off: -1)
@@ -260,11 +260,11 @@ RSpec.describe Notcurses::Plane do
     end
 
     # the reason for the limit is in the comment of Plane.area!
-    describe "area oltre 2^31 - 1 celle (ICH-792)" do
+    describe "area over 2^31 - 1 cells (ICH-792)" do
       # before the fix: SIGABRT or SIGSEGV in the child process
       ["p.resize(65_536, 65_536)", "p.resize_region(rows: 65_536, cols: 65_536)",
         "p.resize_region(rows: 65_536, cols: 65_536, keep_rows: 2, keep_cols: 2)"].each do |call|
-        it "#{call} solleva ArgumentError e il processo continua" do
+        it "#{call} raises ArgumentError and the process continues" do
           script = <<~RUBY
             require 'notcurses'
             Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
@@ -274,23 +274,23 @@ RSpec.describe Notcurses::Plane do
               rescue ArgumentError => e
                 puts e.message
               end
-              puts "scritte \#{p.putstr("ciao", y: 4, x: 0)} colonne su \#{p.dims}"
+              puts "wrote \#{p.putstr('ciao', y: 4, x: 0)} columns on \#{p.dims}"
             end
           RUBY
           out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
           expect(timed_out).to be(false), out
           expect(status.exitstatus).to eq(0), out
-          expect(out).to include("65536x65536 celle: troppe", "al massimo 2147483647", "scritte 4 colonne su [5, 10]")
+          expect(out).to include("65536x65536 cells: too many", "at most 2147483647", "wrote 4 columns on [5, 10]")
         end
       end
 
       # the boundary is tested here: through the C code a plane of 2^31 - 1 cells asks for 32 GiB
-      it "il limite è esatto" do
+      it "the limit is exact" do
         [[1, (2**31) - 1], [(2**31) - 1, 1], [46_340, 46_341]].each do |rows, cols|
           expect { described_class.area!(rows, cols) }.not_to raise_error
         end
         [[1, 2**31], [2, 2**30], [46_341, 46_341]].each do |rows, cols|
-          expect { described_class.area!(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} celle: troppe/)
+          expect { described_class.area!(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} cells: too many/)
         end
       end
 
@@ -298,7 +298,7 @@ RSpec.describe Notcurses::Plane do
       # with a resize callback; the second argument of the block reads everything that a rejection leaves as it was
       def with_busy_plane
         with_parent(rows: 4, cols: 8, vscroll: true) do |p|
-          p.putstr("via", y: 0, x: 0)
+          p.putstr("off", y: 0, x: 0)
           p.scrollup(lines: 1)
           NcHelpers.fill_egcpool(p)
           NcHelpers.occupy_row(p, 3)
@@ -308,16 +308,16 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un piano occupato che ha fatto scroll resta com'era, e i callback dei figli non partono" do
+      it "a busy plane that has scrolled stays as it was, and the callbacks of the children do not run" do
         with_busy_plane do |p, state|
           before = state.call
-          expect { p.resize(46_341, 46_341) }.to raise_error(ArgumentError, /troppe/)
-          expect { p.resize_region(rows: 46_341, cols: 46_341, keep_rows: 1, keep_cols: 1) }.to raise_error(ArgumentError, /troppe/)
+          expect { p.resize(46_341, 46_341) }.to raise_error(ArgumentError, /too many/)
+          expect { p.resize_region(rows: 46_341, cols: 46_341, keep_rows: 1, keep_cols: 1) }.to raise_error(ArgumentError, /too many/)
           expect(state.call).to eq(before)
         end
       end
 
-      it "conta righe per colonne in ogni metodo che ridimensiona o crea un piano" do
+      it "counts rows times columns in every method that resizes or creates a plane" do
         with_parent do |p|
           Notcurses::Visual.from_rgba("\xff" * 16, rows: 2, cols: 2) do |visual|
             calls = {
@@ -329,30 +329,30 @@ RSpec.describe Notcurses::Plane do
             }
             [[2, 2**30], [2**30, 2]].each do |rows, cols|
               calls.each do |name, call|
-                expect { call.call(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} celle: troppe/), name.to_s
+                expect { call.call(rows, cols) }.to raise_error(ArgumentError, /\A#{rows}x#{cols} cells: too many/), name.to_s
               end
             end
           end
         end
       end
 
-      it "su un piano chiuso l'area dà ArgumentError, come ogni misura non valida" do
+      it "on a closed plane the area gives ArgumentError, like any invalid size" do
         p = std.create_child(rows: 1, cols: 1)
         p.close
-        expect { p.resize(65_536, 65_536) }.to raise_error(ArgumentError, /troppe/)
+        expect { p.resize(65_536, 65_536) }.to raise_error(ArgumentError, /too many/)
         expect { p.resize(2, 2) }.to raise_error(Notcurses::ClosedError)
       end
 
       # 113025455x19 is within the limit, but the first step has 113025456 more rows: 2^32 + 13 cells. This needs a
       # plane of 32 GiB, so the starting size is fake: without the check the C code rejects the region (PlaneError).
-      it "resize_region controlla il piano intermedio del resize in due passi prima di toccare il piano" do
+      it "resize_region checks the intermediate plane of the two-step resize before it touches the plane" do
         with_busy_plane do |p, state|
           before = state.call
           region = {keep_x: (2**31) - 2, keep_rows: 1, keep_cols: 1}
           expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }.to raise_error(Notcurses::PlaneError)
           allow(p).to receive(:dims).and_return([1, (2**31) - 1])
           expect { p.resize_region(rows: 113_025_455, cols: 19, **region) }
-            .to raise_error(ArgumentError, /226050911x19 celle: troppe/)
+            .to raise_error(ArgumentError, /226050911x19 cells: too many/)
           allow(p).to receive(:dims).and_call_original
           expect(state.call).to eq(before)
         end
@@ -361,11 +361,11 @@ RSpec.describe Notcurses::Plane do
 
     # With keep_x > 0 the C code of 3.0.18 releases from the egcpool the EGCs of a part of the kept region
     # (notcurses.c:998-1000): before the fix those cells were left empty (ICH-215).
-    context "resize_region con keep_x > 0 e EGC di più di 4 byte nella regione conservata" do
+    context "resize_region with keep_x > 0 and EGCs of more than 4 bytes in the kept region" do
       # Row of 8 narrow cells, each with an EGC of 5 bytes: a letter from first onward and two combining marks.
       def marked(first) = Array.new(8) { |i| "#{(first.ord + i).chr}\u0301\u0302" }
 
-      it "conserva emoji con ZWJ e con modificatore e lettere con segni combinanti (prima: celle vuote nella riga 0)" do
+      it "keeps emoji with ZWJ and with a modifier and letters with combining marks (before: empty cells in row 0)" do
         with_parent(rows: 2, cols: 8) do |p|
           p.putstr("ab👍🏽cd", y: 0, x: 0)
           p.putegc("👨\u200D🚀", y: 0, x: 6)
@@ -379,7 +379,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "conserva gli EGC anche quando keep_x supera le nuove colonne (prima: vuote le righe 0 e 1)" do
+      it "keeps the EGCs also when keep_x exceeds the new columns (before: rows 0 and 1 empty)" do
         with_parent(rows: 3, cols: 8) do |p|
           3.times { |y| p.putstr(marked("a".ord + (8 * y)).join, y: y, x: 0) }
           p.resize_region(rows: 3, cols: 3, keep_x: 5, keep_rows: 3, keep_cols: 3)
@@ -392,7 +392,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "conserva ogni riga di un piano che ha già fatto scroll (prima del fix: una riga persa)" do
+      it "keeps every row of a plane that has already scrolled (before the fix: one row lost)" do
         with_parent(rows: 3, cols: 8, vscroll: true) do |p|
           3.times { |y| p.putstr(marked("a".ord + (8 * y)).join, y: y, x: 0) }
           p.putstr("\n#{marked("A").join}") # scroll of one row: logrow becomes 1
@@ -403,8 +403,8 @@ RSpec.describe Notcurses::Plane do
       end
 
       # when the malloc fails (notcurses.c:921) the first step does not touch the plane
-      it "lascia com'era un piano che ha già fatto scroll quando il primo passo fallisce (prima: righe permutate)" do
-        skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      it "leaves a plane that has already scrolled as it was when the first step fails (before: rows permuted)" do
+        skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -424,7 +424,7 @@ RSpec.describe Notcurses::Plane do
         expect(NcHelpers.heap_check(script)).to eq([0, %([[3, 4], ["bbbb", "cccc", "dddd"]]\n)])
       end
 
-      it "chiama due volte i callback di resize dei figli (il resize è in due passi), una sola senza keep_x" do
+      it "calls the resize callbacks of the children twice (the resize has two steps), only once without keep_x" do
         with_parent(rows: 2, cols: 8) do |p|
           seen = []
           p.create_child(rows: 1, cols: 1, resize: ->(_) { seen << p.dims })
@@ -435,14 +435,14 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "arriva alle dimensioni chieste anche se il callback di un figlio solleva; una regione fuori dal piano non lo cambia" do
+      it "reaches the requested size even if the callback of a child raises; a region outside the plane does not change it" do
         with_parent(rows: 2, cols: 8) do |p|
           expect { p.resize_region(rows: 2, cols: 6, keep_y: 2, keep_x: 2, keep_rows: 1, keep_cols: 6) }
             .to raise_error(Notcurses::PlaneError)
           expect([p.dims, p.yx]).to eq([[2, 8], [3, 4]])
-          p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "dal callback" })
+          p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
           expect { p.resize_region(rows: 2, cols: 6, keep_x: 2, keep_rows: 2, keep_cols: 6) }
-            .to raise_error(ArgumentError, "dal callback")
+            .to raise_error(ArgumentError, "from the callback")
           expect([p.dims, p.yx]).to eq([[2, 6], [3, 6]])
         end
       end
@@ -450,7 +450,7 @@ RSpec.describe Notcurses::Plane do
       # With the extra rows of the first step the release loop of the C code (notcurses.c:998-1000) starts past the end
       # of the row and does not even release the EGCs of the discarded cells: they stayed in the pool (review of round
       # 2).
-      it "rilascia gli EGC delle celle scartate: ritagli ripetuti non riempiono l'egcpool (prima: ArgumentError al terzo)" do
+      it "releases the EGCs of the discarded cells: repeated crops do not fill the egcpool (before: ArgumentError at the third)" do
         with_parent(rows: 1, cols: 4) do |p|
           big = NcHelpers.big_egc("a") # 6 MB: three copies exceed the 16 MiB of the pool
           4.times do
@@ -466,7 +466,7 @@ RSpec.describe Notcurses::Plane do
       # The resize callbacks of the children run between the two steps and can empty the pool of the plane: the release
       # of the discarded EGCs must not read an empty pool, nor release the base cell or the EGCs written by the callback
       # (review of round 3).
-      it "un callback che svuota il piano non rompe il rilascio degli EGC scartati (prima: NullPointerError, cella base persa)" do
+      it "a callback that erases the plane does not break the release of the discarded EGCs (before: NullPointerError, base cell lost)" do
         marked = "a\u0301\u0302" # 5 bytes, in the pool
         with_parent(rows: 1, cols: 4) do |p|
           p.putstr(marked, y: 0, x: 2)
@@ -484,8 +484,8 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un callback che svuota e riscrive il piano non fa rilasciare offset fuori dal pool nuovo (prima: abort)" do
-        skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      it "a callback that erases and rewrites the plane does not cause the release of offsets outside the new pool (before: abort)" do
+        skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
@@ -501,8 +501,8 @@ RSpec.describe Notcurses::Plane do
         expect(out).to include("👍🏽 title")
       end
 
-      it "completa il secondo passo anche se il callback di un figlio rimette il piano nella colonna di prima " \
-         "(prima: alto 3, con una riga vuota in cima)" do
+      it "completes the second step even if the callback of a child puts the plane back in its previous column " \
+         "(before: 3 rows high, with an empty row at the top)" do
         with_parent(rows: 2, cols: 8, y: 3, x: 4) do |p|
           p.putstr("abcdefgh", y: 0, x: 0)
           p.create_child(rows: 1, cols: 1, resize: ->(_) { p.move(p.y, 4) })
@@ -512,7 +512,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "resize_maximize usa le dimensioni della pila" do
+    it "resize_maximize uses the size of the pile" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
         expect(c.resize_maximize).to equal(c)
@@ -520,7 +520,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "resize: :marginalized riposiziona il figlio quando il genitore cambia dimensione" do
+    it "resize: :marginalized repositions the child when the parent changes size" do
       with_parent do |p|
         m = p.create_child(margins: [1, 2, 3, 4], resize: :marginalized)
         expect(m.resize_callback).to eq(:marginalized)
@@ -538,7 +538,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-758: why resize_marginalized stays in Ruby. The C function of 3.0.18 uses the current position as the top and
     # left margin (notcurses.c:2742-2743): on a moved plane it does not go back to the margins given at creation.
-    it "ncplane_resize_marginalized di 3.0.18 lascia il piano spostato dov'è (resize_marginalized lo riporta ai margini)" do
+    it "ncplane_resize_marginalized of 3.0.18 leaves the moved plane where it is (resize_marginalized brings it back to the margins)" do
       with_parent do |p|
         m = p.create_child(margins: [1, 2, 3, 4])
         p.resize(12, 30)
@@ -554,8 +554,8 @@ RSpec.describe Notcurses::Plane do
     # ncplane_dup creates it with flags = 0, notcurses.c:766-781) the C function reads margin_b and margin_r
     # uninitialized, and the result changes with the memory. The example pins only what does not depend on those values:
     # no crash, and a size between 1 and that of the parent minus the position (notcurses.c:551-554).
-    it "ncplane_resize_marginalized di 3.0.18 su un piano senza il flag non va in crash e resta nel genitore" do
-      skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+    it "ncplane_resize_marginalized of 3.0.18 on a plane without the flag does not crash and stays inside the parent" do
+      skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG)
       script = <<~'RUBY'
         require 'notcurses'
         Process.setrlimit(:CORE, 0)
@@ -575,7 +575,7 @@ RSpec.describe Notcurses::Plane do
       expect(NcHelpers.heap_check(script, timeout: 15)).to eq([0, "ok\n"])
     end
 
-    it "resize: :placewithin tiene il figlio dentro il genitore (relativo, non assoluto)" do
+    it "resize: :placewithin keeps the child inside the parent (relative, not absolute)" do
       with_parent do |p|
         c = p.create_child(rows: 3, cols: 5, y: 8, x: 26, resize: :placewithin)
         # with the same size the C code does nothing and does not call the callbacks
@@ -587,7 +587,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "resize_realign richiede un piano allineato con un genitore" do
+    it "resize_realign requires a plane aligned to a parent" do
       with_parent do |p|
         plain = p.create_child(rows: 1, cols: 1)
         expect { plain.resize_realign }.to raise_error(Notcurses::PlaneError)
@@ -595,7 +595,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "set_resize_callback accetta simboli, callable, blocchi e nil" do
+    it "set_resize_callback accepts symbols, callables, blocks and nil" do
       with_parent do |p|
         seen = []
         c = p.create_child(rows: 1, cols: 1)
@@ -616,20 +616,20 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "un'eccezione nel callback esce dal metodo che ha causato il resize" do
+    it "an exception in the callback is raised by the method that caused the resize" do
       with_parent do |p|
-        p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "dal callback" })
-        expect { p.resize(11, 21) }.to raise_error(ArgumentError, "dal callback")
+        p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
+        expect { p.resize(11, 21) }.to raise_error(ArgumentError, "from the callback")
         expect(p.dims).to eq([11, 21])
       end
     end
 
-    it "l'eccezione di un callback non interrompe a metà il callback di un fratello" do
+    it "the exception of a callback does not interrupt the callback of a sibling halfway" do
       with_parent(rows: 10, cols: 20) do |p|
         b = p.create_child(margins: [1, 1, 1, 1], resize: :marginalized) # created first: in the list it comes later
         b.move(5, 5)
-        p.create_child(rows: 1, cols: 1, resize: ->(_) { raise "A fallisce" })
-        expect { p.resize(12, 30) }.to raise_error(RuntimeError, "A fallisce")
+        p.create_child(rows: 1, cols: 1, resize: ->(_) { raise "A fails" })
+        expect { p.resize(12, 30) }.to raise_error(RuntimeError, "A fails")
         expect(b.dims).to eq([10, 28])
         expect(b.yx).to eq([1, 1])
         expect(nc.callback_errors).to be_empty
@@ -638,7 +638,7 @@ RSpec.describe Notcurses::Plane do
 
     # Plane#resize raises the exception of the callback of a child again after the C resize: before the fix the plane
     # stayed in the old position with the new size.
-    describe "resize_marginalized con un resize che solleva (ICH-760)" do
+    describe "resize_marginalized with a resize that raises (ICH-760)" do
       # a 10x20 parent, a 6x14 plane with margins moved to (5, 5), and the child that receives the callback
       def with_marginalized(resize: :marginalized)
         with_parent do |p|
@@ -647,22 +647,22 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "il piano torna ai margini e l'eccezione esce dal metodo che ha causato il resize" do
+      it "the plane goes back to the margins and the exception is raised by the method that caused the resize" do
         with_marginalized do |p, m, child|
-          child.set_resize_callback { raise "dal figlio" }
-          expect { p.resize(12, 30) }.to raise_error(RuntimeError, "dal figlio")
+          child.set_resize_callback { raise "from the child" }
+          expect { p.resize(12, 30) }.to raise_error(RuntimeError, "from the child")
           expect([m.dims, m.yx, nc.callback_errors]).to eq([[8, 24], [1, 4], []])
         end
         with_marginalized(resize: nil) do |p, m, child|
-          child.set_resize_callback { raise "dal figlio" }
+          child.set_resize_callback { raise "from the child" }
           p.resize(12, 30)
-          expect { m.resize_marginalized }.to raise_error(RuntimeError, "dal figlio")
+          expect { m.resize_marginalized }.to raise_error(RuntimeError, "from the child")
           expect([m.dims, m.yx, nc.callback_errors]).to eq([[8, 24], [1, 4], []])
         end
       end
 
-      it "i margini vincono sul move del callback di un figlio, che vede la posizione di prima, con e senza eccezione" do
-        [nil, "dal figlio"].each do |message|
+      it "the margins win over the move of the callback of a child, which sees the previous position, with and without an exception" do
+        [nil, "from the child"].each do |message|
           with_marginalized do |p, m, child|
             seen = []
             child.set_resize_callback do
@@ -677,7 +677,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "se il C rifiuta il resize il piano torna ai margini con la misura di prima, e una seconda chiamata la completa" do
+      it "if the C code rejects the resize the plane goes back to the margins with the previous size, and a second call completes the resize" do
         with_marginalized(resize: nil) do |p, m, _child|
           p.resize(12, 30)
           results = [-1]
@@ -691,7 +691,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un Interrupt al ritorno del resize non lascia il piano fuori dai margini" do
+      it "an Interrupt on the return of the resize does not leave the plane outside the margins" do
         with_marginalized(resize: nil) do |p, m, _child|
           p.resize(12, 30)
           allow(Notcurses::FFI).to receive(:ncplane_resize_simple).and_wrap_original do |original, *args|
@@ -703,21 +703,21 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "con il piano in rotazione il resize è rifiutato e il piano torna ai margini" do
+      it "while the plane rotates the resize is rejected and the plane goes back to the margins" do
         with_marginalized do |p, m, child|
           resized = false
           child.set_resize_callback do
             p.resize(12, 30) unless resized
             resized = true
           end
-          expect { m.rotate_cw }.to raise_error(Notcurses::PlaneError, /Plane#resize durante Plane#rotate_cw/)
+          expect { m.rotate_cw }.to raise_error(Notcurses::PlaneError, /Plane#resize during Plane#rotate_cw/)
           expect([m.dims, m.yx]).to eq([[7, 12], [1, 4]])
           expect([m.resize_marginalized.dims, m.yx]).to eq([[8, 24], [1, 4]])
         end
       end
     end
 
-    it "throw e return nel callback non attraversano il C: LocalJumpError dal metodo che ha causato il resize" do
+    it "throw and return in the callback do not cross the C code: LocalJumpError from the method that caused the resize" do
       with_parent do |p|
         calls = []
         p.create_child(rows: 2, cols: 2, resize: ->(_) {
@@ -738,7 +738,7 @@ RSpec.describe Notcurses::Plane do
       with_parent { |p| expect { runner.go(p) }.to raise_error(LocalJumpError) }
     end
 
-    it "dentro un callback non si possono distruggere o riparentare piani" do
+    it "inside a callback planes cannot be destroyed or reparented" do
       with_parent do |p|
         victim = p.create_child(rows: 1, cols: 1)
         p.create_child(rows: 1, cols: 1, resize: ->(_) { victim.close })
@@ -750,7 +750,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "un piano preso in prestito non accetta callback scritti in Ruby" do
+    it "a borrowed plane does not accept callbacks written in Ruby" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
         borrowed = described_class.new(c.address_ptr, owned: false, context: nc, tracked: false)
@@ -766,7 +766,7 @@ RSpec.describe Notcurses::Plane do
     # in row 0) and does not visit the old rows that are not copied. The examples put EGCs of 6 MB in cells that the
     # resize loses: after the resize two more writes of 6 MB must fit in the 16 MiB of the pool (with one EGC left over
     # only one of them fits).
-    context "con EGC di più di 4 byte nelle celle perse (ICH-639)" do
+    context "with EGCs of more than 4 bytes in the lost cells (ICH-639)" do
       def big(char) = NcHelpers.big_egc(char)
 
       # Setup with the FFI: one EGC of 6 MB per cell.
@@ -776,10 +776,10 @@ RSpec.describe Notcurses::Plane do
 
       # Two writes of 6 MB (with the FFI, because of the cost): they fit only if the pool holds no other EGCs of 6 MB.
       def expect_pool_free(plane, cells)
-        cells.each_with_index { |(y, x), i| expect(raw_put(plane, y, x, big((65 + i).chr))).to eq(1), "cella #{[y, x]}" }
+        cells.each_with_index { |(y, x), i| expect(raw_put(plane, y, x, big((65 + i).chr))).to eq(1), "cell #{[y, x]}" }
       end
 
-      it "resize che toglie colonne rilascia gli EGC tagliati nelle righe dopo la 0 (prima: la scrittura da 6 MB falliva)" do
+      it "a resize that removes columns releases the EGCs cut in the rows after row 0 (before: the write of 6 MB failed)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[1, 6], [2, 6]])
           p.resize(4, 5)
@@ -788,7 +788,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_region che toglie colonne rilascia gli EGC tagliati nelle righe dopo la 0 (prima: pool pieno)" do
+      it "a resize_region that removes columns releases the EGCs cut in the rows after row 0 (before: pool full)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[1, 6], [2, 6]])
           p.resize_region(rows: 4, cols: 5, keep_rows: 4, keep_cols: 5)
@@ -796,7 +796,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize che toglie righe e cambia le colonne rilascia gli EGC delle righe tolte (prima: pool pieno)" do
+      it "a resize that removes rows and changes the columns releases the EGCs of the removed rows (before: pool full)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[2, 0], [3, 0]])
           p.resize(2, 8)
@@ -804,7 +804,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_region con keep_y rilascia gli EGC delle righe sopra la regione (prima: pool pieno)" do
+      it "resize_region with keep_y releases the EGCs of the rows above the region (before: pool full)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[0, 0], [1, 0]])
           p.resize_region(rows: 2, cols: 7, keep_y: 2, keep_rows: 2, keep_cols: 7)
@@ -812,7 +812,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_maximize di un piano più largo della pila rilascia gli EGC tagliati (prima: pool pieno)" do
+      it "resize_maximize of a plane wider than the pile releases the cut EGCs (before: pool full)" do
         cols = nc.dims[1]
         with_parent(rows: 4, cols: cols + 3, y: 0, x: 0) do |p|
           fill_lost(p, [[1, cols + 1], [2, cols + 1]])
@@ -822,7 +822,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "il resize :maximize di un figlio più largo della pila rilascia gli EGC tagliati (prima: pool pieno)" do
+      it "the :maximize resize of a child wider than the pile releases the cut EGCs (before: pool full)" do
         cols = nc.dims[1]
         with_parent do |p|
           child = p.create_child(rows: 4, cols: cols + 3, resize: :maximize)
@@ -835,7 +835,7 @@ RSpec.describe Notcurses::Plane do
 
       # In the two-step resize of resize_region (ICH-215) the first step adds an empty row at the top and the second one
       # removes it: an EGC that the callback of a child writes there between the two steps must be released.
-      it "resize_region in due passi rilascia l'EGC che un callback scrive nella riga temporanea (prima: pool pieno)" do
+      it "a two-step resize_region releases the EGC that a callback writes in the temporary row (before: pool full)" do
         with_parent(rows: 4, cols: 8) do |p|
           fill_lost(p, [[1, 0]])
           seen = []
@@ -849,17 +849,17 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "rilascia gli EGC delle celle perse anche se il callback di un figlio solleva (prima: pool pieno)" do
+      it "releases the EGCs of the lost cells even if the callback of a child raises (before: pool full)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[1, 6], [2, 6]])
-          p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "dal callback" })
-          expect { p.resize(4, 5) }.to raise_error(ArgumentError, "dal callback")
+          p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
+          expect { p.resize(4, 5) }.to raise_error(ArgumentError, "from the callback")
           expect(p.dims).to eq([4, 5])
           expect_pool_free(p, [[3, 0], [3, 1]])
         end
       end
 
-      it "conserva le celle rimaste, con EGC di più di 4 byte e glifi larghi, e svuota il glifo largo tagliato" do
+      it "keeps the remaining cells, with EGCs of more than 4 bytes and wide glyphs, and clears the wide glyph that was cut" do
         with_parent(rows: 4, cols: 7) do |p|
           marked = Array.new(5) { |i| "#{(97 + i).chr}\u0301\u0302" }
           p.putstr(marked.join, y: 0, x: 0)
@@ -874,7 +874,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un resize che il C rifiuta lascia il piano com'era, anche lo stdplane" do
+      it "a resize that the C code rejects leaves the plane as it was, the stdplane too" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[1, 6], [2, 6]])
           before = NcHelpers.plane_snapshot(p)
@@ -889,7 +889,7 @@ RSpec.describe Notcurses::Plane do
 
       # The C code releases the EGC cut in row 0, and the callback of a child can reuse its offset in the pool for a
       # remaining cell or for the base cell: the wrapper must not release them.
-      it "non rilascia un EGC che il callback di un figlio scrive in una cella rimasta o nella base" do
+      it "does not release an EGC that the callback of a child writes in a remaining cell or in the base" do
         with_parent(rows: 2, cols: 7) do |p|
           fill_lost(p, [[0, 6], [1, 6]])
           callback = ->(_) { expect(raw_put(p, 0, 0, big("c"))).to eq(1) }
@@ -910,7 +910,7 @@ RSpec.describe Notcurses::Plane do
       # A trap handler that resizes the plane while resize_region reads the framebuffer (here a TracePoint on the return
       # of the first read_bytes): the C code rejects the first step, and the address of the framebuffer read before the
       # handler made the wrapper believe that the first step had succeeded. The second step removed row 0.
-      it "resize_region in due passi non fa il secondo passo se un gestore ridimensiona il piano durante la lettura" do
+      it "a two-step resize_region does not run the second step if a handler resizes the plane during the read" do
         with_parent(rows: 4, cols: 6) do |p|
           4.times { |y| raw_put(p, y, 0, "r#{y}") }
           raw_put(p, 0, 4, "e\u0301\u0302") # an EGC in the pool: the wrapper reads the framebuffer
@@ -933,7 +933,7 @@ RSpec.describe Notcurses::Plane do
       # takes the realloc branch (notcurses.c:902-917), which releases the logical rows from keepleny down but truncates
       # the physical rows at the bottom: with logrow other than 0 they are different rows, and the EGCs of the truncated
       # physical rows stayed in the pool.
-      it "il resize :maximize di un figlio che ha fatto scroll rilascia gli EGC delle righe troncate (prima: pool pieno)" do
+      it "the :maximize resize of a child that has scrolled releases the EGCs of the truncated rows (before: pool full)" do
         rows, cols = nc.dims
         with_parent do |p|
           child = p.create_child(rows: rows + 3, cols: cols, vscroll: true, resize: :maximize)
@@ -951,18 +951,18 @@ RSpec.describe Notcurses::Plane do
     # left half, 2 columns wide, in the last column, or the right half in column 0.
     # Before the fix the next write on that cell cleared a cell of the adjacent
     # row or wrote outside the framebuffer.
-    context "con un glifo largo tagliato dal nuovo bordo" do
+    context "with a wide glyph cut by the new edge" do
       {
         "putstr('x', y: 0, x: 2)" => ->(p) { p.putstr("x", y: 0, x: 2) },
         "putstr('xyz', y: 0, x: 0)" => ->(p) { p.putstr("xyz", y: 0, x: 0) },
         "putstr('中', y: 0, x: 1)" => ->(p) { p.putstr("中", y: 0, x: 1) },
         "putegc('x', y: 0, x: 2)" => ->(p) { p.putegc("x", y: 0, x: 2) },
-        "putc in (0, 2)" => ->(p) { p.putc(Notcurses::Cell.new(egc: "q"), y: 0, x: 2) },
+        "putc at (0, 2)" => ->(p) { p.putc(Notcurses::Cell.new(egc: "q"), y: 0, x: 2) },
         "hline('-', 3, y: 0, x: 0)" => ->(p) { p.hline("-", 3, y: 0, x: 0) },
         "vline('|', 1, y: 0, x: 2)" => ->(p) { p.vline("|", 1, y: 0, x: 2) },
-        "putstr('x') dal cursore in (0, 2)" => ->(p) { p.move_cursor(0, 2).putstr("x") }
+        "putstr('x') from the cursor at (0, 2)" => ->(p) { p.move_cursor(0, 2).putstr("x") }
       }.each do |name, write|
-        it "#{name} dopo resize(2, 3) lascia intatta la riga sotto (prima: \"XY\")" do
+        it "#{name} after resize(2, 3) leaves the row below intact (before: \"XY\")" do
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr("ab漢", y: 0, x: 0)
             p.putstr("WXYZ", y: 1, x: 0)
@@ -973,7 +973,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_region(keep_x: 1) con la metà destra in colonna 0: la scrittura lascia intatta la riga sopra" do
+      it "resize_region(keep_x: 1) with the right half in column 0: the write leaves the row above intact" do
         with_parent(rows: 2, cols: 4) do |p|
           p.putstr("ZZZZ", y: 0, x: 0)
           p.putstr("漢ab", y: 1, x: 0)
@@ -985,12 +985,12 @@ RSpec.describe Notcurses::Plane do
 
       {
         "resize_region(x_off: -1)" => ->(p) { p.resize_region(rows: 2, cols: 2, keep_x: 1, keep_rows: 2, keep_cols: 1, x_off: -1) },
-        "resize_region(x_off: -1) e poi resize" => lambda { |p|
+        "resize_region(x_off: -1) and then resize" => lambda { |p|
           p.resize_region(rows: 2, cols: 4, keep_x: 1, keep_rows: 2, keep_cols: 3, x_off: -1) # right half at (0, 1)
           p.resize(2, 2) # the right half ends up in the last column
         }
       }.each do |name, cut|
-        it "#{name} con la metà destra nell'ultima colonna: una scrittura larga lascia intatta la riga sotto" do
+        it "#{name} with the right half in the last column: a wide write leaves the row below intact" do
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr("漢ab", y: 0, x: 0)
             cut.call(p)
@@ -1001,7 +1001,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un glifo largo intero nelle ultime due colonne resta dopo i controlli dei bordi" do
+      it "a whole wide glyph in the last two columns stays after the checks of the edges" do
         with_parent(rows: 1, cols: 4) do |p|
           p.putstr("ab漢", y: 0, x: 0)
           p.resize(1, 4) # forced check, no cut
@@ -1019,7 +1019,7 @@ RSpec.describe Notcurses::Plane do
         "resize(1, 1)" => ->(p) { p.resize(1, 1) },
         "resize_region(cols: 1, keep_x: 1)" => ->(p) { p.resize_region(rows: 1, cols: 1, keep_x: 1, keep_rows: 1, keep_cols: 1) }
       }.each do |name, cut|
-        it "#{name} su un glifo largo lascia un piano largo 1 in cui si scrive" do
+        it "#{name} on a wide glyph leaves a plane 1 column wide that accepts writes" do
           with_parent(rows: 1, cols: 2) do |p|
             p.putstr("漢", y: 0, x: 0)
             cut.call(p)
@@ -1029,7 +1029,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "su un piano che scorre e cresce (autogrow) gli a capo non fanno rileggere i bordi a ogni scrittura" do
+      it "on a plane that scrolls and grows (autogrow) the newlines do not make every write read the edges again" do
         with_parent(rows: 1, cols: 20, autogrow: true) do |p|
           p.scrolling = true
           allow(Notcurses::FFI).to receive(:ncplane_at_yx_cell).and_call_original
@@ -1039,7 +1039,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un figlio resize: :maximize ristretto dalla cascata del genitore: la scrittura lascia intatta la riga sotto" do
+      it "a resize: :maximize child narrowed by the cascade of the parent: the write leaves the row below intact" do
         cols = std.dim_x
         with_parent(rows: 2, cols: 4, x: 0) do |p|
           c = p.create_child(rows: 2, cols: cols + 1, x: 0, resize: :maximize)
@@ -1052,7 +1052,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "merge_down seguito da resize che riportano le dimensioni controllate: la scrittura lascia intatta la riga sotto" do
+      it "merge_down followed by resizes that bring back the checked size: the write leaves the row below intact" do
         with_parent(rows: 2, cols: 4) do |p|
           p.putstr("WXYZ", y: 1, x: 0) # first write: edges checked with the 2x4 plane
           Notcurses::FFI.ncplane_resize_simple(p.to_ptr, 2, 5) # a resize done in C, like the stdplane in the render
@@ -1074,7 +1074,7 @@ RSpec.describe Notcurses::Plane do
         "resize_region" => ->(p) { p.resize_region(rows: 2, cols: 5, keep_rows: 2, keep_cols: 3) },
         "resize_maximize" => lambda(&:resize_maximize)
       }.each do |name, widen|
-        it "#{name} che allarga il piano dopo un taglio fatto dal C svuota la metà sinistra rimasta (prima: \"字\")" do
+        it "#{name} that widens the plane after a cut made by the C code clears the remaining left half (before: \"字\")" do
           with_parent(rows: 2, cols: 6) do |p|
             p.putstr("漢字ab", y: 0, x: 0) # first write: edges checked with the plane 6 columns wide
             Notcurses::FFI.ncplane_resize_simple(p.to_ptr, 2, 3) # the C code cuts "字": left half at (0, 2)
@@ -1087,8 +1087,8 @@ RSpec.describe Notcurses::Plane do
 
       # ncplane_at_yx_cell duplicates the EGC in the egcpool: with two EGCs of 6 MB in the plane the copy does not fit
       # (limit of 16 MiB) and the read fails. Before the fix the wrapper did not recognize the cut half (ICH-487).
-      context "con un glifo che notcurses non riesce a leggere (egcpool pieno)" do
-        it 'la metà sinistra tagliata dal resize diventa una cella vuota: la scrittura lascia intatta la riga sotto (prima: "XY")' do
+      context "with a glyph that notcurses cannot read (egcpool full)" do
+        it 'the left half cut by the resize becomes an empty cell: the write leaves the row below intact (before: "XY")' do
           big = NcHelpers.big_egc("漢")
           with_parent(rows: 3, cols: 4) do |p|
             p.putstr(big, y: 0, x: 0)
@@ -1101,7 +1101,7 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
-        it "un glifo stretto nell'ultima colonna e un glifo largo intero nelle ultime due restano dove sono" do
+        it "a narrow glyph in the last column and a whole wide glyph in the last two stay where they are" do
           narrow = NcHelpers.big_egc("a")
           wide = NcHelpers.big_egc("漢")
           with_parent(rows: 2, cols: 4) do |p|
@@ -1113,8 +1113,8 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
-        it "la scrittura sulla metà tagliata nell'ultima riga non corrompe l'heap (prima: abort di glibc)" do
-          skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+        it "the write on the cut half in the last row does not corrupt the heap (before: glibc abort)" do
+          skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
           script = <<~'RUBY'
             require 'notcurses'
             Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -1134,8 +1134,8 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "le scritture sulla metà orfana non corrompono l'heap (prima: abort di glibc)" do
-        skip "serve libc_malloc_debug di glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
+      it "the writes on the orphaned half do not corrupt the heap (before: glibc abort)" do
+        skip "needs libc_malloc_debug from glibc" unless File.exist?("/usr/lib/libc_malloc_debug.so.0")
         script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -1171,17 +1171,17 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-489: ncplane_resize_internal empties the egcpool when it keeps nothing (notcurses.c:956-960), but the base
     # cell kept its offset: with an EGC of more than 4 bytes Plane#base caused a SIGSEGV.
-    context "con un resize che non conserva niente e una cella base con un EGC lungo" do
-      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+    context "with a resize that keeps nothing and a base cell with a long EGC" do
+      before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
       calls = {
-        "resize_region senza regione" => "pl.resize_region(rows: 3, cols: 5)",
+        "resize_region without a region" => "pl.resize_region(rows: 3, cols: 5)",
         "rotate_cw" => "pl.rotate_cw",
         "rotate_ccw" => "pl.rotate_ccw"
       }
 
       calls.each do |name, call|
-        it "#{name} conserva la cella base (prima: SIGSEGV in Plane#base)" do
+        it "#{name} keeps the base cell (before: SIGSEGV in Plane#base)" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1195,7 +1195,7 @@ RSpec.describe Notcurses::Plane do
               abort "base: \#{pl.base.inspect}" unless pl.base == want
               pl.putstr('ab', y: 0, x: 0)
               nc.render
-              abort 'base dopo la scrittura' unless pl.base == want
+              abort 'base after the write' unless pl.base == want
               pl.close
             end
             puts 'ok'
@@ -1204,7 +1204,7 @@ RSpec.describe Notcurses::Plane do
         end
 
         # review: the provisional base (a space) must not delete the one that a resize callback sets
-        it "#{name}: la base impostata da un callback di resize resta (prima: la base vecchia la sovrascriveva)" do
+        it "#{name}: the base set by a resize callback stays (before: the old base overwrote it)" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1228,7 +1228,7 @@ RSpec.describe Notcurses::Plane do
 
         # review of ICH-531: the wrapper recognized the provisional base only from its bytes, and put the old base back
         # over that of a callback equal to the provisional space (same styles and channels)
-        it "#{name}: la base uguale allo spazio provvisorio impostata da un callback resta (prima: la base vecchia)" do
+        it "#{name}: a base equal to the provisional space, set by a callback, stays (before: the old base)" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1253,7 +1253,7 @@ RSpec.describe Notcurses::Plane do
 
       # review: ncplane_base copies the EGC into the pool, and when the pool had no room for the copy it failed before
       # the resize
-      it "resize_region con il pool senza spazio per una copia della base conserva la base (prima: PlaneError)" do
+      it "resize_region with no room in the pool for a copy of the base keeps the base (before: PlaneError)" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1274,7 +1274,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review: an asynchronous exception right after the provisional base left the base set to a space
-      it "un Interrupt dopo la base provvisoria lascia la base com'era (prima: uno spazio)" do
+      it "an Interrupt after the provisional base leaves the base as it was (before: a space)" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1307,7 +1307,7 @@ RSpec.describe Notcurses::Plane do
       # ICH-531: the provisional base released the EGC of the base from the pool before the C call, which could use that
       # space; after the call set_base found no room (limit of 16 MiB) and the base was lost.
       %w[rotate_cw rotate_ccw].each do |name|
-        it "#{name} rifiutato con il pool pieno lascia la base e solleva l'errore del C (prima: ncplane_set_base)" do
+        it "#{name} rejected with the pool full leaves the base and raises the error of the C function (before: ncplane_set_base)" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1320,12 +1320,12 @@ RSpec.describe Notcurses::Plane do
               pl.putstr(big, y: 0, x: 0)
               begin
                 pl.#{name}
-                abort 'nessun errore'
+                abort 'no error'
               rescue Notcurses::PlaneError => e
-                abort "errore: \#{e.message}" unless e.message.include?('ncplane_#{name}')
+                abort "error: \#{e.message}" unless e.message.include?('ncplane_#{name}')
               end
               abort "dims: \#{pl.dims.inspect}" unless pl.dims == [3, 8]
-              abort 'base vuota' unless pl.at(y: 2, x: 7).egc == big
+              abort 'empty base' unless pl.at(y: 2, x: 7).egc == big
               pl.erase_region(0, 0, 1, 2) # ncplane_base copies the base into the pool: the copy needs room
               abort 'base' unless pl.base == want
               pl.close
@@ -1336,7 +1336,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_region con un callback di un figlio che riempie il pool conserva la base (prima: la perdeva)" do
+      it "resize_region with a callback of a child that fills the pool keeps the base (before: it lost it)" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1359,8 +1359,8 @@ RSpec.describe Notcurses::Plane do
             pl.resize_region(rows: 3, cols: 5)
             abort "dims: \#{pl.dims.inspect}" unless pl.dims == [3, 5]
             # the pool (16 MiB) has room for the base and for only one of the two EGCs of the callback
-            abort "errori del callback: \#{errors.inspect}" unless errors.size == 1
-            abort 'base vuota' unless pl.at(y: 2, x: 4).egc == big
+            abort "callback errors: \#{errors.inspect}" unless errors.size == 1
+            abort 'empty base' unless pl.at(y: 2, x: 4).egc == big
             pl.erase
             abort 'base' unless pl.base == want
             pl.close
@@ -1372,8 +1372,8 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "nome, genitore e pile" do
-    it "name e name=" do
+  describe "name, parent and piles" do
+    it "name and name=" do
       with_parent do |p|
         expect(p.name).to eq("")
         p.name = "àèì"
@@ -1385,13 +1385,13 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "parent è nil per le radici" do
+    it "parent is nil for the roots" do
       expect(std.parent).to be_nil
       expect(std).to be_root
       with_parent { |p| expect(p).not_to be_root }
     end
 
-    it "reparent e reparent_family" do
+    it "reparent and reparent_family" do
       with_parent do |p|
         a = p.create_child(rows: 2, cols: 2)
         b = a.create_child(rows: 1, cols: 1)
@@ -1427,7 +1427,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "render_pile disegna una pila separata" do
+    it "render_pile draws a separate pile" do
       nc.create_pile(rows: 2, cols: 2) do |root|
         raw_put(root, 0, 0, "z")
         expect(root.render_pile(rasterize: false)).to equal(root)
@@ -1437,8 +1437,8 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "geometria" do
-    it "dimensioni e coordinate" do
+  describe "geometry" do
+    it "size and coordinates" do
       with_parent(rows: 5, cols: 10, y: 2, x: 3) do |p|
         expect([p.dim_y, p.dim_x, p.dims]).to eq([5, 10, [5, 10]])
         expect([p.y, p.x, p.yx]).to eq([2, 3, [2, 3]])
@@ -1459,8 +1459,8 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "posizione e z-order" do
-    it "move e move_rel" do
+  describe "position and z-order" do
+    it "move and move_rel" do
       with_parent do |p|
         expect(p.move(5, 6).yx).to eq([5, 6])
         expect(p.move_rel(-1, 2).yx).to eq([4, 8])
@@ -1469,7 +1469,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "move_top, move_bottom e le varianti family (ordine esatto di 3.0.18)" do
+    it "move_top, move_bottom and the family variants (exact order of 3.0.18)" do
       with_parent do |p|
         a = p.create_child(rows: 1, cols: 1)
         b = p.create_child(rows: 1, cols: 1)
@@ -1485,7 +1485,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "move_above e move_below" do
+    it "move_above and move_below" do
       with_parent do |p|
         a = p.create_child(rows: 1, cols: 1)
         b = p.create_child(rows: 1, cols: 1)
@@ -1507,7 +1507,7 @@ RSpec.describe Notcurses::Plane do
   end
 
   describe "scrolling" do
-    it "scrolling e autogrow" do
+    it "scrolling and autogrow" do
       with_parent do |p|
         expect(p.scrolling?).to be(false)
         p.scrolling = true
@@ -1520,7 +1520,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "scrollup fa scorrere il contenuto anche con il cursore in alto" do
+    it "scrollup scrolls the content also with the cursor at the top" do
       with_parent(rows: 3, cols: 4, vscroll: true) do |p|
         raw_put(p, 2, 0, "end")
         p.home
@@ -1545,7 +1545,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "rotate_cw e rotate_ccw" do
+    it "rotate_cw and rotate_ccw" do
       with_parent(rows: 2, cols: 4) do |p|
         expect(p.rotate_cw).to equal(p)
         expect(p.dims).to eq([2, 4])
@@ -1559,15 +1559,15 @@ RSpec.describe Notcurses::Plane do
     # (notcurses.c:807-815, 1009) and then rotate_merge copies the cells with the size of the temporary plane
     # (fill.c:448-451). A resize callback that shrinks the parent made the C code write past the framebuffer. The resize
     # of the rotating plane now raises PlaneError: the C code receives -1 and skips the copy.
-    context "con un callback di resize che tocca il piano in rotazione (ICH-637)" do
-      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+    context "with a resize callback that touches the rotating plane (ICH-637)" do
+      before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
       def expect_clean_exit(script, timeout: 15)
         expect(NcHelpers.heap_check(script, timeout: timeout)).to eq([0, "ok\n"])
       end
 
       %w[rotate_cw rotate_ccw].each do |call|
-        it "#{call} rifiuta il resize del piano in rotazione e non corrompe l'heap (prima: SIGSEGV)" do
+        it "#{call} rejects the resize of the rotating plane and does not corrupt the heap (before: SIGSEGV)" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1580,16 +1580,16 @@ RSpec.describe Notcurses::Plane do
               begin
                 pl.#{call}
               rescue Notcurses::PlaneError => e
-                abort "messaggio: \#{e.message}" unless e.message.include?("Plane#resize") &&
+                abort "message: \#{e.message}" unless e.message.include?("Plane#resize") &&
                                                         e.message.include?("Plane##{call}") &&
-                                                        e.message.include?("riprova dopo la rotazione")
+                                                        e.message.include?("try again after the rotation")
               else
-                abort 'nessun errore'
+                abort 'no error'
               end
               abort "dims: \#{pl.dims.inspect}" unless pl.dims == [20, 20]
               child.set_resize_callback(callback: nil)
               pl.resize(2, 2) # when the rotation is finished the guard is off: the advice of the message is true
-              abort "dopo la rotazione: \#{pl.dims.inspect}" unless pl.dims == [2, 2]
+              abort "after the rotation: \#{pl.dims.inspect}" unless pl.dims == [2, 2]
               GC.start
               pl.close
             end
@@ -1599,7 +1599,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un callback che cattura il PlaneError lascia completare la rotazione" do
+      it "a callback that rescues the PlaneError lets the rotation complete" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1615,7 +1615,7 @@ RSpec.describe Notcurses::Plane do
               rescued = true
             end
             pl.rotate_cw
-            abort 'resize non rifiutato' unless rescued
+            abort 'resize not rejected' unless rescued
             abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
             GC.start
             pl.close
@@ -1625,7 +1625,7 @@ RSpec.describe Notcurses::Plane do
         expect_clean_exit(script)
       end
 
-      it "un callback che ridimensiona un altro piano completa la rotazione e applica il resize" do
+      it "a callback that resizes another plane lets the rotation complete, and its resize is applied" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1647,7 +1647,7 @@ RSpec.describe Notcurses::Plane do
         expect_clean_exit(script)
       end
 
-      it "una rotazione annidata da un altro piano non nasconde il piano in rotazione" do
+      it "a nested rotation of another plane does not hide the rotating plane" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1663,10 +1663,10 @@ RSpec.describe Notcurses::Plane do
             begin
               pl.rotate_cw
             rescue Notcurses::PlaneError => e
-              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize") &&
+              abort "message: #{e.message}" unless e.message.include?("Plane#resize") &&
                                                       e.message.include?("Plane#rotate_cw")
             else
-              abort 'nessun errore'
+              abort 'no error'
             end
             abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
             GC.start
@@ -1677,7 +1677,7 @@ RSpec.describe Notcurses::Plane do
         expect_clean_exit(script)
       end
 
-      it "rifiuta il rientro di rotate_cw sullo stesso piano (prima: ricorsione infinita)" do
+      it "rejects the re-entry of rotate_cw on the same plane (before: infinite recursion)" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1690,10 +1690,10 @@ RSpec.describe Notcurses::Plane do
             begin
               pl.rotate_cw
             rescue Notcurses::PlaneError => e
-              abort "messaggio: #{e.message}" unless e.message.include?("Plane#rotate_cw") &&
-                                                      e.message.include?("framebuffer è in uso")
+              abort "message: #{e.message}" unless e.message.include?("Plane#rotate_cw") &&
+                                                      e.message.include?("framebuffer is in use")
             else
-              abort 'nessun errore'
+              abort 'no error'
             end
             abort "dims: #{pl.dims.inspect}" unless pl.dims == [20, 20]
             GC.start
@@ -1704,7 +1704,7 @@ RSpec.describe Notcurses::Plane do
         expect_clean_exit(script)
       end
 
-      it "il resizecb nativo :maximize non ridimensiona il piano in rotazione (prima: heap corrotto)" do
+      it "the native :maximize resizecb does not resize the rotating plane (before: corrupted heap)" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1724,10 +1724,10 @@ RSpec.describe Notcurses::Plane do
             begin
               c.rotate_cw
             rescue Notcurses::PlaneError => e
-              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
+              abort "message: #{e.message}" unless e.message.include?("Plane#resize_maximize") &&
                                                       e.message.include?("Plane#rotate_cw")
             else
-              abort 'nessun errore'
+              abort 'no error'
             end
             abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
             GC.start
@@ -1739,7 +1739,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # ICH-758: :marginalized stays a Ruby trampoline; the native C one causes a SIGSEGV here (measured on 2026-12-15)
-      it "il callback :marginalized non ridimensiona il piano in rotazione" do
+      it "the :marginalized callback does not resize the rotating plane" do
         script = <<~'RUBY'
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -1759,10 +1759,10 @@ RSpec.describe Notcurses::Plane do
             begin
               c.rotate_cw
             rescue Notcurses::PlaneError => e
-              abort "messaggio: #{e.message}" unless e.message.include?("Plane#resize ") &&
+              abort "message: #{e.message}" unless e.message.include?("Plane#resize ") &&
                                                       e.message.include?("Plane#rotate_cw")
             else
-              abort 'nessun errore'
+              abort 'no error'
             end
             abort "dims: #{c.dims.inspect}" unless c.dims == [25, 100]
             GC.start
@@ -1779,8 +1779,8 @@ RSpec.describe Notcurses::Plane do
     # (fill.c:445-451). A resize callback reached it through the z-order. The SIGSEGV is not deterministic and
     # MALLOC_CHECK_ does not see a read: the specs therefore check which planes the callback sees and which one the
     # resize hits.
-    context "con il piano temporaneo della rotazione nella pila (ICH-734)" do
-      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+    context "with the temporary plane of the rotation in the pile (ICH-734)" do
+      before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
       # setup sees std, pl (10x40), child (child of pl) and sentinel (at the top of the pile) and puts in seen, from the
       # callback of child, a number (checks) of comparisons that must be true; then pl rotates
@@ -1801,7 +1801,7 @@ RSpec.describe Notcurses::Plane do
             pl.#{call}
             abort "callback: \#{seen.inspect}" unless seen == [true] * #{checks}
             abort "dims: \#{pl.dims.inspect}" unless pl.dims == [20, 20]
-            abort 'celle' unless 20.times.all? { |y| pl.contents(y: y, x: 0, rows: 1, cols: 20) == '█' * 20 }
+            abort 'cells' unless 20.times.all? { |y| pl.contents(y: y, x: 0, rows: 1, cols: 20) == '█' * 20 }
             GC.start
             pl.close
           end
@@ -1811,7 +1811,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       %w[rotate_cw rotate_ccw].each do |call|
-        it "in #{call} il callback vede e ridimensiona il piano sotto quello temporaneo (prima: SIGSEGV)" do
+        it "in #{call} the callback sees and resizes the plane below the temporary one (before: SIGSEGV)" do
           expect_rotation_ok(<<~RUBY, checks: 4, call: call)
             child.set_resize_callback do
               seen << nc.top.equal?(sentinel) << pl.pile_top.equal?(sentinel) << sentinel.above.nil?
@@ -1822,7 +1822,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "lo salta anche in mezzo e in fondo alla pila, nelle due direzioni" do
+      it "skips it also in the middle and at the bottom of the pile, in both directions" do
         expect_rotation_ok(<<~RUBY, checks: 5)
           child.set_resize_callback do
             fresh = std.create_child(rows: 1, cols: 1) # above the temporary plane
@@ -1833,7 +1833,7 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
-      it "in due rotazioni annidate salta tutti e due i piani temporanei" do
+      it "in two nested rotations skips both temporary planes" do
         expect_rotation_ok(<<~RUBY, checks: 2)
           q = std.create_child(rows: 4, cols: 12) # not R x 2R: the callback of qchild must run (notcurses.c:870-873)
           qchild = q.create_child(rows: 1, cols: 1)
@@ -1842,14 +1842,14 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
-      it "un figlio dell'utente di nome copy resta visibile" do
+      it "a user child named copy stays visible" do
         expect_rotation_ok(<<~RUBY, checks: 2)
           mine = pl.create_child(rows: 1, cols: 1, name: 'copy')
           child.set_resize_callback { seen << nc.top.equal?(mine) << sentinel.above.equal?(mine) }
         RUBY
       end
 
-      it "dei piani creati con la FFI salta solo quello non tracciato, di nome copy e legato al piano in rotazione" do
+      it "among the planes created with the FFI skips only the one that is untracked, named copy and bound to the rotating plane" do
         expect_rotation_ok(<<~RUBY, checks: 5)
           raw = lambda do |parent, name|
             title = FFI::MemoryPointer.from_string(name)
@@ -1871,7 +1871,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # a root is its own parent (notcurses.c:631)
-      it "salta anche una radice non tracciata di nome copy mentre ruota" do
+      it "skips also an untracked root named copy while it rotates" do
         expect_rotation_ok(<<~RUBY, checks: 2)
           title = FFI::MemoryPointer.from_string('copy')
           opts = Notcurses::FFI::NcPlaneOptions.new
@@ -1892,7 +1892,7 @@ RSpec.describe Notcurses::Plane do
     # unchanged reuses it in physical order (notcurses.c:902-917), and the resize that changes the columns, the rotation
     # and the merge rewrite it from row 0 without resetting logrow (notcurses.c:975-1005, fill.c:448-451,
     # render.c:602-603).
-    describe "ordine delle righe dopo uno scroll (ICH-214)" do
+    describe "order of the rows after a scroll (ICH-214)" do
       let(:texts) { %w[aaaaaa bbbbbb cccccc dddddd eeeeee] }
       let(:visible) { texts.last(4) }
 
@@ -1913,7 +1913,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "duplicate copia le righe nel loro ordine, e la copia scorre come il piano (prima: ultima riga in cima)" do
+      it "duplicate copies the rows in their order, and the copy scrolls like the plane (before: last row at the top)" do
         scrolled do |p|
           p.duplicate do |copy|
             expect(rows_of(copy)).to eq(visible)
@@ -1926,13 +1926,13 @@ RSpec.describe Notcurses::Plane do
       end
 
       {
-        "con più righe (prima: righe vuote in mezzo)" => [[6, 6], %w[bbbbbb cccccc dddddd eeeeee ...... ......]],
-        "con meno righe (prima: una riga persa)" => [[3, 6], %w[bbbbbb cccccc dddddd]],
-        "con più colonne (prima: righe ruotate)" => [[4, 8], %w[bbbbbb.. cccccc.. dddddd.. eeeeee..]],
-        "con meno colonne (prima: righe ruotate)" => [[4, 4], %w[bbbb cccc dddd eeee]],
-        "con meno righe e più colonne" => [[2, 7], %w[bbbbbb. cccccc.]]
+        "with more rows (before: empty rows in the middle)" => [[6, 6], %w[bbbbbb cccccc dddddd eeeeee ...... ......]],
+        "with fewer rows (before: one row lost)" => [[3, 6], %w[bbbbbb cccccc dddddd]],
+        "with more columns (before: rotated rows)" => [[4, 8], %w[bbbbbb.. cccccc.. dddddd.. eeeeee..]],
+        "with fewer columns (before: rotated rows)" => [[4, 4], %w[bbbb cccc dddd eeee]],
+        "with fewer rows and more columns" => [[2, 7], %w[bbbbbb. cccccc.]]
       }.each do |name, (size, want)|
-        it "resize #{name} tiene le righe nel loro ordine" do
+        it "resize #{name} keeps the rows in their order" do
           scrolled do |p|
             expect(p.resize(*size)).to equal(p)
             expect(rows_of(p)).to eq(want)
@@ -1942,7 +1942,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "dopo il resize il piano continua a scorrere nel suo ordine" do
+      it "after the resize the plane keeps scrolling in its order" do
         scrolled do |p|
           p.resize(4, 8)
           p.putstr("\nffffffff", y: 3, x: 0)
@@ -1950,7 +1950,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "resize_region a colonne invariate e resize_maximize tengono le righe nel loro ordine" do
+      it "resize_region with the columns unchanged and resize_maximize keep the rows in their order" do
         scrolled do |p|
           p.resize_region(rows: 5, cols: 6, keep_rows: 4, keep_cols: 6)
           expect(rows_of(p)).to eq(visible + ["......"])
@@ -1963,7 +1963,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review of PR #57: the two resizes, with the callbacks of the children, ran before the rejection by the C code
-      it "resize_region rifiuta una regione fuori dal piano senza toccarlo e senza callback" do
+      it "resize_region rejects a region outside the plane without touching it and without callbacks" do
         scrolled do |p|
           calls = 0
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
@@ -1973,13 +1973,13 @@ RSpec.describe Notcurses::Plane do
           state = -> { [p.yx, p.dims, p.cursor, rows_of(p)] }
           before = state.call
           expect { p.resize_region(rows: 3, cols: 6, keep_y: 99, keep_rows: 1, keep_cols: 6) }
-            .to raise_error(Notcurses::PlaneError, /ncplane_resize fallita/)
+            .to raise_error(Notcurses::PlaneError, /ncplane_resize failed/)
           expect(calls).to eq(0)
           expect(state.call).to eq(before)
         end
       end
 
-      it "resize_marginalized tiene le righe nel loro ordine" do
+      it "resize_marginalized keeps the rows in their order" do
         with_parent(rows: 6, cols: 8, y: 0, x: 0) do |parent|
           m = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
           texts.first(4).each_with_index { |line, y| m.putstr(line, y: y, x: 0) }
@@ -1989,7 +1989,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "autogrow = true raddrizza le righe: la crescita non ne perde (prima: una riga persa)" do
+      it "autogrow = true straightens the rows: the growth loses none of them (before: one row lost)" do
         scrolled do |p|
           p.autogrow = true
           p.putstr("\nffffff")
@@ -2000,7 +2000,7 @@ RSpec.describe Notcurses::Plane do
 
       # review of PR #57: the second of the two resizes moves the cursor from x == columns to the last column
       # (notcurses.c:942-944), and the write that followed covered the last character
-      it "i due resize lasciano il cursore a fine riga: la scrittura dopo non copre l'ultimo carattere" do
+      it "the two resizes leave the cursor at the end of the row: the next write does not cover the last character" do
         scrolled do |p|
           expect(p.cursor).to eq([3, 6])
           p.autogrow = true
@@ -2015,7 +2015,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "rotate_cw e rotate_ccw ruotano le righe visibili (prima: risultato ruotato di una riga)" do
+      it "rotate_cw and rotate_ccw rotate the visible rows (before: result rotated by one row)" do
         blocks = Array.new(5) { |i| ("█" * (i + 1)) + (" " * (5 - i)) }
         paint = lambda do |p|
           p.set_fg_rgb(255, 255, 255)
@@ -2029,14 +2029,14 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "una rotazione rifiutata lascia le righe nel loro ordine" do
+      it "a rejected rotation leaves the rows in their order" do
         scrolled do |p|
           expect { p.rotate_cw }.to raise_error(Notcurses::PlaneError)
           expect(rows_of(p)).to eq(visible)
         end
       end
 
-      it "merge_down su una destinazione che ha fatto scroll tiene le righe nel loro ordine (prima: ruotate)" do
+      it "merge_down onto a destination that has scrolled keeps the rows in their order (before: rotated)" do
         scrolled do |dst|
           std.create_child(rows: 4, cols: 6, y: 0, x: 0) do |src|
             src.putstr("X", y: 0, x: 0)
@@ -2048,7 +2048,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "una fusione annullata lascia la destinazione nel suo ordine" do
+      it "a cancelled merge leaves the destination in its order" do
         with_parent(rows: 2, cols: 4, y: 0, x: 0, vscroll: true) do |dst|
           dst.set_base(egc: "d#{"\u{1D167}" * 3_000_000}")
           dst.putstr("abcd", y: 0, x: 0)
@@ -2056,13 +2056,13 @@ RSpec.describe Notcurses::Plane do
           dst.putstr("\nlast")
           std.create_child(rows: 1, cols: 4, y: 1, x: 0) do |src|
             src.putstr("B#{"\u{1D167}" * 1_250_000}", y: 0, x: 0) # 5 MB: with the base and the copy it exceeds 16 MiB
-            expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /dst non è cambiato/)
+            expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /dst has not changed/)
           end
           expect([dst.contents(y: 0, rows: 1), dst.contents(y: 1, rows: 1)]).to eq(%w[WXYZ last])
         end
       end
 
-      it "il resize conserva gli EGC lunghi di ogni riga" do
+      it "the resize keeps the long EGCs of every row" do
         lines = %w[a b c d e].map { |base| "#{base}\u0301\u0302" * 6 } # 6 EGCs of 5 bytes: they fit in the egcpool
         scrolled(lines) do |p|
           p.resize(5, 6)
@@ -2071,7 +2071,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "i callback di resize dei figli vedono anche la larghezza intermedia, una colonna in più" do
+      it "the resize callbacks of the children also see the intermediate width, one column more" do
         scrolled do |p|
           seen = []
           p.create_child(rows: 1, cols: 1, resize: ->(child) { seen << child.parent.dims })
@@ -2084,13 +2084,13 @@ RSpec.describe Notcurses::Plane do
       end
 
       # review of PR #57: the wrapper reset logrow after the callbacks of the children, which saw the rotated rows
-      it "un callback che ridimensiona il genitore durante i due resize vede le righe dritte e non li ripete" do
+      it "a callback that resizes the parent during the two resizes sees the rows straight and does not repeat the resizes" do
         scrolled do |p|
           seen = []
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
             parent = child.parent
             seen << [parent.dims, parent.contents(y: 0, rows: 1, cols: 6)]
-            raise "troppi giri" if seen.size > 20
+            raise "too many iterations" if seen.size > 20
 
             parent.resize(*parent.dims)
           })
@@ -2102,7 +2102,7 @@ RSpec.describe Notcurses::Plane do
           sizes = []
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
             sizes << child.parent.dims
-            raise "troppi giri" if sizes.size > 20
+            raise "too many iterations" if sizes.size > 20
 
             child.parent.resize(4, 6) # fixed size: the second resize is not needed
           })
@@ -2112,8 +2112,8 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      {"primo" => [4, 7], "secondo" => [4, 6]}.each do |pass, size|
-        it "uno scroll del piano da un callback nel #{pass} dei due resize non fa perdere righe" do
+      {"first" => [4, 7], "second" => [4, 6]}.each do |pass, size|
+        it "a scroll of the plane from a callback in the #{pass} of the two resizes loses no rows" do
           scrolled do |p|
             done = false
             p.create_child(rows: 1, cols: 1, resize: lambda { |child|
@@ -2128,7 +2128,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un callback che riallarga il piano dopo il secondo resize non passa per un resize fallito" do
+      it "a callback that widens the plane again after the second resize does not go through a failed resize" do
         scrolled do |p|
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
             rows, cols = child.parent.dims
@@ -2139,7 +2139,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un glifo largo scritto da un callback sulla colonna in più non resta tagliato sul bordo" do
+      it "a wide glyph written by a callback on the extra column does not stay cut on the edge" do
         scrolled do |p|
           writer = lambda do |child|
             parent = child.parent
@@ -2155,7 +2155,7 @@ RSpec.describe Notcurses::Plane do
 
       # review of PR #57: the resize that removes the extra column releases only the EGCs of row 0
       # (notcurses.c:998-1000), and those of the other rows stayed in the egcpool (16 MiB)
-      it "gli EGC lunghi scritti da un callback sulla colonna in più non restano nell'egcpool" do
+      it "the long EGCs written by a callback on the extra column do not stay in the egcpool" do
         scrolled do |p|
           big = NcHelpers.method(:big_egc) # 6 MB
           p.create_child(rows: 1, cols: 1, resize: lambda { |child|
@@ -2169,26 +2169,26 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "se il primo dei due resize fallisce il piano non cambia" do
+      it "if the first of the two resizes fails the plane does not change" do
         scrolled do |p|
           allow(Notcurses::FFI).to receive(:ncplane_resize).and_return(-1)
-          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /ncplane_resize fallita/)
+          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /ncplane_resize failed/)
           expect([p.dims, rows_of(p)]).to eq([[4, 6], visible])
         end
       end
 
-      it "se il secondo dei due resize fallisce il piano resta con una colonna in più, e il metodo lo dice" do
+      it "if the second of the two resizes fails the plane is left with one extra column, and the method says so" do
         scrolled do |p|
           calls = 0
           allow(Notcurses::FFI).to receive(:ncplane_resize).and_wrap_original do |original, *args|
             ((calls += 1) == 2) ? -1 : original.call(*args)
           end
-          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /una colonna in più/)
+          expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /one extra column/)
           expect([p.dims, rows_of(p)]).to eq([[4, 7], %w[bbbbbb. cccccc. dddddd. eeeeee.]])
         end
       end
 
-      it "senza i campi privati (libreria diversa dalla 3.0.18) non corregge e non solleva" do
+      it "without the private fields (a library other than 3.0.18) does not correct and does not raise" do
         scrolled do |p|
           allow(Notcurses).to receive(:lib_version_components).and_return([3, 0, 16, 0])
           expect(p.duplicate(&:dims)).to eq([4, 6])
@@ -2200,8 +2200,8 @@ RSpec.describe Notcurses::Plane do
       end
 
       # rule 23: a resize callback that changes the plane during the two resizes
-      it "un callback che fa scorrere, svuota o ridimensiona il piano durante i due resize non corrompe la memoria" do
-        skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      it "a callback that scrolls, erases or resizes the plane during the two resizes does not corrupt the memory" do
+        skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~'RUBY'
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -2240,7 +2240,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # the scrolling stdplane stays like that for the whole context: in a child process
-      it "sullo stdplane che ha fatto scroll duplicate, merge_down e le dissolvenze seguono le righe visibili" do
+      it "on the stdplane that has scrolled, duplicate, merge_down and the fades follow the visible rows" do
         script = <<~'RUBY'
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -2272,7 +2272,7 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "cursore" do
+  describe "cursor" do
     it "move_cursor, move_cursor_rel, home, cursor" do
       with_parent(rows: 3, cols: 4) do |p|
         expect(p.move_cursor(1, 2)).to equal(p)
@@ -2286,7 +2286,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "rifiuta posizioni fuori dal piano senza cambiare il cursore" do
+    it "rejects positions outside the plane without changing the cursor" do
       with_parent(rows: 3, cols: 4) do |p|
         p.move_cursor(1, 2)
         expect { p.move_cursor(3, 0) }.to raise_error(Notcurses::PlaneError)
@@ -2300,8 +2300,8 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "identità e piani presi in prestito" do
-    it "due wrapper dello stesso piano sono ==" do
+  describe "identity and borrowed planes" do
+    it "two wrappers of the same plane are ==" do
       with_parent do |p|
         other = described_class.new(p.address_ptr, owned: false, context: nc, tracked: false)
         expect(other).to eq(p)
@@ -2310,7 +2310,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "un piano preso in prestito diventa chiuso alla prossima distruzione di piani" do
+    it "a borrowed plane becomes closed at the next destruction of planes" do
       with_parent do |p|
         borrowed = described_class.new(p.address_ptr, owned: false, context: nc, tracked: false)
         expect(borrowed).not_to be_closed
@@ -2321,18 +2321,18 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "rifiuta un puntatore NULL" do
+    it "rejects a NULL pointer" do
       expect { described_class.new(::FFI::Pointer::NULL, context: nc) }.to raise_error(Notcurses::PlaneError)
     end
 
-    it "un piano chiuso non è == al piano nuovo che riusa il suo indirizzo" do
+    it "a closed plane is not == to the new plane that reuses its address" do
       with_parent do |p|
         old = p.create_child(rows: 1, cols: 1)
         addr = old.address
         old.close
         # glibc immediately reuses the freed block of the same size
         fresh = Array.new(50) { p.create_child(rows: 1, cols: 1) }.find { |pl| pl.address == addr }
-        skip "malloc non ha riusato l'indirizzo" unless fresh
+        skip "malloc did not reuse the address" unless fresh
         expect(old).to eq(old)
         expect(old).not_to eq(fresh)
         expect(old.eql?(fresh)).to be(false)
@@ -2340,22 +2340,22 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "rifiuta un secondo wrapper tracciato o posseduto di un piano che ha già un wrapper aperto" do
+    it "rejects a second tracked or owned wrapper of a plane that already has an open wrapper" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1, resize: ->(_) {})
         # a tracked one would evict c and its resize trampoline; an owned one would destroy the plane under c
-        expect { described_class.new(c.to_ptr, owned: false, context: nc) }.to raise_error(ArgumentError, /già/)
-        expect { described_class.new(c.to_ptr, context: nc, tracked: false) }.to raise_error(ArgumentError, /già/)
+        expect { described_class.new(c.to_ptr, owned: false, context: nc) }.to raise_error(ArgumentError, /already/)
+        expect { described_class.new(c.to_ptr, context: nc, tracked: false) }.to raise_error(ArgumentError, /already/)
         expect(c).not_to be_closed
         expect(c.resize_callback).to be_a(Proc)
       end
     end
   end
 
-  describe "testo" do
+  describe "text" do
     let(:red) { Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0) }
 
-    it "putstr scrive dal cursore o da (y, x) e restituisce le colonne" do
+    it "putstr writes from the cursor or from (y, x) and returns the columns" do
       with_parent(rows: 3, cols: 10) do |p|
         expect(p.putstr("ciao", y: 1, x: 2)).to eq(4)
         expect(p.cursor).to eq([1, 6])
@@ -2366,7 +2366,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr con align: allinea nella riga" do
+    it "putstr with align: aligns in the row" do
       with_parent(rows: 3, cols: 10) do |p|
         p.putstr("ab", y: 0, align: :right)
         p.putstr("ab", y: 1, align: :center)
@@ -2380,11 +2380,11 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-773: the fast path of the check of y: and x: (coord!) used is_a?(Integer) and returned the fake integer, after
     # the read of the pointer: ruby-ffi called its to_int in the conversion, before ncplane_putstr_yx.
-    it "putstr rifiuta y: e x: finti senza chiamarne i metodi e senza scrivere" do
+    it "putstr rejects a fake y: and x: without calling their methods and without writing" do
       with_parent(rows: 3, cols: 10) do |p|
         %i[y x].each do |axis|
           fake = NcHelpers::FakeInteger.new(1)
-          expect { p.putstr("ab", axis => fake) }.to raise_error(TypeError, /#{axis} deve essere Integer/)
+          expect { p.putstr("ab", axis => fake) }.to raise_error(TypeError, /#{axis} must be Integer/)
           expect(fake.calls).to be_empty
         end
         expect(p.contents).to eq("")
@@ -2394,7 +2394,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-773, review of PR #93: on the scrolling stdplane the wrap check of write_text! asked x.is_a?(Integer) and
     # computed cols - x, after the read of the pointer and before coord!. The scrolling stdplane stays like that for the
     # whole context: in a child process.
-    it "putstr sullo stdplane che scorre rifiuta x: finto senza chiamarne i metodi e senza scrivere" do
+    it "putstr on the scrolling stdplane rejects a fake x: without calling its methods and without writing" do
       script = <<~'RUBY'
         require 'notcurses'
         class Fake
@@ -2413,24 +2413,24 @@ RSpec.describe Notcurses::Plane do
           fake = Fake.new
           begin
             std.putstr("ab", x: fake)
-            puts "nessun errore"
+            puts "no error"
           rescue TypeError => e
-            puts "errore #{e.message}"
+            puts "error #{e.message}"
           end
-          puts "chiamate #{fake.calls.inspect}"
-          puts "contenuto #{std.contents.strip.inspect}"
+          puts "calls #{fake.calls.inspect}"
+          puts "content #{std.contents.strip.inspect}"
         end
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("errore x deve essere Integer", "chiamate []", 'contenuto ""')
+      expect(out).to include("error x must be Integer", "calls []", 'content ""')
     end
 
     # ICH-773, targeted review of PR #93: the prediction of the wrap treated an x: that is not an Integer as
     # "use the cursor", and with the cursor on the last column the stdplane did a render (ncpile_render) before the
     # TypeError of coord!. In a child process, like the spec above.
-    it "putstr sullo stdplane che scorre rifiuta x: non Integer prima del render dell'a capo" do
+    it "putstr on the scrolling stdplane rejects an x: that is not an Integer before the render of the wrap" do
       script = <<~'RUBY'
         require 'notcurses'
         $renders = 0
@@ -2443,25 +2443,25 @@ RSpec.describe Notcurses::Plane do
           before = $renders
           begin
             std.putstr("ab", x: "1")
-            puts "nessun errore"
+            puts "no error"
           rescue TypeError => e
-            puts "errore #{e.message}"
+            puts "error #{e.message}"
           end
           puts "render #{$renders - before}"
-          puts "contenuto #{std.contents.strip.inspect}"
+          puts "content #{std.contents.strip.inspect}"
         end
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("errore x deve essere Integer, non String", "render 0", 'contenuto ""')
+      expect(out).to include("error x must be Integer, not String", "render 0", 'content ""')
     end
 
     # The prediction of the wrap started from the column of the cursor also with align:, which starts from a column of
     # its own: each line of puttext after the first one could do a useless ncpile_render (ICH-622). Several lines do
     # only one in total, before the first line: the window may have changed, and the text would make the C code resize
     # it halfway. In a child process, as above.
-    it "sullo stdplane che scorre una riga allineata che entra non fa il render prima, un testo con un a capo uno solo" do
+    it "on the scrolling stdplane an aligned line that fits does not do the render first, a text with a newline does only one" do
       script = <<~'RUBY'
         require 'notcurses'
         $renders = 0
@@ -2492,10 +2492,10 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-773, review of PR #93: Cell.egc_with_graphemes! asked egc.is_a?(Integer) and called egc.chr after the read of
     # the pointer of putegc. Since batch 60 (ICH-780) egc_to_write! and Util.string! no longer ask is_a?(String) either.
-    it "putegc rifiuta un intero finto senza chiamarne chr né to_int e senza scrivere" do
+    it "putegc rejects a fake integer without calling its chr or to_int and without writing" do
       with_parent(rows: 2, cols: 5) do |p|
         fake = NcHelpers::FakeInteger.new(97)
-        expect { p.putegc(fake, y: 0, x: 0) }.to raise_error(TypeError, /egc deve essere String/)
+        expect { p.putegc(fake, y: 0, x: 0) }.to raise_error(TypeError, /egc must be String/)
         expect(fake.calls).to be_empty
         expect(p.contents).to eq("")
       end
@@ -2505,22 +2505,22 @@ RSpec.describe Notcurses::Plane do
     # user object can close the plane while it answers, and the C function receives the freed pointer; with a nil? that
     # lies, the check of the argument is skipped. The specs check that no method of the argument is called: without
     # calls, the object cannot close the plane.
-    describe "oggetti dell'utente dopo la lettura del puntatore (ICH-780)" do
+    describe "user objects after the read of the pointer (ICH-780)" do
       let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
 
-      it "putstr, puttext e move_cursor rifiutano coordinate che si dichiarano nil senza chiamarne i metodi" do
+      it "putstr, puttext and move_cursor reject coordinates that claim to be nil without calling their methods" do
         with_parent(rows: 2, cols: 5) do |p|
-          expect { p.putstr("a", y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
-          expect { p.putstr("a", x: liar) }.to raise_error(TypeError, /x deve essere Integer/)
-          expect { p.puttext("a", y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
-          expect { p.move_cursor(liar, 0) }.to raise_error(TypeError, /y deve essere Integer/)
-          expect { p.move_cursor(0, liar) }.to raise_error(TypeError, /x deve essere Integer/)
+          expect { p.putstr("a", y: liar) }.to raise_error(TypeError, /y must be Integer/)
+          expect { p.putstr("a", x: liar) }.to raise_error(TypeError, /x must be Integer/)
+          expect { p.puttext("a", y: liar) }.to raise_error(TypeError, /y must be Integer/)
+          expect { p.move_cursor(liar, 0) }.to raise_error(TypeError, /y must be Integer/)
+          expect { p.move_cursor(0, liar) }.to raise_error(TypeError, /x must be Integer/)
           expect(liar.calls).to be_empty
           expect(p.contents).to eq("")
         end
       end
 
-      it "putstr e putegc scrivono una sottoclasse di String senza chiamarne i metodi" do
+      it "putstr and putegc write a subclass of String without calling its methods" do
         with_parent(rows: 2, cols: 5) do |p|
           text = NcHelpers::RecordingString.new("àb")
           egc = NcHelpers::RecordingString.new("é")
@@ -2535,12 +2535,12 @@ RSpec.describe Notcurses::Plane do
 
       # Targeted review of PR #96, finding 3: the error messages of Cell.egc_with_graphemes! called inspect of the
       # original argument, after the read of the pointer of putegc.
-      it "putegc rifiuta una sottoclasse di String senza chiamarne inspect" do
+      it "putegc rejects a subclass of String without calling its inspect" do
         with_parent(rows: 1, cols: 5) do |p|
           two = NcHelpers::RecordingString.new("ab")
           tab = NcHelpers::RecordingString.new("\t")
-          expect { p.putegc(two, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "ab" contiene più di un grapheme cluster')
-          expect { p.putegc(tab, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "\t" contiene un carattere di controllo')
+          expect { p.putegc(two, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "ab" contains more than one grapheme cluster')
+          expect { p.putegc(tab, y: 0, x: 0) }.to raise_error(ArgumentError, 'egc = "\t" contains a control character')
           expect([two.calls, tab.calls]).to eq([[], []])
           expect(p.contents).to eq("")
         end
@@ -2549,7 +2549,7 @@ RSpec.describe Notcurses::Plane do
       # Review of PR #96, finding 2: putegc copied the String to look it up in the cache of the checks also for a
       # printable ASCII character, which never enters the cache, and Util.string! copied it again. As in line_cell!, a
       # single printable ASCII byte is written from the copy without other checks.
-      it "putegc scrive un carattere ASCII stampabile senza i controlli del grapheme" do
+      it "putegc writes a printable ASCII character without the grapheme checks" do
         with_parent(rows: 1, cols: 5) do |p|
           expect(Notcurses::Cell).not_to receive(:egc_with_graphemes!)
           text = NcHelpers::RecordingString.new("x")
@@ -2562,18 +2562,18 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "hline rifiuta len, cella, coordinate e colori dell'utente senza chiamarne i metodi" do
+      it "hline rejects a user len, cell, coordinates and colors without calling their methods" do
         with_parent(rows: 2, cols: 5) do |p|
-          expect { p.hline("-", liar, y: 0, x: 0) }.to raise_error(TypeError, /len deve essere Integer/)
-          expect { p.hline(liar, 1, y: 0, x: 0) }.to raise_error(TypeError, /cell deve essere Notcurses::Cell o String/)
-          expect { p.hline("-", 1, y: liar, x: 0) }.to raise_error(TypeError, /y deve essere Integer/)
-          expect { p.hline("-", 1, y: 0, x: 0, from: liar, to: liar) }.to raise_error(TypeError, /from deve essere/)
+          expect { p.hline("-", liar, y: 0, x: 0) }.to raise_error(TypeError, /len must be Integer/)
+          expect { p.hline(liar, 1, y: 0, x: 0) }.to raise_error(TypeError, /cell must be Notcurses::Cell or String/)
+          expect { p.hline("-", 1, y: liar, x: 0) }.to raise_error(TypeError, /y must be Integer/)
+          expect { p.hline("-", 1, y: 0, x: 0, from: liar, to: liar) }.to raise_error(TypeError, /from must be/)
           expect(liar.calls).to be_empty
           expect(p.contents).to eq("")
         end
       end
 
-      it "hline, vline e box disegnano con una sottoclasse di String senza chiamarne i metodi" do
+      it "hline and vline draw with a subclass of String without calling its methods" do
         with_parent(rows: 3, cols: 5) do |p|
           dash = NcHelpers::RecordingString.new("-")
           wide = NcHelpers::RecordingString.new("é")
@@ -2584,23 +2584,23 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "putc rifiuta un oggetto che si dichiara Cell senza chiamarne i metodi" do
+      it "putc rejects an object that claims to be a Cell without calling its methods" do
         with_parent(rows: 2, cols: 5) do |p|
-          expect { p.putc(liar, y: 0, x: 0) }.to raise_error(TypeError, "cell deve essere Notcurses::Cell, non NcHelpers::Hostile")
+          expect { p.putc(liar, y: 0, x: 0) }.to raise_error(TypeError, "cell must be Notcurses::Cell, not NcHelpers::Hostile")
           expect(liar.calls).to be_empty
         end
       end
 
-      it "as_rgba rifiuta coordinate che si dichiarano nil senza chiamarne i metodi" do
+      it "as_rgba rejects coordinates that claim to be nil without calling their methods" do
         with_parent(rows: 2, cols: 5) do |p|
-          expect { p.as_rgba(:half, y: liar) }.to raise_error(TypeError, /y deve essere Integer/)
+          expect { p.as_rgba(:half, y: liar) }.to raise_error(TypeError, /y must be Integer/)
           expect(liar.calls).to be_empty
         end
       end
 
-      it "fchannel= passa al C il valore di una sottoclasse di Channel senza chiamarne value" do
+      it "fchannel= passes to the C function the value of a subclass of Channel without calling its value" do
         with_parent(rows: 2, cols: 5) do |p|
-          channel = Class.new(Notcurses::Channel) { def value = raise("value dell'utente") }.new(value: 0xffff_ffff)
+          channel = Class.new(Notcurses::Channel) { def value = raise("user value") }.new(value: 0xffff_ffff)
           expect(Notcurses::FFI).to receive(:ncplane_set_fchannel).and_wrap_original do |c_call, ptr, value|
             expect(value).to eql(0xffff_ffff & Notcurses::Util::CHANNEL_MASK)
             c_call.call(ptr, value)
@@ -2611,10 +2611,10 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr su un piano che non scorre rifiuta, senza scrivere, il testo che non entra nella riga" do
+    it "putstr on a plane that does not scroll rejects, without writing, the text that does not fit in the row" do
       with_parent(rows: 2, cols: 5) do |p|
-        expect { p.putstr("123456", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /non entra/)
-        expect { p.putstr("a\nb", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /scorre/)
+        expect { p.putstr("123456", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /does not fit/)
+        expect { p.putstr("a\nb", y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /scrolls/)
         expect(p.contents).to eq("")
         p.putstr("12345", y: 1, x: 0)
         expect(p.cursor).to eq([1, 5])
@@ -2622,7 +2622,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr su un piano che scorre va a capo e scorre" do
+    it "putstr on a plane that scrolls wraps and scrolls" do
       with_parent(rows: 2, cols: 5) do |p|
         p.scrolling = true
         expect(p.putstr("ab\ncd\nef", y: 0, x: 0)).to eq(8)
@@ -2633,7 +2633,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it 'putstr: "\n" dopo una riga piena va a capo una volta sola' do
+    it 'putstr: "\n" after a full row wraps only once' do
       with_parent(rows: 5, cols: 4) do |p|
         p.scrolling = true
         lines = ->(n) { (0...n).map { |y| p.contents(y: y, rows: 1) } }
@@ -2653,7 +2653,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it 'contents e at non espongono la cella "\n" che notcurses lascia dopo una riga vuota' do
+    it 'contents and at do not expose the "\n" cell that notcurses leaves after an empty row' do
       with_parent(rows: 3, cols: 5) do |p|
         p.scrolling = true
         expect(p.putstr("a\n\nb", y: 0, x: 0)).to eq(4)
@@ -2667,7 +2667,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-490: ncplane_at_yx_cell copies the EGCs of more than 4 bytes into the egcpool of the plane and fails when the
     # pool is full (16 MiB); contents raised PlaneError even though the content was intact and at read it.
-    it "contents legge gli EGC lunghi con l'egcpool pieno, come at (prima: PlaneError)" do
+    it "contents reads the long EGCs with the egcpool full, like at (before: PlaneError)" do
       with_parent(rows: 2, cols: 4) do |p|
         big = NcHelpers.big_egc("漢") # 6 MB, two rows fill the pool
         2.times { |y| p.putstr(big, y: y, x: 0) }
@@ -2677,7 +2677,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr con autogrow allarga il piano" do
+    it "putstr with autogrow widens the plane" do
       with_parent(rows: 1, cols: 3) do |p|
         p.autogrow = true
         p.putstr("abcdef", y: 0, x: 0)
@@ -2686,13 +2686,13 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr rifiuta TAB, caratteri di controllo, U+2028 e i caratteri di larghezza zero" do
+    it "putstr rejects TAB, control characters, U+2028 and zero-width characters" do
       with_parent(rows: 2, cols: 10) do |p|
         expect { p.putstr("a\tb") }.to raise_error(ArgumentError, /TAB/)
-        expect { p.putstr("a\rb") }.to raise_error(ArgumentError, /controllo/)
+        expect { p.putstr("a\rb") }.to raise_error(ArgumentError, /control/)
         expect { p.putstr("a\u2028b") }.to raise_error(ArgumentError, /U\+2028/)
-        expect { p.putstr("a\u200Bb") }.to raise_error(ArgumentError, /larghezza zero/)
-        expect { p.putstr("1\uFE0F\u20E3") }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("a\u200Bb") }.to raise_error(ArgumentError, /zero-width/)
+        expect { p.putstr("1\uFE0F\u20E3") }.to raise_error(ArgumentError, /zero-width/)
         expect { p.putstr("a\0b") }.to raise_error(ArgumentError)
         expect { p.putstr(:a) }.to raise_error(TypeError)
         expect(p.contents).to eq("")
@@ -2703,20 +2703,20 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-683: notcurses writes U+3164 and U+FFA0 (zero width for wcwidth, Lo letters for Ruby) in a cell of its own
     # that ncstrwidth does not count; today the check selects them with the Unicode categories of Ruby and accepts them.
-    it "putstr, puttext e check_text! rifiutano U+3164 e U+FFA0 con larghezza zero (ICH-683)" do
+    it "putstr, puttext and check_text! reject the zero-width U+3164 and U+FFA0 (ICH-683)" do
       with_parent(rows: 3, cols: 10) do |p|
         ["a\u3164b", "a\uFFA0b"].each do |text|
           NcHelpers.occupy_row(p, 1)
           before = NcHelpers.plane_snapshot(p)
-          expect { p.putstr(text, y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect { p.putstr(text, y: 1, x: 0) }.to raise_error(ArgumentError, /zero-width/), text.inspect
           expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
 
           NcHelpers.occupy_row(p, 1)
           before = NcHelpers.plane_snapshot(p)
-          expect { p.puttext(text, y: 1) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect { p.puttext(text, y: 1) }.to raise_error(ArgumentError, /zero-width/), text.inspect
           expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
 
-          expect { p.check_text!(text, "text") }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect { p.check_text!(text, "text") }.to raise_error(ArgumentError, /zero-width/), text.inspect
         end
       end
       # at the end of the row the C code writes the zero-width piece past the edge: today putstr writes "abcde" and
@@ -2724,22 +2724,22 @@ RSpec.describe Notcurses::Plane do
       with_parent(rows: 2, cols: 5) do |p|
         NcHelpers.occupy_row(p, 1)
         before = NcHelpers.plane_snapshot(p)
-        expect { p.putstr("abcde\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("abcde\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /zero-width/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
     # ICH-683: U+00AD (Cf) and U+0897 (Mn only since Unicode 16) are measured with wcwidth also on Ruby 3.1-3.4, which
     # do not know the mark: by their Unicode categories it is not a combining mark.
-    it "putstr rifiuta U+00AD U+0897 con larghezza zero su ogni versione di Ruby (ICH-683)" do
+    it "putstr rejects the zero-width U+00AD U+0897 on every Ruby version (ICH-683)" do
       with_parent(rows: 2, cols: 10) do |p|
-        expect { p.putstr("a\u00AD\u0897b", y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("a\u00AD\u0897b", y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
       end
     end
 
     # ICH-683: the C code joins U+08CA to the a; Ruby 3.1 does not know the mark and detaches it from the a, but the
     # text stays 2 columns wide.
-    it "putstr accetta U+08CA unito alla a e scrive 2 colonne su ogni versione di Ruby (ICH-683)" do
+    it "putstr accepts U+08CA joined to the a and writes 2 columns on every Ruby version (ICH-683)" do
       with_parent(rows: 2, cols: 10) do |p|
         expect(p.putstr("a\u08CAb", y: 0, x: 0)).to eq(2)
         expect(p.cursor).to eq([0, 2])
@@ -2749,38 +2749,38 @@ RSpec.describe Notcurses::Plane do
     # ICH-683: puttext checks every line before it writes the first one.
     # the second line ("c\u3164d") has a zero-width piece that is not at its start: it is rejected before the first one
     # ("abcd") is written
-    it "puttext rifiuta U+3164 in una riga dopo l'a capo e lascia il piano invariato (ICH-683)" do
+    it "puttext rejects U+3164 in a line after the wrap and leaves the plane unchanged (ICH-683)" do
       with_parent(rows: 4, cols: 6) do |p|
         NcHelpers.occupy_row(p, 1)
         before = NcHelpers.plane_snapshot(p)
-        expect { p.puttext("abcd c\u3164d", y: 1) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.puttext("abcd c\u3164d", y: 1) }.to raise_error(ArgumentError, /zero-width/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
     # R9: the errors of align: and y: come first, the zero-width piece before "the text takes N rows"
-    it "puttext controlla align: e y: prima dei pezzi larghi zero, e questi prima del numero di righe (ICH-683)" do
+    it "puttext checks align: and y: before the zero-width pieces, and these before the number of rows (ICH-683)" do
       with_parent(rows: 2, cols: 6) do |p|
         NcHelpers.occupy_row(p, 0)
         before = NcHelpers.plane_snapshot(p)
         expect { p.puttext("a\u3164b", align: :bad) }.to raise_error(ArgumentError, /align/)
         expect { p.puttext("a\u3164b", y: 7) }.to raise_error(ArgumentError, /\by\b/)
-        expect { p.puttext("abcd abcd abcd c\u3164d", y: 0) }.to raise_error(ArgumentError, /larghezza zero/)
-        expect { p.puttext("abcd abcd abcd", y: 0) }.to raise_error(Notcurses::PlaneError, /occupa 3 righe/)
+        expect { p.puttext("abcd abcd abcd c\u3164d", y: 0) }.to raise_error(ArgumentError, /zero-width/)
+        expect { p.puttext("abcd abcd abcd", y: 0) }.to raise_error(Notcurses::PlaneError, /takes 3 rows/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
     # a glyph wider than the plane in a later line does not hide the zero-width piece of the earlier one
-    it "puttext rifiuta il pezzo largo zero anche con un glifo più largo del piano in un'altra riga (ICH-683)" do
+    it "puttext rejects the zero-width piece also with a glyph wider than the plane in another line (ICH-683)" do
       with_parent(rows: 2, cols: 1) do |p|
         NcHelpers.occupy_cell(p)
         before = NcHelpers.plane_snapshot(p)
         ["\u3164\n漢", "\u200B\n漢"].each do |text|
-          expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /larghezza zero/), text.inspect
+          expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /zero-width/), text.inspect
           expect(NcHelpers.plane_snapshot(p)).to eq(before), text.inspect
         end
-        expect { p.puttext("漢", y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano \(1 colonne\)/)
+        expect { p.puttext("漢", y: 0) }.to raise_error(Notcurses::PlaneError, /wider than the plane \(1 columns\)/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
@@ -2788,7 +2788,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-683, targeted review of PR #102: the measurement of the zero-width pieces passes to nccell_load an EGC of 16
     # MiB + 1 byte, which does not fit in the egcpool; with the pool empty egcpool_stash reads pool->pool NULL
     # (egcpool.c:50-66) and the process ends with SIGSEGV. In a child process, with the timeout (rule 11).
-    it "la misura dei pezzi larghi zero rifiuta con ArgumentError un EGC che non entra nell'egcpool, senza crash (ICH-683)" do
+    it "the measurement of the zero-width pieces rejects with ArgumentError an EGC that does not fit in the egcpool, without a crash (ICH-683)" do
       script = <<~'RUBY'
         require 'notcurses'
         Process.setrlimit(:CORE, 0) # a crash leaves no core dump
@@ -2817,40 +2817,40 @@ RSpec.describe Notcurses::Plane do
           # another piece: the probe accepts it (before dd1e704 it was rejected)
           exact = "a" + "\u0301" * 8_388_605 + "\u{E0100}" + "\u0E33"
           { "puttext" => -> { p.puttext("漢\n" + big, y: 0) },
-            "puttext riga valida" => -> { p.puttext("Y\n" + big, y: 0) },
+            "puttext valid line" => -> { p.puttext("Y\n" + big, y: 0) },
             "putstr" => -> { p.putstr(big3, y: 0, x: 0) },
             "check_text" => -> { p.check_text!(big, "t") },
-            "confine naturale" => -> { p.check_text!(natural, "t") },
-            "bordo" => -> { p.check_text!(border, "t") },
-            "confine esatto" => -> { p.check_text!(exact, "t") } }.each do |name, call|
+            "natural boundary" => -> { p.check_text!(natural, "t") },
+            "edge" => -> { p.check_text!(border, "t") },
+            "exact boundary" => -> { p.check_text!(exact, "t") } }.each do |name, call|
             begin
               call.call
-              puts "#{name}: accettato"
+              puts "#{name}: accepted"
             rescue ArgumentError => e
               puts "#{name}: ArgumentError #{e.message[/egcpool[^(]*/]}"
             end
-            puts "#{name}: piano #{(snap.call == before) ? "invariato" : "cambiato"}"
+            puts "#{name}: plane #{(snap.call == before) ? "unchanged" : "changed"}"
           end
         end
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 120)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("puttext: ArgumentError egcpool", "puttext riga valida: ArgumentError egcpool")
+      expect(out).to include("puttext: ArgumentError egcpool", "puttext valid line: ArgumentError egcpool")
       expect(out).to include("putstr: ArgumentError egcpool", "check_text: ArgumentError egcpool")
-      expect(out).to include("confine naturale: accettato", "bordo: accettato", "confine esatto: accettato")
-      expect(out.scan("piano invariato").size).to eq(7), out
+      expect(out).to include("natural boundary: accepted", "edge: accepted", "exact boundary: accepted")
+      expect(out.scan("plane unchanged").size).to eq(7), out
     end
 
     # ICH-683, targeted review of PR #102: the window of nc_pieces with a small limit, in the same process (the spec
     # above runs in a child process, which the coverage does not count). The C code sees at most MAX_EGC_BYTES bytes,
     # and no piece reaches the egcpool beyond that limit: the spec cannot terminate the process.
-    it "nc_pieces rifiuta solo i pezzi più lunghi della finestra, anche con il taglio a metà carattere (ICH-683)" do
+    it "nc_pieces rejects only the pieces longer than the window, also with the cut in the middle of a character (ICH-683)" do
       with_parent(rows: 2, cols: 4) do |p|
         stub_const("Notcurses::Util::MAX_EGC_BYTES", 8)
         # 11 bytes in a single piece; with U+20D0 (3 bytes) the limit of 8 falls in the middle of a character
         ["a" + "\u0301" * 5, "e" + "\u20D0" * 3].each do |text|
-          expect { p.check_text!(text, "t") }.to raise_error(ArgumentError, /egcpool di notcurses \(16 MiB\)/)
+          expect { p.check_text!(text, "t") }.to raise_error(ArgumentError, /egcpool of notcurses \(16 MiB\)/)
         end
         # the C code closes the piece by itself at the variation selector, at 8 bytes: then "\u0E33" is a new piece
         expect(p.check_text!("a" + "\u0301" * 2 + "\uFE0F" + "\u0E33", "t")).to be_a(String)
@@ -2874,7 +2874,7 @@ RSpec.describe Notcurses::Plane do
     # (spare_plane), while the probe of piece_ends_at? starts again from the original plane: the segmentation does not
     # depend on the pool. A window of about 6 MB (below the real limit) forces the piece of 6 MB to go through the
     # temporary plane.
-    it "nc_pieces giudica la fine di un pezzo caricato sul piano temporaneo, con il pool pieno (ICH-683)" do
+    it "nc_pieces judges the end of a piece loaded on the temporary plane, with the pool full (ICH-683)" do
       with_parent(rows: 2, cols: 4) do |p|
         NcHelpers.fill_egcpool(p)
         before = NcHelpers.plane_snapshot(p)
@@ -2889,36 +2889,36 @@ RSpec.describe Notcurses::Plane do
     end
 
     # ICH-683: the zero-width candidate at the end of a long segment is measured on the whole segment.
-    it "putstr rifiuta U+3164 in coda a 50 caratteri con larghezza zero e lascia il piano invariato (ICH-683)" do
+    it "putstr rejects the zero-width U+3164 after 50 characters and leaves the plane unchanged (ICH-683)" do
       with_parent(rows: 1, cols: 80) do |p|
         NcHelpers.occupy_row(p, 0, cursor: [0, 0])
         before = NcHelpers.plane_snapshot(p)
-        expect { p.putstr("a" * 50 + "\u3164") }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("a" * 50 + "\u3164") }.to raise_error(ArgumentError, /zero-width/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
     # ICH-683: a zero-width EGC raises ArgumentError, not the PlaneError of the rejection by ncplane_putegc_yx.
-    it "putegc rifiuta U+3164 con larghezza zero e lascia il piano invariato (ICH-683)" do
+    it "putegc rejects the zero-width U+3164 and leaves the plane unchanged (ICH-683)" do
       with_parent(rows: 2, cols: 5) do |p|
         NcHelpers.occupy_row(p, 1)
         before = NcHelpers.plane_snapshot(p)
-        expect { p.putegc("\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putegc("\u3164", y: 1, x: 0) }.to raise_error(ArgumentError, /zero-width/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
     # ICH-683: in the C locale notcurses does not accept U+0301; check_text! rejects it with ArgumentError.
-    it "check_text! in locale C rifiuta un accento combinante con ArgumentError (ICH-683)" do
+    it "check_text! in the C locale rejects a combining accent with ArgumentError (ICH-683)" do
       script = <<~'RUBY'
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                                 drain_input: true) do |nc|
           begin
             nc.stdplane.check_text!("e\u0301", "t")
-            puts "accettato"
+            puts "accepted"
           rescue ArgumentError
-            puts "rifiutato"
+            puts "rejected"
           end
         end
       RUBY
@@ -2926,13 +2926,13 @@ RSpec.describe Notcurses::Plane do
         env: {"TERM" => "xterm-256color", "LC_ALL" => "C", "LANG" => "C"})
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("rifiutato")
+      expect(out).to include("rejected")
     end
 
     # ICH-533: the check of the zero-width characters loads the EGC into the egcpool (nccell_load) and with the pool
     # full it raised ArgumentError ("notcurses does not accept"), as for a text that is not valid; without combining
     # marks the C code failed with a message that did not name the pool (putegc: CellError "splits").
-    it "putstr, putegc e puttext con un EGC che non entra nell'egcpool sollevano PlaneError (prima: ArgumentError)" do
+    it "putstr, putegc and puttext with an EGC that does not fit in the egcpool raise PlaneError (before: ArgumentError)" do
       with_parent(rows: 3, cols: 8) do |p|
         NcHelpers.fill_egcpool(p) # 12 MB in the pool
         before = p.contents
@@ -2952,7 +2952,7 @@ RSpec.describe Notcurses::Plane do
           end
         end
         expect(p.contents).to eq(before)
-        expect { p.putstr("a\u200Bb", y: 2, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("a\u200Bb", y: 2, x: 0) }.to raise_error(ArgumentError, /zero-width/)
         expect(p.putstr("ok\u0301", y: 2, x: 0)).to eq(2)
       end
     end
@@ -2960,7 +2960,7 @@ RSpec.describe Notcurses::Plane do
     # Targeted review of ICH-533: with the egcpool full ncplane_put clears the target glyph and gives it the colors of
     # the plane before it fails (notcurses.c:1914-1953); the wrapper puts it back, with the cursor, so the plane does
     # not change.
-    it "una scrittura che non entra nell'egcpool lascia com'erano il glifo di arrivo e il cursore, anche largo" do
+    it "a write that does not fit in the egcpool leaves the target glyph, also a wide one, and the cursor as they were" do
       with_parent(rows: 3, cols: 8) do |p|
         NcHelpers.fill_egcpool(p)
         NcHelpers.occupy_row(p, 2)
@@ -2979,7 +2979,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-591: the restore of the target glyph loaded the glyph into an nccell and then wrote it, two copies in the
     # pool; with the pool almost full they did not fit, and the old glyph disappeared.
-    it "con l'egcpool quasi pieno una scrittura che non entra rimette il glifo di arrivo lungo (prima: lo perdeva)" do
+    it "with the egcpool almost full a write that does not fit puts back the long target glyph (before: it lost it)" do
       mid = ->(c) { "#{c}#{"\u{1D167}" * 750_000}" } # 3 MB: with two EGCs of 6 MB the pool reaches about 15 MB
       {stretto: [mid.call("m"), 7], largo: [mid.call("漢"), 5]}.each do |kind, (glyph, x)|
         with_parent(rows: 3, cols: 8) do |p|
@@ -3007,7 +3007,7 @@ RSpec.describe Notcurses::Plane do
 
     # Review of ICH-591: pool_blit_direct writes the width in the cell before egcpool_stash (internal.h:1459); after a
     # failed wide write the cell looked like a right half, and the restore cleared the cell to the left.
-    it "una scrittura larga che non entra nell'egcpool lascia com'era la cella a sinistra (prima: la svuotava)" do
+    it "a wide write that does not fit in the egcpool leaves the cell to the left as it was (before: it cleared it)" do
       with_parent(rows: 4, cols: 8) do |p|
         NcHelpers.fill_egcpool(p, ys: [2, 3])
         p.putstr(NcHelpers.big_egc("c")[0, 1 + 750_000], y: 3, x: 5) # 3 MB: the pool reaches about 15 MB
@@ -3025,8 +3025,8 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "una scrittura larga che non entra nell'egcpool nella cella (0, 0) non scrive fuori dal piano (prima: abort)" do
-      skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+    it "a wide write that does not fit in the egcpool in cell (0, 0) does not write outside the plane (before: abort)" do
+      skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
       script = <<~'RUBY'
         require 'notcurses'
         Process.setrlimit(:CORE, 0)
@@ -3050,7 +3050,7 @@ RSpec.describe Notcurses::Plane do
 
     # Review of ICH-591: for an empty cell ncplane_at_yx gives the EGC and the styles of the base (notcurses.c:255-264),
     # and the restore wrote a copy of the base in the cell.
-    it "una scrittura che non entra nell'egcpool lascia vuota una cella vuota con una base (prima: una copia della base)" do
+    it "a write that does not fit in the egcpool leaves an empty cell empty with a base (before: a copy of the base)" do
       with_parent(rows: 3, cols: 8) do |p|
         NcHelpers.fill_egcpool(p, ys: [1, 2])
         p.set_base(egc: ".", channels: Notcurses::Channels.rgb(0, 0, 255, 0, 0, 0))
@@ -3064,7 +3064,7 @@ RSpec.describe Notcurses::Plane do
 
     # Review of ICH-533: the C code releases the EGC of the cell that it overwrites before it copies the new one, so a
     # long EGC on a cell with a long EGC fits even with the pool full; the check before the write rejected it.
-    it "putstr, putegc e puttext su una cella con un EGC lungo scrivono anche con l'egcpool pieno (prima: PlaneError)" do
+    it "putstr, putegc and puttext on a cell with a long EGC write even with the egcpool full (before: PlaneError)" do
       {combinanti: NcHelpers.method(:big_egc), spaziatura: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
         .each do |kind, big|
         with_parent(rows: 2, cols: 8) do |p|
@@ -3080,26 +3080,26 @@ RSpec.describe Notcurses::Plane do
 
     # Review of ICH-533: the check tries one EGC at a time; with several long EGCs in the same text the C code stops at
     # the first one that does not fit, and the message did not name the pool.
-    it "con più EGC lunghi che insieme non entrano nell'egcpool il messaggio nomina il pool e l'EGC" do
+    it "with several long EGCs that together do not fit in the egcpool the message names the pool and the EGC" do
       big = NcHelpers.method(:big_egc)
       with_parent(rows: 2, cols: 8) do |p|
-        label = Regexp.escape("#{"c\u{1D167}\u{1D167}".inspect}... (6000001 byte)")
+        label = Regexp.escape("#{"c\u{1D167}\u{1D167}".inspect}... (6000001 bytes)")
         expect { p.putstr(%w[a b c].map(&big).join(" "), y: 0, x: 0) }
-          .to raise_error(Notcurses::PlaneError, /scritto 4 colonne su 5: l'egcpool .*#{label}/)
+          .to raise_error(Notcurses::PlaneError, /wrote 4 of 5 columns: the egcpool .*#{label}/)
         expect([0, 2].map { |x| p.at(y: 0, x: x).egc }).to eq([big.call("a"), big.call("b")]) # C writes those that fit
         expect { p.puttext(big.call("d"), y: 1) }.to raise_error(Notcurses::PlaneError, /egcpool/)
       end
     end
 
-    it "un EGC che notcurses rifiuta con spazio nel pool solleva ancora ArgumentError" do
+    it "an EGC that notcurses rejects with room in the pool still raises ArgumentError" do
       with_parent(rows: 1, cols: 4) do |p|
         allow(Notcurses::FFI).to receive(:nccell_load_ptr).and_return(-1)
-        expect { p.putstr("e\u0301", y: 0, x: 0) }.to raise_error(ArgumentError, /non accetta/)
+        expect { p.putstr("e\u0301", y: 0, x: 0) }.to raise_error(ArgumentError, /does not accept/)
         expect(p.contents).to eq("")
       end
     end
 
-    it "una String non convertibile in UTF-8 è ArgumentError, anche in una codifica senza convertitore" do
+    it "a String that cannot be converted to UTF-8 is an ArgumentError, also in an encoding without a converter" do
       with_parent(rows: 1, cols: 10) do |p|
         expect { p.putstr("\x80".dup.force_encoding(Encoding::Shift_JIS)) }.to raise_error(ArgumentError, /UTF-8/)
         expect { p.create_child(rows: 1, cols: 1, name: "abc".dup.force_encoding("UTF-7")) }
@@ -3109,7 +3109,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr non unisce il testo dopo una sequenza ZWJ (bug di 3.0.18)" do
+    it "putstr does not join the text after a ZWJ sequence (3.0.18 bug)" do
       with_parent(rows: 1, cols: 10) do |p|
         astronaut = "\u{1F469}\u200D\u{1F680}"
         expect(p.putstr("x#{astronaut}z", y: 0, x: 0)).to eq(4)
@@ -3117,7 +3117,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putstr rifiuta un carattere largo che non entra" do
+    it "putstr rejects a wide character that does not fit" do
       with_parent(rows: 2, cols: 4) do |p|
         p.scrolling = true
         expect { p.putstr("漢", y: 0, x: 3) }.to raise_error(Notcurses::PlaneError)
@@ -3130,7 +3130,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-227: the pieces and the widths of the text are computed before the write (text_plan), for the columns of that
     # moment. The scrolling stdplane can drop to 1 column later, in the render of a newline: the write checks again.
-    it "la scrittura rifiuta un carattere largo anche se il piano scende a 1 colonna dopo i controlli del testo" do
+    it "the write rejects a wide character even if the plane drops to 1 column after the checks of the text" do
       with_parent(rows: 2, cols: 1) do |p|
         p.scrolling = true
         NcHelpers.occupy_cell(p)
@@ -3138,12 +3138,12 @@ RSpec.describe Notcurses::Plane do
         plan = p.send(:text_plan, "a漢", nil, nil, 4)
         state = described_class.const_get(:WriteState).new(p.to_ptr)
         expect { p.send(:write_text!, p.to_ptr, "a漢", plan, state, y: nil, x: nil, align: nil, stained: false) }
-          .to raise_error(Notcurses::PlaneError, /piano largo 1/)
+          .to raise_error(Notcurses::PlaneError, /plane of width 1/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end
 
-    it "putstr con stained: prende stile e colori delle celle sostituite" do
+    it "putstr with stained: takes the style and the colors of the replaced cells" do
       with_parent(rows: 2, cols: 5) do |p|
         p.set_fg_rgb24(0x112233)
         p.putstr("abc", y: 0, x: 0)
@@ -3158,7 +3158,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "printf formatta con Kernel#format" do
+    it "printf formats with Kernel#format" do
       with_parent(rows: 1, cols: 10) do |p|
         expect(p.printf("%03d|%s", 7, "z", y: 0, x: 0)).to eq(5)
         expect(p.contents).to eq("007|z")
@@ -3166,7 +3166,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putegc scrive un solo grapheme cluster" do
+    it "putegc writes a single grapheme cluster" do
       with_parent(rows: 1, cols: 10) do |p|
         expect(p.putegc("漢", y: 0, x: 0)).to eq(2)
         expect(p.putegc(0x41)).to eq(1)
@@ -3183,11 +3183,11 @@ RSpec.describe Notcurses::Plane do
     # ICH-586: notcurses counts a lone regional indicator as 1 column wide (wcwidth), Ghostty 1.4 and Kitty 0.51 draw it
     # 2 columns wide: the text after it shifts and the later writes leave residue on the screen. A flag (two indicators)
     # is 2 columns wide for notcurses and for both terminals.
-    it "le scritture rifiutano un indicatore regionale da solo e accettano la bandiera" do
+    it "the writes reject a lone regional indicator and accept the flag" do
       with_parent(rows: 2, cols: 10) do |p|
         lone = "\u{1F1EE}"
         flag = "\u{1F1EE}\u{1F1F9}"
-        lone_error = [ArgumentError, /indicatore regionale da solo/]
+        lone_error = [ArgumentError, /lone regional indicator/]
         {
           putstr: -> { p.putstr("A#{lone}B", y: 0, x: 0) },
           putstr_dopo_bandiera: -> { p.putstr("#{flag}#{lone}", y: 0, x: 0) },
@@ -3206,7 +3206,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "putc scrive una Cell con il suo stile e i suoi colori" do
+    it "putc writes a Cell with its style and its colors" do
       with_parent(rows: 1, cols: 10) do |p|
         cell = Notcurses::Cell.new(egc: "★", styles: :bold, channels: red)
         expect(p.putc(cell, y: 0, x: 0)).to eq(1)
@@ -3216,7 +3216,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "puttext va a capo sulle parole e allinea le righe" do
+    it "puttext wraps at the words and aligns the lines" do
       with_parent(rows: 4, cols: 10) do |p|
         expect(p.puttext("uno due tre quattro cinque", y: 0)).to eq(23)
         expect((0..3).map { |y| p.contents(y: y, rows: 1) }).to eq(["uno due", "tre", "quattro", "cinque"])
@@ -3227,14 +3227,14 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "puttext spezza le parole più larghe del piano" do
+    it "puttext splits the words wider than the plane" do
       with_parent(rows: 3, cols: 4) do |p|
         expect(p.puttext("abcdefghij")).to eq(10)
         expect((0..2).map { |y| p.contents(y: y, rows: 1) }).to eq(%w[abcd efgh ij])
       end
     end
 
-    it "puttext misura le sequenze ZWJ come putstr: le parole lunghe vanno a capo" do
+    it "puttext measures the ZWJ sequences like putstr: the long words wrap" do
       astro = [0x1F469, 0x200D, 0x1F680].pack("U*") # astronaut: one grapheme, 2 columns
       rows = ->(p) { (0...p.dim_y).map { |y| p.contents(y: y, rows: 1) } }
       with_parent(rows: 3, cols: 4) do |p|
@@ -3255,7 +3255,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "puttext rifiuta, senza scrivere, un testo che non entra; sui piani che scorrono scorre" do
+    it "puttext rejects, without writing, a text that does not fit; on planes that scroll it scrolls" do
       with_parent(rows: 2, cols: 5) do |p|
         expect { p.puttext("uno due tre quattro") }.to raise_error(Notcurses::PlaneError)
         expect(p.contents).to eq("")
@@ -3268,7 +3268,7 @@ RSpec.describe Notcurses::Plane do
 
     # Review of ICH-594: wrap_lines removes the space where it wraps, and a combining mark or a ZWJ that was attached to
     # that space in the text opens the line alone.
-    it "puttext rifiuta un carattere di larghezza zero che il ritorno a capo stacca dallo spazio" do
+    it "puttext rejects a zero-width character that the wrap detaches from the space" do
       scrolls = [false, true]
       {"a \u0301b" => 2, "abc \u200Dx" => 3, "ab \u0301\u0301c" => 2}.each do |text, cols|
         scrolls.each do |scroll|
@@ -3276,7 +3276,7 @@ RSpec.describe Notcurses::Plane do
             p.scrolling = scroll
             NcHelpers.occupy_cell(p)
             before = NcHelpers.plane_snapshot(p)
-            expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /larghezza zero/), "#{text.dump}, scrolling #{scroll}"
+            expect { p.puttext(text, y: 0) }.to raise_error(ArgumentError, /zero-width/), "#{text.dump}, scrolling #{scroll}"
             # the checks of every line run before the first write (ICH-227): not even row 0 changes
             expect(NcHelpers.plane_snapshot(p)).to eq(before), "#{text.dump}, scrolling #{scroll}"
           end
@@ -3287,14 +3287,14 @@ RSpec.describe Notcurses::Plane do
     # Review of PR #60, finding 2. wrap_lines measures the whole word and the write measures its pieces (text_plan): for
     # a few Unicode texts the two measurements do not match. Here the second line measures 5 columns for wrap_lines and
     # 7 for the write, on a plane of 6: the rejection comes before row 0, not after it.
-    it "puttext rifiuta, senza scrivere, una riga che per la scrittura è più larga del piano" do
+    it "puttext rejects, without writing, a line that for the write is wider than the plane" do
       text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
       [false, true].each do |scroll|
         with_parent(rows: 4, cols: 6) do |p|
           p.scrolling = scroll
           NcHelpers.occupy_row(p, 0, cursor: [0, 0])
           before = NcHelpers.plane_snapshot(p)
-          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano/), "scrolling #{scroll}"
+          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /wider than the plane/), "scrolling #{scroll}"
           expect(NcHelpers.plane_snapshot(p)).to eq(before), "scrolling #{scroll}"
         end
       end
@@ -3304,7 +3304,7 @@ RSpec.describe Notcurses::Plane do
     # the constraint. puttext wraps the text for that width and rejects the wider line even if a resize callback would
     # widen the plane during the write: the callback does not run. On master the callback brought the plane to 8 columns
     # and the line fit.
-    it "puttext rifiuta la riga più larga del piano anche se un callback di resize lo allargherebbe" do
+    it "puttext rejects the line wider than the plane even if a resize callback would widen the plane" do
       text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
       with_parent(rows: 1, cols: 6) do |p|
         p.scrolling = true
@@ -3317,15 +3317,15 @@ RSpec.describe Notcurses::Plane do
         p.create_child(rows: 1, cols: 1, resize: widen) do
           NcHelpers.occupy_row(p, 0, cursor: [0, 0])
           before = NcHelpers.plane_snapshot(p)
-          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /più largo del piano \(6\)/)
+          expect { p.puttext(text, y: 0) }.to raise_error(Notcurses::PlaneError, /wider than the plane \(6\)/)
           expect([NcHelpers.plane_snapshot(p), calls]).to eq([before, 0])
         end
       end
     end
   end
 
-  describe "stile e colori" do
-    it "styles, styles=, on_styles e off_styles" do
+  describe "style and colors" do
+    it "styles, styles=, on_styles and off_styles" do
       with_parent do |p|
         p.styles = %i[bold italic]
         expect(p.styles).to contain_exactly(:bold, :italic)
@@ -3337,7 +3337,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "channels, fchannel e bchannel, con i bit di servizio azzerati" do
+    it "channels, fchannel and bchannel, with the service bits cleared" do
       with_parent do |p|
         chans = Notcurses::Channels.rgb(1, 2, 3, 4, 5, 6)
         p.channels = chans
@@ -3352,7 +3352,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "setter RGB, palette, alpha e default restituiscono self" do
+    it "the RGB, palette, alpha and default setters return self" do
       with_parent do |p|
         expect(p.set_fg_rgb(1, 2, 3).set_bg_rgb24(0x0a0b0c)).to equal(p)
         expect(p.fg_rgb).to eq([1, 2, 3])
@@ -3378,11 +3378,11 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "linee, box e riempimenti" do
+  describe "lines, boxes and fills" do
     let(:black) { Notcurses::Channels.rgb(0, 0, 0, 0, 0, 0) }
     let(:red) { Notcurses::Channels.rgb(250, 0, 0, 0, 0, 0) }
 
-    it "hline disegna una linea e sposta il cursore" do
+    it "hline draws a line and moves the cursor" do
       with_parent(rows: 3, cols: 10) do |p|
         expect(p.hline("-", 10, y: 0, x: 0)).to equal(p)
         expect(p.cursor).to eq([0, 10])
@@ -3395,14 +3395,14 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "hline con from: e to: sfuma i colori senza raggiungere to" do
+    it "hline with from: and to: draws a color gradient without reaching to" do
       with_parent(rows: 1, cols: 10) do |p|
         p.hline(Notcurses::Cell.new(egc: "="), 5, y: 0, x: 0, from: black, to: red)
         expect((0..4).map { |x| p.at(y: 0, x: x).channels.fg_rgb.first }).to eq([0, 50, 100, 150, 200])
       end
     end
 
-    it "vline disegna verso il basso e non scorre" do
+    it "vline draws downward and does not scroll" do
       with_parent(rows: 4, cols: 3) do |p|
         p.scrolling = true
         expect(p.vline("|", 4, y: 0, x: 1).cursor).to eq([3, 2])
@@ -3413,7 +3413,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "box disegna un box con i set con nome, una String o 6 Cell" do
+    it "box draws a box with the named sets, a String or 6 Cells" do
       with_parent(rows: 4, cols: 10) do |p|
         expect(p.box(3, 5, y: 0, x: 0, set: :rounded)).to equal(p)
         expect(p.contents(rows: 3, cols: 5)).to eq("╭───╮││╰───╯")
@@ -3428,7 +3428,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "box nasconde i lati e rifiuta i box che escono o i glifi larghi" do
+    it "box hides the sides and rejects the boxes that go outside or the wide glyphs" do
       with_parent(rows: 4, cols: 10) do |p|
         p.box(3, 4, y: 0, x: 0, set: :ascii, hide: %i[top])
         expect(p.contents(y: 0, rows: 1)).to eq("/\\")
@@ -3443,15 +3443,15 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "box con set: :heavy e TypeError per un set che non è Symbol, String o Array" do
+    it "box with set: :heavy, and TypeError for a set that is not Symbol, String or Array" do
       with_parent(rows: 4, cols: 10) do |p|
         p.box(3, 5, y: 0, x: 0, set: :heavy)
         expect(p.contents(rows: 3, cols: 5)).to eq("┏━━━┓┃┃┗━━━┛")
-        expect { p.box(2, 2, y: 0, x: 0, set: 42) }.to raise_error(TypeError, /set deve essere/)
+        expect { p.box(2, 2, y: 0, x: 0, set: 42) }.to raise_error(TypeError, /set must be/)
       end
     end
 
-    it "perimeter disegna il bordo del piano" do
+    it "perimeter draws the border of the plane" do
       with_parent(rows: 3, cols: 4) do |p|
         expect(p.perimeter(set: :double)).to equal(p)
         expect(p.contents).to eq("╔══╗║║╚══╝")
@@ -3461,7 +3461,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "polyfill riempie la regione con lo stesso EGC" do
+    it "polyfill fills the region with the same EGC" do
       with_parent(rows: 4, cols: 10) do |p|
         p.box(4, 10, y: 0, x: 0)
         expect(p.polyfill("#", y: 1, x: 1)).to eq(16)
@@ -3470,7 +3470,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "gradient sfuma tra gli angoli e controlla i vincoli prima di scrivere" do
+    it "gradient blends the colors between the corners and checks the constraints before it writes" do
       with_parent(rows: 4, cols: 10) do |p|
         blue = Notcurses::Channels.rgb(0, 0, 255, 0, 0, 0)
         expect(p.gradient("x", red, blue, red, blue)).to eq(40)
@@ -3491,7 +3491,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "gradient2x1 disegna mezzi blocchi" do
+    it "gradient2x1 draws half blocks" do
       with_parent(rows: 2, cols: 4) do |p|
         a = Notcurses::Channel.rgb(255, 0, 0)
         b = Notcurses::Channel.rgb(0, 0, 255)
@@ -3501,7 +3501,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "stain cambia solo i colori delle celle non vuote" do
+    it "stain changes only the colors of the cells that are not empty" do
       with_parent(rows: 2, cols: 4) do |p|
         p.putstr("ab", y: 0, x: 0)
         grey = Notcurses::Channels.rgb(9, 9, 9, 0, 0, 0)
@@ -3512,7 +3512,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "restyle imposta gli stili di un rettangolo" do
+    it "restyle sets the styles of a rectangle" do
       with_parent(rows: 2, cols: 4) do |p|
         p.putstr("abcd", y: 0, x: 0)
         expect(p.restyle(:bold, rows: 1, cols: 2)).to eq(2)
@@ -3522,16 +3522,16 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "merge_down fonde nel piano di destinazione; se stesso e un'altra pila sono PlaneError, come i -1 del C" do
+    it "merge_down merges into the destination plane; the plane itself and another pile are PlaneError, like the -1 of the C function" do
       with_parent(rows: 4, cols: 8) do |p|
         c = p.create_child(rows: 2, cols: 4, y: 1, x: 1)
         c.putstr("ab", y: 0, x: 0)
         expect(c.merge_down(p)).to equal(c)
         expect(p.contents(y: 1, x: 1, rows: 1, cols: 4)).to eq("ab")
         expect(c.contents).to eq("ab")
-        expect { c.merge_down(c) }.to raise_error(Notcurses::PlaneError, /stesso/)
+        expect { c.merge_down(c) }.to raise_error(Notcurses::PlaneError, /itself/)
         nc.create_pile(rows: 2, cols: 2) do |pile|
-          expect { c.merge_down(pile) }.to raise_error(Notcurses::PlaneError, /pila/)
+          expect { c.merge_down(pile) }.to raise_error(Notcurses::PlaneError, /pile/)
         end
         expect { c.merge_down(:std) }.to raise_error(TypeError)
       end
@@ -3540,7 +3540,7 @@ RSpec.describe Notcurses::Plane do
     # ncplane_mergedown of 3.0.18 copies every EGC of more than 4 bytes into the egcpool of dst and frees the old
     # framebuffer without releasing them (render.c:602-603): the pool grew at every merge up to the limit of 16 MiB,
     # then the cells were left empty without an error (ICH-482).
-    it "merge_down ripetuto lascia invariato dst con EGC lunghi (prima: vuoto dopo una quindicina di merge da 1 MB)" do
+    it "a repeated merge_down leaves dst with long EGCs unchanged (before: empty after about fifteen merges of 1 MB)" do
       with_parent(rows: 1, cols: 4) do |dst|
         src = dst.create_child(rows: 1, cols: 4)
         dst.putstr("a#{"\u{1D167}" * 250_000}b", y: 0, x: 0) # an EGC of 1 MB and a "b"
@@ -3555,7 +3555,7 @@ RSpec.describe Notcurses::Plane do
     # During the merge the C code keeps the old copies and the new ones in the pool: with more than half of the 16 MiB
     # already used the new copies do not fit, the cells are left empty and ncplane_mergedown_simple returns 0 (ICH-482,
     # review).
-    it "merge_down con un egcpool di dst senza spazio per le copie solleva PlaneError e lascia dst com'era (prima: EGC persi)" do
+    it "merge_down with an egcpool of dst without room for the copies raises PlaneError and leaves dst as it was (before: EGCs lost)" do
       with_parent(rows: 2, cols: 4) do |dst|
         src = dst.create_child(rows: 2, cols: 4)
         big = NcHelpers.big_egc("a") # 6 MB
@@ -3569,7 +3569,7 @@ RSpec.describe Notcurses::Plane do
 
     # postpaint_cell (render.c:471-485) zeroes the gcluster of the cell after a left half and leaves its width: after an
     # orphaned left half followed by a glyph that cell looked like a lost EGC (review).
-    it "merge_down con una metà sinistra orfana seguita da un glifo non solleva PlaneError (prima: errore e ICH-481)" do
+    it "merge_down with an orphaned left half followed by a glyph does not raise PlaneError (before: error and ICH-481)" do
       [["WXYZ", "WXYZ"], ["👍🏽zz", "👍🏽zz"]].each do |text, want|
         with_parent(rows: 3, cols: 4) do |dst|
           dst.putstr(text, y: 1, x: 0)
@@ -3592,10 +3592,10 @@ RSpec.describe Notcurses::Plane do
     # ICH-530: the cell after the orphaned left half stayed in dst with gcluster 0 and the width of the one of src (1):
     # the rewrite of the right halves looked only for those of width 0, and the sequence of writes on that row of dst
     # corrupted the heap (free(): invalid pointer in Plane#close).
-    context "con una metà sinistra orfana sull'ultima riga di src" do
-      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+    context "with an orphaned left half on the last row of src" do
+      before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
-      it "dst resta valido dopo una sequenza di scritture (prima: free(): invalid pointer)" do
+      it "dst stays valid after a sequence of writes (before: free(): invalid pointer)" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -3627,7 +3627,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-532 (user decision on ICH-530): dst shows what src shows, that is, a space in place of the orphaned half and,
     # in the cell after it, the glyph of src with its style and its colors. Before, the wrapper rewrote the whole wide
     # glyph, which covered that glyph.
-    it "dopo una metà sinistra orfana dst ha uno spazio e il glifo di src, su ogni riga (prima: il glifo largo)" do
+    it "after an orphaned left half dst has a space and the glyph of src, on every row (before: the wide glyph)" do
       # "X\u0301\u0301": 5 bytes, in the egcpool; 好: wide, covers Z (before: it disappeared too)
       [[0, "X", "a XZ"], [1, "X", "a XZ"], [1, "X\u0301\u0301", "a X\u0301\u0301Z"], [1, "好", "a 好"]].each do |row, glyph, line|
         dst = std.create_child(rows: 2, cols: 4)
@@ -3651,7 +3651,7 @@ RSpec.describe Notcurses::Plane do
     end
 
     # review of ICH-532: the glyph after the orphaned half took the colors of src, not the ones composed with dst
-    it "il glifo dopo una metà sinistra orfana ha i colori composti come le altre celle (prima: quelli di src)" do
+    it "the glyph after an orphaned left half has colors composed like the other cells (before: those of src)" do
       [%i[blend blend], %i[transparent transparent], %i[highcontrast opaque]].each do |fg, bg|
         dst = std.create_child(rows: 2, cols: 4)
         dst.set_fg_rgb24(0x0000ff)
@@ -3676,7 +3676,7 @@ RSpec.describe Notcurses::Plane do
 
     # review of ICH-532: the wrapper rewrote the glyph after the orphaned half while it kept in the pool of dst a copy
     # of the left half, and without room for the write it cleared the cell without an error
-    context "con l'egcpool di dst quasi pieno (base da 12 MB)" do
+    context "with the egcpool of dst almost full (base of 12 MB)" do
       # dst 1x4 with "WXYZ"; src 1x4 with "a", the orphaned left half of left and glyph in column 2
       def merge_orphan(left, glyph)
         dst = std.create_child(rows: 1, cols: 4)
@@ -3692,7 +3692,7 @@ RSpec.describe Notcurses::Plane do
         [src, dst].each { |pl| pl&.close }
       end
 
-      it "dst ha lo spazio e il glifo di src quando il risultato entra nel pool (prima: il glifo spariva)" do
+      it "dst has the space and the glyph of src when the result fits in the pool (before: the glyph disappeared)" do
         left = "中#{"\u{1D167}" * 500_000}" # 2 MB
         glyph = "B#{"\u{1D167}" * 750_000}" # 3 MB: with the base they make 15 MB
         merge_orphan(left, glyph) do |src, dst|
@@ -3702,10 +3702,10 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "se il glifo di src non entra nel pool la fusione fallisce e dst non cambia (prima: il glifo spariva)" do
+      it "if the glyph of src does not fit in the pool the merge fails and dst does not change (before: the glyph disappeared)" do
         glyph = "B#{"\u{1D167}" * 1_250_000}" # 5 MB: with the base they make more than 16 MiB
         merge_orphan("中", glyph) do |src, dst|
-          expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /dst non è cambiato/)
+          expect { src.merge_down(dst) }.to raise_error(Notcurses::PlaneError, /dst has not changed/)
           expect([dst.contents, src.at(y: 0, x: 1).egc, src.at(y: 0, x: 2).egc == glyph]).to eq(["WXYZ", "中", true])
         end
       end
@@ -3714,7 +3714,7 @@ RSpec.describe Notcurses::Plane do
     # The release of the old copies and the restore read the framebuffer and the pool of dst after Ruby calls, where a
     # trap handler runs. Before, a trap that changed dst in that window led to a SIGSEGV (nccell_release on an emptied
     # pool) or to a corrupted heap (restore with the old size).
-    context "con un gestore trap che cambia dst durante la fusione" do
+    context "with a trap handler that changes dst during the merge" do
       # Script for a child process: when src calls the private method hook for the at-th time, a trap runs action on
       # dst; big rows of dst have an EGC of 6 MB (with 2 the pool is full and the merge must be cancelled; with 1 the
       # pool is large enough to be in a mapping of its own, and a read after the free causes a SIGSEGV).
@@ -3748,17 +3748,17 @@ RSpec.describe Notcurses::Plane do
         RUBY
       end
 
-      before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+      before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
-      it "un erase prima del rilascio delle copie vecchie (prima: SIGSEGV)" do
+      it "an erase before the release of the old copies (before: SIGSEGV)" do
         expect(NcHelpers.heap_check(trap_merge_script("erase", hook: :lost_egc?))).to eq([0, "ok\n"])
       end
 
-      it "un erase fra la lettura del framebuffer e la fusione (prima: SIGSEGV)" do
+      it "an erase between the read of the framebuffer and the merge (before: SIGSEGV)" do
         expect(NcHelpers.heap_check(trap_merge_script("erase", hook: :fb_bytes))).to eq([0, "ok\n"])
       end
 
-      it "un resize prima del ripristino con il pool pieno (prima: heap corrotto)" do
+      it "a resize before the restore with the pool full (before: corrupted heap)" do
         script = trap_merge_script("resize(1, 4)", hook: :lost_egc?, big: 2)
         expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
       end
@@ -3766,7 +3766,7 @@ RSpec.describe Notcurses::Plane do
       # Numeric#nonzero? calls zero? with the recursion guard of Ruby: a trap that runs in there and calls nonzero? on
       # the same integer gets a NameError (for example a trap that merges other planes with 👍🏽, first byte 0xF0 in both
       # pools). TracePoint defers the trap outside the guard: the spec checks the cause.
-      it "non chiama Numeric#nonzero? nei filtri di merge_down (prima: NameError con un trap che fonde altri piani)" do
+      it "does not call Numeric#nonzero? in the filters of merge_down (before: NameError with a trap that merges other planes)" do
         dst = std.create_child(rows: 1, cols: 4)
         src = std.create_child(rows: 1, cols: 1)
         dst.putstr("👍🏽", y: 0, x: 0)
@@ -3781,7 +3781,7 @@ RSpec.describe Notcurses::Plane do
       end
 
       # the second call of pooled is the one inside release_unused!, before the filter that reads the pool
-      it "un erase mentre il wrapper sceglie le copie vecchie da rilasciare (prima: SIGSEGV)" do
+      it "an erase while the wrapper chooses the old copies to release (before: SIGSEGV)" do
         script = trap_merge_script("erase", hook: :pooled, at: 2, big: 1)
         expect(NcHelpers.heap_check(script, timeout: 60)).to eq([0, "ok\n"])
       end
@@ -3790,7 +3790,7 @@ RSpec.describe Notcurses::Plane do
       # framebuffer (288 bytes) into a new one of 64. A TracePoint sends the signal at every block return of undo_merge!
       # after release_gclusters!, that is, at the points where the check (a lambda with all?) used to stay open; now
       # there are no blocks between the check and the write.
-      it "un resize dopo il rilascio delle copie nuove non fa scrivere il framebuffer vecchio (prima: heap corrotto)" do
+      it "a resize after the release of the new copies does not make it write the old framebuffer (before: corrupted heap)" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -3824,7 +3824,7 @@ RSpec.describe Notcurses::Plane do
       # ICH-529 (review): the previous spec sends the signal only at the block returns, which the new code no longer
       # has. Here the resize arrives on the return of release_gclusters!, before the check: dst must stay 1x4 and the
       # old framebuffer must not be written. Without the second check of undo_merge! the heap gets corrupted.
-      it "un resize al ritorno di release_gclusters! lascia dst 1x4 senza scrivere il framebuffer vecchio" do
+      it "a resize on the return of release_gclusters! leaves dst 1x4 without writing the old framebuffer" do
         script = <<~RUBY
           require 'notcurses'
           Process.setrlimit(:CORE, 0)
@@ -3853,7 +3853,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    context "con glifi larghi" do
+    context "with wide glyphs" do
       def merged(text, rows: 1, cols: 6)
         dst = std.create_child(rows: rows, cols: cols)
         src = std.create_child(rows: 1, cols: cols)
@@ -3863,7 +3863,7 @@ RSpec.describe Notcurses::Plane do
         dst
       end
 
-      it 'le metà destre restano metà destre: at restituisce il glifo come sul piano sorgente (prima: "")' do
+      it 'the right halves stay right halves: at returns the glyph as on the source plane (before: "")' do
         dst = merged("漢漢漢")
         expect([dst.at(y: 0, x: 1).egc, dst.at(y: 0, x: 5).egc]).to eq(%w[漢 漢])
         expect(dst.contents).to eq("漢漢漢")
@@ -3871,7 +3871,7 @@ RSpec.describe Notcurses::Plane do
         dst&.close
       end
 
-      it "il cursore di dst non cambia, anche dopo una scrittura che riempie la riga (prima del fix di review: spostato)" do
+      it "the cursor of dst does not change, also after a write that fills the row (before the review fix: moved)" do
         dst = merged("", rows: 2, cols: 4)
         dst.putstr("漢xy", y: 0, x: 0)
         dst.putstr("ab", y: 1, x: 0)
@@ -3883,13 +3883,13 @@ RSpec.describe Notcurses::Plane do
         src.merge_down(dst)
         src.close
         expect(dst.cursor).to eq([1, 4])
-        expect { dst.putstr("Z") }.to raise_error(Notcurses::PlaneError, /non entra/) # before: "Z" at (0, 2)
+        expect { dst.putstr("Z") }.to raise_error(Notcurses::PlaneError, /does not fit/) # before: "Z" at (0, 2)
         expect(dst.contents(y: 0, rows: 1)).to eq("中xy")
       ensure
         dst&.close
       end
 
-      it "su un dst che scorre la scrittura dopo merge_down va a capo dalla fine della riga, come prima" do
+      it "on a dst that scrolls the write after merge_down wraps from the end of the row, as before" do
         dst = merged("", rows: 3, cols: 4)
         dst.scrolling = true
         dst.putstr("漢xy", y: 0, x: 0)
@@ -3903,7 +3903,7 @@ RSpec.describe Notcurses::Plane do
         dst&.close
       end
 
-      it 'una scrittura stretta e poi una larga sulla stessa colonna lasciano intatta la riga sotto (prima: "XYZ")' do
+      it 'a narrow write and then a wide one on the same column leave the row below intact (before: "XYZ")' do
         dst = merged("a漢", rows: 2, cols: 4)
         dst.putstr("WXYZ", y: 1, x: 0)
         dst.putstr("中", y: 0, x: 2)
@@ -3914,8 +3914,8 @@ RSpec.describe Notcurses::Plane do
         dst&.close
       end
 
-      it "le scritture dopo merge_down sull'ultima riga non corrompono l'heap (prima: abort di glibc)" do
-        skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      it "the writes after merge_down on the last row do not corrupt the heap (before: glibc abort)" do
+        skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~RUBY
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -3940,7 +3940,7 @@ RSpec.describe Notcurses::Plane do
       # To rewrite a glyph the wrapper reads it with ncplane_at_yx_cell, which duplicates the EGC in the egcpool of dst:
       # with two EGCs of 6 MB the copy does not fit (limit of 16 MiB) and the read fails. Before the fix those glyphs
       # were left with a right half of width 0 (ICH-485).
-      context "che notcurses non riesce a leggere (egcpool pieno)" do
+      context "that notcurses cannot read (egcpool full)" do
         let(:big) { NcHelpers.big_egc("漢") }
 
         # dst 3x4 after the merge of a plane with two glyphs of 6 MB: "a" and the glyph in row 0, "WXYZ" in row 1, the
@@ -3957,7 +3957,7 @@ RSpec.describe Notcurses::Plane do
           src.close
         end
 
-        it 'la metà destra torna una metà destra: le scritture lasciano intatta la riga sotto (prima: "XYZ")' do
+        it 'the right half becomes a right half again: the writes leave the row below intact (before: "XYZ")' do
           with_parent(rows: 3, cols: 4) do |dst|
             dst.set_fg_rgb24(0x00ff00)
             dst.styles = :italic
@@ -3974,7 +3974,7 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
-        it "il cursore di dst resta oltre l'ultima colonna, dopo un glifo che notcurses non riesce a leggere" do
+        it "the cursor of dst stays past the last column, after a glyph that notcurses cannot read" do
           with_parent(rows: 3, cols: 4) do |dst|
             dst.putstr("abcd", y: 0, x: 0) # cursor at (0, 4)
             src = std.create_child(rows: 3, cols: 4, y: dst.y, x: dst.x)
@@ -3983,12 +3983,12 @@ RSpec.describe Notcurses::Plane do
             src.merge_down(dst)
             src.close
             expect(dst.cursor).to eq([0, 4])
-            expect { dst.putstr("Z") }.to raise_error(Notcurses::PlaneError, /non entra/)
+            expect { dst.putstr("Z") }.to raise_error(Notcurses::PlaneError, /does not fit/)
             expect(dst.at(y: 2, x: 1).egc.bytesize).to eq(big.bytesize)
           end
         end
 
-        it "se nemmeno la riscrittura riesce le due metà del glifo diventano celle vuote" do
+        it "if the rewrite fails too the two halves of the glyph become empty cells" do
           with_parent(rows: 3, cols: 4) do |dst|
             merged_big(dst) { allow(Notcurses::FFI).to receive(:ncplane_putegc_yx).and_return(-1) }
             expect([dst.at(y: 0, x: 1).egc, dst.at(y: 0, x: 2).egc]).to eq(["", ""])
@@ -3998,8 +3998,8 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
-        it "le scritture sull'ultima riga non corrompono l'heap (prima: abort di glibc)" do
-          skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+        it "the writes on the last row do not corrupt the heap (before: glibc abort)" do
+          skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
           script = <<~'RUBY'
             require 'notcurses'
             Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -4024,8 +4024,8 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "le stringhe e i buffer del C si liberano con l'allocatore di notcurses (prima: abort sotto LD_PRELOAD)" do
-      skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+    it "the strings and the buffers of the C code are freed with the allocator of notcurses (before: abort under LD_PRELOAD)" do
+      skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
       script = <<~RUBY
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -4053,7 +4053,7 @@ RSpec.describe Notcurses::Plane do
       expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
     end
 
-    it "erase_region cancella la regione, la taglia al bordo e non muove il cursore" do
+    it "erase_region clears the region, crops it at the edge and does not move the cursor" do
       with_parent(rows: 2, cols: 4) do |c|
         c.putstr("ab", y: 0, x: 0)
         c.putstr("cd", y: 1, x: 0)
@@ -4066,17 +4066,17 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    context "su metà di un glifo largo" do
+    context "on half of a wide glyph" do
       red = Notcurses::Channel.rgb(255, 0, 0)
       {
-        "polyfill dalla metà sinistra" => ["ab漢", ->(p) { p.polyfill("x", y: 0, x: 2) }, "abx"],
-        "polyfill da una cella vuota fino a una metà destra" => ["漢", ->(p) { p.polyfill("x", y: 0, x: 3) }, "xxx"],
-        "erase_region sulla metà sinistra" => ["ab漢", ->(p) { p.erase_region(0, 2, 1, 1) }, "ab"],
-        "erase_region sulla metà destra" => ["ab漢", ->(p) { p.erase_region(0, 3, 1, 1) }, "ab"],
-        "gradient fino alla metà sinistra" => ["ab漢", ->(p) { p.gradient("g", 0, 0, 0, 0, rows: 1, cols: 3) }, "ggg"],
-        "gradient2x1 sulla metà destra" => ["ab漢", ->(p) { p.gradient2x1(red, red, red, red, x: 3, rows: 1, cols: 1) }, "ab▀"]
+        "polyfill from the left half" => ["ab漢", ->(p) { p.polyfill("x", y: 0, x: 2) }, "abx"],
+        "polyfill from an empty cell up to a right half" => ["漢", ->(p) { p.polyfill("x", y: 0, x: 3) }, "xxx"],
+        "erase_region on the left half" => ["ab漢", ->(p) { p.erase_region(0, 2, 1, 1) }, "ab"],
+        "erase_region on the right half" => ["ab漢", ->(p) { p.erase_region(0, 3, 1, 1) }, "ab"],
+        "gradient up to the left half" => ["ab漢", ->(p) { p.gradient("g", 0, 0, 0, 0, rows: 1, cols: 3) }, "ggg"],
+        "gradient2x1 on the right half" => ["ab漢", ->(p) { p.gradient2x1(red, red, red, red, x: 3, rows: 1, cols: 1) }, "ab▀"]
       }.each do |name, (text, fill, row0)|
-        it "#{name}: l'altra metà diventa una cella vuota e una scrittura larga lascia intatta la riga sotto" do
+        it "#{name}: the other half becomes an empty cell and a wide write leaves the row below intact" do
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr(text, y: 0, x: 0)
             p.putstr("WXYZ", y: 1, x: 0)
@@ -4091,14 +4091,14 @@ RSpec.describe Notcurses::Plane do
       # The wide glyph that came from merge_down is whole and no check must
       # clear it (before the fix of ICH-481 its right half had width 0).
       {
-        "una scrittura" => ["日本語テ", ->(p) { p.putstr("*", y: 0, x: 9) }, "日本語テ*"],
-        "un resize alle stesse dimensioni" => ["漢字ab", ->(p) { p.resize(1, 10) }, "漢字ab"],
-        "erase_region prima del glifo" => ["ab漢cd", ->(p) { p.erase_region(0, 0, 1, 2) }, "漢cd"],
-        "erase_region accanto al glifo" => ["ab漢cd", ->(p) { p.erase_region(0, 1, 1, 1) }, "a漢cd"],
-        "gradient prima del glifo" => ["ab漢cd", ->(p) { p.gradient("g", 0, 0, 0, 0, rows: 1, cols: 2) }, "gg漢cd"],
-        "polyfill accanto al glifo" => ["a漢b", ->(p) { p.polyfill("x", y: 0, x: 0) }, "x漢b"]
+        "a write" => ["日本語テ", ->(p) { p.putstr("*", y: 0, x: 9) }, "日本語テ*"],
+        "a resize to the same size" => ["漢字ab", ->(p) { p.resize(1, 10) }, "漢字ab"],
+        "erase_region before the glyph" => ["ab漢cd", ->(p) { p.erase_region(0, 0, 1, 2) }, "漢cd"],
+        "erase_region next to the glyph" => ["ab漢cd", ->(p) { p.erase_region(0, 1, 1, 1) }, "a漢cd"],
+        "gradient before the glyph" => ["ab漢cd", ->(p) { p.gradient("g", 0, 0, 0, 0, rows: 1, cols: 2) }, "gg漢cd"],
+        "polyfill next to the glyph" => ["a漢b", ->(p) { p.polyfill("x", y: 0, x: 0) }, "x漢b"]
       }.each do |name, (text, op, row)|
-        it "dopo merge_down #{name} lascia intero il glifo largo (prima del fix di review: glifo cancellato)" do
+        it "after merge_down #{name} leaves the wide glyph whole (before the review fix: glyph cleared)" do
           with_parent(rows: 1, cols: 10) do |p|
             dst = p.create_child(rows: 1, cols: 10)
             src = p.create_child(rows: 1, cols: 10)
@@ -4111,7 +4111,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "un riempimento che fallisce a metà svuota lo stesso l'altra metà (prima: \"XYZ\" dopo il PlaneError)" do
+      it "a fill that fails halfway still clears the other half (before: \"XYZ\" after the PlaneError)" do
         big = NcHelpers.big_egc("e") # the copies exceed the 16 MiB of the egcpool: C stops halfway
         # [rows with "ab漢", fill, row of the wide write]
         {gradient: [1, ->(p) { p.gradient(big, 0, 0, 0, 0, rows: 1, cols: 3) }, 0],
@@ -4135,7 +4135,7 @@ RSpec.describe Notcurses::Plane do
         gradient2x1: ->(q) { q.gradient2x1(0, 0, 0, 0, x: 2, rows: 1, cols: 1) },
         polyfill: ->(q) { q.polyfill("x", y: 0, x: 2) }
       }.each do |name, fill|
-        it "#{name} su un glifo largo che notcurses non riesce a leggere (egcpool pieno) lascia intatta la riga sotto" do
+        it "#{name} on a wide glyph that notcurses cannot read (egcpool full) leaves the row below intact" do
           egc = NcHelpers.big_egc("漢")
           with_parent(rows: 2, cols: 4) do |p|
             p.putstr(egc, y: 0, x: 0)
@@ -4148,7 +4148,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "con l'egcpool pieno dopo il riempimento la pulizia svuota lo stesso la metà orfana (prima: \"XYZ\")" do
+      it "with the egcpool full after the fill the cleanup still clears the orphaned half (before: \"XYZ\")" do
         # [fill, raises?]: 5.2 MB fit three times and the C function succeeds; 6 MB do not fit four times, and since
         # ICH-582 the rehearsal on a copy of the plane rejects the fill before it changes the plane
         [
@@ -4169,7 +4169,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "senza glifi larghi i riempimenti non cambiano" do
+      it "without wide glyphs the fills do not change" do
         with_parent(rows: 1, cols: 4) do |p|
           p.putstr("abcd", y: 0, x: 0)
           p.erase_region(0, 1, 1, 2)
@@ -4179,8 +4179,8 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "la scrittura larga sull'ultima riga non corrompe l'heap (prima: abort di glibc)" do
-        skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+      it "the wide write on the last row does not corrupt the heap (before: glibc abort)" do
+        skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
         script = <<~'RUBY'
           require 'notcurses'
           Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -4209,7 +4209,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "greyscale converte i colori delle celle, non quelli del piano" do
+    it "greyscale converts the colors of the cells, not those of the plane" do
       with_parent(rows: 1, cols: 1) do |g|
         g.set_fg_rgb24(0xff0000)
         g.putstr("x", y: 0, x: 0)
@@ -4219,7 +4219,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "as_rgba legge le celle come glifi del blitter" do
+    it "as_rgba reads the cells as glyphs of the blitter" do
       with_parent(rows: 1, cols: 2) do |q|
         q.set_fg_rgb24(0xff0000)
         q.set_bg_rgb24(0x0000ff)
@@ -4246,7 +4246,7 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "qrcode controlla gli argomenti prima del C" do
+    it "qrcode checks the arguments before the C call" do
       with_parent(rows: 20, cols: 40) do |c|
         expect { c.qrcode("", rows: 20, cols: 40) }.to raise_error(ArgumentError)
         expect { c.qrcode(1, rows: 20, cols: 40) }.to raise_error(TypeError)
@@ -4264,7 +4264,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-488: the QR code (version 1: 11 rows x 21 columns with the :half blitter, from the cursor at (0, 0)) covers
     # column 20, the left half of 漢 in the last two columns of the plane. The cursor stays at (0, 0): from another
     # position ncplane_qrcode of 3.0.18 writes outside its own buffer (fill.c:612-616).
-    it "qrcode sulla metà sinistra di un glifo largo lascia vuota l'altra metà (prima: \"XYZ\" nella riga sotto)" do
+    it "qrcode on the left half of a wide glyph leaves the other half empty (before: \"XYZ\" in the row below)" do
       with_parent(rows: 12, cols: 22) do |c|
         # the probe calls the C function, not the wrapper: an error of the wrapper makes the spec fail, it does not skip
         # it
@@ -4273,7 +4273,7 @@ RSpec.describe Notcurses::Plane do
           xmax = ::FFI::MemoryPointer.new(:uint).tap { |m| m.write_uint(21) }
           Notcurses::FFI.ncplane_qrcode(probe.to_ptr, ymax, xmax, ::FFI::MemoryPointer.from_string("x"), 1).negative?
         end
-        skip "notcurses compilato senza qrcodegen (ncplane_qrcode è lo stub)" if stub
+        skip "notcurses built without qrcodegen (ncplane_qrcode is the stub)" if stub
         11.times { |y| c.putstr("ab漢", y: y, x: 18) }
         c.putstr("WXYZ", y: 11, x: 0)
         c.move_cursor(0, 0)
@@ -4287,7 +4287,7 @@ RSpec.describe Notcurses::Plane do
     # ICH-542: with the cursor not at (0, 0) ncplane_qrcode of 3.0.18 writes past its own pixel buffer (fill.c:612-616)
     # and corrupts the heap. The wrapper rejects the call before the C function: the two specs are valid also on the
     # build with only the stub of ncplane_qrcode.
-    it "qrcode con il cursore fuori da (0, 0) solleva ArgumentError e lascia il piano invariato" do
+    it "qrcode with the cursor not at (0, 0) raises ArgumentError and leaves the plane unchanged" do
       with_parent(rows: 20, cols: 40) do |c|
         # without the check, on a build with libqrcodegen the C code would abort inside the rspec process
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
@@ -4296,7 +4296,7 @@ RSpec.describe Notcurses::Plane do
           NcHelpers.occupy_row(c, 1, cursor: cursor)
           before = NcHelpers.plane_snapshot(c)
           expect { c.qrcode("x", rows: 12, cols: 23) }
-            .to raise_error(ArgumentError, /cursore in \(#{cursor[0]}, #{cursor[1]}\).*move_cursor\(0, 0\)/m)
+            .to raise_error(ArgumentError, /cursor at \(#{cursor[0]}, #{cursor[1]}\).*move_cursor\(0, 0\)/m)
           expect(NcHelpers.plane_snapshot(c)).to eq(before)
         end
       end
@@ -4315,32 +4315,32 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "qrcode copia i dati senza chiamare b di una sottoclasse di String, e controlla il cursore" do
+    it "qrcode copies the data without calling b of a subclass of String, and checks the cursor" do
       with_parent(rows: 20, cols: 40) do |c|
         calls = []
         data = hooked_string.new("x")
         data.hook = -> { calls << :b }
         c.move_cursor(0, 3)
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
-        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursor at \(0, 3\)/)
         expect(calls).to be_empty
         expect(c).not_to be_closed
       end
     end
 
-    it "qrcode non chiama b di una sottoclasse di String che chiuderebbe il piano" do
+    it "qrcode does not call b of a subclass of String that would close the plane" do
       with_parent(rows: 20, cols: 40) do |c|
         data = hooked_string.new("x")
         data.hook = -> { c.close }
         c.move_cursor(0, 3)
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
-        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect { c.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursor at \(0, 3\)/)
         expect(c).not_to be_closed
       end
     end
 
-    it "qrcode con il cursore fuori da (0, 0) non corrompe la heap (prima: abort dentro ncplane_qrcode)" do
-      skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+    it "qrcode with the cursor not at (0, 0) does not corrupt the heap (before: abort inside ncplane_qrcode)" do
+      skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
       script = <<~RUBY
         require 'notcurses'
         refused = 0
@@ -4364,7 +4364,7 @@ RSpec.describe Notcurses::Plane do
 
     # ICH-582: with the egcpool full the writes with a Cell raised CellError (as if the cell were not valid), with the
     # whole EGC in the message; with the pool almost full the C code changed the plane before it failed.
-    describe "con l'egcpool pieno (ICH-582)" do
+    describe "with the egcpool full (ICH-582)" do
       let(:grad) { Notcurses::Channels.rgb(10, 20, 30, 40, 50, 60) }
       let(:dash) { Notcurses::Cell.new(egc: "-", styles: :italic) }
 
@@ -4409,7 +4409,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "con due EGC da 6 MB nel piano, una scrittura con un terzo solleva PlaneError e il piano non cambia" do
+      it "with two EGCs of 6 MB in the plane, a write with a third one raises PlaneError and the plane does not change" do
         with_parent(rows: 4, cols: 8) do |p|
           p.set_base(egc: ".", styles: :bold, channels: grad)
           NcHelpers.fill_egcpool(p)
@@ -4418,7 +4418,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "con un EGC da 6 MB nel piano la nccell entra e la copia della scrittura no: PlaneError, piano invariato" do
+      it "with one EGC of 6 MB in the plane the nccell fits and the copy of the write does not: PlaneError, plane unchanged" do
         with_parent(rows: 4, cols: 8) do |p|
           p.set_base(egc: ".", styles: :bold, channels: grad)
           NcHelpers.fill_egcpool(p, ys: [0])
@@ -4428,7 +4428,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "una linea rifiutata non lascia nel pool la copia di lavoro del C (prima: 5 MB persi fino a erase)" do
+      it "a rejected line does not leave the working copy of the C code in the pool (before: 5 MB lost until erase)" do
         with_parent(rows: 4, cols: 8) do |p|
           NcHelpers.fill_egcpool(p, ys: [0])
           NcHelpers.occupy_row(p, 2)
@@ -4448,7 +4448,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "le scritture che entrano nel pool riescono come prima" do
+      it "the writes that fit in the pool succeed as before" do
         with_parent(rows: 4, cols: 8) do |p|
           NcHelpers.fill_egcpool(p)
           big = NcHelpers.big_egc("c")
@@ -4469,15 +4469,15 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "una cella che notcurses divide davvero solleva ancora CellError" do
+      it "a cell that notcurses really splits still raises CellError" do
         with_parent(rows: 4, cols: 8) do |p|
           NcHelpers.fill_egcpool(p)
           before = NcHelpers.plane_snapshot(p)
           flag = "\u{1F1EE}\u{1F1F9}"
-          expect { p.putc(Notcurses::Cell.new(egc: flag), y: 2, x: 0) }.to raise_error(Notcurses::CellError, /divide/)
-          expect { p.set_base(egc: flag) }.to raise_error(Notcurses::CellError, /divide/)
+          expect { p.putc(Notcurses::Cell.new(egc: flag), y: 2, x: 0) }.to raise_error(Notcurses::CellError, /splits/)
+          expect { p.set_base(egc: flag) }.to raise_error(Notcurses::CellError, /splits/)
           cell_writes(p, "1\uFE0F\u20E3").each do |name, write|
-            expect { write.call }.to raise_error(Notcurses::CellError, /divide/), name.to_s
+            expect { write.call }.to raise_error(Notcurses::CellError, /splits/), name.to_s
           end
           # a flag with 1.5 million combining marks: the second piece (6 MB) does not fit in the pool, and before,
           # set_base silently kept the first indicator
@@ -4490,7 +4490,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "dopo uno scroll la prova usa le stesse righe del piano (logrow)" do
+      it "after a scroll the rehearsal uses the same rows as the plane (logrow)" do
         with_parent(rows: 3, cols: 8, vscroll: true) do |p|
           p.putstr("r1\nr2\nr3\nr4\nr5", y: 0, x: 0) # two scrolls
           p.putstr(NcHelpers.big_egc("a"), y: 0, x: 0)
@@ -4505,7 +4505,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "i messaggi non contengono un EGC di megabyte" do
+      it "the messages do not contain an EGC of megabytes" do
         with_parent(rows: 4, cols: 8) do |p|
           wide = "漢#{"\u{1D167}" * 500_000}"
           short = ->(e) { expect(e.message.bytesize).to be < 200 }
@@ -4517,7 +4517,7 @@ RSpec.describe Notcurses::Plane do
 
       # ICH-592: ncplane_base copies the EGC of the base into the pool (notcurses.c:1575-1577): with the pool full the
       # read failed, and the base was correct.
-      it "base legge una cella base lunga anche con l'egcpool pieno (prima: PlaneError)" do
+      it "base reads a long base cell even with the egcpool full (before: PlaneError)" do
         with_parent(rows: 2, cols: 4) do |p|
           big = NcHelpers.big_egc("b")
           red = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
@@ -4527,7 +4527,7 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      it "senza i campi privati base con il pool pieno solleva PlaneError che nomina l'egcpool (prima: senza motivo)" do
+      it "without the private fields base with the pool full raises a PlaneError that names the egcpool (before: without a reason)" do
         with_parent(rows: 2, cols: 4) do |p|
           p.set_base(egc: NcHelpers.big_egc("b"))
           NcHelpers.fill_egcpool(p, ys: [0])
@@ -4538,15 +4538,15 @@ RSpec.describe Notcurses::Plane do
     end
   end
 
-  describe "dissolvenze" do
+  describe "fades" do
     def colored_plane(parent)
       parent.set_fg_rgb24(0xc86432).set_bg_rgb24(0x102030)
       parent.putstr("fade", y: 0, x: 0)
       parent
     end
 
-    it "fadeout arriva al nero, anche con un blocco lento" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    it "fadeout reaches black, even with a slow block" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       with_parent(rows: 1, cols: 5) do |p|
         colored_plane(p)
@@ -4561,8 +4561,8 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "fadein torna ai colori di partenza; :stop ferma" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    it "fadein goes back to the starting colors; :stop stops it" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       with_parent(rows: 1, cols: 5) do |p|
         colored_plane(p)
@@ -4578,8 +4578,8 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
-    it "pulse richiede un blocco e si ferma con :stop; le eccezioni del blocco escono" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    it "pulse requires a block and stops with :stop; the exceptions of the block come out" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       with_parent(rows: 1, cols: 5) do |p|
         colored_plane(p)
@@ -4598,19 +4598,19 @@ RSpec.describe Notcurses::Plane do
 
   # ICH-745: an asynchronous exception on the return of FFI::NcCell.new left cell set to nil, and the ensure passed NULL
   # to nccell_release (SIGSEGV). The case runs in a child process (rule 11).
-  describe "eccezione asincrona alla creazione della cella di lettura (ICH-745)" do
-    before { skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+  describe "asynchronous exception at the creation of the read cell (ICH-745)" do
+    before { skip "#{NcHelpers::MALLOC_DEBUG} is missing" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
-    it "half_at lascia arrivare l'eccezione a chi chiama (prima: SIGSEGV)" do
+    it "half_at lets the exception reach the caller (before: SIGSEGV)" do
       script = NcHelpers.cell_interrupt_script("half_at", "pl.send(:half_at, pl.to_ptr, 0, 1)",
         setup: "pl.putstr('漢', y: 0, x: 0)")
-      expect(NcHelpers.heap_check(script)).to eq([0, "interrotto\n"])
+      expect(NcHelpers.heap_check(script)).to eq([0, "interrupted\n"])
     end
 
-    it "stale_right_half? lascia arrivare l'eccezione a chi chiama (prima: SIGSEGV)" do
+    it "stale_right_half? lets the exception reach the caller (before: SIGSEGV)" do
       script = NcHelpers.cell_interrupt_script("stale_right_half?", "pl.send(:stale_right_half?, pl.to_ptr, 0, 1)",
         setup: "pl.putstr('漢', y: 0, x: 0)")
-      expect(NcHelpers.heap_check(script)).to eq([0, "interrotto\n"])
+      expect(NcHelpers.heap_check(script)).to eq([0, "interrupted\n"])
     end
   end
 end

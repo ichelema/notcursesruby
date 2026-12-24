@@ -159,8 +159,8 @@ module Notcurses
     def integer!(value, name, range)
       # Integer === and not is_a?: an object that redefines is_a? would reach the C code, and ruby-ffi calls its to_int
       # in the conversion, after the pointers have been read (ICH-773)
-      raise TypeError, "#{name} deve essere Integer, non #{class_name(value)}" unless Integer === value
-      raise ArgumentError, "#{name} = #{value} fuori dall'intervallo #{range}" unless range.cover?(value)
+      raise TypeError, "#{name} must be Integer, not #{class_name(value)}" unless Integer === value
+      raise ArgumentError, "#{name} = #{value} is outside the range #{range}" unless range.cover?(value)
 
       value
     end
@@ -265,22 +265,22 @@ module Notcurses
       rescue NoMethodError => e
         raise unless missing_on?(e, value, :is_a?, :real?)
       end
-      raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}" unless real
+      raise TypeError, "#{name} must be a real number, not #{class_name(value)}" unless real
 
       f = begin
         value.to_f
       rescue NoMethodError => e
         raise unless missing_on?(e, value, :to_f)
 
-        raise TypeError, "#{name} deve essere un numero reale, non #{class_name(value)}"
+        raise TypeError, "#{name} must be a real number, not #{class_name(value)}"
       end
       # a redefined to_f can return a user object, which would reach the C code (ICH-773)
-      raise TypeError, "#{name}: #{class_name(value)}#to_f deve restituire un Float, non #{class_name(f)}" unless Float === f
+      raise TypeError, "#{name}: #{class_name(value)}#to_f must return a Float, not #{class_name(f)}" unless Float === f
 
       # value in the message only if it is a core number: the to_s of another Numeric is user code (ICH-773)
       shown = (Integer === value || Float === value || Rational === value) ? value : f
-      raise ArgumentError, "#{name} = #{shown} non è un numero finito" unless f.finite?
-      raise ArgumentError, "#{name} = #{shown} fuori dall'intervallo #{range}" if range && !range.cover?(f)
+      raise ArgumentError, "#{name} = #{shown} is not a finite number" unless f.finite?
+      raise ArgumentError, "#{name} = #{shown} is outside the range #{range}" if range && !range.cover?(f)
 
       f
     end
@@ -290,7 +290,7 @@ module Notcurses
     # @return [Boolean] value
     # @raise [TypeError] if value is not true or false
     def bool!(value, name)
-      raise TypeError, "#{name} deve essere true o false, non #{shown(value)}" unless [true, false].include?(value)
+      raise TypeError, "#{name} must be true or false, not #{shown(value)}" unless [true, false].include?(value)
 
       value
     end
@@ -317,7 +317,7 @@ module Notcurses
     def string!(value, name)
       # String === and a copy made by the core: many callers have already read the pointer, and is_a? or the methods of
       # a subclass would be user code. String.new does not call methods of the argument (ICH-780)
-      raise TypeError, "#{name} deve essere String, non #{class_name(value)}" unless String === value
+      raise TypeError, "#{name} must be String, not #{class_name(value)}" unless String === value
 
       s = String.new(value)
       if s.encoding == Encoding::BINARY
@@ -325,12 +325,12 @@ module Notcurses
       elsif s.encoding != Encoding::UTF_8
         s = s.encode(Encoding::UTF_8)
       end
-      raise ArgumentError, "#{name} non è UTF-8 valido" unless s.valid_encoding?
-      raise ArgumentError, "#{name} contiene un byte NUL" if s.include?("\0")
+      raise ArgumentError, "#{name} is not valid UTF-8" unless s.valid_encoding?
+      raise ArgumentError, "#{name} contains a NUL byte" if s.include?("\0")
 
       s
     rescue EncodingError => e
-      raise ArgumentError, "#{name} non è convertibile in UTF-8 (#{e.message})"
+      raise ArgumentError, "#{name} cannot be converted to UTF-8 (#{e.message})"
     end
 
     # Like {string!}, but accepts nil (NULL).
@@ -362,7 +362,7 @@ module Notcurses
     # @return [Array] core copy with the same elements
     # @raise [TypeError] if value is not an Array
     def array!(value, name)
-      raise TypeError, "#{name} deve essere Array, non #{class_name(value)}" unless Array === value
+      raise TypeError, "#{name} must be Array, not #{class_name(value)}" unless Array === value
 
       Array.new(value)
     end
@@ -374,7 +374,7 @@ module Notcurses
     # @return [Hash] core copy with the same pairs
     # @raise [TypeError] if value is not a Hash
     def hash!(value, name)
-      raise TypeError, "#{name} deve essere Hash, non #{class_name(value)}" unless Hash === value
+      raise TypeError, "#{name} must be Hash, not #{class_name(value)}" unless Hash === value
 
       {}.update(value)
     end
@@ -403,17 +403,17 @@ module Notcurses
     def ptr_of(value, klass, name, nil_ok: false)
       # Module#=== and not nil? or is_a?: an object that lies would pass its to_ptr to the C code (ICH-780)
       return ::FFI::Pointer::NULL if nil_ok && NilClass === value
-      raise TypeError, "#{name} deve essere #{klass.name}, non #{class_name(value)}" unless klass === value
+      raise TypeError, "#{name} must be #{klass.name}, not #{class_name(value)}" unless klass === value
 
       # closed? and @ptr are read with the methods of the wrapper: a redefined to_ptr or closed? (subclass or singleton)
       # is user code, and it can close the object and return the freed pointer (ICH-789)
-      raise ClosedError, "#{class_name(value)}: oggetto già chiuso" if klass.instance_method(:closed?).bind_call(value)
+      raise ClosedError, "#{class_name(value)}: object already closed" if klass.instance_method(:closed?).bind_call(value)
 
       ptr = Kernel.instance_method(:instance_variable_get).bind_call(value, :@ptr)
       unless ::FFI::Pointer === ptr
-        raise TypeError, "#{name}: #{class_name(value)} non ha un puntatore C valido (#{class_name(ptr)})"
+        raise TypeError, "#{name}: #{class_name(value)} has no valid C pointer (#{class_name(ptr)})"
       end
-      raise TypeError, "#{name}: #{class_name(value)} ha un puntatore C NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
+      raise TypeError, "#{name}: #{class_name(value)} has a NULL C pointer" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
 
       ptr
     end
@@ -425,7 +425,7 @@ module Notcurses
     # @return [Context] context of the plane
     # @raise [TypeError] if plane is not a Notcurses::Plane
     def context_of(plane)
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{class_name(plane)}" unless Plane === plane
+      raise TypeError, "plane must be Notcurses::Plane, not #{class_name(plane)}" unless Plane === plane
 
       Kernel.instance_method(:instance_variable_get).bind_call(plane, :@context)
     end
@@ -462,7 +462,7 @@ module Notcurses
         cols = FFI.ncstrwidth(seg, validbytes, nil)
         if cols.negative?
           raise ArgumentError,
-            "text = #{shown(text)}: notcurses non riesce a misurare il testo dal byte #{offset + validbytes.read_int}"
+            "text = #{shown(text)}: notcurses cannot measure the text from byte #{offset + validbytes.read_int}"
         end
 
         offset += seg.bytesize
@@ -474,7 +474,7 @@ module Notcurses
     # (an EGC can have millions of combining marks).
     # @param egc [String] UTF-8 EGC
     # @return [String] egc.inspect, or the start and the number of bytes
-    def egc_label(egc) = (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} byte)" : egc.inspect
+    def egc_label(egc) = (egc.bytesize > 32) ? "#{egc[0, 3].inspect}... (#{egc.bytesize} bytes)" : egc.inspect
 
     # Maximum number of bytes of a character that the C code loads into the
     # egcpool of a plane without risk: with the final NUL a longer one exceeds
@@ -498,7 +498,7 @@ module Notcurses
       limit = MAX_EGC_BYTES - margin
       return text if text.bytesize <= limit
 
-      raise ArgumentError, "#{name} = #{egc_label(text)} supera #{limit} byte: non entra nell'egcpool di notcurses (16 MiB)"
+      raise ArgumentError, "#{name} = #{egc_label(text)} exceeds #{limit} bytes: it does not fit in the egcpool of notcurses (16 MiB)"
     end
 
     # {egc_bytes!} for a text that a widget passes whole to the C code. It
@@ -534,9 +534,9 @@ module Notcurses
       lone = (graphemes || str.each_grapheme_cluster).find { |g| g.scan(REGIONAL_INDICATOR).size == 1 }
       return unless lone
 
-      raise ArgumentError, "#{name} contiene #{egc_label(lone)}, un indicatore regionale da solo: notcurses lo conta " \
-                           "largo 1 colonna, i terminali lo disegnano largo 2 e il testo dopo si sposta (due indicatori " \
-                           "formano una bandiera)"
+      raise ArgumentError, "#{name} contains #{egc_label(lone)}, a lone regional indicator: notcurses counts it as " \
+                           "1 column wide, the terminals draw it 2 columns wide, and the text after it shifts (two indicators " \
+                           "make a flag)"
     end
 
     # Viramas that join the next consonant into a conjunct (Indic_Conjunct_Break=Linker of Unicode 17): Devanagari,
@@ -603,7 +603,7 @@ module Notcurses
     # @return [Integer] rc
     # @raise [error] if rc < 0
     def check!(rc, error, what)
-      raise error, "#{what} fallita (#{rc})" if rc.negative?
+      raise error, "#{what} failed (#{rc})" if rc.negative?
 
       rc
     end
@@ -616,9 +616,9 @@ module Notcurses
     # @raise [TypeError] if ptr is neither nil nor a ::FFI::Pointer
     def check_ptr!(ptr, error, what)
       # NilClass === and ::FFI::Pointer === do not call nil? or null? of the argument (ICH-789)
-      raise error, "#{what} ha restituito NULL" if NilClass === ptr
-      raise TypeError, "#{what}: #{class_name(ptr)} non è ::FFI::Pointer" unless ::FFI::Pointer === ptr
-      raise error, "#{what} ha restituito NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
+      raise error, "#{what} returned NULL" if NilClass === ptr
+      raise TypeError, "#{what}: #{class_name(ptr)} is not a ::FFI::Pointer" unless ::FFI::Pointer === ptr
+      raise error, "#{what} returned NULL" if ::FFI::Pointer.instance_method(:null?).bind_call(ptr)
 
       ptr
     end
@@ -662,7 +662,7 @@ module Notcurses
       found = table[value] if Symbol === value
       return found if found
 
-      raise ArgumentError, "#{name} = #{shown(value)} non valido: usa uno di #{table.keys.map(&:inspect).join(", ")}"
+      raise ArgumentError, "#{name} = #{shown(value)} is not valid: use one of #{table.keys.map(&:inspect).join(", ")}"
     end
 
     # @param table [Hash{Symbol => Integer}] table of symbols and C constants
@@ -706,7 +706,7 @@ module Notcurses
       case value
       when Channels then uint64!(own_value(Channels, value), name) & CHANNELS_MASK
       when Integer then uint64!(value, name) & CHANNELS_MASK
-      else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{class_name(value)}"
+      else raise TypeError, "#{name} must be Notcurses::Channels or Integer, not #{class_name(value)}"
       end
     end
 
@@ -732,7 +732,7 @@ module Notcurses
     #   background has alpha :highcontrast
     def plane_channels_value(value, name = "channels")
       channels = channels_value(value, name)
-      raise ArgumentError, "#{name}: l'alpha :highcontrast non è ammessa per lo sfondo" if Channels.new(value: channels).bg_alpha == :highcontrast
+      raise ArgumentError, "#{name}: alpha :highcontrast is not allowed for the background" if Channels.new(value: channels).bg_alpha == :highcontrast
 
       channels
     end
@@ -748,7 +748,7 @@ module Notcurses
       case value
       when Channel then uint32!(own_value(Channel, value), name) & CHANNEL_MASK
       when Integer then uint32!(value, name) & CHANNEL_MASK
-      else raise TypeError, "#{name} deve essere Notcurses::Channel o Integer, non #{class_name(value)}"
+      else raise TypeError, "#{name} must be Notcurses::Channel or Integer, not #{class_name(value)}"
       end
     end
 
@@ -759,7 +759,7 @@ module Notcurses
     # @raise [ArgumentError] if align is not valid
     def placement_align_value(align)
       value = align_value(align)
-      raise ArgumentError, "align = :unaligned non ammesso: usa :left, :center, :right, :top o :bottom" if value == FFI::NCALIGN_UNALIGNED
+      raise ArgumentError, "align = :unaligned is not allowed: use :left, :center, :right, :top or :bottom" if value == FFI::NCALIGN_UNALIGNED
 
       value
     end
@@ -789,7 +789,7 @@ module Notcurses
       when Symbol then enum_value(STYLES, styles, "styles")
       # the copy made by the core and class_name: reduce or class of a user argument are user code (ICH-789)
       when Array then Array.new(styles).reduce(0) { |mask, s| mask | enum_value(STYLES, s, "styles") }
-      else raise TypeError, "styles deve essere Integer, Symbol o Array di Symbol, non #{class_name(styles)}"
+      else raise TypeError, "styles must be Integer, Symbol or Array of Symbol, not #{class_name(styles)}"
       end
     end
 
@@ -831,7 +831,7 @@ module Notcurses
       fallback
     ensure
       if state == :running && Thread.current.status != "aborting"
-        box << LocalJumpError.new("break, return o throw non possono uscire da un callback chiamato da notcurses") if box.empty?
+        box << LocalJumpError.new("break, return or throw cannot leave a callback called by notcurses") if box.empty?
         return fallback # rubocop:disable Lint/EnsureReturn
       end
     end

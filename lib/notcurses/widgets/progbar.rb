@@ -69,7 +69,7 @@ module Notcurses
         ptr = FFI.ncprogbar_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, "ncprogbar_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncprogbar_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
         @progress_set = false

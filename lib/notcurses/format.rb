@@ -29,7 +29,7 @@ module Notcurses
       # the comparison: base == 1000, to_i and to_int (ruby-ffi calls it in the conversion to :uintmax_t) would be user
       # code, and an invalid base would reach ncnmetric (ICH-789)
       valid = (Integer === base || Float === base) && (base == 1000 || base == 1024)
-      raise ArgumentError, "base = #{Util.shown(base)} non valida: usa 1000 o 1024" unless valid
+      raise ArgumentError, "base = #{Util.shown(base)} is not valid: use 1000 or 1024" unless valid
 
       # 1000.0 and 1024.0 pass the check above: the C function receives the integer base
       base = base.to_i
@@ -39,7 +39,7 @@ module Notcurses
       uprefix = 0
       unless NilClass === suffix
         text = Util.string!(suffix, "suffix")
-        raise ArgumentError, "suffix deve essere un carattere ASCII stampabile" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
+        raise ArgumentError, "suffix must be a printable ASCII character" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
 
         uprefix = text.ord
       end
@@ -107,7 +107,7 @@ module Notcurses
     def parse_blitter(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_blitter(Util.string!(name, "name"), out)
-      raise ArgumentError, "blitter #{Util.shown(name)} sconosciuto (notcurses_lex_blitter)" if rc.negative?
+      raise ArgumentError, "unknown blitter #{Util.shown(name)} (notcurses_lex_blitter)" if rc.negative?
 
       Util.enum_symbol(Util::BLITTERS, out.read_int)
     end
@@ -119,7 +119,7 @@ module Notcurses
     # @raise [ArgumentError] if blitter is not valid
     def blitter_name(blitter)
       name = FFI.notcurses_str_blitter(Util.blitter_value(blitter))
-      raise ArgumentError, "blitter #{Util.shown(blitter)} senza nome (notcurses_str_blitter)" if name.nil?
+      raise ArgumentError, "blitter #{Util.shown(blitter)} has no name (notcurses_str_blitter)" if name.nil?
 
       Util.utf8(name)
     end
@@ -135,7 +135,7 @@ module Notcurses
     def parse_scale(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_scalemode(Util.string!(name, "name"), out)
-      raise ArgumentError, "scala #{Util.shown(name)} sconosciuta (notcurses_lex_scalemode)" if rc.negative?
+      raise ArgumentError, "unknown scaling mode #{Util.shown(name)} (notcurses_lex_scalemode)" if rc.negative?
 
       Util.enum_symbol(Util::SCALES, out.read_int)
     end
@@ -147,7 +147,7 @@ module Notcurses
     # @raise [ArgumentError] if scale is not valid
     def scale_name(scale)
       name = FFI.notcurses_str_scalemode(Util.scale_value(scale))
-      raise ArgumentError, "scala #{Util.shown(scale)} senza nome (notcurses_str_scalemode)" if name.nil?
+      raise ArgumentError, "scaling mode #{Util.shown(scale)} has no name (notcurses_str_scalemode)" if name.nil?
 
       Util.utf8(name)
     end
@@ -171,7 +171,7 @@ module Notcurses
       buflen = 4 * count
       buf = ::FFI::MemoryPointer.new(:uchar, buflen)
       len = FFI.notcurses_ucs32_to_utf8(src, count, buf, buflen)
-      raise ArgumentError, "codepoints contiene un codepoint non valido (notcurses_ucs32_to_utf8)" if len.negative?
+      raise ArgumentError, "codepoints contains an invalid codepoint (notcurses_ucs32_to_utf8)" if len.negative?
 
       buf.read_bytes(len).force_encoding(Encoding::UTF_8)
     end
@@ -283,12 +283,12 @@ module Notcurses
       return if v <= Util::UINT64.max
 
       raise ArgumentError,
-        "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
-        "(bug di notcurses 3.0.18)"
+        "value = #{value}, decimal = #{decimal}: in base #{base} the ncnmetric calculation exceeds 2**64-1 " \
+        "(notcurses 3.0.18 bug)"
     end
 
     def metric_result(str, what)
-      raise Error, "#{what} ha restituito NULL" if str.nil?
+      raise Error, "#{what} returned NULL" if str.nil?
 
       Util.utf8(str)
     end

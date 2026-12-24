@@ -86,9 +86,9 @@ end
 big = Random.new(1).bytes(64 * 1_048_576)
 probes = {
   "usleep FFI blocking: true" => -> { LibC.usleep_blocking(100_000) },
-  "usleep FFI senza blocking" => -> { LibC.usleep_plain(100_000) },
-  "Zlib.deflate di 64 MB" => -> { Zlib.deflate(big) },
-  "IO::Buffer#copy di 64 MB" => lambda {
+  "usleep FFI without blocking" => -> { LibC.usleep_plain(100_000) },
+  "Zlib.deflate of 64 MB" => -> { Zlib.deflate(big) },
+  "IO::Buffer#copy of 64 MB" => lambda {
     Warning[:experimental] = false
     dst = IO::Buffer.new(big.bytesize)
     dst.copy(IO::Buffer.for(big))
@@ -96,6 +96,6 @@ probes = {
 }
 
 puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}", ""
-puts "| Operazione | Chiamate all'hook | Tick durante l'operazione | ms |"
+puts "| Operation | Calls to the hook | Ticks during the operation | ms |"
 puts "| --- | --- | --- | --- |"
 probes.each { |name, op| puts probe(name, &op) }

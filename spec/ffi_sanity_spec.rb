@@ -76,8 +76,8 @@ RSpec.describe Notcurses::FFI do
   # The string of 2000 bytes makes the free of glibc abort at the first call:
   # below 1032 bytes glibc puts the block in the tcache without checks, and the
   # abort depends on the heap.
-  it "FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD" do
-    skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+  it "FFI.free frees the memory of the C code also with an allocator in LD_PRELOAD" do
+    skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
     script = <<~'RUBY'
       require 'notcurses'
       F = Notcurses::FFI

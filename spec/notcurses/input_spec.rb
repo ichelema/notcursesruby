@@ -7,7 +7,7 @@ require_relative "../support/nc_helpers"
 RSpec.describe Notcurses::Input do
   let(:key) { Notcurses::Key }
 
-  it "copia i campi di ncinput e si congela" do
+  it "copies the fields of ncinput and freezes itself" do
     ni = Notcurses::FFI::NcInput.new
     ni[:id] = "é".ord
     ni[:y] = 3
@@ -34,7 +34,7 @@ RSpec.describe Notcurses::Input do
   end
 
   # ESC + key: notcurses 3.0.18 sets only the deprecated field alt, modifiers stays 0 (automaton.c:578-582)
-  it "Alt segnalato solo nel campo deprecato alt (ESC + tasto) diventa NCKEY_MOD_ALT" do
+  it "Alt reported only in the deprecated field alt (ESC + key) becomes NCKEY_MOD_ALT" do
     ni = Notcurses::FFI::NcInput.new
     ni[:id] = "x".ord
     ni[:alt] = true
@@ -46,7 +46,7 @@ RSpec.describe Notcurses::Input do
     expect(input.to_ffi[:modifiers] & Notcurses::FFI::NCKEY_MOD_ALT).not_to eq(0)
   end
 
-  it "congela utf8 ed eff_text: accumularci sopra non rompe l'evento" do
+  it "freezes utf8 and eff_text: appending to them does not break the event" do
     ev = described_class.synthesize("a".ord)
     expect { ev.utf8 << "bcdef" }.to raise_error(FrozenError)
     expect { ev.eff_text << "x" }.to raise_error(FrozenError)
@@ -56,12 +56,12 @@ RSpec.describe Notcurses::Input do
     expect([up.utf8, up.eff_text]).to all(eq("").and(be_frozen))
   end
 
-  it "rifiuta argomenti che non sono NcInput" do
+  it "rejects arguments that are not NcInput" do
     expect { described_class.new({}) }.to raise_error(TypeError)
   end
 
   describe ".synthesize" do
-    it "deriva utf8 dal codepoint stampabile" do
+    it "derives utf8 from the printable codepoint" do
       expect(described_class.synthesize("a".ord).utf8).to eq("a")
       expect(described_class.synthesize(0x1F600).utf8).to eq("😀")
       expect(described_class.synthesize(key::UP).utf8).to eq("")
@@ -69,7 +69,7 @@ RSpec.describe Notcurses::Input do
       expect(described_class.synthesize(0x1b).utf8).to eq("")
     end
 
-    it "accetta modificatori come simboli o maschera" do
+    it "accepts modifiers as symbols or as a mask" do
       i = described_class.synthesize(key::UP, modifiers: %i[shift ctrl])
       expect(i).to be_shift
       expect(i).to be_ctrl
@@ -85,7 +85,7 @@ RSpec.describe Notcurses::Input do
       end
     end
 
-    it "valida gli argomenti" do
+    it "validates the arguments" do
       expect { described_class.synthesize(-1) }.to raise_error(ArgumentError)
       expect { described_class.synthesize(65, modifiers: [:nope]) }.to raise_error(ArgumentError)
       expect { described_class.synthesize(65, modifiers: "x") }.to raise_error(TypeError)
@@ -95,7 +95,7 @@ RSpec.describe Notcurses::Input do
     end
   end
 
-  it "#to_ffi ricostruisce una struct equivalente" do
+  it "#to_ffi rebuilds an equivalent struct" do
     i = described_class.synthesize("x".ord, modifiers: [:shift], y: 1, x: 2)
     s = i.to_ffi
     expect(s).to be_a(Notcurses::FFI::NcInput)
@@ -104,7 +104,7 @@ RSpec.describe Notcurses::Input do
     expect(described_class.new(s)).to eq(i)
   end
 
-  it "== segue ncinput_equal_p: :unknown e :press equivalgono, CapsLock è ignorato" do
+  it "== follows ncinput_equal_p: :unknown and :press are equivalent, CapsLock is ignored" do
     a = described_class.synthesize(65)
     expect(a).to eq(described_class.synthesize(65, evtype: :unknown))
     expect(a).to eq(described_class.synthesize(65, modifiers: [:capslock]))
@@ -113,7 +113,7 @@ RSpec.describe Notcurses::Input do
     expect(a.hash).to eq(described_class.synthesize(65, modifiers: [:numlock]).hash)
   end
 
-  it "mouse? e synthesized?" do
+  it "mouse? and synthesized?" do
     expect(described_class.synthesize(key::BUTTON1)).to be_mouse
     expect(described_class.synthesize(key::BUTTON1)).to be_synthesized
     expect(described_class.synthesize(65)).not_to be_mouse
@@ -123,24 +123,24 @@ RSpec.describe Notcurses::Input do
   # ICH-789: Input.new, Input#== and the messages called is_a?, nil?, class or to_ffi of the argument; an object that
   # claims to be an Input reached ncinput_equal_p. synthesize is not a bypass (Util.string! copies with the core
   # methods), but the nil? that it calls are user code.
-  describe "oggetti dell'utente (ICH-789)" do
+  describe "user objects (ICH-789)" do
     # finding 5 of the review of PR #98: modifiers_mask called reduce of the user Array
-    it "synthesize copia modifiers: senza chiamare reduce di una sottoclasse di Array" do
+    it "synthesize copies modifiers: without calling reduce of an Array subclass" do
       list = Class.new(Array) do
-        def reduce(*) = raise("reduce dell'utente")
+        def reduce(*) = raise("user reduce")
       end.new([:ctrl])
       expect(described_class.synthesize(65, modifiers: list).modifiers)
         .to eq(described_class.synthesize(65, modifiers: [:ctrl]).modifiers)
     end
 
-    it "new rifiuta un oggetto che si dichiara NcInput senza chiamarne i metodi" do
+    it "new rejects an object that claims to be an NcInput without calling its methods" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       expect { described_class.new(liar) }
-        .to raise_error(TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "ncinput must be Notcurses::FFI::NcInput, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty
     end
 
-    it "== rifiuta un oggetto che si dichiara Input senza chiamarne i metodi" do
+    it "== rejects an object that claims to be an Input without calling its methods" do
       input = described_class.synthesize(65)
       fake_class = Class.new do
         attr_reader :calls
@@ -168,28 +168,28 @@ RSpec.describe Notcurses::Input do
       expect(liar.calls).to be_empty
     end
 
-    it "synthesize rifiuta utf8 ed eff_text che si dichiarano nil senza chiamarne nil?" do
+    it "synthesize rejects utf8 and eff_text that claim to be nil without calling their nil?" do
       liar = NcHelpers::Hostile.new(nil?: true)
       expect { described_class.synthesize(65, utf8: liar) }
-        .to raise_error(TypeError, "utf8 deve essere String, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "utf8 must be String, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty
       liar2 = NcHelpers::Hostile.new(nil?: true)
       expect { described_class.synthesize(65, eff_text: liar2) }
-        .to raise_error(TypeError, "eff_text deve essere String, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "eff_text must be String, not NcHelpers::Hostile")
       expect(liar2.calls).to be_empty
     end
 
-    it "synthesize rifiuta modifiers di tipo sbagliato senza chiamarne class" do
+    it "synthesize rejects modifiers of the wrong type without calling their class" do
       liar = NcHelpers::Hostile.new(class: "finta")
       expect { described_class.synthesize(65, modifiers: liar) }
-        .to raise_error(TypeError, "modifiers deve essere Integer o Array di Symbol, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "modifiers must be Integer or Array of Symbol, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty
     end
   end
 end
 
 RSpec.describe Notcurses::Key do
-  it "espone le costanti NCKEY_* senza prefisso" do
+  it "exposes the NCKEY_* constants without the prefix" do
     expect(described_class::UP).to eq(Notcurses::FFI::NCKEY_UP)
     expect(described_class::ESC).to eq(0x1b)
     expect(described_class::END_KEY).to eq(Notcurses::FFI::NCKEY_END)
@@ -197,16 +197,16 @@ RSpec.describe Notcurses::Key do
     expect(described_class::SCROLL_UP).to eq(described_class::BUTTON4)
   end
 
-  it "copre tutte le costanti NCKEY_* tranne i modificatori" do
+  it "covers all the NCKEY_* constants except the modifiers" do
     ffi_keys = Notcurses::FFI.constants.grep(/\ANCKEY_/).reject { |c| c.to_s.start_with?("NCKEY_MOD_") }
     renamed = {NCKEY_END: :END_KEY, NCKEY_BEGIN: :BEGIN_KEY}
     ffi_keys.each do |c|
       name = renamed.fetch(c) { c.to_s.delete_prefix("NCKEY_").to_sym }
-      expect(described_class.const_get(name)).to eq(Notcurses::FFI.const_get(c)), "manca Key::#{name}"
+      expect(described_class.const_get(name)).to eq(Notcurses::FFI.const_get(c)), "Key::#{name} is missing"
     end
   end
 
-  it "predicate sui codici" do
+  it "predicates on the codes" do
     expect(described_class.preterunicode(1)).to eq(described_class::RESIZE)
     expect(described_class.synthesized?(described_class::RESIZE)).to be(true)
     expect(described_class.mouse?(described_class::MOTION)).to be(true)

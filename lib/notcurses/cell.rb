@@ -125,7 +125,7 @@ module Notcurses
     #   have the right type
     # @raise [ArgumentError, RangeError] if the EGC or the styles are not valid
     def self.own!(cell)
-      raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
+      raise TypeError, "cell must be Notcurses::Cell, not #{Util.class_name(cell)}" unless Cell === cell
 
       klass = Kernel.instance_method(:class).bind_call(cell)
       return cell if Cell.equal?(klass) && Kernel.instance_method(:frozen?).bind_call(cell) &&
@@ -152,8 +152,8 @@ module Notcurses
       graphemes = text.grapheme_clusters if text.length > 1
       # the messages show the original bytes of the String passed, with the bound String#inspect: the inspect of a
       # subclass would be user code (ICH-780, ICH-789)
-      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene più di un grapheme cluster" if graphemes && graphemes.size > 1
-      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene un carattere di controllo" if text.match?(/\p{Cc}/)
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contains more than one grapheme cluster" if graphemes && graphemes.size > 1
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contains a control character" if text.match?(/\p{Cc}/)
 
       Util.lone_regional_indicator!(text, name, graphemes)
       [text.freeze, graphemes] # Util.string! already returns a copy (ICH-780)
@@ -180,16 +180,16 @@ module Notcurses
       end
       return nil if pieces.size < 2
 
-      head = "notcurses 3.0.18 divide #{Util.egc_label(egc)} in #{pieces.size} caratteri " \
+      head = "notcurses 3.0.18 splits #{Util.egc_label(egc)} into #{pieces.size} characters " \
              "(#{pieces.map { |s, _| Util.egc_label(s) }.join(", ")})"
       zero, = pieces.find { |_, width| width.zero? }
-      return CellError.new("#{head} e una cella ne tiene uno solo: usa Plane#putstr, che li scrive in celle vicine") unless zero
+      return CellError.new("#{head} and a cell holds only one: use Plane#putstr, which writes them in adjacent cells") unless zero
 
-      message = "#{head}, e #{Util.egc_label(zero)} è largo 0 colonne: non entra in una cella e Plane#putstr lo rifiuta"
+      message = "#{head}, and #{Util.egc_label(zero)} is 0 columns wide: it does not fit in a cell and Plane#putstr rejects it"
       composed = egc.unicode_normalize(:nfc)
       # the composed form can be longer (U+0344): past the limit Cell.new rejects it
       if composed != egc && composed.bytesize <= Util::MAX_EGC_BYTES && split_error(plane_ptr, composed).nil?
-        message += "; usa la forma composta #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
+        message += "; use the composed form #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
       end
       CellError.new(message)
     ensure

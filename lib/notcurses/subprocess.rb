@@ -77,7 +77,7 @@ module Notcurses
       callbacks = callbacks!(on_data, on_done, block)
       Util.ptr_of(plane, Plane, "plane")
       argv = [Util.string!(program, "program")] + args.each_with_index.map { |a, i| Util.string!(a, "args[#{i}]") }
-      raise ArgumentError, "program è vuoto" if argv.first.empty?
+      raise ArgumentError, "program is empty" if argv.first.empty?
 
       # execv: a name without "/" is relative to the current directory (fd.c:205)
       command = (Util.bool!(path, "path") || argv.first.include?("/")) ? argv.first : "./#{argv.first}"
@@ -124,9 +124,9 @@ module Notcurses
     # @return [Hash{String => String}]
     def env!(env)
       Util.hash!(env, "env").to_h do |key, value|
-        name = Util.string!(key, "nome di env")
+        name = Util.string!(key, "env name")
         if name.empty? || name.include?("=")
-          raise ArgumentError, "nome di env #{Util.shown(key)} non valido (vuoto o con \"=\")"
+          raise ArgumentError, "env name #{Util.shown(key)} is not valid (empty, or with \"=\")"
         end
 
         [name, Util.string!(value, "env[#{name.inspect}]")]

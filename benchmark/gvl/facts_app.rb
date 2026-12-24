@@ -26,7 +26,7 @@ require "notcurses"
 require "io/wait" unless IO.method_defined?(:wait_readable)
 
 scenario, mode, tty_path = ARGV
-abort "modo sconosciuto: #{mode}" unless %w[today blocking gate].include?(mode)
+abort "unknown mode: #{mode}" unless %w[today blocking gate].include?(mode)
 require_relative "gate" if mode == "gate"
 
 MODE = mode
@@ -73,7 +73,7 @@ class Ticker
   def wait_after(t)
     deadline = now + WAIT_S
     sleep 0.0002 until @last > t || now > deadline
-    raise "il ticker non gira" unless @last > t
+    raise "the ticker does not run" unless @last > t
   end
 
   private
@@ -100,10 +100,10 @@ class Parent
 
   # Waits for "go" and returns what follows it.
   def wait_go
-    raise "facts.rb non risponde" unless @in.wait_readable(WAIT_S)
+    raise "facts.rb does not answer" unless @in.wait_readable(WAIT_S)
 
     line = @in.gets
-    raise "facts.rb ha chiuso il canale" unless line&.start_with?("go")
+    raise "facts.rb closed the channel" unless line&.start_with?("go")
 
     line.delete_prefix("go").strip
   end
@@ -136,7 +136,7 @@ def fdplane(nc, _parent)
   feeder = Thread.new do
     n = 0
     while feeding
-      w.write("riga #{n += 1}\n")
+      w.write("line #{n += 1}\n")
       sleep 0.001
     end
   end
@@ -227,7 +227,7 @@ def render_until_stop(nc, queue)
     nc.render
     t_end = now
     sleep WAIT_S
-    raise "Stop non arrivato entro #{WAIT_S} s"
+    raise "Stop did not arrive within #{WAIT_S} s"
   rescue Stop
     [t0, t_end, now]
   end
@@ -410,7 +410,7 @@ def putegc_cost(nc, _parent)
   out = {calls: calls, today: bench.call, today_threads: with_sleepers.call}
   old = Notcurses::FFI.attached_functions.fetch(:ncplane_putegc_yx)
   Notcurses::FFI.attach_function(:ncplane_putegc_yx, old.param_types, old.return_type, blocking: true)
-  raise "ncplane_putegc_yx: ridichiarazione non attiva" if Notcurses::FFI.attached_functions.fetch(:ncplane_putegc_yx).equal?(old)
+  raise "ncplane_putegc_yx: redeclaration not active" if Notcurses::FFI.attached_functions.fetch(:ncplane_putegc_yx).equal?(old)
 
   out[:blocking] = bench.call
   out[:blocking_threads] = with_sleepers.call
@@ -607,11 +607,11 @@ def gate_stress(nc, _parent)
     "feeder" => Thread.new do
       n = 0
       until stop
-        w.write("riga #{n += 1}\n")
+        w.write("line #{n += 1}\n")
         sleep 0.001
       end
     end,
-    "secondo thread" => Thread.new do
+    "second thread" => Thread.new do
       until stop
         t = now
         side.cursor_y
@@ -621,9 +621,9 @@ def gate_stress(nc, _parent)
         sleep 0.0005
       end
     rescue => e
-      errors << "secondo thread: #{failure(e)}"
+      errors << "second thread: #{failure(e)}"
     end,
-    "segnali" => Thread.new do
+    "signals" => Thread.new do
       until stop
         Process.kill(:USR1, Process.pid)
         sleep 0.005
@@ -787,7 +787,7 @@ def render_elsewhere(nc)
   t = now
   result = try { side.cursor_y }
   took = ms(now - t)
-  render, render_ms = renderer.join(WAIT_S)&.value || ["non finito", nil]
+  render, render_ms = renderer.join(WAIT_S)&.value || ["not finished", nil]
   signal.join(WAIT_S)
   sleep 0.01 # a signal that arrives late still finds the handler
   Signal.trap("USR1", old)
@@ -802,7 +802,7 @@ end
 # thread while the main thread and one of its trap handlers call the wrapper;
 # Context#close from another thread 20 ms after the start of a render.
 def gate_edges(nc, _parent)
-  raise "gate_edges gira solo nel modo gate" unless MODE == "gate"
+  raise "gate_edges runs only in the gate mode" unless MODE == "gate"
 
   require "io/console"
   seen = {}
@@ -853,7 +853,7 @@ def gate_edges(nc, _parent)
   render = try { nc.render }
   t1 = now
   closed = nc.closed?
-  close, c0, c1 = closer.join(WAIT_S)&.value || ["non finito", t1, t1]
+  close, c0, c1 = closer.join(WAIT_S)&.value || ["not finished", t1, t1]
   out[:close] = {render: render, render_ms: ms(t1 - t0), close: close, close_at_ms: ms(c0 - t0),
                  close_ms: ms(c1 - c0), closed_after_render: closed, busy_after: Notcurses::Guard.busy,
                  next_render: try { nc.render }, calls: GvlGate.report}
@@ -904,12 +904,12 @@ end
 SCENARIOS = %w[fdplane eventloop raise_render stuck_render callbacks guard_cost direct_shared direct_file
   close_after_frame putegc_cost hog_render hog_eventloop fdplane_probe eventloop_keys gate_stress gate_cost
   gate_edges short_escapes].freeze
-abort "scenario sconosciuto: #{scenario}" unless SCENARIOS.include?(scenario)
+abort "unknown scenario: #{scenario}" unless SCENARIOS.include?(scenario)
 
 if mode == "blocking"
   old = Notcurses::FFI.attached_functions.fetch(:ncpile_rasterize)
   Notcurses::FFI.attach_function(:ncpile_rasterize, old.param_types, old.return_type, blocking: true)
-  raise "ncpile_rasterize: ridichiarazione non attiva" if Notcurses::FFI.attached_functions.fetch(:ncpile_rasterize).equal?(old)
+  raise "ncpile_rasterize: redeclaration not active" if Notcurses::FFI.attached_functions.fetch(:ncpile_rasterize).equal?(old)
 end
 
 Process.setsid

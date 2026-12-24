@@ -33,12 +33,12 @@ Encoding.default_external = Encoding::UTF_8
 
 def usage(message)
   warn "pspec: #{message}"
-  warn "Uso: bin/pspec [-j N] [--timeout S] [--coverage] [--json FILE] [--write-times] [opzioni di rspec]"
+  warn "Usage: bin/pspec [-j N] [--timeout S] [--coverage] [--json FILE] [--write-times] [rspec options]"
   exit 2
 end
 
 def positive(value, name)
-  usage("#{name} vuole un intero positivo, non #{value.inspect}") unless value.to_s.match?(/\A[1-9]\d*\z/)
+  usage("#{name} needs a positive integer, not #{value.inspect}") unless value.to_s.match?(/\A[1-9]\d*\z/)
   value.to_i
 end
 
@@ -56,10 +56,10 @@ until args.empty?
   when "-j", "--jobs" then jobs = positive(args.shift, arg)
   when "--timeout" then timeout = positive(args.shift, arg)
   when "--coverage" then coverage = true
-  when "--json" then json_out = File.expand_path(args.shift || usage("--json vuole un file"))
+  when "--json" then json_out = File.expand_path(args.shift || usage("--json needs a file"))
   when "--write-times" then write_times = true
   when "--order"
-    value = args.shift || usage("--order vuole un valore")
+    value = args.shift || usage("--order needs a value")
     order =
       case value
       when "rand", "random" then [:random, Random.new_seed % 65_536]
@@ -72,7 +72,7 @@ until args.empty?
 end
 
 files = Dir.glob("spec/**/*_spec.rb").sort
-usage("nessun file spec/**/*_spec.rb in #{Dir.pwd}") if files.empty?
+usage("no spec/**/*_spec.rb file in #{Dir.pwd}") if files.empty?
 times = {}
 if File.file?(TIMES)
   File.foreach(TIMES) do |line|
@@ -121,7 +121,7 @@ end
 {"INT" => 2, "TERM" => 15, "HUP" => 1}.each do |signal, number|
   Signal.trap(signal) do
     stop_children.call
-    warn "pspec: fermato da SIG#{signal}"
+    warn "pspec: stopped by SIG#{signal}"
     exit 128 + number
   end
 end
@@ -144,9 +144,9 @@ def spawn_child(env, cmd, log)
 end
 
 FileUtils.rm_rf("coverage/pspec") if coverage
-puts "pspec: #{jobs} processi, #{files.size} file#{", seme #{order.last}" if order&.first == :random}"
+puts "pspec: #{jobs} processes, #{files.size} files#{", seed #{order.last}" if order&.first == :random}"
 puts "Randomized with seed #{order.last}" if order&.first == :random
-puts "pspec: file senza tempo in #{TIMES} (contano #{DEFAULT_TIME} s): #{missing.join(" ")}" unless missing.empty?
+puts "pspec: files without a time in #{TIMES} (they count #{DEFAULT_TIME} s): #{missing.join(" ")}" unless missing.empty?
 $stdout.flush
 
 started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -175,8 +175,8 @@ runs.each_with_index do |run, i|
   status = run[:status]
   code = status.exitstatus || (128 + status.termsig)
   timed_out = code == 137 # timeout -s KILL kills its own group, so also itself: SIGKILL
-  puts "", "== processo #{i + 1}/#{jobs}: #{run[:group][:files].size} file, stima #{run[:group][:time].round} s, " \
-           "#{run[:secs].round} s, exit #{code}#{" (timeout dopo #{timeout} s)" if timed_out}"
+  puts "", "== process #{i + 1}/#{jobs}: #{run[:group][:files].size} files, estimate #{run[:group][:time].round} s, " \
+           "#{run[:secs].round} s, exit #{code}#{" (timeout after #{timeout} s)" if timed_out}"
   text = File.file?(run[:log]) ? File.binread(run[:log]).force_encoding(Encoding::UTF_8).scrub : ""
   puts text
   summary = text.scan(/^(\d+) examples?, (\d+) failures?(?:, (\d+) pending)?(?:, (\d+) errors? occurred outside of examples)?/).last
@@ -186,7 +186,7 @@ runs.each_with_index do |run, i|
     totals[:missing] += 1
   end
   unless code.zero?
-    puts "pspec: ripeti il processo #{i + 1}: bundle exec rspec #{[*run[:repeat], *run[:group][:files]].join(" ")}"
+    puts "pspec: repeat process #{i + 1}: bundle exec rspec #{[*run[:repeat], *run[:group][:files]].join(" ")}"
   end
   codes << code
 end
@@ -195,7 +195,7 @@ coverage_code = 0
 if coverage
   results = Dir.glob("coverage/pspec/*/.resultset.json").sort
   if results.empty?
-    puts "pspec: nessun risultato di coverage da unire"
+    puts "pspec: no coverage result to merge"
     coverage_code = 2
   else
     script = "require './spec/support/coverage_profile'; SimpleCov.collate(#{results.inspect}, 'notcurses')"
@@ -231,7 +231,7 @@ if want_json && codes.all? { |c| c != 137 } && runs.all? { |r| File.file?(r[:jso
     reports.each { |r| r.fetch("examples").each { |ex| per_file[ex.fetch("file_path").delete_prefix("./")] += ex.fetch("run_time") } }
     FileUtils.mkdir_p(File.dirname(TIMES))
     File.write(TIMES, per_file.sort_by { |f, t| [-t, f] }.map { |f, t| format("%.2f\t%s\n", t, f) }.join)
-    puts "pspec: tempi di #{per_file.size} file in #{TIMES}"
+    puts "pspec: times of #{per_file.size} files in #{TIMES}"
   end
 end
 
@@ -239,8 +239,8 @@ e, f, p, x = totals.values_at(:examples, :failures, :pending, :errors)
 line = "#{e} example#{"s" unless e == 1}, #{f} failure#{"s" unless f == 1}"
 line += ", #{p} pending" if p.positive?
 line += ", #{x} error#{"s" unless x == 1} occurred outside of examples" if x.positive?
-puts "", "pspec: #{wall.round} s, #{jobs} processi"
-puts "pspec: #{totals[:missing]} processi senza riepilogo" if totals[:missing].positive?
+puts "", "pspec: #{wall.round} s, #{jobs} processes"
+puts "pspec: #{totals[:missing]} processes without a summary" if totals[:missing].positive?
 puts line
 
 exit_code = codes.find { |c| c == 137 } || codes.find { |c| c > 128 } || codes.find(&:positive?) || coverage_code

@@ -129,11 +129,11 @@ module Notcurses
     # @raise [ClosedError] if the plane is closed
     def initialize(plane, items: [], indent: 0, draw: nil, &block)
       Guard.run do
-        raise ArgumentError, "passa il blocco di disegno oppure draw:, non entrambi" if draw && block
+        raise ArgumentError, "pass the drawing block or draw:, not both" if draw && block
 
         draw ||= block
-        raise ArgumentError, "Tree.new richiede un blocco che disegna le voci (oppure draw:)" if NilClass === draw
-        raise TypeError, "draw: deve rispondere a call, non #{Util.class_name(draw)}" unless draw.respond_to?(:call)
+        raise ArgumentError, "Tree.new requires a block that draws the items (or draw:)" if NilClass === draw
+        raise TypeError, "draw: must be an object that responds to call, not #{Util.class_name(draw)}" unless draw.respond_to?(:call)
 
         claim_plane!(plane)
         Util.context_of(plane).check_not_in_callback!("Tree.new", WidgetError)
@@ -160,7 +160,7 @@ module Notcurses
         ptr = FFI.nctree_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, "nctree_create ha restituito NULL"
+          raise WidgetError, "nctree_create returned NULL"
         end
 
         attach!(ptr, plane, owns_plane: true)
@@ -232,7 +232,7 @@ module Notcurses
     # @raise [WidgetError] inside the drawing block
     # @raise [ClosedError] if the tree is closed
     def offer_input(input)
-      raise TypeError, "input deve essere Notcurses::Input, non #{Util.class_name(input)}" unless Input === input
+      raise TypeError, "input must be Notcurses::Input, not #{Util.class_name(input)}" unless Input === input
 
       Guard.run do
         idle! # ClosedError before the event (ICH-789)
@@ -240,7 +240,7 @@ module Notcurses
 
         # the event is read before the read of the pointer that the C code uses (ICH-789)
         ni = input.to_ffi
-        raise TypeError, "input.to_ffi deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ni)}" unless FFI::NcInput === ni
+        raise TypeError, "input.to_ffi must be Notcurses::FFI::NcInput, not #{Util.class_name(ni)}" unless FFI::NcInput === ni
 
         FFI.nctree_offer_input(idle!, ni)
       end
@@ -350,7 +350,7 @@ module Notcurses
         rc = FFI.nctree_add(ptr, spec, item)
         if rc.negative?
           @nodes.delete(node.id)
-          raise WidgetError, "nctree_add fallita (#{rc})"
+          raise WidgetError, "nctree_add failed (#{rc})"
         end
 
         level(p[0...-1]).insert(p.last, node)
@@ -429,7 +429,7 @@ module Notcurses
     # Pointer of the tree, outside the drawing block.
     def idle!
       Guard.run do
-        raise WidgetError, "Notcurses::Tree: metodo non permesso dentro il blocco di disegno" if @drawing
+        raise WidgetError, "Notcurses::Tree: method not allowed inside the drawing block" if @drawing
 
         to_ptr
       end
@@ -494,7 +494,7 @@ module Notcurses
       else
         height - @frontier_bottom
       end
-      raise WidgetError, "nctree: nessuna riga libera per la voce (distance #{distance})" unless avail.positive?
+      raise WidgetError, "nctree: no free row for the item (distance #{distance})" unless avail.positive?
 
       resize_item(ptr, avail)
       FFI.ncplane_erase(ptr)
@@ -505,7 +505,7 @@ module Notcurses
     # against its frontier.
     def place_item(ptr, rows, distance, avail, id)
       # Integer === and not is_a?: the pointer of the plane of the item has already been read (ICH-780)
-      raise TypeError, "il blocco del Tree deve restituire le righe usate (Integer), non #{Util.class_name(rows)}" unless Integer === rows
+      raise TypeError, "the block of the Tree must return the number of rows used (Integer), not #{Util.class_name(rows)}" unless Integer === rows
 
       @cut_above ||= distance.negative? && rows > avail
       rows = rows.clamp(1, avail)
@@ -552,7 +552,7 @@ module Notcurses
       cols = [FFI.ncplane_dim_x(@tree_plane.address_ptr) - FFI.ncplane_x(ptr), 1].max
       return if FFI.ncplane_dim_y(ptr) == rows && FFI.ncplane_dim_x(ptr) == cols
 
-      Plane.area!(rows, cols, target: "il piano di una voce del Tree")
+      Plane.area!(rows, cols, target: "the plane of an item of the Tree")
       rc = FFI.ncplane_resize_simple(ptr, rows, cols)
       Util.check!(rc, WidgetError, "ncplane_resize_simple")
     end
@@ -562,19 +562,19 @@ module Notcurses
     def build_nodes(items, name)
       if Hash === items
         return Util.hash!(items, name).map do |value, subs|
-          new_node(value, build_nodes(subs, "i figli di #{Util.shown(value)}"))
+          new_node(value, build_nodes(subs, "the children of #{Util.shown(value)}"))
         end
       end
-      raise TypeError, "#{name} deve essere un Array o un Hash, non #{Util.class_name(items)}" unless Array === items
+      raise TypeError, "#{name} must be an Array or a Hash, not #{Util.class_name(items)}" unless Array === items
 
       # core copy: the methods of a subclass of Array or Hash are user code (ICH-789)
       Util.array!(items, name).each_with_index.flat_map do |entry, i|
         case entry
         when Hash
           Util.hash!(entry, "#{name}[#{i}]").map do |value, subs|
-            new_node(value, build_nodes(subs, "i figli di #{Util.shown(value)}"))
+            new_node(value, build_nodes(subs, "the children of #{Util.shown(value)}"))
           end
-        when Array then raise TypeError, "#{name}[#{i}] è un Array: per una voce con figli usa un Hash { valore => [figli] }"
+        when Array then raise TypeError, "#{name}[#{i}] is an Array: for an item with children use a Hash { value => [children] }"
         else [new_node(entry, [])]
         end
       end
@@ -608,13 +608,13 @@ module Notcurses
     def check_indent!(depth, cols, error)
       return if depth.zero? || ((depth - 1) * @indent) < cols
 
-      raise error, "indent #{@indent} al livello #{depth} non entra nel piano largo #{cols}"
+      raise error, "indent #{@indent} at level #{depth} does not fit in the plane of width #{cols}"
     end
 
     # @return [Array<Integer>] path, validated
     def path!(path, insert: false)
       path = Util.array!(path, "path") # core copy: the methods of the subclass are user code (ICH-789)
-      raise ArgumentError, "path vuoto: indica almeno un indice" if path.empty?
+      raise ArgumentError, "empty path: give at least one index" if path.empty?
 
       nodes = @roots
       path.each_with_index do |idx, depth|
@@ -623,7 +623,7 @@ module Notcurses
         Util.integer!(idx, "path[#{depth}]", 0..[limit, 0].max)
         if idx > limit
           shown = path.map { |v| Util.shown(v) }.join(", ")
-          raise ArgumentError, "path [#{shown}]: al livello #{depth} non c'è la voce #{idx}"
+          raise ArgumentError, "path [#{shown}]: at level #{depth} there is no item #{idx}"
         end
 
         nodes = nodes[idx].children unless last

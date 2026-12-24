@@ -25,7 +25,7 @@ RSpec.describe Notcurses::Guard do
   end
   let(:root) { root_class.new }
 
-  it "conta le operazioni in corso, anche annidate, e restituisce il valore del blocco" do
+  it "counts the operations in progress, also nested ones, and returns the value of the block" do
     expect(described_class.busy).to eq(0)
     value = described_class.run do
       described_class.run { expect(described_class.busy).to eq(2) }
@@ -37,7 +37,7 @@ RSpec.describe Notcurses::Guard do
   end
 
   # ICH-668: Visual#stream passes own: 1, because its run is not an outer operation
-  it "running_here?(own:) non conta le run del chiamante" do
+  it "running_here?(own:) does not count the runs of the caller" do
     expect(described_class.running_here?).to be(false)
     seen = described_class.run do
       outer = [described_class.running_here?, described_class.running_here?(own: 1)]
@@ -55,7 +55,7 @@ RSpec.describe Notcurses::Guard do
     other&.join
   end
 
-  it "esegue una chiusura in coda all'uscita dell'ultima operazione, una sola volta" do
+  it "runs a queued close at the exit of the last operation, only once" do
     described_class.run do
       described_class.run do
         described_class.defer(root)
@@ -69,7 +69,7 @@ RSpec.describe Notcurses::Guard do
   end
 
   # ICH-682: each exit of an operation on a visual that is closed and not yet destroyed asks for the close again
-  it "defer non mette in coda due volte lo stesso oggetto" do
+  it "defer does not queue the same object twice" do
     described_class.run do
       3.times { described_class.defer(root) }
     end
@@ -78,7 +78,7 @@ RSpec.describe Notcurses::Guard do
 
   # Review of PR #77: a trap handler runs at the start of a line and on return from a C method, also between the check
   # and the insertion; a defer of the same object from the handler does not make it enter twice.
-  it "un defer dello stesso oggetto che interrompe defer lo lascia in coda una volta" do
+  it "a defer of the same object that interrupts defer leaves it in the queue once" do
     file, first = described_class.method(:defer).source_location
     lines = (first + 1)..(first + 2)
     defer_with = lambda do |fire_at|
@@ -98,40 +98,40 @@ RSpec.describe Notcurses::Guard do
     expect((1..points).map { |n| defer_with.call(n).last }).to all(eq(1))
   end
 
-  it "senza operazioni in corso settle_if_idle esegue subito la chiusura" do
+  it "with no operation in progress settle_if_idle runs the close at once" do
     described_class.defer(root)
     described_class.settle_if_idle
     expect(root.releases).to eq(1)
   end
 
-  it "l'errore della chiusura rinviata esce dall'operazione che la esegue" do
-    root.error = Notcurses::ContextError.new("stop fallito")
+  it "the error of the deferred close leaves the operation that runs it" do
+    root.error = Notcurses::ContextError.new("stop failed")
     expect do
       described_class.run { described_class.defer(root) }
-    end.to raise_error(Notcurses::ContextError, "stop fallito")
+    end.to raise_error(Notcurses::ContextError, "stop failed")
     expect(described_class.busy).to eq(0)
   end
 
-  it "con un'eccezione già in volo l'errore della chiusura diventa un avviso" do
-    root.error = Notcurses::ContextError.new("stop fallito")
+  it "with an exception already in flight the error of the close becomes a warning" do
+    root.error = Notcurses::ContextError.new("stop failed")
     expect do
       described_class.run do
         described_class.defer(root)
-        raise ArgumentError, "dal blocco"
+        raise ArgumentError, "from the block"
       end
-    end.to raise_error(ArgumentError, "dal blocco")
-      .and output(/chiusura rinviata fallita: stop fallito/).to_stderr
+    end.to raise_error(ArgumentError, "from the block")
+      .and output(/deferred close failed: stop failed/).to_stderr
     expect(root.releases).to eq(1)
   end
 
-  it "un'eccezione del blocco non lascia il contatore alto" do
+  it "an exception of the block does not leave the counter high" do
     expect { described_class.run { raise "boom" } }.to raise_error(RuntimeError, "boom")
     expect(described_class.busy).to eq(0)
   end
 
   # ICH-609: the exclusive gate. The auxiliary thread stays inside a run until the test writes to release.
   # rubocop:disable ThreadSafety/NewThread -- the gate is tested with a second thread inside the wrapper
-  describe "porta esclusiva" do
+  describe "exclusive gate" do
     def gate = described_class.instance_variable_get(:@gate)
     def owner = described_class.instance_variable_get(:@exclusive)
     def waiting = described_class.instance_variable_get(:@waiting)
@@ -175,7 +175,7 @@ RSpec.describe Notcurses::Guard do
       thread.join(5) if thread&.alive? # join raises again the exception of a finished thread
     end
 
-    it "una chiusura chiesta mentre un thread è dentro hand_off avviene all'uscita della sua operazione" do
+    it "a close requested while a thread is inside hand_off happens at the exit of its operation" do
       in_hand_off do |thread|
         described_class.defer(root)
         described_class.settle_if_idle
@@ -186,14 +186,14 @@ RSpec.describe Notcurses::Guard do
       end
     end
 
-    it "un'eccezione che interrompe hand_off non perde le chiusure e non toglie l'operazione di un altro thread" do
+    it "an exception that interrupts hand_off does not lose the closes and does not remove the operation of another thread" do
       release = Queue.new
       entered = Queue.new
       other = Thread.new { described_class.run { entered << true && release.pop } }
       entered.pop
       in_hand_off do |thread|
-        thread.raise(RuntimeError, "dal gestore")
-        expect { thread.join(5) }.to raise_error(RuntimeError, "dal gestore")
+        thread.raise(RuntimeError, "from the handler")
+        expect { thread.join(5) }.to raise_error(RuntimeError, "from the handler")
         expect([handing.size, described_class.busy]).to eq([0, 1]) # the operation of the other thread remains
       end
       release << true
@@ -207,7 +207,7 @@ RSpec.describe Notcurses::Guard do
     # C call of hand_off, also outside the waits. The probe raises right after
     # write number probe[:at] of hand_off to @ops or
     # @handing, one per round, until hand_off finishes without exceptions.
-    it "un'eccezione dopo ogni scrittura di hand_off non perde le chiusure e non toglie l'operazione di un altro thread" do
+    it "an exception after each write of hand_off does not lose the closes and does not remove the operation of another thread" do
       probe = {at: 0, hits: 0}
       sonda = Class.new(Array) do
         %i[<< pop].each do |name|
@@ -215,7 +215,7 @@ RSpec.describe Notcurses::Guard do
             value = super(*args)
             if Thread.current[:probe] && caller_locations(1, 1).first.base_label == "hand_off" &&
                 (probe[:hits] += 1) == probe[:at]
-              raise IOError, "dal gestore"
+              raise IOError, "from the handler"
             end
             value
           end
@@ -270,7 +270,7 @@ RSpec.describe Notcurses::Guard do
       described_class.instance_variable_set(:@handing, [])
     end
 
-    it "nel figlio di un fork nessun thread è dentro hand_off" do
+    it "in the child of a fork no thread is inside hand_off" do
       handing << true
       pid = fork { exit!(described_class.run { handing.empty? }) }
       expect(Process.waitpid2(pid).last.exitstatus).to eq(0)
@@ -278,7 +278,7 @@ RSpec.describe Notcurses::Guard do
       handing.pop
     end
 
-    it "con enabled false esegue il blocco con free false, senza prendere la porta" do
+    it "with enabled false it runs the block with free false, without taking the gate" do
       described_class.run do
         described_class.exclusive(false) do |free|
           expect(free).to be(false)
@@ -288,7 +288,7 @@ RSpec.describe Notcurses::Guard do
       end
     end
 
-    it "da solo nel wrapper il blocco ha free true e la porta del thread" do
+    it "with the thread alone in the wrapper the block has free true and the gate belongs to the thread" do
       value = described_class.run do
         described_class.exclusive(true) do |free|
           expect(free).to be(true)
@@ -299,7 +299,7 @@ RSpec.describe Notcurses::Guard do
       expect(value).to eq(:fatto)
     end
 
-    it "con un altro thread dentro il wrapper free è false e la porta resta libera" do
+    it "with another thread inside the wrapper free is false and the gate stays free" do
       NcHelpers.with_other_thread_inside do
         described_class.run do
           described_class.exclusive(true) do |free|
@@ -310,7 +310,7 @@ RSpec.describe Notcurses::Guard do
       end
     end
 
-    it "con il veto vero free è false e la porta resta libera" do
+    it "with the veto true free is false and the gate stays free" do
       described_class.run do
         described_class.exclusive(true, veto: -> { true }) do |free|
           expect(free).to be(false)
@@ -319,7 +319,7 @@ RSpec.describe Notcurses::Guard do
       end
     end
 
-    it "il veto si rilegge a porta chiusa, dopo il conteggio: vero solo alla seconda lettura, free è false" do
+    it "the veto is read again with the gate closed, after the count: if it is true only at the second read, free is false" do
       owners = []
       veto = lambda do
         owners << owner
@@ -334,7 +334,7 @@ RSpec.describe Notcurses::Guard do
       expect(owners).to eq([nil, Thread.current])
     end
 
-    it "annidata nella stessa chiamata: run passa e la seconda exclusive ha free false" do
+    it "nested in the same call: run passes and the second exclusive has free false" do
       frees = described_class.run do
         described_class.exclusive(true) do |outer|
           described_class.run { described_class.exclusive(true) { |inner| [outer, inner] } }
@@ -343,7 +343,7 @@ RSpec.describe Notcurses::Guard do
       expect(frees).to eq([true, false])
     end
 
-    it "chi entra da un altro thread aspetta la fine della chiamata, poi entra" do
+    it "another thread that enters waits for the end of the call, then goes in" do
       log = Queue.new
       other = nil
       described_class.run do
@@ -359,13 +359,13 @@ RSpec.describe Notcurses::Guard do
       expect([log.pop, log.pop]).to eq(%i[esclusiva altro])
     end
 
-    it "un'eccezione del blocco libera la porta" do
+    it "an exception of the block frees the gate" do
       expect do
-        described_class.run { described_class.exclusive(true) { raise ArgumentError, "dal blocco" } }
-      end.to raise_error(ArgumentError, "dal blocco")
+        described_class.run { described_class.exclusive(true) { raise ArgumentError, "from the block" } }
+      end.to raise_error(ArgumentError, "from the block")
     end
 
-    it "un'eccezione asincrona arriva all'uscita della sezione, dopo il blocco" do
+    it "an asynchronous exception arrives at the exit of the section, after the block" do
       inside = Queue.new
       go = false
       finished = false
@@ -380,13 +380,13 @@ RSpec.describe Notcurses::Guard do
       end
       thread.report_on_exception = false
       inside.pop
-      thread.raise(RuntimeError, "asincrona")
+      thread.raise(RuntimeError, "asynchronous")
       go = true
-      expect { thread.join(5) }.to raise_error(RuntimeError, "asincrona")
+      expect { thread.join(5) }.to raise_error(RuntimeError, "asynchronous")
       expect(finished).to be(true)
     end
 
-    it "nel figlio di un fork la porta tenuta da un altro thread del padre è vuota" do
+    it "in the child of a fork the gate held by another thread of the parent is empty" do
       inside = Queue.new
       go = false
       thread = Thread.new do
@@ -420,17 +420,17 @@ RSpec.describe Notcurses::Guard do
     end
   end
 
-  describe "chiamate rinviate da un gestore trap (ICH-540)" do
+  describe "calls deferred by a trap handler (ICH-540)" do
     def later_queue = described_class.instance_variable_get(:@later)
 
     after { later_queue.clear }
 
-    it "fuori da un gestore deferral è nil, anche dentro un'operazione" do
+    it "outside a handler deferral is nil, also inside an operation" do
       expect(described_class.deferral).to be_nil
       described_class.run { expect(described_class.deferral).to be_nil }
     end
 
-    it "esegue la chiamata all'uscita dell'operazione più esterna del thread principale" do
+    it "runs the call at the exit of the outermost operation of the main thread" do
       calls = []
       described_class.run do
         described_class.run { described_class.later { calls << :job } }
@@ -440,48 +440,48 @@ RSpec.describe Notcurses::Guard do
       expect(later_queue).to be_empty
     end
 
-    it "ignora un ClosedError della chiamata (oggetto già chiuso nel frattempo)" do
+    it "ignores a ClosedError of the call (object already closed in the meantime)" do
       expect do
-        described_class.run { described_class.later { raise Notcurses::ClosedError, "già chiuso" } }
+        described_class.run { described_class.later { raise Notcurses::ClosedError, "already closed" } }
       end.not_to raise_error
       expect(later_queue).to be_empty
     end
 
-    it "l'errore della chiamata esce dall'operazione e la chiamata esce dalla coda" do
+    it "the error of the call leaves the operation and the call leaves the queue" do
       expect do
-        described_class.run { described_class.later { raise Notcurses::PlaneError, "rinviata" } }
-      end.to raise_error(Notcurses::PlaneError, "rinviata")
+        described_class.run { described_class.later { raise Notcurses::PlaneError, "deferred" } }
+      end.to raise_error(Notcurses::PlaneError, "deferred")
       expect(later_queue).to be_empty
     end
 
     # review of PR #66, finding 7
-    it "un errore della chiamata non ferma le altre: girano alla stessa uscita, poi esce il primo errore" do
+    it "an error of the call does not stop the others: they run at the same exit, then the first error is raised" do
       calls = []
       expect do
         described_class.run do
-          described_class.later { raise Notcurses::PlaneError, "prima" }
+          described_class.later { raise Notcurses::PlaneError, "first" }
           described_class.later { calls << :second }
-          described_class.later { raise Notcurses::WidgetError, "terza" }
+          described_class.later { raise Notcurses::WidgetError, "third" }
         end
-      end.to raise_error(Notcurses::PlaneError, "prima").and output(/chiusura rinviata fallita: terza/).to_stderr
+      end.to raise_error(Notcurses::PlaneError, "first").and output(/deferred close failed: third/).to_stderr
       expect(calls).to eq([:second])
       expect(later_queue).to be_empty
     end
 
-    it "con un'eccezione già in volo l'errore diventa un avviso e le chiamate dopo girano" do
+    it "with an exception already in flight the error becomes a warning and the calls after it run" do
       calls = []
       expect do
         described_class.run do
-          described_class.later { raise Notcurses::PlaneError, "rinviata" }
+          described_class.later { raise Notcurses::PlaneError, "deferred" }
           described_class.later { calls << :second }
-          raise ArgumentError, "blocco"
+          raise ArgumentError, "block"
         end
-      end.to raise_error(ArgumentError, "blocco").and output(/chiusura rinviata fallita: rinviata/).to_stderr
+      end.to raise_error(ArgumentError, "block").and output(/deferred close failed: deferred/).to_stderr
       expect(calls).to eq([:second])
     end
 
     # review of PR #66, finding 4
-    it "una chiamata messa in coda in un altro Fiber del thread principale aspetta la fine della sua operazione" do
+    it "a call queued in another Fiber of the main thread waits for the end of its operation" do
       calls = []
       fiber = Fiber.new do
         described_class.run do
@@ -503,7 +503,7 @@ RSpec.describe Notcurses::Guard do
     # The call of the suspended Fiber can stay at the head of the queue for a
     # long time (forever with an Enumerator left halfway): the exits of the
     # other operations do not read the stack (review of PR #66, round 2, finding 2)
-    it "con in testa la chiamata di un Fiber sospeso, l'uscita di un'operazione non legge la pila" do
+    it "with the call of a suspended Fiber at the head of the queue, the exit of an operation does not read the stack" do
       calls = []
       fiber = Fiber.new do
         described_class.run do
@@ -523,7 +523,7 @@ RSpec.describe Notcurses::Guard do
       expect(later_queue).to be_empty
     end
 
-    it "l'uscita di un'operazione in un altro thread non esegue le chiamate" do
+    it "the exit of an operation in another thread does not run the calls" do
       calls = []
       described_class.later { calls << :job }
       Thread.new { described_class.run { nil } }.join
@@ -534,7 +534,7 @@ RSpec.describe Notcurses::Guard do
 
     # The probe (Mutex#synchronize raises ThreadError in a trap handler) is a
     # behavior of Ruby, not a promise: this spec tells when it changes.
-    it "deferral è :fiber solo in un gestore che ha interrotto un'operazione del thread principale" do
+    it "deferral is :fiber only in a handler that has interrupted an operation of the main thread" do
       output, status, timed_out = NcHelpers.run_child(<<~RUBY, timeout: 20)
         require 'notcurses'
         seen = []
@@ -550,7 +550,7 @@ RSpec.describe Notcurses::Guard do
     end
   end
 
-  describe "chiusure rinviate a quando nessuna operazione è in corso (ICH-725)" do
+  describe "closes deferred until no operation is in progress (ICH-725)" do
     def later_queue = described_class.instance_variable_get(:@later)
 
     def pending_queue = described_class.instance_variable_get(:@pending)
@@ -560,7 +560,7 @@ RSpec.describe Notcurses::Guard do
       pending_queue.clear
     end
 
-    it "deferral è :idle in un Fiber o in un thread creato dal gestore e in un thread con un'operazione altrui" do
+    it "deferral is :idle in a Fiber or a thread created by the handler and in a thread while another thread is in an operation" do
       output, status, timed_out = NcHelpers.run_child(<<~RUBY, timeout: 20)
         require 'notcurses'
         G = Notcurses::Guard
@@ -580,7 +580,7 @@ RSpec.describe Notcurses::Guard do
       expect(output).to include("seen=[:idle, :idle, nil, nil, :idle, nil]")
     end
 
-    it "defer_idle esegue il lavoro all'uscita dell'ultima operazione, una volta, anche se richiesto due volte" do
+    it "defer_idle runs the job at the exit of the last operation, once, even if it is requested twice" do
       calls = []
       job = described_class::IdleJob.new { calls << :job }
       described_class.run do
@@ -592,19 +592,19 @@ RSpec.describe Notcurses::Guard do
       expect(pending_queue).to be_empty
     end
 
-    it "un errore del wrapper nel lavoro è un avviso e non esce dall'operazione; un ClosedError è muto" do
+    it "an error of the wrapper in the job is a warning and does not leave the operation; a ClosedError is silent" do
       failing = described_class::IdleJob.new { raise Notcurses::PlaneError, "boom" }
-      closed = described_class::IdleJob.new { raise Notcurses::ClosedError, "chiuso" }
+      closed = described_class::IdleJob.new { raise Notcurses::ClosedError, "closed" }
       expect do
         described_class.run do
           described_class.defer_idle(failing)
           described_class.defer_idle(closed)
         end
-      end.to output("notcurses: chiusura rinviata fallita: boom (Notcurses::PlaneError)\n").to_stderr
+      end.to output("notcurses: deferred close failed: boom (Notcurses::PlaneError)\n").to_stderr
       expect(pending_queue).to be_empty
     end
 
-    it "un lavoro interrotto da un'eccezione asincrona resta in coda e gira all'uscita dell'operazione dopo" do
+    it "a job interrupted by an asynchronous exception stays in the queue and runs at the exit of the next operation" do
       calls = []
       job = described_class::IdleJob.new do
         calls << :job
@@ -620,7 +620,7 @@ RSpec.describe Notcurses::Guard do
     # The release after the job is a single C call: an asynchronous exception,
     # which arrives on return from a C call, does not leave the job assigned to
     # a finished run (review of PR #78)
-    it "un'eccezione asincrona durante il rilascio dopo il lavoro non ferma la coda" do
+    it "an asynchronous exception during the release after the job does not stop the queue" do
       calls = []
       armed = false
       first = described_class::IdleJob.new do
@@ -651,7 +651,7 @@ RSpec.describe Notcurses::Guard do
       expect(pending_queue).to be_empty
     end
 
-    it "un lavoro chiesto prima di una chiamata di later non la aspetta" do
+    it "a job requested before a call queued with later does not wait for it" do
       calls = []
       job = described_class::IdleJob.new { calls << :job }
       suspended = Fiber.new { Fiber.yield }
@@ -666,10 +666,10 @@ RSpec.describe Notcurses::Guard do
     # Inside the rescue of the caller, $! is an exception already handled: it is
     # not an exception in flight, and it does not turn the Interrupt of a job
     # into a warning (second review of PR #78)
-    it "dentro il rescue di chi chiama, l'Interrupt di un lavoro dopo una chiamata di later esce" do
+    it "inside the rescue of the caller, the Interrupt of a job after a call queued with later leaves the operation" do
       job = described_class::IdleJob.new { raise Interrupt }
       expect do
-        raise "già gestita"
+        raise "already handled"
       rescue RuntimeError
         described_class.run do
           later_queue << [Fiber.current, -> {}]
@@ -680,7 +680,7 @@ RSpec.describe Notcurses::Guard do
       described_class.forget(job)
     end
 
-    it "una richiesta ripetuta non cambia la chiamata di later che il lavoro aspetta" do
+    it "a repeated request does not change the call queued with later that the job waits for" do
       job = described_class::IdleJob.new { nil }
       first = [Fiber.current, -> {}]
       later_queue << first
@@ -693,7 +693,7 @@ RSpec.describe Notcurses::Guard do
       expect(pending_queue).to be_empty
     end
 
-    it "con una chiamata di later in attesa il lavoro aspetta, e la chiusura di un Context no" do
+    it "with a pending call queued with later the job waits, and the close of a Context does not" do
       calls = []
       job = described_class::IdleJob.new { calls << :job }
       stop = Object.new

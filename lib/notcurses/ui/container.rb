@@ -47,7 +47,7 @@ module Notcurses
       # @raise [TypeError] if an argument has the wrong type
       # @raise [ClosedError] if the container or the App is closed
       def initialize(parent, direction: :vertical, border: false, title: nil, channels: 0, size: nil, weight: nil)
-        raise ArgumentError, "direction = #{direction.inspect} non valida: usa :vertical o :horizontal" unless DIRECTIONS.include?(direction)
+        raise ArgumentError, "direction = #{direction.inspect} is not valid: use :vertical or :horizontal" unless DIRECTIONS.include?(direction)
 
         @direction = direction
         @border = Util.bool!(border, "border")

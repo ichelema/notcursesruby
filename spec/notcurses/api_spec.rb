@@ -6,7 +6,7 @@ require "notcurses"
 
 # Conventions of the public API, checked by reflection on all the classes and
 # modules of the wrapper (FFI and Util excluded: they are internal).
-RSpec.describe "API pubblica" do
+RSpec.describe "Public API" do
   def api_modules(mod = Notcurses, seen = [])
     return seen if seen.include?(mod) || [Notcurses::FFI, Notcurses::Util].include?(mod)
 
@@ -30,21 +30,21 @@ RSpec.describe "API pubblica" do
     end
   end
 
-  it "regola 7: nessun metodo pubblico ha posizionali opzionali (le opzioni con un default sono keyword)" do
+  it "rule 7: no public method has optional positional arguments (the options with a default are keywords)" do
     internal = %w[Notcurses::Cell.egc! Notcurses::Cell.from_c] # @api private
     offenders = public_signatures.reject { |name, _| internal.include?(name) }
       .select { |_, params| params.any? { |type, _| type == :opt } }
     expect(offenders.map(&:first).sort).to eq([])
   end
 
-  it "regola 5: le keyword dei colori sono in snake_case (op_channels:, non opchannels:)" do
+  it "rule 5: the color keywords are in snake_case (op_channels:, not opchannels:)" do
     glued = public_signatures.flat_map do |name, params|
       params.filter_map { |type, key| "#{name}(#{key}:)" if %i[key keyreq].include?(type) && key.match?(/[a-z]channels?\z/) }
     end
     expect(glued.sort).to eq([])
   end
 
-  it "i widget con una lista navigabile hanno size, next e prev con lo stesso nome" do
+  it "the widgets with a navigable list have size, next and prev with the same name" do
     [Notcurses::Reel, Notcurses::Tabbed, Notcurses::Tree].each do |klass|
       expect(%i[size next prev].reject { |m| klass.method_defined?(m) }).to eq([]), klass.name
     end

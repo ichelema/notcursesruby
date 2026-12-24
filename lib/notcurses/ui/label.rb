@@ -39,7 +39,7 @@ module Notcurses
       # @raise [ClosedError] if the container is closed
       def initialize(parent, text: "", align: :left, styles: [], channels: 0, size: nil, weight: nil)
         @text = Text.check!(text, "text", Text.host(parent), newlines: true)
-        raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless ALIGNS.include?(align)
+        raise ArgumentError, "align = #{align.inspect} is not valid: use :left, :center or :right" unless ALIGNS.include?(align)
 
         @align = align
         @styles = Util.styles_value(styles)

@@ -9,7 +9,7 @@ require_relative "../support/nc_helpers"
 # with wide glyphs (also cut by the edges) and EGCs of more than 4 bytes in a
 # child process under the glibc debug allocator. A wrong free or a corrupted
 # heap makes the child abort.
-RSpec.describe "Copie di celle tra piani con glifi larghi" do
+RSpec.describe "Copies of cells between planes with wide glyphs" do
   # Common part of the child scripts: glyphs of 8 bytes (wide) and of 7 bytes
   # (narrow) end up in the egcpool; fill leaves gaps.
   common = <<~'RUBY'
@@ -80,10 +80,10 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
     puts 'ok'
   RUBY
 
-  before { skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
+  before { skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG) }
 
   # reader.c:100 (ncreader_redraw)
-  it "Reader: scritture e tasti con glifi larghi non corrompono l'heap" do
+  it "Reader: writes and keys with wide glyphs do not corrupt the heap" do
     script = common + <<~'RUBY'
       K = Notcurses::Key
       EV = ->(id, **o) { Notcurses::Input.synthesize(id, **o) }
@@ -121,17 +121,17 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
   end
 
   # render.c:453 and 482 (ncpile_rasterize, from notcurses_render)
-  it "Context#render: piani con glifi larghi tagliati dai bordi non corrompono l'heap" do
+  it "Context#render: planes with wide glyphs cut by the edges do not corrupt the heap" do
     expect(NcHelpers.heap_check("MODE = 'std'\n" + common + render, timeout: 60)).to eq([0, "ok\n"])
   end
 
   # render.c:453 and 482 (ncpile_rasterize, from ncpile_render)
-  it "Plane#render_pile: una seconda pila con glifi larghi non corrompe l'heap" do
+  it "Plane#render_pile: a second pile with wide glyphs does not corrupt the heap" do
     expect(NcHelpers.heap_check("MODE = 'pile'\n" + common + render, timeout: 60)).to eq([0, "ok\n"])
   end
 
   # render.c:453 and 482 (fade_steps -> ncplane_render_pile)
-  it "Plane: fadeout, fadein e pulse con glifi larghi non corrompono l'heap" do
+  it "Plane: fadeout, fadein and pulse with wide glyphs do not corrupt the heap" do
     script = common + <<~RUBY
       Notcurses::Context.open(**OPTS) do |nc|
         std = nc.stdplane
@@ -157,7 +157,7 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
   end
 
   # notcurses.c:1810-1812 (ncplane_scrollup) and 1981-1984 (ncplane_put)
-  it "Plane: scritture sullo stdplane che scorre con glifi larghi non corrompono l'heap" do
+  it "Plane: writes on the scrolling stdplane with wide glyphs do not corrupt the heap" do
     script = common + <<~'RUBY'
       Notcurses::Context.open(**OPTS) do |nc|
         std = nc.stdplane
@@ -194,7 +194,7 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
   end
 
   # visual.c:1257 (ncvisual_simple_streamer -> notcurses_render)
-  it "Visual#stream senza blocco: un piano con glifi larghi sotto il video non corrompe l'heap" do
+  it "Visual#stream without a block: a plane with wide glyphs under the video does not corrupt the heap" do
     fixtures = File.expand_path("../fixtures/visual", __dir__)
     script = "FIX = #{fixtures.inspect}\n" + common + <<~RUBY
       Notcurses::Context.open(**OPTS) do |nc|
@@ -217,7 +217,7 @@ RSpec.describe "Copie di celle tra piani con glifi larghi" do
   end
 
   # render.c:600 (ncplane_mergedown_simple -> postpaint)
-  it "Plane#merge_down: glifi larghi tagliati dai bordi di dst non corrompono l'heap" do
+  it "Plane#merge_down: wide glyphs cut by the edges of dst do not corrupt the heap" do
     script = common + <<~RUBY
       Notcurses::Context.open(**OPTS) do |nc|
         std = nc.stdplane

@@ -287,11 +287,11 @@ module Notcurses
     def initialize(ptr, owned: true, context: nil, owner: nil, tracked: true)
       Util.check_ptr!(ptr, PlaneError, "ncplane*")
       ctx = context || Notcurses.active_context
-      raise ClosedError, "nessun Notcurses::Context attivo per il piano" unless Context === ctx
+      raise ClosedError, "no active Notcurses::Context for the plane" unless Context === ctx
       # a tracked one would evict the existing wrapper and its callbacks (the C code would call a trampoline collected
       # by the GC); an owned one would destroy the plane under the existing wrapper
       if (tracked || owned) && ctx.tracked_plane(ptr.address)
-        raise ArgumentError, "il piano ha già un Plane aperto: usa quello (o owned: false, tracked: false)"
+        raise ArgumentError, "the plane already has an open Plane: use that one (or owned: false, tracked: false)"
       end
 
       @ptr = ptr
@@ -409,8 +409,8 @@ module Notcurses
         return Guard.later { family_destroy_now }
       end
       # idle: only the checks that do not enter Guard.run (see Guard.defer_idle)
-      raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
-      raise PlaneError, "family_destroy: il piano non è posseduto dal wrapper" unless @owned
+      raise ClosedError, "#{self.class.name}: object already closed" if closed?
+      raise PlaneError, "family_destroy: the wrapper does not own the plane" unless @owned
 
       @context.check_not_in_callback!("Plane#family_destroy", PlaneError)
       Guard.defer_idle(@idle_family ||= Guard::IdleJob.new { family_destroy_now })
@@ -479,7 +479,7 @@ module Notcurses
         Util.flag(autogrow, FFI::NCPLANE_OPTION_AUTOGROW, "autogrow") |
         Util.flag(vscroll, FFI::NCPLANE_OPTION_VSCROLL, "vscroll")
       if NilClass === margins
-        raise ArgumentError, "resize: :marginalized richiede margins:" if Symbol === resize && resize == :marginalized
+        raise ArgumentError, "resize: :marginalized requires margins:" if Symbol === resize && resize == :marginalized
 
         opts[:rows] = Util.integer!(rows, "rows", 1..Util::UINT32.max)
         opts[:cols] = Util.integer!(cols, "cols", 1..Util::UINT32.max)
@@ -489,7 +489,7 @@ module Notcurses
         opts[:flags] |= vflag | hflag
       else
         unless NilClass === rows && NilClass === cols && Integer === y && y == 0 && Integer === x && x == 0
-          raise ArgumentError, "margins: esclude rows:, cols:, y: e x: (il piano occupa lo spazio del genitore)"
+          raise ArgumentError, "margins: excludes rows:, cols:, y: and x: (the plane takes the space of the parent)"
         end
 
         margins = margins!(margins)
@@ -524,20 +524,20 @@ module Notcurses
     # @param target [String] what has that size, for the message
     # @return [void]
     # @raise [ArgumentError] if rows * cols exceeds 2^31 - 1
-    def self.area!(rows, cols, target: "un piano di notcurses")
+    def self.area!(rows, cols, target: "a notcurses plane")
       return if rows * cols <= Util::INT32.max
 
-      raise ArgumentError, "#{rows}x#{cols} celle: troppe per #{target} (al massimo #{Util::INT32.max})"
+      raise ArgumentError, "#{rows}x#{cols} cells: too many for #{target} (at most #{Util::INT32.max})"
     end
 
     # Validated margins, frozen.
     # @api private
     # @return [Array(Integer, Integer, Integer, Integer)]
     def self.margins!(margins)
-      raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless Array === margins
+      raise TypeError, "margins must be [top, right, bottom, left]" unless Array === margins
 
       list = Array.new(margins) # core copy: size and each_with_index are not methods of the argument (ICH-789)
-      raise TypeError, "margins deve essere [alto, destra, basso, sinistra]" unless list.size == 4
+      raise TypeError, "margins must be [top, right, bottom, left]" unless list.size == 4
 
       list.each_with_index.map { |v, i| Util.integer!(v, "margins[#{i}]", Util::NONNEG_INT) }.freeze
     end
@@ -576,7 +576,7 @@ module Notcurses
     # @api private
     def self.position(value, name, aligns, flag)
       if Symbol === value
-        raise ArgumentError, "#{name} = #{Util.shown(value)} non valido: usa un Integer o #{aligns.map(&:inspect).join(", ")}" unless aligns.include?(value)
+        raise ArgumentError, "#{name} = #{Util.shown(value)} is not valid: use an Integer or #{aligns.map(&:inspect).join(", ")}" unless aligns.include?(value)
 
         [Util.align_value(value), flag]
       else
@@ -596,9 +596,9 @@ module Notcurses
       when *RESIZE_CALLBACKS then resize
       when Symbol
         raise ArgumentError,
-          "resize = #{Util.shown(resize)} non valido: usa #{RESIZE_CALLBACKS.map(&:inspect).join(", ")} o un oggetto con call"
+          "resize = #{Util.shown(resize)} is not valid: use #{RESIZE_CALLBACKS.map(&:inspect).join(", ")} or an object that responds to call"
       else
-        raise TypeError, "resize deve essere un Symbol o rispondere a call, non #{Util.class_name(resize)}" unless resize.respond_to?(:call)
+        raise TypeError, "resize must be a Symbol or an object that responds to call, not #{Util.class_name(resize)}" unless resize.respond_to?(:call)
 
         :callable
       end
@@ -652,7 +652,7 @@ module Notcurses
         sym = lib.find_function(name)
         return sym if sym
       end
-      raise PlaneError, "funzione nativa #{name} non trovata"
+      raise PlaneError, "native function #{name} not found"
     end
 
     # true if another Ruby thread is computing, that is, it is in the "run"
@@ -894,18 +894,18 @@ module Notcurses
         Util.integer!(x_off, "x_off", Util::INT32.min..0)
         Plane.area!(rows, cols)
         if keep_rows.zero? != keep_cols.zero?
-          raise ArgumentError, "keep_rows e keep_cols devono essere entrambi 0 o entrambi > 0"
+          raise ArgumentError, "keep_rows and keep_cols must be both 0 or both > 0"
         end
         if keep_rows - y_off > rows || keep_cols - x_off > cols
-          raise ArgumentError, "la regione conservata non entra nel nuovo piano (serve keep_rows - y_off <= rows " \
-                               "e keep_cols - x_off <= cols)"
+          raise ArgumentError, "the kept region does not fit in the new plane (it needs keep_rows - y_off <= rows " \
+                               "and keep_cols - x_off <= cols)"
         end
         if keep_y.zero? && keep_x.zero? && [rows, cols] == [cur_rows, cur_cols] && [keep_rows, keep_cols] != [rows, cols]
-          raise ArgumentError, "notcurses 3.0.18 ignora un resize con le stesse dimensioni e la regione in (0, 0)"
+          raise ArgumentError, "notcurses 3.0.18 ignores a resize with the same size and the region at (0, 0)"
         end
         if keep_rows.positive? && keep_y.zero? && keep_cols == cur_cols && cols == cur_cols && !y_off.zero?
-          raise ArgumentError, "con la larghezza intera conservata da (0, 0) notcurses 3.0.18 non sposta il contenuto: " \
-                               "y_off deve essere 0"
+          raise ArgumentError, "when the full width is kept from (0, 0), notcurses 3.0.18 does not move the content: " \
+                               "y_off must be 0"
         end
 
         # the C function rejects a region outside the plane, without touching the plane (notcurses.c:845-852): neither
@@ -918,7 +918,7 @@ module Notcurses
         # (extra) take the first copied row past that point; the second resize removes them (with keep_x == 0 the loop
         # does not touch the region).
         extra = keep_rows.zero? ? 0 : [((keep_x + x_off + cols - 1) / cols) + y_off, 0].max
-        Plane.area!(rows + extra, cols, target: "il piano intermedio di resize_region") if inside
+        Plane.area!(rows + extra, cols, target: "the intermediate plane of resize_region") if inside
 
         ptr = to_ptr
         @context.check_not_rotating!("Plane#resize_region", ptr.address)
@@ -1045,7 +1045,7 @@ module Notcurses
     def resize_marginalized
       Guard.run do
         ptr = to_ptr
-        raise PlaneError, "resize_marginalized: il piano non è stato creato con margins:" unless @margins
+        raise PlaneError, "resize_marginalized: the plane was not created with margins:" unless @margins
 
         parent_ptr = FFI.ncplane_parent(ptr)
         area = (parent_ptr.address == address) ? @context.area_dims : [FFI.ncplane_dim_y(parent_ptr), FFI.ncplane_dim_x(parent_ptr)]
@@ -1069,7 +1069,7 @@ module Notcurses
     def resize_realign
       Guard.run do
         ptr = to_ptr
-        raise PlaneError, "resize_realign: una radice non ha un genitore a cui allinearsi" if root?
+        raise PlaneError, "resize_realign: a root has no parent to align to" if root?
 
         Util.check!(FFI.ncplane_resize_realign(ptr), PlaneError, "ncplane_resize_realign")
         self
@@ -1140,19 +1140,19 @@ module Notcurses
     def set_resize_callback(callback: nil, &block)
       Guard.run do
         to_ptr # a closed plane raises ClosedError before the errors about the callback (ICH-789)
-        raise ArgumentError, "passa un callback o un blocco, non entrambi" if callback && block
-        raise PlaneError, "il resizecb dello stdplane non si può cambiare" if stdplane?
+        raise ArgumentError, "pass a callback or a block, not both" if callback && block
+        raise PlaneError, "the resizecb of the stdplane cannot be changed" if stdplane?
         # some widgets (ncmenu) use the resizecb of their plane
-        raise PlaneError, "il resizecb del piano di un widget non si può cambiare" if widget_plane?
+        raise PlaneError, "the resizecb of the plane of a widget cannot be changed" if widget_plane?
 
         callback ||= block
         kind = Plane.resize_kind(callback)
-        raise PlaneError, "resize :marginalized: il piano non è stato creato con margins:" if kind == :marginalized && @margins.nil?
+        raise PlaneError, "resize :marginalized: the plane was not created with margins:" if kind == :marginalized && @margins.nil?
 
         # user_resize! and the FFI::Function come after the state checks: on the stdplane they have no effect (ICH-789)
         fn, value = Plane.resize_function(@context, callback, kind: kind)
         if fn.is_a?(::FFI::Function) && !@generation.nil?
-          raise PlaneError, "callback scritto in Ruby su un piano preso in prestito: ottieni il piano dal suo creatore"
+          raise PlaneError, "Ruby callback on a borrowed plane: get the plane from its creator"
         end
 
         # the callback (respond_to?(:call)) is user code and may have closed the plane: the pointer is read afterwards
@@ -1640,7 +1640,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         value = Util.c_bool(enabled, "enabled")
-        raise PlaneError, "l'autogrow dello stdplane non si può cambiare" if stdplane?
+        raise PlaneError, "the autogrow of the stdplane cannot be changed" if stdplane?
 
         # the growth is a realloc inside the C code, which treats the framebuffer in physical order
         # (notcurses.c:902-917)
@@ -1679,7 +1679,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         Util.integer!(lines, "lines", 1..Util::INT32.max)
-        raise PlaneError, "scrollup: il piano non ha lo scrolling attivo" unless scrolling?
+        raise PlaneError, "scrollup: scrolling is not enabled on the plane" unless scrolling?
 
         scroll_lines!(ptr, lines, @context.release_gvl? && stdplane?)
         self
@@ -1898,7 +1898,7 @@ module Notcurses
         ptr = to_ptr
         y, x = cell_coords!(y, x, WriteState.new(ptr))
         st = internals(ptr)
-        raise PlaneError, "at(#{y}, #{x}): il piano ha un bitmap e notcurses non ne legge le celle" if st && !st[:sprite].null?
+        raise PlaneError, "at(#{y}, #{x}): the plane has a bitmap and notcurses does not read its cells" if st && !st[:sprite].null?
 
         x -= 1 while x.positive? && wide_right?(ptr, y, x)
         return base if wide_right?(ptr, y, x)
@@ -1935,7 +1935,7 @@ module Notcurses
         # render.c:133-139, internal.h:909-926): the 16 bytes of the base, read all at once from the private fields, and
         # the EGC where it is (ICH-592)
         st = internals(ptr)
-        raise PlaneError, "ncplane_base fallita: l'egcpool del piano (16 MiB) non ha spazio per una copia della base" unless st
+        raise PlaneError, "ncplane_base failed: the egcpool of the plane (16 MiB) has no room for a copy of the base" unless st
 
         copy = FFI::NcCell.new
         copy.to_ptr.put_bytes(0, st[:basecell].to_ptr.read_bytes(CELL_BYTES))
@@ -2124,8 +2124,8 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         target = same_context_plane!(dst, "dst")
-        raise PlaneError, "merge_down: dst è il piano stesso" if target.address == ptr.address
-        raise PlaneError, "merge_down: dst è in un'altra pila" unless FFI.ncpile_top(ptr).address == FFI.ncpile_top(target).address
+        raise PlaneError, "merge_down: dst is the plane itself" if target.address == ptr.address
+        raise PlaneError, "merge_down: dst is in another pile" unless FFI.ncpile_top(ptr).address == FFI.ncpile_top(target).address
 
         # an asynchronous exception between the release and the restore would leave cells with EGCs already released;
         # the trap handlers run anyway: the checks of release_unused! and undo_merge! read dst again before they touch
@@ -2159,12 +2159,12 @@ module Notcurses
             nil
           end
         end
-        raise PlaneError, "merge_down: l'egcpool di dst non ha spazio per copiare i suoi EGC (dst non è cambiato)" if lost == :undone
+        raise PlaneError, "merge_down: the egcpool of dst has no room to copy its EGCs (dst has not changed)" if lost == :undone
 
         restore_wide_glyphs!(target)
         # new wide glyphs that did not go through the writes: a C resize can cut them at a size already checked
         @context.tracked_plane(target.address)&.cut_glyphs_cols = nil
-        raise PlaneError, "merge_down: l'egcpool di dst non ha spazio per copiare i suoi EGC (celle di dst vuote)" if lost
+        raise PlaneError, "merge_down: the egcpool of dst has no room to copy its EGCs (the cells of dst are empty)" if lost
         self
       end
     end
@@ -2209,7 +2209,7 @@ module Notcurses
         ptr = to_ptr
         blit = Util.image_blitter_value(blitter)
         if [FFI::NCBLIT_PIXEL, FFI::NCBLIT_DEFAULT].include?(blit)
-          raise ArgumentError, "as_rgba: i blitter :pixel e :default non sono ammessi"
+          raise ArgumentError, "as_rgba: the :pixel and :default blitters are not allowed"
         end
 
         begy, begx, leny, lenx = Util.c_region(y, x, rows, cols)
@@ -2262,11 +2262,11 @@ module Notcurses
     def qrcode(data, rows:, cols:)
       Guard.run do
         to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
-        raise TypeError, "data deve essere String, non #{Util.class_name(data)}" unless String === data
+        raise TypeError, "data must be String, not #{Util.class_name(data)}" unless String === data
 
         # core copy: empty?, b and bytesize are not methods of a String subclass (ICH-789)
         copy = String.new(data)
-        raise ArgumentError, "data non può essere vuoto" if copy.empty?
+        raise ArgumentError, "data cannot be empty" if copy.empty?
 
         ymax = ::FFI::MemoryPointer.new(:uint)
         xmax = ::FFI::MemoryPointer.new(:uint)
@@ -2282,15 +2282,15 @@ module Notcurses
         ptr = to_ptr
         cy, cx = WriteState.new(ptr).cursor
         unless cy.zero? && cx.zero?
-          raise ArgumentError, "cursore in (#{cy}, #{cx}): qrcode disegna solo con il cursore in (0, 0). " \
-                               "Usa move_cursor(0, 0), oppure un piano figlio per un codice in un'altra posizione"
+          raise ArgumentError, "cursor at (#{cy}, #{cx}): qrcode draws only with the cursor at (0, 0). " \
+                               "Use move_cursor(0, 0), or a child plane for a code in another position"
         end
         # the C function draws the code from (0, 0) (fill.c:625-629), in at most rows x cols cells; the code can be
         # smaller: the check also covers the inside
         version = keeping_glyphs_whole(0, 0, rows, cols, all: true) do
           FFI.ncplane_qrcode(ptr, ymax, xmax, buf, size)
         end
-        Util.check!(version, PlaneError, "ncplane_qrcode (notcurses compilato senza qrcodegen?)")
+        Util.check!(version, PlaneError, "ncplane_qrcode (notcurses built without qrcodegen?)")
         [version, ymax.read_uint, xmax.read_uint]
       end
     end
@@ -2390,7 +2390,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         str, graphemes, columns = output_text!(ptr, text, "text")
-        raise ArgumentError, "putstr: usa x: oppure align:, non entrambi" if x && align
+        raise ArgumentError, "putstr: use x: or align:, not both" if x && align
 
         Util.bool!(stained, "stained")
         return 0 if str.empty?
@@ -2462,7 +2462,7 @@ module Notcurses
           end
         end
         @context.raise_callback_errors!
-        raise PlaneError, "ncplane_putegc_yx(#{Util.egc_label(text)}) fallita (#{rc})#{egcpool_hint(ptr, text)}" if rc.negative?
+        raise PlaneError, "ncplane_putegc_yx(#{Util.egc_label(text)}) failed (#{rc})#{egcpool_hint(ptr, text)}" if rc.negative?
 
         rc
       end
@@ -2561,14 +2561,14 @@ module Notcurses
         # the pieces of width 0 are searched for in the rows, which the write passes to the C code: wrap_lines removes
         # the space where it wraps, and a mark that was joined to that space in the text starts the row on its own
         str, graphemes, = output_text!(ptr, text, "text", measure: false)
-        raise ArgumentError, "align = #{Util.shown(align)} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
+        raise ArgumentError, "align = #{Util.shown(align)} is not valid: use :left, :center or :right" unless TEXT_ALIGNS.include?(align)
 
         state = WriteState.new(ptr)
         rows, cols = state.dims
         row = (NilClass === y) ? state.cursor[0] : Util.integer!(y, "y", 0...rows)
         lines, plans = puttext_rows!(ptr, str, graphemes, cols)
         unless row + lines.size <= rows || state.scrolling?
-          raise PlaneError, "puttext: il testo occupa #{lines.size} righe, dalla riga #{row} ne restano #{rows - row}"
+          raise PlaneError, "puttext: the text takes #{lines.size} rows, but from row #{row} only #{rows - row} are left"
         end
 
         # more than one row can make the stdplane scroll, and the scroll runs a render: if the terminal has changed, the
@@ -2709,7 +2709,7 @@ module Notcurses
     def bchannel=(channel)
       Guard.run do
         value = Util.channel_value(channel)
-        raise ArgumentError, "l'alpha :highcontrast non è ammessa per lo sfondo" if Channel.new(value: value).alpha == :highcontrast
+        raise ArgumentError, "alpha :highcontrast is not allowed for the background" if Channel.new(value: value).alpha == :highcontrast
 
         FFI.ncplane_set_bchannel(to_ptr, value)
       end
@@ -2898,7 +2898,7 @@ module Notcurses
     def set_bg_alpha(alpha)
       Guard.run do
         value = Util.alpha_value(alpha)
-        raise ArgumentError, "l'alpha :highcontrast non è ammessa per lo sfondo" if value == FFI::NCALPHA_HIGHCONTRAST
+        raise ArgumentError, "alpha :highcontrast is not allowed for the background" if value == FFI::NCALPHA_HIGHCONTRAST
 
         Util.check!(FFI.ncplane_set_bg_alpha(to_ptr, value), PlaneError, "ncplane_set_bg_alpha")
         self
@@ -3076,7 +3076,7 @@ module Notcurses
         prows, pcols = dims
         Util.integer!(rows, "rows", 2..[prows - top, 2].max)
         Util.integer!(cols, "cols", 2..[pcols - left, 2].max)
-        raise ArgumentError, "il box #{rows}x#{cols} in (#{top}, #{left}) esce dal piano #{prows}x#{pcols}" if top + rows > prows || left + cols > pcols
+        raise ArgumentError, "the #{rows}x#{cols} box at (#{top}, #{left}) goes outside the #{prows}x#{pcols} plane" if top + rows > prows || left + cols > pcols
 
         ctl = box_ctlword(hide, gradient, corners)
         rc = with_box_cells(set, styles, channels) do |target, ul, ur, ll, lr, hl, vl|
@@ -3172,7 +3172,7 @@ module Notcurses
         to_ptr # a closed plane raises ClosedError before the errors about the arguments (ICH-789)
         text = Cell.egc!(egc)
         unless text.empty?
-          raise ArgumentError, "gradient: egc #{Util.egc_label(text)} deve essere largo 1 colonna" unless Notcurses.strwidth(text) == 1
+          raise ArgumentError, "gradient: egc #{Util.egc_label(text)} must be 1 column wide" unless Notcurses.strwidth(text) == 1
 
           single_egc!(to_ptr, text)
         end
@@ -3216,7 +3216,7 @@ module Notcurses
         corners = corner_values([ul, ur, ll, lr], 32)
         top, left, height, width = region!(y, x, rows, cols)
         corners_shape!(corners, height, width, rows_rule: false)
-        raise PlaneError, "gradient2x1 richiede un terminale UTF-8" unless @context.can_utf8?
+        raise PlaneError, "gradient2x1 requires a UTF-8 terminal" unless @context.can_utf8?
 
         ptr = to_ptr # the pointer after the user code (ICH-789)
         keep_glyphs_whole(ptr, top, left, height, width) do
@@ -3344,7 +3344,7 @@ module Notcurses
     # @raise [TypeError] if seconds is not a number
     # @raise [ClosedError] if the plane is closed
     def pulse(seconds, &block)
-      raise ArgumentError, "pulse richiede un blocco (restituisci :stop per fermare)" unless block
+      raise ArgumentError, "pulse requires a block (return :stop to stop)" unless block
 
       duration = fade_seconds!(seconds)
       fade_context do |fc|
@@ -3579,14 +3579,14 @@ module Notcurses
     def family_victims(widgets: true)
       Guard.run do
         ptr = to_ptr
-        raise PlaneError, "family_destroy: il piano non è posseduto dal wrapper" unless @owned
+        raise PlaneError, "family_destroy: the wrapper does not own the plane" unless @owned
 
         @context.check_not_in_callback!("Plane#family_destroy", PlaneError)
         victims = @context.tracked_planes.select do |plane|
           !plane.equal?(self) && FFI.ncplane_descendant_p(plane.address_ptr, ptr) != 0
         end
         if widgets && victims.any?(&:widget_plane?)
-          raise PlaneError, "family_destroy: un discendente è il piano di un widget aperto (chiudi prima il widget)"
+          raise PlaneError, "family_destroy: a descendant is the plane of an open widget (close the widget first)"
         end
 
         [ptr, victims]
@@ -3597,8 +3597,8 @@ module Notcurses
     # or to_ptr of a user object (ICH-789).
     def same_context_plane!(plane, name)
       Guard.run do
-        raise TypeError, "#{name} deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
-        raise ArgumentError, "#{name} appartiene a un altro contesto" unless Util.context_of(plane).equal?(@context)
+        raise TypeError, "#{name} must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
+        raise ArgumentError, "#{name} belongs to another context" unless Util.context_of(plane).equal?(@context)
 
         Util.ptr_of(plane, Plane, name)
       end
@@ -3617,7 +3617,7 @@ module Notcurses
       rows, cols = dims
       return if y.between?(0, rows - 1) && x.between?(0, cols - 1)
 
-      raise PlaneError, "cursore in (#{y}, #{x}) fuori dal piano #{rows}x#{cols}"
+      raise PlaneError, "cursor at (#{y}, #{x}) outside the #{rows}x#{cols} plane"
     end
 
     # Coordinates of a cell: nil = those of the cursor.
@@ -3627,7 +3627,7 @@ module Notcurses
       if NilClass === y || NilClass === x
         cy, cx = state.cursor
         # after an output that fills the row the cursor stays at x == columns
-        raise PlaneError, "il cursore (#{cy}, #{cx}) è oltre il bordo del piano" unless cy < rows && cx < cols
+        raise PlaneError, "the cursor (#{cy}, #{cx}) is past the edge of the plane" unless cy < rows && cx < cols
       end
       y = (NilClass === y) ? cy : Util.integer!(y, "y", 0...rows)
       x = (NilClass === x) ? cx : Util.integer!(x, "x", 0...cols)
@@ -3711,7 +3711,7 @@ module Notcurses
         # callback may have widened the plane again after a successful resize
         if back != 0 && dims == wider
           @context.raise_callback_errors!
-          raise PlaneError, "ncplane_resize fallita: il piano che ha fatto scroll è rimasto con una colonna in più " \
+          raise PlaneError, "ncplane_resize failed: the plane, which has scrolled, is left with one extra column " \
                             "(#{wider.join("x")})"
         end
         # the C function has moved to the last column a cursor that was at the end of the row (x == columns,
@@ -3803,7 +3803,7 @@ module Notcurses
     def unpooled_egc(ptr, y, x)
       st = internals(ptr)
       egc = FFI.ncplane_at_yx(ptr, y, x, nil, nil) if st && st[:sprite].null?
-      raise PlaneError, "ncplane_at_yx_cell(#{y}, #{x}) fallita" if egc.nil? || egc.null?
+      raise PlaneError, "ncplane_at_yx_cell(#{y}, #{x}) failed" if egc.nil? || egc.null?
 
       Util.take_string(egc).b # contents accumulates bytes, like nccell_extended_gcluster
     end
@@ -4415,9 +4415,9 @@ module Notcurses
       str = Util.string!(text, name)
       ascii = str.ascii_only?
       if (ascii ? str : str.b).match?(TEXT_SUSPECTS)
-        raise ArgumentError, "#{name} contiene un TAB: espandilo prima (per esempio con String#gsub)" if str.include?("\t")
-        raise ArgumentError, "#{name} contiene un carattere di controllo" if str.match?(/(?!\n)\p{Cc}/)
-        raise ArgumentError, "#{name} contiene U+2028 o U+2029, che notcurses tronca a un byte" if str.match?(/[\u2028\u2029]/)
+        raise ArgumentError, "#{name} contains a TAB: expand it first (for example with String#gsub)" if str.include?("\t")
+        raise ArgumentError, "#{name} contains a control character" if str.match?(/(?!\n)\p{Cc}/)
+        raise ArgumentError, "#{name} contains U+2028 or U+2029, which notcurses truncates to one byte" if str.match?(/[\u2028\u2029]/)
 
         graphemes ||= str.grapheme_clusters if str.match?(Util::REGIONAL_INDICATOR)
         Util.lone_regional_indicator!(str, name, graphemes)
@@ -4521,15 +4521,15 @@ module Notcurses
         off = 0
         read = nc_pieces(ptr, seg) do |piece, width|
           if width.zero?
-            raise ArgumentError, "#{name}: notcurses 3.0.18 scrive #{Util.egc_label(piece)} (in #{Util.egc_label(seg)}) " \
-                                 "come un carattere di larghezza zero, in una cella propria"
+            raise ArgumentError, "#{name}: notcurses 3.0.18 writes #{Util.egc_label(piece)} (in #{Util.egc_label(seg)}) " \
+                                 "as a zero-width character, in a cell of its own"
           end
 
           cols += width
           off += piece.bytesize
           break off if !single && off >= last
         end
-        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(seg)}" if read < (single ? seg.bytesize : last)
+        raise ArgumentError, "#{name}: notcurses does not accept #{Util.egc_label(seg)}" if read < (single ? seg.bytesize : last)
 
         columns[seg] = cols if single
       end
@@ -4569,8 +4569,8 @@ module Notcurses
         cut = egc_window_end(str, off)
         len = load_piece(target, cell, buf, off, cut)
         if cut && len == cut - off && !piece_ends_at?(target, str, off, cut)
-          raise ArgumentError, "un carattere di #{Util::MAX_EGC_BYTES + 1} byte o più, che comincia con " \
-                               "#{str.byteslice(off, 16).scrub("").inspect}, non entra nell'egcpool di notcurses (16 MiB)"
+          raise ArgumentError, "a character of #{Util::MAX_EGC_BYTES + 1} bytes or more, which starts with " \
+                               "#{str.byteslice(off, 16).scrub("").inspect}, does not fit in the egcpool of notcurses (16 MiB)"
         end
         unless len.positive?
           break unless target.equal?(ptr) && str.bytesize - off > 4
@@ -4685,7 +4685,7 @@ module Notcurses
     def narrow_plane_text!(str, graphemes)
       return unless (graphemes || str.each_char).any? { |g| Util.segments_width(g, [g]) > 1 }
 
-      raise PlaneError, "un carattere largo 2 colonne non entra in un piano largo 1"
+      raise PlaneError, "a character of width 2 does not fit in a plane of width 1"
     end
 
     # Writes str, already checked by output_text!, like {#putstr}. plan is the
@@ -4704,7 +4704,7 @@ module Notcurses
       # an x: that is not an Integer is rejected here, with the error of coord!: the prediction of the newline would
       # take it for the cursor, and the stdplane would do the render before the rejection. Integer === and NilClass ===:
       # after the pointer has been read no code of x runs (ICH-773)
-      raise TypeError, "x deve essere Integer, non #{Util.class_name(x)}" unless NilClass === x || Integer === x
+      raise TypeError, "x must be Integer, not #{Util.class_name(x)}" unless NilClass === x || Integer === x
 
       # with align: the text starts from a column where it fits, not from the cursor: if it is not wider than the plane
       # it does not wrap and the render is not needed (ICH-622). If it is wider, text_target! rejects it, but after the
@@ -4741,7 +4741,7 @@ module Notcurses
         @context.raise_callback_errors!
         written += rc.abs
         if rc != widths[i]
-          raise PlaneError, "putstr: notcurses ha scritto #{written} colonne su #{total}#{egcpool_hint(ptr, seg, rc.abs)}"
+          raise PlaneError, "putstr: notcurses wrote #{written} of #{total} columns#{egcpool_hint(ptr, seg, rc.abs)}"
         end
 
         state.advance!(sy, sx, widths[i]) if i < last
@@ -4870,7 +4870,7 @@ module Notcurses
       return "" unless stop && stop.bytesize > 4
 
       cell = FFI::NcCell.new
-      FFI.nccell_load(ptr, cell, stop).positive? ? "" : ": l'egcpool del piano (16 MiB) non ha spazio per #{Util.egc_label(stop)}"
+      FFI.nccell_load(ptr, cell, stop).positive? ? "" : ": the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(stop)}"
     ensure
       FFI.nccell_release(ptr, cell) if cell
     end
@@ -4889,30 +4889,30 @@ module Notcurses
       # NilClass === and not nil?: the pointer has already been read, and nil? would be user code (ICH-780)
       row = (NilClass === y) ? state.cursor[0] : coord!(y, "y", rows)
       col = if align
-        raise ArgumentError, "align = #{Util.shown(align)} non valido: usa :left, :center o :right" unless TEXT_ALIGNS.include?(align)
-        raise ArgumentError, 'align: non ammette "\n"' if newline
-        raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+        raise ArgumentError, "align = #{Util.shown(align)} is not valid: use :left, :center or :right" unless TEXT_ALIGNS.include?(align)
+        raise ArgumentError, 'align: does not allow "\n"' if newline
+        raise PlaneError, "the text (#{total} columns) is wider than the plane (#{cols})" if total > cols
 
         FFI.notcurses_align(cols, Util.placement_align_value(align), total) # like halign, without rereading the columns
       else
         (NilClass === x) ? state.cursor[1] : coord!(x, "x", cols)
       end
-      raise PlaneError, '"\n" richiede un piano che scorre (scrolling = true)' if newline && !state.scrolling?
+      raise PlaneError, '"\n" requires a plane that scrolls (scrolling = true)' if newline && !state.scrolling?
 
       if total > cols && (width = yield) > cols
-        raise PlaneError, "un carattere largo #{width} non entra nel piano largo #{cols}"
+        raise PlaneError, "a character of width #{width} does not fit in the plane of width #{cols}"
       end
 
       explicit_x = !(NilClass === x && NilClass === align)
       if explicit_x && col + total > cols && (width = yield) + col > cols
-        raise PlaneError, "il carattere largo #{width} non entra nella riga dalla colonna #{col}"
+        raise PlaneError, "the character of width #{width} does not fit in the row from column #{col}"
       end
       if (col >= cols || col + total > cols) && (stained || state.fixed?)
-        raise PlaneError, "il testo (#{total} colonne) non entra nella riga dalla colonna #{col} (piano largo #{cols})"
+        raise PlaneError, "the text (#{total} columns) does not fit in the row from column #{col} (plane width #{cols})"
       end
       return [(NilClass === y) ? -1 : row, explicit_x ? col : -1] unless stained
 
-      raise ArgumentError, 'stained: non ammette "\n"' if newline
+      raise ArgumentError, 'stained: does not allow "\n"' if newline
 
       cy, cx = state.cursor
       unless row == cy && col == cx
@@ -4949,7 +4949,7 @@ module Notcurses
       end
 
       text, graphemes = Cell.egc_with_graphemes!(egc, "egc")
-      raise ArgumentError, "egc vuoto: serve un carattere" if text.empty?
+      raise ArgumentError, "empty egc: a character is required" if text.empty?
 
       # a printable ASCII character: nothing to check, 1 column wide
       ascii = text.match?(PRINTABLE_ASCII_CHAR)
@@ -4978,7 +4978,7 @@ module Notcurses
       return cols if read == text.bytesize && pieces == 1
 
       spare = spare_plane(ptr) # the pieces of the message do not make the egcpool of ptr grow
-      raise Cell.split_error(spare, text) || CellError.new("notcurses non legge #{Util.egc_label(text)} come un solo carattere")
+      raise Cell.split_error(spare, text) || CellError.new("notcurses does not read #{Util.egc_label(text)} as a single character")
     ensure
       FFI.ncplane_destroy(spare) if spare
     end
@@ -5012,7 +5012,7 @@ module Notcurses
     # the empty pool of {#nc_pieces}) or finds no room in the egcpool.
     def unloadable_cell!(ptr, cell)
       single_egc!(ptr, cell.egc)
-      raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{Util.egc_label(cell.egc)}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(cell.egc)}"
     end
 
     # Rehearses the write of the block on a copy of the plane and raises
@@ -5057,7 +5057,7 @@ module Notcurses
       end
       return unless rc.negative?
 
-      raise PlaneError, "l'egcpool del piano (16 MiB) non ha spazio per #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
     # Rows of {#puttext} for a width of cols columns and, for each one, the
@@ -5080,7 +5080,7 @@ module Notcurses
         end
         [line_graphemes, columns]
       end
-      raise PlaneError, "puttext: #{too_wide.inspect} è più largo del piano (#{cols} colonne)" if too_wide
+      raise PlaneError, "puttext: #{too_wide.inspect} is wider than the plane (#{cols} columns)" if too_wide
 
       plans = lines.zip(measured).map do |line, (line_graphemes, columns)|
         next if line.empty?
@@ -5089,7 +5089,7 @@ module Notcurses
         # wrap_lines measures the whole word, the write measures the pieces of text_plan: for a few Unicode texts the
         # second measurement is wider, and the rejection by text_target! would come after the previous rows
         total = plan[2].sum
-        raise PlaneError, "il testo (#{total} colonne) è più largo del piano (#{cols})" if total > cols
+        raise PlaneError, "the text (#{total} columns) is wider than the plane (#{cols})" if total > cols
 
         plan
       end
@@ -5160,8 +5160,8 @@ module Notcurses
         cols = printable ? 1 : Util.segments_width(text, [text])
         cell = Cell.from_c(text, FFI.ncplane_styles(ptr), FFI.ncplane_channels(ptr), cols)
       end
-      raise TypeError, "cell deve essere Notcurses::Cell o String, non #{Util.class_name(cell)}" unless Cell === cell
-      raise ArgumentError, "il carattere #{Util.egc_label(cell.egc)} deve essere largo 1 colonna" unless cell.width == 1
+      raise TypeError, "cell must be Notcurses::Cell or String, not #{Util.class_name(cell)}" unless Cell === cell
+      raise ArgumentError, "the character #{Util.egc_label(cell.egc)} must be 1 column wide" unless cell.width == 1
 
       cell
     end
@@ -5178,7 +5178,7 @@ module Notcurses
     def interp_channels!(from, to)
       # NilClass === and not nil?: the pointer has already been read (ICH-780)
       return [nil, nil] if NilClass === from && NilClass === to
-      raise ArgumentError, "from: e to: vanno dati insieme" if NilClass === from || NilClass === to
+      raise ArgumentError, "from: and to: must be given together" if NilClass === from || NilClass === to
 
       [Util.channels_value(from, "from"), Util.channels_value(to, "to")]
     end
@@ -5200,19 +5200,19 @@ module Notcurses
         (bits == 64) ? Util.channels_value(c, CORNERS[i]) : Util.channel_value(c, CORNERS[i])
       end
       if bits == 64
-        gradient_channels!(values.map { |v| v >> 32 }, "primo piano")
-        gradient_channels!(values.map { |v| v & 0xffff_ffff }, "sfondo")
+        gradient_channels!(values.map { |v| v >> 32 }, "foreground")
+        gradient_channels!(values.map { |v| v & 0xffff_ffff }, "background")
       else
-        gradient_channels!(values, "canale")
+        gradient_channels!(values, "channel")
       end
       values
     end
 
     def gradient_channels!(values, which)
       chans = values.map { |v| Channel.new(value: v) }
-      raise ArgumentError, "#{which}: o tutti gli angoli hanno il colore di default o nessuno" if chans.map(&:default?).uniq.size > 1
-      raise ArgumentError, "#{which}: gli angoli devono avere lo stesso alpha" if chans.map(&:alpha).uniq.size > 1
-      raise ArgumentError, "#{which}: i colori di palette non si possono sfumare" if chans.any?(&:palindex?)
+      raise ArgumentError, "#{which}: either all the corners have the default color or none of them" if chans.map(&:default?).uniq.size > 1
+      raise ArgumentError, "#{which}: the corners must have the same alpha" if chans.map(&:alpha).uniq.size > 1
+      raise ArgumentError, "#{which}: a gradient cannot use palette colors" if chans.any?(&:palindex?)
     end
 
     # Constraints of the C code on the corners of an area of one row or one
@@ -5220,11 +5220,11 @@ module Notcurses
     def corners_shape!(corners, rows, cols, rows_rule:)
       ul, ur, ll, lr = corners
       if rows_rule && rows == 1 && cols == 1
-        raise ArgumentError, "in un'area 1x1 i quattro angoli devono essere uguali" unless corners.uniq.size == 1
+        raise ArgumentError, "in a 1x1 area the four corners must be equal" unless corners.uniq.size == 1
       elsif rows_rule && rows == 1
-        raise ArgumentError, "con una sola riga servono ul == ll e ur == lr" unless ul == ll && ur == lr
+        raise ArgumentError, "a single row requires ul == ll and ur == lr" unless ul == ll && ur == lr
       elsif cols == 1
-        raise ArgumentError, "con una sola colonna servono ul == ur e ll == lr" unless ul == ur && ll == lr
+        raise ArgumentError, "a single column requires ul == ur and ll == lr" unless ul == ur && ll == lr
       end
     end
 
@@ -5237,7 +5237,7 @@ module Notcurses
 
     def box_side!(side, name)
       found = (Symbol === side) ? BOX_SIDES[side] : nil
-      raise ArgumentError, "#{name}: lato #{Util.shown(side)} non valido: usa :top, :right, :bottom o :left" unless found
+      raise ArgumentError, "#{name}: side #{Util.shown(side)} is not valid: use :top, :right, :bottom or :left" unless found
 
       found
     end
@@ -5255,27 +5255,27 @@ module Notcurses
           with_named_box(to_ptr, set, mask, chans, &block)
         when String
           glyphs = Util.string!(set, "set").grapheme_clusters
-          raise ArgumentError, "set: servono 6 caratteri (ul ur ll lr hl vl), non #{glyphs.size}" unless glyphs.size == 6
+          raise ArgumentError, "set: 6 characters are required (ul ur ll lr hl vl), not #{glyphs.size}" unless glyphs.size == 6
 
           cells = glyphs.map { |g| Cell.new(egc: g, styles: styles, channels: channels) }
           box_cells(to_ptr, cells, &block)
         when Array
           cells = Util.array!(set, "set")
-          raise ArgumentError, "set: servono 6 Notcurses::Cell (ul ur ll lr hl vl)" unless cells.size == 6 && cells.all?(Cell)
+          raise ArgumentError, "set: 6 Notcurses::Cell are required (ul ur ll lr hl vl)" unless cells.size == 6 && cells.all?(Cell)
           unless Util.styles_value(styles).zero? && Util.channels_value(channels).zero?
-            raise ArgumentError, "styles: e channels: non si usano con 6 Cell (ogni Cell ha i suoi)"
+            raise ArgumentError, "styles: and channels: cannot be used with 6 Cells (each Cell has its own)"
           end
 
           cells = cells.map { |c| Cell.own!(c) }
           box_cells(to_ptr, cells, &block)
-        else raise TypeError, "set deve essere Symbol, String o Array di Cell, non #{Util.class_name(set)}"
+        else raise TypeError, "set must be Symbol, String or Array of Cell, not #{Util.class_name(set)}"
         end
       end
     end
 
     def box_cells(ptr, cells)
       wide = cells.find { |c| c.width != 1 }
-      raise ArgumentError, "i glifi del box devono essere larghi 1 colonna: #{Util.egc_label(wide.egc)}" if wide
+      raise ArgumentError, "the glyphs of the box must be 1 column wide: #{Util.egc_label(wide.egc)}" if wide
 
       with_nccells(ptr, cells) do |*ncs|
         rehearse!(ptr, *cells.map(&:egc)) { |copy| yield(copy, *ncs) }
@@ -5291,9 +5291,9 @@ module Notcurses
       when :rounded then FFI.nccells_rounded_box(ptr, mask, chans, *ncs)
       when :double then FFI.nccells_double_box(ptr, mask, chans, *ncs)
       when :ascii then FFI.nccells_ascii_box(ptr, mask, chans, *ncs)
-      else raise ArgumentError, "set = #{Util.shown(set)} non valido: usa #{BOX_SETS.map(&:inspect).join(", ")}, una String o 6 Cell"
+      else raise ArgumentError, "set = #{Util.shown(set)} is not valid: use #{BOX_SETS.map(&:inspect).join(", ")}, a String or 6 Cells"
       end
-      raise CellError, "nccells_#{set}_box fallita" if rc.negative?
+      raise CellError, "nccells_#{set}_box failed" if rc.negative?
 
       yield(ptr, *ncs) # the glyphs of the sets have at most 3 bytes: they do not go through the egcpool, no rehearsal
     ensure
@@ -5302,7 +5302,7 @@ module Notcurses
 
     def fade_seconds!(seconds)
       value = Util.float!(seconds, "seconds")
-      raise ArgumentError, "seconds = #{Util.shown(seconds)} deve essere > 0" unless value.positive?
+      raise ArgumentError, "seconds = #{Util.shown(seconds)} must be > 0" unless value.positive?
 
       value
     end
@@ -5410,9 +5410,9 @@ module Notcurses
         # method, and does not call to_ptr of the plane (ICH-789)
         ptr = Util.ptr_of(plane, Plane, "plane")
         raw = Plane.instance_method(:fade_setup_ptr).bind_call(plane, ptr)
-        raise TypeError, "ncfadectx_setup: #{Util.class_name(raw)} non è ::FFI::Pointer" unless ::FFI::Pointer === raw
+        raise TypeError, "ncfadectx_setup: #{Util.class_name(raw)} is not a ::FFI::Pointer" unless ::FFI::Pointer === raw
         if ::FFI::Pointer.instance_method(:null?).bind_call(raw)
-          raise PlaneError, "ncfadectx_setup ha restituito NULL: il terminale non permette le dissolvenze"
+          raise PlaneError, "ncfadectx_setup returned NULL: the terminal does not allow fades"
         end
 
         @ptr = ::FFI::AutoPointer.new(raw, RELEASER)

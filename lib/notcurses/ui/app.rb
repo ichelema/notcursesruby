@@ -171,7 +171,7 @@ module Notcurses
       # @raise [Exception] the exception of a handler, of a component, of a
       #   timer, of a block of {#post}, of a task or of a job of {#background}
       def run(no_flow_control: false, no_linesigs: false, max_fps: 60)
-        raise ClosedError, "Notcurses::UI::App: applicazione già chiusa" if closed?
+        raise ClosedError, "Notcurses::UI::App: application already closed" if closed?
 
         super
       end
@@ -216,13 +216,13 @@ module Notcurses
       # @raise [ClosedError] if the component is closed
       def focus(component)
         unless component.nil?
-          raise TypeError, "component deve essere Notcurses::UI::Component, non #{component.class}" unless component.is_a?(Component)
+          raise TypeError, "component must be Notcurses::UI::Component, not #{component.class}" unless component.is_a?(Component)
 
           component.to_ptr
-          raise ArgumentError, "il componente è di un'altra App" unless component.app.equal?(self)
-          raise ArgumentError, "#{component.class.name} non può avere il focus" unless component.focusable?
-          raise ArgumentError, "il componente non è visibile" unless component.visible?
-          raise ArgumentError, "il componente è fuori dalla finestra modale aperta" unless inside?(component, active_root)
+          raise ArgumentError, "the component belongs to another App" unless component.app.equal?(self)
+          raise ArgumentError, "#{component.class.name} cannot have the focus" unless component.focusable?
+          raise ArgumentError, "the component is not visible" unless component.visible?
+          raise ArgumentError, "the component is outside the open modal window" unless inside?(component, active_root)
         end
         @lost_focus = nil # an explicit choice, even nil, takes precedence over the one to restore
         @focus_off = component.nil?

@@ -32,15 +32,15 @@ RSpec.describe Notcurses::UI::EventLoop do
     expect(thread.status).to eq("sleep")
   end
 
-  context "con un contesto notcurses" do
-    include_context "con un contesto notcurses"
+  context "with a notcurses context" do
+    include_context "with a notcurses context"
 
-    it "new controlla il contesto" do
+    it "new checks the context" do
       expect { described_class.new(:nc) }.to raise_error(TypeError)
       expect(described_class.new(nc).context).to equal(nc)
     end
 
-    it "run rende all'avvio e una volta per ogni giro con lavoro; un blocco di post ferma il ciclo" do
+    it "run renders at the start and once for each iteration with work; a post block stops the loop" do
       ev = new_loop
       calls = []
       ev.post { calls << 1 }
@@ -55,7 +55,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(ev).not_to be_running
     end
 
-    it "post da un altro thread sveglia il ciclo, e il blocco gira nel thread del ciclo" do
+    it "post from another thread wakes up the loop, and the block runs in the thread of the loop" do
       ev = new_loop
       seen = []
       waker = Thread.new do
@@ -72,7 +72,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       waker.join
     end
 
-    it "stop e post funzionano da un altro thread e da un gestore trap" do
+    it "stop and post work from another thread and from a trap handler" do
       ev = new_loop
       Thread.new {
         sleep 0.05
@@ -97,8 +97,8 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
 
     # ICH-231: optional limit of the queue of post.
-    context "con queue_limit" do
-      it "new controlla queue_limit: nil o un Integer da 1 a 2**31 - 1" do
+    context "with queue_limit" do
+      it "new checks queue_limit: nil or an Integer from 1 to 2**31 - 1" do
         expect(described_class.new(nc, queue_limit: nil)).to be_a(described_class)
         expect(described_class.new(nc, queue_limit: 1)).to be_a(described_class)
         expect(described_class.new(nc, queue_limit: 2**31 - 1)).to be_a(described_class)
@@ -110,7 +110,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         expect { described_class.new(nc, queue_limit: -1) }.to raise_error(ArgumentError, /queue_limit/)
       end
 
-      it "un produttore più veloce del ciclo resta entro il limite, senza perdere blocchi, nell'ordine di arrivo" do
+      it "a producer faster than the loop stays within the limit, without losing blocks, in order of arrival" do
         ev = new_loop(queue_limit: 2)
         got = []
         queued = [] # blocks in the queue, at most, when a block runs
@@ -135,7 +135,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         producer&.kill&.join
       end
 
-      it "senza limite try_post accoda sempre e restituisce true" do
+      it "without a limit try_post always queues and returns true" do
         ev = new_loop
         log = []
         3.times { |i| expect(ev.try_post { log << i }).to be(true) }
@@ -144,7 +144,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         expect(log).to eq([0, 1, 2])
       end
 
-      it "fuori da run un altro thread con la coda piena attende il run successivo" do
+      it "outside run another thread with the queue full waits for the next run" do
         ev = new_loop(queue_limit: 1)
         log = []
         ev.post { log << :primo }
@@ -163,7 +163,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         waiter&.kill&.join
       end
 
-      it "un produttore fermato con kill mentre attende non toglie posti alla coda" do
+      it "a producer stopped with kill while it waits does not take places away from the queue" do
         ev = new_loop(queue_limit: 1)
         results = []
         ev.post do
@@ -181,7 +181,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         producer&.kill&.join
       end
 
-      it "dopo i post oltre il limite del thread del ciclo la coda torna al limite" do
+      it "after the posts beyond the limit from the thread of the loop the queue returns to the limit" do
         ev = new_loop(queue_limit: 2)
         results = []
         ev.post do
@@ -197,7 +197,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
 
       # A post that waits in the thread of the loop would hang the process: the case runs in a child.
-      it "dal thread del ciclo, anche da un trap, post con la coda piena accoda oltre il limite e non attende" do
+      it "from the thread of the loop, also from a trap, post with the queue full queues beyond the limit and does not wait" do
         script = <<~RUBY
           require "notcurses"
           opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
@@ -236,19 +236,19 @@ RSpec.describe Notcurses::UI::EventLoop do
             ev.post { log << :dopo }
             ev.post { ev.stop }
             ev.run
-            $stdout.write("dopo: \#{log.inspect}\\n")
+            $stdout.write("after: \#{log.inspect}\\n")
           end
         RUBY
         output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
         expect(timed_out).to be(false), output
         expect(status).to be_success, output
         expect(output).to eq("run: [:a, :b, :trap, :c] try_post=false\n" \
-                             "dopo: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
+                             "after: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
       end
 
       # Inside a trap Ruby defers the other signals: a post that waits there does not stop even with Ctrl+C. The case
       # runs in a child.
-      it "in un trap fuori dal thread del ciclo post con la coda piena accoda oltre il limite e non attende" do
+      it "in a trap outside the thread of the loop post with the queue full queues beyond the limit and does not wait" do
         script = <<~RUBY
           require "notcurses"
           clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
@@ -268,7 +268,7 @@ RSpec.describe Notcurses::UI::EventLoop do
             ev.after(5) { ev.stop && log << :timeout }
             ev.every(0.01) { ev.stop if log.size == 2 }
             ev.run
-            $stdout.write("prima di run: \#{log.inspect} \#{ev.try_post { nil }} \#{ev.try_post { nil }}\\n")
+            $stdout.write("before run: \#{log.inspect} \#{ev.try_post { nil }} \#{ev.try_post { nil }}\\n")
 
             # run in another thread, stopped in a block
             ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
@@ -290,7 +290,7 @@ RSpec.describe Notcurses::UI::EventLoop do
             end
             Process.kill("USR1", Process.pid)
             sleep 0.01 until done
-            $stdout.write("trap tornato con il ciclo fermo: \#{runner.alive? && release.num_waiting == 1}\\n")
+            $stdout.write("trap returned with the loop stopped: \#{runner.alive? && release.num_waiting == 1}\\n")
             # outside the trap the main thread still waits
             Thread.new do
               sleep 0.3
@@ -298,7 +298,7 @@ RSpec.describe Notcurses::UI::EventLoop do
             end
             t0 = clock.call
             ev.post { ev.stop }
-            $stdout.write("attesa fuori dal trap: \#{clock.call - t0 >= 0.2}\\n")
+            $stdout.write("wait outside the trap: \#{clock.call - t0 >= 0.2}\\n")
             runner.join(5)
             $stdout.write("\#{log.inspect}\\n")
           end
@@ -306,15 +306,15 @@ RSpec.describe Notcurses::UI::EventLoop do
         output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
         expect(timed_out).to be(false), output
         expect(status).to be_success, output
-        expect(output).to eq("prima di run: [:primo, :trap] true false\n" \
-                             "trap tornato con il ciclo fermo: true\n" \
-                             "attesa fuori dal trap: true\n" \
+        expect(output).to eq("before run: [:primo, :trap] true false\n" \
+                             "trap returned with the loop stopped: true\n" \
+                             "wait outside the trap: true\n" \
                              "[:occupato, :pieno, :trap]\n")
       end
 
       # There is a single delivery thread for the jobs per process: if it stays stopped in the post of a full loop, in
       # the process of rspec it would block the background specs that follow. The case runs in a child.
-      it "il risultato di un job entra anche nella coda piena di un ciclo fermo, e i job degli altri cicli arrivano" do
+      it "the result of a job enters even the full queue of a stopped loop, and the jobs of the other loops arrive" do
         script = <<~RUBY
           require "notcurses"
           module Twice
@@ -353,7 +353,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
 
       # A try_post that waits in the trap would hang the process: the case runs in a child.
-      it "try_post da un trap con la coda piena restituisce false senza attendere" do
+      it "try_post from a trap with the queue full returns false without waiting" do
         script = <<~RUBY
           require "notcurses"
           opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
@@ -374,7 +374,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "stop non consegna altri eventi: un blocco arrivato insieme allo stop resta per il run successivo" do
+    it "stop does not deliver other events: a block that arrived together with the stop stays for the next run" do
       ev = new_loop
       log = []
       ev.post do
@@ -388,7 +388,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(log).to eq([:dopo])
     end
 
-    it "un stop chiesto quando run non gira vale per il run successivo" do
+    it "a stop requested when run is not running applies to the next run" do
       ev = new_loop
       ran = false
       ev.stop
@@ -400,7 +400,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(ran).to be(true)
     end
 
-    it "i timer scattano per scadenza, anche se il ciclo arriva in ritardo" do
+    it "the timers fire in order of deadline, even if the loop arrives late" do
       ev = new_loop
       log = []
       ev.after(0.06) { log << :c }
@@ -412,7 +412,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(log).to eq(%i[a b c])
     end
 
-    it "every ripete il blocco finché cancel lo ferma; un timer fermato non scatta" do
+    it "every repeats the block until cancel stops it; a stopped timer does not fire" do
       ev = new_loop
       log = []
       never = ev.after(0.03) { log << :never }
@@ -432,23 +432,23 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(never).not_to be_active
     end
 
-    it "inspect di un Timer mostra il tipo e se è fermo" do
+    it "inspect of a Timer shows the type and whether it is stopped" do
       ev = new_loop
       once = ev.after(1) { nil }
       every = ev.every(0.5) { nil }
-      expect(once.inspect).to eq("#<Notcurses::UI::Timer una volta>")
-      expect(every.inspect).to eq("#<Notcurses::UI::Timer ogni 0.5s>")
+      expect(once.inspect).to eq("#<Notcurses::UI::Timer once>")
+      expect(every.inspect).to eq("#<Notcurses::UI::Timer every 0.5s>")
       every.cancel
-      expect(every.inspect).to eq("#<Notcurses::UI::Timer ogni 0.5s (fermo)>")
+      expect(every.inspect).to eq("#<Notcurses::UI::Timer every 0.5s (stopped)>")
     end
 
-    it "run restituisce :interrupt se un blocco solleva Interrupt" do
+    it "run returns :interrupt if a block raises Interrupt" do
       ev = new_loop
       ev.post { raise Interrupt }
       expect(run_loop(ev)).to eq(:interrupt)
     end
 
-    it "un timer di after diventa inattivo prima del blocco; a pari scadenza vale l'ordine di creazione" do
+    it "an after timer becomes inactive before the block; with the same deadline the order of creation applies" do
       ev = new_loop
       log = []
       timer = ev.after(0) { |t| log << [:primo, t.active?] }
@@ -461,7 +461,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(timer).not_to be_active
     end
 
-    it "every non recupera le esecuzioni perse dopo un ritardo" do
+    it "every does not make up for the runs lost after a delay" do
       ev = new_loop
       times = []
       ev.every(0.01) do |timer|
@@ -476,14 +476,14 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(times[2] - times[1]).to be >= 0.005 # no catch-up: no burst after the delay
     end
 
-    it "un timer every il cui blocco solleva resta programmato per il run successivo" do
+    it "an every timer whose block raises stays scheduled for the next run" do
       ev = new_loop
       calls = 0
       timer = ev.every(0.01) do
         calls += 1
-        raise "errore temporaneo" if calls == 2
+        raise "temporary error" if calls == 2
       end
-      expect { ev.run }.to raise_error(RuntimeError, "errore temporaneo")
+      expect { ev.run }.to raise_error(RuntimeError, "temporary error")
       expect(calls).to eq(2)
       expect(timer).to be_active
       ev.after(0.1) { ev.stop }
@@ -492,28 +492,28 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(timer).to be_active
     end
 
-    it "un timer every che si cancella e poi solleva resta fermo; un timer after che solleva non riparte" do
+    it "an every timer that cancels itself and then raises stays stopped; an after timer that raises does not start again" do
       ev = new_loop
       calls = 0
       timer = ev.every(0.01) do |t|
         calls += 1
         t.cancel
-        raise "errore definitivo"
+        raise "permanent error"
       end
-      expect { ev.run }.to raise_error(RuntimeError, "errore definitivo")
+      expect { ev.run }.to raise_error(RuntimeError, "permanent error")
       expect(timer).not_to be_active
       once = ev.after(0) do
         calls += 10
-        raise "una volta"
+        raise "once"
       end
-      expect { ev.run }.to raise_error(RuntimeError, "una volta")
+      expect { ev.run }.to raise_error(RuntimeError, "once")
       expect(once).not_to be_active
       ev.after(0.05) { ev.stop }
       expect(run_loop(ev)).to eq(:stop)
       expect(calls).to eq(11)
     end
 
-    it "un ritardo enorme non fa sollevare IO.select: il timer resta attivo e non scatta" do
+    it "a huge delay does not make IO.select raise: the timer stays active and does not fire" do
       [[:after, 1e20], [:after, Float::MAX], [:every, 1e20]].each do |kind, seconds|
         ev = described_class.new(nc) # without new_loop: its 5 s timer would be the first deadline
         fired = false
@@ -529,7 +529,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un blocco che si ripubblica non ferma il ciclo: ogni giro esegue solo i blocchi già in coda" do
+    it "a block that posts itself again does not stop the loop: each iteration runs only the blocks already in the queue" do
       ev = new_loop
       count = 0
       repost = lambda do
@@ -542,7 +542,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(count).to be > 1
     end
 
-    it "valida gli argomenti" do
+    it "validates the arguments" do
       ev = described_class.new(nc)
       expect { ev.post }.to raise_error(ArgumentError)
       expect { ev.after(1) }.to raise_error(ArgumentError)
@@ -563,17 +563,17 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
 
     # ICH-789: key_id shows the original String in the message without calling its inspect.
-    it "on_key mostra la String originale senza chiamarne inspect (ICH-789)" do
+    it "on_key shows the original String without calling its inspect (ICH-789)" do
       ev = described_class.new(nc)
       key = +"ab"
       key.instance_variable_set(:@seen, [])
       key.singleton_class.module_eval("def inspect\n  @seen << :inspect\n  super\nend", __FILE__, __LINE__)
       expect { ev.on_key(key) {} }
-        .to raise_error(ArgumentError, 'key = "ab": serve un solo carattere (un codepoint)')
+        .to raise_error(ArgumentError, 'key = "ab": it must be a single character (one codepoint)')
       expect(key.instance_variable_get(:@seen)).to be_empty
     end
 
-    it "un'eccezione di un blocco esce da run, che ripristina i trap e chiude il pipe" do
+    it "an exception of a block comes out of run, which restores the traps and closes the pipe" do
       mine = {"WINCH" => proc {}, "CONT" => proc {}}
       old = mine.to_h { |sig, handler| [sig, Signal.trap(sig, handler)] }
       ev = new_loop
@@ -599,19 +599,19 @@ RSpec.describe Notcurses::UI::EventLoop do
     # The stubs avoid touching the terminal of whoever runs the suite. The
     # context of these examples discards the input (drain_input): run does not
     # read the keys.
-    it "un errore del ripristino del terminale non sostituisce l'eccezione di un handler; ISIG si riattiva comunque" do
+    it "an error in the restore of the terminal does not replace the exception of a handler; ISIG is turned back on anyway" do
       allow(nc).to receive_messages(flow_control_disable: true, linesigs?: true, linesigs_disable: nc)
-      allow(nc).to receive(:flow_control_enable).and_raise(Notcurses::ContextError, "tcsetattr fallita")
+      allow(nc).to receive(:flow_control_enable).and_raise(Notcurses::ContextError, "tcsetattr failed")
       expect(nc).to receive(:linesigs_enable).twice.and_return(nc)
       ev = new_loop
       ev.post { raise ArgumentError, "boom" }
       expect { ev.run(no_flow_control: true, no_linesigs: true) }.to raise_error(ArgumentError, "boom")
       ev.post { ev.stop }
-      expect { ev.run(no_flow_control: true, no_linesigs: true) }.to raise_error(Notcurses::ContextError, "tcsetattr fallita")
+      expect { ev.run(no_flow_control: true, no_linesigs: true) }.to raise_error(Notcurses::ContextError, "tcsetattr failed")
       expect(ev).not_to be_running
     end
 
-    it "con ISIG già spento prima di run, no_linesigs non lo tocca" do
+    it "with ISIG already off before run, no_linesigs does not touch it" do
       allow(nc).to receive(:linesigs?).and_return(false)
       expect(nc).not_to receive(:linesigs_disable)
       expect(nc).not_to receive(:linesigs_enable)
@@ -621,7 +621,7 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
 
     # notcurses discards the keys without queuing them: only notcurses can raise the signal.
-    it "con drain_input run lascia a notcurses i segnali dei tasti" do
+    it "with drain_input run leaves the signals of the keys to notcurses" do
       allow(nc).to receive(:linesigs?).and_return(true)
       expect(nc).not_to receive(:linesigs_disable)
       expect(nc).not_to receive(:isig_enable)
@@ -640,7 +640,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       writer&.close
     end
 
-    it "con un contesto che legge i tasti run toglie i loro segnali a notcurses e rimette ISIG con isig_enable" do
+    it "with a context that reads the keys run takes their signals away from notcurses and restores ISIG with isig_enable" do
       reading_input do
         # the C code does not touch the terminal of whoever runs the tests; the wrapper keeps the state of the flag
         allow(Notcurses::FFI).to receive(:notcurses_linesigs_enable).and_return(0)
@@ -663,19 +663,19 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "senza no_linesigs run riaccende ISIG subito; se non ci riesce, ritenta alla fine" do
+    it "without no_linesigs run turns ISIG back on at once; if it cannot, it tries again at the end" do
       reading_input do
         allow(nc).to receive_messages(linesigs?: true, linesigs_flag?: true, linesigs_disable: nc)
         calls = 0
         allow(nc).to receive(:isig_enable) do
           calls += 1
-          raise Notcurses::ContextError, "tcsetattr fallita" if calls == 1
+          raise Notcurses::ContextError, "tcsetattr failed" if calls == 1
 
           nc
         end
         expect(nc).not_to receive(:linesigs_enable)
         ev = new_loop
-        expect { ev.run }.to raise_error(Notcurses::ContextError, "tcsetattr fallita")
+        expect { ev.run }.to raise_error(Notcurses::ContextError, "tcsetattr failed")
         expect(calls).to eq(2)
         ev.post { ev.stop }
         expect(ev.run).to eq(:stop)
@@ -683,18 +683,18 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "senza ISIG noto no_linesigs solleva ContextError, e run senza opzioni gira lo stesso" do
+    it "without a known ISIG no_linesigs raises ContextError, and run without options works anyway" do
       reading_input do
         stub_const("Notcurses::FFI::ISIG", nil)
         expect(nc).not_to receive(:linesigs_disable) # without ISIG run cannot restore it: notcurses keeps the signals
         ev = new_loop
-        expect { ev.run(no_linesigs: true) }.to raise_error(Notcurses::ContextError, /ISIG non noto/)
+        expect { ev.run(no_linesigs: true) }.to raise_error(Notcurses::ContextError, /ISIG is not known/)
         ev.post { ev.stop }
         expect(ev.run).to eq(:stop)
       end
     end
 
-    it "run dentro run solleva Notcurses::Error" do
+    it "run inside run raises Notcurses::Error" do
       ev = new_loop
       error = nil
       ev.post do
@@ -707,7 +707,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(error).to be_a(Notcurses::Error)
     end
 
-    it "SIGWINCH sveglia il ciclo, che chiama refresh e on_resize solo se le dimensioni cambiano" do
+    it "SIGWINCH wakes up the loop, which calls refresh, and on_resize only if the size changes" do
       ev = new_loop
       sizes = []
       ev.on_resize do |rows, cols|
@@ -723,7 +723,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(sizes).to eq([[30, 100]])
     end
 
-    it "SIGCONT sveglia il ciclo, che ridisegna con refresh senza on_resize se le dimensioni non cambiano" do
+    it "SIGCONT wakes up the loop, which redraws with refresh, without on_resize if the size does not change" do
       ev = new_loop
       sizes = []
       ev.on_resize { |rows, cols| sizes << [rows, cols] }
@@ -734,7 +734,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(sizes).to be_empty
     end
 
-    it "con il terminale più piccolo dei margini salta il frame e lo ridisegna al giro dopo, senza on_resize (ICH-816)" do
+    it "with the terminal smaller than the margins skips the frame and redraws it in the next iteration, without on_resize (ICH-816)" do
       ev = new_loop
       sizes = []
       ev.on_resize { |rows, cols| sizes << [rows, cols] }
@@ -749,7 +749,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(frames.first(4)).to eq(%i[chiesto chiesto chiesto disegnato])
     end
 
-    it "con il gestore di SIGWINCH di notcurses non installa trap" do
+    it "with the SIGWINCH handler of notcurses does not install traps" do
       allow(nc).to receive(:no_winch_sighandler?).and_return(false)
       expect(Signal).not_to receive(:trap)
       ev = described_class.new(nc)
@@ -757,7 +757,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       expect(ev.run).to eq(:stop)
     end
 
-    it "on_key: Ctrl con le maiuscole di notcurses, Shift solo per i codici, niente rilasci; il resto va a on_input" do
+    it "on_key: Ctrl with the uppercase letters of notcurses, Shift only for the codes, no releases; the rest goes to on_input" do
       ev = described_class.new(nc)
       log = []
       ev.on_key("c", ctrl: true) { log << :ctrl_c }
@@ -781,7 +781,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         [:alt_x, "x".ord], [:input, "x".ord]])
     end
 
-    it "on_key: un carattere corrisponde al testo digitato (eff_text del protocollo kitty), Ctrl resta sul codice" do
+    it "on_key: a character matches the typed text (eff_text of the kitty protocol), Ctrl stays on the code" do
       ev = described_class.new(nc)
       log = []
       ev.on_key("!") { log << :bang }
@@ -797,8 +797,8 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
   end
 
-  context "con un contesto proprio" do
-    it "run con il contesto chiuso solleva ClosedError; se un blocco chiude il contesto run esce" do
+  context "with a context of its own" do
+    it "run with the context closed raises ClosedError; if a block closes the context run exits" do
       ev = nil
       NcHelpers.open_context do |c|
         ev = described_class.new(c)
@@ -812,7 +812,7 @@ RSpec.describe Notcurses::UI::EventLoop do
     def input_threads = Thread.list.select { |t| t.name == "notcurses-input" && t.alive? }
 
     # stdin is /dev/null: notcurses queues Key::EOF, which arrives from the input thread of run
-    it "con un contesto che legge stdin run esce con :eof, poi get legge da notcurses e il thread non resta" do
+    it "with a context that reads stdin run exits with :eof, then get reads from notcurses and no thread is left" do
       NcHelpers.open_context(drain_input: false) do |c|
         ev = described_class.new(c)
         fds = open_fds
@@ -865,7 +865,7 @@ RSpec.describe Notcurses::UI::EventLoop do
 
     ctrl = Notcurses::FFI::NCKEY_MOD_CTRL
 
-    it "il thread di input alza un segnale per pressione, scarta ripetizione e rilascio e passa gli altri tasti" do
+    it "the input thread raises one signal per press, discards repeat and release and passes the other keys" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type, ints|
           ev = new_loop(c)
@@ -889,7 +889,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "il tasto tenuto resta nel contesto fra i run; get e getvec leggono il buffer durante e dopo run" do
+    it "the held key stays in the context between the runs; get and getvec read the buffer during and after run" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type, ints, queue|
           ev = new_loop(c)
@@ -926,7 +926,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Interrupt appena avviato il thread di input (un Ctrl+C già in coda) non lascia il thread acceso" do
+    it "an Interrupt right after the start of the input thread (a Ctrl+C already in the queue) does not leave the thread running" do
       NcHelpers.open_context do |c|
         feeding_input(c) do
           allow(c).to receive(:input_reader_start).and_wrap_original do |original, *args, &filter|
@@ -947,7 +947,7 @@ RSpec.describe Notcurses::UI::EventLoop do
     end
 
     # In a child process: with the earlier code the second notcurses_stop is a double free.
-    it "un close da un gestore trap mentre close aspetta il thread di input ferma notcurses una volta sola" do
+    it "a close from a trap handler while close waits for the input thread stops notcurses only once" do
       script = <<~'RUBY'
         require 'notcurses'
         $stdout.sync = true
@@ -992,8 +992,8 @@ RSpec.describe Notcurses::UI::EventLoop do
 
     # Ruby 3.1, 3.2 and 3.3 do not defer the Interrupt of a signal in Thread.handle_interrupt: the stub simulates it.
     [true, false].each do |deferred|
-      it "un Interrupt durante la pulizia di run esce dopo: il contesto resta usabile da un altro ciclo " \
-         "(handle_interrupt #{deferred ? "che rimanda" : "che non rimanda, come Ruby 3.1"})" do
+      it "an Interrupt during the cleanup of run comes out afterwards: the context stays usable by another loop " \
+         "(handle_interrupt #{deferred ? "that defers" : "that does not defer, like Ruby 3.1"})" do
         allow(Thread).to receive(:handle_interrupt) { |*, &block| block.call } unless deferred
         NcHelpers.open_context do |c|
           feeding_input(c) do |type, ints|
@@ -1031,7 +1031,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Thread#kill del thread di run mentre la pulizia aspetta il thread di input arriva a pulizia finita" do
+    it "a Thread#kill of the thread of run while the cleanup waits for the input thread arrives after the end of the cleanup" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type|
           ev = described_class.new(c)
@@ -1057,7 +1057,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Interrupt che prima di Ruby 3.4 interrompe la pulizia di run la fa ricominciare: run lo solleva alla fine" do
+    it "an Interrupt that before Ruby 3.4 interrupts the cleanup of run makes it start again: run raises it at the end" do
       NcHelpers.open_context do |c|
         feeding_input(c) do
           allow(Thread).to receive(:handle_interrupt) { |*, &block| block.call } # like Ruby 3.1: no deferral
@@ -1088,7 +1088,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Interrupt alla prima riga dell'ensure di run non salta la pulizia: run lo solleva alla fine" do
+    it "an Interrupt at the first line of the ensure of run does not skip the cleanup: run raises it at the end" do
       source = File.readlines(described_class.instance_method(:run).source_location.first)
       start = described_class.instance_method(:run).source_location.last
       ensure_line = (start..source.size).find { |n| source[n - 1].match?(/\A {8}ensure$/) }
@@ -1114,7 +1114,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Interrupt durante la pulizia arriva anche quando run gira dentro il rescue di un altro errore" do
+    it "an Interrupt during the cleanup arrives even when run runs inside the rescue of another error" do
       NcHelpers.open_context do |c|
         feeding_input(c) do
           ev = described_class.new(c)
@@ -1127,7 +1127,7 @@ RSpec.describe Notcurses::UI::EventLoop do
           end
           ev.post { ev.stop }
           begin
-            raise ArgumentError, "errore gestito"
+            raise ArgumentError, "handled error"
           rescue ArgumentError
             # $! is the handled error, not the exception with which run exits
             expect { ev.run }.to raise_error(Interrupt)
@@ -1139,7 +1139,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "c e z senza Ctrl passano dal filtro del thread di input solo mentre il tasto è tenuto" do
+    it "c and z without Ctrl go through the filter of the input thread only while the key is held" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type, ints|
           ev = new_loop(c)
@@ -1164,7 +1164,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un Interrupt mentre close aspetta il thread di input arriva dopo lo stop di notcurses" do
+    it "an Interrupt while close waits for the input thread arrives after the stop of notcurses" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type|
           ev = described_class.new(c)
@@ -1186,7 +1186,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "Key::EOF arriva a tutti: a un get in un handler e a un run annidato, poi al ciclo che li ha chiamati" do
+    it "Key::EOF reaches everyone: a get in a handler and a nested run, then the loop that called them" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type|
           outer = new_loop(c)
@@ -1214,7 +1214,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "ripetizione e rilascio del tasto tenuto si scartano anche dopo aver lasciato Ctrl; una c nuova arriva" do
+    it "repeat and release of the held key are discarded even after Ctrl is released; a new c arrives" do
       NcHelpers.open_context do |c|
         feeding_input(c) do |type, ints|
           ev = new_loop(c)
@@ -1245,7 +1245,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       end
     end
 
-    it "un blocco che chiude il contesto durante run ferma prima il thread di input" do
+    it "a block that closes the context during run stops the input thread first" do
       NcHelpers.open_context do |c|
         feeding_input(c) do # no EOF: the block certainly runs with the thread alive
           ev = described_class.new(c)

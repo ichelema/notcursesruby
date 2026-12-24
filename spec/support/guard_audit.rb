@@ -19,11 +19,11 @@ module GuardAudit
 
   # "file:method" relative to lib/notcurses, with the reason.
   ALLOWED = {
-    "direct.rb:get" => "controllo all'ingresso; la lettura C è protetta, l'attesa no",
-    "context.rb:wait_input" => "to_ptr nel rescue: controllo di chiusura dopo un errore del descrittore",
-    "direct.rb:wait_input" => "to_ptr nel rescue: controllo di chiusura dopo un errore del descrittore",
-    "visual.rb:decode" => "variante C: occupa solo il visual (visual_guard)",
-    "visual.rb:decode_loop" => "variante C: occupa solo il visual (visual_guard)"
+    "direct.rb:get" => "check at the entry; the C read is protected, the wait is not",
+    "context.rb:wait_input" => "to_ptr in the rescue: close check after an error of the descriptor",
+    "direct.rb:wait_input" => "to_ptr in the rescue: close check after an error of the descriptor",
+    "visual.rb:decode" => "C variant: it occupies only the visual (visual_guard)",
+    "visual.rb:decode_loop" => "C variant: it occupies only the visual (visual_guard)"
   }.freeze
 
   @found = Hash.new(0)
@@ -40,7 +40,7 @@ module GuardAudit
       return if ALLOWED_FILES.any? { |f| file.start_with?(f) }
 
       key = "#{file}:#{loc.base_label.to_s.sub(/\A.*[#.]/, "")}"
-      @found["#{key} (riga #{loc.lineno})"] += 1 unless ALLOWED.key?(key) # rubocop:disable ThreadSafety/ClassInstanceVariable
+      @found["#{key} (line #{loc.lineno})"] += 1 unless ALLOWED.key?(key) # rubocop:disable ThreadSafety/ClassInstanceVariable
     end
 
     def record? = ENV["GUARD_AUDIT"] == "record"
@@ -58,12 +58,12 @@ end
 
 RSpec.configure do |config|
   config.after do
-    raise "Notcurses::Guard.busy negativo: #{Notcurses::Guard.busy}" if Notcurses::Guard.busy.negative?
+    raise "Notcurses::Guard.busy is negative: #{Notcurses::Guard.busy}" if Notcurses::Guard.busy.negative?
     next if GuardAudit.record? || GuardAudit.found.empty?
 
     found = GuardAudit.found.keys
     GuardAudit.found.clear
-    raise "to_ptr fuori da Notcurses::Guard.run: #{found.join(", ")}"
+    raise "to_ptr outside Notcurses::Guard.run: #{found.join(", ")}"
   end
   config.after(:suite) do
     next unless GuardAudit.record?

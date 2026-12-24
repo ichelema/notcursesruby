@@ -7,8 +7,8 @@ require_relative "../support/nc_helpers"
 RSpec.describe Notcurses::Cell do
   let(:red) { Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0) }
 
-  describe "valore Ruby" do
-    it "ha default spazio, nessuno stile, colori di default" do
+  describe "Ruby value" do
+    it "defaults to a space, no style, default colors" do
       cell = described_class.new
       expect([cell.egc, cell.styles, cell.channels, cell.width]).to eq([" ", [], Notcurses::Channels.new, 1])
       expect(cell).to be_frozen
@@ -18,7 +18,7 @@ RSpec.describe Notcurses::Cell do
       expect(cell).not_to be_empty
     end
 
-    it "accetta un grapheme cluster, un codepoint, stili e colori in più forme" do
+    it "accepts a grapheme cluster, a codepoint, styles and colors in several forms" do
       expect(described_class.new(egc: "漢").width).to eq(2)
       expect(described_class.new(egc: "漢")).to be_wide
       expect(described_class.new(egc: 0x41).egc).to eq("A")
@@ -34,11 +34,11 @@ RSpec.describe Notcurses::Cell do
       expect(described_class.new(egc: "a", channels: red.value).channels).to eq(red)
     end
 
-    it "azzera i bit di servizio dei canali" do
+    it "clears the service bits of the channels" do
       expect(described_class.new(egc: "a", channels: 0xffff_ffff_ffff_ffff).channels.value).to eq(0x78ff_ffff_78ff_ffff)
     end
 
-    it "rifiuta più grapheme, caratteri di controllo e testo non valido" do
+    it "rejects several graphemes, control characters and text that is not valid" do
       expect { described_class.new(egc: "ab") }.to raise_error(ArgumentError)
       expect { described_class.new(egc: "\n") }.to raise_error(ArgumentError)
       expect { described_class.new(egc: "\t") }.to raise_error(ArgumentError)
@@ -51,7 +51,7 @@ RSpec.describe Notcurses::Cell do
       expect { described_class.new(egc: "a", channels: "x") }.to raise_error(TypeError)
     end
 
-    it "==, eql?, hash, with, to_s e inspect" do
+    it "==, eql?, hash, with, to_s and inspect" do
       a = described_class.new(egc: "x", styles: :bold, channels: red)
       b = described_class.new(egc: "x", styles: [:bold], channels: red.value)
       expect(a).to eq(b)
@@ -66,10 +66,10 @@ RSpec.describe Notcurses::Cell do
     end
   end
 
-  describe "con un piano" do
-    include_context "con un contesto notcurses"
+  describe "with a plane" do
+    include_context "with a notcurses context"
 
-    it "una Cell scritta con putc torna uguale da Plane#at, anche con un EGC di più di 4 byte" do
+    it "a Cell written with putc comes back equal from Plane#at, also with an EGC of more than 4 bytes" do
       nc.stdplane.create_child(rows: 1, cols: 10) do |p|
         cell = described_class.new(egc: "\u{1F469}\u200D\u{1F680}", styles: :italic, channels: red)
         expect(p.putc(cell, y: 0, x: 0)).to eq(2)
@@ -84,12 +84,12 @@ RSpec.describe Notcurses::Cell do
 
     # ICH-586: notcurses counts a lone regional indicator as 1 column wide, Ghostty and Kitty draw it 2 columns wide,
     # and the text after it shifts on the screen
-    it "Cell.new rifiuta un indicatore regionale da solo e accetta la bandiera" do
-      expect { described_class.new(egc: "\u{1F1EE}") }.to raise_error(ArgumentError, /indicatore regionale da solo/)
+    it "Cell.new rejects a lone regional indicator and accepts the flag" do
+      expect { described_class.new(egc: "\u{1F1EE}") }.to raise_error(ArgumentError, /lone regional indicator/)
       expect(described_class.new(egc: "\u{1F1EE}\u{1F1F9}").egc).to eq("\u{1F1EE}\u{1F1F9}")
     end
 
-    it "solleva CellError quando notcurses divide il grapheme (bandiere)" do
+    it "raises CellError when notcurses splits the grapheme (flags)" do
       nc.stdplane.create_child(rows: 1, cols: 10) do |p|
         flag = described_class.new(egc: "\u{1F1EE}\u{1F1F9}")
         expect { p.putc(flag, y: 0, x: 0) }.to raise_error(Notcurses::CellError)
@@ -100,7 +100,7 @@ RSpec.describe Notcurses::Cell do
     # ICH-217: notcurses 3.0.18 splits into several characters some graphemes that are a single one for Ruby. Cell.new
     # has no plane and accepts them; the writes with a Cell raise CellError with the reason and with what to use
     # (before: "notcurses does not accept ... as a single character", without alternatives).
-    describe "grapheme che notcurses divide (ICH-217)" do
+    describe "graphemes that notcurses splits (ICH-217)" do
       let(:split) do
         {flag: "\u{1F1EE}\u{1F1F9}", # two regional indicators, each 1 column wide
          ksha: "क\u094Dष", # Devanagari conjunct: "क्" and "ष", each 1 column wide
@@ -117,13 +117,13 @@ RSpec.describe Notcurses::Cell do
         case name
         # ICH-586: Ghostty 1.4 and Kitty 0.51 draw the flag 2 columns wide, like notcurses (before, the message said
         # that many terminals draw it wider: only ncvt without mode 2027 did that)
-        when :flag, :ksha then /divide #{Regexp.escape(egc.inspect)} in 2 caratteri .*usa Plane#putstr(?!.*larga)/
-        when :jamo then /#{Regexp.escape(egc.inspect)}.*largo 0.*Plane#putstr.*forma composta "\u{D55C}"/
-        else /#{Regexp.escape(egc.inspect)}.*largo 0.*Plane#putstr/
+        when :flag, :ksha then /splits #{Regexp.escape(egc.inspect)} into 2 characters .*use Plane#putstr(?!.*wide)/
+        when :jamo then /#{Regexp.escape(egc.inspect)}.*is 0 columns wide.*Plane#putstr.*composed form "\u{D55C}"/
+        else /#{Regexp.escape(egc.inspect)}.*0 columns wide.*Plane#putstr/
         end
       end
 
-      it "Cell.new li accetta con le regole di Ruby" do
+      it "Cell.new accepts them with the rules of Ruby" do
         divided.each_value do |egc|
           cell = described_class.new(egc: egc)
           expect([cell.egc, cell.width]).to eq([egc, Notcurses.strwidth(egc)])
@@ -131,7 +131,7 @@ RSpec.describe Notcurses::Cell do
         expect { described_class.new(egc: split[:ksha]) }.to raise_error(ArgumentError, /grapheme/) unless ruby_conjunct
       end
 
-      it "putc e set_base sollevano CellError che nomina il grapheme e rimanda a Plane#putstr" do
+      it "putc and set_base raise a CellError that names the grapheme and points to Plane#putstr" do
         nc.stdplane.create_child(rows: 1, cols: 10) do |p|
           divided.each do |name, egc|
             cell = described_class.new(egc: egc)
@@ -143,7 +143,7 @@ RSpec.describe Notcurses::Cell do
         end
       end
 
-      it "le linee, il riempimento, il box e il gradiente sollevano CellError per il keycap (largo 1 colonna)" do
+      it "the lines, the fill, the box and the gradient raise CellError for the keycap (1 column wide)" do
         nc.stdplane.create_child(rows: 3, cols: 6) do |p|
           keycap = split[:keycap]
           cell = described_class.new(egc: keycap)
@@ -161,20 +161,20 @@ RSpec.describe Notcurses::Cell do
         end
       end
 
-      it "Plane#putegc solleva CellError per bandiera e coniugato, ArgumentError per un pezzo largo 0" do
+      it "Plane#putegc raises CellError for flag and conjunct, ArgumentError for a piece of width 0" do
         nc.stdplane.create_child(rows: 1, cols: 10) do |p|
           (divided.keys & %i[flag ksha]).each do |name|
             expect { p.putegc(split[name], y: 0, x: 0) }.to raise_error(Notcurses::CellError, message_for(name, split[name]))
           end
           expect { p.putegc(split[:ksha], y: 0, x: 0) }.to raise_error(ArgumentError, /grapheme/) unless ruby_conjunct
           %i[jamo keycap].each do |name|
-            expect { p.putegc(split[name], y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+            expect { p.putegc(split[name], y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
           end
           expect(p.contents).to eq("")
         end
       end
 
-      it "Plane#putstr scrive bandiera e coniugato in due celle e rifiuta i grapheme con un pezzo largo 0" do
+      it "Plane#putstr writes flag and conjunct in two cells and rejects the graphemes with a piece of width 0" do
         nc.stdplane.create_child(rows: 1, cols: 10) do |p|
           {flag: ["\u{1F1EE}", "\u{1F1F9}"], ksha: ["क\u094D", "ष"]}.each do |name, pieces|
             p.erase
@@ -183,7 +183,7 @@ RSpec.describe Notcurses::Cell do
           end
           p.erase
           %i[jamo keycap].each do |name|
-            expect { p.putstr(split[name], y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/), name.to_s
+            expect { p.putstr(split[name], y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/), name.to_s
           end
           expect(p.contents).to eq("")
           composed = described_class.new(egc: split[:jamo].unicode_normalize(:nfc))
@@ -193,7 +193,7 @@ RSpec.describe Notcurses::Cell do
       end
     end
 
-    it "Plane#base restituisce una Cell con la larghezza del C" do
+    it "Plane#base returns a Cell with the width of the C code" do
       nc.stdplane.create_child(rows: 1, cols: 3) do |p|
         p.set_base(egc: "漢", styles: :bold, channels: red)
         base = p.base
@@ -202,10 +202,10 @@ RSpec.describe Notcurses::Cell do
       end
     end
 
-    it 'Plane#set_base rifiuta TAB e "\n" come Cell.new: il TAB uscirebbe crudo verso il terminale' do
+    it 'Plane#set_base rejects TAB and "\n" like Cell.new: the TAB would go out raw to the terminal' do
       nc.stdplane.create_child(rows: 1, cols: 3) do |p|
-        expect { p.set_base(egc: "\t") }.to raise_error(ArgumentError, /controllo/)
-        expect { p.set_base(egc: "\n") }.to raise_error(ArgumentError, /controllo/)
+        expect { p.set_base(egc: "\t") }.to raise_error(ArgumentError, /control/)
+        expect { p.set_base(egc: "\n") }.to raise_error(ArgumentError, /control/)
         expect(p.base).to be_empty
       end
     end
@@ -213,22 +213,22 @@ RSpec.describe Notcurses::Cell do
 
   # ICH-789: the message of Cell.egc_with_graphemes! shows the original bytes of the String passed (bound
   # String#inspect), not the UTF-8 copy of Util.string!, without calling inspect of a subclass.
-  describe "messaggi con i byte originali (ICH-789)" do
-    it "egc! mostra i byte BINARY originali" do
+  describe "messages with the original bytes (ICH-789)" do
+    it "egc! shows the original BINARY bytes" do
       expect { Notcurses::Cell.egc!("\u00e9\t".b) }
-        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contiene più di un grapheme cluster')
+        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contains more than one grapheme cluster')
     end
 
-    it "egc! mostra i byte ISO-8859-1 originali" do
+    it "egc! shows the original ISO-8859-1 bytes" do
       text = "\u00e9\t".encode(Encoding::ISO_8859_1)
       expect { Notcurses::Cell.egc!(text) }
-        .to raise_error(ArgumentError, 'egc = "\xE9\t" contiene più di un grapheme cluster')
+        .to raise_error(ArgumentError, 'egc = "\xE9\t" contains more than one grapheme cluster')
     end
 
-    it "egc! non chiama inspect di una sottoclasse di String" do
+    it "egc! does not call inspect of a subclass of String" do
       text = NcHelpers::RecordingString.new("\u00e9\t".b)
       expect { Notcurses::Cell.egc!(text) }
-        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contiene più di un grapheme cluster')
+        .to raise_error(ArgumentError, 'egc = "\xC3\xA9\t" contains more than one grapheme cluster')
       expect(text.calls).to be_empty
     end
   end
@@ -236,7 +236,7 @@ RSpec.describe Notcurses::Cell do
   # ICH-789: a user Cell (a subclass or one with singleton methods) must be converted into an exact Cell before the read
   # of the pointer, by reading the validated ivars: its methods can close the plane.
   # Finding 6 of the review of PR #98 (ICH-789): == asked the argument for is_a? and the fields
-  it "== rifiuta un oggetto che si dichiara Cell senza chiamarne i metodi (ICH-789)" do
+  it "== rejects an object that claims to be a Cell without calling its methods (ICH-789)" do
     liar = NcHelpers::Hostile.new(is_a?: true)
     expect(described_class.new(egc: "x") == liar).to be(false)
     expect(liar.calls).to be_empty
@@ -245,11 +245,11 @@ RSpec.describe Notcurses::Cell do
   describe "own! (ICH-789)" do
     let(:cell) { described_class.new(egc: "é", styles: :bold, channels: red) }
 
-    it "restituisce la stessa istanza per una Cell semplice" do
+    it "returns the same instance for a plain Cell" do
       expect(described_class.own!(cell)).to equal(cell)
     end
 
-    it "crea una Cell esatta da una sottoclasse senza chiamarne i metodi ridefiniti" do
+    it "creates an exact Cell from a subclass without calling its redefined methods" do
       evil_class = Class.new(described_class) do
         def initialize(...)
           @calls = []
@@ -268,7 +268,7 @@ RSpec.describe Notcurses::Cell do
       expect(evil.instance_variable_get(:@calls)).to be_empty
     end
 
-    it "crea una Cell esatta da una Cell con metodi singleton senza chiamarli" do
+    it "creates an exact Cell from a Cell with singleton methods without calling them" do
       sneaky = NcHelpers.unfrozen_cell(cell)
       sneaky.instance_variable_set(:@calls, [])
       sneaky.singleton_class.module_eval(%i[egc width styles channels load_into].map do |name|
@@ -284,7 +284,7 @@ RSpec.describe Notcurses::Cell do
 
     # A Cell is an immutable value: before, the copy made by dup could be changed, and own! trusted its data (targeted
     # reviews of PR #103).
-    it "dup e clone danno una copia congelata, uguale all'originale (ICH-794)", :aggregate_failures do
+    it "dup and clone give a frozen copy, equal to the original (ICH-794)", :aggregate_failures do
       [cell.dup, cell.clone, cell.clone(freeze: false)].each do |copy|
         expect(copy).to be_frozen
         expect(copy).to eq(cell)
@@ -292,7 +292,7 @@ RSpec.describe Notcurses::Cell do
       end
     end
 
-    it "copia una Cell non congelata con una String del core, che non mente sulla lunghezza (ICH-794)", :aggregate_failures do
+    it "copies a Cell that is not frozen with a core String, which does not lie about the length (ICH-794)", :aggregate_failures do
       copy = NcHelpers.unfrozen_cell(cell)
       copy.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new("e#{"\u0301" * 20}"))
       owned = described_class.own!(copy)
@@ -303,12 +303,12 @@ RSpec.describe Notcurses::Cell do
     end
 
     # Plane#at gives a Cell for each half of a flag: Cell.new rejects it, but writing it again is legitimate.
-    it "accetta la copia di una Cell letta dal piano che Cell.new rifiuterebbe (ICH-794)" do
+    it "accepts the copy of a Cell read from the plane that Cell.new would reject (ICH-794)" do
       half = described_class.from_c("\u{1F1EE}", 0, 0)
       expect(described_class.own!(half.dup)).to eq(half)
     end
 
-    it "valida le ivar come Cell.new: egc non String, egc non valido e channels ostile" do
+    it "validates the ivars like Cell.new: egc not a String, egc not valid and hostile channels" do
       unchecked = Class.new(described_class) do
         def initialize(egc, channels)
           @egc = egc
@@ -321,10 +321,10 @@ RSpec.describe Notcurses::Cell do
       bad_egc = unchecked.new(Object.new, Notcurses::Channels.new(value: 0))
       not_egc = unchecked.new("ab", Notcurses::Channels.new(value: 0))
       bad_channels = unchecked.new("a", hostile)
-      expect { described_class.own!(bad_egc) }.to raise_error(TypeError, /egc deve essere String/)
-      expect { described_class.own!(not_egc) }.to raise_error(ArgumentError, /egc = "ab" contiene più di un grapheme/)
+      expect { described_class.own!(bad_egc) }.to raise_error(TypeError, /egc must be String/)
+      expect { described_class.own!(not_egc) }.to raise_error(ArgumentError, /egc = "ab" contains more than one grapheme/)
       expect { described_class.own!(bad_channels) }
-        .to raise_error(TypeError, /channels deve essere Notcurses::Channels o Integer/)
+        .to raise_error(TypeError, /channels must be Notcurses::Channels or Integer/)
       expect(hostile.calls).to be_empty
     end
   end
