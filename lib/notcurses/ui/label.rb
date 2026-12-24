@@ -1,44 +1,43 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Testo statico: una riga del piano per ogni riga del testo ("\n"),
-    # tagliata alla larghezza; le righe in più non si vedono. Non prende il
-    # focus.
+    # Static text: one row of the plane for each line of the text ("\n"),
+    # truncated to the width; the extra lines are not visible. It does not take
+    # the focus.
     #
     # @example
-    #   Notcurses::UI::Label.new(app.root, text: "Riga 1\nRiga 2", align: :center, size: 2)
+    #   Notcurses::UI::Label.new(app.root, text: "Line 1\nLine 2", align: :center, size: 2)
     class Label
       include Component
 
-      # @return [Array<Symbol>] allineamenti ammessi
+      # @return [Array<Symbol>] allowed alignments
       ALIGNS = %i[left center right].freeze
 
-      # @return [String] testo
+      # @return [String] text
       attr_reader :text
 
-      # @return [Symbol] :left, :center o :right
+      # @return [Symbol] :left, :center or :right
       attr_reader :align
 
-      # @param parent [Container] contenitore
-      # @param text [String] testo; "\n" separa le righe. Non ammessi: TAB,
-      #   altri caratteri di controllo, U+2028, U+2029, caratteri di
-      #   larghezza zero isolati (le regole di {Plane#putstr})
-      # @param align [Symbol] :left, :center o :right
-      # @param styles [Integer, Symbol, Array<Symbol>] stili del testo
-      # @param channels [Channels, Integer] colori del testo e dello sfondo
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @raise [ArgumentError] con un testo o un allineamento non ammessi, con
-      #   size e weight insieme, se channels ha lo sfondo con alpha
-      #   :highcontrast
-      # @raise [TypeError] se un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore è chiuso
+      # @param parent [Container] container
+      # @param text [String] text; "\n" separates the lines. Not allowed: TAB,
+      #   other control characters, U+2028, U+2029, isolated zero-width
+      #   characters (the rules of {Plane#putstr})
+      # @param align [Symbol] :left, :center or :right
+      # @param styles [Integer, Symbol, Array<Symbol>] styles of the text
+      # @param channels [Channels, Integer] colors of the text and of the
+      #   background
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @raise [ArgumentError] with a text or an alignment that is not allowed,
+      #   with size and weight together, if channels has the background with
+      #   alpha :highcontrast
+      # @raise [TypeError] if an argument has the wrong type
+      # @raise [ClosedError] if the container is closed
       def initialize(parent, text: "", align: :left, styles: [], channels: 0, size: nil, weight: nil)
         @text = Text.check!(text, "text", Text.host(parent), newlines: true)
-        raise ArgumentError, "align = #{align.inspect} non valido: usa :left, :center o :right" unless ALIGNS.include?(align)
+        raise ArgumentError, "align = #{align.inspect} is not valid: use :left, :center or :right" unless ALIGNS.include?(align)
 
         @align = align
         @styles = Util.styles_value(styles)
@@ -46,11 +45,11 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Cambia il testo e ridisegna.
+      # Changes the text and redraws.
       #
-      # @param text [String] come in {#initialize}
-      # @raise [ArgumentError, TypeError] se il testo non è ammesso
-      # @raise [ClosedError] se il componente è chiuso
+      # @param text [String] as in {#initialize}
+      # @raise [ArgumentError, TypeError] if the text is not allowed
+      # @raise [ClosedError] if the component is closed
       def text=(text)
         to_ptr
         @text = Text.check!(text, "text", @plane, newlines: true)

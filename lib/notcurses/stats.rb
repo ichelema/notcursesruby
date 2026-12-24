@@ -1,22 +1,20 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Statistiche di un contesto (+ncstats+), copiate in un oggetto immutabile.
+  # Statistics of a context (+ncstats+), copied into an immutable object.
   #
-  # La struct C viene allocata con +notcurses_stats_alloc+ e liberata con
-  # +free+ subito dopo la copia: Stats non tiene memoria C.
+  # The C struct is allocated with +notcurses_stats_alloc+ and freed with +free+
+  # right after the copy: Stats holds no C memory.
   #
   # @example
   #   s = nc.stats
-  #   puts "#{s.renders} render, #{s.failed_renders} falliti"
+  #   puts "#{s.renders} renders, #{s.failed_renders} failed"
   class Stats
-    # Valore che notcurses mette nei minimi finché non ha un campione.
+    # Value that notcurses puts in the minimums until it has a sample.
     MIN_SENTINEL = 1 << 62
     private_constant :MIN_SENTINEL
 
-    # Nomi dei campi, nell'ordine della struct C.
+    # Names of the fields, in the order of the C struct.
     FIELDS = %i[
       renders writeouts failed_renders failed_writeouts raster_bytes raster_max_bytes raster_min_bytes
       render_ns render_max_ns render_min_ns raster_ns raster_max_ns raster_min_ns writeout_ns
@@ -26,94 +24,94 @@ module Notcurses
       planes
     ].freeze
 
-    # @return [Integer] render riusciti
+    # @return [Integer] successful renders
     attr_reader :renders
-    # @return [Integer] scritture sul terminale riuscite
+    # @return [Integer] successful writes to the terminal
     attr_reader :writeouts
-    # @return [Integer] render falliti
+    # @return [Integer] failed renders
     attr_reader :failed_renders
-    # @return [Integer] scritture fallite
+    # @return [Integer] failed writes
     attr_reader :failed_writeouts
-    # @return [Integer] byte emessi dalla rasterizzazione
+    # @return [Integer] bytes emitted by the rasterization
     attr_reader :raster_bytes
-    # @return [Integer] massimo di byte in una rasterizzazione
+    # @return [Integer] maximum bytes in one rasterization
     attr_reader :raster_max_bytes
-    # @return [Integer, nil] minimo di byte in una rasterizzazione (nil senza campioni)
+    # @return [Integer, nil] minimum bytes in one rasterization (nil without samples)
     attr_reader :raster_min_bytes
-    # @return [Integer] nanosecondi totali di render
+    # @return [Integer] total nanoseconds of the renders
     attr_reader :render_ns
-    # @return [Integer] massimo di nanosecondi in un render
+    # @return [Integer] maximum nanoseconds in one render
     attr_reader :render_max_ns
-    # @return [Integer, nil] minimo di nanosecondi in un render (nil senza campioni)
+    # @return [Integer, nil] minimum nanoseconds in one render (nil without samples)
     attr_reader :render_min_ns
-    # @return [Integer] nanosecondi totali di rasterizzazione
+    # @return [Integer] total nanoseconds of the rasterizations
     attr_reader :raster_ns
-    # @return [Integer] massimo di nanosecondi in una rasterizzazione
+    # @return [Integer] maximum nanoseconds in one rasterization
     attr_reader :raster_max_ns
-    # @return [Integer, nil] minimo di nanosecondi in una rasterizzazione (nil senza campioni)
+    # @return [Integer, nil] minimum nanoseconds in one rasterization (nil without samples)
     attr_reader :raster_min_ns
-    # @return [Integer] nanosecondi totali di scrittura
+    # @return [Integer] total nanoseconds of the writes
     attr_reader :writeout_ns
-    # @return [Integer] massimo di nanosecondi in una scrittura
+    # @return [Integer] maximum nanoseconds in one write
     attr_reader :writeout_max_ns
-    # @return [Integer, nil] minimo di nanosecondi in una scrittura (nil senza campioni)
+    # @return [Integer, nil] minimum nanoseconds in one write (nil without samples)
     attr_reader :writeout_min_ns
-    # @return [Integer] celle non riemesse perché invariate
+    # @return [Integer] cells not emitted again because they are unchanged
     attr_reader :cellelisions
-    # @return [Integer] celle emesse
+    # @return [Integer] cells emitted
     attr_reader :cellemissions
-    # @return [Integer] cambi di colore di primo piano evitati
+    # @return [Integer] foreground color changes avoided
     attr_reader :fgelisions
-    # @return [Integer] cambi di colore di primo piano emessi
+    # @return [Integer] foreground color changes emitted
     attr_reader :fgemissions
-    # @return [Integer] cambi di colore di sfondo evitati
+    # @return [Integer] background color changes avoided
     attr_reader :bgelisions
-    # @return [Integer] cambi di colore di sfondo emessi
+    # @return [Integer] background color changes emitted
     attr_reader :bgemissions
-    # @return [Integer] ritorni al colore di default evitati
+    # @return [Integer] returns to the default color avoided
     attr_reader :defaultelisions
-    # @return [Integer] ritorni al colore di default emessi
+    # @return [Integer] returns to the default color emitted
     attr_reader :defaultemissions
-    # @return [Integer] refresh completi del terminale
+    # @return [Integer] full refreshes of the terminal
     attr_reader :refreshes
-    # @return [Integer] sprixel emessi
+    # @return [Integer] sprixels emitted
     attr_reader :sprixelemissions
-    # @return [Integer] sprixel non riemessi
+    # @return [Integer] sprixels not emitted again
     attr_reader :sprixelelisions
-    # @return [Integer] byte di sprixel emessi
+    # @return [Integer] sprixel bytes emitted
     attr_reader :sprixelbytes
-    # @return [Integer] aggiornamenti sincronizzati dell'applicazione
+    # @return [Integer] synchronized updates of the application
     attr_reader :appsync_updates
-    # @return [Integer] errori di input
+    # @return [Integer] input errors
     attr_reader :input_errors
-    # @return [Integer] eventi di input
+    # @return [Integer] input events
     attr_reader :input_events
-    # @return [Integer] spostamenti orizzontali del cursore non necessari
+    # @return [Integer] unnecessary horizontal moves of the cursor
     attr_reader :hpa_gratuitous
-    # @return [Integer] cambi della geometria in celle
+    # @return [Integer] changes of the cell geometry
     attr_reader :cell_geo_changes
-    # @return [Integer] cambi della geometria in pixel
+    # @return [Integer] changes of the pixel geometry
     attr_reader :pixel_geo_changes
-    # @return [Integer] byte del framebuffer (valore istantaneo)
+    # @return [Integer] framebuffer bytes (current value)
     attr_reader :fbbytes
-    # @return [Integer] piani esistenti (valore istantaneo)
+    # @return [Integer] existing planes (current value)
     attr_reader :planes
 
-    # Legge le statistiche di un contesto.
+    # Reads the statistics of a context.
     #
     # @api private
     # @param context [Context]
-    # @param reset [Boolean] true = +notcurses_stats_reset+ (copia, poi azzera
-    #   i contatori cumulativi), false = +notcurses_stats+
+    # @param reset [Boolean] true = +notcurses_stats_reset+ (copies them, then
+    #   resets the cumulative counters), false = +notcurses_stats+
     # @return [Stats]
-    # @raise [TypeError] se context non è un Context
-    # @raise [ContextError] se +notcurses_stats_alloc+ restituisce NULL
-    # @raise [ClosedError] se il contesto è chiuso
+    # @raise [TypeError] if context is not a Context
+    # @raise [ContextError] if +notcurses_stats_alloc+ returns NULL
+    # @raise [ClosedError] if the context is closed
     def self.collect(context, reset:)
       Guard.run do
         ptr = Util.ptr_of(context, Context, "context")
         st = FFI.notcurses_stats_alloc(ptr)
-        raise ContextError, "notcurses_stats_alloc ha restituito NULL" if st.null?
+        raise ContextError, "notcurses_stats_alloc returned NULL" if st.null?
 
         begin
           reset ? FFI.notcurses_stats_reset(ptr, st) : FFI.notcurses_stats(ptr, st)
@@ -124,12 +122,12 @@ module Notcurses
       end
     end
 
-    # Copia i campi di una struct ncstats.
+    # Copies the fields of an ncstats struct.
     #
     # @param st [FFI::NcStats]
-    # @raise [TypeError] se st non è un FFI::NcStats
+    # @raise [TypeError] if st is not an FFI::NcStats
     def initialize(st)
-      raise TypeError, "st deve essere Notcurses::FFI::NcStats, non #{Util.class_name(st)}" unless FFI::NcStats === st
+      raise TypeError, "st must be Notcurses::FFI::NcStats, not #{Util.class_name(st)}" unless FFI::NcStats === st
 
       @renders = st[:renders]
       @writeouts = st[:writeouts]
@@ -170,7 +168,8 @@ module Notcurses
       freeze
     end
 
-    # @return [Hash{Symbol => Integer, nil}] i campi, nell'ordine di {FIELDS}
+    # @return [Hash{Symbol => Integer, nil}] the fields, in the order of
+    #   {FIELDS}
     def to_h
       {
         renders: @renders, writeouts: @writeouts, failed_renders: @failed_renders,
@@ -188,7 +187,7 @@ module Notcurses
       }
     end
 
-    # @param other [Object] oggetto da confrontare
+    # @param other [Object] object to compare
     # @return [Boolean]
     def ==(other) = Stats === other && other.to_h == to_h
     alias_method :eql?, :==
@@ -205,18 +204,17 @@ module Notcurses
   end
 
   class << self
-    # Nome dell'utente (+notcurses_accountname+): +LOGNAME+ o il nome nel
-    # database degli utenti. Il nome originale, byte per byte, resta in
-    # +ENV['LOGNAME']+.
-    # @return [String, nil] i byte che non sono UTF-8 valido diventano U+FFFD
+    # Name of the user (+notcurses_accountname+): +LOGNAME+ or the name in the
+    # user database. The original name, byte by byte, stays in +ENV['LOGNAME']+.
+    # @return [String, nil] the bytes that are not valid UTF-8 become U+FFFD
     def accountname = Util.take_string(FFI.notcurses_accountname)
 
-    # Nome dell'host (+notcurses_hostname+).
-    # @return [String, nil] i byte che non sono UTF-8 valido diventano U+FFFD
+    # Name of the host (+notcurses_hostname+).
+    # @return [String, nil] the bytes that are not valid UTF-8 become U+FFFD
     def hostname = Util.take_string(FFI.notcurses_hostname)
 
-    # Descrizione del sistema operativo (+notcurses_osversion+).
-    # @return [String, nil] i byte che non sono UTF-8 valido diventano U+FFFD
+    # Description of the operating system (+notcurses_osversion+).
+    # @return [String, nil] the bytes that are not valid UTF-8 become U+FFFD
     def osversion = Util.take_string(FFI.notcurses_osversion)
   end
 end

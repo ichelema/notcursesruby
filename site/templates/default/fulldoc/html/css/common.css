@@ -1,5 +1,5 @@
-/* Colori del sito della documentazione. YARD carica questo file prima del CSS
-   di yard-galtzo: "html:root" ha la precedenza sul ":root" del tema. */
+/* Colors of the documentation site. YARD loads this file before the CSS of
+   yard-galtzo: "html:root" takes precedence over the ":root" of the theme. */
 
 html:root {
   --yg-accent: #cc342d;
@@ -30,7 +30,7 @@ html:root[data-theme=dark] {
   --yg-link-hover: #ffb8b6;
 }
 
-/* Al passaggio del mouse YARD usa colori fissi, illeggibili nel tema scuro. */
+/* On hover YARD uses fixed colors, unreadable in the dark theme. */
 html #full_list .item:hover {
   background: var(--yg-bg-hover);
 }
@@ -44,7 +44,7 @@ html #content .summary_signature:hover a:visited {
   color: var(--yg-link-hover);
 }
 
-/* Altri colori fissi di YARD che il tema non cambia, nel codice e nelle firme. */
+/* Other fixed colors of YARD that the theme does not change, in the code and in the signatures. */
 html pre.code .label {
   color: var(--yg-syn-symbol);
 }
@@ -83,8 +83,8 @@ html .note.title.writeonly {
   border-color: #2f7a26;
 }
 
-/* La freccia che apre e chiude un ramo è uno sfondo di 10x9 px, che il tema
-   toglie dalla voce selezionata. Qui è un triangolo in una zona più larga. */
+/* The arrow that opens and closes a branch is a background of 10x9 px, which
+   the theme removes from the selected item. Here it is a triangle in a wider area. */
 html body.yard-galtzo-list #full_list li > .item a.toggle {
   background: none;
   cursor: pointer;
@@ -116,7 +116,7 @@ html #full_list li.clicked > .item a.toggle::before {
   background: var(--yg-accent);
 }
 
-/* La ricerca sta nella barra in alto (js/site_search.js), non nell'elenco. */
+/* The search is in the top bar (js/site_search.js), not in the list. */
 html body.yard-galtzo-list #search {
   display: none;
 }
@@ -284,7 +284,7 @@ html body.yard-galtzo-list #full_list {
   padding: .8rem 1rem;
 }
 
-/* Il codice di una classe (js/site_source.js), sotto il suo riquadro. */
+/* The code of a class (js/site_source.js), below its box. */
 .site-source-toggle,
 html #content .box_info a.inheritanceTree {
   align-items: center;
@@ -342,12 +342,12 @@ html #content .site-source .lines {
   user-select: none;
 }
 
-/* La GIF del README sta accanto all'indice, non sotto. */
+/* The GIF of the README is next to the table of contents, not below it. */
 html #filecontents p[align=center] {
   overflow: hidden;
 }
 
-/* Il tema scrive una "G" fissa nel riquadro accanto al nome. */
+/* The theme writes a fixed "G" in the box next to the name. */
 html .yard-galtzo-wordmark-mark {
   display: inline-flex;
   font-size: 0;

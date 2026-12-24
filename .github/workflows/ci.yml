@@ -1,9 +1,6 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
-#
-# CI in un container Arch Linux con i pacchetti di uno snapshot fisso dell'Arch
-# Linux Archive: notcurses 3.0.18-1 e ffmpeg 9.1-2, come sulla macchina di
-# sviluppo (con libnotcurses-ffi.so.3 e gli assert attivi). Ruby da mise.
+# CI in an Arch Linux container with the packages of a fixed snapshot of the
+# Arch Linux Archive: notcurses 3.0.18-1 and ffmpeg 9.1-2, as on the development
+# machine (with libnotcurses-ffi.so.3 and the asserts enabled). Ruby from mise.
 name: CI
 
 on:
@@ -23,7 +20,7 @@ env:
   MISE_DATA_DIR: /opt/mise
   BUNDLE_PATH: /opt/bundle
   TERM: xterm-256color
-  # notcurses abilita i colori a 24 bit solo con COLORTERM (termdesc.c:191): le spec lo richiedono
+  # notcurses enables 24-bit colors only with COLORTERM (termdesc.c:191): the specs need them
   COLORTERM: truecolor
   LANG: C.UTF-8
   LC_ALL: C.UTF-8
@@ -34,7 +31,7 @@ defaults:
 
 jobs:
   test:
-    name: Ruby ${{ matrix.ruby }}, ordine ${{ matrix.suite == 'normal' && 'normale' || 'casuale' }}${{ matrix.full && ' (coverage, gem, YARD)' || '' }}
+    name: Ruby ${{ matrix.ruby }}, ${{ matrix.suite == 'normal' && 'normal' || 'random' }} order${{ matrix.full && ' (coverage, gem, YARD)' || '' }}
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
@@ -42,20 +39,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # versioni esatte: binari precompilati di jdx/ruby per 3.2-4.0, 3.1.7 compilato
+        # exact versions: precompiled binaries of jdx/ruby for 3.2-4.0, 3.1.7 compiled
         ruby: ['3.1.7', '3.2.11', '3.3.13', '3.4.12', '4.0.9']
-        # le due suite in job separati e in parallelo: una run dura quanto il job più lento con una suite sola
-        # (circa 6 minuti invece di 10, con il doppio dei minuti di runner)
+        # the two suites in separate, parallel jobs: a run lasts as long as the slowest job with a single suite (about 6
+        # minutes instead of 10, with twice the runner minutes)
         suite: [normal, random]
         include:
           - ruby: '4.0.9'
             suite: normal
             full: true
     steps:
-      # Anche i database dei repository: lo snapshot non cambia, e con la cache
-      # lo step non scarica niente da archive.archlinux.org, che va spesso in
-      # timeout (7 run fallite su 11 fra il 2026-11-21 e il 2026-11-27).
-      - name: Cache dei pacchetti Arch
+      # The databases of the repositories too: the snapshot does not change, and
+      # with the cache the step downloads nothing from archive.archlinux.org,
+      # which often times out (7 failed runs out of 11 between 2026-11-21 and
+      # 2026-11-27).
+      - name: Cache of the Arch packages
         id: pacman-cache
         uses: actions/cache@v6
         with:
@@ -64,19 +62,19 @@ jobs:
             /var/lib/pacman/sync
           key: pacman-${{ env.ARCH_SNAPSHOT }}-v2
 
-      - name: Pacchetti dello snapshot ${{ env.ARCH_SNAPSHOT }}
+      - name: Packages of the snapshot ${{ env.ARCH_SNAPSHOT }}
         env:
           HIT: ${{ steps.pacman-cache.outputs.cache-hit }}
         run: |
           echo "Server = https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
           pacman-key --init > /dev/null
           pacman-key --populate archlinux > /dev/null
-          # cache-hit e non la presenza dei file: l'immagine può avere database di un'altra data
+          # cache-hit and not the presence of the files: the image can have databases of another date
           refresh=y
           [ "$HIT" = true ] && refresh=
-          # senza cache l'archivio può non rispondere: 3 tentativi
+          # without the cache the archive may not answer: 3 attempts
           for try in 1 2 3; do
-            # -uu porta anche l'immagine alla data dello snapshot
+            # -uu also brings the image to the date of the snapshot
             pacman -S${refresh}uu --noconfirm --needed notcurses git mise base-devel libyaml openssl zlib libffi && break
             [ "$try" = 3 ] && exit 1
             sleep 30
@@ -85,7 +83,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Cache di Ruby
+      - name: Cache of Ruby
         uses: actions/cache@v6
         with:
           path: ${{ env.MISE_DATA_DIR }}/installs/ruby/${{ matrix.ruby }}
@@ -94,20 +92,20 @@ jobs:
       - name: Ruby ${{ matrix.ruby }}
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
-          # gcc 16 usa C23 di default: Ruby 3.1 compila solo con gnu17. Con mise 2026.10.19
-          # RUBY_CFLAGS da solo non arriva a ruby-build: serve anche CFLAGS
+          # gcc 16 uses C23 by default: Ruby 3.1 compiles only with gnu17. With mise 2026.10.19 RUBY_CFLAGS alone does
+          # not reach ruby-build: CFLAGS is needed too
           CFLAGS: -std=gnu17
           RUBY_CFLAGS: -std=gnu17
         run: |
           mise install "ruby@${{ matrix.ruby }}"
           echo "$(mise where "ruby@${{ matrix.ruby }}")/bin" >> "$GITHUB_PATH"
 
-      - name: Gemfile (Ruby 3.1 senza lockfile)
+      - name: Gemfile (Ruby 3.1 without a lockfile)
         env:
           RUBY_VERSION: ${{ matrix.ruby }}
         run: |
           if [[ "$RUBY_VERSION" == 3.1.* ]]; then
-            # Bundler 4 del lockfile richiede Ruby >= 3.2: copia del Gemfile, come in locale
+            # Bundler 4 of the lockfile requires Ruby >= 3.2: copy of the Gemfile, as on a local machine
             mkdir -p "$RUNNER_TEMP/gemfile31"
             cp Gemfile "$RUNNER_TEMP/gemfile31/Gemfile"
             echo "BUNDLE_GEMFILE=$RUNNER_TEMP/gemfile31/Gemfile" >> "$GITHUB_ENV"
@@ -117,7 +115,7 @@ jobs:
           fi
           ruby -v
 
-      - name: Cache delle gem
+      - name: Cache of the gems
         uses: actions/cache@v6
         with:
           path: ${{ env.BUNDLE_PATH }}
@@ -125,43 +123,43 @@ jobs:
 
       - run: bundle install --jobs 4
 
-      - name: ruby -w senza warning
+      - name: ruby -w without warnings
         run: |
           bundle exec ruby -w -Ilib -e 'require "notcurses"' 2> "$RUNNER_TEMP/warnings.log"
           if [[ -s "$RUNNER_TEMP/warnings.log" ]]; then cat "$RUNNER_TEMP/warnings.log"; exit 1; fi
 
-      - name: Suite in ordine normale${{ matrix.full && ', con la coverage' || '' }}
+      - name: Suite in normal order${{ matrix.full && ', with coverage' || '' }}
         id: suite
         if: matrix.suite == 'normal'
         run: |
           args=()
           [[ "${{ matrix.full }}" == true ]] && args=(--coverage)
-          # 4 processi (bin/pspec): il runner ha 4 CPU e molte spec aspettano pty e processi figli
+          # 4 processes (bin/pspec): the runner has 4 CPUs and many specs wait for ptys and child processes
           timeout -k 10 -s TERM 700 bin/pspec "${args[@]}" < /dev/null
 
-      # un solo seme per tutti i processi, nel log ("Randomized with seed N"): bin/pspec --order rand:N lo riproduce
-      - name: Suite in ordine casuale
+      # one seed for all the processes, in the log ("Randomized with seed N"): bin/pspec --order rand:N reproduces it
+      - name: Suite in random order
         if: matrix.suite == 'random'
         run: timeout -k 10 -s TERM 700 bin/pspec --order rand < /dev/null
 
-      # con spec fallite SimpleCov non scrive .last_run.json (il report HTML sì)
-      - name: Riepilogo della coverage
+      # with failed specs SimpleCov does not write .last_run.json (it does write the HTML report)
+      - name: Coverage summary
         if: matrix.full && steps.suite.outcome == 'success'
         run: |
           ruby -rjson -e '
             r = JSON.parse(File.read("coverage/.last_run.json"))["result"]
-            puts "### Coverage (layer FFI escluso)", "", "| Righe | Branch |", "| ---: | ---: |",
+            puts "### Coverage (without the FFI layer)", "", "| Lines | Branches |", "| ---: | ---: |",
                  "| #{r["line"]} % | #{r["branch"]} % |"
           ' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Artifact della coverage
+      - name: Coverage artifact
         if: matrix.full && !cancelled() && steps.suite.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage/
 
-      - name: gem build senza warning e prova della gem installata
+      - name: gem build without warnings and test of the installed gem
         if: matrix.full
         run: |
           gem build notcursesruby.gemspec 2>&1 | tee "$RUNNER_TEMP/build.log"
@@ -173,38 +171,38 @@ jobs:
             require "notcurses"
             Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true) { }
             path = $LOADED_FEATURES.grep(/notcurses\.rb\z/).first
-            abort "caricata dal repository: #{path}" unless path.start_with?(ENV.fetch("GEM_HOME"))
-            puts "OK #{Notcurses::VERSION} da #{path}"
+            abort "loaded from the repository: #{path}" unless path.start_with?(ENV.fetch("GEM_HOME"))
+            puts "OK #{Notcurses::VERSION} from #{path}"
           ' < /dev/null
 
-      - name: YARD senza warning e al 100%
+      - name: YARD without warnings and at 100%
         if: matrix.full
         run: |
           bundle exec yard doc --fail-on-warning
           bundle exec yard stats --list-undoc | tee "$RUNNER_TEMP/yard-stats.log"
           grep -q '100.00% documented' "$RUNNER_TEMP/yard-stats.log"
 
-      - name: Artifact della documentazione
+      - name: Documentation artifact
         if: matrix.full
         uses: actions/upload-artifact@v7
         with:
           name: doc
           path: doc/
 
-      # una sola esecuzione: l'esito non dipende dal Ruby della matrice
-      - name: RuboCop senza offense
+      # a single run: the outcome does not depend on the Ruby of the matrix
+      - name: RuboCop without offenses
         if: matrix.full
         run: bundle exec rubocop
 
-  # check obbligatorio del ruleset di master: un nome stabile al posto dei job della matrice.
-  # always(): un job saltato conta come superato, e con test fallito il merge passerebbe
+  # required check of the ruleset of master: a stable name instead of the jobs of the matrix. always(): a skipped job
+  # counts as passed, and with a failed test the merge would go through
   ci-ok:
     name: ci-ok
     needs: test
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Esito dei job test
+      - name: Result of the test jobs
         env:
           RESULT: ${{ needs.test.result }}
         run: |

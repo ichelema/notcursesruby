@@ -1,23 +1,21 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Barra di avanzamento (+ncprogbar+) che occupa tutto il piano: orizzontale
-  # se il piano ha più colonne che righe (in 3.0.18 senza il fattore 2
-  # dell'header), altrimenti verticale. Si riempie da sinistra a destra o dal
-  # basso in alto (al contrario con retrograde: true), con un gradiente tra i
-  # colori dei quattro angoli e una risoluzione di 1/8 di cella.
+  # Progress bar (+ncprogbar+) that takes the whole plane: horizontal if the
+  # plane has more columns than rows (in 3.0.18 without the factor of 2 of the
+  # header), otherwise vertical. It fills from left to right or from bottom to
+  # top (the other way around with retrograde: true), with a gradient between
+  # the colors of the four corners and a resolution of 1/8 of a cell.
   #
-  # La barra prende possesso del piano ricevuto (vedi {Widget}) e lo
-  # distrugge alla chiusura. Alla creazione non disegna nulla; ogni
-  # {#progress=} ridipinge tutto il piano (il contenuto precedente si perde),
-  # senza render. Il piano si può ridimensionare: l'orientamento si ricalcola
-  # al disegno successivo.
+  # The bar takes ownership of the plane that it receives (see {Widget}) and
+  # destroys it on close. At creation it draws nothing; each {#progress=}
+  # repaints the whole plane (the previous content is lost), without a render.
+  # The plane can be resized: the orientation is computed again at the next
+  # drawing.
   #
-  # I colori dell'esempio, diversi tra sinistra e destra, richiedono un piano
-  # largo almeno 2 colonne, e senza UTF-8 anche alto almeno 2 righe: vedi la
-  # regola dei colori in {#initialize}.
+  # The colors of the example, which differ between left and right, require a
+  # plane at least 2 columns wide, and without UTF-8 also at least 2 rows tall:
+  # see the rule of the colors in {#initialize}.
   #
   # @example
   #   plane = nc.stdplane.create_child(rows: 1, cols: 40, y: 10, x: 2)
@@ -31,31 +29,30 @@ module Notcurses
     include Widget
     extend Resource::ClassMethods
 
-    # Crea la barra sul piano (+ncprogbar_create+). I quattro colori devono
-    # essere coerenti per il gradiente (tutti di default o nessuno, stesso
-    # alpha, niente indici di palette), altrimenti {#progress=} fallisce.
+    # Creates the bar on the plane (+ncprogbar_create+). The four colors must be
+    # consistent for the gradient (all default or none, the same alpha, no
+    # palette indexes), otherwise {#progress=} fails.
     #
-    # Regola di 3.0.18 sulle dimensioni del piano (fill.c:192-197,238-255):
-    # su un piano largo 1 colonna, e senza UTF-8 ({Context#can_utf8?} falso)
-    # anche su un piano alto 1 riga, ul_channel deve essere uguale a
-    # ur_channel e bl_channel a br_channel. Senza UTF-8 un piano 1x1 vuole i
-    # quattro colori uguali. La regola vale a ogni {#progress=}, sulle
-    # dimensioni correnti del piano: una barra può iniziare a fallire dopo un
-    # resize.
+    # Rule of 3.0.18 on the size of the plane (fill.c:192-197,238-255): on a
+    # plane 1 column wide, and without UTF-8 ({Context#can_utf8?} false) also on
+    # a plane 1 row tall, ul_channel must be equal to ur_channel and bl_channel
+    # to br_channel. Without UTF-8 a 1x1 plane requires all four colors to be
+    # equal. The rule applies at each {#progress=}, to the current size of the
+    # plane: a bar can start to fail after a resize.
     #
-    # @param plane [Plane] piano posseduto dal wrapper, non lo stdplane e non
-    #   già di un widget: passa alla barra
-    # @param ul_channel [Channel, Integer] colore dell'angolo in alto a sinistra
-    # @param ur_channel [Channel, Integer] colore dell'angolo in alto a destra
-    # @param bl_channel [Channel, Integer] colore dell'angolo in basso a sinistra
-    # @param br_channel [Channel, Integer] colore dell'angolo in basso a destra
-    # @param retrograde [Boolean] NCPROGBAR_OPTION_RETROGRADE: si riempie da
-    #   destra a sinistra o dall'alto in basso
-    # @raise [WidgetError] se +ncprogbar_create+ fallisce (il piano risulta
-    #   distrutto); se il piano è lo stdplane, è già di un widget o non è
-    #   posseduto; dentro un callback chiamato da notcurses
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida
-    # @raise [ClosedError] se il piano è chiuso
+    # @param plane [Plane] plane owned by the wrapper, not the stdplane and not
+    #   already owned by a widget: its ownership passes to the bar
+    # @param ul_channel [Channel, Integer] color of the top left corner
+    # @param ur_channel [Channel, Integer] color of the top right corner
+    # @param bl_channel [Channel, Integer] color of the bottom left corner
+    # @param br_channel [Channel, Integer] color of the bottom right corner
+    # @param retrograde [Boolean] NCPROGBAR_OPTION_RETROGRADE: it fills from
+    #   right to left or from top to bottom
+    # @raise [WidgetError] if +ncprogbar_create+ fails (the plane is then
+    #   destroyed); if the plane is the stdplane, already belongs to a widget or
+    #   is not owned; inside a callback called by notcurses
+    # @raise [TypeError, ArgumentError] if an option is not valid
+    # @raise [ClosedError] if the plane is closed
     def initialize(plane, ul_channel: 0, ur_channel: 0, bl_channel: 0, br_channel: 0, retrograde: false)
       Guard.run do
         claim_plane!(plane)
@@ -70,28 +67,29 @@ module Notcurses
         ptr = FFI.ncprogbar_create(Util.ptr_of(plane, Plane, "plane"), opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, "ncprogbar_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncprogbar_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
         @progress_set = false
       end
     end
 
-    # Piano della barra (+ncprogbar_plane+): lo stesso Plane passato a
+    # Plane of the bar (+ncprogbar_plane+): the same Plane passed to
     # {#initialize}.
     #
     # @return [Plane]
-    # @raise [ClosedError] se la barra è chiusa
+    # @raise [ClosedError] if the bar is closed
     def plane = Guard.run { @context.plane_for(FFI.ncprogbar_plane(to_ptr)) }
 
-    # Avanzamento corrente (+ncprogbar_progress+).
+    # Current progress (+ncprogbar_progress+).
     #
-    # Bug di 3.0.18 aggirato: il C non inizializza il valore alla creazione
-    # (progbar.c:18-23); prima del primo {#progress=} il wrapper restituisce 0.0.
+    # 3.0.18 bug, worked around: the C code does not initialize the value at
+    # creation (progbar.c:18-23); before the first {#progress=} the wrapper
+    # returns 0.0.
     #
-    # @return [Float] 0.0..1.0 (può differire di qualche ulp dal valore
-    #   impostato, vedi {#progress=})
-    # @raise [ClosedError] se la barra è chiusa
+    # @return [Float] 0.0..1.0 (it can differ by a few ulps from the value that
+    #   was set, see {#progress=})
+    # @raise [ClosedError] if the bar is closed
     def progress
       Guard.run do
         ptr = to_ptr
@@ -99,32 +97,32 @@ module Notcurses
       end
     end
 
-    # Imposta l'avanzamento e ridisegna la barra (+ncprogbar_set_progress+),
-    # senza render.
+    # Sets the progress and redraws the bar (+ncprogbar_set_progress+), without
+    # a render.
     #
-    # Bug di 3.0.18 aggirati: NaN supera il controllo del C (comportamento
-    # indefinito nel disegno), e il wrapper lo rifiuta; per alcuni valori
-    # (per esempio 0.8333333333333333 su 18 celle) l'arrotondamento porta
-    # l'indice del glifo di bordo a 8, oltre l'array dei glifi (progbar.c:124:
-    # il C restituisce -1 e lascia la barra disegnata a metà): il wrapper
-    # abbassa il valore di qualche ulp, quanto basta per restare nell'array.
+    # 3.0.18 bugs, worked around: NaN passes the check of the C code (undefined
+    # behavior in the drawing), and the wrapper rejects it; for some values (for
+    # example 0.8333333333333333 on 18 cells) the rounding brings the index of
+    # the edge glyph to 8, past the array of the glyphs (progbar.c:124: the C
+    # function returns -1 and leaves the bar half drawn): the wrapper lowers the
+    # value by a few ulps, just enough to stay inside the array.
     #
     # @param value [Numeric] 0.0..1.0
-    # @raise [WidgetError] se +ncprogbar_set_progress+ fallisce (per esempio
-    #   con colori incoerenti per il gradiente, o diversi tra sinistra e destra
-    #   su un piano largo 1 colonna, e senza UTF-8 alto 1 riga: vedi la regola
-    #   in {#initialize}): {#progress} restituisce
-    #   comunque il nuovo valore, che il C ha memorizzato prima del disegno
-    # @raise [TypeError, ArgumentError] se value non è un numero reale finito
-    #   in 0..1
-    # @raise [ClosedError] se la barra è chiusa
+    # @raise [WidgetError] if +ncprogbar_set_progress+ fails (for example with
+    #   colors that are not consistent for the gradient, or that differ between
+    #   left and right on a plane 1 column wide or, without UTF-8, 1 row tall:
+    #   see the rule in {#initialize}): {#progress} still returns the new value,
+    #   which the C code stored before the drawing
+    # @raise [TypeError, ArgumentError] if value is not a finite real number in
+    #   0..1
+    # @raise [ClosedError] if the bar is closed
     def progress=(value)
       Guard.run do
-        to_ptr # ClosedError prima degli errori del valore (ICH-789)
-        # float! chiama to_f dell'utente per contratto: prima della lettura del puntatore usata dal C (ICH-789)
+        to_ptr # ClosedError before the errors of the value (ICH-789)
+        # float! calls the user to_f by contract: before the read of the pointer that the C code uses (ICH-789)
         p = edge_safe(Util.float!(value, "progress", 0.0..1.0))
         rc = FFI.ncprogbar_set_progress(to_ptr, p)
-        @progress_set = true # il C memorizza p anche se poi il disegno fallisce
+        @progress_set = true # the C code stores p even if the drawing then fails
         Util.check!(rc, WidgetError, "ncprogbar_set_progress")
       end
     end
@@ -133,11 +131,11 @@ module Notcurses
 
     def destroy_native = Guard.run { FFI.ncprogbar_destroy(to_ptr) }
 
-    # Aritmetica di progbar_redraw nella build di 3.0.18 (disassemblata:
-    # notcurses compila con -freciprocal-math, quindi range * p invece di
-    # p / (1 / range)): chunks = trunc(range * p), indice del glifo di bordo =
-    # trunc((p - (1 / range) * chunks) * (range * 8)). Con chunks >= range il
-    # C non disegna il bordo. Abbassa p finché l'indice è < 8.
+    # Arithmetic of progbar_redraw in the 3.0.18 build (disassembled: notcurses
+    # compiles with -freciprocal-math, so range * p instead of p / (1 / range)):
+    # chunks = trunc(range * p), index of the edge glyph = trunc((p - (1 /
+    # range) * chunks) * (range * 8)). With chunks >= range the C code does not
+    # draw the edge. Lowers p until the index is < 8.
     def edge_safe(p)
       Guard.run do
         view = Util.ptr_of(@plane, Plane, "plane")

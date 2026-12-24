@@ -1,14 +1,11 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# ICH-789: oggetti dell'utente passati a Notcurses::Plane: predicati che mentono (is_a?, nil?, ==,
-# respond_to?, to_ary, Array()), collezioni copiate dopo la lettura del puntatore, Cell dell'utente,
-# messaggi d'errore che chiamano metodi dell'argomento.
-RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
-  include_context "con un contesto notcurses"
+# ICH-789: user objects passed to Notcurses::Plane: predicates that lie (is_a?, nil?, ==, respond_to?, to_ary, Array()),
+# collections copied after the read of the pointer, user Cells, error messages that call methods of the argument.
+RSpec.describe "Notcurses::Plane with user objects (ICH-789)" do
+  include_context "with a notcurses context"
 
   let(:std) { nc.stdplane }
 
@@ -19,18 +16,18 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     parent.family_destroy if parent && !parent.closed?
   end
 
-  # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e sollevano:
-  # se il wrapper li chiama la spec fallisce con un messaggio chiaro.
+  # User plane with the given methods redefined as singletons that record themselves and raise: if the wrapper calls
+  # them the spec fails with a clear message.
   def watched_plane(plane, *names)
     plane.instance_variable_set(:@user_calls, [])
     plane.singleton_class.module_eval(names.map do |name|
-      "def #{name}(...)\n  @user_calls << #{name.inspect}\n  raise \"#{name} dell'utente\"\nend\n"
+      "def #{name}(...)\n  @user_calls << #{name.inspect}\n  raise \"user #{name}\"\nend\n"
     end.join, __FILE__, __LINE__)
     plane
   end
 
-  # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper:
-  # se il wrapper li chiama, @user_calls li elenca.
+  # User plane with the given methods redefined as singletons that record themselves and delegate to the wrapper: if the
+  # wrapper calls them, @user_calls lists them.
   def recording_plane(plane, *names)
     plane.instance_variable_set(:@user_calls, [])
     plane.singleton_class.module_eval(names.map do |name|
@@ -39,7 +36,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     plane
   end
 
-  # Cell dell'utente che registra i metodi chiamati e delega al core.
+  # User Cell that records the called methods and delegates to the core.
   def recording_cell_class(names)
     klass = Class.new(Notcurses::Cell) do
       def initialize(...)
@@ -61,20 +58,20 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
 
   # --- initialize ---
 
-  it "initialize rifiuta un oggetto che si dichiara Context senza chiamarne i metodi" do
+  it "initialize rejects an object that claims to be a Context without calling its methods" do
     with_parent do |p|
       fake = NcHelpers::Hostile.new(is_a?: true)
       expect { Notcurses::Plane.new(p.address_ptr, owned: false, tracked: false, context: fake) }
-        .to raise_error(Notcurses::ClosedError, /nessun Notcurses::Context attivo/)
+        .to raise_error(Notcurses::ClosedError, /no active Notcurses::Context/)
       expect(fake.calls).to be_empty
     end
   end
 
-  it "initialize rifiuta un puntatore che non è ::FFI::Pointer senza chiamarne i metodi" do
+  it "initialize rejects a pointer that is not a ::FFI::Pointer without calling its methods" do
     with_parent do |p|
       fake = NcHelpers::Hostile.new(nil?: false, null?: false)
       expect { Notcurses::Plane.new(fake, owned: false, tracked: false, context: nc) }
-        .to raise_error(TypeError, /ncplane\*: .*non è ::FFI::Pointer/)
+        .to raise_error(TypeError, /ncplane\*: .*is not a ::FFI::Pointer/)
       expect(fake.calls).to be_empty
     end
   end
@@ -82,28 +79,28 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
   # --- build_options ---
 
   describe "Plane.build_options" do
-    it "rifiuta margins, y e un simbolo finti senza chiamarne i metodi" do
+    it "rejects a fake margins, y and symbol without calling their methods" do
       fake_margins = NcHelpers::Hostile.new(is_a?: true)
       expect { Notcurses::Plane.build_options(context: nc, rows: nil, cols: nil, y: 0, x: 0, margins: fake_margins) }
-        .to raise_error(TypeError, /margins deve essere \[alto/)
+        .to raise_error(TypeError, /margins must be \[top/)
       expect(fake_margins.calls).to be_empty
 
       fake_y = NcHelpers::FakeInteger.new(0)
       expect do
         Notcurses::Plane.build_options(context: nc, rows: nil, cols: nil, y: fake_y, x: 0, margins: [1, 1, 1, 1])
-      end.to raise_error(ArgumentError, /margins: esclude/)
+      end.to raise_error(ArgumentError, /margins: excludes/)
       expect(fake_y.calls).to be_empty
 
       fake_symbol = NcHelpers::Hostile.new(is_a?: true, inspect: "FakeY")
       expect { Notcurses::Plane.build_options(context: nc, rows: 2, cols: 2, y: fake_symbol, x: 0) }
-        .to raise_error(TypeError, /y deve essere Integer/)
+        .to raise_error(TypeError, /y must be Integer/)
       expect(fake_symbol.calls).to be_empty
     end
 
-    it "non chiama == di resize su :marginalized e accetta ancora un oggetto che risponde a call" do
+    it "does not call == of resize on :marginalized and still accepts an object that responds to call" do
       fake = NcHelpers::FakeInteger.new(:marginalized)
       expect { Notcurses::Plane.build_options(context: nc, rows: 2, cols: 2, y: 0, x: 0, resize: fake) }
-        .to raise_error(TypeError, /resize deve essere un Symbol o rispondere a call/)
+        .to raise_error(TypeError, /resize must be a Symbol or an object that responds to call/)
       expect(fake.calls).to be_empty
 
       callable = Class.new do
@@ -120,7 +117,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
   # --- set_resize_callback ---
 
   describe "#set_resize_callback" do
-    it "non chiama == del callback e lo classifica una volta sola" do
+    it "does not call == of the callback and classifies it only once" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
         cb_class = Class.new do
@@ -148,7 +145,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "legge il puntatore dopo respond_to? del callback: se chiude il piano dà ClosedError" do
+    it "reads the pointer after respond_to? of the callback: if that closes the plane it gives ClosedError" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
         closer = Class.new do
@@ -170,7 +167,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "sullo stdplane dà PlaneError prima di classificare il callback e di segnare user_resize" do
+    it "on the stdplane gives PlaneError before it classifies the callback and marks user_resize" do
       script = <<~'RUBY'
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
@@ -181,9 +178,9 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
           cb.define_singleton_method(:respond_to?) { |name, *rest| calls << name; name == :call || super(name) }
           begin
             nc.stdplane.set_resize_callback(callback: cb)
-            puts 'nessun errore'
+            puts 'no error'
           rescue Notcurses::PlaneError => e
-            puts "errore #{e.message}"
+            puts "error #{e.message}"
           end
           puts "calls #{calls.inspect} user_resize #{nc.resize_veto.call}"
         end
@@ -191,14 +188,14 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
-      expect(out).to include("errore il resizecb dello stdplane", "calls [] user_resize false")
+      expect(out).to include("error the resizecb of the stdplane", "calls [] user_resize false")
     end
   end
 
-  # --- piani ricevuti come argomento ---
+  # --- planes received as an argument ---
 
-  describe "piani ricevuti come argomento" do
-    it "reparent e reparent_family leggono @ptr e @context senza chiamare to_ptr o context" do
+  describe "planes received as an argument" do
+    it "reparent and reparent_family read @ptr and @context without calling to_ptr or context" do
       with_parent do |p|
         a = p.create_child(rows: 2, cols: 2)
         target = watched_plane(p.create_child(rows: 1, cols: 1), :to_ptr, :context)
@@ -211,18 +208,18 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "reparent e reparent_family rifiutano un oggetto che si dichiara Plane" do
+    it "reparent and reparent_family reject an object that claims to be a Plane" do
       with_parent do |p|
         liar = NcHelpers::Hostile.new(is_a?: true)
         expect { p.reparent(liar) }
-          .to raise_error(TypeError, "new_parent deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          .to raise_error(TypeError, "new_parent must be Notcurses::Plane, not NcHelpers::Hostile")
         expect { p.reparent_family(liar) }
-          .to raise_error(TypeError, "new_parent deve essere Notcurses::Plane, non NcHelpers::Hostile")
+          .to raise_error(TypeError, "new_parent must be Notcurses::Plane, not NcHelpers::Hostile")
         expect(liar.calls).to be_empty
       end
     end
 
-    it "descendant_of?, scrollup_child e merge_down non chiamano i metodi del piano ricevuto" do
+    it "descendant_of?, scrollup_child and merge_down do not call the methods of the received plane" do
       with_parent do |p|
         c = p.create_child(rows: 2, cols: 2)
         g = c.create_child(rows: 1, cols: 1)
@@ -242,16 +239,16 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "descendant_of? rifiuta un oggetto che si dichiara Plane" do
+    it "descendant_of? rejects an object that claims to be a Plane" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
         liar = NcHelpers::Hostile.new(is_a?: true)
-        expect { c.descendant_of?(liar) }.to raise_error(TypeError, /ancestor deve essere Notcurses::Plane/)
+        expect { c.descendant_of?(liar) }.to raise_error(TypeError, /ancestor must be Notcurses::Plane/)
         expect(liar.calls).to be_empty
       end
     end
 
-    it "translate e move_* leggono il puntatore del piano ricevuto senza chiamarne to_ptr o context" do
+    it "translate and move_* read the pointer of the received plane without calling its to_ptr or context" do
       with_parent do |p|
         a = p.create_child(rows: 1, cols: 1)
         other = watched_plane(p.create_child(rows: 1, cols: 1), :to_ptr, :context)
@@ -264,13 +261,13 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "translate e move_* non credono a nil? che mente né a un finto Plane" do
+    it "translate and move_* believe neither a nil? that lies nor a fake Plane" do
       with_parent do |p|
         a = p.create_child(rows: 1, cols: 1)
         liar = NcHelpers::Hostile.new(nil?: true, is_a?: true)
-        expect { a.translate(0, 0, dst: liar) }.to raise_error(TypeError, /dst deve essere Notcurses::Plane/)
+        expect { a.translate(0, 0, dst: liar) }.to raise_error(TypeError, /dst must be Notcurses::Plane/)
         %i[move_above move_below move_family_above move_family_below].each do |name|
-          expect { a.public_send(name, liar) }.to raise_error(TypeError, /other deve essere Notcurses::Plane/)
+          expect { a.public_send(name, liar) }.to raise_error(TypeError, /other must be Notcurses::Plane/)
         end
         expect(liar.calls).to be_empty
         expect(a.move_above(nil)).to equal(a)
@@ -282,9 +279,9 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- ordine del primo errore ---
+  # --- order of the first error ---
 
-  it "con il piano chiuso tiene la classe del primo errore di oggi" do
+  it "with the plane closed keeps the class of the first error of today" do
     closed = std.create_child(rows: 2, cols: 2)
     closed.close
     liar = NcHelpers::Hostile.new(nil?: true, is_a?: true)
@@ -308,7 +305,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       -> { closed.restyle(liar, rows: 0) }
     ]
     closed_errors.each_with_index do |call, i|
-      expect { call.call }.to raise_error(Notcurses::ClosedError), "caso #{i}"
+      expect { call.call }.to raise_error(Notcurses::ClosedError), "case #{i}"
     end
     type_errors = [
       -> { closed.reparent(:b) },
@@ -320,45 +317,45 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       -> { closed.move_family_below(:b) }
     ]
     type_errors.each_with_index do |call, i|
-      expect { call.call }.to raise_error(TypeError), "caso #{i}"
+      expect { call.call }.to raise_error(TypeError), "case #{i}"
     end
     expect(liar.calls).to be_empty
   end
 
-  # --- contents, region! e gli argomenti nil ---
+  # --- contents, region! and the nil arguments ---
 
-  it "contents non chiama nil? di rows e cols dopo la lettura del puntatore" do
+  it "contents does not call nil? of rows and cols after the read of the pointer" do
     with_parent(rows: 2, cols: 5) do |p|
       p.putstr("abc", y: 0, x: 0)
       rows = NcHelpers::Hostile.new(nil?: true) { |name| p.close if name == :nil? }
       expect(Notcurses::FFI).not_to receive(:ncplane_at_yx_cell)
-      expect { p.contents(y: 0, x: 0, rows: rows) }.to raise_error(TypeError, /rows deve essere Integer/)
+      expect { p.contents(y: 0, x: 0, rows: rows) }.to raise_error(TypeError, /rows must be Integer/)
       expect(rows.calls).to be_empty
       expect(p).not_to be_closed
     end
   end
 
-  it "gradient, gradient2x1, stain e restyle non chiamano nil? di rows" do
+  it "gradient, gradient2x1, stain and restyle do not call nil? of rows" do
     with_parent(rows: 3, cols: 4) do |p|
       rows = NcHelpers::Hostile.new(nil?: true) { |name| p.close if name == :nil? }
-      expect { p.gradient("x", 0, 0, 0, 0, rows: rows) }.to raise_error(TypeError, /rows deve essere Integer/)
+      expect { p.gradient("x", 0, 0, 0, 0, rows: rows) }.to raise_error(TypeError, /rows must be Integer/)
       expect(rows.calls).to be_empty
       expect(p).not_to be_closed
 
       rows2 = NcHelpers::Hostile.new(nil?: true) { |name| p.close if name == :nil? }
-      expect { p.gradient2x1(0, 0, 0, 0, rows: rows2) }.to raise_error(TypeError, /rows deve essere Integer/)
+      expect { p.gradient2x1(0, 0, 0, 0, rows: rows2) }.to raise_error(TypeError, /rows must be Integer/)
       expect(rows2.calls).to be_empty
       expect(p).not_to be_closed
 
       rows3 = NcHelpers::Hostile.new(nil?: true) { |name| p.close if name == :nil? }
       expect(Notcurses::FFI).not_to receive(:ncplane_stain)
-      expect { p.stain(0, 0, 0, 0, rows: rows3) }.to raise_error(TypeError, /rows deve essere Integer/)
+      expect { p.stain(0, 0, 0, 0, rows: rows3) }.to raise_error(TypeError, /rows must be Integer/)
       expect(rows3.calls).to be_empty
       expect(p).not_to be_closed
 
       rows4 = NcHelpers::Hostile.new(nil?: true) { |name| p.close if name == :nil? }
       expect(Notcurses::FFI).not_to receive(:ncplane_format)
-      expect { p.restyle(0, rows: rows4) }.to raise_error(TypeError, /rows deve essere Integer/)
+      expect { p.restyle(0, rows: rows4) }.to raise_error(TypeError, /rows must be Integer/)
       expect(rows4.calls).to be_empty
       expect(p).not_to be_closed
     end
@@ -367,7 +364,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
   # --- qrcode ---
 
   describe "#qrcode" do
-    it "rifiuta un oggetto che si dichiara String senza chiamarne i metodi" do
+    it "rejects an object that claims to be a String without calling its methods" do
       with_parent(rows: 20, cols: 40) do |p|
         fake = Class.new do
           attr_reader :calls
@@ -391,22 +388,22 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
         end.new
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
         expect { p.qrcode(fake, rows: 12, cols: 23) }
-          .to raise_error(TypeError, /data deve essere String, non /)
+          .to raise_error(TypeError, /data must be String, not /)
         expect(fake.calls).to be_empty
       end
     end
 
-    it "copia una sottoclasse di String senza chiamarne i metodi e controlla il cursore" do
+    it "copies a subclass of String without calling its methods and checks the cursor" do
       with_parent(rows: 20, cols: 40) do |p|
         p.move_cursor(0, 3)
         data = NcHelpers::RecordingString.new("x")
-        expect { p.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect { p.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursor at \(0, 3\)/)
         expect(data.calls).to be_empty
         expect(p).not_to be_closed
       end
     end
 
-    it "non chiama b di una sottoclasse di String che chiuderebbe il piano" do
+    it "does not call b of a subclass of String that would close the plane" do
       with_parent(rows: 20, cols: 40) do |p|
         data = Class.new(String) do
           attr_accessor :hook
@@ -419,15 +416,15 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
         data.hook = -> { p.close }
         p.move_cursor(0, 3)
         expect(Notcurses::FFI).not_to receive(:ncplane_qrcode)
-        expect { p.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursore in \(0, 3\)/)
+        expect { p.qrcode(data, rows: 12, cols: 23) }.to raise_error(ArgumentError, /cursor at \(0, 3\)/)
         expect(p).not_to be_closed
       end
     end
   end
 
-  # --- stili e cella base ---
+  # --- styles and base cell ---
 
-  it "set_base, styles=, on_styles e off_styles non chiamano i metodi di un Array di stili" do
+  it "set_base, styles=, on_styles and off_styles do not call the methods of an Array of styles" do
     with_parent(rows: 2, cols: 5) do |p|
       styles_class = Class.new(Array) do
         attr_reader :calls
@@ -451,9 +448,9 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- celle dell'utente ---
+  # --- user cells ---
 
-  it "putc, polyfill, hline, vline, box e perimeter usano Cell.own! senza chiamare i metodi della Cell" do
+  it "putc, polyfill, hline, vline, box and perimeter use Cell.own! without calling the methods of the Cell" do
     with_parent(rows: 4, cols: 8) do |p|
       cells = []
       c = recording_cell(egc: "x")
@@ -479,7 +476,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  it "polyfill non crede alla width di una Cell dell'utente" do
+  it "polyfill does not believe the width of a user Cell" do
     with_parent(rows: 3, cols: 5) do |p|
       wide_class = Class.new(Notcurses::Cell) do
         def initialize(...)
@@ -489,7 +486,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
       wide_class.module_eval("def width\n  @calls << :width\n  1\nend\n", __FILE__, __LINE__)
       cell = wide_class.new(egc: "\u{1F600}")
-      expect { p.polyfill(cell, y: 0, x: 0) }.to raise_error(ArgumentError, /largo 1 colonna/)
+      expect { p.polyfill(cell, y: 0, x: 0) }.to raise_error(ArgumentError, /1 column wide/)
       expect(cell_calls(cell)).to be_empty
       expect(p.contents).to eq("")
     end
@@ -497,7 +494,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
 
   # --- box: hide, gradient, set ---
 
-  it "box non chiama to_ary di hide né each di un Array dell'utente" do
+  it "box calls neither to_ary of hide nor each of a user Array" do
     with_parent(rows: 4, cols: 6) do |p|
       sides_class = Class.new do
         attr_reader :calls
@@ -510,7 +507,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
         end
       end
       sides = sides_class.new
-      expect { p.box(3, 4, y: 0, x: 0, hide: sides) }.to raise_error(ArgumentError, /hide: lato/)
+      expect { p.box(3, 4, y: 0, x: 0, hide: sides) }.to raise_error(ArgumentError, /hide: side/)
       expect(sides.calls).to be_empty
 
       list_class = Class.new(Array) do
@@ -528,7 +525,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  it "box e perimeter con set: un Array dell'utente e 6 Cell dell'utente" do
+  it "box and perimeter with set: a user Array and 6 user Cells" do
     with_parent(rows: 4, cols: 6) do |p|
       set_class = Class.new(Array) do
         attr_reader :calls
@@ -552,7 +549,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
   # --- FadeContext ---
 
   describe "FadeContext" do
-    it "rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi" do
+    it "rejects an object that claims to be a Plane without calling its methods" do
       fake_class = Class.new do
         attr_reader :calls
 
@@ -565,38 +562,38 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
 
         def fade_setup
           @calls << :fade_setup
-          raise("fade_setup dell'utente")
+          raise("user fade_setup")
         end
       end
       fake = fake_class.new
       expect { Notcurses::FadeContext.new(fake) }
-        .to raise_error(TypeError, /\Aplane deve essere Notcurses::Plane, non /)
+        .to raise_error(TypeError, /\Aplane must be Notcurses::Plane, not /)
       expect(fake.calls).to be_empty
     end
 
-    it "rifiuta un ncfadectx_setup che restituisce NULL o un non ::FFI::Pointer" do
+    it "rejects an ncfadectx_setup that returns NULL or something that is not a ::FFI::Pointer" do
       with_parent(rows: 1, cols: 2) do |p|
         allow(Notcurses::FFI).to receive(:ncfadectx_setup).and_return(::FFI::Pointer::NULL)
         expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::PlaneError, /ncfadectx_setup/)
 
         hostile = NcHelpers::Hostile.new(null?: false)
         allow(Notcurses::FFI).to receive(:ncfadectx_setup).and_return(hostile)
-        expect { Notcurses::FadeContext.new(p) }.to raise_error(TypeError, /non è ::FFI::Pointer/)
+        expect { Notcurses::FadeContext.new(p) }.to raise_error(TypeError, /is not a ::FFI::Pointer/)
         expect(hostile.calls).to be_empty
       end
     end
 
-    it "rifiuta un piano chiuso con ClosedError" do
+    it "rejects a closed plane with ClosedError" do
       p = std.create_child(rows: 1, cols: 2)
       p.close
       expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-789: FadeContext#initialize chiamava plane.fade_setup, che rileggeva to_ptr del piano (e closed? via
-    # Resource#to_ptr): un to_ptr ridefinito sul piano girava prima di ncfadectx_setup. Ora il setup usa il
-    # puntatore di Util.ptr_of in un metodo del wrapper che riceve ptr.
-    it "new non chiama to_ptr, closed? né fade_setup ridefiniti sul piano" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    # ICH-789: FadeContext#initialize called plane.fade_setup, which read to_ptr of the plane again (and closed? through
+    # Resource#to_ptr): a to_ptr redefined on the plane ran before ncfadectx_setup. Now the setup uses the pointer of
+    # Util.ptr_of in a method of the wrapper that receives ptr.
+    it "new does not call to_ptr, closed? or fade_setup redefined on the plane" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       with_parent(rows: 1, cols: 2) do |p|
         p.set_fg_rgb24(0x102030)
@@ -611,10 +608,10 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    # ICH-789: fadeout e fadein chiamavano @plane.to_ptr del piano ricevuto, che può essere ridefinito (e chiuso
-    # prima della chiamata C). Ora il puntatore si legge con Util.ptr_of.
-    it "fadeout e fadein non chiamano to_ptr né closed? ridefiniti sul piano" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    # ICH-789: fadeout and fadein called @plane.to_ptr of the received plane, which can be redefined (and closed before
+    # the C call). Now the pointer is read with Util.ptr_of.
+    it "fadeout and fadein do not call to_ptr or closed? redefined on the plane" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       with_parent(rows: 1, cols: 2) do |p|
         p.set_fg_rgb24(0x102030)
@@ -630,8 +627,8 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    it "con il piano chiuso dà ClosedError su new, fadeout e fadein" do
-      skip "il terminale non permette le dissolvenze" unless nc.can_fade?
+    it "with the plane closed gives ClosedError on new, fadeout and fadein" do
+      skip "the terminal does not allow fades" unless nc.can_fade?
 
       p = std.create_child(rows: 1, cols: 2)
       p.set_fg_rgb24(0x102030)
@@ -647,13 +644,13 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- messaggi d'errore ---
+  # --- error messages ---
 
-  it "i messaggi d'errore non chiamano inspect, class o to_s degli argomenti" do
+  it "the error messages do not call inspect, class or to_s of the arguments" do
     with_parent(rows: 4, cols: 6) do |p|
       hostile = NcHelpers::Hostile.new({})
       expect { p.box(2, 2, y: 0, x: 0, hide: [hostile]) }
-        .to raise_error(ArgumentError, /hide: lato #<NcHelpers::Hostile>/)
+        .to raise_error(ArgumentError, /hide: side #<NcHelpers::Hostile>/)
       expect(hostile.calls).to be_empty
 
       label = NcHelpers::RecordingString.new("left")
@@ -663,7 +660,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
 
       fake_resize = NcHelpers::Hostile.new(respond_to?: false, class: "Fake")
       expect { p.create_child(rows: 2, cols: 2, resize: fake_resize) }
-        .to raise_error(TypeError, /non NcHelpers::Hostile/)
+        .to raise_error(TypeError, /not NcHelpers::Hostile/)
       expect(fake_resize.calls).to eq([:respond_to?])
 
       num_class = Class.new(Numeric) do
@@ -684,15 +681,15 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  it "check_text! non chiama to_s del nome nei messaggi d'errore" do
+  it "check_text! does not call to_s of the name in the error messages" do
     with_parent do |p|
-      name = NcHelpers::RecordingString.new("nome")
-      expect { p.check_text!("\t", name) }.to raise_error(ArgumentError, /nome contiene un TAB/)
+      name = NcHelpers::RecordingString.new("name")
+      expect { p.check_text!("\t", name) }.to raise_error(ArgumentError, /name contains a TAB/)
       expect(name.calls).to be_empty
     end
   end
 
-  it "Plane#== rifiuta un oggetto che si dichiara Plane senza chiamarne i metodi" do
+  it "Plane#== rejects an object that claims to be a Plane without calling its methods" do
     with_parent do |p|
       liar = NcHelpers::Hostile.new(is_a?: true)
       expect(p == liar).to be(false)

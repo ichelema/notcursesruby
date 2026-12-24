@@ -1,37 +1,35 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   class << self
-    # Numero con il prefisso del sistema metrico (+ncnmetric+): 1500 → "1.50K",
-    # 0.002 (2 con decimal: 1000) → "2.00m". Il prefisso micro è "u" finché il
-    # processo non ha creato un contesto UTF-8, poi "µ".
+    # Number with the prefix of the metric system (+ncnmetric+): 1500 → "1.50K",
+    # 0.002 (2 with decimal: 1000) → "2.00m". The micro prefix is "u" until the
+    # process has created a UTF-8 context, then "µ".
     #
-    # @param value [Integer] valore, 0..2**64-1, già moltiplicato per decimal
-    # @param decimal [Integer] fattore di scala di value (1 = nessuno; 1000 = tre
-    #   cifre decimali), 1..(2**64-1)/10
-    # @param base [Integer] 1000 (K, M, G, ...) o 1024
-    # @param omit_decimal [Boolean] true = niente parte decimale quando è zero
-    # @param suffix [String, nil] un carattere ASCII da aggiungere dopo il
-    #   prefisso (per esempio "i" per KiB), solo se c'è un prefisso
+    # @param value [Integer] value, 0..2**64-1, already multiplied by decimal
+    # @param decimal [Integer] scale factor of value (1 = none; 1000 = three
+    #   decimal digits), 1..(2**64-1)/10
+    # @param base [Integer] 1000 (K, M, G, ...) or 1024
+    # @param omit_decimal [Boolean] true = no decimal part when it is zero
+    # @param suffix [String, nil] an ASCII character to add after the prefix
+    #   (for example "i" for KiB), only if there is a prefix
     # @return [String]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ArgumentError] se 0 < value < decimal e value * base**k supera
-    #   2**64-1 prima di raggiungere decimal (possibile solo con decimal oltre
-    #   (2**64-1)/base). Bug di notcurses 3.0.18: +ncnmetric+ non controlla
-    #   l'overflow e restituirebbe cifre e prefisso sbagliati
-    # @raise [Error] se la formattazione fallisce
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ArgumentError] if 0 < value < decimal and value * base**k exceeds
+    #   2**64-1 before it reaches decimal (possible only with decimal above
+    #   (2**64-1)/base). notcurses 3.0.18 bug: +ncnmetric+ does not check for
+    #   the overflow and would return wrong digits and a wrong prefix
+    # @raise [Error] if the formatting fails
     def metric(value, decimal: 1, base: 1000, omit_decimal: false, suffix: nil)
       Util.uint64!(value, "value")
       Util.integer!(decimal, "decimal", 1..(Util::UINT64.max / 10))
-      # con altre basi i prefissi finiscono prima dei valori e il C scrive un NUL. Integer/Float === prima del
-      # confronto: base == 1000, to_i e to_int (ruby-ffi la chiama nella conversione a :uintmax_t) sarebbero codice
-      # dell'utente, e una base non valida arriverebbe a ncnmetric (ICH-789)
+      # with other bases the prefixes run out before the values and the C code writes a NUL. Integer/Float === before
+      # the comparison: base == 1000, to_i and to_int (ruby-ffi calls it in the conversion to :uintmax_t) would be user
+      # code, and an invalid base would reach ncnmetric (ICH-789)
       valid = (Integer === base || Float === base) && (base == 1000 || base == 1024)
-      raise ArgumentError, "base = #{Util.shown(base)} non valida: usa 1000 o 1024" unless valid
+      raise ArgumentError, "base = #{Util.shown(base)} is not valid: use 1000 or 1024" unless valid
 
-      # 1000.0 e 1024.0 passano il controllo sopra: il C riceve la base intera
+      # 1000.0 and 1024.0 pass the check above: the C function receives the integer base
       base = base.to_i
       check_metric_overflow!(value, decimal, base)
 
@@ -39,125 +37,126 @@ module Notcurses
       uprefix = 0
       unless NilClass === suffix
         text = Util.string!(suffix, "suffix")
-        raise ArgumentError, "suffix deve essere un carattere ASCII stampabile" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
+        raise ArgumentError, "suffix must be a printable ASCII character" unless text.match?(/\A[[:print:]]\z/) && text.ascii_only?
 
         uprefix = text.ord
       end
-      # 64 byte con s = 63: ncnmetric può scrivere un byte oltre s
+      # 64 bytes with s = 63: ncnmetric can write one byte past s
       buf = ::FFI::MemoryPointer.new(:char, 64)
       metric_result(FFI.ncnmetric(value, 63, decimal, buf, omit, base, uprefix), "ncnmetric")
     end
 
-    # Prefisso metrico in base 1000, al massimo +FFI::NCPREFIXCOLUMNS+ colonne
+    # Metric prefix in base 1000, at most +FFI::NCPREFIXCOLUMNS+ columns
     # (+ncqprefix+).
     #
     # @param value [Integer] 0..2**64-1
-    # @param decimal [Integer] come in {.metric}
-    # @param omit_decimal [Boolean] come in {.metric}
+    # @param decimal [Integer] as in {.metric}
+    # @param omit_decimal [Boolean] as in {.metric}
     # @return [String]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1000 (bug di notcurses 3.0.18, come in {.metric})
-    # @raise [Error] se la formattazione fallisce
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ArgumentError] if the value/decimal pair overflows in base 1000
+    #   (notcurses 3.0.18 bug, as in {.metric})
+    # @raise [Error] if the formatting fails
     def si_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1000)
       metric_result(FFI.ncqprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "ncqprefix")
     end
 
-    # Prefisso in base 1024 senza "i", al massimo +FFI::NCIPREFIXCOLUMNS+
-    # colonne (+nciprefix+): 1536 → "1.50K".
+    # Prefix in base 1024 without "i", at most +FFI::NCIPREFIXCOLUMNS+ columns
+    # (+nciprefix+): 1536 → "1.50K".
     #
     # @param value [Integer] 0..2**64-1
-    # @param decimal [Integer] come in {.metric}
-    # @param omit_decimal [Boolean] come in {.metric}
+    # @param decimal [Integer] as in {.metric}
+    # @param omit_decimal [Boolean] as in {.metric}
     # @return [String]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1024 (bug di notcurses 3.0.18, come in {.metric})
-    # @raise [Error] se la formattazione fallisce
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ArgumentError] if the value/decimal pair overflows in base 1024
+    #   (notcurses 3.0.18 bug, as in {.metric})
+    # @raise [Error] if the formatting fails
     def binary_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
       metric_result(FFI.nciprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "nciprefix")
     end
 
-    # Prefisso in base 1024 con "i", al massimo +FFI::NCBPREFIXCOLUMNS+
-    # colonne (+ncbprefix+): 1024 → "1.00Ki".
+    # Prefix in base 1024 with "i", at most +FFI::NCBPREFIXCOLUMNS+ columns
+    # (+ncbprefix+): 1024 → "1.00Ki".
     #
     # @param value [Integer] 0..2**64-1
-    # @param decimal [Integer] come in {.metric}
-    # @param omit_decimal [Boolean] come in {.metric}
+    # @param decimal [Integer] as in {.metric}
+    # @param omit_decimal [Boolean] as in {.metric}
     # @return [String]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
-    # @raise [ArgumentError] se la coppia value/decimal va in overflow in
-    #   base 1024 (bug di notcurses 3.0.18, come in {.metric})
-    # @raise [Error] se la formattazione fallisce
+    # @raise [TypeError, ArgumentError] if an argument is not valid
+    # @raise [ArgumentError] if the value/decimal pair overflows in base 1024
+    #   (notcurses 3.0.18 bug, as in {.metric})
+    # @raise [Error] if the formatting fails
     def byte_prefix(value, decimal: 1, omit_decimal: false)
       buf = prefix_buffer(value, decimal, 1024)
       metric_result(FFI.ncbprefix(value, decimal, buf, Util.c_bool(omit_decimal, "omit_decimal")), "ncbprefix")
     end
 
-    # Blitter dal suo nome C (+notcurses_lex_blitter+), senza distinguere
-    # maiuscole e minuscole: "ascii", "half", "quad", "sex", "oct", "braille",
-    # "pixel", "fourstep", "eightstep", "default".
+    # Blitter from its C name (+notcurses_lex_blitter+), case-insensitive:
+    # "ascii", "half", "quad", "sex", "oct", "braille", "pixel", "fourstep",
+    # "eightstep", "default".
     #
     # @param name [String]
-    # @return [Symbol] simbolo di blitter: (:ascii, :half, :quad, :sextant,
+    # @return [Symbol] symbol for blitter: (:ascii, :half, :quad, :sextant,
     #   :octant, :braille, :pixel, :four_by_one, :eight_by_one, :default)
-    # @raise [TypeError, ArgumentError] se name non è un nome di blitter
+    # @raise [TypeError, ArgumentError] if name is not the name of a blitter
     def parse_blitter(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_blitter(Util.string!(name, "name"), out)
-      raise ArgumentError, "blitter #{Util.shown(name)} sconosciuto (notcurses_lex_blitter)" if rc.negative?
+      raise ArgumentError, "unknown blitter #{Util.shown(name)} (notcurses_lex_blitter)" if rc.negative?
 
       Util.enum_symbol(Util::BLITTERS, out.read_int)
     end
 
-    # Nome C di un blitter (+notcurses_str_blitter+).
+    # C name of a blitter (+notcurses_str_blitter+).
     #
-    # @param blitter [Symbol, Integer] simbolo di blitter: o costante NCBLIT_*
+    # @param blitter [Symbol, Integer] symbol for blitter: or NCBLIT_* constant
     # @return [String]
-    # @raise [ArgumentError] se blitter non è valido
+    # @raise [ArgumentError] if blitter is not valid
     def blitter_name(blitter)
       name = FFI.notcurses_str_blitter(Util.blitter_value(blitter))
-      raise ArgumentError, "blitter #{Util.shown(blitter)} senza nome (notcurses_str_blitter)" if name.nil?
+      raise ArgumentError, "blitter #{Util.shown(blitter)} has no name (notcurses_str_blitter)" if name.nil?
 
       Util.utf8(name)
     end
 
-    # Modo di scala dal suo nome C (+notcurses_lex_scalemode+), senza
-    # distinguere maiuscole e minuscole: "none", "scale", "stretch", "hires",
-    # "scalehi" ("inflate", citato dall'header, non è accettato).
+    # Scaling mode from its C name (+notcurses_lex_scalemode+),
+    # case-insensitive: "none", "scale", "stretch", "hires", "scalehi"
+    # ("inflate", mentioned by the header, is not accepted).
     #
     # @param name [String]
     # @return [Symbol] :none, :scale, :stretch, :none_hires, :scale_hires
-    # @raise [TypeError, ArgumentError] se name non è un nome di scala
+    # @raise [TypeError, ArgumentError] if name is not the name of a scaling
+    #   mode
     def parse_scale(name)
       out = ::FFI::MemoryPointer.new(:int)
       rc = FFI.notcurses_lex_scalemode(Util.string!(name, "name"), out)
-      raise ArgumentError, "scala #{Util.shown(name)} sconosciuta (notcurses_lex_scalemode)" if rc.negative?
+      raise ArgumentError, "unknown scaling mode #{Util.shown(name)} (notcurses_lex_scalemode)" if rc.negative?
 
       Util.enum_symbol(Util::SCALES, out.read_int)
     end
 
-    # Nome C di un modo di scala (+notcurses_str_scalemode+).
+    # C name of a scaling mode (+notcurses_str_scalemode+).
     #
-    # @param scale [Symbol, Integer] simbolo di scale: o costante NCSCALE_*
+    # @param scale [Symbol, Integer] symbol for scale: or NCSCALE_* constant
     # @return [String]
-    # @raise [ArgumentError] se scale non è valido
+    # @raise [ArgumentError] if scale is not valid
     def scale_name(scale)
       name = FFI.notcurses_str_scalemode(Util.scale_value(scale))
-      raise ArgumentError, "scala #{Util.shown(scale)} senza nome (notcurses_str_scalemode)" if name.nil?
+      raise ArgumentError, "scaling mode #{Util.shown(scale)} has no name (notcurses_str_scalemode)" if name.nil?
 
       Util.utf8(name)
     end
 
-    # Converte codepoint UCS-32 in UTF-8 (+notcurses_ucs32_to_utf8+). In Ruby
-    # +codepoints.pack('U*')+ fa lo stesso.
+    # Converts UCS-32 codepoints to UTF-8 (+notcurses_ucs32_to_utf8+). In Ruby
+    # +codepoints.pack('U*')+ does the same.
     #
-    # @param codepoints [Array<Integer>] codepoint Unicode (no surrogati)
-    # @return [String] testo UTF-8
-    # @raise [TypeError] se codepoints non è un Array di Integer
-    # @raise [ArgumentError] se un codepoint non è valido
+    # @param codepoints [Array<Integer>] Unicode codepoints (no surrogates)
+    # @return [String] UTF-8 text
+    # @raise [TypeError] if codepoints is not an Array of Integer
+    # @raise [ArgumentError] if a codepoint is not valid
     def ucs32_to_utf8(codepoints)
       list = Util.array!(codepoints, "codepoints")
       return +"" if list.empty?
@@ -166,104 +165,102 @@ module Notcurses
       count = Util.uint!(list.size, "codepoints.size")
       src = ::FFI::MemoryPointer.new(:uint32, count)
       src.write_array_of_uint32(list)
-      # 4 byte per codepoint bastano sempre: con un buffer piccolo il C perderebbe memoria
+      # 4 bytes per codepoint are always enough: with a small buffer the C function would leak memory
       buflen = 4 * count
       buf = ::FFI::MemoryPointer.new(:uchar, buflen)
       len = FFI.notcurses_ucs32_to_utf8(src, count, buf, buflen)
-      raise ArgumentError, "codepoints contiene un codepoint non valido (notcurses_ucs32_to_utf8)" if len.negative?
+      raise ArgumentError, "codepoints contains an invalid codepoint (notcurses_ucs32_to_utf8)" if len.negative?
 
       buf.read_bytes(len).force_encoding(Encoding::UTF_8)
     end
 
-    # Colonne che una stringa occupa sul terminale, con le regole di
-    # notcurses (+ncstrwidth+): un EGC vale la larghezza del suo primo
-    # carattere che ha una larghezza; "\t" e "\n" valgono 1. Il risultato
-    # dipende dalla locale (LC_CTYPE): prima di aprire un contesto è quella del
-    # processo.
+    # Columns that a string takes on the terminal, with the rules of notcurses
+    # (+ncstrwidth+): an EGC counts as the width of its first character that has
+    # a width; "\t" and "\n" count as 1. The result depends on the locale
+    # (LC_CTYPE): before a context is opened, it is that of the process.
     #
-    # Bug di 3.0.18 aggirato: dopo uno ZWJ (U+200D) +ncstrwidth+ unisce tutto
-    # il resto del testo allo stesso EGC e lo conta 0 colonne. Il wrapper
-    # misura il testo spezzato dopo ogni grapheme cluster con uno ZWJ, come
-    # lo scrive {Plane#putstr}: "👩‍🚀abc" vale 5 colonne, non 2. I grapheme
-    # cluster sono quelli di Ruby (String#each_grapheme_cluster), che
-    # seguono la versione di Unicode di Ruby: per una sequenza ZWJ che non è
-    # un emoji (per esempio una congiunta devanagari) il risultato può
-    # cambiare con la versione di Ruby, come la scrittura di {Plane#putstr}.
+    # 3.0.18 bug, worked around: after a ZWJ (U+200D) +ncstrwidth+ joins all the
+    # rest of the text to the same EGC and counts it as 0 columns. The wrapper
+    # measures the text split after each grapheme cluster with a ZWJ, as
+    # {Plane#putstr} writes it: "👩‍🚀abc" counts as 5 columns, not 2. The
+    # grapheme clusters are those of Ruby (String#each_grapheme_cluster), which
+    # follow the Unicode version of Ruby: for a ZWJ sequence that is not an
+    # emoji (for example a Devanagari conjunct) the result can change with the
+    # Ruby version, like the write of {Plane#putstr}.
     #
-    # Un coniugato indiano ("क्ष") vale 2 colonne, come per Ghostty 1.4; Kitty
-    # 0.51 lo disegna largo 1 (vedi {break_conjuncts}).
+    # An Indic conjunct ("क्ष") counts as 2 columns, as in Ghostty 1.4; Kitty
+    # 0.51 draws it 1 column wide (see {break_conjuncts}).
     #
     # @param text [String]
-    # @return [Integer] colonne, >= 0
-    # @raise [TypeError] se text non è String
-    # @raise [ArgumentError] se text non è UTF-8 valido, contiene NUL o un
-    #   carattere che notcurses rifiuta (per esempio un carattere di controllo)
+    # @return [Integer] columns, >= 0
+    # @raise [TypeError] if text is not a String
+    # @raise [ArgumentError] if text is not valid UTF-8, contains NUL or a
+    #   character that notcurses rejects (for example a control character)
     def strwidth(text)
       str = Util.string!(text, "text")
-      # il testo originale solo per il messaggio: Util.shown ne mostra i byte senza chiamarne metodi (ICH-789)
+      # the original text only for the message: Util.shown shows its bytes without calling its methods (ICH-789)
       Util.segments_width(text, Util.zwj_segments(str))
     end
 
-    # Il testo con U+200C (ZWNJ) dopo ogni virama che unisce la consonante
-    # dopo in un coniugato ("क्ष" → "क्\u200Cष"), solo per scrivere su
-    # Kitty (vedi sotto).
+    # The text with U+200C (ZWNJ) after each virama that joins the next
+    # consonant into a conjunct ("क्ष" → "क्\u200Cष"), only for writing to Kitty
+    # (see below).
     #
-    # notcurses 3.0.18 divide un coniugato in due caratteri larghi 1 colonna e
-    # lo conta largo 2, come Ghostty 1.4; Kitty 0.51 lo disegna largo 1, anche
-    # quando la consonante arriva con una scrittura successiva nella cella
-    # dopo. Su Kitty il testo dopo il coniugato si sposta di una colonna a
-    # sinistra e una scrittura successiva lascia residui. Con U+200C dopo il
-    # virama Kitty conta le stesse colonne di notcurses (misurato il
-    # 2026-12-07 su devanagari, bengali, gujarati, oriya, telugu e malayalam,
-    # anche con i segni vocalici dopo la consonante). Nessun metodo di
-    # scrittura lo fa da solo: su Kitty chiamalo sul testo da scrivere con
-    # {Plane#putstr} e gli altri metodi di testo, anche su un pezzo che
-    # finisce con un virama.
+    # notcurses 3.0.18 splits a conjunct into two characters, each 1 column
+    # wide, and counts it as 2 columns wide, like Ghostty 1.4; Kitty 0.51 draws
+    # it 1 column wide, even when the consonant arrives with a later write in
+    # the next cell. On Kitty the text after the conjunct shifts one column to
+    # the left, and a later write leaves residues. With U+200C after the virama
+    # Kitty counts the same columns as notcurses (measured on 2026-12-07 on
+    # Devanagari, Bengali, Gujarati, Oriya, Telugu and Malayalam, also with the
+    # vowel signs after the consonant). No write method does this by itself: on
+    # Kitty, call it on the text to write with {Plane#putstr} and the other text
+    # methods, also on a piece that ends with a virama.
     #
-    # Solo per Kitty, per esempio con
+    # Only for Kitty, for example with
     # <tt>nc.detected_terminal.start_with?("Kitty")</tt>
-    # ({Context#detected_terminal}): su Ghostty 1.4 il metodo peggiora il
-    # testo. Ghostty disegna larga 2 colonne una consonante con un segno
-    # vocalico con spaziatura ("रा", "रि", "री", "रो"), che notcurses conta
-    # larga 1, anche senza il metodo. In un coniugato ("त्रि") il cluster
-    # intero vale 2 e nasconde la differenza; il metodo lo divide
-    # ("त्\u200Cरि") e su Ghostty il testo dopo si sposta.
+    # ({Context#detected_terminal}): on Ghostty 1.4 the method makes the text
+    # worse. Ghostty draws a consonant with a spacing vowel sign ("रा", "रि",
+    # "री", "रो") 2 columns wide, while notcurses counts it as 1 column wide,
+    # also without the method. In a conjunct ("त्रि") the whole cluster counts
+    # as 2 and hides the difference; the method splits it ("त्\u200Cरि") and on
+    # Ghostty the text after it shifts.
     #
-    # Limiti (misurati il 2026-12-08 su Kitty 0.51.1):
-    # - birmano e tai tham: alcuni segni vocalici (per esempio "ကာ", U+102C)
-    #   sono larghi 0 per Kitty e 1 per notcurses, anche senza virama e senza
-    #   il metodo: dopo quelle sillabe il testo resta spostato;
-    # - un virama già seguito da U+200D (la mezza forma) resta com'è: su Ruby
-    #   3.1-3.4 notcurses conta il coniugato largo 2 e Kitty 1, su Ruby 4.0
-    #   tutti e due 1;
-    # - su Ruby 3.1-3.4 {Plane#putstr} rifiuta con ArgumentError il testo del
-    #   metodo per un virama che la versione di Unicode di Ruby non conosce
-    #   (U+113D0, tulu-tigalari, fino a Ruby 3.4; U+11F42, kawi, su Ruby 3.1):
-    #   per Ruby il virama con U+200C è un carattere largo 0.
+    # Limits (measured on 2026-12-08 on Kitty 0.51.1):
+    # - Burmese and Tai Tham: some vowel signs (for example "ကာ", U+102C) are 0
+    #   columns wide for Kitty and 1 for notcurses, also without a virama and
+    #   without the method: after those syllables the text stays shifted;
+    # - a virama already followed by U+200D (the half form) stays as it is: on
+    #   Ruby 3.1-3.4 notcurses counts the conjunct as 2 columns wide and Kitty
+    #   as 1, on Ruby 4.0 both count it as 1;
+    # - on Ruby 3.1-3.4 {Plane#putstr} rejects with ArgumentError the text of
+    #   the method for a virama that the Unicode version of Ruby does not know
+    #   (U+113D0, Tulu-Tigalari, up to Ruby 3.4; U+11F42, Kawi, on Ruby 3.1):
+    #   for Ruby the virama with U+200C is a character 0 columns wide.
     #
-    # Effetti visibili: il virama si vede (non c'è la legatura del
-    # coniugato); per birmano, khmer e le altre scritture in cui il virama
-    # impila le consonanti, compare un segno che di solito non si scrive.
-    # {Plane#contents} e {Plane#at} restituiscono anche lo U+200C. Un virama
-    # già seguito da U+200C o da U+200D (la mezza forma) resta com'è. Il
-    # metodo è idempotente.
+    # Visible effects: the virama is visible (there is no ligature of the
+    # conjunct); for Burmese, Khmer and the other scripts in which the virama
+    # stacks the consonants, a sign appears that is usually not written.
+    # {Plane#contents} and {Plane#at} also return the U+200C. A virama already
+    # followed by U+200C or by U+200D (the half form) stays as it is. The method
+    # is idempotent.
     #
-    # I virama sono quelli di Unicode 17 che Kitty 0.51 unisce (InCB=Linker):
-    # devanagari, bengali, gujarati, oriya, telugu, malayalam, birmano, khmer
-    # e altre 12 scritture. Gurmukhi, tamil e kannada non servono: anche Kitty
-    # li disegna larghi 2.
+    # The viramas are those of Unicode 17 that Kitty 0.51 joins (InCB=Linker):
+    # Devanagari, Bengali, Gujarati, Oriya, Telugu, Malayalam, Burmese, Khmer
+    # and 12 other scripts. Gurmukhi, Tamil and Kannada are not needed: Kitty
+    # also draws them 2 columns wide.
     #
-    # Costo (misure del 2026-12-07 e del 2026-12-08, Ruby 4.0.7 e 3.1.7): un
-    # testo breve senza virama 0,3-0,4 µs, con un coniugato 1,5-1,9 µs. Su
-    # 6 MB: ASCII e CJK 3-5 ms, perché il testo non ha i byte con cui
-    # cominciano i virama; un testo con quei byte ma senza virama
-    # (devanagari, thai, emoji) 94-219 ms; hindi 149-239 ms. Caso peggiore
-    # misurato: 6 MB di sole coppie consonante + virama, 235-471 ms.
+    # Cost (measured on 2026-12-07 and 2026-12-08, Ruby 4.0.7 and 3.1.7): a
+    # short text without viramas 0.3-0.4 µs, with a conjunct 1.5-1.9 µs. On 6
+    # MB: ASCII and CJK 3-5 ms, because the text does not have the bytes with
+    # which the viramas start; a text with those bytes but without viramas
+    # (Devanagari, Thai, emoji) 94-219 ms; Hindi 149-239 ms. Worst case
+    # measured: 6 MB of only consonant + virama pairs, 235-471 ms.
     #
     # @param text [String]
-    # @return [String] String UTF-8 nuova, anche se non cambia
-    # @raise [TypeError] se text non è String
-    # @raise [ArgumentError] se text non è UTF-8 valido o contiene NUL
+    # @return [String] a new UTF-8 String, even if it does not change
+    # @raise [TypeError] if text is not a String
+    # @raise [ArgumentError] if text is not valid UTF-8 or contains NUL
     def break_conjuncts(text) = Util.break_conjuncts(Util.string!(text, "text"))
 
     private
@@ -275,21 +272,21 @@ module Notcurses
       ::FFI::MemoryPointer.new(:char, 64)
     end
 
-    # Bug di 3.0.18: con 0 < value < decimal ncnmetric moltiplica value per base
-    # fino a decimal senza un controllo di overflow funzionante (metric.c:53-59).
-    # Il ciclo qui ripete quello del C con gli Integer di Ruby.
+    # 3.0.18 bug: with 0 < value < decimal ncnmetric multiplies value by base up
+    # to decimal without a working overflow check (metric.c:53-59). The loop
+    # here repeats that of the C code with Ruby Integers.
     def check_metric_overflow!(value, decimal, base)
       v = value
       v *= base while v.positive? && v < decimal
       return if v <= Util::UINT64.max
 
       raise ArgumentError,
-        "value = #{value}, decimal = #{decimal}: in base #{base} il calcolo di ncnmetric supera 2**64-1 " \
-        "(bug di notcurses 3.0.18)"
+        "value = #{value}, decimal = #{decimal}: in base #{base} the ncnmetric calculation exceeds 2**64-1 " \
+        "(notcurses 3.0.18 bug)"
     end
 
     def metric_result(str, what)
-      raise Error, "#{what} ha restituito NULL" if str.nil?
+      raise Error, "#{what} returned NULL" if str.nil?
 
       Util.utf8(str)
     end

@@ -1,4 +1,4 @@
-# Barra in alto del sito della documentazione (tema yard-galtzo, .github/workflows/docs.yml).
+# Top bar of the documentation site (yard-galtzo theme, .github/workflows/docs.yml).
 wordmark: notcursesruby
 home_url: https://ichelema.github.io/notcursesruby/
 board_enabled: false

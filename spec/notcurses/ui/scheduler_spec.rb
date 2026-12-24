@@ -1,22 +1,20 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require "timeout"
 require_relative "../../support/nc_helpers"
 
-# rubocop:disable ThreadSafety/NewThread -- le spec provano unblock, post, stop e close da un altro thread
+# rubocop:disable ThreadSafety/NewThread -- the specs test unblock, post, stop and close from another thread
 
-# ICH-606: durante run il ciclo è anche il Fiber scheduler del thread. I task
-# (Fiber.schedule) attendono I/O, sleep, Queue e Timeout senza fermare il
-# ciclo; gli handler restano sul Fiber del ciclo, che è bloccante.
-RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
-  include_context "con un contesto notcurses"
+# ICH-606: during run the loop is also the Fiber scheduler of the thread. The
+# tasks (Fiber.schedule) wait for I/O, sleep, Queue and Timeout without stopping
+# the loop; the handlers stay on the Fiber of the loop, which is blocking.
+RSpec.describe "Fiber scheduler of Notcurses::UI::EventLoop" do
+  include_context "with a notcurses context"
 
   def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  # Ciclo con un timer di sicurezza: un risveglio mancato fa fallire l'esempio
-  # (:timeout) invece di bloccare la suite.
+  # Loop with a safety timer: a missed wake-up makes the example fail (:timeout)
+  # instead of hanging the suite.
   def new_loop(context = nc)
     ev = Notcurses::UI::EventLoop.new(context)
     ev.after(5) { ev.stop && (@timed_out = true) }
@@ -29,8 +27,8 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     @timed_out ? :timeout : reason
   end
 
-  # Script per un processo figlio: un ciclo su un contesto muto, con il blocco
-  # di setup che riceve ev; il figlio stampa "ok" dopo run.
+  # Script for a child process: a loop on a silent context, with the setup
+  # block, which receives ev; the child prints "ok" after run.
   def child_script(setup)
     <<~RUBY
       require "notcurses"
@@ -46,7 +44,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     RUBY
   end
 
-  it "run installa lo scheduler solo per la sua durata, e gli handler restano bloccanti" do
+  it "run installs the scheduler only for its own duration, and the handlers stay blocking" do
     ev = new_loop
     seen = nil
     ev.post do
@@ -58,7 +56,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(Fiber.scheduler).to be_nil
   end
 
-  it "fiber: Fiber.schedule parte subito, fino alla prima attesa, poi torna all'handler" do
+  it "fiber: Fiber.schedule starts at once, runs until the first wait, then returns to the handler" do
     ev = new_loop
     log = []
     ev.post do
@@ -74,7 +72,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(log).to eq([:task_start, [:handler, Fiber, true], :task_end])
   end
 
-  it "io_wait: un task legge un pipe senza fermare il ciclo; timeout e scrittura" do
+  it "io_wait: a task reads a pipe without stopping the loop; timeout and write" do
     ev = new_loop
     r, w = IO.pipe
     got = {}
@@ -86,7 +84,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
         ev.stop
       end
     end
-    ev.after(0.2) { got[:timer] = true } # il ciclo serve i timer mentre il task attende
+    ev.after(0.2) { got[:timer] = true } # the loop serves the timers while the task waits
     writer = Thread.new do
       sleep 0.4
       w.write("ciao")
@@ -99,7 +97,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     w&.close
   end
 
-  it "io_wait: due task attendono lo stesso IO e ripartono tutti e due" do
+  it "io_wait: two tasks wait on the same IO and both resume" do
     ev = new_loop
     r, w = IO.pipe
     woken = []
@@ -120,13 +118,13 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     w&.close
   end
 
-  # IO#close di un IO su cui attende un task: su Ruby 4.0 close passa da fiber_interrupt e attende la fine
-  # dell'operazione del task. In un processo figlio, perché un risveglio mancato blocca close (regola 11).
-  context "un IO chiuso mentre un task lo attende" do
-    # Ruby 3.1-3.4: close lascia l'attesa del task in una lista sullo stack di close (thread.c:2682-2750 di
-    # 3.4.12); dal thread del ciclo close esce con IOError e l'uscita del task scrive sulla lista rimossa
-    # (segfault su 3.4.12). Difetto di Ruby, documentato nello YARD di EventLoop.
-    before { skip "Ruby #{RUBY_VERSION}: close di un IO che un task attende è sicuro solo da Ruby 4.0" if RUBY_VERSION < "4.0" }
+  # IO#close of an IO that a task waits on: on Ruby 4.0 close goes through fiber_interrupt and waits for the end of the
+  # operation of the task. In a child process, because a missed wake-up hangs close (rule 11).
+  context "an IO closed while a task waits on it" do
+    # Ruby 3.1-3.4: close leaves the wait of the task in a list on the stack of close (thread.c:2682-2750 of 3.4.12);
+    # from the thread of the loop close exits with IOError, and the exit of the task writes to the removed list
+    # (segfault on 3.4.12). Ruby defect, documented in the YARD of EventLoop.
+    before { skip "Ruby #{RUBY_VERSION}: closing an IO that a task waits on is safe only from Ruby 4.0 on" if RUBY_VERSION < "4.0" }
 
     def closing(closer)
       script = child_script(<<~RUBY)
@@ -147,30 +145,30 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       output
     end
 
-    # su Ruby 4.0 close finisce dopo che il task è uscito dall'operazione: l'ordine delle due righe cambia
-    it "da un altro task: il task in attesa riceve IOError" do
-      expect(closing('Fiber.schedule { r.close; puts "chiuso" }').lines.sort).to eq(["chiuso\n", "ok\n", "task: IOError\n"])
+    # on Ruby 4.0 close ends after the task has left the operation: the order of the two lines changes
+    it "from another task: the waiting task receives IOError" do
+      expect(closing('Fiber.schedule { r.close; puts "closed" }').lines.sort).to eq(["closed\n", "ok\n", "task: IOError\n"])
     end
 
-    it "da un altro thread: il task in attesa riceve IOError" do
-      expect(closing('Thread.new { r.close; puts "chiuso" }').lines.sort).to eq(["chiuso\n", "ok\n", "task: IOError\n"])
+    it "from another thread: the waiting task receives IOError" do
+      expect(closing('Thread.new { r.close; puts "closed" }').lines.sort).to eq(["closed\n", "ok\n", "task: IOError\n"])
     end
 
-    it "da un handler: close solleva Error e l'IO resta aperto; il consiglio dell'errore funziona" do
+    it "from a handler: close raises Error and the IO stays open; the advice of the error works" do
       output = closing(<<~RUBY)
         begin
           r.close
-          puts "chiuso"
+          puts "closed"
         rescue Notcurses::Error => e
-          puts "Error: \#{e.message[/chiudi .*/]}, aperto: \#{!r.closed?}"
-          Fiber.schedule { r.close } # il consiglio del messaggio
+          puts "Error: \#{e.message[/close the .*/]}, open: \#{!r.closed?}"
+          Fiber.schedule { r.close } # the advice of the message
         end
       RUBY
-      expect(output).to eq("Error: chiudi l'IO da un altro task o da un altro thread, aperto: true\ntask: IOError\nok\n")
+      expect(output).to eq("Error: close the IO from another task or from another thread, open: true\ntask: IOError\nok\n")
     end
   end
 
-  it "kernel_sleep: sleep in un task non ferma il ciclo; sleep(0) cede agli altri task" do
+  it "kernel_sleep: sleep in a task does not stop the loop; sleep(0) yields to the other tasks" do
     ev = new_loop
     log = []
     t0 = nil
@@ -199,7 +197,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(log).to eq([:a, :b, :a, :b, :a, :b, :timer, [:slept, true]])
   end
 
-  it "block e unblock: Queue#pop in un task attende il push di un altro thread; ConditionVariable con timeout" do
+  it "block and unblock: Queue#pop in a task waits for the push of another thread; ConditionVariable with a timeout" do
     ev = new_loop
     queue = Thread::Queue.new
     got = {}
@@ -215,14 +213,14 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     end
     pusher = Thread.new do
       sleep 0.2
-      queue << :valore
+      queue << :value
     end
     expect(run_loop(ev)).to eq(:stop)
-    expect(got).to eq(waited: true, popped: :valore)
+    expect(got).to eq(waited: true, popped: :value)
     pusher.join
   end
 
-  it "timeout_after: Timeout.timeout in un task solleva nel task, e il ciclo continua" do
+  it "timeout_after: Timeout.timeout in a task raises in the task, and the loop continues" do
     ev = new_loop
     got = nil
     ev.post do
@@ -237,7 +235,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(got).to eq(Timeout::Error)
   end
 
-  it "fiber_interrupt: da un altro thread e da un task l'eccezione arriva al task in attesa; da un handler Error" do
+  it "fiber_interrupt: from another thread and from a task the exception reaches the waiting task; from a handler Error" do
     ev = new_loop
     r, w = IO.pipe
     log = []
@@ -248,31 +246,31 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       rescue IOError => e
         log << [:first, e.message]
       end
-      Thread.new { scheduler.fiber_interrupt(first, IOError.new("dal thread")) }
+      Thread.new { scheduler.fiber_interrupt(first, IOError.new("from the thread")) }
       ev.after(0.1) do
         second = Fiber.schedule do
           r.read(1)
         rescue IOError => e
           log << [:second, e.message]
         end
-        Fiber.schedule { scheduler.fiber_interrupt(second, IOError.new("dal task")) }
+        Fiber.schedule { scheduler.fiber_interrupt(second, IOError.new("from the task")) }
         begin
-          scheduler.fiber_interrupt(second, IOError.new("dall'handler"))
+          scheduler.fiber_interrupt(second, IOError.new("from the handler"))
         rescue Notcurses::Error => e
-          log << [:handler, e.message[/chiudi .*/]]
+          log << [:handler, e.message[/close the .*/]]
         end
         ev.after(0.05) { ev.stop }
       end
     end
     expect(run_loop(ev)).to eq(:stop)
-    expect(log).to eq([[:first, "dal thread"], [:handler, "chiudi l'IO da un altro task o da un altro thread"],
-      [:second, "dal task"]])
+    expect(log).to eq([[:first, "from the thread"], [:handler, "close the IO from another task or from another thread"],
+      [:second, "from the task"]])
   ensure
     r&.close
     w&.close
   end
 
-  it "yield: l'hook cede il ciclo agli altri task pronti" do
+  it "yield: the hook yields the loop to the other ready tasks" do
     ev = new_loop
     log = []
     ev.post do
@@ -290,7 +288,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(log).to eq(%i[a b a b a b])
   end
 
-  it "close: all'uscita di run i task in attesa ricevono un'eccezione non StandardError e i loro ensure girano" do
+  it "close: on exit from run the waiting tasks receive an exception that is not a StandardError and their ensure clauses run" do
     ev = new_loop
     seen = []
     ev.post do
@@ -308,35 +306,35 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(Fiber.scheduler).to be_nil
   end
 
-  it "close: l'eccezione dell'ensure di un task esce da run dopo la pulizia" do
+  it "close: the exception of the ensure of a task comes out of run after the cleanup" do
     ev = new_loop
     ev.post do
       Fiber.schedule do
         sleep 10
       ensure
-        raise "ensure del task"
+        raise "ensure of the task"
       end
       ev.stop
     end
-    expect { ev.run }.to raise_error(RuntimeError, "ensure del task")
+    expect { ev.run }.to raise_error(RuntimeError, "ensure of the task")
     expect(Fiber.scheduler).to be_nil
     expect(ev).not_to be_running
   end
 
-  it "un'eccezione non gestita di un task esce da run, come quella di un handler" do
+  it "an unhandled exception of a task comes out of run, like the exception of a handler" do
     ev = new_loop
     ev.post {
       Fiber.schedule {
         sleep 0.01
-        raise ArgumentError, "dal task"
+        raise ArgumentError, "from the task"
       }
     }
-    expect { ev.run }.to raise_error(ArgumentError, "dal task")
+    expect { ev.run }.to raise_error(ArgumentError, "from the task")
     expect(Fiber.scheduler).to be_nil
     expect(ev).not_to be_running
   end
 
-  it "con Ruby 4.0 un task che scrive su un pipe non scrive niente su stderr (warning di IO::Buffer)" do
+  it "with Ruby 4.0 a task that writes to a pipe writes nothing to stderr (IO::Buffer warning)" do
     script = child_script(<<~RUBY)
       r, w = IO.pipe
       ev.post do
@@ -353,14 +351,14 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     expect(output).to eq("ok\n")
   end
 
-  context "post e stop svegliano il ciclo con un task in attesa" do
+  context "post and stop wake up the loop with a waiting task" do
     def waiting_loop
       ev = new_loop
-      ev.post { Fiber.schedule { Thread::Queue.new.pop } } # attende per sempre
+      ev.post { Fiber.schedule { Thread::Queue.new.pop } } # waits forever
       ev
     end
 
-    it "da un altro thread" do
+    it "from another thread" do
       ev = waiting_loop
       log = []
       Thread.new do
@@ -375,7 +373,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       expect(log).to eq([:post])
     end
 
-    it "da un gestore trap" do
+    it "from a trap handler" do
       ev = waiting_loop
       log = []
       old1 = Signal.trap("USR1") { ev.post { log << :post } }
@@ -396,8 +394,8 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     end
   end
 
-  context "scheduler già attivo" do
-    # scheduler esterno minimo, come quello di Async
+  context "scheduler already active" do
+    # minimal external scheduler, like the one of Async
     let(:external) do
       Class.new do
         def io_wait(_io, events, _timeout) = events
@@ -410,7 +408,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       end
     end
 
-    it "run dentro uno scheduler esterno solleva Error, senza cambiare il terminale" do
+    it "run inside an external scheduler raises Error, without changing the terminal" do
       ev = new_loop
       Fiber.set_scheduler(external.new)
       expect { ev.run }.to raise_error(Notcurses::Error, /scheduler/)
@@ -419,7 +417,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       Fiber.set_scheduler(nil)
     end
 
-    it "un run annidato in un handler resta permesso e usa lo scheduler del run esterno" do
+    it "a run nested in a handler is still allowed and uses the scheduler of the outer run" do
       outer = new_loop
       seen = nil
       outer.post do
@@ -437,9 +435,9 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     end
   end
 
-  # Prima: FiberError (attempt to transfer to a resuming fiber), perché l'attesa tornava al Fiber del ciclo,
-  # fermo nel resume di Enumerator#next.
-  it "un Fiber che un handler riprende con resume (Enumerator#next) attende in modo bloccante, come senza scheduler" do
+  # Before: FiberError (attempt to transfer to a resuming fiber), because the wait returned to the Fiber of the loop,
+  # which was stopped in the resume of Enumerator#next.
+  it "a Fiber that a handler resumes with resume (Enumerator#next) waits in a blocking way, as without a scheduler" do
     ev = new_loop
     r, w = IO.pipe
     queue = Thread::Queue.new
@@ -473,9 +471,9 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
     w&.close
   end
 
-  # Review di ICH-606, finding 1: un unblock arrivato prima che l'attesa bloccante registrasse il Fiber si perdeva,
-  # e il processo restava fermo. In un processo figlio con timeout (regola 11).
-  it "un Enumerator#next su una Queue riempita da un altro thread non perde risvegli" do
+  # Review of ICH-606, finding 1: an unblock that arrived before the blocking wait registered the Fiber was lost, and
+  # the process stayed stopped. In a child process with a timeout (rule 11).
+  it "an Enumerator#next on a Queue filled by another thread does not lose wake-ups" do
     script = child_script(<<~RUBY)
       queue = Thread::Queue.new
       count = 20_000
@@ -489,43 +487,43 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
         e = Enumerator.new { |y| loop { y << queue.pop } }
         got = Array.new(count) { e.next }
         producer.join
-        puts "consegnati: \#{got.size}, in ordine: \#{got == (0...count).to_a}"
+        puts "delivered: \#{got.size}, in order: \#{got == (0...count).to_a}"
         ev.stop
       end
     RUBY
     output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
-    expect(output).to eq("consegnati: 20000, in ordine: true\nok\n")
+    expect(output).to eq("delivered: 20000, in order: true\nok\n")
   end
 
-  # Review di ICH-606, finding 2: un unblock rimasto in coda dopo il timeout dell'attesa riprendeva l'attesa
-  # successiva del task. ConditionVariable#wait passa da kernel_sleep anche su Ruby 3.1.
-  it "un unblock arrivato durante il timeout di un'attesa non accorcia l'attesa successiva del task" do
+  # Review of ICH-606, finding 2: an unblock left in the queue after the timeout of the wait resumed the next wait of
+  # the task. ConditionVariable#wait goes through kernel_sleep on Ruby 3.1 too.
+  it "an unblock that arrives during the timeout of a wait does not shorten the next wait of the task" do
     ev = new_loop
     mutex = Thread::Mutex.new
     cond = Thread::ConditionVariable.new
     slept = nil
     ev.post do
       Fiber.schedule do
-        mutex.synchronize { cond.wait(mutex, 0.1) } # scade mentre l'handler sotto tiene il ciclo
+        mutex.synchronize { cond.wait(mutex, 0.1) } # expires while the handler below holds the loop
         t0 = clock
         sleep 0.3
         slept = clock - t0
         ev.stop
       end
-      Thread.new { (sleep 0.15) && mutex.synchronize { cond.signal } } # unblock in coda con il ciclo fermo
-      sleep 0.25 # bloccante: il timer del wait e l'unblock arrivano allo stesso giro
+      Thread.new { (sleep 0.15) && mutex.synchronize { cond.signal } } # unblock in the queue with the loop stopped
+      sleep 0.25 # blocking: the timer of the wait and the unblock arrive in the same iteration
     end
     expect(run_loop(ev)).to eq(:stop)
     expect(slept).to be >= 0.3
   end
 
-  it "run in un Fiber non bloccante senza scheduler: gli handler girano bloccanti" do
+  it "run in a non-blocking Fiber without a scheduler: the handlers run in a blocking way" do
     ev = new_loop
     seen = nil
     ev.post do
-      sleep 0.01 # bloccante: non passa dallo scheduler
+      sleep 0.01 # blocking: it does not go through the scheduler
       seen = Fiber.current.blocking?
       ev.stop
     end
@@ -536,7 +534,7 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
   end
 
   context "render" do
-    it "con un task sempre pronto il ciclo fa al massimo max_fps render al secondo" do
+    it "with a task that is always ready the loop does at most max_fps renders per second" do
       ev = new_loop
       turns = 0
       ev.post do
@@ -552,10 +550,10 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       renders = nc.stats.renders
       expect(run_loop(ev, max_fps: 20)).to eq(:stop)
       expect(turns).to be > 100
-      expect(nc.stats.renders - renders).to be_between(3, 14) # 0,5 s a 20 al secondo, più avvio e uscita
+      expect(nc.stats.renders - renders).to be_between(3, 14) # 0.5 s at 20 per second, plus start and exit
     end
 
-    it "quando il ciclo sta per attendere, rende subito dopo il lavoro di un task" do
+    it "when the loop is about to wait, it renders right after the work of a task" do
       ev = new_loop
       wakes = 0
       ev.post do
@@ -570,10 +568,10 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
       renders = nc.stats.renders
       expect(run_loop(ev, max_fps: 1)).to eq(:stop)
       expect(wakes).to eq(5)
-      expect(nc.stats.renders - renders).to be >= 6 # avvio e un render per ogni risveglio
+      expect(nc.stats.renders - renders).to be >= 6 # start and one render for each wake-up
     end
 
-    it "i timer interni fermati escono dalla lista dei timer" do
+    it "the internal timers that were stopped leave the list of the timers" do
       ev = new_loop
       r, w = IO.pipe
       ev.post do
@@ -587,14 +585,14 @@ RSpec.describe "Fiber scheduler di Notcurses::UI::EventLoop" do
         end
       end
       expect(run_loop(ev)).to eq(:stop)
-      expect(ev.instance_variable_get(:@timers).size).to eq(1) # solo il timer di sicurezza di new_loop
+      expect(ev.instance_variable_get(:@timers).size).to eq(1) # only the safety timer of new_loop
     ensure
       r&.close
       w&.close
     end
   end
 
-  it "max_fps: un numero finito maggiore di 0, anche in App#run" do
+  it "max_fps: a finite number greater than 0, also in App#run" do
     ev = new_loop
     expect { ev.run(max_fps: "60") }.to raise_error(TypeError, /max_fps/)
     [0, -1, Float::INFINITY].each do |bad|

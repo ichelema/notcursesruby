@@ -1,10 +1,7 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
-#
-# Pubblica la documentazione su https://ichelema.github.io/notcursesruby/ a ogni
-# tag vX.Y.Z, come release.yml pubblica la gem: il sito descrive l'ultima
-# versione rilasciata. A mano: gh workflow run docs.yml --ref vX.Y.Z.
-# L'ambiente github-pages deve accettare i tag v*.
+# Publishes the documentation at https://ichelema.github.io/notcursesruby/ on
+# every vX.Y.Z tag, as release.yml publishes the gem: the site describes the
+# last released version. By hand: gh workflow run docs.yml --ref vX.Y.Z. The
+# github-pages environment must accept the v* tags.
 name: Docs
 
 on:
@@ -21,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Il tema è una gem di terzi: gira senza i permessi di pubblicazione.
+  # The theme is a third-party gem: it runs without the permissions to publish.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -37,7 +34,7 @@ jobs:
           ruby-version: "4.0.9"
           bundler-cache: true
 
-      - name: Genera il sito
+      - name: Generate the site
         env:
           REF: ${{ github.ref_name }}
         run: bundle exec ruby site/build.rb "$REF"

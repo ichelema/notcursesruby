@@ -1,13 +1,11 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
 require "io/console"
 require "pty"
 require_relative "../support/nc_helpers"
 
-# ICH-820: il passaggio delle risposte del terminale, senza notcurses. Al posto
-# del fd 0 c'è un fd su un pty di prova. L'init vero, in un processo figlio, è in
+# ICH-820: the relay of the replies of the terminal, without notcurses. In place
+# of fd 0 there is an fd on a test pty. The real init, in a child process, is in
 # spec/integration/init_relay_spec.rb.
 RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
   let(:relay_class) { Notcurses.const_get(:InitRelay) }
@@ -22,20 +20,20 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       "\e]4;1;rgb:0/0/0\az" => 16, "\e]4;1\e[A" => 5,
       "\eP>|kitty(0.51)\e\\" => 17, "\e_Gi=1;OK\e\\" => 11
     }.each do |buf, size|
-      shown = (buf.size > 40) ? "#{buf.size} caratteri" : buf.inspect
+      shown = (buf.size > 40) ? "#{buf.size} characters" : buf.inspect
       it "#{shown}: #{size.inspect}" do
         expect(relay_class.unit_size(buf.b)).to eq(size)
       end
     end
   end
 
-  # Il join del thread è l'unica attesa di mark_closed!: un Ctrl-C lì non deve lasciare il registro occupato, né il
-  # thread senza la richiesta di fermarsi (all'uscita Ruby lo aspetterebbe per sempre).
+  # The join of the thread is the only wait of mark_closed!: a Ctrl-C there must not leave the registry busy, nor the
+  # thread without the request to stop (at the exit Ruby would wait for it forever).
   {
     "Context" => NcHelpers::CONTEXT_OPTIONS,
     "Direct" => {output: "/dev/null", termtype: "xterm-256color", drain_input: true}
   }.each do |name, options|
-    it "#{name}#close interrotto mentre aspetta il thread ha già liberato il registro e fermato il thread" do
+    it "#{name}#close interrupted while it waits for the thread has already freed the registry and stopped the thread" do
       nc = Notcurses.const_get(name).new(**options)
       steps = []
       relay = instance_double(relay_class)
@@ -51,8 +49,8 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
     end
   end
 
-  describe "con un pty di prova" do
-    # il terminale: quello che si scrive in @keyboard arriva a @tty; @fd sta al posto del fd 0
+  describe "with a test pty" do
+    # the terminal: what is written to @keyboard reaches @tty; @fd takes the place of fd 0
     around do |example|
       @keyboard, @tty = PTY.open
       @tty.raw!
@@ -66,13 +64,14 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
 
     def start = @relay = relay_class.start(fd: @fd.fileno)
 
-    # quello che succede mentre l'esempio legge o aspetta
+    # what happens while the example reads or waits
     def meanwhile(&) = Thread.new(&) # rubocop:disable ThreadSafety/NewThread
 
-    # Una lettura come quella di notcurses: aspetta i dati, poi un solo read. nil senza dati per seconds secondi.
+    # A read like the one of notcurses: it waits for the data, then does a single read. nil if no data arrives in the
+    # given seconds.
     def read_once(seconds = 2) = IO.select([@fd], nil, nil, seconds) && @fd.readpartial(8192)
 
-    # Letture fino a size byte
+    # Reads up to size bytes
     def read_all(size)
       chunks = []
       while chunks.sum(&:bytesize) < size && (data = read_once)
@@ -81,7 +80,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       chunks
     end
 
-    # true se data finisce alla fine di una sequenza
+    # true if data ends at the end of a sequence
     def whole?(data)
       rest = data.b
       while (size = relay_class.unit_size(rest))
@@ -92,7 +91,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
 
     def relay_threads = Thread.list.select { |t| t.name == "notcurses-relay" }
 
-    it "passa gli stessi byte nello stesso ordine, e ogni lettura finisce con una sequenza intera" do
+    it "passes the same bytes in the same order, and each read ends with a whole sequence" do
       replies = "\e[5;7Rq\e\e[A" + (0...80).map { |i| "\e]4;#{i};rgb:d7d7/afaf/d7d7\e\\" }.join + "\e_Gi=1;OK\e\\\e[?62;22c"
       [1, 2, 3].each do |seed|
         random = Random.new(seed)
@@ -108,7 +107,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       end
     end
 
-    it "divide una raffica di sequenze in scritture da 1024 byte al massimo" do
+    it "splits a burst of sequences into writes of at most 1024 bytes" do
       start
       sizes = []
       allow(@relay.instance_variable_get(:@master)).to receive(:write_nonblock).and_wrap_original do |write, data, **opts|
@@ -121,7 +120,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(sizes.max).to be_between(900, 1024)
     end
 
-    it "un Esc da solo passa dopo 50 ms; una sequenza incompleta più lunga aspetta il suo resto" do
+    it "a lone Esc passes after 50 ms; a longer incomplete sequence waits for its rest" do
       start
       @keyboard.write("\e")
       expect(read_once(0.02)).to be_nil
@@ -132,17 +131,17 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(read_once).to eq("\e]4;1;rgb:0/0/0\a")
     end
 
-    it "finish(true) rimette il terminale, passa la sequenza cominciata e sveglia chi aspettava sul pty" do
+    it "finish(true) puts the terminal back, passes the sequence that has started and wakes up the reader waiting on the pty" do
       @fd.close_on_exec = true
       start
       expect(File.readlink("/proc/self/fd/#{@fd.fileno}")).not_to eq(@tty.path)
-      # un'attesa cominciata prima dello scambio, come il ppoll di notcurses
+      # a wait that started before the swap, like the ppoll of notcurses
       waiter = meanwhile { read_once(5) }
       sleep 0.01 until waiter.stop?
       @keyboard.write("\e[5;")
       sleep 0.02
       rest = meanwhile do
-        sleep 0.01 # dopo l'inizio di finish
+        sleep 0.01 # after the start of finish
         @keyboard.write("7R")
       end
       @relay.finish(true)
@@ -154,11 +153,11 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       late = meanwhile { read_once(5) }
       @keyboard.write("x")
       expect(late.value).to eq("x")
-      # uscito dal pty chi aspettava, il thread finisce da solo, senza close
+      # once the waiting reader has left the pty, the thread finishes by itself, without close
       expect(relay_threads.map { |t| t.join(2) }).to all(be_a(Thread))
     end
 
-    it "finish(true) aspetta chi legge in ritardo: i byte nel pty non si perdono" do
+    it "finish(true) waits for a late reader: the bytes in the pty are not lost" do
       start
       @keyboard.write("ab")
       late = meanwhile do
@@ -169,7 +168,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(late.value).to eq("ab")
     end
 
-    it "lascia al terminale O_NONBLOCK come lo ha lasciato l'init" do
+    it "leaves O_NONBLOCK on the terminal as the init left it" do
       [true, false].each do |nonblock|
         start
         IO.for_fd(@fd.fileno, autoclose: false).nonblock = nonblock
@@ -179,7 +178,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       end
     end
 
-    it "dopo un init fallito scarta il resto della sequenza cominciata, non quello che viene dopo" do
+    it "after a failed init it discards the rest of the sequence that has started, not what comes after it" do
       start
       @keyboard.write("\e]4;1;rgb:0")
       sleep 0.02
@@ -190,7 +189,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(read_once).to eq("x")
     end
 
-    it "close e stop si possono ripetere, e non lasciano né fd né thread" do
+    it "close and stop can be repeated, and leave no fd and no thread" do
       fds = NcHelpers.open_fd_count
       start
       @relay.finish(true)
@@ -199,7 +198,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect([NcHelpers.open_fd_count, relay_threads]).to eq([fds, []])
     end
 
-    it "stop non solleva mentre il thread, finito da solo, chiude i suoi fd" do
+    it "stop does not raise while the thread, finished by itself, closes its fds" do
       start
       @relay.finish(true)
       stop_w = @relay.instance_variable_get(:@stop_w)
@@ -209,36 +208,36 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       end
     end
 
-    it "in un figlio di fork stop non scrive nel pipe condiviso con il padre" do
+    it "in a child of a fork stop does not write to the pipe shared with the parent" do
       start
       allow(Process).to receive(:pid).and_return(Process.pid + 1)
       @relay.stop
       allow(Process).to receive(:pid).and_call_original
       sleep 0.02
       @keyboard.write("x")
-      expect(read_once).to eq("x") # la pompa del padre gira ancora
+      expect(read_once).to eq("x") # the pump of the parent is still running
     end
 
-    it "in un figlio di fork close chiude le copie dei fd, senza aspettare il thread del padre" do
+    it "in a child of a fork close closes the copies of the fds, without waiting for the thread of the parent" do
       start
       pid = fork do
         @relay.close
         exit!(@relay.instance_variable_get(:@ios).count { |io| !io.closed? })
       ensure
-        exit!(99) # un'eccezione: senza gli hook at_exit di rspec
+        exit!(99) # an exception: without the at_exit hooks of rspec
       end
       expect(Process.wait2(pid).last.exitstatus).to eq(0)
       @keyboard.write("x")
-      expect(read_once).to eq("x") # la pompa del padre gira ancora
+      expect(read_once).to eq("x") # the pump of the parent is still running
     end
 
-    it "dopo finish, se nessuno aspetta sul pty, il thread finisce da solo" do
+    it "after finish, if nobody waits on the pty, the thread finishes by itself" do
       start
       @relay.finish(true)
       expect(relay_threads.map { |t| t.join(2) }).to all(be_a(Thread))
     end
 
-    it "around restituisce il puntatore dell'init; con NULL o con un'eccezione l'init è fallito" do
+    it "around returns the pointer of the init; with NULL or with an exception the init has failed" do
       relay = instance_double(relay_class, finish: nil)
       pointer = FFI::Pointer.new(8)
       expect(relay_class.around(relay) { pointer }).to equal(pointer)
@@ -249,7 +248,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(relay).to have_received(:finish).with(false).twice
     end
 
-    describe "se non si può preparare, start restituisce nil e non cambia niente" do
+    describe "if it cannot be set up, start returns nil and changes nothing" do
       def expect_untouched
         fds = NcHelpers.open_fd_count
         expect(start).to be_nil
@@ -259,27 +258,27 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
         expect(read_once).to eq("x")
       end
 
-      it "senza un pty libero (Ruby solleva RuntimeError)" do
+      it "without a free pty (Ruby raises RuntimeError)" do
         allow(PTY).to receive(:open).and_raise(RuntimeError, "can't get Master/Slave device")
         expect_untouched
       end
 
-      it "senza un pipe libero" do
+      it "without a free pipe" do
         allow(IO).to receive(:pipe).and_raise(Errno::EMFILE)
         expect_untouched
       end
 
-      it "se dup2 fallisce" do
+      it "if dup2 fails" do
         allow(Notcurses::FFI).to receive(:dup2).and_return(-1)
         expect_untouched
       end
 
-      it "fuori da Linux e MRI" do
+      it "outside Linux and MRI" do
         allow(relay_class).to receive(:supported?).and_return(false)
         expect_untouched
       end
 
-      it "con un fd che non è un terminale, o chiuso" do
+      it "with an fd that is not a terminal, or is closed" do
         reader, writer = IO.pipe
         expect(relay_class.start(fd: reader.fileno)).to be_nil
         closed = reader.fileno
@@ -288,7 +287,7 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       end
     end
 
-    it "finish non solleva se lo scambio fallisce: il puntatore dell'init non si perde" do
+    it "finish does not raise if the swap fails: the pointer of the init is not lost" do
       start
       allow(Notcurses::FFI).to receive(:dup2).and_return(-1)
       expect { @relay.finish(true) }.not_to raise_error

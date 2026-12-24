@@ -1,355 +1,356 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/nckeys.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Codici dei tasti speciali e del mouse (+NCKEY_*+ di nckeys.h), senza il
-  # prefisso. I tasti che producono testo hanno come codice il codepoint
-  # Unicode (per esempio +'a'.ord+).
+  # Codes of the special keys and of the mouse (+NCKEY_*+ of nckeys.h), without
+  # the prefix. The code of a key that produces text is its Unicode codepoint
+  # (for example +'a'.ord+).
   #
-  # +NCKEY_END+ e +NCKEY_BEGIN+ diventano {END_KEY} e {BEGIN_KEY}: +END+ e
-  # +BEGIN+ sono parole riservate di Ruby e non possono essere nomi di costante.
+  # +NCKEY_END+ and +NCKEY_BEGIN+ become {END_KEY} and {BEGIN_KEY}: +END+ and
+  # +BEGIN+ are reserved words of Ruby and cannot be constant names.
   module Key
-    # @!group Codici dei tasti
-    # Codice non valido: nessun tasto.
+    # @!group Key codes
+    # Invalid code: no key.
     INVALID = FFI::NCKEY_INVALID
-    # Il terminale ha cambiato dimensioni (SIGWINCH).
+    # The terminal has changed size (SIGWINCH).
     RESIZE = FFI::NCKEY_RESIZE
-    # Freccia su.
+    # Up arrow.
     UP = FFI::NCKEY_UP
-    # Freccia destra.
+    # Right arrow.
     RIGHT = FFI::NCKEY_RIGHT
-    # Freccia giù.
+    # Down arrow.
     DOWN = FFI::NCKEY_DOWN
-    # Freccia sinistra.
+    # Left arrow.
     LEFT = FFI::NCKEY_LEFT
     # Ins.
     INS = FFI::NCKEY_INS
-    # Canc.
+    # Delete.
     DEL = FFI::NCKEY_DEL
     # Backspace.
     BACKSPACE = FFI::NCKEY_BACKSPACE
-    # Pagina giù.
+    # Page Down.
     PGDOWN = FFI::NCKEY_PGDOWN
-    # Pagina su.
+    # Page Up.
     PGUP = FFI::NCKEY_PGUP
-    # Inizio (Home).
+    # Home.
     HOME = FFI::NCKEY_HOME
-    # Fine (+NCKEY_END+).
+    # End (+NCKEY_END+).
     END_KEY = FFI::NCKEY_END
-    # Tasto funzione F00.
+    # Function key F00.
     F00 = FFI::NCKEY_F00
-    # Tasto funzione F01.
+    # Function key F01.
     F01 = FFI::NCKEY_F01
-    # Tasto funzione F02.
+    # Function key F02.
     F02 = FFI::NCKEY_F02
-    # Tasto funzione F03.
+    # Function key F03.
     F03 = FFI::NCKEY_F03
-    # Tasto funzione F04.
+    # Function key F04.
     F04 = FFI::NCKEY_F04
-    # Tasto funzione F05.
+    # Function key F05.
     F05 = FFI::NCKEY_F05
-    # Tasto funzione F06.
+    # Function key F06.
     F06 = FFI::NCKEY_F06
-    # Tasto funzione F07.
+    # Function key F07.
     F07 = FFI::NCKEY_F07
-    # Tasto funzione F08.
+    # Function key F08.
     F08 = FFI::NCKEY_F08
-    # Tasto funzione F09.
+    # Function key F09.
     F09 = FFI::NCKEY_F09
-    # Tasto funzione F10.
+    # Function key F10.
     F10 = FFI::NCKEY_F10
-    # Tasto funzione F11.
+    # Function key F11.
     F11 = FFI::NCKEY_F11
-    # Tasto funzione F12.
+    # Function key F12.
     F12 = FFI::NCKEY_F12
-    # Tasto funzione F13.
+    # Function key F13.
     F13 = FFI::NCKEY_F13
-    # Tasto funzione F14.
+    # Function key F14.
     F14 = FFI::NCKEY_F14
-    # Tasto funzione F15.
+    # Function key F15.
     F15 = FFI::NCKEY_F15
-    # Tasto funzione F16.
+    # Function key F16.
     F16 = FFI::NCKEY_F16
-    # Tasto funzione F17.
+    # Function key F17.
     F17 = FFI::NCKEY_F17
-    # Tasto funzione F18.
+    # Function key F18.
     F18 = FFI::NCKEY_F18
-    # Tasto funzione F19.
+    # Function key F19.
     F19 = FFI::NCKEY_F19
-    # Tasto funzione F20.
+    # Function key F20.
     F20 = FFI::NCKEY_F20
-    # Tasto funzione F21.
+    # Function key F21.
     F21 = FFI::NCKEY_F21
-    # Tasto funzione F22.
+    # Function key F22.
     F22 = FFI::NCKEY_F22
-    # Tasto funzione F23.
+    # Function key F23.
     F23 = FFI::NCKEY_F23
-    # Tasto funzione F24.
+    # Function key F24.
     F24 = FFI::NCKEY_F24
-    # Tasto funzione F25.
+    # Function key F25.
     F25 = FFI::NCKEY_F25
-    # Tasto funzione F26.
+    # Function key F26.
     F26 = FFI::NCKEY_F26
-    # Tasto funzione F27.
+    # Function key F27.
     F27 = FFI::NCKEY_F27
-    # Tasto funzione F28.
+    # Function key F28.
     F28 = FFI::NCKEY_F28
-    # Tasto funzione F29.
+    # Function key F29.
     F29 = FFI::NCKEY_F29
-    # Tasto funzione F30.
+    # Function key F30.
     F30 = FFI::NCKEY_F30
-    # Tasto funzione F31.
+    # Function key F31.
     F31 = FFI::NCKEY_F31
-    # Tasto funzione F32.
+    # Function key F32.
     F32 = FFI::NCKEY_F32
-    # Tasto funzione F33.
+    # Function key F33.
     F33 = FFI::NCKEY_F33
-    # Tasto funzione F34.
+    # Function key F34.
     F34 = FFI::NCKEY_F34
-    # Tasto funzione F35.
+    # Function key F35.
     F35 = FFI::NCKEY_F35
-    # Tasto funzione F36.
+    # Function key F36.
     F36 = FFI::NCKEY_F36
-    # Tasto funzione F37.
+    # Function key F37.
     F37 = FFI::NCKEY_F37
-    # Tasto funzione F38.
+    # Function key F38.
     F38 = FFI::NCKEY_F38
-    # Tasto funzione F39.
+    # Function key F39.
     F39 = FFI::NCKEY_F39
-    # Tasto funzione F40.
+    # Function key F40.
     F40 = FFI::NCKEY_F40
-    # Tasto funzione F41.
+    # Function key F41.
     F41 = FFI::NCKEY_F41
-    # Tasto funzione F42.
+    # Function key F42.
     F42 = FFI::NCKEY_F42
-    # Tasto funzione F43.
+    # Function key F43.
     F43 = FFI::NCKEY_F43
-    # Tasto funzione F44.
+    # Function key F44.
     F44 = FFI::NCKEY_F44
-    # Tasto funzione F45.
+    # Function key F45.
     F45 = FFI::NCKEY_F45
-    # Tasto funzione F46.
+    # Function key F46.
     F46 = FFI::NCKEY_F46
-    # Tasto funzione F47.
+    # Function key F47.
     F47 = FFI::NCKEY_F47
-    # Tasto funzione F48.
+    # Function key F48.
     F48 = FFI::NCKEY_F48
-    # Tasto funzione F49.
+    # Function key F49.
     F49 = FFI::NCKEY_F49
-    # Tasto funzione F50.
+    # Function key F50.
     F50 = FFI::NCKEY_F50
-    # Tasto funzione F51.
+    # Function key F51.
     F51 = FFI::NCKEY_F51
-    # Tasto funzione F52.
+    # Function key F52.
     F52 = FFI::NCKEY_F52
-    # Tasto funzione F53.
+    # Function key F53.
     F53 = FFI::NCKEY_F53
-    # Tasto funzione F54.
+    # Function key F54.
     F54 = FFI::NCKEY_F54
-    # Tasto funzione F55.
+    # Function key F55.
     F55 = FFI::NCKEY_F55
-    # Tasto funzione F56.
+    # Function key F56.
     F56 = FFI::NCKEY_F56
-    # Tasto funzione F57.
+    # Function key F57.
     F57 = FFI::NCKEY_F57
-    # Tasto funzione F58.
+    # Function key F58.
     F58 = FFI::NCKEY_F58
-    # Tasto funzione F59.
+    # Function key F59.
     F59 = FFI::NCKEY_F59
-    # Tasto funzione F60.
+    # Function key F60.
     F60 = FFI::NCKEY_F60
-    # Invio.
+    # Enter.
     ENTER = FFI::NCKEY_ENTER
-    # Cancella lo schermo («clear-screen or erase»).
+    # Clear screen ("clear-screen or erase").
     CLS = FFI::NCKEY_CLS
-    # Tastierino: giù e sinistra.
+    # Keypad: down and left.
     DLEFT = FFI::NCKEY_DLEFT
-    # Tastierino: giù e destra.
+    # Keypad: down and right.
     DRIGHT = FFI::NCKEY_DRIGHT
-    # Tastierino: su e sinistra.
+    # Keypad: up and left.
     ULEFT = FFI::NCKEY_ULEFT
-    # Tastierino: su e destra.
+    # Keypad: up and right.
     URIGHT = FFI::NCKEY_URIGHT
-    # Tastierino: centro.
+    # Keypad: center.
     CENTER = FFI::NCKEY_CENTER
     # Begin (+NCKEY_BEGIN+).
     BEGIN_KEY = FFI::NCKEY_BEGIN
-    # Annulla (Cancel).
+    # Cancel.
     CANCEL = FFI::NCKEY_CANCEL
-    # Chiudi (Close).
+    # Close.
     CLOSE = FFI::NCKEY_CLOSE
-    # Comando (Command).
+    # Command.
     COMMAND = FFI::NCKEY_COMMAND
-    # Copia (Copy).
+    # Copy.
     COPY = FFI::NCKEY_COPY
-    # Esci (Exit).
+    # Exit.
     EXIT = FFI::NCKEY_EXIT
-    # Stampa (Print).
+    # Print.
     PRINT = FFI::NCKEY_PRINT
-    # Aggiorna (Refresh).
+    # Refresh.
     REFRESH = FFI::NCKEY_REFRESH
-    # Separatore del tastierino.
+    # Keypad separator.
     SEPARATOR = FFI::NCKEY_SEPARATOR
-    # Bloc Maiusc.
+    # Caps Lock.
     CAPS_LOCK = FFI::NCKEY_CAPS_LOCK
-    # Bloc Scorr.
+    # Scroll Lock.
     SCROLL_LOCK = FFI::NCKEY_SCROLL_LOCK
-    # Bloc Num.
+    # Num Lock.
     NUM_LOCK = FFI::NCKEY_NUM_LOCK
-    # Stamp (Print Screen).
+    # Print Screen.
     PRINT_SCREEN = FFI::NCKEY_PRINT_SCREEN
-    # Pausa.
+    # Pause.
     PAUSE = FFI::NCKEY_PAUSE
     # Menu.
     MENU = FFI::NCKEY_MENU
-    # Media: riproduci.
+    # Media: play.
     MEDIA_PLAY = FFI::NCKEY_MEDIA_PLAY
-    # Media: pausa.
+    # Media: pause.
     MEDIA_PAUSE = FFI::NCKEY_MEDIA_PAUSE
-    # Media: riproduci o pausa.
+    # Media: play or pause.
     MEDIA_PPAUSE = FFI::NCKEY_MEDIA_PPAUSE
-    # Media: riproduci al contrario.
+    # Media: play in reverse.
     MEDIA_REV = FFI::NCKEY_MEDIA_REV
-    # Media: ferma.
+    # Media: stop.
     MEDIA_STOP = FFI::NCKEY_MEDIA_STOP
-    # Media: avanti veloce.
+    # Media: fast forward.
     MEDIA_FF = FFI::NCKEY_MEDIA_FF
-    # Media: riavvolgi.
+    # Media: rewind.
     MEDIA_REWIND = FFI::NCKEY_MEDIA_REWIND
-    # Media: traccia successiva.
+    # Media: next track.
     MEDIA_NEXT = FFI::NCKEY_MEDIA_NEXT
-    # Media: traccia precedente.
+    # Media: previous track.
     MEDIA_PREV = FFI::NCKEY_MEDIA_PREV
-    # Media: registra.
+    # Media: record.
     MEDIA_RECORD = FFI::NCKEY_MEDIA_RECORD
-    # Media: abbassa il volume.
+    # Media: volume down.
     MEDIA_LVOL = FFI::NCKEY_MEDIA_LVOL
-    # Media: alza il volume.
+    # Media: volume up.
     MEDIA_RVOL = FFI::NCKEY_MEDIA_RVOL
-    # Media: muto.
+    # Media: mute.
     MEDIA_MUTE = FFI::NCKEY_MEDIA_MUTE
-    # Shift sinistro.
+    # Left Shift.
     LSHIFT = FFI::NCKEY_LSHIFT
-    # Ctrl sinistro.
+    # Left Ctrl.
     LCTRL = FFI::NCKEY_LCTRL
-    # Alt sinistro.
+    # Left Alt.
     LALT = FFI::NCKEY_LALT
-    # Super sinistro.
+    # Left Super.
     LSUPER = FFI::NCKEY_LSUPER
-    # Hyper sinistro.
+    # Left Hyper.
     LHYPER = FFI::NCKEY_LHYPER
-    # Meta sinistro.
+    # Left Meta.
     LMETA = FFI::NCKEY_LMETA
-    # Shift destro.
+    # Right Shift.
     RSHIFT = FFI::NCKEY_RSHIFT
-    # Ctrl destro.
+    # Right Ctrl.
     RCTRL = FFI::NCKEY_RCTRL
-    # Alt destro.
+    # Right Alt.
     RALT = FFI::NCKEY_RALT
-    # Super destro.
+    # Right Super.
     RSUPER = FFI::NCKEY_RSUPER
-    # Hyper destro.
+    # Right Hyper.
     RHYPER = FFI::NCKEY_RHYPER
-    # Meta destro.
+    # Right Meta.
     RMETA = FFI::NCKEY_RMETA
     # ISO Level 3 Shift (AltGr).
     L3SHIFT = FFI::NCKEY_L3SHIFT
     # ISO Level 5 Shift.
     L5SHIFT = FFI::NCKEY_L5SHIFT
-    # Mouse: movimento senza pulsanti premuti.
+    # Mouse: motion with no button pressed.
     MOTION = FFI::NCKEY_MOTION
-    # Mouse: pulsante 1.
+    # Mouse: button 1.
     BUTTON1 = FFI::NCKEY_BUTTON1
-    # Mouse: pulsante 2.
+    # Mouse: button 2.
     BUTTON2 = FFI::NCKEY_BUTTON2
-    # Mouse: pulsante 3.
+    # Mouse: button 3.
     BUTTON3 = FFI::NCKEY_BUTTON3
-    # Mouse: pulsante 4 (rotella su).
+    # Mouse: button 4 (wheel up).
     BUTTON4 = FFI::NCKEY_BUTTON4
-    # Mouse: pulsante 5 (rotella giù).
+    # Mouse: button 5 (wheel down).
     BUTTON5 = FFI::NCKEY_BUTTON5
-    # Mouse: pulsante 6.
+    # Mouse: button 6.
     BUTTON6 = FFI::NCKEY_BUTTON6
-    # Mouse: pulsante 7.
+    # Mouse: button 7.
     BUTTON7 = FFI::NCKEY_BUTTON7
-    # Mouse: pulsante 8.
+    # Mouse: button 8.
     BUTTON8 = FFI::NCKEY_BUTTON8
-    # Mouse: pulsante 9.
+    # Mouse: button 9.
     BUTTON9 = FFI::NCKEY_BUTTON9
-    # Mouse: pulsante 10.
+    # Mouse: button 10.
     BUTTON10 = FFI::NCKEY_BUTTON10
-    # Mouse: pulsante 11.
+    # Mouse: button 11.
     BUTTON11 = FFI::NCKEY_BUTTON11
-    # Il processo ha ricevuto SIGCONT. Arriva solo con no_winch_sighandler:
-    # false, insieme all'input successivo: con il default notcurses non ha il
-    # gestore di SIGCONT (vedi {Context#no_winch_sighandler?}).
+    # The process has received SIGCONT. It arrives only with
+    # no_winch_sighandler: false, together with the next input: with the
+    # default, notcurses has no SIGCONT handler (see
+    # {Context#no_winch_sighandler?}).
     SIGNAL = FFI::NCKEY_SIGNAL
-    # Fine dell'input: stdin è chiuso.
+    # End of the input: stdin is closed.
     EOF = FFI::NCKEY_EOF
-    # Rotella del mouse su (uguale a {BUTTON4}).
+    # Mouse wheel up (same as {BUTTON4}).
     SCROLL_UP = FFI::NCKEY_SCROLL_UP
-    # Rotella del mouse giù (uguale a {BUTTON5}).
+    # Mouse wheel down (same as {BUTTON5}).
     SCROLL_DOWN = FFI::NCKEY_SCROLL_DOWN
-    # Invio (uguale a {ENTER}).
+    # Enter (same as {ENTER}).
     RETURN = FFI::NCKEY_RETURN
     # Tab (0x09).
     TAB = FFI::NCKEY_TAB
     # Esc (0x1b).
     ESC = FFI::NCKEY_ESC
-    # Spazio (0x20).
+    # Space (0x20).
     SPACE = FFI::NCKEY_SPACE
     # @!endgroup
 
-    # Codice di un evento sintetizzato (+preterunicode+): +PRETERUNICODEBASE + w+.
+    # Code of a synthesized event (+preterunicode+). It is
+    # <tt>PRETERUNICODEBASE + w</tt>.
     #
     # @param w [Integer] 0..(0xffffffff - PRETERUNICODEBASE); PRETERUNICODEBASE
-    #   è oltre l'ultimo codepoint Unicode, quindi i codici non collidono con il testo
+    #   is past the last Unicode codepoint, so the codes do not collide with the
+    #   text
     # @return [Integer]
-    # @raise [TypeError, ArgumentError] se w non è un Integer nell'intervallo
+    # @raise [TypeError, ArgumentError] if w is not an Integer in the range
     def self.preterunicode(w)
       Util.integer!(w, "w", 0..(0xffff_ffff - FFI::PRETERUNICODEBASE))
       FFI.preterunicode(w)
     end
 
-    # @param id [Integer] codice di un evento
-    # @return [Boolean] true se id è un evento sintetizzato da notcurses (+nckey_synthesized_p+)
-    # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
+    # @param id [Integer] code of an event
+    # @return [Boolean] true if id is an event synthesized by notcurses (+nckey_synthesized_p+)
+    # @raise [TypeError, ArgumentError] if id is not an integer in 0..0xffffffff
     def self.synthesized?(id) = FFI.nckey_synthesized_p(Util.uint32!(id, "id"))
 
-    # @param id [Integer] codice di un evento
-    # @return [Boolean] true se id è nell'area privata BMP U+E000..U+F8FF (+nckey_pua_p+)
-    # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
+    # @param id [Integer] code of an event
+    # @return [Boolean] true if id is in the BMP private use area U+E000..U+F8FF (+nckey_pua_p+)
+    # @raise [TypeError, ArgumentError] if id is not an integer in 0..0xffffffff
     def self.pua?(id) = FFI.nckey_pua_p(Util.uint32!(id, "id"))
 
-    # @param id [Integer] codice di un evento
-    # @return [Boolean] true se id è nell'area privata supplementare A (+nckey_supppuaa_p+)
-    # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
+    # @param id [Integer] code of an event
+    # @return [Boolean] true if id is in the supplementary private use area A (+nckey_supppuaa_p+)
+    # @raise [TypeError, ArgumentError] if id is not an integer in 0..0xffffffff
     def self.supppuaa?(id) = FFI.nckey_supppuaa_p(Util.uint32!(id, "id"))
 
-    # @param id [Integer] codice di un evento
-    # @return [Boolean] true se id è nell'area privata supplementare B (+nckey_supppuab_p+)
-    # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
+    # @param id [Integer] code of an event
+    # @return [Boolean] true if id is in the supplementary private use area B (+nckey_supppuab_p+)
+    # @raise [TypeError, ArgumentError] if id is not an integer in 0..0xffffffff
     def self.supppuab?(id) = FFI.nckey_supppuab_p(Util.uint32!(id, "id"))
 
-    # @param id [Integer] codice di un evento
-    # @return [Boolean] true se id è un evento del mouse (+nckey_mouse_p+)
-    # @raise [TypeError, ArgumentError] se id non è un intero in 0..0xffffffff
+    # @param id [Integer] code of an event
+    # @return [Boolean] true if id is a mouse event (+nckey_mouse_p+)
+    # @raise [TypeError, ArgumentError] if id is not an integer in 0..0xffffffff
     def self.mouse?(id) = FFI.nckey_mouse_p(Util.uint32!(id, "id"))
   end
 
-  # Evento di input (+ncinput+): tasto, carattere o evento del mouse.
+  # Input event (+ncinput+): a key, a character or a mouse event.
   #
-  # Value object immutabile: copia tutti i campi della struct C, quindi non
-  # dipende da memoria C. {#to_ffi} ricostruisce la struct per le funzioni che
-  # la vogliono (+offer_input+ dei widget, le predicate +ncinput_*_p+).
+  # Immutable value object: it copies all the fields of the C struct, so it does
+  # not depend on C memory. {#to_ffi} rebuilds the struct for the functions that
+  # need it (+offer_input+ of the widgets, the +ncinput_*_p+ predicates).
   #
   # @example
   #   input = ctx.get(timeout: 0.5)
   #   exit if input&.id == Notcurses::Key::ESC
   #   puts input.eff_text if input && !input.eff_text.empty?
   class Input
-    # Modificatori (+NCKEY_MOD_*+) come simboli.
+    # Modifiers (+NCKEY_MOD_*+) as symbols.
     MODIFIERS = {
       shift: FFI::NCKEY_MOD_SHIFT,
       alt: FFI::NCKEY_MOD_ALT,
@@ -361,35 +362,35 @@ module Notcurses
       numlock: FFI::NCKEY_MOD_NUMLOCK
     }.freeze
 
-    # @return [Integer] codepoint Unicode o codice {Key}
+    # @return [Integer] Unicode codepoint or {Key} code
     attr_reader :id
-    # @return [Integer] riga dell'evento del mouse, relativa all'area di
-    #   rendering; ha senso solo se {#mouse?} (notcurses mette 0 per la tastiera)
+    # @return [Integer] row of the mouse event, relative to the rendering area;
+    #   it is meaningful only if {#mouse?} (notcurses sets 0 for the keyboard)
     attr_reader :y
-    # @return [Integer] colonna dell'evento del mouse (vedi {#y})
+    # @return [Integer] column of the mouse event (see {#y})
     attr_reader :x
-    # @return [String] {#id} in UTF-8 ("" se non è un carattere), congelata.
-    #   Con il protocollo tastiera kitty id è il tasto senza Shift ("1" per
-    #   Shift+1): il testo digitato è {#eff_text}
+    # @return [String] {#id} in UTF-8 ("" if it is not a character), frozen.
+    #   With the kitty keyboard protocol id is the key without Shift ("1" for
+    #   Shift+1): the typed text is {#eff_text}
     attr_reader :utf8
-    # @return [Symbol] :unknown, :press, :repeat o :release
+    # @return [Symbol] :unknown, :press, :repeat or :release
     attr_reader :evtype
-    # @return [Integer] maschera dei modificatori (+NCKEY_MOD_*+). Il wrapper
-    #   aggiunge NCKEY_MOD_ALT quando notcurses 3.0.18 segnala Alt (prefisso
-    #   ESC) solo nel campo deprecato +alt+
+    # @return [Integer] mask of the modifiers (+NCKEY_MOD_*+). The wrapper adds
+    #   NCKEY_MOD_ALT when notcurses 3.0.18 reports Alt (ESC prefix) only in the
+    #   deprecated +alt+ field
     attr_reader :modifiers
-    # @return [Integer] offset in pixel della riga, per gli eventi del mouse (-1 se ignoto)
+    # @return [Integer] pixel offset of the row, for the mouse events (-1 if unknown)
     attr_reader :ypx
-    # @return [Integer] offset in pixel della colonna, per gli eventi del mouse (-1 se ignoto)
+    # @return [Integer] pixel offset of the column, for the mouse events (-1 if unknown)
     attr_reader :xpx
-    # @return [String] testo effettivo (con i modificatori applicati), "" se
-    #   assente, congelata
+    # @return [String] effective text (with the modifiers applied), "" if there
+    #   is none, frozen
     attr_reader :eff_text
 
-    # @param ncinput [FFI::NcInput] struct compilata da notcurses
-    # @raise [TypeError] se ncinput non è un FFI::NcInput
+    # @param ncinput [FFI::NcInput] struct filled by notcurses
+    # @raise [TypeError] if ncinput is not an FFI::NcInput
     def initialize(ncinput)
-      raise TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ncinput)}" unless FFI::NcInput === ncinput
+      raise TypeError, "ncinput must be Notcurses::FFI::NcInput, not #{Util.class_name(ncinput)}" unless FFI::NcInput === ncinput
 
       @id = ncinput[:id]
       @y = ncinput[:y]
@@ -406,22 +407,23 @@ module Notcurses
       freeze
     end
 
-    # Evento costruito in Ruby, per esempio da passare a +offer_input+ di un
-    # widget. I campi seguono quelli degli eventi reali di notcurses 3.0.18:
-    # per la tastiera y, x, ypx e xpx valgono 0 (non -1 come dice l'header) e
-    # il testo effettivo è il codepoint id (alcuni widget, come il reader,
-    # leggono solo quello).
+    # Event built in Ruby, for example to pass to +offer_input+ of a widget. The
+    # fields follow those of the real events of notcurses 3.0.18: for the
+    # keyboard y, x, ypx and xpx are 0 (not -1 as the header says) and the
+    # effective text is the codepoint id (some widgets, like the reader, read
+    # only that).
     #
-    # @param id [Integer] codepoint o codice {Key}
-    # @param utf8 [String, nil] testo del tasto; nil = derivato da id se è un codepoint stampabile
-    # @param modifiers [Integer, Array<Symbol>] maschera o simboli di {MODIFIERS}
-    # @param evtype [Symbol] :unknown, :press, :repeat o :release
-    # @param y [Integer] riga (eventi del mouse, rispetto all'area di rendering)
-    # @param x [Integer] colonna (eventi del mouse)
-    # @param eff_text [String, nil] testo effettivo (al massimo 4 codepoint);
-    #   nil = il codepoint id, se è un carattere
+    # @param id [Integer] codepoint or {Key} code
+    # @param utf8 [String, nil] text of the key; nil = derived from id if it is
+    #   a printable codepoint
+    # @param modifiers [Integer, Array<Symbol>] mask or symbols of {MODIFIERS}
+    # @param evtype [Symbol] :unknown, :press, :repeat or :release
+    # @param y [Integer] row (mouse events, relative to the rendering area)
+    # @param x [Integer] column (mouse events)
+    # @param eff_text [String, nil] effective text (at most 4 codepoints); nil =
+    #   the codepoint id, if it is a character
     # @return [Input]
-    # @raise [TypeError, ArgumentError] se un argomento non è valido
+    # @raise [TypeError, ArgumentError] if an argument is not valid
     def self.synthesize(id, utf8: nil, modifiers: 0, evtype: :press, y: 0, x: 0, eff_text: nil)
       Util.uint32!(id, "id")
       ni = FFI::NcInput.new
@@ -429,23 +431,23 @@ module Notcurses
       ni[:y] = Util.int!(y, "y")
       ni[:x] = Util.int!(x, "x")
       text = (NilClass === utf8) ? default_utf8(id) : Util.string!(utf8, "utf8")
-      raise ArgumentError, "utf8 = #{text.inspect} supera 4 byte" if text.bytesize > 4
+      raise ArgumentError, "utf8 = #{text.inspect} exceeds 4 bytes" if text.bytesize > 4
 
       ni[:utf8].to_ptr.put_bytes(0, text.b)
       ni[:evtype] = Util.enum_value(Util::EVTYPES, evtype, "evtype")
       ni[:modifiers] = modifiers_mask(modifiers)
-      # il mouse senza coordinate in pixel ha -1, la tastiera 0
+      # the mouse without pixel coordinates has -1, the keyboard 0
       ni[:ypx] = Key.mouse?(id) ? -1 : 0
       ni[:xpx] = Key.mouse?(id) ? -1 : 0
       effective = (NilClass === eff_text) ? default_eff_text(id) : Util.string!(eff_text, "eff_text").codepoints
       max = FFI::NCINPUT_MAX_EFF_TEXT_CODEPOINTS
-      raise ArgumentError, "eff_text supera #{max} codepoint" if effective.size > max
+      raise ArgumentError, "eff_text exceeds #{max} codepoints" if effective.size > max
 
       effective.each_with_index { |cp, i| ni[:eff_text][i] = cp }
       new(ni)
     end
 
-    # @return [FFI::NcInput] nuova struct C con i campi di questo evento
+    # @return [FFI::NcInput] new C struct with the fields of this event
     def to_ffi
       ni = FFI::NcInput.new
       ni[:id] = @id
@@ -466,9 +468,9 @@ module Notcurses
     # @return [Boolean] (+ncinput_ctrl_p+)
     def ctrl? = FFI.ncinput_ctrl_p(to_ffi)
 
-    # Campo deprecato +ctrl+ della struct: notcurses 3.0.18 lo scrive solo
-    # per le sequenze con Ctrl (kitty, xterm, terminfo), mai per un byte di
-    # controllo come 0x03, che diventa 'C' con Ctrl solo in {#modifiers}.
+    # Deprecated +ctrl+ field of the struct: notcurses 3.0.18 writes it only for
+    # the sequences with Ctrl (kitty, xterm, terminfo), never for a control byte
+    # like 0x03, which becomes 'C' with Ctrl only in {#modifiers}.
     # @return [Boolean]
     # @api private
     def ctrl_field? = @ctrl_field
@@ -491,19 +493,19 @@ module Notcurses
     # @return [Boolean] (+ncinput_numlock_p+)
     def numlock? = FFI.ncinput_numlock_p(to_ffi)
 
-    # @return [Boolean] true se nessun modificatore è attivo (+ncinput_nomod_p+)
+    # @return [Boolean] true if no modifier is active (+ncinput_nomod_p+)
     def nomod? = FFI.ncinput_nomod_p(to_ffi)
 
-    # @return [Array<Symbol>] modificatori attivi, come chiavi di {MODIFIERS}
+    # @return [Array<Symbol>] active modifiers, as keys of {MODIFIERS}
     def modifier_list = MODIFIERS.select { |_sym, bit| (@modifiers & bit) != 0 }.keys
 
-    # @return [Boolean] true se è un evento del mouse (+nckey_mouse_p+)
+    # @return [Boolean] true if it is a mouse event (+nckey_mouse_p+)
     def mouse? = Key.mouse?(@id)
 
-    # @return [Boolean] true se id è un codice sintetizzato da notcurses (+nckey_synthesized_p+)
+    # @return [Boolean] true if id is a code synthesized by notcurses (+nckey_synthesized_p+)
     def synthesized? = Key.synthesized?(@id)
 
-    # @return [Boolean] true per :press (e :unknown, che notcurses tratta come press)
+    # @return [Boolean] true for :press (and :unknown, which notcurses treats as a press)
     def press? = %i[press unknown].include?(@evtype)
 
     # @return [Boolean]
@@ -512,14 +514,14 @@ module Notcurses
     # @return [Boolean]
     def release? = @evtype == :release
 
-    # Uguaglianza di notcurses (+ncinput_equal_p+): stesso id, posizione e
-    # modificatori (CapsLock e NumLock esclusi); :unknown e :press equivalgono.
-    # @param other [Object] oggetto da confrontare
+    # Equality of notcurses (+ncinput_equal_p+): same id, position and modifiers
+    # (CapsLock and NumLock excluded); :unknown and :press are equivalent.
+    # @param other [Object] object to compare
     # @return [Boolean]
     def ==(other) = Input === other && FFI.ncinput_equal_p(to_ffi, other.to_ffi)
     alias_method :eql?, :==
 
-    # @return [Integer] coerente con {#==}
+    # @return [Integer] consistent with {#==}
     def hash
       lock = FFI::NCKEY_MOD_CAPSLOCK | FFI::NCKEY_MOD_NUMLOCK
       [Input, @id, @y, @x, @modifiers & ~lock, @ypx, @xpx].hash
@@ -535,9 +537,9 @@ module Notcurses
     def self.modifiers_mask(modifiers)
       case modifiers
       when Integer then Util.uint32!(modifiers, "modifiers")
-      # copia del core: il reduce di una sottoclasse di Array è codice dell'utente (ICH-789)
+      # copy made by the core: the reduce of an Array subclass is user code (ICH-789)
       when Array then Util.array!(modifiers, "modifiers").reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
-      else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{Util.class_name(modifiers)}"
+      else raise TypeError, "modifiers must be Integer or Array of Symbol, not #{Util.class_name(modifiers)}"
       end
     end
 
@@ -549,9 +551,9 @@ module Notcurses
       [id].pack("U")
     end
 
-    # Testo effettivo di un evento reale senza testo kitty: il codepoint id.
-    # @param id [Integer] codepoint dell'evento
-    # @return [Array<Integer>] [id], o [] se id non è un carattere
+    # Effective text of a real event without kitty text: the codepoint id.
+    # @param id [Integer] codepoint of the event
+    # @return [Array<Integer>] [id], or [] if id is not a character
     def self.default_eff_text(id)
       (id > 0x10ffff || (0xd800..0xdfff).cover?(id) || Key.synthesized?(id)) ? [] : [id]
     end

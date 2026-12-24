@@ -1,27 +1,25 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/egcpool.h, notcurses/src/lib/egcpool.c
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# ICH-794: un pezzo di 16 MiB o più (con il NUL finale più di
-# POOL_MAXIMUM_BYTES, egcpool.h:36 e 61-63) non entra nell'egcpool, e con il
-# pool vuoto egcpool_stash legge pool->pool NULL (egcpool.c:50-66): SIGSEGV. Il
-# wrapper lo rifiuta con ArgumentError prima del C.
-RSpec.describe "limite dell'egcpool (16 MiB)" do
-  # In un processo figlio, con il timeout (regola 11): prima del fix il primo caso termina il processo.
-  it "nessun testo oltre il limite termina il processo: ArgumentError da ogni metodo (ICH-794)", :aggregate_failures do
+# ICH-794: a piece of 16 MiB or more (with the final NUL, more than
+# POOL_MAXIMUM_BYTES, egcpool.h:36 and 61-63) does not fit in the egcpool, and
+# with the pool empty egcpool_stash reads pool->pool NULL (egcpool.c:50-66):
+# SIGSEGV. The wrapper rejects it with ArgumentError before the C call.
+RSpec.describe "limit of the egcpool (16 MiB)" do
+  # In a child process, with the timeout (rule 11): before the fix the first case terminates the process.
+  it "no text over the limit terminates the process: ArgumentError from every method (ICH-794)", :aggregate_failures do
     script = <<~'RUBY'
       require 'notcurses'
-      Process.setrlimit(:CORE, 0) # un crash non lascia un core dump
+      Process.setrlimit(:CORE, 0) # a crash leaves no core dump
       $stdout.sync = true
       Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
                               drain_input: true) do |nc|
         max = (1 << 24) - 1
-        jamo = "\u1100" * 5_592_406     # max + 3 byte, un pezzo largo 2, senza caratteri larghi 0
-        marks = "\u00E9" + "\u0301" * 8_388_607 # max + 1 byte, un pezzo largo 1
-        joined = "\u200D" + "a" * (max - 5)     # max - 2 byte: con gli spazi di " %s " il C carica max byte
-        # Cell costruite senza Cell.new e congelate: Cell.own! le restituisce, le ferma solo Cell#load_into
+        jamo = "\u1100" * 5_592_406     # max + 3 bytes, a piece of width 2, without characters of width 0
+        marks = "\u00E9" + "\u0301" * 8_388_607 # max + 1 byte, a piece of width 1
+        joined = "\u200D" + "a" * (max - 5)     # max - 2 bytes: with the spaces of " %s " the C code loads max bytes
+        # Cells built without Cell.new and frozen: Cell.own! returns them, only Cell#load_into stops them
         forge = lambda do |egc|
           Notcurses::Cell.allocate.tap do |cell|
             model = Notcurses::Cell.new(egc: "x")
@@ -30,7 +28,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
           end.freeze
         end
         tampered = forge.call(marks)
-        liar = forge.call(Class.new(String) { def bytesize = 1 }.new(marks)) # mente sulla sua lunghezza
+        liar = forge.call(Class.new(String) { def bytesize = 1 }.new(marks)) # lies about its length
         plane = -> { nc.stdplane.create_child(rows: 6, cols: 20, y: 0, x: 0) }
         { "putstr" => -> { plane.call.putstr(jamo) },
           "puttext" => -> { plane.call.puttext("Y\n" + jamo, y: 0) },
@@ -48,11 +46,11 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
           "Tabbed" => -> { Notcurses::Tabbed.new(plane.call).tap { |t| t.add(jamo) { nil } }.redraw },
           "Menu" => -> { Notcurses::Menu.new(nc.stdplane, sections: [{ name: "a", items: [jamo] }]).unroll(0) },
           "Plot" => -> { Notcurses::Plot.new(plane.call, title: jamo, label_ticks: true).add_sample(0, 1) },
-          "putstr al limite" => -> { plane.call.putstr("\u1100" * 5_592_405) },
-          "Selector al limite" => -> { Notcurses::Selector.new(plane.call, items: ["a"], title: joined) } }.each do |name, call|
+          "putstr at the limit" => -> { plane.call.putstr("\u1100" * 5_592_405) },
+          "Selector at the limit" => -> { Notcurses::Selector.new(plane.call, items: ["a"], title: joined) } }.each do |name, call|
           begin
             call.call
-            puts "#{name}: accettato"
+            puts "#{name}: accepted"
           rescue ArgumentError => e
             puts "#{name}: ArgumentError #{e.message[/egcpool.*16 MiB/]}"
           end
@@ -67,19 +65,19 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
     rejected = %w[putstr puttext check_text! putegc Cell.new set_base putc bytesize hline polyfill Reader Selector MultiSelector
       Tabbed Menu Plot]
     rejected.each { |name| expect(out).to match(/^#{Regexp.escape(name)}: ArgumentError egcpool.*16 MiB$/) }
-    expect(out).to include("putstr al limite: accettato", "Selector al limite: accettato", "fine")
+    expect(out).to include("putstr at the limit: accepted", "Selector at the limit: accepted", "fine")
   end
 
-  it "Cell.new accetta 16 MiB - 1 byte e rifiuta un byte in più, senza guardare i grapheme (ICH-794)" do
+  it "Cell.new accepts 16 MiB - 1 byte and rejects one more byte, without looking at the graphemes (ICH-794)" do
     expect(Notcurses::Cell.new(egc: "a" + "\u0301" * 8_388_607).egc.bytesize).to eq(16_777_215)
     expect { Notcurses::Cell.new(egc: "\u00E9" + "\u0301" * 8_388_607) }
       .to raise_error(ArgumentError, /16777216 byte.*egcpool.*16 MiB/)
     expect { Notcurses::Cell.new(egc: "a" * 16_777_216) }.to raise_error(ArgumentError, /egcpool/)
   end
 
-  # Con un limite piccolo nessun pezzo arriva all'egcpool oltre quello vero: le spec non possono terminare il processo.
-  # Per i pezzi il limite è almeno 15 byte, la lunghezza massima della sonda di Plane#piece_ends_at?.
-  describe "con un limite simulato" do
+  # With a small limit no piece reaches the egcpool beyond the real one: the specs cannot terminate the process. For the
+  # pieces the limit is at least 15 bytes, the maximum length of the probe of Plane#piece_ends_at?.
+  describe "with a simulated limit" do
     before(:all) { @nc = NcHelpers.open_context }
     after(:all) { @nc&.close }
 
@@ -94,9 +92,9 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       plane.family_destroy if plane && !plane.closed?
     end
 
-    # utf8_egc_len confronta ogni carattere con il primo del pezzo (egcpool.h:123): dopo U+0600 (Prepend) il C unisce
-    # tutte le lettere in un pezzo, che per Ruby sono grapheme corti nello stesso segmento.
-    it "putstr e check_text! trovano il pezzo lungo dopo altri pezzi, e il piano non cambia (ICH-794)", :aggregate_failures do
+    # utf8_egc_len compares each character with the first one of the piece (egcpool.h:123): after U+0600 (Prepend) the C
+    # code joins all the letters into one piece, and for Ruby they are short graphemes in the same segment.
+    it "putstr and check_text! find the long piece after other pieces, and the plane does not change (ICH-794)", :aggregate_failures do
       limit(16)
       with_plane do |p|
         NcHelpers.occupy_row(p, 0, cursor: [0, 0])
@@ -109,7 +107,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    it "un testo più lungo del limite si scrive se ogni pezzo sta nel limite (ICH-794)", :aggregate_failures do
+    it "a text longer than the limit is written if each piece is within the limit (ICH-794)", :aggregate_failures do
       limit(16)
       with_plane do |p|
         expect(p.putstr("漢字漢字é#{"\u1100" * 5}", y: 0, x: 0)).to eq(11)
@@ -118,7 +116,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    it "puttext rifiuta il pezzo lungo di una riga prima di scrivere le altre (ICH-794)" do
+    it "puttext rejects the long piece of a line before it writes the other lines (ICH-794)" do
       limit(16)
       with_plane do |p|
         before = NcHelpers.plane_snapshot(p)
@@ -127,7 +125,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    it "Reader#write rifiuta il pezzo lungo prima di scrivere il testo che lo precede (ICH-794)", :aggregate_failures do
+    it "Reader#write rejects the long piece before it writes the text that precedes it (ICH-794)", :aggregate_failures do
       limit(16)
       with_plane do |p|
         Notcurses::Reader.open(p) do |reader|
@@ -139,22 +137,22 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    # I controlli dividono un testo lungo su un piano temporaneo: l'egcpool del piano resta com'era.
-    it "un testo lungo rifiutato non fa crescere l'egcpool del piano (ICH-794)", :aggregate_failures do
+    # The checks split a long text on a temporary plane: the egcpool of the plane stays as it was.
+    it "a rejected long text does not make the egcpool of the plane grow (ICH-794)", :aggregate_failures do
       limit(20_000)
-      long = "\u1100" * 7_000              # 21.000 byte: oltre il limite
-      valid = "a" + "\u0301" * 5_000       # 10.001 byte, un pezzo valido
-      divided = "\u1100\u1161\u11A8" + "\u0301" * 5_000 # un grapheme che notcurses divide, con un pezzo largo 0
+      long = "\u1100" * 7_000              # 21,000 bytes: over the limit
+      valid = "a" + "\u0301" * 5_000       # 10,001 bytes, a valid piece
+      divided = "\u1100\u1161\u11A8" + "\u0301" * 5_000 # a grapheme that notcurses splits, with a piece of width 0
       poolsize = ->(p) { p.send(:internals, p.to_ptr)[:poolsize] }
       calls = {
-        "check_text! limite" => ->(p) { p.check_text!(long, "t") },
-        "putstr limite" => ->(p) { p.putstr(long, y: 0, x: 0) },
-        "puttext limite dopo una riga valida" => ->(p) { p.puttext("#{valid}\n#{long}", y: 0) },
-        "check_text! largo 0" => ->(p) { p.check_text!("#{valid}\u3164", "t") },
-        "putstr largo 0" => ->(p) { p.putstr("#{valid}\u3164", y: 0, x: 0) },
-        "putegc diviso" => ->(p) { p.putegc(divided) },
-        "set_base diviso" => ->(p) { p.set_base(egc: divided) },
-        "Menu largo 0" => ->(p) { Notcurses::Menu.new(p, sections: [{name: "#{valid}\u3164", items: ["x"]}]) }
+        "check_text! limit" => ->(p) { p.check_text!(long, "t") },
+        "putstr limit" => ->(p) { p.putstr(long, y: 0, x: 0) },
+        "puttext limit after a valid line" => ->(p) { p.puttext("#{valid}\n#{long}", y: 0) },
+        "check_text! 0 columns wide" => ->(p) { p.check_text!("#{valid}\u3164", "t") },
+        "putstr 0 columns wide" => ->(p) { p.putstr("#{valid}\u3164", y: 0, x: 0) },
+        "putegc split" => ->(p) { p.putegc(divided) },
+        "set_base split" => ->(p) { p.set_base(egc: divided) },
+        "Menu 0 columns wide" => ->(p) { Notcurses::Menu.new(p, sections: [{name: "#{valid}\u3164", items: ["x"]}]) }
       }
       calls.each do |name, call|
         with_plane do |p|
@@ -162,14 +160,14 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
           expect(poolsize.call(p)).to eq(0), name
         end
       end
-      # nccell_prime carica sul piano il primo pezzo (la scrittura vera); i pezzi del messaggio no
+      # nccell_prime loads the first piece on the plane (the real write); the pieces of the message are not loaded there
       with_plane do |p|
-        expect { p.putc(Notcurses::Cell.new(egc: divided)) }.to raise_error(Notcurses::CellError, /largo 0/)
+        expect { p.putc(Notcurses::Cell.new(egc: divided)) }.to raise_error(Notcurses::CellError, /0 columns wide/)
         expect(poolsize.call(p)).to be <= 8192
       end
-      # un testo lungo di segmenti corti si misura sul piano: al più il primo blocco dell'egcpool (egcpool.h:35)
+      # a long text of short segments is measured on the plane: at most the first block of the egcpool (egcpool.h:35)
       with_plane do |p|
-        expect { p.putstr("a#{"\u0301" * 4_095}\u3164", y: 0, x: 0) }.to raise_error(ArgumentError, /larghezza zero/)
+        expect { p.putstr("a#{"\u0301" * 4_095}\u3164", y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
         expect(poolsize.call(p)).to be <= 8192
       end
       with_plane do |p|
@@ -180,12 +178,12 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    # Una Cell non congelata con una String che mente sulla lunghezza saltava la prova di Plane#rehearse!.
-    it "una Cell alterata non salta la prova di scrittura: con l'egcpool pieno il piano non cambia (ICH-794)", :aggregate_failures do
+    # A Cell that is not frozen, with a String that lies about its length, skipped the rehearsal of Plane#rehearse!.
+    it "a tampered Cell does not skip the write rehearsal: with the egcpool full the plane does not change (ICH-794)", :aggregate_failures do
       with_plane do |p|
         NcHelpers.fill_egcpool(p, ys: [0])
         NcHelpers.occupy_row(p, 2)
-        # 5,5 MB: con i 6 MB della riga 0 entra la copia temporanea, la scrittura no
+        # 5.5 MB: with the 6 MB of row 0 the temporary copy fits, the write does not
         cell = NcHelpers.unfrozen_cell(Notcurses::Cell.new(egc: "x"))
         cell.instance_variable_set(:@egc, Class.new(String) { def bytesize = 1 }.new(NcHelpers.big_egc("c")[0, 1 + 1_375_000]))
         before = NcHelpers.plane_snapshot(p)
@@ -200,27 +198,28 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
       end
     end
 
-    # La forma NFC di U+0344 (2 byte) è U+0308 U+0301 (4 byte): può superare il limite quando l'EGC ci sta.
-    it "CellError consiglia la forma composta solo se sta nel limite (ICH-794)", :aggregate_failures do
-      cell = Notcurses::Cell.new(egc: "\u1100\u1161\u11A8" + "\u0344" * 4) # 17 byte, 19 in NFC
+    # The NFC form of U+0344 (2 bytes) is U+0308 U+0301 (4 bytes): it can exceed the limit when the EGC fits.
+    it "CellError suggests the composed form only if it is within the limit (ICH-794)", :aggregate_failures do
+      cell = Notcurses::Cell.new(egc: "\u1100\u1161\u11A8" + "\u0344" * 4) # 17 bytes, 19 in NFC
       with_plane do |p|
         limit(19)
-        expect { p.putc(cell) }.to raise_error(Notcurses::CellError, /usa la forma composta/)
+        expect { p.putc(cell) }.to raise_error(Notcurses::CellError, /use the composed form/)
         limit(18)
-        expect { p.putc(cell) }.to raise_error(Notcurses::CellError) { |e| expect(e.message).not_to include("composta") }
+        expect { p.putc(cell) }.to raise_error(Notcurses::CellError) { |e| expect(e.message).not_to include("composed") }
       end
     end
 
-    # I widget contano il testo intero, con 2 byte di margine per gli spazi che il C aggiunge (selector.c:103, 718).
-    describe "testi dei widget: al più il limite - 2 byte" do
-      let(:fits) { "é" * 3 }       # 6 byte
-      let(:long) { "é" * 3 + "a" } # 7 byte
+    # The widgets count the whole text, with a margin of 2 bytes for the spaces that the C code adds (selector.c:103,
+    # 718).
+    describe "texts of the widgets: at most the limit - 2 bytes" do
+      let(:fits) { "é" * 3 }       # 6 bytes
+      let(:long) { "é" * 3 + "a" } # 7 bytes
 
-      def rejected = raise_error(ArgumentError, /supera 6 byte.*egcpool.*16 MiB/)
+      def rejected = raise_error(ArgumentError, /exceeds 6 bytes.*egcpool.*16 MiB/)
 
       before { limit(8) }
 
-      it "Selector e MultiSelector (ICH-794)", :aggregate_failures do
+      it "Selector and MultiSelector (ICH-794)", :aggregate_failures do
         with_plane do |p|
           %i[title secondary footer].each do |field|
             expect { Notcurses::Selector.new(p, items: ["a"], **{field => long}) }.to rejected
@@ -248,7 +247,7 @@ RSpec.describe "limite dell'egcpool (16 MiB)" do
         end
       end
 
-      it "Menu e Plot (ICH-794)", :aggregate_failures do
+      it "Menu and Plot (ICH-794)", :aggregate_failures do
         expect { Notcurses::Menu.new(nc.stdplane, sections: [{name: "a", items: [long]}]) }.to rejected
         Notcurses::Menu.open(nc.stdplane, sections: [{name: "a", items: [fits]}]) { |menu| expect(menu.unroll(0)).to be(true) }
         with_plane do |p|

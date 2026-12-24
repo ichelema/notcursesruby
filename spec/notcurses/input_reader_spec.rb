@@ -1,12 +1,10 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# Il thread di input di EventLoop#run, con una sorgente finta al posto di
-# notcurses: un pipe come descrittore di prontezza e un getvec che scrive nel
-# buffer gli id in coda (un'eccezione in coda la solleva getvec).
+# The input thread of EventLoop#run, with a fake source instead of notcurses: a
+# pipe as the readiness descriptor and a getvec that writes the queued ids into
+# the buffer (getvec raises a queued exception).
 RSpec.describe "Notcurses::InputReader" do
   let(:reader_class) { Notcurses.const_get(:InputReader) }
   let(:size) { Notcurses::FFI::NcInput.size }
@@ -15,16 +13,16 @@ RSpec.describe "Notcurses::InputReader" do
   let(:pulls) { [] }
   let(:getvec) do
     lambda do |buf, slots|
-      pipe.first.read_nonblock(4096, exception: false) # notcurses svuota il pipe a ogni lettura
+      pipe.first.read_nonblock(4096, exception: false) # notcurses empties the pipe at each read
       raise queue.shift if queue.first.is_a?(Exception)
 
       batch = []
       batch << queue.shift while batch.size < slots && queue.first.is_a?(Integer)
-      pipe.last.write("x") unless queue.empty? # resta altro (un errore): il pipe torna leggibile
+      pipe.last.write("x") unless queue.empty? # something else is left (an error): the pipe becomes readable again
       pulls << [slots, batch.size]
       batch.each_with_index do |id, i|
         s = Notcurses::FFI::NcInput.new(buf + (i * size))
-        s.clear # il buffer non è azzerato: notcurses scrive ogni struct per intero
+        s.clear # the buffer is not zeroed: notcurses writes each whole struct
         s[:id] = id
       end
       batch.size
@@ -33,11 +31,11 @@ RSpec.describe "Notcurses::InputReader" do
   let(:reader) { reader_class.new(-> { pipe.first.fileno }, getvec) }
   let(:seen) { [] }
   let(:ids) { {"C".ord => true, "Z".ord => true} }
-  # scarta C, lascia passare Z
+  # discards C, lets Z through
   let(:filter) { ->(input) { (seen << input.id) && input.id == "C".ord } }
 
   after do
-    # stop chiude i pipe anche dopo un halt o un errore, che lasciano il thread fermo ma i pipe aperti
+    # stop closes the pipes also after a halt or an error, which leave the thread stopped but the pipes open
     reader.stop(filter)
     pipe.each { |io| io.close unless io.closed? }
   end
@@ -49,7 +47,7 @@ RSpec.describe "Notcurses::InputReader" do
     pipe.last.write("x")
   end
 
-  # Prende eventi come fa il ciclo: attende su ready_io, poi take fino a nil.
+  # Takes events as the loop does: waits on ready_io, then take until nil.
   def take_ids(count, timeout: 2)
     ids = []
     deadline = clock + timeout
@@ -57,7 +55,7 @@ RSpec.describe "Notcurses::InputReader" do
       reader.ready_io.wait_readable(0.05)
       while (event = reader.take)
         ids << event.id
-        return ids if event.id == Notcurses::Key::EOF # EOF resta nel buffer: take lo ridarebbe
+        return ids if event.id == Notcurses::Key::EOF # EOF stays in the buffer: take would give it again
       end
     end
     ids
@@ -69,7 +67,7 @@ RSpec.describe "Notcurses::InputReader" do
     yield
   end
 
-  it "passa al filtro solo gli id scelti e mette gli altri nel buffer, nell'ordine di arrivo" do
+  it "passes only the chosen ids to the filter and puts the others in the buffer, in order of arrival" do
     expect(reader.start(filter, ids)).to be_a(IO)
     expect(reader).to be_active
     feed("a", "C", "b", "Z", "c")
@@ -78,13 +76,13 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader.take).to be_nil
   end
 
-  it "legge la coda prima di attendere: gli eventi già in coda all'avvio arrivano senza un byte sul pipe" do
+  it "reads the queue before it waits: the events already queued at the start arrive without a byte on the pipe" do
     queue.concat(%w[a b].map(&:ord))
     reader.start(filter, ids)
     expect(take_ids(2)).to eq(%w[a b].map(&:ord))
   end
 
-  it "legge a blocchi di 256 eventi, e take_many si ferma a count" do
+  it "reads in blocks of 256 events, and take_many stops at count" do
     reader.start(filter, ids)
     feed(*Array.new(600, "a"))
     expect(wait_until { pulls.sum(&:last) == 600 }).to be(true)
@@ -94,10 +92,10 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader.take_many(5)).to eq([])
   end
 
-  it "dopo Key::EOF non legge più la coda" do
+  it "after Key::EOF does not read the queue any more" do
     reader.start(filter, ids)
     feed("a", Notcurses::Key::EOF, "b")
-    expect(take_ids(2)).to eq(["a".ord, Notcurses::Key::EOF]) # come il C, niente dopo EOF nello stesso blocco
+    expect(take_ids(2)).to eq(["a".ord, Notcurses::Key::EOF]) # like the C code, nothing after EOF in the same block
     calls = pulls.size
     feed("c")
     sleep 0.1
@@ -105,7 +103,7 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader).to be_active
   end
 
-  it "Key::EOF resta nel buffer: take e take_many lo ridanno a ogni lettore, anche dopo stop e un altro start" do
+  it "Key::EOF stays in the buffer: take and take_many give it again to each reader, even after stop and another start" do
     reader.start(filter, ids)
     feed("a", Notcurses::Key::EOF)
     expect(take_ids(2)).to eq(["a".ord, Notcurses::Key::EOF])
@@ -115,43 +113,43 @@ RSpec.describe "Notcurses::InputReader" do
     reader.stop(filter)
     expect(reader.take.id).to eq(Notcurses::Key::EOF)
     io = reader.start(filter, ids)
-    feed(Notcurses::Key::EOF) # un run dopo rilegge EOF da notcurses: nel buffer resta uno solo
+    feed(Notcurses::Key::EOF) # a later run reads EOF again from notcurses: only one stays in the buffer
     expect(io.wait_readable(1)).to be_truthy
     expect(wait_until { queue.empty? }).to be(true)
     expect(reader.take_many(5).map(&:id)).to eq([Notcurses::Key::EOF])
     expect(reader.instance_variable_get(:@pending).size).to eq(1)
   end
 
-  it "un thread finito per un errore viene riavviato dal run dopo" do
+  it "a thread that ended because of an error is restarted by the next run" do
     reader.start(filter, ids)
-    feed(Notcurses::InputError.new("lettura fallita"))
+    feed(Notcurses::InputError.new("read failed"))
     expect(wait_until { !reader.active? }).to be(true)
     expect { reader.take }.to raise_error(Notcurses::InputError)
     inner = ->(_input) { false }
-    reader.start(inner, ids) # un run annidato con il thread morto lo riavvia
+    reader.start(inner, ids) # a nested run with the dead thread restarts it
     expect(reader).to be_active
     feed("a")
     expect(take_ids(1)).to eq(["a".ord])
     reader.stop(inner)
   end
 
-  # Ruby 3.1, 3.2 e 3.3 non rimandano l'Interrupt di un segnale dentro Thread.handle_interrupt: lo stub lo simula.
+  # Ruby 3.1, 3.2 and 3.3 do not defer the Interrupt of a signal inside Thread.handle_interrupt: the stub simulates it.
   [true, false].each do |deferred|
-    it "un'eccezione asincrona durante stop arriva dopo la pulizia: filtro tolto, thread fermo, pipe chiusi " \
-       "(handle_interrupt #{deferred ? "che rimanda" : "che non rimanda, come Ruby 3.1"})" do
+    it "an asynchronous exception during stop arrives after the cleanup: filter removed, thread stopped, pipes closed " \
+       "(handle_interrupt #{deferred ? "that defers" : "that does not defer, like Ruby 3.1"})" do
       allow(Thread).to receive(:handle_interrupt) { |*, &block| block.call } unless deferred
       reader.start(filter, ids)
       main = Thread.current
-      slow = ->(_input) { (sleep 0.4) && false } # il thread di input resta nel filtro
+      slow = ->(_input) { (sleep 0.4) && false } # the input thread stays in the filter
       reader.start(slow, ids)
-      reader.stop(filter) # restano solo i run annidati: il thread continua
+      reader.stop(filter) # only the nested runs are left: the thread continues
       feed("C")
       sleep 0.1
       Thread.new { (sleep 0.1) && main.raise(Interrupt) } # rubocop:disable ThreadSafety/NewThread
       if deferred
-        expect { reader.stop(slow) }.to raise_error(Interrupt) # rimandata alla fine di stop
+        expect { reader.stop(slow) }.to raise_error(Interrupt) # deferred to the end of stop
       else
-        expect(reader.stop(slow)).to be_a(Interrupt) # catturata nell'attesa del thread
+        expect(reader.stop(slow)).to be_a(Interrupt) # caught in the wait for the thread
       end
       expect(reader).not_to be_active
       expect(reader.ready_io).to be_nil
@@ -160,7 +158,7 @@ RSpec.describe "Notcurses::InputReader" do
     end
   end
 
-  it "il thread di input si ferma con Thread#kill, anche se nasce dentro il Thread.handle_interrupt di start" do
+  it "the input thread stops with Thread#kill, even if it is created inside the Thread.handle_interrupt of start" do
     reader.start(filter, ids)
     thread = Thread.list.find { |t| t.name == "notcurses-input" && t.alive? }
     thread.kill
@@ -168,13 +166,13 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader).not_to be_active
   end
 
-  it "uno stop interrotto mentre chiude i pipe non ne perde nessuno: uno stop ripetuto chiude gli altri" do
+  it "a stop interrupted while it closes the pipes does not lose any of them: a repeated stop closes the others" do
     reader.start(filter, ids)
     pipes = %i[@ready_r @ready_w @stop_r @stop_w].map { |name| reader.instance_variable_get(name) }
     calls = 0
     allow(pipes[2]).to receive(:close).and_wrap_original do |original|
       original.call
-      raise Interrupt if (calls += 1) == 1 # come l'Interrupt di un segnale su Ruby 3.1, dopo la chiusura
+      raise Interrupt if (calls += 1) == 1 # like the Interrupt of a signal on Ruby 3.1, after the close
     end
     expect { reader.stop(filter) }.to raise_error(Interrupt)
     expect(pipes.last).not_to be_closed
@@ -183,60 +181,60 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader.ready_io).to be_nil
   end
 
-  it "un'eccezione asincrona fra la creazione del thread e la sua registrazione non lascia un thread che legge" do
+  it "an asynchronous exception between the creation of the thread and its registration does not leave a thread that reads" do
     created = nil
     allow(Thread).to receive(:new).and_wrap_original do |original, *args, &block|
       created = original.call(*args, &block)
-      raise Interrupt # come l'Interrupt di un segnale su Ruby 3.1, prima di @thread = ...
+      raise Interrupt # like the Interrupt of a signal on Ruby 3.1, before @thread = ...
     end
     feed("a")
     expect { reader.start(filter, ids) }.to raise_error(Interrupt)
-    expect(reader.stop(filter)).to be_nil # chiude il cancello: il thread esce senza leggere
+    expect(reader.stop(filter)).to be_nil # closes the gate: the thread exits without reading
     expect(created.join(1)).to equal(created)
     expect(pulls).to be_empty
     expect(reader.ready_io).to be_nil
   end
 
-  it "un errore di lettura arriva dopo gli eventi letti prima e ferma il thread" do
+  it "a read error arrives after the events read before it and stops the thread" do
     reader.start(filter, ids)
-    feed("a", "b", Notcurses::InputError.new("lettura fallita"))
+    feed("a", "b", Notcurses::InputError.new("read failed"))
     expect(wait_until { !reader.active? }).to be(true)
     expect(reader).to be_pending
-    expect(reader.take_many(5).map(&:id)).to eq(%w[a b].map(&:ord)) # si ferma prima dell'errore
-    expect { reader.take_many(5) }.to raise_error(Notcurses::InputError, "lettura fallita")
+    expect(reader.take_many(5).map(&:id)).to eq(%w[a b].map(&:ord)) # stops before the error
+    expect { reader.take_many(5) }.to raise_error(Notcurses::InputError, "read failed")
     expect(reader).not_to be_pending
   end
 
-  it "take solleva l'errore al suo posto nella sequenza" do
+  it "take raises the error at its place in the sequence" do
     reader.start(filter, ids)
-    feed("a", Notcurses::InputError.new("lettura fallita"))
+    feed("a", Notcurses::InputError.new("read failed"))
     expect(wait_until { !reader.active? }).to be(true)
     expect(reader.take.id).to eq("a".ord)
     expect { reader.take }.to raise_error(Notcurses::InputError)
     expect(reader.take).to be_nil
   end
 
-  it "stop chiude i pipe e tiene il buffer; il run dopo trova subito gli eventi rimasti" do
+  it "stop closes the pipes and keeps the buffer; the next run finds the remaining events at once" do
     reader.start(filter, ids)
     feed("a", "b")
     expect(wait_until { reader.ready_io.wait_readable(0) }).to be_truthy
     reader.stop(filter)
     expect(reader).not_to be_active
     expect(reader.ready_io).to be_nil
-    expect(reader.take.id).to eq("a".ord) # fuori da run, senza pipe
+    expect(reader.take.id).to eq("a".ord) # outside run, without a pipe
     io = reader.start(filter, ids)
-    expect(io.wait_readable(1)).to be_truthy # un byte per l'evento rimasto
+    expect(io.wait_readable(1)).to be_truthy # a byte for the remaining event
     expect(reader.take.id).to eq("b".ord)
   end
 
-  it "run annidati: vale il filtro del più interno, e il thread si ferma all'ultimo stop" do
+  it "nested runs: the filter of the innermost one applies, and the thread stops at the last stop" do
     inner = []
     inner_filter = ->(input) { (inner << input.id) && true }
     reader.start(filter, ids)
     reader.start(inner_filter, ids)
     feed("Z")
     expect(wait_until { inner.size == 1 }).to be(true)
-    reader.stop(->(_input) { true }) # un filtro mai registrato: niente cambia
+    reader.stop(->(_input) { true }) # a filter that was never registered: nothing changes
     expect(reader).to be_active
     reader.stop(inner_filter)
     expect(reader).to be_active
@@ -247,28 +245,28 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader).not_to be_active
   end
 
-  it "un run annidato che parte durante un blocco filtra gli eventi seguenti dello stesso blocco" do
+  it "a nested run that starts during a block filters the following events of the same block" do
     inner = []
     inner_filter = ->(input) { (inner << input.id) && true }
     outer_filter = lambda do |input|
       seen << input.id
-      reader.start(inner_filter, ids) if input.id == "Z".ord # come un run annidato che parte adesso
+      reader.start(inner_filter, ids) if input.id == "Z".ord # like a nested run that starts now
       false
     end
     reader.start(outer_filter, ids)
     feed("Z", "C", "a")
     expect(take_ids(2)).to eq(%w[Z a].map(&:ord))
     expect(seen).to eq(["Z".ord])
-    expect(inner).to eq(["C".ord]) # il C dello stesso blocco va al filtro del run interno
+    expect(inner).to eq(["C".ord]) # the "C" of the same block goes to the filter of the inner run
     reader.stop(inner_filter)
     reader.stop(outer_filter)
     expect(reader).not_to be_active
   end
 
-  it "se l'avvio fallisce il filtro non resta nella pila" do
+  it "if the start fails the filter does not stay on the stack" do
     calls = 0
     fd = lambda do
-      raise Notcurses::InputError, "descrittore non disponibile" if (calls += 1) == 1
+      raise Notcurses::InputError, "descriptor not available" if (calls += 1) == 1
 
       pipe.first.fileno
     end
@@ -276,11 +274,11 @@ RSpec.describe "Notcurses::InputReader" do
     expect { failing.start(filter, ids) }.to raise_error(Notcurses::InputError)
     expect(failing).not_to be_active
     failing.start(filter, ids)
-    failing.stop(filter) # con un filtro rimasto dal primo start il thread resterebbe acceso
+    failing.stop(filter) # with a filter left by the first start the thread would stay on
     expect(failing).not_to be_active
   end
 
-  it "halt è idempotente e sveglia chi aspetta su ready_io" do
+  it "halt is idempotent and wakes up the code that waits on ready_io" do
     io = reader.start(filter, ids)
     waiter = Thread.new { io.wait_readable(5) } # rubocop:disable ThreadSafety/NewThread
     sleep 0.05
@@ -294,7 +292,7 @@ RSpec.describe "Notcurses::InputReader" do
     expect(reader.ready_io).to be_nil
   end
 
-  it "halt da un gestore trap, mentre il thread gira, lo ferma prima di tornare" do
+  it "halt from a trap handler, while the thread runs, stops it before it returns" do
     reader.start(filter, ids)
     stopped = nil
     old = Signal.trap("USR1") do

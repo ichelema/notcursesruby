@@ -1,50 +1,51 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Thread Ruby che, durante {UI::EventLoop#run}, legge i tasti di un
-  # {Context}: aspetta su +notcurses_inputready_fd+ senza il GVL e svuota la
-  # coda di notcurses a blocchi con +notcurses_getvec+. Gli eventi con un id
-  # del filtro del run più interno (i tasti di segnale) diventano subito
-  # {Input} e passano dal filtro, che li può scartare; gli altri restano nel
-  # buffer come blocchi grezzi, e {Context#get} e {Context#getvec} ne fanno
-  # {Input} quando li prendono. Il pipe {#ready_io} diventa leggibile quando il
-  # buffer riceve eventi. Così il filtro alza il segnale di Ctrl+C, Ctrl+Z e
-  # Ctrl+\ appena il tasto arriva, anche con il ciclo occupato in un handler.
-  # Per svuotare in fretta la coda di notcurses (8192 eventi) il thread legge
-  # solo l'id degli altri eventi: costruire un {Input} costa circa 60 volte
-  # leggere l'id. Il thread C di notcurses però non aspetta: con la coda piena
-  # scarta i tasti nuovi (i limiti sono in {UI::EventLoop#run}).
+  # Ruby thread that, during {UI::EventLoop#run}, reads the keys of a {Context}:
+  # it waits on +notcurses_inputready_fd+ without the GVL and empties the queue
+  # of notcurses in blocks with +notcurses_getvec+. The events with an id in the
+  # filter of the innermost run (the signal keys) become {Input} objects at once
+  # and go through the filter, which can discard them; the others stay in the
+  # buffer as raw blocks, and {Context#get} and {Context#getvec} make {Input}
+  # objects of them when they take them. The pipe {#ready_io} becomes readable
+  # when the buffer receives events. In this way the filter raises the signal of
+  # Ctrl+C, Ctrl+Z and Ctrl+\ as soon as the key arrives, even with the loop
+  # busy in a handler. To empty the queue of notcurses (8192 events) quickly,
+  # the thread reads only the id of the other events: building an {Input} costs
+  # about 60 times as much as reading the id. The C thread of notcurses,
+  # however, does not wait: with the queue full it discards the new keys (the
+  # limits are in {UI::EventLoop#run}).
   #
-  # notcurses permette +notcurses_get+ in parallelo a +notcurses_render+, con
-  # un solo thread alla volta nello stack di input (notcurses_input.3): mentre
-  # il thread gira, {Context#get} legge solo il buffer. +notcurses_getvec+ non
-  # rilascia il GVL, quindi una lettura non si sovrappone al codice Ruby degli
-  # altri thread. Durante una scrittura del frame senza GVL ({Guard.exclusive})
-  # la lettura aspetta all'ingresso di {Context#getvec_into}, come le chiamate
-  # degli altri thread. {Context#close} ferma il thread prima di +notcurses_stop+
-  # ({#halt}). Gli eventi rimasti nel buffer dopo run arrivano al
-  # {Context#get} o al run successivo.
+  # notcurses allows +notcurses_get+ in parallel with +notcurses_render+, with
+  # only one thread at a time in the input stack (notcurses_input.3): while the
+  # thread runs, {Context#get} reads only the buffer. +notcurses_getvec+ does
+  # not release the GVL, so a read does not overlap the Ruby code of the other
+  # threads. During a write of the frame without the GVL ({Guard.exclusive}) the
+  # read waits at the entry of {Context#getvec_into}, like the calls of the
+  # other threads. {Context#close} stops the thread before +notcurses_stop+
+  # ({#halt}). The events left in the buffer after run go to the next
+  # {Context#get} or to the next run.
   #
-  # Il buffer e i pipe usano solo operazioni atomiche sotto il GVL, senza
-  # Mutex: {#halt} si può chiamare da un gestore +trap+. Il thread aggiunge in
-  # fondo al buffer; solo il thread che prende gli eventi toglie dalla testa.
+  # The buffer and the pipes use only operations that are atomic under the GVL,
+  # without a Mutex: {#halt} can be called from a +trap+ handler. The thread
+  # adds at the end of the buffer; only the thread that takes the events removes
+  # from the head.
   #
   # @api private
   class InputReader
-    # Eventi per chiamata C.
+    # Events per C call.
     BLOCK = 256
-    # Byte di un evento (sizeof(ncinput)) e posizione del campo id.
+    # Bytes of an event (sizeof(ncinput)) and position of the id field.
     EVENT_BYTES = FFI::NcInput.size
     ID_OFFSET = FFI::NcInput.offset_of(:id)
     private_constant :BLOCK, :EVENT_BYTES, :ID_OFFSET
 
-    # @param inputready_fd [Proc] restituisce il descrittore di
+    # @param inputready_fd [Proc] returns the descriptor of
     #   +notcurses_inputready_fd+
-    # @param getvec [Proc] chiamato con (buffer, slot): scrive nel buffer gli
-    #   eventi in coda senza attendere (+notcurses_getvec+) e restituisce
-    #   quanti sono, 0 con la coda vuota; può sollevare InputError
+    # @param getvec [Proc] called with (buffer, slots): it writes in the buffer
+    #   the events that are in the queue, without waiting (+notcurses_getvec+),
+    #   and returns how many they are, 0 with the queue empty; it can raise
+    #   InputError
     def initialize(inputready_fd, getvec)
       @inputready_fd = inputready_fd
       @getvec = getvec
@@ -56,47 +57,49 @@ module Notcurses
       @ready_r = @ready_w = @stop_r = @stop_w = nil
     end
 
-    # Aggiunge il filtro di un run e, se il thread non gira, lo avvia.
+    # Adds the filter of a run and, if the thread is not running, starts it.
     #
-    # @param filter [Proc] chiamato nel thread con l'{Input} di ogni evento
-    #   letto che ha un id in ids; un valore vero scarta l'evento
-    # @param ids [#key?] id degli eventi da filtrare (un Hash, o un oggetto
-    #   con key? che il thread chiama per ogni evento)
-    # @return [IO] il pipe {#ready_io}
+    # @param filter [Proc] called in the thread with the {Input} of each event
+    #   read that has an id in ids; a truthy value discards the event
+    # @param ids [#key?] ids of the events to filter (a Hash, or an object with
+    #   key?, which the thread calls for each event)
+    # @return [IO] the pipe {#ready_io}
     def start(filter, ids)
-      # un'eccezione asincrona arriva dopo, con filtro e thread registrati; su Ruby 3.1, 3.2 e 3.3 l'Interrupt di un
-      # segnale non si rimanda, e lo stop del chiamante trova comunque il filtro (vedi anche start_thread)
+      # an asynchronous exception arrives later, with the filter and the thread registered; on Ruby 3.1, 3.2 and 3.3 the
+      # Interrupt of a signal cannot be deferred, and the stop of the caller finds the filter anyway (see also
+      # start_thread)
       Thread.handle_interrupt(Object => :never) do
-        # il filtro prima del thread: il primo evento letto deve già passare dal filtro
+        # the filter before the thread: the first event read must already go through the filter
         @filters.push([filter, ids])
-        start_thread unless @thread&.alive? # un thread morto (errore di lettura) non serve più
+        start_thread unless @thread&.alive? # a dead thread (read error) is no longer of use
       end
       @ready_r
     end
 
-    # Toglie il filtro di un run, se c'è (un'eccezione può arrivare prima che
-    # {#start} lo registri). Senza altri run ferma il thread e chiude i pipe;
-    # il buffer resta.
+    # Removes the filter of a run, if there is one (an exception can arrive
+    # before {#start} registers it). With no other runs it stops the thread and
+    # closes the pipes; the buffer stays.
     #
-    # Idempotente: su Ruby 3.1, 3.2 e 3.3 l'Interrupt di un segnale non si
-    # rimanda e può interrompere stop a metà; chiamato di nuovo, stop finisce
-    # il lavoro.
+    # Idempotent: on Ruby 3.1, 3.2 and 3.3 the Interrupt of a signal cannot be
+    # deferred and can interrupt stop halfway; called again, stop finishes the
+    # job.
     #
-    # @param filter [Proc] il filtro passato a {#start}
-    # @return [Exception, nil] l'Interrupt di un segnale arrivato mentre
-    #   aspettava il thread su Ruby 3.1, 3.2 e 3.3 (vedi {#halt}), da sollevare
-    #   dopo la pulizia del chiamante; un'eccezione rimandata arriva invece
-    #   alla fine di stop
+    # @param filter [Proc] the filter passed to {#start}
+    # @return [Exception, nil] the Interrupt of a signal that arrived during the
+    #   wait for the thread on Ruby 3.1, 3.2 and 3.3 (see {#halt}), to raise
+    #   after the cleanup of the caller; a deferred exception arrives instead at
+    #   the end of stop
     def stop(filter)
-      # tutto o niente: un'eccezione asincrona a metà lascerebbe filtri, thread e pipe del run finito
+      # all or nothing: an asynchronous exception halfway would leave behind the filters, the thread and the pipes of
+      # the finished run
       Thread.handle_interrupt(Object => :never) do
         index = @filters.rindex { |registered, _| registered.equal?(filter) }
-        # halt prima di togliere l'ultimo filtro: il thread non deve leggere tasti senza filtro
+        # halt before the last filter is removed: the thread must not read keys without a filter
         interrupted = halt if index && @filters.size == 1
         @filters.delete_at(index) if index
         if @filters.empty?
-          # uno alla volta, prima chiuso e poi dimenticato: uno stop interrotto lascia aperti solo pipe che conosce
-          # ancora, e close su un pipe già chiuso non fa niente
+          # one at a time, first closed and then forgotten: an interrupted stop leaves open only pipes that it still
+          # knows, and close on a pipe already closed does nothing
           @ready_r&.close
           @ready_r = nil
           @ready_w&.close
@@ -110,25 +113,25 @@ module Notcurses
       end
     end
 
-    # Ferma il thread e lo aspetta: dopo il ritorno il thread non chiama più
-    # notcurses. Sveglia chi aspetta su {#ready_io} (un {Context#get} in un
-    # handler), che torna a leggere: con il contesto chiuso solleva
-    # ClosedError. Idempotente; si può chiamare da un gestore +trap+, anche
-    # mentre un altro halt aspetta lo stesso thread.
+    # Stops the thread and waits for it: after the return the thread no longer
+    # calls notcurses. It wakes up the code that waits on {#ready_io} (a
+    # {Context#get} in a handler), which goes back to reading: with the context
+    # closed it raises ClosedError. Idempotent; it can be called from a +trap+
+    # handler, also while another halt waits for the same thread.
     #
-    # Un'eccezione asincrona durante l'attesa non la interrompe: halt la
-    # rimanda, e alla fine del suo blocco la cattura e la restituisce (dentro
-    # un Thread.handle_interrupt del chiamante arriva invece alla fine di
-    # quello). Ruby 3.1, 3.2 e 3.3 non rimandano l'Interrupt di un segnale:
-    # halt lo cattura nell'attesa, aspetta di nuovo il thread e lo
-    # restituisce. Limite di queste versioni (ICH-539): un secondo segnale
-    # consegnato dopo la cattura, prima che l'attesa ricominci, esce da halt
-    # con il thread ancora vivo (il thread si ferma da solo poco dopo, perché
-    # halt gli ha già chiesto di fermarsi).
+    # An asynchronous exception does not interrupt the wait: halt defers it, and
+    # at the end of its block rescues it and returns it (inside a
+    # Thread.handle_interrupt of the caller it arrives instead at the end of
+    # that one). Ruby 3.1, 3.2 and 3.3 do not defer the Interrupt of a signal:
+    # halt rescues it during the wait, waits for the thread again and returns
+    # it. Limit of these versions (ICH-539): a second signal delivered after the
+    # rescue, before the wait starts again, is raised out of halt with the
+    # thread still alive (the thread stops by itself shortly afterwards, because
+    # halt has already asked it to stop).
     #
-    # @return [Exception, nil] l'eccezione catturata
+    # @return [Exception, nil] the rescued exception
     def halt
-      @gate&.close # un thread avviato ma non ancora registrato esce senza leggere
+      @gate&.close # a thread that has started but is not registered yet exits without reading
       thread = @thread
       return nil unless thread
 
@@ -139,33 +142,33 @@ module Notcurses
         Thread.handle_interrupt(Object => :never) { thread.join }
       rescue Exception => e # rubocop:disable Lint/RescueException
         interrupted ||= e
-        retry if thread.alive? # il contesto non deve chiudersi sotto il thread
+        retry if thread.alive? # the context must not be closed under the thread
       end
       @thread = nil if @thread.equal?(thread)
       @ready_w&.write_nonblock("\0", exception: false)
       interrupted
     end
 
-    # @return [Boolean] true se il thread gira: gli eventi arrivano solo dal
-    #   buffer
+    # @return [Boolean] true if the thread is running: the events come only from
+    #   the buffer
     def active? = !@thread.nil? && @thread.alive?
 
-    # @return [Boolean] true se il buffer ha eventi (o un errore) da prendere
+    # @return [Boolean] true if the buffer has events (or an error) to take
     def pending? = !@pending.empty?
 
-    # @return [IO, nil] pipe che diventa leggibile quando il thread mette
-    #   eventi nel buffer; nil fuori da run
+    # @return [IO, nil] pipe that becomes readable when the thread puts events
+    #   in the buffer; nil outside run
     def ready_io = @ready_r
 
-    # Prende il primo evento del buffer. Svuota prima il pipe {#ready_io}:
-    # chi aspetta su {#ready_io} deve chiamare take finché restituisce nil.
-    # {Key::EOF} resta nel buffer, come in notcurses, che lo restituisce a ogni
-    # lettura: lo vedono tutti i lettori (un {Context#get} in un handler, un
-    # run annidato e il ciclo che li ha chiamati).
+    # Takes the first event of the buffer. It first empties the pipe
+    # {#ready_io}: the code that waits on {#ready_io} must call take until it
+    # returns nil. {Key::EOF} stays in the buffer, as in notcurses, which
+    # returns it at each read: all the readers see it (a {Context#get} in a
+    # handler, a nested run and the loop that called them).
     #
-    # @return [Input, nil] nil con il buffer vuoto
-    # @raise [InputError] l'errore di lettura del thread, al suo posto nella
-    #   sequenza degli eventi
+    # @return [Input, nil] nil with the buffer empty
+    # @raise [InputError] the read error of the thread, at its place in the
+    #   sequence of the events
     def take
       drain(@ready_r)
       item = @pending.first
@@ -179,12 +182,13 @@ module Notcurses
       item
     end
 
-    # Prende fino a count eventi del buffer, fermandosi prima di un errore e
-    # dopo {Key::EOF}, che resta nel buffer (vedi {#take}).
+    # Takes up to count events of the buffer, and stops before an error and
+    # after {Key::EOF}, which stays in the buffer (see {#take}).
     #
-    # @param count [Integer] massimo, >= 1
-    # @return [Array<Input>] gli eventi presi, anche vuoto
-    # @raise [InputError] l'errore del thread, se è il primo del buffer
+    # @param count [Integer] maximum, >= 1
+    # @return [Array<Input>] the events taken, can be empty
+    # @raise [InputError] the error of the thread, if it is the first item of
+    #   the buffer
     def take_many(count)
       drain(@ready_r)
       events = []
@@ -207,7 +211,7 @@ module Notcurses
 
     def start_thread
       begin
-        input = IO.for_fd(@inputready_fd.call, autoclose: false) # il descrittore è di notcurses
+        input = IO.for_fd(@inputready_fd.call, autoclose: false) # the descriptor belongs to notcurses
         @ready_r, @ready_w = IO.pipe if @ready_r.nil?
         @stop_r, @stop_w = IO.pipe if @stop_r.nil?
       rescue Exception # rubocop:disable Lint/RescueException
@@ -216,13 +220,13 @@ module Notcurses
       end
       drain(@stop_r)
       @stop = false
-      @ready_w.write_nonblock("\0", exception: false) unless @pending.empty? # eventi del run precedente
-      # il thread legge solo dopo la registrazione in @thread: un'eccezione asincrona prima (su Ruby 3.1, 3.2 e 3.3
-      # l'Interrupt di un segnale non si rimanda) non lascia un thread che nessun halt aspetta
+      @ready_w.write_nonblock("\0", exception: false) unless @pending.empty? # events of the previous run
+      # the thread reads only after it has been registered in @thread: an asynchronous exception before that (on Ruby
+      # 3.1, 3.2 and 3.3 the Interrupt of a signal cannot be deferred) does not leave a thread that no halt waits for
       gate = @gate = Thread::Queue.new
-      # rubocop:disable ThreadSafety/NewThread -- è lo scopo della classe
+      # rubocop:disable ThreadSafety/NewThread -- it is the purpose of the class
       @thread = Thread.new do
-        # il thread nasce dentro il :never di start: senza :immediate Thread#kill non lo fermerebbe
+        # the thread is created inside the :never of start: without :immediate Thread#kill would not stop it
         Thread.handle_interrupt(Object => :immediate) { pump(input) if gate.pop }
       end
       # rubocop:enable ThreadSafety/NewThread
@@ -230,11 +234,11 @@ module Notcurses
       gate.push(true) unless gate.closed?
     end
 
-    # Corpo del thread: un errore di lettura va nel buffer, al posto
-    # dell'evento, e chiude il thread. Legge la coda prima di attendere:
-    # notcurses svuota il pipe di prontezza a ogni lettura, anche con altri
-    # eventi in coda (letti prima di run o lasciati da un halt). Dopo Key::EOF
-    # notcurses non ha altro da dare: il thread aspetta solo halt.
+    # Body of the thread: a read error goes into the buffer, in place of the
+    # event, and ends the thread. It reads the queue before it waits: notcurses
+    # empties the readiness pipe at each read, even with other events in the
+    # queue (read before run or left by a halt). After Key::EOF notcurses has
+    # nothing else to give: the thread only waits for halt.
     def pump(input)
       scratch = ::FFI::MemoryPointer.new(EVENT_BYTES, BLOCK, false)
       watched = [input, @stop_r]
@@ -248,7 +252,7 @@ module Notcurses
           block = ::FFI::MemoryPointer.new(EVENT_BYTES, count, false)
           block.put_bytes(0, scratch.get_bytes(0, count * EVENT_BYTES))
           watched = [@stop_r] if scan(block, count)
-          break if count < BLOCK # blocco non pieno: la coda è vuota
+          break if count < BLOCK # block not full: the queue is empty
         end
         @ready_w.write_nonblock("\0", exception: false) if read
         IO.select(watched) unless @stop
@@ -258,21 +262,22 @@ module Notcurses
       @ready_w&.write_nonblock("\0", exception: false)
     end
 
-    # Mette nel buffer i count eventi di block: a tratti grezzi, tranne quelli
-    # con un id del filtro, che diventano Input e passano dal filtro. Si ferma
-    # dopo Key::EOF (il C riempie di EOF il resto del blocco).
-    # @return [Boolean] true se ha trovato Key::EOF
+    # Puts the count events of block in the buffer: as raw segments, except
+    # those with an id of the filter, which become Input objects and go through
+    # the filter. It stops after Key::EOF (the C code fills the rest of the
+    # block with EOF).
+    # @return [Boolean] true if it has found Key::EOF
     def scan(block, count)
       from = 0
       count.times do |i|
         id = block.get_uint32((i * EVENT_BYTES) + ID_OFFSET)
         if id == Key::EOF
           push_raw(block, from, i)
-          # un Input a sé, che take lascia nel buffer; uno solo anche se un run dopo rilegge EOF
+          # an Input of its own, which take leaves in the buffer; only one, even if a later run reads EOF again
           @pending << input_at(block, i) unless eof?(@pending.last)
           return true
         end
-        # il filtro del run più interno all'arrivo dell'evento: un run annidato può iniziare durante il blocco
+        # the filter of the innermost run when the event arrives: a nested run can start in the middle of the block
         filter, ids = @filters.last
         next unless ids&.key?(id)
 
@@ -285,7 +290,7 @@ module Notcurses
       false
     end
 
-    # Un tratto grezzo è [blocco, primo evento da prendere, fine esclusa].
+    # A raw segment is [block, first event to take, exclusive end].
     def push_raw(block, from, to)
       @pending << [block, from, to] if to > from
     end

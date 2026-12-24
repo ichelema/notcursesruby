@@ -1,11 +1,10 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Altre fonti: direct.h, nckeys.h, ncseqs.h e version.h
-# (/usr/include/notcurses/version.h: CMake lo genera, non è nel repo).
-# Le macro funzione (NCCHANNEL_INITIALIZER, preterunicode, ...) sono
-# metodi in inline_reimpl.rb.
+# Other sources: direct.h, nckeys.h, ncseqs.h and version.h
+# (/usr/include/notcurses/version.h: CMake generates it, it is not in the
+# repository).
+# The function-like macros (NCCHANNEL_INITIALIZER, preterunicode, ...) are
+# methods in inline_reimpl.rb.
 
 module Notcurses
   module FFI
@@ -15,7 +14,7 @@ module Notcurses
     NOTCURSES_VERNUM_MAJOR = 3
     NOTCURSES_VERNUM_MINOR = 0
     NOTCURSES_VERNUM_PATCH = 18
-    # NOTCURSES_VERNUM_TWEAK: macro vuota in version.h 3.0.18, non mappata.
+    # NOTCURSES_VERNUM_TWEAK: empty macro in version.h 3.0.18, not mapped.
     # NOTCURSES_VERSION_COMPARABLE(major, minor, patch)
     NOTCURSES_VERNUM_ORDERED = (NOTCURSES_VERNUM_MAJOR << 16) +
       (NOTCURSES_VERNUM_MINOR << 8) +
@@ -169,7 +168,7 @@ module Notcurses
     # ═══════════════════════════════════════
     # nckeys.h
     # ═══════════════════════════════════════
-    # Synthesized input events: area oltre i 17 piani Unicode (1114112).
+    # Synthesized input events: area past the 17 Unicode planes (1114112).
     PRETERUNICODEBASE = 1115000
     # NCKEY_X = preterunicode(n) = PRETERUNICODEBASE + n
     NCKEY_INVALID = PRETERUNICODEBASE + 0
@@ -340,8 +339,8 @@ module Notcurses
     # ═══════════════════════════════════════
     # ncseqs.h
     # ═══════════════════════════════════════
-    # Le varianti W (L"..." in C, wchar_t*) sono qui stringhe UTF-8: per le
-    # API wchar_t* convertirle in un vettore :wchar_t terminato da 0.
+    # The W variants (L"..." in C, wchar_t*) are UTF-8 strings here: for the
+    # wchar_t* APIs convert them to a :wchar_t array terminated by 0.
     # unicode box-drawing characters
     NCBOXLIGHTW = "┌┐└┘─│"
     NCBOXHEAVYW = "┏┓┗┛━┃"
@@ -461,18 +460,18 @@ module Notcurses
     # ═══════════════════════════════════════
     # libc <termios.h>
     # ═══════════════════════════════════════
-    # Valori dei flag: :bsd su macOS, BSD e Linux powerpc/alpha, :linux sugli
-    # altri Linux (asm-generic/termbits.h), nil dove non sono noti (Windows non
-    # ha termios). Provati solo su Linux x86_64.
+    # Values of the flags: :bsd on macOS, BSD and Linux powerpc/alpha, :linux on
+    # the other Linux systems (asm-generic/termbits.h), nil where they are not
+    # known (Windows has no termios). Tested only on Linux x86_64.
     TERMIOS = if ::FFI::Platform::IS_MAC || ::FFI::Platform::IS_BSD then :bsd
     elsif ::FFI::Platform::IS_LINUX then ::FFI::Platform::ARCH.match?(/\A(powerpc|alpha)/) ? :bsd : :linux
     end
     private_constant :TERMIOS
-    # IXON (c_iflag): controllo di flusso, Ctrl+S e Ctrl+Q; nil dove non è noto
+    # IXON (c_iflag): flow control, Ctrl+S and Ctrl+Q; nil where it is not known
     IXON = {bsd: 0x200, linux: 0o2000}[TERMIOS]
-    # ISIG (c_lflag): segnali da tastiera, Ctrl+C, Ctrl+Z e Ctrl+\; nil dove non è noto
+    # ISIG (c_lflag): keyboard signals, Ctrl+C, Ctrl+Z and Ctrl+\; nil where it is not known
     ISIG = {bsd: 0x80, linux: 0o1}[TERMIOS]
-    # tcsetattr: il cambio vale subito (0 su Linux, macOS e BSD)
+    # tcsetattr: the change applies at once (0 on Linux, macOS and BSD)
     TCSANOW = 0
   end
 end

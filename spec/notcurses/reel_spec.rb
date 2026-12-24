@@ -1,14 +1,12 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
-# Blocchi di disegno dei tablet.
+# Drawing blocks of the tablets.
 module ReelSpecHelpers
-  # Scrive "nome.riga" su lines righe ("^" se il tablet è sopra il fuoco).
+  # Writes "name.row" on lines rows ("^" if the tablet is above the focus).
   def writer(name, lines = 1, log = nil)
     lambda do |tablet, from_top|
       log&.push([name, from_top, tablet.plane.dims])
@@ -18,7 +16,7 @@ module ReelSpecHelpers
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in release? (ICH-789).
+# Real event, a subclass of Input, that runs a hook in release? (ICH-789).
 class ReelHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -32,12 +30,12 @@ class ReelHookedInput < Notcurses::Input
 end
 
 RSpec.describe Notcurses::Reel do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
   include ReelSpecHelpers
 
   let(:std) { nc.stdplane }
 
-  # un esempio fallito non lascia piani sullo schermo degli altri
+  # a failed example does not leave planes on the screen of the others
   after { nc.drop_planes }
 
   def new_plane(rows: 12, cols: 16) = std.create_child(rows: rows, cols: cols)
@@ -48,9 +46,9 @@ RSpec.describe Notcurses::Reel do
     reel
   end
 
-  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-  # che il metodo dell'utente non giri.
+  # to_ptr redefined on the plane (ICH-789): it records each call and returns
+  # the real pointer, so the C code does not receive freed memory and the spec
+  # checks that the user method does not run.
   def watch_to_ptr(plane)
     real = plane.to_ptr
     plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -62,7 +60,7 @@ RSpec.describe Notcurses::Reel do
 
   def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
-  # Righe dello schermo dopo un render, con i bordi in ASCII.
+  # Rows of the screen after a render, with the borders in ASCII.
   def screen(rows = 12, cols = 16)
     nc.render
     (0...rows).map do |y|
@@ -70,8 +68,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  # Piani dati visibili: dentro il bordo del reel, senza sovrapposizioni, e
-  # il tablet con il fuoco è disegnato.
+  # Visible data planes: inside the border of the reel, without overlaps, and
+  # the tablet with the focus is drawn.
   def check_layout!(reel)
     base = reel.plane.abs_y
     rows = reel.plane.dim_y
@@ -85,7 +83,7 @@ RSpec.describe Notcurses::Reel do
   end
 
   describe ".new" do
-    it "crea un reel vuoto con il bordo; il piano diventa del reel" do
+    it "creates an empty reel with the border; the plane now belongs to the reel" do
       plane = new_plane(rows: 4, cols: 6)
       reel = described_class.new(plane)
       expect(reel.plane).to equal(plane)
@@ -100,7 +98,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "empty? vale true senza tablet, come Tree#empty?" do
+    it "empty? is true without tablets, like Tree#empty?" do
       reel = described_class.new(new_plane(rows: 4, cols: 6))
       expect(reel).to be_empty
       tablet = reel.add(&writer("a"))
@@ -111,7 +109,7 @@ RSpec.describe Notcurses::Reel do
       expect { reel.empty? }.to raise_error(Notcurses::ClosedError)
     end
 
-    it "border_mask: e tablet_mask: accettano una maschera o un Array di lati" do
+    it "border_mask: and tablet_mask: accept a mask or an Array of sides" do
       reel = described_class.new(new_plane(rows: 4, cols: 6), border_mask: %i[top right bottom left],
         tablet_mask: Notcurses::FFI::NCBOXMASK_TOP | 0xe)
       reel.add(&writer("a"))
@@ -123,19 +121,19 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "valida gli argomenti e lascia il piano al chiamante" do
+    it "validates the arguments and leaves the plane to the caller" do
       plane = new_plane
       expect { described_class.new(plane, border_mask: 16) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, tablet_mask: -1) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, border_mask: [:alto]) }.to raise_error(ArgumentError, /lato/)
+      expect { described_class.new(plane, border_mask: [:upper]) }.to raise_error(ArgumentError, /side :upper is not valid/)
       expect { described_class.new(plane, border_mask: "top") }.to raise_error(TypeError)
-      expect { described_class.new(plane, focused_channels: "giallo") }.to raise_error(TypeError)
+      expect { described_class.new(plane, focused_channels: "yellow") }.to raise_error(TypeError)
       expect { described_class.new(plane, infinite_scroll: 1) }.to raise_error(TypeError)
       expect { described_class.new(plane, circular: true) }.to raise_error(ArgumentError, /infinite_scroll/)
-      expect { described_class.new(:piano) }.to raise_error(TypeError)
+      expect { described_class.new(:plane) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       borrowed = Notcurses::Plane.new(plane.to_ptr, owned: false, context: nc, tracked: false)
-      expect { described_class.new(borrowed) }.to raise_error(Notcurses::WidgetError, /prestito/)
+      expect { described_class.new(borrowed) }.to raise_error(Notcurses::WidgetError, /borrowed/)
       reel = described_class.new(new_plane)
       expect { described_class.new(reel.plane) }.to raise_error(Notcurses::WidgetError, /widget/)
       expect(plane).not_to be_closed
@@ -144,22 +142,23 @@ RSpec.describe Notcurses::Reel do
       plane.close
     end
 
-    # ICH-789: mask! passava i lati a SIDES.fetch: hash ed eql? dell'argomento decidevano la chiave e un non Symbol
-    # passava come :top. Ora Symbol === prima di fetch e il messaggio mostra la classe senza chiamare metodi.
-    it "border_mask: rifiuta un lato che non è Symbol senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: mask! passed the sides to SIDES.fetch: hash and eql? of the argument decided the key, and a non-Symbol
+    # passed as :top. Now Symbol === comes before fetch, and the message shows the class without calling methods.
+    it "border_mask: rejects a side that is not a Symbol without calling its methods (ICH-789)" do
       plane = new_plane
       side = NcHelpers::Hostile.new
       expect { described_class.new(plane, border_mask: [side]) }
-        .to raise_error(ArgumentError, "border_mask: lato #<NcHelpers::Hostile> non valido: usa :top, :right, :bottom o :left")
+        .to raise_error(ArgumentError, "border_mask: side #<NcHelpers::Hostile> is not valid: use :top, :right, :bottom or :left")
       expect(side.calls).to be_empty
       expect(plane).not_to be_closed
       plane.close
     end
 
-    # ICH-789: un Array di lati dell'utente (sottoclasse con reduce ridefinito) si copia col core prima di reduce.
-    it "border_mask: copia l'Array dell'utente senza chiamarne reduce (ICH-789)" do
+    # ICH-789: an Array of sides of the user (a subclass with a redefined reduce) is copied with the core methods before
+    # reduce.
+    it "border_mask: copies the Array of the user without calling its reduce (ICH-789)" do
       array_class = Class.new(Array) do
-        def reduce(*) = raise("reduce dell'utente")
+        def reduce(*) = raise("user reduce")
       end
       mask = array_class.new
       mask << :top
@@ -168,26 +167,26 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    # ICH-789: add chiedeva after.nil?: un oggetto che risponde true saltava index_of (Tablet ===).
-    it "add rifiuta after che si dichiara nil senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: add asked after.nil?: an object that answers true skipped index_of (Tablet ===).
+    it "add rejects an after that claims to be nil without calling its methods (ICH-789)" do
       reel = new_reel
       hostile = NcHelpers::Hostile.new(nil?: true)
-      expect { reel.add(after: hostile) { 1 } }.to raise_error(TypeError, /after deve essere Notcurses::Tablet/)
+      expect { reel.add(after: hostile) { 1 } }.to raise_error(TypeError, /after must be Notcurses::Tablet/)
       expect(hostile.calls).to be_empty
       reel.close
     end
 
-    it "open con un blocco chiude il reel e il piano" do
+    it "open with a block closes the reel and the plane" do
       plane = new_plane
       result = described_class.open(plane, infinite_scroll: true) do |reel|
         reel.add(&writer("x"))
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(plane).to be_closed
     end
 
-    it "non si crea dentro un callback chiamato da notcurses" do
+    it "cannot be created inside a callback called by notcurses" do
       parent = std.create_child(rows: 3, cols: 3)
       target = new_plane
       parent.create_child(rows: 1, cols: 1, resize: ->(_p) { described_class.new(target) })
@@ -200,7 +199,7 @@ RSpec.describe Notcurses::Reel do
   end
 
   describe "tablet" do
-    it "add: il primo prende il fuoco; senza after:/before: in fondo, altrimenti accanto (anche fra ultimo e primo)" do
+    it "add: the first one takes the focus; without after:/before: at the end, otherwise next to the given one (also between last and first)" do
       reel = new_reel
       t1 = reel.add(&writer("t1"))
       expect(reel.focused).to equal(t1)
@@ -220,23 +219,23 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "add rifiuta argomenti non validi" do
+    it "add rejects invalid arguments" do
       reel = new_reel(3)
       t1, _t2, t3 = reel.tablets
       other = new_reel(1)
-      expect { reel.add }.to raise_error(ArgumentError, /blocco/)
+      expect { reel.add }.to raise_error(ArgumentError, /block/)
       expect { reel.add(after: :t1) { 1 } }.to raise_error(TypeError)
-      expect { reel.add(before: other.tablets.first) { 1 } }.to raise_error(ArgumentError, /non è un tablet aperto/)
-      expect { reel.add(after: t1, before: t3) { 1 } }.to raise_error(ArgumentError, /subito dopo/)
-      expect { reel.add(after: t1, before: t1) { 1 } }.to raise_error(ArgumentError, /subito dopo/)
+      expect { reel.add(before: other.tablets.first) { 1 } }.to raise_error(ArgumentError, /is not an open tablet/)
+      expect { reel.add(after: t1, before: t3) { 1 } }.to raise_error(ArgumentError, /directly follows/)
+      expect { reel.add(after: t1, before: t1) { 1 } }.to raise_error(ArgumentError, /directly follows/)
       reel.delete(t3)
-      expect { reel.add(after: t3) { 1 } }.to raise_error(ArgumentError, /non è un tablet aperto/)
+      expect { reel.add(after: t3) { 1 } }.to raise_error(ArgumentError, /is not an open tablet/)
       expect(reel.tablet_count).to eq(2)
       other.close
       reel.close
     end
 
-    it "il blocco riceve il tablet e draw_from_top, una volta per ridisegno; Tablet#plane è il piano dati" do
+    it "the block receives the tablet and draw_from_top, once per redraw; Tablet#plane is the data plane" do
       log = []
       reel = new_reel
       tablets = (1..3).map { |i| reel.add(&writer("t#{i}", 1, log)) }
@@ -250,15 +249,15 @@ RSpec.describe Notcurses::Reel do
       log.clear
       reel.next
       expect(log).to eq([["t3", true, [8, 12]], ["t2", false, [8, 12]], ["t1", false, [8, 12]]])
-      expect(first_plane).to be_closed # il piano vale fino al ridisegno successivo
+      expect(first_plane).to be_closed # the plane is valid until the next redraw
       expect(tablets.first.plane).not_to be_nil
       reel.close
     end
 
-    it "le righe restituite sono ridotte allo spazio; 0 = nessun piano dati; un valore non Integer è un errore" do
-      rows = {"zero" => 0, "tante" => 100, "neg" => -5}
+    it "the returned rows are reduced to the space; 0 = no data plane; a non-Integer value is an error" do
+      rows = {"zero" => 0, "many" => 100, "neg" => -5}
       reel = new_reel(rows: 16)
-      zero, tante, neg = rows.map do |name, n|
+      zero, many, neg = rows.map do |name, n|
         reel.add do |tablet, _from_top|
           tablet.plane.putstr(name, y: 0, x: 0)
           n
@@ -266,29 +265,29 @@ RSpec.describe Notcurses::Reel do
       end
       expect(zero.plane).to be_nil
       expect(screen(4)).to eq(["+--------------+", "|+------------+|", "|+------------+|", "|              |"])
-      expect(reel.next).to equal(tante)
-      expect(tante.plane.dim_y).to eq(12) # tutto lo spazio dati: 16 righe meno due bordi
+      expect(reel.next).to equal(many)
+      expect(many.plane.dim_y).to eq(12) # the whole data space: 16 rows minus two borders
       expect(reel.next).to equal(neg)
       expect(neg.plane).to be_nil
-      expect { reel.add(before: neg) { :righe } }.to raise_error(TypeError, /Integer/)
+      expect { reel.add(before: neg) { :rows } }.to raise_error(TypeError, /Integer/)
       expect(reel.tablet_count).to eq(4)
       expect(reel.tablets.map(&:plane)).to all(be_nil)
       reel.delete(reel.tablets[2])
-      expect(reel.prev).to equal(tante)
-      expect(tante.plane.dim_y).to eq(12)
+      expect(reel.prev).to equal(many)
+      expect(many.plane.dim_y).to eq(12)
       reel.close
     end
 
-    # ICH-780: measure chiedeva rows.is_a?(Integer) al ritorno del blocco e poi chiamava il suo clamp.
-    it "rifiuta un ritorno del blocco che si dichiara Integer senza chiamarne i metodi" do
+    # ICH-780: measure asked rows.is_a?(Integer) of the value returned by the block and then called its clamp.
+    it "rejects a block result that claims to be an Integer without calling its methods" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       reel = new_reel
-      expect { reel.add { liar } }.to raise_error(TypeError, /righe usate \(Integer\), non NcHelpers::Hostile/)
+      expect { reel.add { liar } }.to raise_error(TypeError, /rows used \(Integer\), not NcHelpers::Hostile/)
       expect(liar.calls).to be_empty
       reel.close
     end
 
-    it "senza bordi orizzontali un tablet con 0 righe occupa una riga vuota e il reel resta disegnabile" do
+    it "without horizontal borders a tablet with 0 rows takes an empty row and the reel can still be drawn" do
       [%i[top bottom], 0xf].each do |mask|
         reel = described_class.new(new_plane(rows: 6), tablet_mask: mask)
         one = reel.add { |tablet, _from_top| tablet.plane.putstr("a.0", y: 0, x: 0) && 1 }
@@ -299,7 +298,7 @@ RSpec.describe Notcurses::Reel do
           expect(screen(6)).to eq(["+--------------+", "|a.0           |", "|              |", "|              |",
             "|              |", "+--------------+"])
         end
-        expect(reel.next).to equal(zero) # anche con il fuoco sul tablet alto 0
+        expect(reel.next).to equal(zero) # also with the focus on the tablet 0 rows high
         expect(reel.redraw).to equal(reel)
         expect(one.plane.contents).to eq("a.0")
         expect(zero.plane).to be_nil
@@ -307,7 +306,7 @@ RSpec.describe Notcurses::Reel do
       end
     end
 
-    it "delete: il fuoco passa al successivo o, se era l'ultimo, al precedente" do
+    it "delete: the focus passes to the next one or, if it was the last, to the previous one" do
       reel = new_reel(4)
       t1, t2, t3, t4 = reel.tablets
       other = new_reel(1)
@@ -322,8 +321,8 @@ RSpec.describe Notcurses::Reel do
       reel.delete(t1)
       expect(reel.focused).to equal(t3)
       expect(reel.tablets).to eq([t3])
-      expect { reel.delete(t2) }.to raise_error(ArgumentError, /non è un tablet aperto/)
-      expect { reel.delete(other.tablets.first) }.to raise_error(ArgumentError, /non è un tablet aperto/)
+      expect { reel.delete(t2) }.to raise_error(ArgumentError, /is not an open tablet/)
+      expect { reel.delete(other.tablets.first) }.to raise_error(ArgumentError, /is not an open tablet/)
       expect { reel.delete(nil) }.to raise_error(TypeError)
       reel.delete(t3)
       expect(reel.focused).to be_nil
@@ -333,7 +332,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "next e prev si fermano alle estremità; con infinite_scroll: passano all'altro capo" do
+    it "next and prev stop at the ends; with infinite_scroll: they go to the other end" do
       reel = new_reel(3)
       t1, t2, t3 = reel.tablets
       expect([reel.next, reel.next, reel.next]).to eq([t2, t3, t3])
@@ -350,7 +349,7 @@ RSpec.describe Notcurses::Reel do
       empty.close
     end
 
-    it "offer_input: frecce e rotella spostano il fuoco; false per i rilasci e gli altri tasti" do
+    it "offer_input: arrows and wheel move the focus; false for the releases and the other keys" do
       reel = new_reel(3)
       t1, t2, t3 = reel.tablets
       key = ->(id, **kw) { Notcurses::Input.synthesize(id, **kw) }
@@ -372,42 +371,42 @@ RSpec.describe Notcurses::Reel do
       empty.close
     end
 
-    # ICH-789: offer_input usava input.is_a?(Input): un oggetto che si dichiara Input passava; ora Input ===.
-    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: offer_input used input.is_a?(Input): an object that claims to be an Input passed; now Input ===.
+    it "offer_input rejects an event that claims to be an Input without calling its methods (ICH-789)" do
       reel = new_reel
-      hostile = NcHelpers::Hostile.new(is_a?: true, class: "finta")
+      hostile = NcHelpers::Hostile.new(is_a?: true, class: "fake")
       expect { reel.offer_input(hostile) }
-        .to raise_error(TypeError, "input deve essere Notcurses::Input, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "input must be Notcurses::Input, not NcHelpers::Hostile")
       expect(hostile.calls).to be_empty
       reel.close
     end
 
-    # ICH-789: release? e id dell'evento girano prima della rilettura del puntatore; idle! dà ClosedError.
-    it "offer_input rilegge il puntatore dopo l'evento e una chiusura in release? dà ClosedError (ICH-789)" do
+    # ICH-789: release? and id of the event run before the pointer is read again; idle! gives ClosedError.
+    it "offer_input reads the pointer again after the event, and a close in release? gives ClosedError (ICH-789)" do
       reel = new_reel
       event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61, evtype: :release).to_ffi, -> { reel.close })
       expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
     end
 
-    # finding 4 della review della PR #98 (ICH-789): offer_input leggeva release? e id prima di idle!, così con un
-    # reel chiuso l'errore dell'evento usciva prima di ClosedError.
-    it "offer_input su un reel chiuso dà ClosedError senza leggere l'evento (ICH-789)" do
+    # finding 4 of the review of PR #98 (ICH-789): offer_input read release? and id before idle!, so with a closed reel
+    # the error of the event came out before ClosedError.
+    it "offer_input on a closed reel gives ClosedError without reading the event (ICH-789)" do
       reel = new_reel
       reel.close
       called = false
       event = ReelHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, lambda do
         called = true
-        raise "release? dell'utente"
+        raise "user release?"
       end)
       expect { reel.offer_input(event) }.to raise_error(Notcurses::ClosedError)
       expect(called).to be(false)
     end
   end
 
-  # ICH-789: New, layout!, geometry, draw_border e measure usavano erase, dims, dim_y, dim_x, perimeter e
-  # create_child sul piano ricevuto: metodi di Plane che chiamano to_ptr. Ora usano Util.ptr_of e la FFI diretta.
-  describe "piano con to_ptr ridefinito (ICH-789)" do
-    it "new cancella e disegna il bordo con la FFI diretta, senza to_ptr" do
+  # ICH-789: new, layout!, geometry, draw_border and measure used erase, dims, dim_y, dim_x, perimeter and create_child
+  # on the received plane: Plane methods that call to_ptr. Now they use Util.ptr_of and the direct FFI.
+  describe "plane with a redefined to_ptr (ICH-789)" do
+    it "new erases and draws the border with the direct FFI, without to_ptr" do
       plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
       reel = described_class.new(plane)
       expect(to_ptr_calls(plane)).to be_empty
@@ -415,7 +414,7 @@ RSpec.describe Notcurses::Reel do
       expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
     end
 
-    it "add crea i piani dei tablet con la FFI diretta, senza to_ptr sul piano del reel" do
+    it "add creates the planes of the tablets with the direct FFI, without to_ptr on the plane of the reel" do
       plane = watch_to_ptr(new_plane(rows: 6, cols: 12))
       reel = described_class.new(plane)
       expect(reel.add { |_tablet, _from_top| 1 }).to be_a(Notcurses::Tablet)
@@ -424,8 +423,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  describe "disposizione" do
-    it "impila i tablet con una riga vuota fra l'uno e l'altro e taglia in basso quello che non entra" do
+  describe "layout" do
+    it "stacks the tablets with an empty row between one and the next, and cuts at the bottom what does not fit" do
       reel = new_reel(3)
       expect(screen).to eq(["+--------------+",
         "|+------------+|",
@@ -442,7 +441,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "il tablet che arriva da sotto si appoggia al bordo inferiore; il fuoco poi resta dove era" do
+    it "the tablet that arrives from below rests on the bottom border; the focus then stays where it was" do
       reel = new_reel(5)
       4.times { reel.next }
       expect(screen).to eq(["+--------------+",
@@ -463,7 +462,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "un tablet tagliato in alto mostra le sue ultime righe" do
+    it "a tablet cut at the top shows its last rows" do
       reel = new_reel
       reel.add(&writer("a", 4))
       reel.add(&writer("b", 3))
@@ -473,14 +472,14 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "circular: true dispone anche il disegno in cerchio" do
+    it "circular: true also arranges the drawing in a circle" do
       reel = new_reel(5, infinite_scroll: true, circular: true)
       expect(reel.prev).to equal(reel.tablets.last)
       expect(screen.values_at(2, 6, 10)).to eq(["||t5.0        ||", "||t1.0        ||", "||t2.0        ||"])
       reel.close
     end
 
-    it "il bordo del tablet con il fuoco usa focused_channels, gli altri tablet_channels" do
+    it "the border of the tablet with the focus uses focused_channels, the others use tablet_channels" do
       yellow = Notcurses::Channels.rgb(255, 255, 0, 0, 0, 0)
       blue = Notcurses::Channels.rgb(0, 0, 255, 0, 0, 0)
       reel = new_reel(2, focused_channels: yellow, tablet_channels: blue)
@@ -493,7 +492,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "la sequenza di exp9b (5 tablet in 12 righe, molti next e prev) non va in crash e la disposizione resta valida" do
+    it "the sequence of exp9b (5 tablets in 12 rows, many next and prev) does not crash and the layout stays valid" do
       [{}, {infinite_scroll: true}, {infinite_scroll: true, circular: true}].each do |opts|
         reel = described_class.new(new_plane, **opts)
         [1, 2, 3, 1, 2].each_with_index { |lines, i| reel.add(&writer("t#{i + 1}", lines)) }
@@ -508,7 +507,7 @@ RSpec.describe Notcurses::Reel do
       end
     end
 
-    it "dopo un resize del piano il ridisegno usa le nuove dimensioni" do
+    it "after a resize of the plane the redraw uses the new size" do
       reel = new_reel(3)
       reel.plane.resize(6, 16)
       reel.redraw
@@ -522,8 +521,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  describe "blocchi dei tablet" do
-    it "un'eccezione del blocco esce dal metodo che ha avviato il disegno e il reel resta coerente" do
+  describe "blocks of the tablets" do
+    it "an exception of the block comes out of the method that started the drawing, and the reel stays consistent" do
       fail = false
       reel = new_reel(2)
       bad = reel.add do |tablet, _from_top|
@@ -541,30 +540,30 @@ RSpec.describe Notcurses::Reel do
       expect(reel.redraw).to equal(reel)
       check_layout!(reel)
       expect(bad.plane.contents).to eq("ok")
-      expect { reel.add(before: reel.tablets[1]) { raise "nel primo disegno" } }
-        .to raise_error(RuntimeError, "nel primo disegno")
+      expect { reel.add(before: reel.tablets[1]) { raise "in the first draw" } }
+        .to raise_error(RuntimeError, "in the first draw")
       expect(reel.tablet_count).to eq(4)
       reel.delete(reel.tablets[1])
       check_layout!(reel)
       reel.close
     end
 
-    it "il blocco riceve subito l'eccezione di un callback di resize che ha causato" do
+    it "the block receives at once the exception of a resize callback that it caused" do
       parent = std.create_child(rows: 5, cols: 5)
-      parent.create_child(rows: 1, cols: 1, resize: ->(_) { raise "figlio fallisce" })
+      parent.create_child(rows: 1, cols: 1, resize: ->(_) { raise "child fails" })
       reel = described_class.new(new_plane)
       expect {
         reel.add { |_tablet, _from_top|
           parent.resize(6, 6)
           1
         }
-      }.to raise_error(RuntimeError, "figlio fallisce")
+      }.to raise_error(RuntimeError, "child fails")
       expect(nc.callback_errors).to be_empty
       reel.close
       parent.family_destroy
     end
 
-    it "dentro il blocco i metodi che cambiano il reel sollevano WidgetError, distruggere piani PlaneError" do
+    it "inside the block the methods that change the reel raise WidgetError, destroying planes raises PlaneError" do
       reel = new_reel(2)
       t1, t2 = reel.tablets
       other = new_plane
@@ -598,7 +597,7 @@ RSpec.describe Notcurses::Reel do
       reel.close
     end
 
-    it "il blocco non crea Tree, Tabbed o Reel sul piano del tablet (prima: piani liberati due volte, abort)" do
+    it "the block does not create a Tree, Tabbed or Reel on the plane of the tablet (before: planes freed twice, abort)" do
       script = <<~RUBY
         require 'notcurses'
         $stdout.sync = true
@@ -613,7 +612,7 @@ RSpec.describe Notcurses::Reel do
           begin
             reel.add do |tablet, _from_top|
               hosted ||= make.call(tablet.plane.create_child(rows: 3, cols: 20))
-              0 # il reel distrugge il piano dati, con il figlio, in questo stesso ridisegno
+              0 # the reel destroys the data plane, with the child, in this same redraw
             end
           rescue Notcurses::WidgetError => e
             puts e.class
@@ -632,8 +631,8 @@ RSpec.describe Notcurses::Reel do
     end
   end
 
-  describe "ciclo di vita" do
-    it "close distrugge i piani dei tablet e il piano; è idempotente; poi ClosedError" do
+  describe "lifecycle" do
+    it "close destroys the planes of the tablets and the plane; it is idempotent; then ClosedError" do
       reel = new_reel(3)
       tablet = reel.focused
       plane = reel.plane
@@ -646,9 +645,9 @@ RSpec.describe Notcurses::Reel do
       expect(plane).to be_closed
       expect(data).to be_closed
       expect(tablet).to be_closed
-      expect(tablet.inspect).to include("chiuso")
-      expect(reel.inspect).to include("chiuso")
-      expect(child).not_to be_closed # i figli dell'utente passano al genitore
+      expect(tablet.inspect).to include("closed")
+      expect(reel.inspect).to include("closed")
+      expect(child).not_to be_closed # the children of the user go to the parent
       child.close
       [-> { reel.add { 1 } }, -> { reel.delete(tablet) }, -> { reel.redraw }, -> { reel.next }, -> { reel.prev },
         -> { reel.offer_input(Notcurses::Input.synthesize(Notcurses::Key::DOWN)) }, -> { reel.focused },
@@ -658,7 +657,7 @@ RSpec.describe Notcurses::Reel do
       end
     end
 
-    it "il piano appartiene al reel: Plane#close non fa nulla e un antenato non si distrugge" do
+    it "the plane belongs to the reel: Plane#close does nothing and an ancestor cannot be destroyed" do
       parent = new_plane(rows: 14)
       plane = parent.create_child(rows: 12, cols: 16)
       reel = described_class.new(plane)
@@ -672,13 +671,13 @@ RSpec.describe Notcurses::Reel do
       expect(parent).to be_closed
     end
 
-    it "redraw, delete e close rifiutano un widget aperto su un piano di un tablet" do
+    it "redraw, delete and close refuse an open widget on a plane of a tablet" do
       reel = new_reel(1)
       reel.add(&writer("t2"))
       hosted = Notcurses::Tabbed.new(reel.tablets.last.plane.create_child(rows: 2, cols: 5))
-      expect { reel.redraw }.to raise_error(Notcurses::WidgetError, /ospita/)
-      expect { reel.delete(reel.tablets.last) }.to raise_error(Notcurses::WidgetError, /ospita/)
-      expect { reel.close }.to raise_error(Notcurses::WidgetError, /ospita/)
+      expect { reel.redraw }.to raise_error(Notcurses::WidgetError, /holds/)
+      expect { reel.delete(reel.tablets.last) }.to raise_error(Notcurses::WidgetError, /holds/)
+      expect { reel.close }.to raise_error(Notcurses::WidgetError, /holds/)
       expect(reel).not_to be_closed
       expect(hosted).not_to be_closed
       hosted.close
@@ -688,7 +687,7 @@ RSpec.describe Notcurses::Reel do
   end
 end
 
-RSpec.describe Notcurses::Reel, "con il contesto" do
+RSpec.describe Notcurses::Reel, "with the context" do
   include ReelSpecHelpers
 
   def open_reel(ctx)
@@ -698,7 +697,7 @@ RSpec.describe Notcurses::Reel, "con il contesto" do
     reel
   end
 
-  it "Context#close chiude un reel aperto prima di notcurses_stop" do
+  it "Context#close closes an open reel before notcurses_stop" do
     reel = nil
     tablets = nil
     NcHelpers.open_context do |ctx|
@@ -710,7 +709,7 @@ RSpec.describe Notcurses::Reel, "con il contesto" do
     expect { reel.next }.to raise_error(Notcurses::ClosedError)
   end
 
-  it "Context#drop_planes chiude un reel aperto e i piani dei tablet" do
+  it "Context#drop_planes closes an open reel and the planes of the tablets" do
     NcHelpers.open_context do |ctx|
       reel = open_reel(ctx)
       plane = reel.plane

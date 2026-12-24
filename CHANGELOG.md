@@ -1,6 +1,3 @@
-<!-- Generated from notcurses 3.0.18
-Source: notcurses/include/notcurses/notcurses.h
--->
 # Changelog
 
 All notable changes to notcursesruby. The format is based on
@@ -26,6 +23,10 @@ All notable changes to notcursesruby. The format is based on
 
 ### Changed
 
+- The API documentation and the error messages are in English, like the comments in the code; they were in Italian.
+  The exception classes do not change: only code that compares the text of a message needs an update. The `inspect` of
+  a closed object (`(closed)`), of a `UI::Timer` (`every 0.5s`, `once`, `(stopped)`) and of a `Visual::Geometry`
+  (`cells`) changes in the same way. The entries of the older versions, below, quote the messages as they were.
 - Each example has its own folder: `examples/demo.rb` is now `examples/demo/app.rb`, and so on for the others. The
   texts on the screen are in English, and the shortcuts of the `menu` example follow the new names (Alt+e for "Edit",
   Alt+h for "Help"). In the repository each folder also has a README and a recording; the gem contains only the
@@ -113,11 +114,11 @@ All notable changes to notcursesruby. The format is based on
   now free the space that the grapheme clusters longer than 4 bytes of the lost cells take in the plane's 16 MiB
   pool (ICH-639). notcurses 3.0.18 freed the cut columns only in row 0, the dropped rows only when the columns
   did not change (and then by logical row, the wrong rows after a scroll), and never the rows above `keep_y`, so
-  after a few resizes a write of a long cluster could fail with "l'egcpool del piano (16 MiB) non ha spazio" on a
-  plane that showed none. The space is free when the resize returns, also when a child's resize callback raises,
-  but not yet inside the callbacks. The wrapper reads the plane's cells before the resize when the pool holds a
-  long cluster and the resize can lose cells; `#resize_maximize` and the `:maximize` callback, which do not know
-  the pile size, read them whenever the pool holds a long cluster. The cost grows with the plane area (Ruby 4.0):
+  after a few resizes a write of a long cluster could fail with "the egcpool of the plane (16 MiB) has no room" (in
+  Italian in 0.2.3) on a plane that showed none. The space is free when the resize returns, also when a child's resize
+  callback raises, but not yet inside the callbacks. The wrapper reads the plane's cells before the resize when the
+  pool holds a long cluster and the resize can lose cells; `#resize_maximize` and the `:maximize` callback, which do not
+  know the pile size, read them whenever the pool holds a long cluster. The cost grows with the plane area (Ruby 4.0):
   1.6 ms instead of 0.3 ms for one column less on a 50x200 plane with one long cluster, and, in the worst case
   measured, 330 ms instead of 11 ms on a 1000x1000 plane full of 5-byte clusters (640 ms instead of 3 ms down to
   500x500). Resizes that notcurses does by itself (the standard plane when the terminal shrinks, a `:pixel` blit)
@@ -230,6 +231,12 @@ All notable changes to notcursesruby. The format is based on
   terminal that answers at once, opening takes 2.2 ms instead of 1.7 ms; with one other Ruby thread that computes, 0.8 s
   instead of 0.3 s, and with three 2.4 s instead of 0.9 s.
 - `examples/the_big_swallow/app.rb` can be left with Esc too: before, such a reply could close it at the start.
+- `Context.new(output:)` with a NULL pointer: the message now says that nil is for stdout; it said /dev/tty.
+- The page of the `Notcurses` module in the API documentation shows its description, with the rules for threads and
+  Fibers: it showed only the first comment lines of a source file. In the pages of `Context`, `Direct`, `Subprocess`
+  and `UI::EventLoop`, `ENV['TERM']`, `argv[0]` and `Thread.current[:x]` are code: they were links that led nowhere.
+  On the site the names in parentheses, as in "Resizes the plane (`ncplane_resize`)", are code too: they had a `+` on
+  each side.
 
 ### Known limitations
 
@@ -256,7 +263,7 @@ All notable changes to notcursesruby. The format is based on
 - With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key. A
   reply cut after its first or second byte, with the rest more than 50 ms later, still reaches notcurses in two pieces,
   with the effects of before. A child process started in that time gets an internal terminal as its stdin. If notcurses
-  does not run for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
+  stays stuck for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
   raw function that waits for the terminal and holds the GVL, for example `Notcurses::FFI.notcurses_get_blocking` or
   `ncdirect_get_blocking`, never returns before the first key (`Context#get` and `Direct#get` do).
 

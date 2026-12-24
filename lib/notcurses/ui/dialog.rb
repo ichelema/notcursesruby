@@ -1,30 +1,28 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Finestra modale centrata: titolo, testo a capo sulle parole e una riga
-    # di pulsanti. Finché è aperta è la radice attiva dell'{App}: focus, Tab
-    # e mouse restano dentro il dialogo (i tasti di {EventLoop#on_key}
-    # restano attivi). Un pulsante o Esc chiudono il dialogo e poi chiamano il
-    # blocco con l'etichetta del pulsante, o nil per Esc. Alla chiusura il
-    # focus torna dove era prima.
+    # Centered modal window: title, word-wrapped text and a row of buttons. As
+    # long as it is open it is the active root of the {App}: focus, Tab and
+    # mouse stay inside the dialog (the keys of {EventLoop#on_key} stay active).
+    # A button or Esc closes the dialog and then calls the block with the label
+    # of the button, or with nil for Esc. When the dialog closes, the focus goes
+    # back to where it was before.
     #
     # @example
-    #   Notcurses::UI::Dialog.new(app, text: 'Uscire?', buttons: %w[Sì No]) do |choice|
-    #     app.stop if choice == 'Sì'
+    #   Notcurses::UI::Dialog.new(app, text: 'Quit?', buttons: %w[Yes No]) do |choice|
+    #     app.stop if choice == 'Yes'
     #   end
     class Dialog < Container
-      # Riga dei pulsanti: divide lo spazio come un {Container}, ma finché
-      # c'è una colonna per pulsante nessun pulsante resta nascosto (ICH-460).
+      # Row of the buttons: divides the space like a {Container}, but as long as
+      # there is one column per button no button stays hidden (ICH-460).
       # @api private
       class ButtonRow < Container
         private
 
-        # Il pulsante a 0 colonne prende una colonna dal più largo: con i pesi
-        # delle etichette (ICH-293) una riga stretta nascondeva l'etichetta
-        # più corta. Con una riga larga nessun pulsante arriva a 0.
+        # The button with 0 columns takes a column from the widest one: with the
+        # weights of the labels (ICH-293) a narrow row hid the shortest label.
+        # With a wide row no button gets to 0.
         def distribute(space)
           shares = super
           return shares if space < shares.size
@@ -38,43 +36,44 @@ module Notcurses
       end
       private_constant :ButtonRow
 
-      # @return [String] testo
+      # @return [String] text
       attr_reader :text
 
-      # @return [Array<String>] etichette dei pulsanti (frozen)
+      # @return [Array<String>] labels of the buttons (frozen)
       attr_reader :buttons
 
-      # @param app [App] applicazione
-      # @param text [String] testo; "\n" chiude un paragrafo (le regole di {Label})
-      # @param title [String, nil] titolo nel bordo
-      # @param buttons [Array<String>] etichette dei pulsanti, almeno una
-      # @param channels [Channels, Integer] colori del dialogo; i
-      #   pulsanti hanno i colori di default di {Button}
-      # @yieldparam choice [String, nil] l'etichetta del pulsante, nil per Esc
-      # @raise [ArgumentError] con un testo o un'etichetta non ammessi, senza
-      #   pulsanti, o se channels ha lo sfondo con alpha :highcontrast
-      # @raise [TypeError] se app non è un App, buttons non è un Array di
-      #   String, o un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se l'App è chiusa
-      # @raise [Exception] l'eccezione del disegno: il dialogo è già chiuso e
-      #   il focus è tornato dove era
+      # @param app [App] application
+      # @param text [String] text; "\n" ends a paragraph (the rules of {Label})
+      # @param title [String, nil] title in the border
+      # @param buttons [Array<String>] labels of the buttons, at least one
+      # @param channels [Channels, Integer] colors of the dialog; the buttons
+      #   have the default colors of {Button}
+      # @yieldparam choice [String, nil] the label of the button, nil for Esc
+      # @raise [ArgumentError] with a text or a label that is not allowed,
+      #   without buttons, or if channels has the background with alpha
+      #   :highcontrast
+      # @raise [TypeError] if app is not an App, buttons is not an Array of
+      #   String, or an argument has the wrong type
+      # @raise [ClosedError] if the App is closed
+      # @raise [Exception] the exception of the drawing: the dialog is already
+      #   closed and the focus is back where it was
       def initialize(app, text:, title: nil, buttons: ["OK"], channels: 0, &block)
-        raise TypeError, "app deve essere Notcurses::UI::App, non #{app.class}" unless app.is_a?(App)
+        raise TypeError, "app must be Notcurses::UI::App, not #{app.class}" unless app.is_a?(App)
 
         host = Text.host(app)
         @text = Text.check!(text, "text", host, newlines: true)
-        raise TypeError, "buttons deve essere Array, non #{buttons.class}" unless buttons.is_a?(Array)
-        raise ArgumentError, "buttons è vuoto: serve almeno un pulsante" if buttons.empty?
+        raise TypeError, "buttons must be Array, not #{buttons.class}" unless buttons.is_a?(Array)
+        raise ArgumentError, "buttons is empty: at least one button is required" if buttons.empty?
 
         @buttons = buttons.each_with_index.map { |label, i| Text.check!(label, "buttons[#{i}]", host) }.freeze
         @block = block
         @body = nil
-        before = app.focus_state # prima che il dialogo prenda il focus
+        before = app.focus_state # before the dialog takes the focus
         super(app, border: true, title: title, channels: channels)
         close_on_error(before) do
           @body = Label.new(self, text: "", align: :center, channels: channels)
           row = ButtonRow.new(self, direction: :horizontal, size: 1, channels: channels)
-          # i pesi sono le larghezze che place somma: ogni etichetta entra intera
+          # the weights are the widths that place adds up: each label fits whole
           @buttons.each do |label|
             Button.new(row, label, weight: Notcurses.strwidth(label) + 7) { finish(label) }
           end
@@ -82,11 +81,11 @@ module Notcurses
         end
       end
 
-      # Esc chiude il dialogo e chiama il blocco con nil.
+      # Esc closes the dialog and calls the block with nil.
       #
-      # @param input [Input] l'evento
-      # @return [Boolean] true per Esc
-      # @raise [Exception] l'eccezione del blocco
+      # @param input [Input] the event
+      # @return [Boolean] true for Esc
+      # @raise [Exception] the exception of the block
       def offer_input(input)
         return false unless input.id == Key::ESC && !input.release?
 
@@ -94,27 +93,27 @@ module Notcurses
         true
       end
 
-      # Chiude il dialogo senza chiamare il blocco; il focus torna dove era
-      # prima dell'apertura. Idempotente. Il dialogo si chiude anche se il
-      # ridisegno del focus che torna solleva.
+      # Closes the dialog without calling the block; the focus goes back to
+      # where it was before the opening. Idempotent. The dialog closes even if
+      # the redraw of the focus that goes back raises.
       #
       # @return [nil]
-      # @raise [PlaneError] come {Component#close}
-      # @raise [Exception] la prima eccezione, del ridisegno del focus che
-      #   torna o dei passi di {Component#close}
+      # @raise [PlaneError] like {Component#close}
+      # @raise [Exception] the first exception, of the redraw of the focus that
+      #   goes back or of the steps of {Component#close}
       def close
         return nil if @closed
 
-        # conta la prima eccezione, anche se la chiusura dopo ne solleva un'altra (ICH-459)
+        # the first exception counts, even if the close after it raises another one (ICH-459)
         Util.run_steps(-> { @app.close_modal(self) }, -> { super })
         nil
       end
 
-      # Dimensioni e posizione al centro dell'area di rendering: largo quanto
-      # serve al testo, al titolo e ai pulsanti, entro rows x cols.
+      # Size and position at the center of the rendering area: as wide as the
+      # text, the title and the buttons need, within rows x cols.
       #
-      # @param rows [Integer] righe dell'area di rendering
-      # @param cols [Integer] colonne dell'area di rendering
+      # @param rows [Integer] rows of the rendering area
+      # @param cols [Integer] columns of the rendering area
       # @return [self]
       # @api private
       def place(rows, cols)

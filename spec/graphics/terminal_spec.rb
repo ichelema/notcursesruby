@@ -1,26 +1,25 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require "json"
 require "rbconfig"
 require "tmpdir"
 
-# Spec grafiche su un terminale vero (Fase 5). Girano solo con NC_GRAPHICS=1,
-# dentro Kitty o Ghostty, con il TERM del terminale:
+# Graphics specs on a real terminal (Phase 5). They run only with NC_GRAPHICS=1,
+# inside Kitty or Ghostty, with the TERM of the terminal:
 #
 #   NC_GRAPHICS=1 bundle exec rspec spec/graphics
-#   NC_GRAPHICS=1 NC_GRAPHICS_HOLD=3 bundle exec rspec spec/graphics  # controllo a vista
+#   NC_GRAPHICS=1 NC_GRAPHICS_HOLD=3 bundle exec rspec spec/graphics  # by eye
 #
-# Senza la variabile RSpec esclude il gruppo (metadato if:), quindi la suite
-# normale e la CI non lo vedono. Ogni prova gira in un processo figlio
-# (probe.rb) che eredita il terminale: un solo contesto per processo. Il figlio
-# resta nel process group in primo piano: in background (per esempio sotto
-# timeout senza --foreground) il kernel lo fermerebbe con SIGTTOU.
-RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV["NC_GRAPHICS"] == "1" do
-  # Attese per notcurses 3.0.18: euristiche di termdesc.c:735-765 (Kitty) e
-  # termdesc.c:930-934 (Ghostty); Ghostty ha i pixel dalla query della grafica
-  # kitty (termdesc.c:1527-1535). Gli ottanti ci sono solo in foot >= 1.20.
+# Without the variable RSpec excludes the group (if: metadata), so the normal
+# suite and the CI do not see it. Each test runs in a child process (probe.rb)
+# that inherits the terminal: a single context per process. The child stays in
+# the foreground process group: in the background (for example under timeout
+# without --foreground) the kernel would stop it with SIGTTOU.
+RSpec.describe "Blitters and keys on a real terminal (Kitty, Ghostty)", if: ENV["NC_GRAPHICS"] == "1" do
+  # Expected values for notcurses 3.0.18: heuristics of termdesc.c:735-765
+  # (Kitty) and termdesc.c:930-934 (Ghostty); Ghostty gets the pixels from the
+  # kitty graphics query (termdesc.c:1527-1535). The octants exist only in foot
+  # >= 1.20.
   def expected
     caps = {quadrants: true, sextants: true, octants: false, braille: true, halfblocks: true}
     {
@@ -37,9 +36,9 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
 
   def lib_dir = File.expand_path("../../lib", __dir__)
 
-  # Esegue probe.rb nel modo dato. Il blocco gira mentre il figlio è vivo (per
-  # mandare i tasti) e riceve il percorso dell'esito.
-  # @return [Hash] l'esito JSON del figlio
+  # Runs probe.rb in the given mode. The block runs while the child is alive (to
+  # send the keys) and receives the path of the outcome.
+  # @return [Hash] the JSON outcome of the child
   def run_probe(mode, timeout: 60)
     Dir.mktmpdir("nc-graphics") do |dir|
       out = File.join(dir, "#{mode}.json")
@@ -48,7 +47,7 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
         yield out if block_given?
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         until Process.wait2(pid, Process::WNOHANG)
-          raise "probe.rb #{mode} bloccato dopo #{timeout} s" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          raise "probe.rb #{mode} hung after #{timeout} s" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 
           sleep 0.05
         end
@@ -60,14 +59,14 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
           restore_terminal
         end
       end
-      raise "probe.rb #{mode} non ha scritto l'esito" unless File.exist?(out)
+      raise "probe.rb #{mode} did not write the outcome" unless File.exist?(out)
 
       JSON.parse(File.read(out), symbolize_names: true)
     end
   end
 
-  # Dopo un figlio ucciso: modo del tty, schermo normale, cursore visibile,
-  # immagini kitty cancellate (regola 16 della Fase 5).
+  # After a killed child: tty mode, normal screen, visible cursor, kitty images
+  # deleted (rule 16 of Phase 5).
   def restore_terminal
     system("stty", "sane")
     $stdout.write("\e[?1049l\e[?25h\e_Ga=d\e\\")
@@ -77,12 +76,12 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
   def wait_ready(out, n)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
     sleep 0.05 until File.exist?("#{out}.ready.#{n}") || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    raise "probe.rb non è pronto per i tasti (passo #{n})" unless File.exist?("#{out}.ready.#{n}")
+    raise "probe.rb is not ready for the keys (step #{n})" unless File.exist?("#{out}.ready.#{n}")
   end
 
-  # kitty @ con il socket di KITTY_LISTEN_ON e stdin da /dev/null: senza socket
-  # kitty @ parlerebbe con Kitty sul tty, dove legge anche il figlio.
-  # @return [String, nil] l'output del comando, nil se fallisce
+  # kitty @ with the socket of KITTY_LISTEN_ON and stdin from /dev/null: without
+  # a socket kitty @ would talk to Kitty on the tty, where the child also reads.
+  # @return [String, nil] the output of the command, nil if it fails
   def kitty(*args)
     output = IO.popen(["kitty", "@", "--to", ENV.fetch("KITTY_LISTEN_ON"), *args], in: File::NULL, err: File::NULL,
       &:read)
@@ -94,17 +93,17 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
   def send_key(*keys) = kitty("send-key", "--match", "id:#{ENV.fetch("KITTY_WINDOW_ID")}", *keys)
 
   def skip_without_kitty_remote
-    skip "solo in Kitty" unless terminal == :kitty
-    skip "serve il remote control di Kitty con un socket (KITTY_LISTEN_ON)" unless ENV["KITTY_LISTEN_ON"] &&
+    skip "only in Kitty" unless terminal == :kitty
+    skip "needs the remote control of Kitty with a socket (KITTY_LISTEN_ON)" unless ENV["KITTY_LISTEN_ON"] &&
       ENV["KITTY_WINDOW_ID"] && kitty("ls")
   end
 
   before do
-    skip "serve un terminale: stdin e stdout devono essere un tty" unless $stdin.tty? && $stdout.tty?
-    skip "terminale non supportato (TERM=#{ENV["TERM"].inspect}): servono Kitty o Ghostty" unless terminal
+    skip "needs a terminal: stdin and stdout must be a tty" unless $stdin.tty? && $stdout.tty?
+    skip "terminal not supported (TERM=#{ENV["TERM"].inspect}): it needs Kitty or Ghostty" unless terminal
   end
 
-  it "rileva il terminale e le capacità, e ogni blitter disponibile disegna con no_degrade: true" do
+  it "detects the terminal and the capabilities, and each available blitter draws with no_degrade: true" do
     res = run_probe("context")
     aggregate_failures do
       expect(res[:error]).to be_nil
@@ -118,13 +117,13 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
     end
   end
 
-  it "Direct#render_image con il blitter :pixel" do
+  it "Direct#render_image with the :pixel blitter" do
     res = run_probe("direct")
     expect(res).to include(can_pixel: true, render_image: "ok")
     expect(res[:detected_terminal]).to start_with(expected[:prefix])
   end
 
-  it "Direct#stream disegna ogni frame sopra il precedente con :half, :quad e :pixel (ICH-284)" do
+  it "Direct#stream draws each frame over the previous one with :half, :quad and :pixel (ICH-284)" do
     res = run_probe("stream")
     expect(res[:error]).to be_nil
     aggregate_failures do
@@ -132,14 +131,14 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
         run = res[:runs].fetch(blitter)
         before_row = run[:before][0]
         expect(run[:after].size).to eq(4), "#{blitter}: frame #{run[:after].size}"
-        expect(run[:after].uniq.size).to eq(1), "#{blitter}: il cursore si sposta tra i frame #{run[:after]}"
+        expect(run[:after].uniq.size).to eq(1), "#{blitter}: the cursor moves between the frames #{run[:after]}"
         expect(run[:after][0][0]).to eq(before_row + rows) if rows
         expect(run[:after][0][0]).to be > before_row
       end
     end
   end
 
-  it "Ctrl+C con CapsLock, con NumLock e da solo è un segnale in EventLoop#run (kitty @ send-key, ICH-280)" do
+  it "Ctrl+C with CapsLock, with NumLock and alone is a signal in EventLoop#run (kitty @ send-key, ICH-280)" do
     skip_without_kitty_remote
     keys = %w[ctrl+caps_lock+c ctrl+num_lock+c ctrl+c]
     res = run_probe("signals") do |out|
@@ -152,7 +151,7 @@ RSpec.describe "Blitter e tasti su un terminale vero (Kitty, Ghostty)", if: ENV[
     expect(res[:runs]).to eq([{reason: "interrupt", on_key: []}] * 3)
   end
 
-  it "il glifo largo sotto il cursore resta intero nell'ultima colonna del TextInput (kitty @ send-key, ICH-281)" do
+  it "the wide glyph under the cursor stays whole in the last column of the TextInput (kitty @ send-key, ICH-281)" do
     skip_without_kitty_remote
     screen = nil
     res = run_probe("wide") do |out|

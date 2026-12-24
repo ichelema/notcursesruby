@@ -1,19 +1,18 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# ICH-594: le scritture di Plane leggono lo stato del piano una volta sola e
-# segmentano il testo in grapheme una volta sola. Le spec contano le chiamate,
-# senza soglie di tempo: un'esecuzione lenta non le fa fallire.
-RSpec.describe Notcurses::Plane, "costo delle scritture" do
-  include_context "con un contesto notcurses"
+# ICH-594: the writes of Plane read the state of the plane only once and segment
+# the text into graphemes only once. The specs count the calls, without time
+# thresholds: a slow run does not make them fail.
+RSpec.describe Notcurses::Plane, "cost of the writes" do
+  include_context "with a notcurses context"
 
-  # Funzioni FFI che leggono lo stato del piano, per tipo di stato. Si contano
-  # le funzioni del C: ncplane_dim_x e ncplane_dim_y, ncplane_cursor_x e
-  # ncplane_cursor_y sono reimplementate in Ruby sopra ncplane_dim_yx e
-  # ncplane_cursor_yx (inline_reimpl.rb), e una lettura varrebbe due volte.
+  # FFI functions that read the state of the plane, by kind of state. The
+  # functions of the C library are counted: ncplane_dim_x and ncplane_dim_y,
+  # ncplane_cursor_x and ncplane_cursor_y are reimplemented in Ruby on top of
+  # ncplane_dim_yx and ncplane_cursor_yx (inline_reimpl.rb), and one read would
+  # count twice.
   def state_functions
     {
       dims: %i[ncplane_dim_yx],
@@ -25,11 +24,11 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     }
   end
 
-  # Esegue il blocco e conta le letture dello stato del piano per tipo, le
-  # misure di larghezza del C (ncstrwidth) e le passate di Ruby sul testo in
-  # grapheme (each_grapheme_cluster e grapheme_clusters).
+  # Runs the block and counts the reads of the state of the plane by kind, the
+  # width measurements by the C code (ncstrwidth) and the passes of Ruby over
+  # the text as graphemes (each_grapheme_cluster and grapheme_clusters).
   #
-  # @return [Hash{Symbol => Integer}] zero per ciò che il blocco non chiama
+  # @return [Hash{Symbol => Integer}] zero for what the block does not call
   def count_work
     counts = Hash.new(0)
     active = true
@@ -53,19 +52,19 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     counts
   end
 
-  # Al massimo una lettura per tipo di stato.
+  # At most one read per kind of state.
   def expect_single_read(counts)
     %i[dims cursor scrolling autogrow].each do |kind|
-      expect(counts[kind]).to be <= 1, "#{kind}: #{counts[kind]} letture invece di una al massimo"
+      expect(counts[kind]).to be <= 1, "#{kind}: #{counts[kind]} reads instead of one at most"
     end
   end
 
-  # Al massimo una passata di Ruby sul testo in grapheme.
+  # At most one pass of Ruby over the text as graphemes.
   def expect_single_segmentation(counts)
-    expect(counts[:graphemes]).to be <= 1, "#{counts[:graphemes]} passate sul testo in grapheme invece di una al massimo"
+    expect(counts[:graphemes]).to be <= 1, "#{counts[:graphemes]} passes over the text as graphemes instead of one at most"
   end
 
-  # Piano figlio dello stdplane, distrutto con la sua famiglia alla fine.
+  # Child plane of the stdplane, destroyed with its family at the end.
   def with_plane(rows: 10, cols: 200, **opts)
     plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 0, x: 0, **opts)
     yield plane
@@ -73,8 +72,8 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     plane.family_destroy if plane && !plane.closed?
   end
 
-  describe "una cella" do
-    it "putegc con un carattere ASCII e (y, x) legge lo stato una volta" do
+  describe "one cell" do
+    it "putegc with an ASCII character and (y, x) reads the state once" do
       with_plane do |p|
         counts = count_work { p.putegc("x", y: 1, x: 2) }
         expect_single_read(counts)
@@ -84,7 +83,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putegc dal cursore, con un accento e con un carattere largo, legge lo stato una volta" do
+    it "putegc from the cursor, with an accent and with a wide character, reads the state once" do
       with_plane do |p|
         ["é", "e\u0301", "漢"].each do |egc|
           counts = count_work { p.putegc(egc) }
@@ -95,7 +94,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putegc non ricontrolla un EGC breve che ha già scritto" do
+    it "putegc does not check again a short EGC that it has already written" do
       with_plane do |p|
         ["é", "漢"].each do |egc|
           p.putegc(egc, y: 1, x: 2)
@@ -107,17 +106,17 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putegc non ricorda un EGC rifiutato: lo rifiuta ogni volta" do
+    it "putegc does not remember a rejected EGC: it rejects it every time" do
       with_plane do |p|
         2.times do
-          expect { p.putegc("\u0301", y: 1, x: 2) }.to raise_error(ArgumentError, /larghezza zero/)
-          expect { p.putegc("é", y: 1, x: 2, stained: :si) }.to raise_error(TypeError)
+          expect { p.putegc("\u0301", y: 1, x: 2) }.to raise_error(ArgumentError, /zero-width/)
+          expect { p.putegc("é", y: 1, x: 2, stained: :yes) }.to raise_error(TypeError)
         end
         expect(p.putegc("é", y: 1, x: 2)).to eq(1)
       end
     end
 
-    it "putegc con stained legge lo stato una volta" do
+    it "putegc with stained reads the state once" do
       with_plane do |p|
         counts = count_work { p.putegc("x", y: 1, x: 2, stained: true) }
         expect_single_read(counts)
@@ -125,7 +124,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putc legge lo stato una volta" do
+    it "putc reads the state once" do
       with_plane do |p|
         cell = Notcurses::Cell.new(egc: "x")
         counts = count_work { p.putc(cell, y: 1, x: 2) }
@@ -136,8 +135,8 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     end
   end
 
-  describe "linee" do
-    it "hline legge lo stato una volta" do
+  describe "lines" do
+    it "hline reads the state once" do
       with_plane do |p|
         counts = count_work { p.hline("-", 10, y: 1, x: 0) }
         expect_single_read(counts)
@@ -146,14 +145,14 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "hline dal cursore legge lo stato una volta" do
+    it "hline from the cursor reads the state once" do
       with_plane do |p|
         counts = count_work { p.hline("-", 10) }
         expect_single_read(counts)
       end
     end
 
-    it "vline legge lo stato una volta" do
+    it "vline reads the state once" do
       with_plane do |p|
         counts = count_work { p.vline("|", 5, y: 0, x: 3) }
         expect_single_read(counts)
@@ -163,13 +162,13 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     end
   end
 
-  describe "testo" do
+  describe "text" do
     {
       "ASCII" => "ciao mondo",
-      "caratteri larghi" => "漢字漢字漢字",
-      "lettere con un accento combinante" => "e\u0301" * 5
+      "wide characters" => "漢字漢字漢字",
+      "letters with a combining accent" => "e\u0301" * 5
     }.each do |name, text|
-      it "putstr con #{name} legge lo stato una volta e misura la larghezza una volta" do
+      it "putstr with #{name} reads the state once and measures the width once" do
         with_plane do |p|
           counts = count_work { p.putstr(text, y: 1, x: 2) }
           expect_single_read(counts)
@@ -179,7 +178,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
         end
       end
 
-      it "putstr dal cursore con #{name} legge lo stato una volta" do
+      it "putstr from the cursor with #{name} reads the state once" do
         with_plane do |p|
           counts = count_work { p.putstr(text) }
           expect_single_read(counts)
@@ -189,7 +188,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putstr con align: legge lo stato una volta" do
+    it "putstr with align: reads the state once" do
       with_plane do |p|
         counts = count_work { p.putstr("ciao", y: 1, align: :center) }
         expect_single_read(counts)
@@ -197,7 +196,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "printf legge lo stato una volta" do
+    it "printf reads the state once" do
       with_plane do |p|
         counts = count_work { p.printf("%s-%d", "ab", 3, y: 1, x: 0) }
         expect_single_read(counts)
@@ -206,7 +205,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "puttext su tre righe legge lo stato una volta" do
+    it "puttext on three rows reads the state once" do
       with_plane(rows: 5, cols: 12) do |p|
         counts = count_work { p.puttext("uno due tre quattro cinque sei", y: 0) }
         expect_single_read(counts)
@@ -215,7 +214,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putstr su un piano che non scorre non rilegge lo stato fra due segmenti" do
+    it "putstr on a plane that does not scroll does not read the state again between two segments" do
       long = "\u0301" * 3
       with_plane(rows: 2, cols: 10) do |p|
         counts = count_work { p.putstr("a#{long}b#{long}cde", y: 0, x: 0) }
@@ -225,7 +224,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putstr con uno ZWJ spezza il testo e misura i pezzi senza segmentare di nuovo" do
+    it "putstr with a ZWJ splits the text and measures the pieces without segmenting again" do
       text = "👩\u200D🚀abc"
       with_plane do |p|
         counts = count_work { p.putstr(text, y: 1, x: 0) }
@@ -235,7 +234,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putstr con un EGC da 6 MB segmenta il testo e misura la larghezza una volta" do
+    it "putstr with an EGC of 6 MB segments the text and measures the width once" do
       with_plane(rows: 2, cols: 10) do |p|
         counts = count_work { p.putstr(NcHelpers.big_egc, y: 0, x: 0) }
         expect_single_read(counts)
@@ -246,8 +245,8 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
     end
   end
 
-  describe "su un piano che scorre o cresce" do
-    it "putstr di un testo che entra legge lo stato una volta" do
+  describe "on a plane that scrolls or grows" do
+    it "putstr of a text that fits reads the state once" do
       with_plane(rows: 3, cols: 20, vscroll: true) do |p|
         counts = count_work { p.putstr("ciao", y: 1, x: 2) }
         expect_single_read(counts)
@@ -255,7 +254,7 @@ RSpec.describe Notcurses::Plane, "costo delle scritture" do
       end
     end
 
-    it "putstr su un piano che cresce a destra scrive tutto il testo anche con più segmenti" do
+    it "putstr on a plane that grows to the right writes the whole text also with several segments" do
       long = "\u0301" * 3
       with_plane(rows: 1, cols: 3, autogrow: true) do |p|
         expect(p.putstr("a#{long}b#{long}cde", y: 0, x: 0)).to eq(5)

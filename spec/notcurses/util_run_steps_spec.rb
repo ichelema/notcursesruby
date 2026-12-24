@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
@@ -7,54 +5,54 @@ require_relative "../support/nc_helpers"
 RSpec.describe "Notcurses::Util.run_steps" do
   def run_steps(...) = Notcurses::Util.run_steps(...)
 
-  it "rilancia la prima eccezione anche se due passi dopo escono con throw (ICH-459)" do
+  it "raises the first exception again even if two later steps exit with throw (ICH-459)" do
     error = SystemExit.new(7)
     ran = []
     expect do
       catch(:b) do
         catch(:a) do
-          run_steps(-> { raise error }, -> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo })
+          run_steps(-> { raise error }, -> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :last })
         end
       end
     end.to raise_error { |e| expect(e).to equal(error) }
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
-  it "fra due throw prosegue il primo, e i passi rimasti girano (ICH-459)" do
+  it "with two throws the first one goes on, and the remaining steps run (ICH-459)" do
     ran = []
     result = catch(:a) do
-      inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo }) }
-      [:dopo_b, inner]
+      inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :last }) }
+      [:after_b, inner]
     end
     expect(result).to eq(:va)
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
-  it "dopo un throw l'eccezione di un passo rimasto si perde, anche un Interrupt: vince la prima uscita (ICH-459)" do
+  it "after a throw the exception of a remaining step is lost, even an Interrupt: the first exit wins (ICH-459)" do
     ran = []
-    result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :ultimo }) }
+    result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :last }) }
     expect(result).to eq(:va)
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
-  it "un Thread#kill durante un passo ferma il thread anche dopo un'eccezione raccolta (ICH-459)" do
+  it "a Thread#kill during a step stops the thread even after a collected exception (ICH-459)" do
     log = []
     ready = Queue.new
-    # rubocop:disable ThreadSafety/NewThread -- il thread da fermare
+    # rubocop:disable ThreadSafety/NewThread -- the thread to stop
     thread = Thread.new do
-      run_steps(-> { raise "primo" }, lambda {
+      run_steps(-> { raise "first" }, lambda {
         ready << true
         sleep
-      }, -> { log << :terzo })
+      }, -> { log << :third })
     rescue => e
       log << e.message
-      :sopravvissuto
+      :survived
     end
     # rubocop:enable ThreadSafety/NewThread
     ready.pop
     sleep 0.01 until thread.status == "sleep"
     thread.kill
     expect(thread.value).to be_nil
-    expect(log).to eq([:terzo]) # i passi rimasti girano, poi il thread muore
+    expect(log).to eq([:third]) # the remaining steps run, then the thread dies
   end
 end

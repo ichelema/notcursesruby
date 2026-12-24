@@ -1,13 +1,12 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Processo figlio delle spec grafiche (spec/graphics/terminal_spec.rb): apre un
-# solo contesto sul terminale vero, scrive l'esito in OUT (JSON) e segnala con
-# i file OUT.ready.<n> i momenti in cui aspetta i tasti del padre.
+# Child process of the graphics specs (spec/graphics/terminal_spec.rb): it opens
+# a single context on the real terminal, writes the outcome to OUT (JSON) and
+# signals with the files OUT.ready.<n> the moments when it waits for the keys of
+# the parent.
 #
-# Uso: ruby -I lib spec/graphics/probe.rb context|direct|stream|signals|wide OUT
-# NC_GRAPHICS_HOLD=<secondi> tiene a schermo ogni immagine per il controllo a vista.
+# Run: ruby -I lib spec/graphics/probe.rb context|direct|stream|signals|wide OUT
+# NC_GRAPHICS_HOLD=<seconds> keeps each image on screen for a visual check.
 
 require "notcurses"
 require "json"
@@ -18,7 +17,7 @@ hold = Float(ENV.fetch("NC_GRAPHICS_HOLD", "0"))
 res = {mode: mode}
 ready = ->(n) { File.write("#{out}.ready.#{n}", "") }
 
-# @return [String] "ok", oppure la classe e il messaggio dell'eccezione
+# @return [String] "ok", or the class and the message of the exception
 def attempt
   yield
   "ok"
@@ -63,8 +62,8 @@ begin
       sleep hold
     end
   when "stream"
-    # ICH-284: ogni frame parte dalla riga del precedente, quindi il cursore
-    # resta sotto un solo frame. Frame piccoli, lontano dall'ultima riga (ICH-458).
+    # ICH-284: each frame starts from the row of the previous one, so the cursor stays below a single frame. Small
+    # frames, far from the last row (ICH-458).
     Notcurses::Direct.open do |d|
       d.clear
       res[:runs] = {}
@@ -80,7 +79,7 @@ begin
       end
     end
   when "signals"
-    # ICH-280: il padre manda Ctrl+C con CapsLock, con NumLock e da solo, uno per run.
+    # ICH-280: the parent sends Ctrl+C with CapsLock, with NumLock and alone, one per run.
     Notcurses::Context.open(suppress_banners: true) do |nc|
       ev = Notcurses::UI::EventLoop.new(nc)
       seen = []
@@ -95,8 +94,8 @@ begin
       end
     end
   when "wide"
-    # ICH-281: il padre manda Freccia sinistra (cursore sul glifo largo), legge
-    # lo schermo e manda Ctrl+X per uscire.
+    # ICH-281: the parent sends the Left arrow (cursor on the wide glyph), reads
+    # the screen and sends Ctrl+X to exit.
     Notcurses::Context.open(suppress_banners: true) do |nc|
       app = Notcurses::UI::App.new(nc)
       field = Notcurses::UI::TextInput.new(app.root, size: 1)
@@ -112,7 +111,7 @@ begin
       res[:cursor] = field.cursor
     end
   else
-    raise ArgumentError, "modo sconosciuto: #{mode}"
+    raise ArgumentError, "unknown mode: #{mode}"
   end
 rescue Exception => e # rubocop:disable Lint/RescueException
   res[:error] = "#{e.class}: #{e.message}"

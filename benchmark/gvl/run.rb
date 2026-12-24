@@ -1,32 +1,29 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/fbuf.h
 # frozen_string_literal: true
 
-# Studio ICH-602: misura quanto un'operazione di notcurses che scrive sul
-# terminale ferma gli altri thread Ruby quando il terminale legge piano, nei
-# modi di app.rb: today (release_gvl: false, la funzione C tiene il GVL),
-# blocking (la funzione ridichiarata con blocking: true, senza protezioni) e
-# gate (release_gvl: true, la porta di lib/notcurses/guard.rb, ICH-609), e
-# stampa tabelle markdown.
+# Study ICH-602: measures how much an operation of notcurses that writes on the
+# terminal stops the other Ruby threads when the terminal reads slowly, in the
+# modes of app.rb: today (release_gvl: false, the C function holds the GVL),
+# blocking (the function redeclared with blocking: true, without protections)
+# and gate (release_gvl: true, the gate of lib/notcurses/guard.rb, ICH-609), and
+# prints markdown tables.
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   ruby -Ilib benchmark/gvl/run.rb
 #
-# Variabili d'ambiente: RATES (byte/s letti dal terminale, 0 = senza limite;
+# Environment variables: RATES (bytes/s read by the terminal, 0 = no limit;
 # default 100000,1000000,0), MODES (default today,blocking,gate), OPS (default:
-# tutte quelle di app.rb), REPS (ripetizioni misurate, default 30, più 3 di
-# riscaldamento scartate), TIMEOUT_S (scadenza di ogni attesa, default 30),
-# JSON (percorso dove scrivere anche i risultati grezzi).
+# all those of app.rb), REPS (measured repetitions, default 30, plus 3 discarded
+# warm-up ones), TIMEOUT_S (deadline of each wait, default 30), JSON (path of a
+# file for the raw results too).
 #
-# Ogni combinazione (operazione, velocità, modo) avvia l'applicazione
-# (app.rb) in un processo figlio, su un pty servito da questo processo
-# (Terminal di term.rb). Dopo "ready" il lettore legge il master al più RATE
-# byte al secondo: il buffer del pty si riempie e le write di notcurses
-# (blocking_write in fbuf.h) aspettano. Prima di "ready" legge senza limite,
-# perché l'init sia veloce. Dopo ogni ripetizione il lettore svuota il pty
-# prima della successiva: i byte letti fra due ripetizioni sono i byte
-# scritti da quella ripetizione.
+# Each combination (operation, speed, mode) starts the application (app.rb) in a
+# child process, on a pty served by this process (Terminal of term.rb). After
+# "ready" the reader reads the master at RATE bytes per second at most: the
+# buffer of the pty fills up and the writes of notcurses (blocking_write in
+# fbuf.h) wait. Before "ready" it reads without a limit, so that the init is
+# fast. After each repetition the reader drains the pty before the next one: the
+# bytes read between two repetitions are the bytes written by that repetition.
 
 require_relative "term"
 require "notcurses"
@@ -40,7 +37,7 @@ WARMUP = 3
 TIMEOUT_S = Float(ENV.fetch("TIMEOUT_S", "30"))
 
 def fmt_rate(rate)
-  return "senza limite" if rate.zero?
+  return "no limit" if rate.zero?
   return "#{rate / 1_000_000} MB/s" if (rate % 1_000_000).zero?
   return "#{rate / 1000} KB/s" if (rate % 1000).zero?
 
@@ -48,7 +45,7 @@ def fmt_rate(rate)
 end
 
 def measure(op, mode, rate)
-  warn "misuro #{op}, #{fmt_rate(rate)}, #{mode}"
+  warn "measuring #{op}, #{fmt_rate(rate)}, #{mode}"
   reps = []
   error = nil
   term = Terminal.new
@@ -56,23 +53,23 @@ def measure(op, mode, rate)
   child = Child.new(APP, [op, mode, term.path], env, TIMEOUT_S)
   begin
     child.expect("ready")
-    raise "il pty non si svuota dopo l'init" unless term.drain(TIMEOUT_S)
+    raise "the pty does not drain after the init" unless term.drain(TIMEOUT_S)
 
     term.rate = rate
     base = term.bytes
     (WARMUP + REPS).times do |i|
       child.go
       rep = JSON.parse(child.expect("rep"))
-      raise "il pty non si svuota dopo la ripetizione #{i}" unless term.drain(TIMEOUT_S)
+      raise "the pty does not drain after repetition #{i}" unless term.drain(TIMEOUT_S)
 
       bytes = term.bytes
       reps << rep.merge("bytes" => bytes - base)
       base = bytes
     end
-    term.rate = 0 # la chiusura del contesto non aspetta il lettore lento
+    term.rate = 0 # the close of the context does not wait for the slow reader
     child.go
   rescue => e
-    error = "#{e.message} (dopo #{reps.size} ripetizioni, riscaldamento compreso)"
+    error = "#{e.message} (after #{reps.size} repetitions, warm-up included)"
   ensure
     status = child.finish
     term.close
@@ -84,15 +81,15 @@ def ms(values) = "#{fmt(median(values) * 1000)} / #{fmt(values.max * 1000)}"
 
 def print_table(op, rows)
   parts = rows.flat_map { |r| r["reps"].flat_map { |rep| rep["parts"]&.keys || [] } }.uniq
-  puts "### #{op} (#{REPS} ripetizioni, più #{WARMUP} di riscaldamento scartate)", ""
-  puts "| Velocità | Modo | Durata ms (mediana / max) | Pausa dell'altro thread ms (mediana / max) | " \
-       "Byte per ripetizione (mediana) |#{parts.map { |p| " #{p} ms (mediana / max) |" }.join}"
+  puts "### #{op} (#{REPS} repetitions, plus #{WARMUP} discarded warm-up ones)", ""
+  puts "| Speed | Mode | Duration ms (median / max) | Pause of the other thread ms (median / max) | " \
+       "Bytes per repetition (median) |#{parts.map { |p| " #{p} ms (median / max) |" }.join}"
   puts "|#{" --- |" * (5 + parts.size)}"
   rows.each do |r|
     head = "| #{fmt_rate(r["rate"])} | #{r["mode"]} |"
     if r["error"] || r["child"] || r["reps"].empty?
-      why = [r["error"], r["child"] && "figlio #{r["child"]}"].compact.join("; ")
-      puts "#{head} errore: #{why} |#{" — |" * (3 + parts.size)}"
+      why = [r["error"], r["child"] && "child #{r["child"]}"].compact.join("; ")
+      puts "#{head} error: #{why} |#{" — |" * (3 + parts.size)}"
       next
     end
     reps = r["reps"]
@@ -104,7 +101,7 @@ def print_table(op, rows)
 end
 
 ops = ENV["OPS"]&.split(",") || IO.popen([RbConfig.ruby, "-I", File.join(GVL_ROOT, "lib"), APP, "list"], &:read).split
-puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, schermo 200x60", ""
+puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, screen 200x60", ""
 all = ops.map do |op|
   rows = RATES.flat_map { |rate| MODES.map { |mode| measure(op, mode, rate) } }
   print_table(op, rows)

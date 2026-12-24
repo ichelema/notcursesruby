@@ -1,98 +1,97 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Contenuto di una cella: un grapheme cluster (EGC), gli stili e i colori.
+  # Content of a cell: a grapheme cluster (EGC), the styles and the colors.
   #
-  # Una Cell è un valore Ruby immutabile, senza memoria C, e si usa con
-  # qualunque piano. Il wrapper la copia in una +nccell+ temporanea del piano
-  # di destinazione solo durante la chiamata C (+nccell_prime+, la chiamata,
-  # +nccell_release+). Una +nccell+ C non va tenuta più a lungo: un EGC di più
-  # di 4 byte vive nell'egcpool del piano che l'ha caricato, e {Plane#erase}, i
-  # resize e la distruzione del piano lo liberano (una +nccell+ conservata
-  # diventerebbe un use-after-free, oppure leggerebbe l'EGC di un'altra cella).
+  # A Cell is an immutable Ruby value, without C memory, and can be used with
+  # any plane. The wrapper copies it into a temporary +nccell+ of the
+  # destination plane only during the C call (+nccell_prime+, the call,
+  # +nccell_release+). A C +nccell+ must not be kept longer: an EGC of more than
+  # 4 bytes lives in the egcpool of the plane that loaded it, and {Plane#erase},
+  # the resizes and the destruction of the plane free it (a +nccell+ kept longer
+  # would become a use-after-free, or would read the EGC of another cell).
   #
-  # {Plane#at}, {Plane#base} e {Context#at} restituiscono una Cell.
+  # {Plane#at}, {Plane#base} and {Context#at} return a Cell.
   #
-  # Cell.new controlla l'EGC con le regole di Ruby (un solo grapheme cluster,
-  # nessun carattere di controllo). Non può usare quelle di notcurses: una Cell
-  # non ha un piano, e notcurses divide un grapheme solo con un piano
-  # (+nccell_load+). notcurses 3.0.18 divide in più caratteri alcuni grapheme
-  # che per Ruby sono uno solo, e le scritture di quelle celle ({Plane#putc},
+  # Cell.new checks the EGC with the rules of Ruby (a single grapheme cluster,
+  # no control characters). It cannot use those of notcurses: a Cell has no
+  # plane, and notcurses splits a grapheme only with a plane (+nccell_load+).
+  # notcurses 3.0.18 splits into more than one character some graphemes that are
+  # a single one for Ruby, and the writes of those cells ({Plane#putc},
   # {Plane#set_base}; {Plane#polyfill}, {Plane#hline}, {Plane#vline},
-  # {Plane#box} e {Plane#gradient} per quelli larghi 1 colonna) sollevano
-  # CellError con i pezzi e con che cosa usare ({Plane#putegc} solleva
-  # CellError per i primi due casi qui sotto, ArgumentError per gli altri,
-  # come {Plane#putstr}):
-  # - coniugati devanagari ("क्ष"): due caratteri larghi 1 colonna;
-  #   {Plane#putstr} li scrive in due celle vicine. Solo da Unicode 15.1
-  #   (Ruby 4.0): prima anche Ruby li divide, e Cell.new li rifiuta. Kitty 0.51
-  #   disegna il coniugato largo 1 colonna, anche in due celle vicine: su
-  #   Kitty scrivi il testo di {Notcurses.break_conjuncts};
-  # - bandiere ("🇮🇹", due indicatori regionali): due caratteri larghi 1
-  #   colonna; {Plane#putstr} li scrive in due celle vicine. Ghostty 1.4 e
-  #   Kitty 0.51 disegnano la bandiera larga 2, come la conta notcurses; un
-  #   terminale che non raggruppa i grapheme (per esempio libghostty-vt senza
-  #   il modo 2027) disegna ogni indicatore largo 2, e il testo dopo la
-  #   bandiera si sposta. Un indicatore regionale da solo, che anche Ghostty e
-  #   Kitty disegnano largo 2, Cell.new e {Plane#putstr} lo rifiutano;
-  # - sillabe hangul scritte con i jamo L, V e T ("한"): il
-  #   jamo T è largo 0 colonne; la forma composta ("한",
-  #   String#unicode_normalize(:nfc)) si scrive;
-  # - keycap ("1️⃣"): U+20E3 è largo 0 colonne, e anche {Plane#putstr} lo
-  #   rifiuta.
-  # Le sillabe hangul composte, gli emoji con ZWJ e i segni combinanti ("é")
-  # si scrivono in una cella.
+  # {Plane#box} and {Plane#gradient} for those 1 column wide) raise CellError
+  # with the pieces and with what to use ({Plane#putegc} raises CellError for
+  # the first two cases below, ArgumentError for the others, like
+  # {Plane#putstr}):
+  # - Devanagari conjuncts ("क्ष"): two characters, each 1 column wide;
+  #   {Plane#putstr} writes them in two adjacent cells. Only since Unicode 15.1
+  #   (Ruby 4.0): before that Ruby splits them too, and Cell.new rejects them.
+  #   Kitty 0.51 draws the conjunct 1 column wide, even in two adjacent cells:
+  #   on Kitty, write the text returned by {Notcurses.break_conjuncts};
+  # - flags ("🇮🇹", two regional indicators): two characters, each 1 column wide;
+  #   {Plane#putstr} writes them in two adjacent cells. Ghostty 1.4 and Kitty
+  #   0.51 draw the flag 2 columns wide, as notcurses counts it; a terminal that
+  #   does not group the graphemes (for example libghostty-vt without mode 2027)
+  #   draws each indicator 2 columns wide, and the text after the flag shifts. A
+  #   lone regional indicator, which Ghostty and Kitty also draw 2 columns wide,
+  #   is rejected by Cell.new and {Plane#putstr};
+  # - Hangul syllables written with the L, V and T jamo ("한"): the T jamo is 0
+  #   columns wide; the composed form ("한", String#unicode_normalize(:nfc)) can
+  #   be written;
+  # - keycaps ("1️⃣"): U+20E3 is 0 columns wide, and {Plane#putstr} rejects it
+  #   too.
+  # Composed Hangul syllables, emoji with ZWJ and combining marks ("é") are
+  # written in one cell.
   #
   # @example
   #   red = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
   #   plane.putc(Notcurses::Cell.new(egc: '★', styles: :bold, channels: red), y: 0, x: 0)
   class Cell
-    # @return [String] grapheme cluster UTF-8 ("" per una cella vuota)
+    # @return [String] UTF-8 grapheme cluster ("" for an empty cell)
     attr_reader :egc
-    # @return [Array<Symbol>] stili attivi
+    # @return [Array<Symbol>] active styles
     attr_reader :styles
-    # @return [Channels] colori di primo piano e sfondo
+    # @return [Channels] foreground and background colors
     attr_reader :channels
-    # @return [Integer] colonne occupate dall'EGC: 2 per un glifo largo, 0 per
-    #   "" e per i caratteri di larghezza zero
+    # @return [Integer] columns taken by the EGC: 2 for a wide glyph, 0 for ""
+    #   and for zero-width characters
     attr_reader :width
 
-    # @param egc [String, Integer] un grapheme cluster ("" = cella vuota), o un
-    #   codepoint Unicode
-    # @param styles [Integer, Symbol, Array<Symbol>] stili
-    # @param channels [Channels, Integer] colori (i bit di servizio di
-    #   notcurses vengono azzerati)
-    # @raise [TypeError] se un argomento non è del tipo giusto
-    # @raise [ArgumentError] se egc non è UTF-8 valido, contiene NUL, più di un
-    #   grapheme cluster, un carattere di controllo o un indicatore regionale
-    #   da solo (notcurses lo conta largo 1, i terminali lo disegnano largo 2),
-    #   o se occupa 16 MiB o più: non entra nell'egcpool di nessun piano
-    # @raise [RangeError] se il codepoint non è valido
+    # @param egc [String, Integer] a grapheme cluster ("" = empty cell), or a
+    #   Unicode codepoint
+    # @param styles [Integer, Symbol, Array<Symbol>] styles
+    # @param channels [Channels, Integer] colors (the bits that notcurses uses
+    #   internally are set to zero)
+    # @raise [TypeError] if an argument does not have the right type
+    # @raise [ArgumentError] if egc is not valid UTF-8, contains NUL, more than
+    #   one grapheme cluster, a control character or a lone regional indicator
+    #   (notcurses counts it as 1 column wide, the terminals draw it 2 columns
+    #   wide), or if it takes 16 MiB or more: it does not fit in the egcpool of
+    #   any plane
+    # @raise [RangeError] if the codepoint is not valid
     def initialize(egc: " ", styles: [], channels: 0)
       text = Cell.egc!(egc)
       assign(text, Util.styles_symbols(Util.styles_value(styles)), Channels.new(value: Util.channels_value(channels)),
         Notcurses.strwidth(text))
     end
 
-    # La copia di {#dup} e {#clone} è congelata come l'originale: una Cell è un
-    # valore immutabile, e le scritture si fidano dei suoi dati (ICH-794).
+    # The copy made by {#dup} and {#clone} is frozen like the original: a Cell
+    # is an immutable value, and the writes trust its data (ICH-794).
     # @api private
     def initialize_copy(other)
       super
       freeze
     end
 
-    # Cell con i dati letti dal C, senza controlli (il C può restituire anche
-    # EGC che Cell.new rifiuta). La cella "\n", che ncplane_put di 3.0.18
-    # lascia sotto il cursore dopo un a capo e che il C disegna come uno
-    # spazio, diventa la cella vuota "".
+    # Cell with the data read from the C code, without checks (the C code can
+    # also return EGCs that Cell.new rejects). The "\n" cell, which ncplane_put
+    # of 3.0.18 leaves under the cursor after a newline and which the C code
+    # draws as a space, becomes the empty cell "".
     # @api private
-    # @param egc [String] EGC (copia UTF-8 o BINARY)
+    # @param egc [String] EGC (UTF-8 or BINARY copy)
     # @param stylemask [Integer]
     # @param channels [Integer]
-    # @param width [Integer, nil] colonne; nil = calcolate con +ncstrwidth+
+    # @param width [Integer, nil] columns; nil = computed with +ncstrwidth+
     # @return [Cell]
     def self.from_c(egc, stylemask, channels, width = nil)
       egc, width = "", 0 if egc == "\n"
@@ -106,24 +105,25 @@ module Notcurses
       allocate.instance_exec { assign(text, styles, chans, width) }
     end
 
-    # Controlla un EGC per Cell.new.
+    # Checks an EGC for Cell.new.
     # @api private
-    # @return [String] EGC UTF-8 frozen
+    # @return [String] frozen UTF-8 EGC
     def self.egc!(value, name = "egc") = egc_with_graphemes!(value, name).first
 
-    # Copia una Cell dell'utente in una Cell semplice esatta prima di usarla
-    # dopo la lettura di un puntatore: i metodi ridefiniti (sottoclasse o
-    # singleton) sono codice dell'utente. Una Cell esatta e congelata senza
-    # metodi singleton è già sicura e torna se stessa: {#initialize} e le copie
-    # la congelano (ICH-794). Altrimenti si leggono le ivar con il metodo del
-    # core legato e si validano come in {#initialize} (ICH-789).
+    # Copies a user Cell into a plain Cell of exactly this class before it is
+    # used after a pointer has been read: the redefined methods (subclass or
+    # singleton) are user code. An exact, frozen Cell without singleton methods
+    # is already safe and is returned as it is: {#initialize} and the copies
+    # freeze it (ICH-794). Otherwise the instance variables are read with the
+    # bound core method and validated as in {#initialize} (ICH-789).
     # @api private
-    # @param cell [Cell] cella dell'utente
-    # @return [Cell] una Cell esatta e congelata
-    # @raise [TypeError] se cell non è una Cell o un'ivar non è del tipo giusto
-    # @raise [ArgumentError, RangeError] se l'EGC o gli stili non sono validi
+    # @param cell [Cell] user cell
+    # @return [Cell] an exact, frozen Cell
+    # @raise [TypeError] if cell is not a Cell or an instance variable does not
+    #   have the right type
+    # @raise [ArgumentError, RangeError] if the EGC or the styles are not valid
     def self.own!(cell)
-      raise TypeError, "cell deve essere Notcurses::Cell, non #{Util.class_name(cell)}" unless Cell === cell
+      raise TypeError, "cell must be Notcurses::Cell, not #{Util.class_name(cell)}" unless Cell === cell
 
       klass = Kernel.instance_method(:class).bind_call(cell)
       return cell if Cell.equal?(klass) && Kernel.instance_method(:frozen?).bind_call(cell) &&
@@ -136,34 +136,35 @@ module Notcurses
       allocate.instance_exec { assign(text, styles, channels, Notcurses.strwidth(text)) }
     end
 
-    # Come {egc!}, e restituisce anche i grapheme cluster del testo, così
-    # {Plane#putegc} non li segmenta una seconda volta (ICH-594).
+    # Like {egc!}, and also returns the grapheme clusters of the text, so that
+    # {Plane#putegc} does not segment it a second time (ICH-594).
     # @api private
-    # @return [Array(String, Array<String>)] EGC UTF-8 frozen e i suoi grapheme
-    #   cluster; nil al posto dei grapheme per un testo di un solo carattere, che
-    #   è un solo grapheme
+    # @return [Array(String, Array<String>)] frozen UTF-8 EGC and its grapheme
+    #   clusters; nil in place of the graphemes for a text of a single
+    #   character, which is a single grapheme
     def self.egc_with_graphemes!(value, name)
-      # Integer === e non is_a?: Plane#putegc arriva qui dopo la lettura del puntatore, e il chr di un intero finto
-      # sarebbe codice dell'utente (ICH-773)
+      # Integer === and not is_a?: Plane#putegc gets here after the pointer has been read, and the chr of a fake integer
+      # would be user code (ICH-773)
       value = value.chr(Encoding::UTF_8) if Integer === value
-      text = Util.egc_bytes!(Util.string!(value, name), name) # prima dei grapheme: su un testo enorme costano secondi
+      text = Util.egc_bytes!(Util.string!(value, name), name) # before the graphemes: on a huge text they cost seconds
       graphemes = text.grapheme_clusters if text.length > 1
-      # i messaggi mostrano i byte originali della String passata, con String#inspect legato: l'inspect di una
-      # sottoclasse sarebbe codice dell'utente (ICH-780, ICH-789)
-      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene più di un grapheme cluster" if graphemes && graphemes.size > 1
-      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene un carattere di controllo" if text.match?(/\p{Cc}/)
+      # the messages show the original bytes of the String passed, with the bound String#inspect: the inspect of a
+      # subclass would be user code (ICH-780, ICH-789)
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contains more than one grapheme cluster" if graphemes && graphemes.size > 1
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contains a control character" if text.match?(/\p{Cc}/)
 
       Util.lone_regional_indicator!(text, name, graphemes)
-      [text.freeze, graphemes] # Util.string! restituisce già una copia (ICH-780)
+      [text.freeze, graphemes] # Util.string! already returns a copy (ICH-780)
     end
 
-    # CellError per un EGC che notcurses 3.0.18 divide in più caratteri: il
-    # messaggio dice in quali pezzi e che cosa usare (vedi {Cell}).
+    # CellError for an EGC that notcurses 3.0.18 splits into more than one
+    # character: the message says into which pieces and what to use (see
+    # {Cell}).
     # @api private
-    # @param plane_ptr [::FFI::Pointer] ncplane* per +nccell_load+
-    # @param egc [String] EGC UTF-8
-    # @return [CellError, nil] nil se notcurses legge egc come un solo
-    #   carattere, o se un pezzo non si carica (per esempio con l'egcpool pieno)
+    # @param plane_ptr [::FFI::Pointer] ncplane* for +nccell_load+
+    # @param egc [String] UTF-8 EGC
+    # @return [CellError, nil] nil if notcurses reads egc as a single character,
+    #   or if a piece does not load (for example with a full egcpool)
     def self.split_error(plane_ptr, egc)
       pieces = []
       cell = FFI::NcCell.new
@@ -177,70 +178,72 @@ module Notcurses
       end
       return nil if pieces.size < 2
 
-      head = "notcurses 3.0.18 divide #{Util.egc_label(egc)} in #{pieces.size} caratteri " \
+      head = "notcurses 3.0.18 splits #{Util.egc_label(egc)} into #{pieces.size} characters " \
              "(#{pieces.map { |s, _| Util.egc_label(s) }.join(", ")})"
       zero, = pieces.find { |_, width| width.zero? }
-      return CellError.new("#{head} e una cella ne tiene uno solo: usa Plane#putstr, che li scrive in celle vicine") unless zero
+      return CellError.new("#{head} and a cell holds only one: use Plane#putstr, which writes them in adjacent cells") unless zero
 
-      message = "#{head}, e #{Util.egc_label(zero)} è largo 0 colonne: non entra in una cella e Plane#putstr lo rifiuta"
+      message = "#{head}, and #{Util.egc_label(zero)} is 0 columns wide: it does not fit in a cell and Plane#putstr rejects it"
       composed = egc.unicode_normalize(:nfc)
-      # la forma composta può essere più lunga (U+0344): oltre il limite Cell.new la rifiuta
+      # the composed form can be longer (U+0344): past the limit Cell.new rejects it
       if composed != egc && composed.bytesize <= Util::MAX_EGC_BYTES && split_error(plane_ptr, composed).nil?
-        message += "; usa la forma composta #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
+        message += "; use the composed form #{Util.egc_label(composed)} (String#unicode_normalize(:nfc))"
       end
       CellError.new(message)
     ensure
       FFI.nccell_release(plane_ptr, cell) if cell
     end
 
-    # @return [Boolean] true per un glifo largo (2 colonne)
+    # @return [Boolean] true for a wide glyph (2 columns)
     def wide? = @width > 1
 
-    # @return [Boolean] true per una cella vuota (EGC "")
+    # @return [Boolean] true for an empty cell (EGC "")
     def empty? = @egc.empty?
 
-    # Copia con alcuni campi cambiati.
+    # Copy with some fields changed.
     #
-    # @param egc [String, Integer] nuovo EGC
-    # @param styles [Integer, Symbol, Array<Symbol>] nuovi stili
-    # @param channels [Channels, Integer] nuovi colori
+    # @param egc [String, Integer] new EGC
+    # @param styles [Integer, Symbol, Array<Symbol>] new styles
+    # @param channels [Channels, Integer] new colors
     # @return [Cell]
-    # @raise [TypeError, ArgumentError, RangeError] come {#initialize}
+    # @raise [TypeError, ArgumentError, RangeError] as in {#initialize}
     def with(egc: @egc, styles: @styles, channels: @channels)
       Cell.new(egc: egc, styles: styles, channels: channels)
     end
 
-    # Copia la cella in nccell, legata all'egcpool del piano (+nccell_prime+).
-    # Il chiamante rilascia nccell con +nccell_release+ sullo stesso piano.
+    # Copies the cell into nccell, bound to the egcpool of the plane
+    # (+nccell_prime+). The caller releases nccell with +nccell_release+ on the
+    # same plane.
     # @api private
     # @param plane_ptr [::FFI::Pointer] ncplane*
-    # @param nccell [FFI::NcCell] cella azzerata o già legata a plane_ptr
-    # @return [FFI::NcCell, nil] nccell; nil se +nccell_prime+ non carica
-    #   l'EGC intero: l'egcpool del piano non ha spazio, oppure notcurses divide
-    #   l'EGC. Il chiamante distingue i due casi con {Plane#unloadable_cell!}
-    # @raise [ArgumentError] se l'EGC non entra in nessun egcpool: Cell.new lo
-    #   rifiuta già, ma non una Cell costruita con allocate
+    # @param nccell [FFI::NcCell] zeroed cell, or one already bound to plane_ptr
+    # @return [FFI::NcCell, nil] nccell; nil if +nccell_prime+ does not load the
+    #   whole EGC: the egcpool of the plane has no room, or notcurses splits the
+    #   EGC. The caller tells the two cases apart with {Plane#unloadable_cell!}
+    # @raise [ArgumentError] if the EGC does not fit in any egcpool: Cell.new
+    #   already rejects it, but a Cell built with allocate has not passed that
+    #   check
     def load_into(plane_ptr, nccell)
-      # copia del core: il bytesize di una sottoclasse di String sarebbe codice dell'utente
+      # core copy: the bytesize of a String subclass would be user code
       egc = Util.egc_bytes!(String.new(@egc), "egc")
       mask = Util.styles_value(@styles)
       rc = FFI.nccell_prime(plane_ptr, nccell, egc, mask, @channels.value & Util::CHANNELS_MASK)
       return nccell if rc == egc.bytesize
 
-      # dopo un errore la cella può sembrare la metà destra di un glifo largo
+      # after an error the cell can look like the right half of a wide glyph
       FFI.nccell_release(plane_ptr, nccell)
       nil
     end
 
-    # @param other [Object] oggetto da confrontare
-    # @return [Boolean] stesso EGC, stili e colori
+    # @param other [Object] object to compare
+    # @return [Boolean] same EGC, styles and colors
     def ==(other) = Cell === other && [egc, styles, channels] == [other.egc, other.styles, other.channels]
     alias_method :eql?, :==
 
     # @return [Integer]
     def hash = [Cell, egc, styles, channels].hash
 
-    # @return [String] l'EGC
+    # @return [String] the EGC
     def to_s = @egc
 
     # @return [String]

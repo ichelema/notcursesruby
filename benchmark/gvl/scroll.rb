@@ -1,29 +1,27 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
-# Studio ICH-611: misura quanto una scrittura che fa scorrere lo stdplane
-# ferma gli altri thread Ruby, e quanto costa rilasciare il GVL per l'EGC
-# che va a capo, con e senza thread che calcolano. Le forme e i modi sono in
-# scroll_app.rb; stampa tabelle markdown.
+# Study ICH-611: measures how much a write that scrolls the stdplane stops the
+# other Ruby threads, and how much it costs to release the GVL for the EGC that
+# wraps to the next row, with and without threads that compute. The shapes and
+# the modes are in scroll_app.rb; prints markdown tables.
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   ruby -Ilib benchmark/gvl/scroll.rb
 #
-# Variabili d'ambiente: RATES (byte/s letti dal terminale, 0 = senza limite;
+# Environment variables: RATES (bytes/s read by the terminal, 0 = no limit;
 # default 100000,0), SHAPES (default frame,short,short_calls), MODES (default
-# today,gate,egc,every), BUSY (thread che calcolano, default 0,1,4), LINES
-# (righe delle forme short, default 50), REPS (ripetizioni misurate, default
-# 5, più 1 di riscaldamento scartata), TIMEOUT_S (scadenza di ogni attesa,
-# default 120), JSON (percorso dove scrivere anche i risultati grezzi).
+# today,gate,egc,every), BUSY (threads that compute, default 0,1,4), LINES
+# (lines of the short shapes, default 50), REPS (measured repetitions, default
+# 5, plus 1 discarded for warm-up), TIMEOUT_S (deadline of each wait, default
+# 120), JSON (path of a file for the raw results too).
 #
-# Il modo every con le righe corte e thread che calcolano non si misura:
-# ogni EGC aspetterebbe un turno del GVL (100 ms per thread), cioè minuti
-# per ripetizione. La tabella lo scrive.
+# The every mode with short lines and threads that compute is not measured: each
+# EGC would wait for a turn of the GVL (100 ms per thread), that is, minutes per
+# repetition. The table says so.
 #
-# Ogni combinazione avvia scroll_app.rb in un processo figlio, su un pty
-# servito da questo processo (Terminal di term.rb), come run.rb.
+# Each combination starts scroll_app.rb in a child process, on a pty served by
+# this process (Terminal of term.rb), like run.rb.
 
 require_relative "term"
 require "notcurses"
@@ -40,7 +38,7 @@ WARMUP = 1
 TIMEOUT_S = Float(ENV.fetch("TIMEOUT_S", "120"))
 
 def fmt_rate(rate)
-  return "senza limite" if rate.zero?
+  return "no limit" if rate.zero?
   return "#{rate / 1000} KB/s" if (rate % 1000).zero?
 
   "#{rate} B/s"
@@ -49,7 +47,7 @@ end
 def skipped?(shape, mode, busy) = mode == "every" && shape != "frame" && busy.positive?
 
 def measure(shape, mode, rate, busy)
-  warn "misuro #{shape}, #{mode}, #{fmt_rate(rate)}, #{busy} thread che calcolano"
+  warn "measuring #{shape}, #{mode}, #{fmt_rate(rate)}, computing threads #{busy}"
   reps = []
   error = nil
   term = Terminal.new
@@ -58,23 +56,23 @@ def measure(shape, mode, rate, busy)
   child = Child.new(APP, [shape, mode, term.path], env, TIMEOUT_S)
   begin
     child.expect("ready")
-    raise "il pty non si svuota dopo l'init" unless term.drain(TIMEOUT_S)
+    raise "the pty does not drain after the init" unless term.drain(TIMEOUT_S)
 
     term.rate = rate
     base = term.bytes
     (WARMUP + REPS).times do |i|
       child.go
       rep = JSON.parse(child.expect("rep"))
-      raise "il pty non si svuota dopo la ripetizione #{i}" unless term.drain(TIMEOUT_S)
+      raise "the pty does not drain after repetition #{i}" unless term.drain(TIMEOUT_S)
 
       bytes = term.bytes
       reps << rep.merge("bytes" => bytes - base)
       base = bytes
     end
-    term.rate = 0 # la chiusura del contesto non aspetta il lettore lento
+    term.rate = 0 # the close of the context does not wait for the slow reader
     child.go
   rescue => e
-    error = "#{e.message} (dopo #{reps.size} ripetizioni, riscaldamento compreso)"
+    error = "#{e.message} (after #{reps.size} repetitions, warm-up included)"
   ensure
     status = child.finish
     term.close
@@ -86,21 +84,21 @@ end
 def ms(values) = "#{fmt(median(values) * 1000)} / #{fmt(values.max * 1000)}"
 
 def print_table(shape, rows)
-  what = (shape == "frame") ? "una riga dopo il riempimento dello schermo" : "#{LINES} righe corte"
-  what += " in #{LINES} chiamate" if shape == "short_calls"
-  puts "### #{shape}: #{what} (#{REPS} ripetizioni, più #{WARMUP} di riscaldamento scartata)", ""
-  puts "| Velocità | Thread che calcolano | Modo | Durata ms (mediana / max) | " \
-       "Pausa dell'altro thread ms (mediana / max) | Byte (mediana) | Chiamate senza GVL (mediana) |"
+  what = (shape == "frame") ? "one line after the fill of the screen" : "#{LINES} short lines"
+  what += " in #{LINES} calls" if shape == "short_calls"
+  puts "### #{shape}: #{what} (#{REPS} repetitions, plus #{WARMUP} discarded for warm-up)", ""
+  puts "| Speed | Computing threads | Mode | Duration ms (median / max) | " \
+       "Pause of the other thread ms (median / max) | Bytes (median) | Calls without the GVL (median) |"
   puts "|#{" --- |" * 7}"
   rows.each do |r|
     head = "| #{fmt_rate(r["rate"])} | #{r["busy"]} | #{r["mode"]} |"
     if r[:skipped]
-      puts "#{head} non misurato: un turno del GVL per EGC | — | — | — |"
+      puts "#{head} not measured: one turn of the GVL per EGC | — | — | — |"
       next
     end
     if r["error"] || r["child"] || r["reps"].empty?
-      why = [r["error"], r["child"] && "figlio #{r["child"]}"].compact.join("; ")
-      puts "#{head} errore: #{why} | — | — | — |"
+      why = [r["error"], r["child"] && "child #{r["child"]}"].compact.join("; ")
+      puts "#{head} error: #{why} | — | — | — |"
       next
     end
     reps = r["reps"]
@@ -111,7 +109,7 @@ def print_table(shape, rows)
   puts
 end
 
-puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, schermo 200x60", ""
+puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, screen 200x60", ""
 all = SHAPES.map do |shape|
   rows = RATES.flat_map do |rate|
     BUSY.flat_map do |busy|

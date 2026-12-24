@@ -1,33 +1,32 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/fbuf.h
 # frozen_string_literal: true
 
 require "pty"
 require "io/console"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 
-# Terminale finto lento per spec/integration/gvl_spec.rb, su un pty 60x200,
-# dal prototipo benchmark/gvl/term.rb (studio ICH-602). Legge al più rate
-# byte al secondo (un secchiello di token, una quota ogni millisecondo): il
-# buffer del pty si riempie e la write del frame (blocking_write, fbuf.h)
-# aspetta il lettore. Risponde a DA1 e alla posizione del cursore, anche se la
-# domanda arriva spezzata fra due letture, e tiene tutti i byte letti.
+# Slow fake terminal for spec/integration/gvl_spec.rb, on a 60x200 pty, from the
+# prototype benchmark/gvl/term.rb (study ICH-602). It reads at most rate bytes
+# per second (a token bucket, one quota every millisecond): the buffer of the
+# pty fills up and the write of the frame (blocking_write, fbuf.h) waits for the
+# reader. It answers DA1 and the cursor position, even if the query arrives
+# split between two reads, and keeps all the bytes read.
 #
-# Sta nel processo di rspec, mai in quello dell'applicazione: un terminale
-# nello stesso processo si fermerebbe con il GVL e non misurerebbe niente.
+# It lives in the rspec process, never in the process of the application: a
+# terminal in the same process would stop with the GVL and would measure
+# nothing.
 class SlowTerminal
   QUERIES = /\e\[6n|\e\[c/
   ANSWERS = {"\e[6n" => "\e[5;7R", "\e[c" => "\e[?62;22c"}.freeze
-  TAIL = 3        # byte da tenere per una domanda spezzata: la più lunga ha 4 byte
-  TICK_S = 0.001  # una quota di lettura ogni millisecondo
-  BURST_S = 0.002 # il secchiello tiene al più 2 ms di quote
-  QUIET_S = 0.05  # pty vuoto: nessun dato per 50 ms dopo una lettura a vuoto
+  TAIL = 3        # bytes to keep for a split query: the longest one has 4 bytes
+  TICK_S = 0.001  # one read quota every millisecond
+  BURST_S = 0.002 # the bucket holds at most 2 ms of quotas
+  QUIET_S = 0.05  # empty pty: no data for 50 ms after an empty read
 
-  # @return [String] percorso dello slave, da aprire nel processo figlio
+  # @return [String] path of the slave, to open in the child process
   attr_reader :path
 
-  # @param rate [Integer] byte al secondo
+  # @param rate [Integer] bytes per second
   def initialize(rate)
     @master, @slave = PTY.open
     @slave.winsize = [60, 200]
@@ -37,13 +36,13 @@ class SlowTerminal
     @log = "".b
     @last_data = @last_empty = now
     @tail = "".b
-    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- lettore del pty
+    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- reader of the pty
   end
 
-  # Legge senza limite finché il pty resta vuoto per {QUIET_S}, al più
-  # timeout secondi: dopo l'uscita del figlio il lettore prende il resto.
+  # Reads without a limit until the pty stays empty for {QUIET_S}, for at most
+  # timeout seconds: after the exit of the child the reader takes the rest.
   #
-  # @return [String] i byte letti dall'inizio
+  # @return [String] the bytes read since the start
   def drain(timeout: 5)
     @lock.synchronize { @rate = nil }
     start = now
@@ -87,10 +86,10 @@ class SlowTerminal
     nil
   end
 
-  # Legge al più n byte senza aspettare e restituisce quanti ne ha letti.
+  # Reads at most n bytes without waiting and returns how many it has read.
   def take(n)
     data = @master.read_nonblock(n, exception: false)
-    raise IOError, "EOF sul master" if data.nil?
+    raise IOError, "EOF on the master" if data.nil?
 
     t = now
     if data == :wait_readable
@@ -113,7 +112,7 @@ class SlowTerminal
       last = Regexp.last_match.end(0)
     end
     rest = buf.byteslice(last..)
-    # una domanda intera nella coda avrebbe già avuto risposta
+    # a whole query in the tail would already have received an answer
     @tail = rest.byteslice([rest.bytesize - TAIL, 0].max..)
   end
 end

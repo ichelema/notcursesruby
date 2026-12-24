@@ -1,36 +1,34 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Job di {EventLoop#background} (ICH-608): un calcolo che gira in un
-    # Ractor, mentre il ciclo continua a consegnare eventi. Il risultato
-    # arriva al blocco di background nel thread del ciclo, tramite la coda
-    # di {EventLoop#post} ({EventLoop#post_result}: anche con la coda piena).
+    # Job of {EventLoop#background} (ICH-608): a computation that runs in a
+    # Ractor, while the loop continues to deliver events. The result reaches the
+    # block of background in the thread of the loop, through the queue of
+    # {EventLoop#post} ({EventLoop#post_result}: also with the queue full).
     #
-    # Il job finisce in tre modi: consegna il risultato, solleva
-    # un'eccezione (vedi {EventLoop#background}), oppure riceve {#cancel}.
-    # Dopo {#cancel} non arrivano né il blocco né on_error:, anche se il
-    # risultato è già in coda. Un Ractor non si può fermare da fuori: il
-    # calcolo si ferma solo se il job controlla {Job.cancelled?}; altrimenti
-    # gira fino alla fine, o fino all'uscita del processo.
+    # The job ends in three ways: it delivers the result, it raises an exception
+    # (see {EventLoop#background}), or it receives {#cancel}. After {#cancel}
+    # neither the block nor on_error: is called, even if the result is already
+    # in the queue. A Ractor cannot be stopped from outside: the computation
+    # stops only if the job checks {Job.cancelled?}; otherwise it runs to its
+    # end, or until the process exits.
     #
-    # La cancellazione è un byte di memoria nativa: {#cancel} lo scrive nel
-    # Ractor principale, e {Job.cancelled?} lo legge nel Ractor del job, con
-    # un puntatore in sola lettura. Il Ractor del job non ha altri thread:
-    # finisce appena il job restituisce il risultato, e non ritarda l'uscita
-    # del processo.
+    # The cancellation is one byte of native memory: {#cancel} writes it in the
+    # main Ractor, and {Job.cancelled?} reads it in the Ractor of the job, with
+    # a read-only pointer. The Ractor of the job has no other threads: it ends
+    # as soon as the job returns the result, and does not delay the exit of the
+    # process.
     #
-    # Il risultato è il valore finale del Ractor del job, e passa al Ractor
-    # principale senza copia (ICH-619). Un thread per processo lo consegna:
-    # il job scrive il suo id in un pipe, e il thread prende il valore finale
-    # con take (Ruby 3.x) o value (Ruby 4.0).
+    # The result is the final value of the Ractor of the job, and passes to the
+    # main Ractor without a copy (ICH-619). One thread per process delivers it:
+    # the job writes its id in a pipe, and the thread takes the final value with
+    # take (Ruby 3.x) or value (Ruby 4.0).
     #
-    # Thread: {#cancel} e {#cancelled?} da qualsiasi thread, non da un
-    # gestore +trap+ (usano un Mutex).
+    # Threads: {#cancel} and {#cancelled?} from any thread, not from a +trap+
+    # handler (they use a Mutex).
     #
-    # @example Un job che si ferma dopo cancel
+    # @example A job that stops after cancel
     #   module Primes
     #     def self.call(limit)
     #       (2..limit).select do |n|
@@ -41,40 +39,40 @@ module Notcurses
     #     end
     #   end
     #
-    #   job = app.background(Primes, 2_000_000) { |primes| label.text = "#{primes.size} primi" }
+    #   job = app.background(Primes, 2_000_000) { |primes| label.text = "#{primes.size} primes" }
     #   app.on_key("c") { job.cancel }
     class Job
-      # Chiave della memoria locale del Ractor del job: il puntatore al byte
-      # della cancellazione.
+      # Key of the local storage of the Ractor of the job: the pointer to the
+      # cancellation byte.
       FLAG_KEY = :notcurses_ui_job_flag
 
-      # Corpo di ogni Ractor. Ractor.new isola il blocco: niente variabili
-      # esterne. Il rescue tiene l'eccezione del job fuori da stderr (senza,
-      # Ruby scrive "terminated with exception" sullo schermo). Il messaggio,
-      # [:ok, risultato] o [:error, eccezione], è il valore finale del blocco:
-      # take e value lo passano al Ractor principale senza copia, e
-      # un'eccezione arriva intera, con il backtrace. Con Ractor#send il
-      # risultato si copiava (con move: true Ruby 3.4.12 andava in
-      # segmentation fault nel GC, review della PR #49), e su Ruby 3.x
-      # NoMethodError non si copiava; e su Ruby 3.3 e 3.4 il Ractor.receive
-      # del thread di consegna bloccava il processo con molti job concorrenti
-      # che restituiscono molte String (ICH-619). Prima di tornare il corpo
-      # scrive l'id nel pipe di notifica: 8 byte in una sola write(2),
-      # atomica anche con più job che scrivono insieme (PIPE_BUF).
+      # Body of each Ractor. Ractor.new isolates the block: no outer variables.
+      # The rescue keeps the exception of the job out of stderr (without it,
+      # Ruby writes "terminated with exception" on the screen). The message,
+      # [:ok, result] or [:error, exception], is the final value of the block:
+      # take and value pass it to the main Ractor without a copy, and an
+      # exception arrives whole, with the backtrace. With Ractor#send the result
+      # was copied (with move: true Ruby 3.4.12 ended in a segmentation fault in
+      # the GC, review of PR #49), and on Ruby 3.x a NoMethodError could not be
+      # copied; and on Ruby 3.3 and 3.4 the Ractor.receive of the delivery
+      # thread hung the process with many concurrent jobs that return many
+      # Strings (ICH-619). Before it returns, the body writes the id in the
+      # notification pipe: 8 bytes in a single write(2), atomic even with
+      # several jobs that write at the same time (PIPE_BUF).
       RUNNER = proc do |signal, id, flag, job, *args|
         Ractor.current[FLAG_KEY] = flag
         message = begin
           result = begin
             job.call(*args)
           ensure
-            # dopo l'id nel pipe il Ractor principale può liberare il byte
+            # once the id is in the pipe the main Ractor can free the byte
             Ractor.current[FLAG_KEY] = nil
           end
           [:ok, result]
-        rescue Exception => e # rubocop:disable Lint/RescueException -- anche le Exception del job tornano al ciclo
+        rescue Exception => e # rubocop:disable Lint/RescueException -- the Exceptions of the job return to the loop too
           [:error, e]
         end
-        out = IO.for_fd(signal, autoclose: false) # il pipe è del processo: non lo chiude il job
+        out = IO.for_fd(signal, autoclose: false) # the pipe belongs to the process: the job does not close it
         out.binmode
         out.sync = true
         out.write([id].pack("Q"))
@@ -83,17 +81,17 @@ module Notcurses
       private_constant :FLAG_KEY, :RUNNER
 
       @lock = Mutex.new
-      # id => [Job, Ractor]: i job non ancora consegnati, sotto @lock; il Ractor è nil finché Ractor.new non torna.
-      # Tiene vivo il byte della cancellazione finché il Ractor del job lo può leggere.
-      @jobs = {} # rubocop:disable ThreadSafety/MutableClassInstanceVariable -- tabella che cambia, protetta da @lock
+      # id => [Job, Ractor]: the jobs not delivered yet, under @lock; the Ractor is nil until Ractor.new returns. Keeps
+      # the cancellation byte alive as long as the Ractor of the job can read it.
+      @jobs = {} # rubocop:disable ThreadSafety/MutableClassInstanceVariable -- table that changes, protected by @lock
       @next_id = 0
-      @pid = nil # il processo del pipe e del thread di consegna
-      @signal = nil # [lettura, scrittura] del pipe di notifica
-      @warning_lock = Mutex.new # Warning[:experimental] intorno a Ractor.new
+      @pid = nil # the process of the pipe and of the delivery thread
+      @signal = nil # [read end, write end] of the notification pipe
+      @warning_lock = Mutex.new # Warning[:experimental] around Ractor.new
 
       class << self
-        # Nel Ractor di un job: true dopo {#cancel} del job. Fuori da un job
-        # restituisce false.
+        # In the Ractor of a job: true after {#cancel} of the job. Outside a job
+        # it returns false.
         #
         # @return [Boolean]
         def cancelled?
@@ -101,33 +99,34 @@ module Notcurses
           !flag.nil? && flag.get_uint8(0) != 0
         end
 
-        # Avvia job.call(*args) in un Ractor nuovo. Lo chiama
-        # {EventLoop#background}, che ha già controllato gli argomenti.
+        # Starts job.call(*args) in a new Ractor. {EventLoop#background}, which
+        # has already checked the arguments, calls it.
         #
-        # @param loop [EventLoop] riceve il risultato con
+        # @param loop [EventLoop] receives the result with
         #   {EventLoop#post_result}
-        # @param job [#call] oggetto condivisibile
-        # @param args [Array] argomenti di job.call
-        # @param on_result [Proc] il blocco di background
+        # @param job [#call] shareable object
+        # @param args [Array] arguments of job.call
+        # @param on_result [Proc] the block of background
         # @param on_error [#call, nil]
-        # @yieldparam handle [Job] il job, prima che parta: il ciclo lo
-        #   registra
+        # @yieldparam handle [Job] the job, before it starts: the loop registers
+        #   it
         # @return [Job]
-        # @raise [Exception] l'errore di Ractor.new, per esempio un argomento
-        #   che non si può copiare
+        # @raise [Exception] the error of Ractor.new, for example an argument
+        #   that cannot be copied
         # @api private
         def start(loop, job, args, on_result, on_error)
           handle = new(loop, on_result, on_error)
-          # Il job entra nel registro e nel ciclo prima di Ractor.new.
-          # Ractor.new copia gli argomenti fuori dal lock: il thread di
-          # consegna non aspetta la copia. Il Ractor entra nel registro dopo, e
-          # fino ad allora il job è "non pronto" (deliver_ready). Un'eccezione
-          # durante l'avvio non dice se il Ractor è partito: un argomento che
-          # non si copia no, un'eccezione di un gestore trap alla fine di
-          # Ractor.new sì (review della PR #72). Per questo l'ensure annulla il
-          # job, lo toglie dai registri e tiene il byte della cancellazione
-          # (abandon); l'ensure vale anche per Thread#kill, così una voce senza
-          # Ractor non resta nel registro.
+          # The job enters the registry and the loop before Ractor.new.
+          # Ractor.new copies the arguments outside the lock: the delivery
+          # thread does not wait for the copy. The Ractor enters the registry
+          # afterwards, and until then the job is "not ready" (deliver_ready).
+          # An exception during the start does not say whether the Ractor has
+          # started: with an argument that cannot be copied it has not, with an
+          # exception of a trap handler at the end of Ractor.new it has (review
+          # of PR #72). For this reason the ensure cancels the job, removes it
+          # from the registries and keeps the cancellation byte (abandon); the
+          # ensure also covers Thread#kill, so an entry without a Ractor does
+          # not stay in the registry.
           id = nil
           started = false
           begin
@@ -142,7 +141,8 @@ module Notcurses
             started = true
           ensure
             unless started
-              # un secondo Ctrl+C arriva dopo la pulizia, non a metà (su Ruby 3.4 e dopo anche quello di un segnale)
+              # a second Ctrl+C arrives after the cleanup, not halfway through it (on Ruby 3.4 and later also the one of
+              # a signal)
               Thread.handle_interrupt(Object => :never) do
                 handle.abandon
                 @lock.synchronize { @jobs.delete(id) }
@@ -155,38 +155,40 @@ module Notcurses
 
         private
 
-        # Il lato di scrittura del pipe di notifica, sotto @lock. Pipe e thread
-        # di consegna nascono al primo job del processo: un solo thread, che
-        # attende I/O e non messaggi di Ractor. Il figlio di fork eredita il
-        # pipe ma non il thread: al suo primo job chiude le copie ereditate,
-        # dimentica i job del padre e riparte, e non scrive i suoi id nel pipe
-        # del padre. Un thread nuovo eredita la maschera di handle_interrupt
-        # del thread che lo crea: se background gira dentro una maschera
-        # :never, senza :immediate il kill dell'uscita del processo resterebbe
-        # rinviato per sempre, e il processo non uscirebbe.
-        # rubocop:disable ThreadSafety/ClassInstanceVariable -- solo da start, dentro @lock.synchronize
+        # The write end of the notification pipe, under @lock. The pipe and the
+        # delivery thread are created at the first job of the process: a single
+        # thread, which waits for I/O and not for Ractor messages. The child of
+        # fork inherits the pipe but not the thread: at its first job it closes
+        # the inherited copies, forgets the jobs of the parent and starts again,
+        # and does not write its ids in the pipe of the parent. A new thread
+        # inherits the handle_interrupt mask of the thread that creates it: if
+        # background runs inside a :never mask, without :immediate the kill at
+        # the process exit would stay deferred forever, and the process would
+        # not exit.
+        # rubocop:disable ThreadSafety/ClassInstanceVariable -- only from start, inside @lock.synchronize
         def channel
           unless @pid == Process.pid
             @signal&.each(&:close)
             @jobs.clear
             @signal = IO.pipe
-            # rubocop:disable ThreadSafety/NewThread -- consegna dei risultati
+            # rubocop:disable ThreadSafety/NewThread -- delivery of the results
             Thread.new(@signal.first) { |r| Thread.handle_interrupt(Object => :immediate) { dispatch(r) } }
             # rubocop:enable ThreadSafety/NewThread
-            @pid = Process.pid # solo con il thread vivo: se Thread.new fallisce, il job successivo riprova
+            @pid = Process.pid # only with the thread alive: if Thread.new fails, the next job tries again
           end
           @signal.last
         end
         # rubocop:enable ThreadSafety/ClassInstanceVariable
 
-        # Ruby scrive "Ractor is experimental" (3.x) o "Ractor API is
-        # experimental" (4.0) su stderr al primo Ractor.new riuscito del
-        # processo: in un'applicazione a schermo intero il testo va sullo
-        # schermo. Con la categoria spenta in quel momento Ruby non lo scrive
-        # più; un Ractor.new che fallisce non consuma il warning, quindi la
-        # categoria si spegne a ogni Ractor.new. Il lock serializza i
-        # Ractor.new di più thread: senza, il secondo leggerebbe la categoria
-        # già spenta dal primo e la lascerebbe spenta (review della PR #49).
+        # Ruby writes "Ractor is experimental" (3.x) or
+        # "Ractor API is experimental" (4.0) to stderr at the first successful
+        # Ractor.new of the process: in a full-screen application the text goes
+        # to the screen. With the category off at that moment Ruby no longer
+        # writes it; a Ractor.new that fails does not consume the warning, so
+        # the category is turned off at each Ractor.new. The lock serializes the
+        # Ractor.new calls of several threads: without it, the second one would
+        # read the category already turned off by the first one and would leave
+        # it off (review of PR #49).
         def spawn(signal, id, flag, job, args)
           @warning_lock.synchronize do
             previous = Warning[:experimental]
@@ -199,15 +201,15 @@ module Notcurses
           end
         end
 
-        # Legge gli id dal pipe e consegna i job pronti. Un job non ancora
-        # pronto aspetta in waiting senza fermare gli altri, anche quelli degli
-        # altri cicli: finché ce n'è uno, il thread guarda il pipe ogni 0,2 ms.
-        # Un'interruzione che esce da Thread.new a thread già nato lascia
-        # questo thread orfano: channel ne chiude il pipe al job successivo, e
-        # il thread finisce senza scrivere il backtrace su stderr, cioè sullo
-        # schermo (review della PR #72).
+        # Reads the ids from the pipe and delivers the ready jobs. A job that is
+        # not ready yet waits in waiting without stopping the others, including
+        # those of the other loops: as long as there is one, the thread looks at
+        # the pipe every 0.2 ms. An interruption that comes out of Thread.new
+        # after the thread has been created leaves this thread orphaned: channel
+        # closes its pipe at the next job, and the thread ends without writing
+        # the backtrace to stderr, that is, on the screen (review of PR #72).
         def dispatch(reader)
-          waiting = {} # id => scadenza: l'id è arrivato, il job non è ancora pronto
+          waiting = {} # id => deadline: the id has arrived, the job is not ready yet
           loop do
             if waiting.empty? || IO.select([reader], nil, nil, 0.0002)
               waiting[reader.read(8).unpack1("Q")] = Util.monotonic + 1
@@ -218,13 +220,13 @@ module Notcurses
           raise unless reader.closed?
         end
 
-        # true se il job id è consegnato o scartato, false se non è ancora
-        # pronto. Un job senza Ractor aspetta start, anche oltre la scadenza:
-        # start aggiunge il Ractor dopo Ractor.new, oppure toglie il job se
-        # l'avvio fallisce (un gestore trap lungo può tenerlo fermo più di 1
-        # s). Un job con il Ractor si consegna quando il Ractor risulta finito
-        # ({ready?}), o alla scadenza. Un id senza job è di un job tolto da
-        # start, e si scarta.
+        # true if the job with this id has been delivered or discarded, false if
+        # it is not ready yet. A job without a Ractor waits for start, even
+        # beyond the deadline: start adds the Ractor after Ractor.new, or
+        # removes the job if the start fails (a long trap handler can keep it
+        # stopped for more than 1 s). A job with the Ractor is delivered when
+        # the Ractor appears as terminated ({ready?}), or at the deadline. An id
+        # without a job belongs to a job removed by start, and is discarded.
         def deliver_ready(id, deadline)
           handle, ractor = @lock.synchronize { @jobs[id] }
           return false if handle && (ractor.nil? || (!ready?(ractor) && Util.monotonic <= deadline))
@@ -234,31 +236,31 @@ module Notcurses
           true
         end
 
-        # Su Ruby 4.0 value non attende più della fine del blocco del job, che
-        # arriva subito dopo l'id nel pipe. Su Ruby 3.x take si chiama solo a
-        # Ractor finito: con il Ractor ancora vivo take attende, e due thread
-        # dello stesso Ractor che attendono insieme un Ractor si bloccano
-        # (fatto 4 dello studio ICH-601), quindi un take o un value
-        # dell'applicazione nello stesso momento non tornerebbe più. Ruby 3.x
-        # non ha un metodo per lo stato di un Ractor: inspect lo scrive in
-        # fondo ("#<Ractor:#2 file:riga terminated>"). Un thread lasciato vivo
-        # dal job ritarda la fine del Ractor: alla scadenza take arriva
-        # comunque, e il valore c'è già.
+        # On Ruby 4.0 value does not wait longer than the end of the block of
+        # the job, which comes right after the id in the pipe. On Ruby 3.x take
+        # is called only when the Ractor has ended: with the Ractor still alive
+        # take waits, and two threads of the same Ractor that wait for a Ractor
+        # at the same time hang (fact 4 of the study ICH-601), so a take or a
+        # value of the application at the same moment would never return. Ruby
+        # 3.x has no method for the state of a Ractor: inspect writes it at the
+        # end ("#<Ractor:#2 file:line terminated>"). A thread that the job
+        # leaves alive delays the end of the Ractor: at the deadline take is
+        # called anyway, and the value is already there.
         def ready?(ractor) = ractor.respond_to?(:value) || ractor.inspect.end_with?("terminated>")
 
-        # Il messaggio del job: il valore finale del suo Ractor. Un errore di
-        # take o value arriva al job come errore: il thread di consegna è uno
-        # per processo, e consegna i job di tutti i cicli.
+        # The message of the job: the final value of its Ractor. An error of
+        # take or value reaches the job as an error: there is one delivery
+        # thread per process, and it delivers the jobs of all the loops.
         def final_value(ractor)
           ractor.respond_to?(:value) ? ractor.value : ractor.take
         rescue Ractor::RemoteError => e
           [:error, e.cause || e]
-        rescue Ractor::Error, Ractor::ClosedError => e # ClosedError è uno StopIteration, non un Ractor::Error
+        rescue Ractor::Error, Ractor::ClosedError => e # ClosedError is a StopIteration, not a Ractor::Error
           [:error, e]
         end
       end
 
-      # Lo crea {EventLoop#background}: non chiamarlo direttamente.
+      # {EventLoop#background} creates it: do not call it directly.
       #
       # @param loop [EventLoop]
       # @param on_result [Proc]
@@ -270,13 +272,13 @@ module Notcurses
         @on_error = on_error
         @lock = Mutex.new
         @state = :running # :running, :cancelled, :done
-        @flag_memory = ::FFI::MemoryPointer.new(:uint8, 1) # azzerato
+        @flag_memory = ::FFI::MemoryPointer.new(:uint8, 1) # zeroed
       end
 
-      # Chiede al job di fermarsi e scarta il risultato o l'errore: dopo
-      # cancel non arrivano né il blocco di {EventLoop#background} né
-      # on_error:. Il calcolo si ferma solo se il job controlla
-      # {Job.cancelled?}. Idempotente; un job già consegnato resta com'è.
+      # Asks the job to stop and discards the result or the error: after cancel
+      # neither the block of {EventLoop#background} nor on_error: is called. The
+      # computation stops only if the job checks {Job.cancelled?}. Idempotent; a
+      # job that has already been delivered stays as it is.
       #
       # @return [self]
       def cancel
@@ -284,20 +286,20 @@ module Notcurses
           return self unless @state == :running
 
           @state = :cancelled
-          @on_result = @on_error = nil # le closure e il loro scope non restano legati al Job cancellato
+          @on_result = @on_error = nil # the closures and their scope do not stay tied to the cancelled Job
         end
         @flag_memory.put_uint8(0, 1)
         self
       end
 
-      # @return [Boolean] true dopo {#cancel}, se il risultato non era già
-      #   stato consegnato
+      # @return [Boolean] true after {#cancel}, if the result had not been
+      #   delivered yet
       def cancelled? = @lock.synchronize { @state == :cancelled }
 
-      # Da {Job.start}, se l'avvio esce con un'eccezione: annulla il job, e il
-      # byte della cancellazione non si libera più, perché il job può essere
-      # già partito e leggerlo. Costa un'allocazione di 1 byte per ogni
-      # background fallito o interrotto.
+      # From {Job.start}, if the start exits with an exception: cancels the job,
+      # and the cancellation byte is never freed, because the job may have
+      # started already and may read it. It costs an allocation of 1 byte for
+      # each background that fails or is interrupted.
       #
       # @return [self]
       # @api private
@@ -310,22 +312,23 @@ module Notcurses
       # @return [String]
       def inspect = "#<#{self.class.name} #{@lock.synchronize { @state }}>"
 
-      # Il byte della cancellazione per il Ractor del job: un puntatore
-      # condivisibile e in sola lettura (una scrittura solleva).
+      # The cancellation byte for the Ractor of the job: a shareable and
+      # read-only pointer (a write raises).
       #
       # @return [FFI::Pointer]
       # @api private
       def flag = Ractor.make_shareable(::FFI::Pointer.new(@flag_memory.address))
 
-      # Dal thread di consegna: passa il risultato al thread del ciclo. Il
-      # controllo della cancellazione sta nel blocco di post: un cancel fra
-      # l'arrivo del messaggio e il giro del ciclo deve valere, e la coda di
-      # post sopravvive a run. Con queue_limit il blocco entra anche nella coda
-      # piena ({EventLoop#post_result}): il thread di consegna è uno per
-      # processo, e un'attesa fermerebbe i job di tutti i cicli.
+      # From the delivery thread: passes the result to the thread of the loop.
+      # The check of the cancellation is in the block of post: a cancel between
+      # the arrival of the message and the iteration of the loop must take
+      # effect, and the queue of post outlives run. With queue_limit the block
+      # also enters a full queue ({EventLoop#post_result}): there is one
+      # delivery thread per process, and a wait would stop the jobs of all the
+      # loops.
       #
-      # @param status [Symbol] :ok o :error
-      # @param value [Object] il risultato, o l'eccezione originale del job
+      # @param status [Symbol] :ok or :error
+      # @param value [Object] the result, or the original exception of the job
       # @return [void]
       # @api private
       def deliver(status, value)
@@ -346,8 +349,8 @@ module Notcurses
 
       private
 
-      # @return [Array(Proc, Object), nil] i callback, se il risultato va
-      #   consegnato; il job non li tiene più
+      # @return [Array(Proc, Object), nil] the callbacks, if the result must be
+      #   delivered; the job no longer holds them
       def finish
         @lock.synchronize do
           next nil unless @state == :running

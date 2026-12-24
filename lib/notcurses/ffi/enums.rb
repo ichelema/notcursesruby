@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
@@ -13,8 +11,8 @@ module Notcurses
     NCBLIT_4x2 = 5 # octants + 2x2
     NCBLIT_BRAILLE = 6 # 4 rows, 2 cols (braille)
     NCBLIT_PIXEL = 7 # pixel graphics
-    NCBLIT_4x1 = 8 # four vertical levels (solo plot)
-    NCBLIT_8x1 = 9 # eight vertical levels (solo plot)
+    NCBLIT_4x1 = 8 # four vertical levels (plot only)
+    NCBLIT_8x1 = 9 # eight vertical levels (plot only)
 
     # --- NcAlign (ncalign_e) ---
     NCALIGN_UNALIGNED = 0

@@ -1,31 +1,28 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/visual.c
 # frozen_string_literal: true
 
-# Studio ICH-601: carichi di calcolo in Ruby puro per i Ractor, senza
-# notcurses. Ogni carico è un modulo con self.call: un modulo è condivisibile
-# (Ractor.shareable?), quindi passa a Ractor.new su Ruby 3.1-4.0, mentre una
-# lambda scritta nel programma principale non passa (il suo self, main, non è
-# condivisibile). Gli input sono stringhe frozen: passano a un Ractor senza
-# copia.
+# Study ICH-601: computing workloads in pure Ruby for the Ractors, without
+# notcurses. Each workload is a module with self.call: a module is shareable
+# (Ractor.shareable?), so it can be passed to Ractor.new on Ruby 3.1-4.0, while
+# a lambda written in the main program cannot (its self, main, is not
+# shareable). The inputs are frozen strings: they pass to a Ractor without a
+# copy.
 #
-# - Segment: conta i grapheme di un testo (come Notcurses.strwidth prima di
-#   scrivere una riga lunga).
-# - PlotData: legge un CSV di numeri e calcola la media mobile, i campioni di
-#   un Plot.
-# - Pixels: porta un'immagine RGBA in scala di grigi e la dimezza, i byte per
-#   Visual.from_rgba o Visual.blit_rgba. Decodificare con notcurses
-#   (ncvisual_from_file) in un altro Ractor funziona solo con un contesto
-#   aperto nel Ractor principale (il motore delle immagini lo installa
-#   notcurses_init, media/shim.c:12), e la regola 3 lo esclude: notcurses
-#   resta in un solo thread alla volta.
+# - Segment: counts the graphemes of a text (like Notcurses.strwidth before it
+#   writes a long line).
+# - PlotData: reads a CSV of numbers and computes the moving average, the
+#   samples of a Plot.
+# - Pixels: converts an RGBA image to grayscale and halves it, the bytes for
+#   Visual.from_rgba or Visual.blit_rgba. Decoding with notcurses
+#   (ncvisual_from_file) in another Ractor works only with a context open in the
+#   main Ractor (notcurses_init installs the image engine, media/shim.c:12), and
+#   rule 3 excludes it: notcurses stays in only one thread at a time.
 module Jobs
-  # Conta i grapheme del testo.
+  # Counts the graphemes of the text.
   module Segment
     def self.call(text) = text.each_grapheme_cluster.count
   end
 
-  # Media mobile su window valori di un CSV di numeri, una riga per numero.
+  # Moving average over window values of a CSV of numbers, one line per number.
   module PlotData
     def self.call(csv, window = 50)
       values = csv.each_line.map(&:to_f)
@@ -38,7 +35,7 @@ module Jobs
     end
   end
 
-  # Scala di grigi e metà delle dimensioni: restituisce [byte RGBA, rows, cols].
+  # Grayscale and half the size: returns [RGBA bytes, rows, cols].
   module Pixels
     def self.call(rgba, rows, cols)
       out_rows = rows / 2
@@ -58,13 +55,13 @@ module Jobs
     end
   end
 
-  # Un job che solleva, per il percorso d'errore.
+  # A job that raises, for the error path.
   module Fail
-    def self.call(*) = raise(ArgumentError, "job fallito")
+    def self.call(*) = raise(ArgumentError, "job failed")
   end
 
-  # Un job lungo che controlla la cancellazione (Notcurses::UI::Job.cancelled?:
-  # serve notcurses caricato).
+  # A long job that checks the cancellation (Notcurses::UI::Job.cancelled?:
+  # notcurses must be loaded).
   module Spin
     def self.call(seconds)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -77,8 +74,8 @@ module Jobs
     end
   end
 
-  # Input deterministici e frozen, di dimensione scale: con 1 ogni job dura
-  # circa 140-210 ms su un core (Ruby 3.1.7, 3.4.12 e 4.0.7, compute.rb).
+  # Deterministic and frozen inputs, of size scale: with 1 each job lasts about
+  # 140-210 ms on one core (Ruby 3.1.7, 3.4.12 and 4.0.7, compute.rb).
   def self.inputs(scale = 1)
     {
       Segment => [((("é漢a" * 50) + "\n") * (6_000 * scale)).freeze],

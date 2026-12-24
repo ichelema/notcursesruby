@@ -1,65 +1,65 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Selettore (+ncselector+): elenco di opzioni, ciascuna con una descrizione,
-  # da cui se ne sceglie una con le frecce, PagSu/PagGiù, la rotella o un clic.
+  # Selector (+ncselector+): a list of options, each with a description, from
+  # which the user chooses one with the arrow keys, Page Up/Page Down, the mouse
+  # wheel or a click.
   #
-  # Il selettore prende possesso del piano ricevuto (vedi {Widget}): lo
-  # ridimensiona alle righe e colonne che servono (le righe non superano quelle
-  # del genitore; per una radice, quelle del piano stesso), lo ridisegna a ogni
-  # cambiamento e lo distrugge alla chiusura (i figli del piano passano al suo
-  # genitore). I metodi ridisegnano senza fare render: chiama {Context#render}.
-  # Lo scorrimento è circolare: dopo l'ultima voce viene la prima.
+  # The selector takes ownership of the plane that it receives (see {Widget}):
+  # it resizes the plane to the rows and columns that it needs (the rows do not
+  # exceed those of the parent; for a root, those of the plane itself), redraws
+  # it at each change and destroys it on close (the children of the plane move
+  # to its parent). The methods redraw without rendering: call {Context#render}.
+  # The scrolling is circular: after the last item comes the first.
   #
-  # Non c'è un metodo per cancellare voci: +ncselector_delitem+ di 3.0.18
-  # lascia la selezione e la finestra visibile fuori dal vettore delle voci
-  # (letture fuori limite, crash, double free alla distruzione). Per cambiare
-  # l'elenco chiudi il selettore e creane un altro.
+  # There is no method to delete items: +ncselector_delitem+ of 3.0.18 leaves
+  # the selection and the visible window outside the array of the items
+  # (out-of-bounds reads, crashes, double free on destruction). To change the
+  # list, close the selector and create another one.
   #
   # @example
   #   plane = nc.stdplane.create_child(rows: 1, cols: 1, y: 1, x: 1)
-  #   sel = Notcurses::Selector.new(plane, items: [%w[rosso caldo], %w[blu freddo]], title: 'Colore')
+  #   sel = Notcurses::Selector.new(plane, items: [%w[red warm], %w[blue cold]], title: 'Color')
   #   nc.render
   #   until (ev = nc.get).id == Notcurses::Key::ENTER
   #     nc.render if sel.offer_input(ev)
   #   end
-  #   colore = sel.selected
+  #   color = sel.selected
   #   sel.close
   class Selector
     include Widget
     extend Resource::ClassMethods
 
-    # Crea il selettore sul piano (+ncselector_create+) e lo disegna.
+    # Creates the selector on the plane (+ncselector_create+) and draws it.
     #
-    # @param plane [Plane] piano posseduto dal wrapper, non lo stdplane e non
-    #   già di un widget: passa al selettore
+    # @param plane [Plane] plane owned by the wrapper, not the stdplane and not
+    #   already owned by a widget: its ownership passes to the selector
     # @param items [Array<String, Array(String, String)>, Hash{String => String}]
-    #   voci: una String (opzione senza descrizione), una coppia [opzione,
-    #   descrizione] (descrizione nil = vuota), oppure un Hash opzione =>
-    #   descrizione
-    # @param title [String, nil] titolo, in un riquadro sopra il corpo
-    # @param secondary [String, nil] testo sul bordo superiore del corpo
-    # @param footer [String, nil] testo sul bordo inferiore del corpo
-    # @param default [Integer] indice della voce selezionata all'inizio,
-    #   0...items.size (0 se non ci sono voci)
-    # @param max_display [Integer] voci visibili al massimo, 0..UINT_MAX (0 = tutte)
-    # @param op_channels [Channels, Integer] colori delle opzioni (la voce
-    #   selezionata li inverte)
-    # @param desc_channels [Channels, Integer] colori delle descrizioni
-    # @param title_channels [Channels, Integer] colori del titolo
-    # @param foot_channels [Channels, Integer] colori di secondary e footer
-    # @param box_channels [Channels, Integer] colori dei bordi
-    # @raise [WidgetError] se +ncselector_create+ fallisce (il piano risulta
-    #   distrutto); se il piano è lo stdplane, è già di un widget o non è
-    #   posseduto; dentro un callback chiamato da notcurses
-    # @raise [TypeError, ArgumentError] se un'opzione non è valida (anche un
-    #   testo con caratteri di controllo, che il C non controlla sempre, o di
-    #   più di 16.777.213 byte, che può non entrare nell'egcpool del piano)
-    # @raise [ClosedError] se il piano è chiuso
-    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    #   del piano: il resize fallito fa fallire la creazione
+    #   items: a String (option without a description), a pair [option,
+    #   description] (description nil = empty), or a Hash option => description
+    # @param title [String, nil] title, in a box above the body
+    # @param secondary [String, nil] text on the top border of the body
+    # @param footer [String, nil] text on the bottom border of the body
+    # @param default [Integer] index of the item selected at the start,
+    #   0...items.size (0 if there are no items)
+    # @param max_display [Integer] maximum number of visible items, 0..UINT_MAX
+    #   (0 = all)
+    # @param op_channels [Channels, Integer] colors of the options (the selected
+    #   item inverts them)
+    # @param desc_channels [Channels, Integer] colors of the descriptions
+    # @param title_channels [Channels, Integer] colors of the title
+    # @param foot_channels [Channels, Integer] colors of secondary and footer
+    # @param box_channels [Channels, Integer] colors of the borders
+    # @raise [WidgetError] if +ncselector_create+ fails (the plane is then
+    #   destroyed); if the plane is the stdplane, already belongs to a widget or
+    #   is not owned; inside a callback called by notcurses
+    # @raise [TypeError, ArgumentError] if an option is not valid (also a text
+    #   with control characters, which the C code does not always check, or a
+    #   text of more than 16,777,213 bytes, which may not fit in the egcpool of
+    #   the plane)
+    # @raise [ClosedError] if the plane is closed
+    # @raise [Exception] the exception of a Ruby resize callback of a child of
+    #   the plane: the failed resize makes the creation fail
     def initialize(plane, items: [], title: nil, secondary: nil, footer: nil, default: 0, max_display: 0,
       op_channels: 0, desc_channels: 0, title_channels: 0, foot_channels: 0, box_channels: 0)
       Guard.run do
@@ -67,12 +67,12 @@ module Notcurses
         ctx = Util.context_of(plane)
         ctx.check_not_in_callback!("Selector.new", WidgetError)
         pairs = item_pairs(items)
-        keep = [] # MemoryPointer delle stringhe: il C le copia durante la chiamata
+        keep = [] # MemoryPointers of the strings: the C code copies them during the call
         opts = FFI::NcSelectorOptions.new
         opts[:title] = c_text((NilClass === title) ? nil : text!(title, "title"), keep)
         opts[:secondary] = c_text((NilClass === secondary) ? nil : text!(secondary, "secondary"), keep)
         opts[:footer] = c_text((NilClass === footer) ? nil : text!(footer, "footer"), keep)
-        # una voce azzerata in più (option NULL) termina il vettore
+        # one extra zeroed item (option NULL) terminates the array
         vec = ::FFI::MemoryPointer.new(FFI::NcSelectorItem, pairs.size + 1)
         pairs.each_with_index do |(option, desc), i|
           item = FFI::NcSelectorItem.new(vec + (i * FFI::NcSelectorItem.size))
@@ -91,35 +91,35 @@ module Notcurses
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
-          raise WidgetError, "ncselector_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncselector_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
       end
     end
 
-    # Piano del selettore (+ncselector_plane+): lo stesso Plane passato a
+    # Plane of the selector (+ncselector_plane+): the same Plane passed to
     # {#initialize}.
     #
     # @return [Plane]
-    # @raise [ClosedError] se il selettore è chiuso
+    # @raise [ClosedError] if the selector is closed
     def plane = Guard.run { @context.plane_for(FFI.ncselector_plane(to_ptr)) }
 
-    # Aggiunge una voce in fondo (+ncselector_additem+), fa crescere il piano
-    # se serve e ridisegna. La selezione non cambia. Le opzioni uguali sono
-    # ammesse, ma {#selected} non le distingue.
+    # Adds an item at the end (+ncselector_additem+), makes the plane larger if
+    # needed and redraws. The selection does not change. Equal options are
+    # allowed, but {#selected} does not tell them apart.
     #
-    # @param option [String] testo dell'opzione
-    # @param desc [String, nil] descrizione (nil = vuota)
+    # @param option [String] text of the option
+    # @param desc [String, nil] description (nil = empty)
     # @return [self]
-    # @raise [WidgetError] se +ncselector_additem+ fallisce
-    # @raise [TypeError, ArgumentError] se un testo non è valido (anche più di
-    #   16.777.213 byte)
-    # @raise [Exception] l'eccezione di un callback Ruby di resize di un figlio
-    #   del piano
-    # @raise [ClosedError] se il selettore è chiuso
+    # @raise [WidgetError] if +ncselector_additem+ fails
+    # @raise [TypeError, ArgumentError] if a text is not valid (also one of more
+    #   than 16,777,213 bytes)
+    # @raise [Exception] the exception of a Ruby resize callback of a child of
+    #   the plane
+    # @raise [ClosedError] if the selector is closed
     def add_item(option, desc: nil)
       Guard.run do
-        to_ptr # ClosedError prima degli errori degli argomenti (ICH-789)
+        to_ptr # ClosedError before the errors of the arguments (ICH-789)
         keep = []
         item = FFI::NcSelectorItem.new
         item[:option] = c_text(text!(option, "option"), keep)
@@ -131,40 +131,42 @@ module Notcurses
       end
     end
 
-    # Opzione selezionata (+ncselector_selected+).
+    # Selected option (+ncselector_selected+).
     #
-    # @return [String, nil] nil se il selettore non ha voci
-    # @raise [ClosedError] se il selettore è chiuso
+    # @return [String, nil] nil if the selector has no items
+    # @raise [ClosedError] if the selector is closed
     def selected = Guard.run { Util.utf8(FFI.ncselector_selected(to_ptr)) }
 
-    # Seleziona la voce successiva, dopo l'ultima la prima
-    # (+ncselector_nextitem+), e ridisegna.
+    # Selects the next item, wrapping from the last to the first
+    # (+ncselector_nextitem+), and redraws.
     #
-    # @return [String, nil] l'opzione selezionata; nil se il selettore non ha voci
-    # @raise [ClosedError] se il selettore è chiuso
+    # @return [String, nil] the selected option; nil if the selector has no
+    #   items
+    # @raise [ClosedError] if the selector is closed
     def next_item = Guard.run { Util.utf8(FFI.ncselector_nextitem(to_ptr)) }
 
-    # Seleziona la voce precedente, prima della prima l'ultima
-    # (+ncselector_previtem+), e ridisegna.
+    # Selects the previous item, wrapping from the first to the last
+    # (+ncselector_previtem+), and redraws.
     #
-    # @return [String, nil] l'opzione selezionata; nil se il selettore non ha voci
-    # @raise [ClosedError] se il selettore è chiuso
+    # @return [String, nil] the selected option; nil if the selector has no
+    #   items
+    # @raise [ClosedError] if the selector is closed
     def prev_item = Guard.run { Util.utf8(FFI.ncselector_previtem(to_ptr)) }
 
-    # Passa un evento al selettore (+ncselector_offer_input+): frecce su e
-    # giù e rotella spostano la selezione di una voce, PagSu e PagGiù di una
-    # pagina, un clic (rilascio del tasto 1) sulle frecce di scorrimento o su
-    # una voce la seleziona. I rilasci dei tasti, Invio ed Esc non sono
-    # consumati. Ridisegna il piano, senza render.
+    # Passes an event to the selector (+ncselector_offer_input+): the Up and
+    # Down arrows and the mouse wheel move the selection by one item, Page Up
+    # and Page Down by one page, and a click (release of button 1) on the scroll
+    # arrows or on an item selects the item. Key releases, Enter and Esc are not
+    # consumed. It redraws the plane, without a render.
     #
-    # @param input [Input] evento, per esempio da {Context#get}
-    # @return [Boolean] true se il selettore ha consumato l'evento; false anche
-    #   per un evento vuoto (id 0 o 0xffffffff)
-    # @raise [TypeError] se input non è un Input
-    # @raise [ClosedError] se il selettore è chiuso
+    # @param input [Input] event, for example from {Context#get}
+    # @return [Boolean] true if the selector has consumed the event; also false
+    #   for an empty event (id 0 or 0xffffffff)
+    # @raise [TypeError] if input is not an Input
+    # @raise [ClosedError] if the selector is closed
     def offer_input(input)
       Guard.run do
-        to_ptr # ClosedError prima degli errori dell'evento (ICH-789)
+        to_ptr # ClosedError before the errors of the event (ICH-789)
         ni = input_struct(input)
         return false if ni.nil?
 
@@ -174,24 +176,25 @@ module Notcurses
 
     private
 
-    # +ncselector_destroy+ con NULL al posto del char** dell'opzione
-    # selezionata: con un selettore senza voci il C la leggerebbe da un
-    # vettore NULL (selector.c:273). L'opzione si legge prima con {#selected}.
+    # +ncselector_destroy+ with NULL in place of the char** of the selected
+    # option: with a selector without items the C code would read the option
+    # from a NULL array (selector.c:273). The option must be read first, with
+    # {#selected}.
     def destroy_native = Guard.run { FFI.ncselector_destroy(to_ptr, nil) }
 
-    # @return [Array<Array(String, String)>] coppie validate [opzione,
-    #   descrizione o nil]
+    # @return [Array<Array(String, String)>] validated pairs [option,
+    #   description or nil]
     def item_pairs(items)
       item_list(items).each_with_index.map do |item, i|
         item = [item] if String === item
         item = Util.array!(item, "items[#{i}]") if Array === item
         unless Array === item && item.size.between?(1, 2)
-          raise TypeError, "items[#{i}] deve essere una String o [opzione, descrizione], non #{Util.shown(item)}"
+          raise TypeError, "items[#{i}] must be a String or [option, description], not #{Util.shown(item)}"
         end
 
         option, desc = item
-        [text!(option, "items[#{i}] (opzione)"),
-          (NilClass === desc) ? nil : text!(desc, "items[#{i}] (descrizione)")]
+        [text!(option, "items[#{i}] (option)"),
+          (NilClass === desc) ? nil : text!(desc, "items[#{i}] (description)")]
       end
     end
   end

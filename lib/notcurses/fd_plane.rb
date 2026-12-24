@@ -1,85 +1,83 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Legge un IO in un thread e passa i dati a un blocco, che li scrive su un
-  # piano: l'equivalente di +ncfdplane+, scritto in Ruby puro.
+  # Reads an IO in a thread and passes the data to a block, which writes it on a
+  # plane: the equivalent of +ncfdplane+, written in pure Ruby.
   #
-  # Perché non il C: in 3.0.18 +ncfdplane_destroy+ chiamato mentre un callback
-  # Ruby è in corso (o dal callback) blocca l'intero interprete (il pthread
-  # viene cancellato dentro il trampolino di ruby-ffi); con follow il thread C
-  # gira al 100% di CPU a fine file; il ritorno del callback non ferma la
-  # lettura. Qui il thread è un Thread Ruby con +IO#readpartial+: nessuno di
-  # questi blocchi è possibile, e {#close} lo ferma anche mentre aspetta dati.
+  # Why not the C version: in 3.0.18 +ncfdplane_destroy+ called while a Ruby
+  # callback is in progress (or from the callback) hangs the whole interpreter
+  # (the pthread is cancelled inside the ruby-ffi trampoline); with follow the C
+  # thread runs at 100% CPU at the end of the file; the return value of the
+  # callback does not stop the reading. Here the thread is a Ruby Thread with
+  # +IO#readpartial+: none of these hangs is possible, and {#close} stops it
+  # even while it waits for data.
   #
-  # Come il C: la creazione attiva lo scrolling del piano; il piano non passa
-  # all'FdPlane (resta del chiamante e non viene distrutto); l'IO invece sì,
-  # e {#close} lo chiude (+ncfdplane_destroy+ chiude il fd). Il blocco riceve
-  # l'FdPlane e i byte letti (al massimo {CHUNK_SIZE}), e scrive sul piano con
-  # le API normali: il wrapper non scrive nulla.
+  # As in C: the creation turns on the scrolling of the plane; the plane does
+  # not pass to the FdPlane (it still belongs to the caller and is not
+  # destroyed); the IO does, and {#close} closes it (+ncfdplane_destroy+ closes
+  # the fd). The block receives the FdPlane and the bytes read (at most
+  # {CHUNK_SIZE}), and writes on the plane with the normal APIs: the wrapper
+  # does not write anything.
   #
-  # Thread. Il blocco e on_done: girano nel thread di lettura, non in quello
-  # che ha creato l'FdPlane. Le chiamate a notcurses tengono il GVL, quindi
-  # due chiamate C non si sovrappongono, tranne {Visual#stream} e le chiamate
-  # che leggono un file ({Visual.from_file}, {Visual#decode},
-  # {Visual#decode_loop}), che lo rilasciano: durante queste chiamate il blocco
-  # gira insieme al loro C (non scrivere sulla stessa pila senza un lock). La
-  # scrittura del frame ({Context#render}, {Plane#render_pile}, ...) rilascia
-  # il GVL solo quando nessun altro thread è dentro il wrapper, e intanto la
-  # chiamata del blocco aspetta al suo ingresso: anche lei non si sovrappone
-  # al C (vedi release_gvl: di {Context#initialize}). Una sequenza di chiamate del
-  # thread principale (per esempio putstr seguito da render) può essere
-  # interrotta tra una chiamata e l'altra dal blocco. Il wrapper non aggiunge
-  # lock: se il blocco e il thread principale usano gli stessi oggetti,
-  # sincronizzali tu (per esempio con un Mutex attorno a scrittura e render),
-  # oppure passa i dati al thread principale con una Queue. Non chiudere il
-  # piano mentre l'FdPlane è aperto: tra un blocco e l'altro il blocco
-  # troverebbe un piano chiuso (ClosedError); durante il blocco l'accesso non
-  # è protetto. Dentro il blocco le interruzioni asincrone (Thread#kill,
-  # Thread#raise, Timeout) arrivano solo alle attese (sleep, IO, Queue, ...,
-  # anche l'attesa all'ingresso di una chiamata mentre un altro thread scrive
-  # il frame senza GVL) e alle chiamate che rilasciano il GVL
-  # ({Visual#stream} e le letture di un file: {Visual.from_file},
-  # {Visual#decode}, {Visual#decode_loop}), non fra due chiamate C qualsiasi
-  # del wrapper. Durante una lettura l'interruzione sveglia la chiamata C e
-  # arriva al suo ritorno: {Visual.from_file} distrugge prima il visual
-  # eventualmente creato, che chiude il file, e il kill di {#close} arriva
-  # dopo.
+  # Threads. The block and on_done: run in the reading thread, not in the one
+  # that created the FdPlane. The calls to notcurses hold the GVL, so two C
+  # calls do not overlap, except {Visual#stream} and the calls that read a file
+  # ({Visual.from_file}, {Visual#decode}, {Visual#decode_loop}), which release
+  # it: during these calls the block runs at the same time as their C code (do
+  # not write on the same pile without a lock). The write of the frame
+  # ({Context#render}, {Plane#render_pile}, ...) releases the GVL only when no
+  # other thread is inside the wrapper, and meanwhile a wrapper call made by the
+  # block waits at its entry: that call does not overlap the C code either (see
+  # release_gvl: of {Context#initialize}). The block can interrupt a sequence of
+  # calls of the main thread (for example putstr followed by render) between one
+  # call and the next. The wrapper adds no locks: if the block and the main
+  # thread use the same objects, synchronize them yourself (for example with a
+  # Mutex around the write and the render), or pass the data to the main thread
+  # with a Queue. Do not close the plane while the FdPlane is open: if you close
+  # it between two runs of the block, the block finds a closed plane
+  # (ClosedError); during a run of the block the access is not protected. Inside
+  # the block the asynchronous interrupts (Thread#kill, Thread#raise, Timeout)
+  # arrive only at the waits (sleep, IO, Queue, ..., also the wait at the entry
+  # of a call while another thread writes the frame without the GVL) and at the
+  # calls that release the GVL ({Visual#stream} and the reads of a file:
+  # {Visual.from_file}, {Visual#decode}, {Visual#decode_loop}), not between any
+  # two C calls of the wrapper. During a read the interrupt wakes up the C call
+  # and arrives on its return: {Visual.from_file} first destroys the visual that
+  # it may have created, which closes the file, and the kill of {#close} arrives
+  # after that.
   #
-  # Per Ruby sono attese anche due operazioni sulle stringhe, che i metodi di
-  # testo del wrapper usano per controllare il testo: la ricerca con una
-  # regex su un testo non corto (da Ruby 3.2: nelle misure bastano 60 lettere
-  # accentate) e la divisione in grapheme cluster (su Ruby 3.1 sempre, dalla
-  # 3.2 solo per un cluster di oltre cento codepoint). Lì un'interruzione può
-  # fermare il metodo. {Plane#putstr} e {Plane#puttext} fanno questi
-  # controlli prima della prima scrittura: il testo è scritto per intero
-  # oppure non è scritto. Fanno eccezione due casi. Sullo stdplane che scorre
-  # un'interruzione può arrivare a un a capo (vedi {Plane#putstr}). Su un
-  # piano con l'autogrow notcurses chiama i callback di resize dei figli
-  # dentro la scrittura, a ogni crescita: un callback Ruby che aspetta
-  # (sleep, IO, Queue, ...) è un'attesa del blocco, e lì {#close} ferma la
-  # scrittura. Il piano è già cresciuto e il testo è scritto fino a quel
-  # punto. Se il piano scorre (la creazione dell'FdPlane attiva lo
-  # scrolling), il cursore è all'inizio della riga scritta: una scrittura
-  # successiva senza coordinate la copre. Se il blocco ha spento lo
-  # scrolling, il piano cresce in larghezza e il cursore resta dopo il testo
-  # scritto. Gli altri metodi che scrivono più volte non hanno questa
-  # garanzia. Per scrivere il testo in ogni caso:
-  # Thread.handle_interrupt(Object => :never) { f.plane.putstr(text) }.
-  # Dentro quella maschera {#close} aspetta anche un callback di resize che
-  # aspetta: il callback non deve aspettare il thread che chiama close.
+  # For Ruby, two operations on strings are waits too, and the text methods of
+  # the wrapper use them to check the text: the search with a regex in a text
+  # that is not short (since Ruby 3.2: in the measurements 60 accented letters
+  # are enough) and the split into grapheme clusters (on Ruby 3.1 always, since
+  # 3.2 only for a cluster of more than one hundred codepoints). At those points
+  # an interrupt can stop the method. {Plane#putstr} and {Plane#puttext} do
+  # these checks before the first write: the text is written in full or it is
+  # not written. There are two exceptions. On the scrolling stdplane an
+  # interrupt can arrive at a newline (see {Plane#putstr}). On a plane with
+  # autogrow, notcurses calls the resize callbacks of the children inside the
+  # write, each time the plane grows: a Ruby callback that waits (sleep, IO,
+  # Queue, ...) is a wait of the block, and there {#close} stops the write. The
+  # plane has already grown and the text is written up to that point. If the
+  # plane scrolls (the creation of the FdPlane turns on the scrolling), the
+  # cursor is at the start of the written row: a later write without coordinates
+  # covers it. If the block has turned off the scrolling, the plane grows in
+  # width and the cursor stays after the written text. The other methods that
+  # write more than once do not have this guarantee. To write the text in any
+  # case: Thread.handle_interrupt(Object => :never) { f.plane.putstr(text) }.
+  # Inside that mask {#close} also waits for a resize callback that waits: the
+  # callback must not wait for the thread that calls close.
   #
-  # Errori del blocco. Un'eccezione nel blocco o in on_done: ferma la lettura
-  # (on_done: non viene chiamato) e viene rilanciata da {#close}, dopo aver
-  # liberato tutto; {Context#close} la rilancia dopo +notcurses_stop+.
+  # Errors of the block. An exception in the block or in on_done: stops the
+  # reading (on_done: is not called), and {#close} raises it again after it has
+  # freed everything; {Context#close} raises it again after +notcurses_stop+.
   #
-  # Il contesto chiude l'FdPlane prima di +notcurses_stop+ e di
+  # The context closes the FdPlane before +notcurses_stop+ and before
   # {Context#drop_planes}.
   #
-  # @example Le righe aggiunte a un log, per 5 secondi
+  # @example The lines added to a log, for 5 seconds
   #   plane = nc.stdplane.create_child(rows: 10, cols: 60)
-  #   # putstr rifiuta i caratteri di controllo (tranne "\n") e l'UTF-8 non valido
+  #   # putstr rejects the control characters (except "\n") and invalid UTF-8
   #   clean = ->(bytes) { bytes.force_encoding('UTF-8').scrub('?').gsub(/[\x00-\x09\x0b-\x1f\x7f]/, ' ') }
   #   show = ->(f, bytes) { f.plane.putstr(clean.call(bytes)) }
   #   Notcurses::FdPlane.open(plane, File.open('app.log'), follow: true, on_data: show) do
@@ -89,86 +87,85 @@ module Notcurses
     include Widget
     extend Resource::ClassMethods
 
-    # Byte letti al massimo per ogni chiamata del blocco (BUFSIZ di glibc,
-    # come il C).
+    # Maximum number of bytes read for each call of the block (BUFSIZ of glibc,
+    # as in C).
     CHUNK_SIZE = 8192
 
-    # Secondi di attesa tra due tentativi di lettura dopo la fine del file,
-    # con follow: true (il C rilegge subito, a ciclo continuo).
+    # Seconds of wait between two read attempts after the end of the file, with
+    # follow: true (the C code reads again at once, in a continuous loop).
     FOLLOW_INTERVAL = 0.1
 
-    # Avvia la lettura di io in un thread (Ruby puro: sostituisce
-    # +ncfdplane_create+). Il thread parte subito: il blocco può essere
-    # chiamato prima che new ritorni.
+    # Starts reading io in a thread (pure Ruby: replaces +ncfdplane_create+).
+    # The thread starts at once: the block can be called before new returns.
     #
-    # @param plane [Plane] piano su cui il blocco scrive: resta del chiamante
-    #   (non viene distrutto); il wrapper vi attiva lo scrolling
-    # @param io [IO] sorgente dei dati (pipe, file, socket, ...): passa
-    #   all'FdPlane, che la chiude in {#close}. Se la creazione fallisce resta
-    #   del chiamante
-    # @param follow [Boolean] true = a fine file continua ad aspettare dati,
-    #   come +tail -f+ (ritenta ogni {FOLLOW_INTERVAL} secondi); false = la
-    #   fine del file termina la lettura
-    # @param on_data [#call, nil] alternativa al blocco, utile con +open+:
+    # @param plane [Plane] plane on which the block writes: it still belongs to
+    #   the caller (it is not destroyed); the wrapper turns on its scrolling
+    # @param io [IO] source of the data (pipe, file, socket, ...): it passes to
+    #   the FdPlane, which closes it in {#close}. If the creation fails it still
+    #   belongs to the caller
+    # @param follow [Boolean] true = at the end of the file it keeps waiting for
+    #   data, like +tail -f+ (it tries again every {FOLLOW_INTERVAL} seconds);
+    #   false = the end of the file ends the reading
+    # @param on_data [#call, nil] alternative to the block, useful with +open+:
     #   +call(fdplane, bytes)+
-    # @param on_done [#call, nil] chiamato una volta, nel thread di lettura,
-    #   quando la lettura termina da sola: +call(fdplane, errore)+, con errore
-    #   nil a fine file (senza follow) oppure l'eccezione di lettura
-    #   (IOError o SystemCallError, come il fderrno di +ncfdplane_done_cb+).
-    #   Non viene chiamato dopo {#close} né dopo un'eccezione nel blocco
-    # @yieldparam fdplane [FdPlane] questo oggetto ({Widget#plane} è il piano)
-    # @yieldparam bytes [String] byte letti (String BINARY, 1..{CHUNK_SIZE}):
-    #   possono contenere NUL, caratteri di controllo e caratteri UTF-8 spezzati
-    #   tra due chiamate; {Plane#putstr} li rifiuta, quindi ripuliscili prima
-    #   (vedi l'esempio della classe)
-    # @raise [ArgumentError] se manca il blocco dei dati, se ci sono sia il
-    #   blocco sia on_data:, se io è chiuso
-    # @raise [TypeError] se plane non è un Plane, io non è un IO, follow non è
-    #   un Boolean, on_data:/on_done: non rispondono a call
-    # @raise [ClosedError] se il piano è chiuso
-    # @raise [ThreadError] se il thread non si può creare
+    # @param on_done [#call, nil] called once, in the reading thread, when the
+    #   reading ends by itself: +call(fdplane, error)+, with error nil at the
+    #   end of the file (without follow) or the read exception (IOError or
+    #   SystemCallError, like the fderrno of +ncfdplane_done_cb+). It is not
+    #   called after {#close} nor after an exception in the block
+    # @yieldparam fdplane [FdPlane] this object ({Widget#plane} is the plane)
+    # @yieldparam bytes [String] bytes read (BINARY String, 1..{CHUNK_SIZE}):
+    #   they can contain NUL, control characters and UTF-8 characters split
+    #   between two calls; {Plane#putstr} rejects them, so clean them first (see
+    #   the example of the class)
+    # @raise [ArgumentError] if the data block is missing, if both the block and
+    #   on_data: are given, if io is closed
+    # @raise [TypeError] if plane is not a Plane, io is not an IO, follow is not
+    #   a Boolean, on_data:/on_done: do not respond to call
+    # @raise [ClosedError] if the plane is closed
+    # @raise [ThreadError] if the thread cannot be created
     def initialize(plane, io, follow: false, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
-      raise TypeError, "io deve essere un IO, non #{Util.class_name(io)}" unless IO === io
-      raise ArgumentError, "io è chiuso" if io.closed?
+      raise TypeError, "io must be an IO, not #{Util.class_name(io)}" unless IO === io
+      raise ArgumentError, "io is closed" if io.closed?
 
       start!(plane, io, Util.bool!(follow, "follow"), callbacks)
     end
 
-    # Puntatore C del piano (+ncplane*+): l'FdPlane è Ruby puro e non ha un
-    # oggetto C proprio. Serve al controllo di chiusura.
+    # C pointer of the plane (+ncplane*+): the FdPlane is pure Ruby and has no C
+    # object of its own. The check for a closed object needs it.
     #
     # @return [::FFI::Pointer]
-    # @raise [ClosedError] se l'FdPlane è chiuso
+    # @raise [ClosedError] if the FdPlane is closed
     def to_ptr = super
 
-    # @return [Boolean] true quando la lettura è terminata da sola: fine file
-    #   senza follow, errore di lettura o eccezione nel blocco (in questo caso
-    #   {#close} la rilancia)
-    # @raise [ClosedError] se l'FdPlane è chiuso
+    # @return [Boolean] true when the reading has ended by itself: end of the
+    #   file without follow, read error or exception in the block (in this case
+    #   {#close} raises it again)
+    # @raise [ClosedError] if the FdPlane is closed
     def done?
       to_ptr
       !@thread.alive?
     end
 
-    # Ferma la lettura e chiude io (Ruby puro: sostituisce
-    # +ncfdplane_destroy+). Il thread viene fermato anche se aspetta dati; se
-    # è dentro il blocco, il blocco viene interrotto alla sua prima attesa
-    # (sleep, IO, Queue, ...) o finisce, e close lo attende: un blocco che
-    # calcola senza fine non si ferma, e un +IO#readpartial+/+sysread+ del
-    # blocco iniziato dopo la richiesta di chiusura aspetta i suoi dati (limite
-    # di Ruby 4.0: usa +wait_readable+). Durante l'attesa l'oggetto non è
-    # ancora chiuso: il blocco in corso può usare +plane+ fino alla fine.
-    # Chiamato dal blocco stesso non attende (il thread esce dopo il blocco).
-    # Non distrugge il piano. Idempotente.
+    # Stops the reading and closes io (pure Ruby: replaces +ncfdplane_destroy+).
+    # The thread is stopped even if it is waiting for data; if it is inside the
+    # block, the block is interrupted at its first wait (sleep, IO, Queue, ...)
+    # or finishes, and close waits for it: a block that computes without end
+    # does not stop, and an +IO#readpartial+ or +sysread+ that the block starts
+    # after the close request waits for its data (limit of Ruby 4.0: use
+    # +wait_readable+). During the wait the object is not closed yet: the block
+    # in progress can use +plane+ until the end. When it is called from the
+    # block itself it does not wait (the thread exits after the block). It does
+    # not destroy the plane. Idempotent.
     #
     # @return [nil]
-    # @raise [Exception] la prima eccezione sollevata dal blocco o da on_done:
-    #   (una volta sola: le chiamate successive restituiscono nil)
+    # @raise [Exception] the first exception raised by the block or by on_done:
+    #   (only once: later calls return nil)
     def close
       return @result if @closed || @stopping
 
-      @stopping = true # ferma la lettura; @closed solo dopo il blocco in corso, che usa ancora l'oggetto
+      @stopping = true # stops the reading; @closed only after the block in progress, which still uses the object
       begin
         @result = shutdown
       ensure
@@ -179,34 +176,34 @@ module Notcurses
       @result
     end
     alias_method :destroy, :close
-    # @api private: close non distrugge il piano, quindi non si rinvia mai (vedi Widget#close_now)
+    # @api private: close does not destroy the plane, so it is never deferred (see Widget#close_now)
     alias_method :close_now, :close
 
     private
 
-    # Il blocco dei dati (o on_data:) e on_done:, controllati.
+    # The data block (or on_data:) and on_done:, checked.
     # @return [Array(#call, #call)]
     def callbacks!(on_data, on_done, block)
-      raise ArgumentError, "passa il blocco dei dati oppure on_data:, non entrambi" if on_data && block
+      raise ArgumentError, "pass the data block or on_data:, not both" if on_data && block
 
       data = on_data || block
-      raise ArgumentError, "serve un blocco per i dati (oppure on_data:)" if NilClass === data
-      raise TypeError, "on_data: deve rispondere a call, non #{Util.class_name(data)}" unless data.respond_to?(:call)
+      raise ArgumentError, "a block for the data is required (or on_data:)" if NilClass === data
+      raise TypeError, "on_data: must be an object that responds to call, not #{Util.class_name(data)}" unless data.respond_to?(:call)
       unless NilClass === on_done || on_done.respond_to?(:call)
-        raise TypeError, "on_done: deve rispondere a call, non #{Util.class_name(on_done)}"
+        raise TypeError, "on_done: must be an object that responds to call, not #{Util.class_name(on_done)}"
       end
 
       [data, on_done]
     end
 
-    # Registra l'oggetto nel contesto e avvia il thread di lettura.
+    # Registers the object in the context and starts the reading thread.
     def start!(plane, io, follow, (on_data, on_done))
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+      raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
-      # lo scrolling sul puntatore di Util.ptr_of: plane.scrolling= chiamerebbe to_ptr del piano ricevuto (ICH-789)
+      # the scrolling on the pointer of Util.ptr_of: plane.scrolling= would call to_ptr of the received plane (ICH-789)
       Guard.run do
         ptr = Util.ptr_of(plane, Plane, "plane")
-        FFI.ncplane_set_scrolling(ptr, 1) # 1 = true, come ncfdplane_create (fd.c:108)
+        FFI.ncplane_set_scrolling(ptr, 1) # 1 = true, like ncfdplane_create (fd.c:108)
       end
       @io = io
       @follow = follow
@@ -226,12 +223,12 @@ module Notcurses
       @thread.name = self.class.name
     end
 
-    # Corpo del thread. Il kill di {#close} arriva subito durante le attese
-    # del wrapper (:immediate), e dentro il blocco solo alle attese del blocco
-    # (:on_blocking): non fra due chiamate C qualsiasi del wrapper, che
-    # lascerebbe il suo stato incoerente con il C. Per Ruby sono attese anche
-    # le chiamate che rilasciano il GVL e i controlli del testo (vedi il
-    # commento della classe).
+    # Body of the thread. The kill of {#close} arrives at once during the waits
+    # of the wrapper (:immediate), and inside the block only at the waits of the
+    # block (:on_blocking): not between any two C calls of the wrapper, because
+    # that would leave its state inconsistent with the C code. For Ruby, the
+    # calls that release the GVL and the checks of the text are waits too (see
+    # the comment of the class).
     def run
       Thread.handle_interrupt(Object => :on_blocking) do
         Util.guard(@errors, nil) do
@@ -241,7 +238,8 @@ module Notcurses
       end
     end
 
-    # @return [Exception, nil] errore di lettura, o nil a fine file o dopo close
+    # @return [Exception, nil] read error, or nil at the end of the file or
+    #   after close
     def read_loop
       until @stopping
         data = read_chunk
@@ -270,11 +268,11 @@ module Notcurses
       e
     end
 
-    # Fine della lettura (nel thread di lettura).
+    # End of the reading (in the reading thread).
     def finish(error) = @on_done&.call(self, error)
 
-    # Ferma il thread e chiude io.
-    # @return [nil] il valore di {#close}
+    # Stops the thread and closes io.
+    # @return [nil] the value of {#close}
     def shutdown
       stop_reader
       @io.close
@@ -282,7 +280,7 @@ module Notcurses
     end
 
     def stop_reader
-      return if Thread.current.equal?(@thread) # close dal blocco: il thread esce dopo il blocco
+      return if Thread.current.equal?(@thread) # close from the block: the thread exits after the block
 
       @thread.kill
       @thread.join

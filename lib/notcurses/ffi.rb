@@ -1,17 +1,15 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require "ffi"
 
 module Notcurses
-  # Layer FFI raw: mappatura 1:1 dell'API C di notcurses (Fase 1).
+  # Raw FFI layer: a 1:1 mapping of the notcurses C API (Phase 1).
   module FFI
     extend ::FFI::Library
 
-    # libnotcurses esporta solo notcurses_init/ncdirect_init: il resto dell'API
-    # vive in libnotcurses-core. libc serve per fopen/fclose e per le
-    # reimplementazioni delle funzioni static inline; free viene da
+    # libnotcurses exports only notcurses_init/ncdirect_init: the rest of the
+    # API is in libnotcurses-core. libc is needed for fopen/fclose and for the
+    # reimplementations of the static inline functions; free comes from
     # libnotcurses-core (ncpalette_free, functions.rb).
     ffi_lib ["notcurses", "libnotcurses.so", "libnotcurses.dylib",
       "libnotcurses.so.3", "libnotcurses.3.dylib"],

@@ -1,24 +1,21 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
-# Applicazione di benchmark/ractor/run.rb (studio ICH-601), in un processo
-# figlio: la avvia run.rb, non si esegue a mano.
+# Application of benchmark/ractor/run.rb (study ICH-601), in a child process:
+# run.rb starts it, it is not meant to be run by hand.
 #
-#   ruby -Ilib benchmark/ractor/app.rb MODELLO CARICO TTY
+#   ruby -Ilib benchmark/ractor/app.rb MODEL LOAD TTY
 #
-# Il tasto g avvia JOBS job del CARICO (Segment, PlotData, Pixels di
-# jobs.rb). MODELLO: inline (i job girano nell'handler, come oggi), thread
-# (un Thread per job, il risultato al ciclo con post) o ractor
-# (App#background, lib/notcurses/ui/job.rb). Ogni risultato aggiorna lo
-# schermo: una riga di testo e, con Pixels, l'immagine con Visual.blit_rgba.
-# All'uscita di run i job ancora al lavoro ricevono cancel: il risultato si
-# scarta, e run non li attende. Il tasto a
-# registra l'ora d'arrivo (latenza dei tasti durante il calcolo), q ferma.
-# Il processo diventa leader di sessione e prende TTY come terminale di
-# controllo. fd 3: righe per run.rb ("ready", "go T", "done", "result
-# JSON"). stderr: lo legge run.rb, che conta i byte scritti (sullo schermo,
-# in un'applicazione vera).
+# The g key starts JOBS jobs of the workload LOAD (Segment, PlotData, Pixels of
+# jobs.rb). MODEL: inline (the jobs run in the handler, as today), thread (one
+# Thread per job, the result goes to the loop with post) or ractor
+# (App#background, lib/notcurses/ui/job.rb). Each result updates the screen: a
+# line of text and, with Pixels, the image with Visual.blit_rgba. When run
+# exits, the jobs that are still at work receive cancel: the result is
+# discarded, and run does not wait for them. The a key records the time of
+# arrival (latency of the keys during the computation), q stops. The process
+# becomes a session leader and takes TTY as its controlling terminal. fd 3:
+# lines for run.rb ("ready", "go T", "done", "result JSON"). stderr: run.rb
+# reads it, and counts the bytes written (on the screen, in a real application).
 
 require "json"
 require "notcurses"
@@ -56,8 +53,8 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
       data, rows, cols = value
       Notcurses::Visual.blit_rgba(data, plane: image, rows: rows, cols: cols, scale: :stretch)
       "#{cols}x#{rows} px"
-    when "Jobs::PlotData" then "#{value.size} campioni, ultimo #{value.last.round(2)}"
-    else "#{value} grapheme"
+    when "Jobs::PlotData" then "#{value.size} samples, last #{value.last.round(2)}"
+    else "#{value} graphemes"
     end
     nc.stdplane.putstr("#{done}/#{JOBS} #{text}".ljust(60), y: 0, x: 0)
     next unless done == JOBS
@@ -77,7 +74,7 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
         JOBS.times { show.call(job.call(*args)) }
       when "thread"
         JOBS.times do
-          Thread.new do # rubocop:disable ThreadSafety/NewThread -- il modello misurato
+          Thread.new do # rubocop:disable ThreadSafety/NewThread -- the measured model
             value = job.call(*args)
             app.post { show.call(value) }
           end

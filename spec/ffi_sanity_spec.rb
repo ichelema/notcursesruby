@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 require "rspec"
 require "notcurses/ffi"
 require "fileutils"
@@ -27,7 +25,7 @@ RSpec.describe Notcurses::FFI do
   end
 
   it "can init and stop without crash" do
-    # usa /dev/null come output per evitare di prendere il terminale
+    # uses /dev/null as the output, so that it does not take the terminal
     opts = Notcurses::FFI::NotcursesOptions.new
     fp = Notcurses::FFI.fopen("/dev/null", "w")
     nc = Notcurses::FFI.notcurses_init(opts, fp)
@@ -37,15 +35,15 @@ RSpec.describe Notcurses::FFI do
     Notcurses::FFI.fclose(fp)
   end
 
-  # Su FreeBSD, NetBSD, OpenBSD e Linux i386/ppc64/riscv64/s390x il types.conf
-  # di ffi non ha wchar_t e uintmax_t. Una copia della gem ffi senza le due
-  # typedef simula quelle piattaforme in un processo figlio.
+  # On FreeBSD, NetBSD, OpenBSD and Linux i386/ppc64/riscv64/s390x the
+  # types.conf of ffi has no wchar_t and uintmax_t. A copy of the ffi gem
+  # without the two typedefs simulates those platforms in a child process.
   it "works when the ffi types.conf has no wchar_t and uintmax_t" do
     Dir.mktmpdir do |dir|
       FileUtils.cp_r(File.join(Gem.loaded_specs["ffi"].full_gem_path, "lib"), dir)
       conf = File.join(dir, "lib", "ffi", "platform", FFI::Platform::NAME, "types.conf")
       File.write(conf, File.readlines(conf).grep_v(/^rbx\.platform\.typedef\.(wchar_t|uintmax_t) /).join)
-      ffi_c_dir = File.dirname($LOADED_FEATURES.grep(/ffi_c\./).first) # anche con una gem ffi compilata da sorgente
+      ffi_c_dir = File.dirname($LOADED_FEATURES.grep(/ffi_c\./).first) # also with an ffi gem compiled from source
       script = <<~RUBY
         require 'notcurses'
         raise 'wcwidth' unless Notcurses::FFI.wcwidth(0x4e00) == 2
@@ -70,13 +68,14 @@ RSpec.describe Notcurses::FFI do
     end
   end
 
-  # ICH-483: FFI.free libera con l'allocatore del processo, anche quello di
-  # LD_PRELOAD, la memoria di strdup (ncwcsrtombs, e quindi ncplane_putwegc) e
-  # quella allocata da notcurses (ncplane_contents). La stringa di 2000 byte fa
-  # terminare la free di glibc già alla prima chiamata: sotto i 1032 byte glibc
-  # mette il blocco nella tcache senza controlli, e l'abort dipende dall'heap.
-  it "FFI.free libera la memoria del C anche con un allocatore in LD_PRELOAD" do
-    skip "serve libc_malloc_debug di glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
+  # ICH-483: FFI.free frees with the allocator of the process, also the one of
+  # LD_PRELOAD, the memory of strdup (ncwcsrtombs, and therefore
+  # ncplane_putwegc) and the memory allocated by notcurses (ncplane_contents).
+  # The string of 2000 bytes makes the free of glibc abort at the first call:
+  # below 1032 bytes glibc puts the block in the tcache without checks, and the
+  # abort depends on the heap.
+  it "FFI.free frees the memory of the C code also with an allocator in LD_PRELOAD" do
+    skip "needs libc_malloc_debug from glibc" unless File.exist?(NcHelpers::MALLOC_DEBUG)
     script = <<~'RUBY'
       require 'notcurses'
       F = Notcurses::FFI
@@ -97,8 +96,8 @@ RSpec.describe Notcurses::FFI do
           rc = F.ncplane_putwegc(plane, kan, sbytes)
           raise "putwegc: #{rc}" unless rc == 2
         end
-        # free dirette di blocchi oltre i 1032 byte: falliscono anche se putwegc
-        # liberasse per un'altra via
+        # direct frees of blocks above 1032 bytes: they fail even if putwegc
+        # freed the memory in another way
         20.times { F.free(F.ncwcsrtombs(long)) }
         full = nc.stdplane.create_child(rows: 30, cols: 80).to_ptr
         30.times { |y| F.ncplane_putstr_yx(full, y, 0, 'x' * 80) }

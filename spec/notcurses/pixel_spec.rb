@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
@@ -7,7 +5,7 @@ require_relative "../support/nc_helpers"
 RSpec.describe Notcurses::Pixel do
   let(:ffi) { Notcurses::FFI }
 
-  it ".rgb costruisce un pixel opaco come ncpixel" do
+  it ".rgb builds an opaque pixel like ncpixel" do
     px = described_class.rgb(255, 128, 0)
     expect(px.value).to eq(ffi.ncpixel(255, 128, 0))
     expect(px.to_a).to eq([255, 128, 0, 255])
@@ -15,18 +13,18 @@ RSpec.describe Notcurses::Pixel do
     expect(px).to be_frozen
   end
 
-  it ".rgba imposta anche l'alpha" do
+  it ".rgba also sets the alpha" do
     expect(described_class.rgba(1, 2, 3, 4).to_a).to eq([1, 2, 3, 4])
   end
 
-  it "il layout in memoria è R, G, B, A" do
+  it "the layout in memory is R, G, B, A" do
     px = described_class.rgba(0x11, 0x22, 0x33, 0x44)
     buf = ::FFI::MemoryPointer.new(:uint32)
     buf.write_uint32(px.value)
     expect(buf.read_bytes(4).bytes).to eq([0x11, 0x22, 0x33, 0x44])
   end
 
-  it "i metodi with_* restituiscono nuovi pixel" do
+  it "the with_* methods return new pixels" do
     px = described_class.rgb(10, 20, 30)
     expect(px.with_r(1).to_a).to eq([1, 20, 30, 255])
     expect(px.with_g(2).to_a).to eq([10, 2, 30, 255])
@@ -36,7 +34,7 @@ RSpec.describe Notcurses::Pixel do
     expect(px.to_a).to eq([10, 20, 30, 255])
   end
 
-  it "valida i componenti" do
+  it "validates the components" do
     expect { described_class.rgb(256, 0, 0) }.to raise_error(ArgumentError)
     expect { described_class.rgb(0, 0, -1) }.to raise_error(ArgumentError)
     expect { described_class.rgb(0, 0.5, 0) }.to raise_error(TypeError)
@@ -44,14 +42,14 @@ RSpec.describe Notcurses::Pixel do
     expect { described_class.new(value: 0x1_0000_0000) }.to raise_error(ArgumentError)
   end
 
-  it "uguaglianza e hash per valore" do
+  it "equality and hash by value" do
     expect(described_class.rgb(1, 2, 3)).to eq(described_class.rgb(1, 2, 3))
     expect(described_class.rgb(1, 2, 3).hash).to eq(described_class.rgb(1, 2, 3).hash)
     expect(described_class.rgb(1, 2, 3)).not_to eq(described_class.rgb(1, 2, 4))
   end
 
-  # finding 6 della review della PR #98 (ICH-789): == chiedeva is_a? e value all'argomento
-  it "== rifiuta un oggetto che si dichiara Pixel senza chiamarne i metodi (ICH-789)" do
+  # finding 6 of the review of PR #98 (ICH-789): == asked the argument for is_a? and value
+  it "== rejects an object that claims to be a Pixel without calling its methods (ICH-789)" do
     liar = NcHelpers::Hostile.new(is_a?: true, value: described_class.rgb(1, 2, 3).value)
     expect(described_class.rgb(1, 2, 3) == liar).to be(false)
     expect(liar.calls).to be_empty

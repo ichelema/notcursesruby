@@ -1,52 +1,49 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
-# Applicazione di benchmark/gvl/run.rb (studio ICH-602), in un processo
-# figlio: la avvia run.rb, non si esegue a mano.
+# Application of benchmark/gvl/run.rb (study ICH-602), in a child process:
+# run.rb starts it, it is not meant to be run by hand.
 #
-#   ruby -Ilib benchmark/gvl/app.rb OPERAZIONE MODO TTY
+#   ruby -Ilib benchmark/gvl/app.rb OPERATION MODE TTY
 #   ruby -Ilib benchmark/gvl/app.rb list
 #
-# OPERAZIONE: una chiave di OPS (list le stampa una per riga ed esce). MODO:
-# today (Context.new con release_gvl: false, il comportamento di prima di
-# ICH-609: la funzione C tiene il GVL), blocking (come today, e prima
-# dell'init ridichiara le funzioni C dell'operazione con blocking: true, solo
-# in questo processo e senza protezioni: per confronto) o gate (release_gvl:
-# true, il default: la porta esclusiva di lib/notcurses/guard.rb). La porta
-# copre render, refresh, scrollup e scrollup_child, e le scritture di Direct
-# oltre Direct::LONG_WRITE byte (ICH-612: Direct.new con release_gvl: come
-# Context; nel modo gate il testo va sul fd da Ruby, non da ncdirect_putstr);
-# per le altre operazioni il modo gate resta nella tabella e misura lo stesso
-# percorso di today: la riga mostra che la porta non lo
-# copre. Il processo diventa leader di sessione e prende TTY come terminale
-# di controllo. fd 3: righe per run.rb
-# ("ready", "rep JSON"); fd 4: righe "go" da run.rb, una prima di ogni
-# ripetizione e una per chiudere. REPS e WARMUP: ripetizioni; TIMEOUT_S:
-# scadenza di ogni attesa.
+# OPERATION: a key of OPS (list prints them one per line and exits). MODE: today
+# (Context.new with release_gvl: false, the behavior from before ICH-609: the C
+# function holds the GVL), blocking (like today, and before the init it
+# redeclares the C functions of the operation with blocking: true, only in this
+# process and without protections: for comparison) or gate (release_gvl: true,
+# the default: the exclusive gate of lib/notcurses/guard.rb). The gate covers
+# render, refresh, scrollup and scrollup_child, and the writes of Direct beyond
+# Direct::LONG_WRITE bytes (ICH-612: Direct.new with release_gvl: like Context;
+# in the gate mode the text goes to the fd from Ruby, not from ncdirect_putstr);
+# for the other operations the gate mode stays in the table and measures the
+# same path as today: the row shows that the gate does not cover it. The process
+# becomes a session leader and takes TTY as its controlling terminal. fd 3:
+# lines for run.rb ("ready", "rep JSON"); fd 4: "go" lines from run.rb, one
+# before each repetition and one to close. REPS and WARMUP: repetitions;
+# TIMEOUT_S: deadline of each wait.
 #
-# Un thread «ticker» fa sleep 0.001 in un ciclo e tiene la pausa più lunga
-# fra due tick: con la funzione C che tiene il GVL il ticker resta fermo per
-# tutta la scrittura sul terminale.
+# A "ticker" thread does sleep 0.001 in a loop and keeps the longest pause
+# between two ticks: with the C function that holds the GVL the ticker stays
+# stopped for the whole write on the terminal.
 #
-# Come si controlla che la ridichiarazione sia attiva: il percorso del
-# wrapper chiama le funzioni come metodi del modulo Notcurses::FFI (per
-# esempio Context#render → FFI.ncpile_rasterize, con release_gvl: false), e
-# attach_function ridefinisce quei metodi. Il controllo è la misura: con un
-# terminale a 100 KB/s, nel modo today la pausa del ticker è circa la durata
-# dell'operazione, nei modi blocking e gate scende a pochi ms mentre la
-# durata resta la stessa. In più nel modo blocking il figlio controlla che
-# attached_functions contenga una funzione nuova (non quella di lib/).
+# How to check that the redeclaration is active: the path of the wrapper calls
+# the functions as methods of the module Notcurses::FFI (for example
+# Context#render → FFI.ncpile_rasterize, with release_gvl: false), and
+# attach_function redefines those methods. The check is the measurement: with a
+# terminal at 100 KB/s, in the today mode the pause of the ticker is about the
+# duration of the operation, in the blocking and gate modes it drops to a few ms
+# while the duration stays the same. In addition, in the blocking mode the child
+# checks that attached_functions contains a new function (not the one of lib/).
 
 require "json"
 require "notcurses"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 
 def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-# Riempie tutto lo stdplane con il carattere della ripetizione i: ogni cella
-# cambia rispetto alla ripetizione prima (200x60 celle, circa 12 KB a frame).
+# Fills the whole stdplane with the character of repetition i: each cell changes
+# from the previous repetition (200x60 cells, about 12 KB per frame).
 def fill(nc, i)
   plane = nc.stdplane
   rows, cols = plane.dims
@@ -54,11 +51,11 @@ def fill(nc, i)
   rows.times { |y| plane.putstr(line, y: y, x: 0) }
 end
 
-# bytes byte di righe da 199 caratteri più "\n", con il carattere della
-# ripetizione i (l'ultima riga può restare a metà).
+# bytes bytes of lines of 199 characters plus "\n", with the character of
+# repetition i (the last line can be incomplete).
 def direct_text(i, bytes) = (((("a".ord + (i % 26)).chr * 199) + "\n") * ((bytes / 200) + 1)).byteslice(0, bytes)
 
-# putstr e flush di Direct, con la durata di ognuno.
+# putstr and flush of Direct, with the duration of each.
 def direct_write(d, text)
   t0 = now
   d.putstr(text)
@@ -67,12 +64,12 @@ def direct_write(d, text)
   {putstr: t1 - t0, flush: now - t1}
 end
 
-# RELEASE_GVL è definita dopo la lettura di ARGV.
+# RELEASE_GVL is defined after ARGV has been read.
 def open_context(tty)
   Notcurses::Context.new(output: tty, termtype: "xterm-256color", suppress_banners: true, release_gvl: RELEASE_GVL)
 end
 
-# Uno stdplane che scorre, riempito e già disegnato.
+# A scrolling stdplane, filled and already drawn.
 def open_scrolling(tty)
   nc = open_context(tty)
   nc.stdplane.scrolling = true
@@ -81,7 +78,7 @@ def open_scrolling(tty)
   nc
 end
 
-# Il contesto e il figlio dello stdplane che scrollup_child fa risalire.
+# The context and the child of the stdplane that scrollup_child moves up.
 Scroller = Struct.new(:nc, :child) do
   def close
     child.close
@@ -89,17 +86,17 @@ Scroller = Struct.new(:nc, :child) do
   end
 end
 
-# Il figlio di scrollup_child sporge di CHILD_OUT righe sotto lo stdplane.
+# The child of scrollup_child sticks out by CHILD_OUT rows below the stdplane.
 CHILD_ROWS = 4
 CHILD_OUT = 2
 
 def child_y(nc) = nc.stdplane.dims[0] - CHILD_ROWS + CHILD_OUT
 
-# Operazioni misurate. blocking: le funzioni C da ridichiarare con
-# blocking: true (la firma resta quella di lib/notcurses/ffi/functions.rb);
-# setup: apre la risorsa (ha close); prep: prepara la ripetizione i fuori
-# dalla misura e restituisce l'argomento di run; run: l'operazione misurata,
-# restituisce nil o le durate in secondi delle sue parti.
+# Measured operations. blocking: the C functions to redeclare with blocking:
+# true (the signature stays the one of lib/notcurses/ffi/functions.rb); setup:
+# opens the resource (it has close); prep: prepares repetition i outside the
+# measurement and returns the argument of run; run: the measured operation,
+# returns nil or the durations in seconds of its parts.
 OPS = {
   "render" => {
     blocking: %i[ncpile_rasterize],
@@ -124,9 +121,9 @@ OPS = {
       nil
     end
   },
-  # Percorso A2: sullo stdplane ncplane_scrollup fa notcurses_render dentro
-  # il C (notcurses.c:1810-1811). prep riempie senza render, così il render
-  # dello scroll riscrive tutte le righe.
+  # Path A2: on the stdplane ncplane_scrollup does notcurses_render inside the C
+  # code (notcurses.c:1810-1811). prep fills without a render, so the render of
+  # the scroll rewrites all the rows.
   "scrollup" => {
     blocking: %i[ncplane_scrollup],
     setup: ->(tty) { open_scrolling(tty) },
@@ -136,12 +133,12 @@ OPS = {
       nil
     end
   },
-  # Percorso A2: ncplane_scrollup_child chiama ncplane_scrollup nel C
-  # (notcurses.c:1835), quindi anche il render. Il figlio sporge sotto lo
-  # stdplane e sale con lo scroll: prep lo riporta giù, riempie lo stdplane e
-  # riscrive il figlio con un carattere nuovo. Con il figlio che non cambia il
-  # frame scende a circa 12 KB e a volte entra tutto nel buffer del pty
-  # senza aspettare il lettore.
+  # Path A2: ncplane_scrollup_child calls ncplane_scrollup in the C code
+  # (notcurses.c:1835), and therefore also the render. The child sticks out
+  # below the stdplane and moves up with the scroll: prep brings it back down,
+  # fills the stdplane and rewrites the child with a new character. With a child
+  # that does not change the frame drops to about 12 KB and sometimes fits
+  # entirely in the buffer of the pty without waiting for the reader.
   "scrollup_child" => {
     blocking: %i[ncplane_scrollup_child],
     setup: lambda do |tty|
@@ -162,27 +159,28 @@ OPS = {
   "direct_putstr" => {
     blocking: %i[ncdirect_putstr ncdirect_flush],
     setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color", release_gvl: RELEASE_GVL) },
-    # 60 righe di 199 caratteri e "\n": 12000 byte
+    # 60 lines of 199 characters and "\n": 12000 bytes
     prep: ->(_d, i) { direct_text(i, 12_000) },
     run: ->(d, text) { direct_write(d, text) }
   },
-  # Direct lascia il terminale cooked (OPOST): una write di 12 KB entra nel
-  # buffer del pty senza aspettare il lettore, 64 KB no. Con REPS=30 aggiunge
-  # circa un minuto alla run (0,7 s a ripetizione a 100 KB/s).
+  # Direct leaves the terminal cooked (OPOST): a write of 12 KB fits in the
+  # buffer of the pty without waiting for the reader, one of 64 KB does not.
+  # With REPS=30 it adds about one minute to the run (0.7 s per repetition at
+  # 100 KB/s).
   "direct_putstr_64k" => {
     blocking: %i[ncdirect_putstr ncdirect_flush],
     setup: ->(tty) { Notcurses::Direct.new(output: tty, termtype: "xterm-256color", release_gvl: RELEASE_GVL) },
     prep: ->(_d, i) { direct_text(i, 65_536) },
     run: ->(d, text) { direct_write(d, text) }
   },
-  # Percorso A3: su uno stdplane che scorre, l'a capo fa notcurses_render
-  # dentro ncplane_put (notcurses.c:1981-1984). Plane#putstr scrive con
-  # FFI.ncplane_putstr_yx, reimplementata in Ruby (inline_reimpl.rb), che
-  # chiama la funzione C ncplane_putegc_yx per ogni EGC: il frame lo scrive
-  # la ncplane_putegc_yx dell'"\n", ed è lei da ridichiarare. Prima
-  # sync_scrolling_stdplane! fa ncpile_render, che non scrive sul terminale.
-  # prep riempie senza render (200 colonne da x = 0 non vanno a capo), così
-  # il render dello scroll riscrive tutte le righe.
+  # Path A3: on a scrolling stdplane, the newline does notcurses_render inside
+  # ncplane_put (notcurses.c:1981-1984). Plane#putstr writes with
+  # FFI.ncplane_putstr_yx, reimplemented in Ruby (inline_reimpl.rb), which calls
+  # the C function ncplane_putegc_yx for each EGC: the ncplane_putegc_yx of the
+  # "\n" writes the frame, and it is the one to redeclare. Before that,
+  # sync_scrolling_stdplane! does ncpile_render, which does not write on the
+  # terminal. prep fills without a render (200 columns from x = 0 do not wrap),
+  # so the render of the scroll rewrites all the rows.
   "scroll_putstr" => {
     blocking: %i[ncplane_putegc_yx],
     setup: ->(tty) { open_scrolling(tty) },
@@ -192,17 +190,17 @@ OPS = {
       nil
     end
   },
-  # Percorso B: una escape piccola subito dopo un frame grande. prep finisce
-  # quando il kernel ha preso tutti i byte del frame, ma il buffer del pty ha
-  # ancora spazio per qualche escape: la misura dà 0,1 ms, cioè dice che una
-  # escape dopo un frame non aspetta, non che una escape non aspetta mai. Con
-  # il buffer pieno anche le escape brevi aspettano il lettore (blocking_write,
-  # fbuf.h:302-329): lo prova il fatto 15 di facts.rb.
+  # Path B: a small escape right after a large frame. prep ends when the kernel
+  # has taken all the bytes of the frame, but the buffer of the pty still has
+  # room for a few escapes: the measurement gives 0.1 ms, that is, it says that
+  # an escape after a frame does not wait, not that an escape never waits. With
+  # the buffer full the short escapes also wait for the reader (blocking_write,
+  # fbuf.h:302-329): fact 15 of facts.rb proves it.
   "cursor_after_render" => {
     blocking: %i[notcurses_cursor_enable],
     setup: ->(tty) { open_context(tty) },
     prep: lambda do |nc, i|
-      nc.cursor_disable # cursor_enable alla stessa posizione non scrive niente (render.c:1747)
+      nc.cursor_disable # cursor_enable at the same position writes nothing (render.c:1747)
       fill(nc, i)
       nc.render
     end,
@@ -211,7 +209,7 @@ OPS = {
       nil
     end
   },
-  # Percorso C: come cursor_after_render, con l'escape del mouse.
+  # Path C: like cursor_after_render, with the escape of the mouse.
   "mice_after_render" => {
     blocking: %i[notcurses_mice_enable],
     setup: ->(tty) { open_context(tty) },
@@ -234,7 +232,7 @@ end
 
 op_name, mode, tty_path = ARGV
 op = OPS.fetch(op_name)
-abort "modo sconosciuto: #{mode}" unless %w[today blocking gate].include?(mode)
+abort "unknown mode: #{mode}" unless %w[today blocking gate].include?(mode)
 
 RELEASE_GVL = mode == "gate"
 TIOCSCTTY = 0x540E # Linux
@@ -245,7 +243,7 @@ if mode == "blocking"
   op[:blocking].each do |name|
     old = Notcurses::FFI.attached_functions.fetch(name)
     Notcurses::FFI.attach_function(name, old.param_types, old.return_type, blocking: true)
-    raise "#{name}: ridichiarazione non attiva" if Notcurses::FFI.attached_functions.fetch(name).equal?(old)
+    raise "#{name}: redeclaration not active" if Notcurses::FFI.attached_functions.fetch(name).equal?(old)
   end
 end
 
@@ -259,29 +257,29 @@ control = IO.new(4, "r")
 
 last_tick = now
 max_gap = 0.0
-# rubocop:disable ThreadSafety/NewThread -- il thread misurato, accanto alle operazioni
+# rubocop:disable ThreadSafety/NewThread -- the measured thread, next to the operations
 Thread.new do
   loop do
     sleep 0.001
     t = now
     gap = t - last_tick
     max_gap = gap if gap > max_gap
-    last_tick = t # dopo max_gap: chi vede il tick nuovo vede anche la sua pausa
+    last_tick = t # after max_gap: whoever sees the new tick also sees its pause
   end
 end
 # rubocop:enable ThreadSafety/NewThread
 
-# Aspetta un tick del ticker dopo l'istante t: così la pausa che finisce dopo
-# t è già in max_gap.
+# Waits for a tick of the ticker after the instant t: in this way the pause that
+# ends after t is already in max_gap.
 wait_tick = lambda do |t|
   deadline = now + WAIT_S
   sleep 0.0002 until last_tick > t || now > deadline
-  raise "il ticker non gira" unless last_tick > t
+  raise "the ticker does not run" unless last_tick > t
 end
 
 wait_go = lambda do
-  raise "run.rb non risponde" unless control.wait_readable(WAIT_S)
-  raise "run.rb ha chiuso il canale" unless control.gets == "go\n"
+  raise "run.rb does not answer" unless control.wait_readable(WAIT_S)
+  raise "run.rb closed the channel" unless control.gets == "go\n"
 end
 
 res = op[:setup].call(tty_path)
@@ -290,7 +288,8 @@ begin
   REPS.times do |i|
     wait_go.call
     arg = op[:prep].call(res, i)
-    # la pausa del ticker durante prep (Ruby con il GVL) non va nella misura
+    # the pause of the ticker during prep (Ruby with the GVL) must not go into
+    # the measurement
     wait_tick.call(now)
     max_gap = 0.0
     t0 = now

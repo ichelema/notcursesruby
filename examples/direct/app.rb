@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/direct.h
 # frozen_string_literal: true
 
 # Manual test of Notcurses::Direct on a real terminal:

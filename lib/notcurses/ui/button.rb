@@ -1,43 +1,41 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Pulsante: l'etichetta su una riga colorata, con 3 spazi per lato (meno in
-    # un piano stretto), al centro del piano; il resto del piano mostra lo
-    # sfondo del contenitore. Invio, Spazio (senza Ctrl e Alt) o un clic con
-    # BUTTON1 chiamano il blocco; un drag non ripete il clic (vedi {App}). Con
-    # il focus usa focused_channels e sottolinea l'etichetta.
+    # Button: the label on a colored row, with 3 spaces on each side (fewer in a
+    # narrow plane), at the center of the plane; the rest of the plane shows the
+    # background of the container. Enter, Space (without Ctrl and Alt) or a
+    # click with BUTTON1 calls the block; a drag does not repeat the click (see
+    # {App}). With the focus it uses focused_channels and underlines the label.
     #
     # @example
-    #   Notcurses::UI::Button.new(app.root, 'Esci', size: 3) { app.stop }
+    #   Notcurses::UI::Button.new(app.root, 'Exit', size: 3) { app.stop }
     class Button
       include Component
 
-      # Colori senza il focus: crema su grigio.
+      # Colors without the focus: cream on gray.
       CHANNELS = Channels.rgb(0xff, 0xf7, 0xdb, 0x88, 0x8b, 0x7e)
 
-      # Colori con il focus: crema su rosa.
+      # Colors with the focus: cream on pink.
       ACTIVE_CHANNELS = Channels.rgb(0xff, 0xf7, 0xdb, 0xf2, 0x5d, 0x94)
 
-      # @return [String] etichetta
+      # @return [String] label
       attr_reader :label
 
-      # @param parent [Container] contenitore
-      # @param label [String] etichetta, una riga (le regole di {Label})
-      # @param channels [Channels, Integer] colori senza il focus
-      # @param focused_channels [Channels, Integer] colori con il focus
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @yieldparam button [Button] il pulsante
-      # @raise [ArgumentError] senza blocco, con un'etichetta non ammessa, con
-      #   size e weight insieme, se channels o focused_channels hanno lo
-      #   sfondo con alpha :highcontrast
-      # @raise [TypeError] se un argomento ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore è chiuso
+      # @param parent [Container] container
+      # @param label [String] label, one line (the rules of {Label})
+      # @param channels [Channels, Integer] colors without the focus
+      # @param focused_channels [Channels, Integer] colors with the focus
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @yieldparam button [Button] the button
+      # @raise [ArgumentError] without a block, with a label that is not
+      #   allowed, with size and weight together, if channels or
+      #   focused_channels have the background with alpha :highcontrast
+      # @raise [TypeError] if an argument has the wrong type
+      # @raise [ClosedError] if the container is closed
       def initialize(parent, label, channels: CHANNELS, focused_channels: ACTIVE_CHANNELS, size: nil, weight: nil, &block)
-        raise ArgumentError, "Button: serve un blocco" unless block
+        raise ArgumentError, "Button: a block is required" unless block
 
         @label = Text.check!(label, "label", Text.host(parent))
         @channels = Util.plane_channels_value(channels, "channels")
@@ -46,11 +44,11 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Cambia l'etichetta e ridisegna.
+      # Changes the label and redraws.
       #
-      # @param label [String] come in {#initialize}
-      # @raise [ArgumentError, TypeError] se l'etichetta non è ammessa
-      # @raise [ClosedError] se il componente è chiuso
+      # @param label [String] as in {#initialize}
+      # @raise [ArgumentError, TypeError] if the label is not allowed
+      # @raise [ClosedError] if the component is closed
       def label=(label)
         to_ptr
         @label = Text.check!(label, "label", @plane)
@@ -60,13 +58,13 @@ module Notcurses
       # @return [Boolean] true
       def focusable? = true
 
-      # Invio, Spazio o un clic con BUTTON1 chiamano il blocco. Durante un
-      # drag {App} offre le pressioni ripetute a {#offer_drag}, non a questo
-      # metodo: il blocco scatta una volta.
+      # Enter, Space or a click with BUTTON1 calls the block. During a drag
+      # {App} offers the repeated presses to {#offer_drag}, not to this method:
+      # the block runs once.
       #
-      # @param input [Input] l'evento
-      # @return [Boolean] true se l'evento attiva il pulsante
-      # @raise [Exception] l'eccezione del blocco
+      # @param input [Input] the event
+      # @return [Boolean] true if the event activates the button
+      # @raise [Exception] the exception of the block
       def offer_input(input)
         return false if input.release?
 
@@ -92,7 +90,7 @@ module Notcurses
         @plane.styles = 0
         put_text(y, "#{pad}#{@label}#{pad}", align: :center)
         @plane.styles = :underline if focused?
-        put_text(y, @label, align: :center) # solo l'etichetta è sottolineata, non gli spazi
+        put_text(y, @label, align: :center) # only the label is underlined, not the spaces
       end
     end
   end

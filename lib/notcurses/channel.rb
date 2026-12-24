@@ -1,39 +1,37 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Canale colore a 32 bit (+uint32_t+ del C): RGB a 24 bit, oppure indice di
-  # palette, oppure colore di default del terminale, più due bit di alpha.
+  # 32-bit color channel (a C +uint32_t+): 24-bit RGB, or a palette index, or
+  # the default color of the terminal, plus two alpha bits.
   #
-  # Value object immutabile: i metodi +with_*+ restituiscono un nuovo Channel.
-  # Due Channel con lo stesso valore sono uguali (+==+, +eql?+, +hash+).
+  # Immutable value object: the +with_*+ methods return a new Channel. Two
+  # Channel objects with the same value are equal (+==+, +eql?+, +hash+).
   #
   # @example
   #   red = Notcurses::Channel.rgb(255, 0, 0)
   #   red.rgb                       #=> [255, 0, 0]
   #   red.with_alpha(:blend).alpha  #=> :blend
   class Channel
-    # @return [Integer] valore a 32 bit
+    # @return [Integer] 32-bit value
     attr_reader :value
     alias_method :to_i, :value
 
-    # @param value [Integer] valore a 32 bit (0 = colore di default, opaco)
-    # @raise [TypeError] se value non è Integer
-    # @raise [ArgumentError] se value è fuori da 0..0xffffffff
+    # @param value [Integer] 32-bit value (0 = default color, opaque)
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside 0..0xffffffff
     def initialize(value: 0)
       @value = Util.uint32!(value, "value")
       freeze
     end
 
-    # Canale RGB opaco (+NCCHANNEL_INITIALIZER+).
+    # Opaque RGB channel (+NCCHANNEL_INITIALIZER+).
     #
     # @param r [Integer] 0..255
     # @param g [Integer] 0..255
     # @param b [Integer] 0..255
     # @return [Channel]
-    # @raise [TypeError] se un componente non è Integer
-    # @raise [ArgumentError] se un componente è fuori da 0..255
+    # @raise [TypeError] if a component is not an Integer
+    # @raise [ArgumentError] if a component is outside 0..255
     def self.rgb(r, g, b)
       Util.uint8!(r, "r")
       Util.uint8!(g, "g")
@@ -41,31 +39,31 @@ module Notcurses
       new(value: FFI.NCCHANNEL_INITIALIZER(r, g, b))
     end
 
-    # Canale RGB opaco da un valore 0xRRGGBB.
+    # Opaque RGB channel from a 0xRRGGBB value.
     #
     # @param rgb [Integer] 0..0xffffff
     # @return [Channel]
-    # @raise [TypeError, ArgumentError] se rgb non è un Integer in 0..0xffffff
+    # @raise [TypeError, ArgumentError] if rgb is not an Integer in 0..0xffffff
     def self.rgb24(rgb) = new.with_rgb24(rgb)
 
-    # Canale con indice di palette.
+    # Channel with a palette index.
     #
     # @param index [Integer] 0..255
     # @return [Channel]
-    # @raise [TypeError, ArgumentError] se index non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if index is not an Integer in 0..255
     def self.palindex(index) = new.with_palindex(index)
 
-    # Canale con il colore di default del terminale (valore 0).
+    # Channel with the default color of the terminal (value 0).
     # @return [Channel]
     def self.default = new
 
-    # @return [Integer] componente rossa, 0..255 (+ncchannel_r+)
+    # @return [Integer] red component, 0..255 (+ncchannel_r+)
     def r = FFI.ncchannel_r(@value)
 
-    # @return [Integer] componente verde, 0..255 (+ncchannel_g+)
+    # @return [Integer] green component, 0..255 (+ncchannel_g+)
     def g = FFI.ncchannel_g(@value)
 
-    # @return [Integer] componente blu, 0..255 (+ncchannel_b+)
+    # @return [Integer] blue component, 0..255 (+ncchannel_b+)
     def b = FFI.ncchannel_b(@value)
 
     # @return [Array(Integer, Integer, Integer)] [r, g, b] (+ncchannel_rgb8+)
@@ -75,32 +73,34 @@ module Notcurses
       ptrs.map(&:read_uint)
     end
 
-    # @return [Integer] colore come 0xRRGGBB (+ncchannel_rgb+)
+    # @return [Integer] color as 0xRRGGBB (+ncchannel_rgb+)
     def rgb24 = FFI.ncchannel_rgb(@value)
 
-    # @return [Symbol] :opaque, :blend, :transparent o :highcontrast (+ncchannel_alpha+)
+    # @return [Symbol] :opaque, :blend, :transparent or :highcontrast (+ncchannel_alpha+)
     def alpha = Util.alpha_symbol(FFI.ncchannel_alpha(@value))
 
-    # @return [Integer] indice di palette, 0..255; ha senso solo se {#palindex?} (+ncchannel_palindex+)
+    # @return [Integer] palette index, 0..255; meaningful only if {#palindex?} is true (+ncchannel_palindex+)
     def palindex = FFI.ncchannel_palindex(@value)
 
-    # @return [Boolean] true se il canale usa il colore di default (+ncchannel_default_p+)
+    # @return [Boolean] true if the channel uses the default color (+ncchannel_default_p+)
     def default? = FFI.ncchannel_default_p(@value)
 
-    # @return [Boolean] true se il canale usa un indice di palette (+ncchannel_palindex_p+)
+    # @return [Boolean] true if the channel uses a palette index (+ncchannel_palindex_p+)
     def palindex? = FFI.ncchannel_palindex_p(@value)
 
-    # @return [Boolean] true se il canale usa un colore RGB (+ncchannel_rgb_p+)
+    # @return [Boolean] true if the channel uses an RGB color
+    #   (+ncchannel_rgb_p+)
     def rgb? = FFI.ncchannel_rgb_p(@value)
 
-    # Nuovo canale con colore RGB; alpha invariata (+ncchannel_set_rgb8+).
+    # New channel with an RGB color; the alpha does not change
+    # (+ncchannel_set_rgb8+).
     #
     # @param r [Integer] 0..255
     # @param g [Integer] 0..255
     # @param b [Integer] 0..255
     # @return [Channel]
-    # @raise [TypeError] se un componente non è Integer
-    # @raise [ArgumentError] se un componente è fuori da 0..255
+    # @raise [TypeError] if a component is not an Integer
+    # @raise [ArgumentError] if a component is outside 0..255
     def with_rgb(r, g, b)
       Util.uint8!(r, "r")
       Util.uint8!(g, "g")
@@ -108,25 +108,25 @@ module Notcurses
       update { |ptr| Util.check!(FFI.ncchannel_set_rgb8(ptr, r, g, b), ArgumentError, "ncchannel_set_rgb8") }
     end
 
-    # Nuovo canale con colore RGB 0xRRGGBB (+ncchannel_set+).
+    # New channel with the RGB color 0xRRGGBB (+ncchannel_set+).
     #
     # @param rgb [Integer] 0..0xffffff
     # @return [Channel]
-    # @raise [TypeError] se rgb non è Integer
-    # @raise [ArgumentError] se rgb è fuori da 0..0xffffff
+    # @raise [TypeError] if rgb is not an Integer
+    # @raise [ArgumentError] if rgb is outside 0..0xffffff
     def with_rgb24(rgb)
       Util.integer!(rgb, "rgb", 0..0xffffff)
       update { |ptr| Util.check!(FFI.ncchannel_set(ptr, rgb), ArgumentError, "ncchannel_set") }
     end
 
-    # Nuovo canale con colore RGB, componenti limitati a 0..255
+    # New channel with an RGB color, with the components clipped to 0..255
     # (+ncchannel_set_rgb8_clipped+).
     #
-    # @param r [Integer] qualsiasi int; < 0 diventa 0, > 255 diventa 255
-    # @param g [Integer] come r
-    # @param b [Integer] come r
+    # @param r [Integer] any int; < 0 becomes 0, > 255 becomes 255
+    # @param g [Integer] like r
+    # @param b [Integer] like r
     # @return [Channel]
-    # @raise [TypeError, ArgumentError] se un componente non è un int del C
+    # @raise [TypeError, ArgumentError] if a component is not a C int
     def with_rgb_clipped(r, g, b)
       Util.int!(r, "r")
       Util.int!(g, "g")
@@ -134,33 +134,33 @@ module Notcurses
       update { |ptr| FFI.ncchannel_set_rgb8_clipped(ptr, r, g, b) }
     end
 
-    # Nuovo canale con un'altra alpha (+ncchannel_set_alpha+). Un'alpha
-    # diversa da :opaque marca anche il canale come non default.
+    # New channel with another alpha (+ncchannel_set_alpha+). An alpha other
+    # than :opaque also marks the channel as not default.
     #
     # @param alpha [Symbol, Integer] :opaque, :blend, :transparent,
-    #   :highcontrast, o una costante NCALPHA_*
+    #   :highcontrast, or an NCALPHA_* constant
     # @return [Channel]
-    # @raise [ArgumentError] se alpha non è valida
+    # @raise [ArgumentError] if alpha is not valid
     def with_alpha(alpha)
       a = Util.alpha_value(alpha)
       update { |ptr| Util.check!(FFI.ncchannel_set_alpha(ptr, a), ArgumentError, "ncchannel_set_alpha") }
     end
 
-    # Nuovo canale con un indice di palette; alpha opaca (+ncchannel_set_palindex+).
+    # New channel with a palette index; opaque alpha (+ncchannel_set_palindex+).
     #
     # @param index [Integer] 0..255
     # @return [Channel]
-    # @raise [TypeError, ArgumentError] se index non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if index is not an Integer in 0..255
     def with_palindex(index)
       Util.integer!(index, "index", 0...FFI::NCPALETTESIZE)
       update { |ptr| Util.check!(FFI.ncchannel_set_palindex(ptr, index), ArgumentError, "ncchannel_set_palindex") }
     end
 
-    # Nuovo canale con il colore di default; alpha opaca (+ncchannel_set_default+).
+    # New channel with the default color; opaque alpha (+ncchannel_set_default+).
     # @return [Channel]
     def with_default = update { |ptr| FFI.ncchannel_set_default(ptr) }
 
-    # @param other [Object] oggetto da confrontare
+    # @param other [Object] object to compare
     # @return [Boolean]
     def ==(other) = Channel === other && other.value == @value
     alias_method :eql?, :==
@@ -179,7 +179,8 @@ module Notcurses
 
     private
 
-    # Applica un'inline che modifica un uint32_t* e restituisce il nuovo canale.
+    # Applies an inline function that changes a uint32_t*, and returns the new
+    # channel.
     def update
       ptr = ::FFI::MemoryPointer.new(:uint32)
       ptr.write_uint32(@value)
@@ -188,95 +189,98 @@ module Notcurses
     end
   end
 
-  # Coppia di canali a 64 bit (+uint64_t+ del C): primo piano nei 32 bit alti,
-  # sfondo nei 32 bit bassi.
+  # 64-bit pair of channels (a C +uint64_t+): foreground in the high 32 bits,
+  # background in the low 32 bits.
   #
-  # Value object immutabile: i metodi +with_*+ restituiscono un nuovo Channels.
+  # Immutable value object: the +with_*+ methods return a new Channels.
   #
   # @example
   #   ch = Notcurses::Channels.combine(Notcurses::Channel.rgb(255, 255, 255),
   #                                    Notcurses::Channel.rgb(0, 0, 64))
   #   ch.fg.rgb  #=> [255, 255, 255]
   class Channels
-    # @return [Integer] valore a 64 bit
+    # @return [Integer] 64-bit value
     attr_reader :value
     alias_method :to_i, :value
 
-    # @param value [Integer] valore a 64 bit (0 = entrambi i canali di default)
-    # @raise [TypeError] se value non è Integer
-    # @raise [ArgumentError] se value è fuori da 0..0xffffffffffffffff
+    # @param value [Integer] 64-bit value (0 = both channels default)
+    # @raise [TypeError] if value is not an Integer
+    # @raise [ArgumentError] if value is outside 0..0xffffffffffffffff
     def initialize(value: 0)
       @value = Util.uint64!(value, "value")
       freeze
     end
 
-    # Coppia di canali da primo piano e sfondo (+ncchannels_combine+).
+    # Pair of channels from a foreground and a background
+    # (+ncchannels_combine+).
     #
-    # @param fg [Channel] primo piano
-    # @param bg [Channel] sfondo
+    # @param fg [Channel] foreground
+    # @param bg [Channel] background
     # @return [Channels]
-    # @raise [TypeError] se fg o bg non sono Channel
+    # @raise [TypeError] if fg or bg is not a Channel
     def self.combine(fg, bg)
-      raise TypeError, "fg deve essere Notcurses::Channel, non #{Util.class_name(fg)}" unless Channel === fg
-      raise TypeError, "bg deve essere Notcurses::Channel, non #{Util.class_name(bg)}" unless Channel === bg
+      raise TypeError, "fg must be Notcurses::Channel, not #{Util.class_name(fg)}" unless Channel === fg
+      raise TypeError, "bg must be Notcurses::Channel, not #{Util.class_name(bg)}" unless Channel === bg
 
       new(value: FFI.ncchannels_combine(Util.uint32!(Util.own_value(Channel, fg), "fg"),
         Util.uint32!(Util.own_value(Channel, bg), "bg")))
     end
 
-    # Coppia di canali RGB opachi (+NCCHANNELS_INITIALIZER+).
+    # Pair of opaque RGB channels (+NCCHANNELS_INITIALIZER+).
     #
-    # @param fr [Integer] rosso del primo piano, 0..255
-    # @param fg [Integer] verde del primo piano, 0..255
-    # @param fb [Integer] blu del primo piano, 0..255
-    # @param br [Integer] rosso dello sfondo, 0..255
-    # @param bg [Integer] verde dello sfondo, 0..255
-    # @param bb [Integer] blu dello sfondo, 0..255
+    # @param fr [Integer] red of the foreground, 0..255
+    # @param fg [Integer] green of the foreground, 0..255
+    # @param fb [Integer] blue of the foreground, 0..255
+    # @param br [Integer] red of the background, 0..255
+    # @param bg [Integer] green of the background, 0..255
+    # @param bb [Integer] blue of the background, 0..255
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if a component is not an Integer in
+    #   0..255
     def self.rgb(fr, fg, fb, br, bg, bb)
       {fr: fr, fg: fg, fb: fb, br: br, bg: bg, bb: bb}.each { |name, v| Util.uint8!(v, name.to_s) }
       new(value: FFI.NCCHANNELS_INITIALIZER(fr, fg, fb, br, bg, bb))
     end
 
-    # @return [Channel] canale di primo piano (+ncchannels_fchannel+)
+    # @return [Channel] foreground channel (+ncchannels_fchannel+)
     def fg = Channel.new(value: FFI.ncchannels_fchannel(@value))
 
-    # @return [Channel] canale di sfondo (+ncchannels_bchannel+)
+    # @return [Channel] background channel (+ncchannels_bchannel+)
     def bg = Channel.new(value: FFI.ncchannels_bchannel(@value))
 
-    # Solo i bit di colore e alpha dei due canali, senza i bit di servizio
-    # (+ncchannels_channels+).
+    # Only the color and alpha bits of the two channels, without the service
+    # bits (+ncchannels_channels+).
     # @return [Channels]
     def masked = Channels.new(value: FFI.ncchannels_channels(@value))
 
-    # Primo piano e sfondo scambiati, senza toccare i bit di servizio; l'alpha
-    # che diventerebbe illegale passa a :opaque (+ncchannels_reverse+).
+    # Foreground and background swapped, without touching the service bits; an
+    # alpha that would become illegal changes to :opaque (+ncchannels_reverse+).
     # @return [Channels]
     def reverse = Channels.new(value: FFI.ncchannels_reverse(@value))
 
-    # @return [Array(Integer, Integer, Integer)] [r, g, b] del primo piano (+ncchannels_fg_rgb8+)
+    # @return [Array(Integer, Integer, Integer)] [r, g, b] of the foreground (+ncchannels_fg_rgb8+)
     def fg_rgb = rgb8_of { |ptrs| FFI.ncchannels_fg_rgb8(@value, *ptrs) }
 
-    # @return [Array(Integer, Integer, Integer)] [r, g, b] dello sfondo (+ncchannels_bg_rgb8+)
+    # @return [Array(Integer, Integer, Integer)] [r, g, b] of the background (+ncchannels_bg_rgb8+)
     def bg_rgb = rgb8_of { |ptrs| FFI.ncchannels_bg_rgb8(@value, *ptrs) }
 
-    # @return [Integer] primo piano come 0xRRGGBB (+ncchannels_fg_rgb+)
+    # @return [Integer] foreground as 0xRRGGBB (+ncchannels_fg_rgb+)
     def fg_rgb24 = FFI.ncchannels_fg_rgb(@value)
 
-    # @return [Integer] sfondo come 0xRRGGBB (+ncchannels_bg_rgb+)
+    # @return [Integer] background as 0xRRGGBB (+ncchannels_bg_rgb+)
     def bg_rgb24 = FFI.ncchannels_bg_rgb(@value)
 
-    # @return [Symbol] alpha del primo piano (+ncchannels_fg_alpha+)
+    # @return [Symbol] alpha of the foreground (+ncchannels_fg_alpha+)
     def fg_alpha = Util.alpha_symbol(FFI.ncchannels_fg_alpha(@value))
 
-    # @return [Symbol] alpha dello sfondo (+ncchannels_bg_alpha+)
+    # @return [Symbol] alpha of the background (+ncchannels_bg_alpha+)
     def bg_alpha = Util.alpha_symbol(FFI.ncchannels_bg_alpha(@value))
 
-    # @return [Integer] indice di palette del primo piano (+ncchannels_fg_palindex+)
+    # @return [Integer] palette index of the foreground (+ncchannels_fg_palindex+)
     def fg_palindex = FFI.ncchannels_fg_palindex(@value)
 
-    # @return [Integer] indice di palette dello sfondo (+ncchannels_bg_palindex+)
+    # @return [Integer] palette index of the background
+    #   (+ncchannels_bg_palindex+)
     def bg_palindex = FFI.ncchannels_bg_palindex(@value)
 
     # @return [Boolean] (+ncchannels_fg_default_p+)
@@ -297,153 +301,157 @@ module Notcurses
     # @return [Boolean] (+ncchannels_bg_rgb_p+)
     def bg_rgb? = FFI.ncchannels_bg_rgb_p(@value)
 
-    # Nuova coppia con un altro canale di primo piano (+ncchannels_set_fchannel+).
+    # New pair with another foreground channel (+ncchannels_set_fchannel+).
     #
     # @param channel [Channel]
     # @return [Channels]
-    # @raise [TypeError] se channel non è Channel
+    # @raise [TypeError] if channel is not a Channel
     def with_fg(channel) = update { |ptr| FFI.ncchannels_set_fchannel(ptr, channel_value(channel)) }
 
-    # Nuova coppia con un altro canale di sfondo (+ncchannels_set_bchannel+).
+    # New pair with another background channel (+ncchannels_set_bchannel+).
     #
     # @param channel [Channel]
     # @return [Channels]
-    # @raise [TypeError] se channel non è Channel
+    # @raise [TypeError] if channel is not a Channel
     def with_bg(channel) = update { |ptr| FFI.ncchannels_set_bchannel(ptr, channel_value(channel)) }
 
-    # Nuova coppia con i bit di colore e alpha di other; i bit di servizio di
-    # questa coppia restano (+ncchannels_set_channels+).
+    # New pair with the color and alpha bits of other; the service bits of this
+    # pair stay (+ncchannels_set_channels+).
     #
     # @param other [Channels]
     # @return [Channels]
-    # @raise [TypeError] se other non è Channels
+    # @raise [TypeError] if other is not Channels
     def with_channels(other)
-      raise TypeError, "other deve essere Notcurses::Channels, non #{Util.class_name(other)}" unless Channels === other
+      raise TypeError, "other must be Notcurses::Channels, not #{Util.class_name(other)}" unless Channels === other
 
       value = Util.uint64!(Util.own_value(Channels, other), "other")
       update { |ptr| FFI.ncchannels_set_channels(ptr, value) }
     end
 
-    # Primo piano RGB (+ncchannels_set_fg_rgb8+).
+    # RGB foreground (+ncchannels_set_fg_rgb8+).
     #
     # @param r [Integer] 0..255
     # @param g [Integer] 0..255
     # @param b [Integer] 0..255
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if a component is not an Integer in
+    #   0..255
     def with_fg_rgb(r, g, b)
       rgb8!(r, g, b)
       update { |ptr| Util.check!(FFI.ncchannels_set_fg_rgb8(ptr, r, g, b), ArgumentError, "ncchannels_set_fg_rgb8") }
     end
 
-    # Sfondo RGB (+ncchannels_set_bg_rgb8+).
+    # RGB background (+ncchannels_set_bg_rgb8+).
     #
     # @param r [Integer] 0..255
     # @param g [Integer] 0..255
     # @param b [Integer] 0..255
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se un componente non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if a component is not an Integer in
+    #   0..255
     def with_bg_rgb(r, g, b)
       rgb8!(r, g, b)
       update { |ptr| Util.check!(FFI.ncchannels_set_bg_rgb8(ptr, r, g, b), ArgumentError, "ncchannels_set_bg_rgb8") }
     end
 
-    # Primo piano 0xRRGGBB (+ncchannels_set_fg_rgb+).
+    # 0xRRGGBB foreground (+ncchannels_set_fg_rgb+).
     #
     # @param rgb [Integer] 0..0xffffff
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se rgb non è un Integer in 0..0xffffff
+    # @raise [TypeError, ArgumentError] if rgb is not an Integer in 0..0xffffff
     def with_fg_rgb24(rgb)
       Util.integer!(rgb, "rgb", 0..0xffffff)
       update { |ptr| Util.check!(FFI.ncchannels_set_fg_rgb(ptr, rgb), ArgumentError, "ncchannels_set_fg_rgb") }
     end
 
-    # Sfondo 0xRRGGBB (+ncchannels_set_bg_rgb+).
+    # 0xRRGGBB background (+ncchannels_set_bg_rgb+).
     #
     # @param rgb [Integer] 0..0xffffff
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se rgb non è un Integer in 0..0xffffff
+    # @raise [TypeError, ArgumentError] if rgb is not an Integer in 0..0xffffff
     def with_bg_rgb24(rgb)
       Util.integer!(rgb, "rgb", 0..0xffffff)
       update { |ptr| Util.check!(FFI.ncchannels_set_bg_rgb(ptr, rgb), ArgumentError, "ncchannels_set_bg_rgb") }
     end
 
-    # Primo piano RGB con componenti limitati a 0..255 (+ncchannels_set_fg_rgb8_clipped+).
+    # RGB foreground with the components clipped to 0..255
+    # (+ncchannels_set_fg_rgb8_clipped+).
     #
-    # @param r [Integer] int del C
-    # @param g [Integer] int del C
-    # @param b [Integer] int del C
+    # @param r [Integer] C int
+    # @param g [Integer] C int
+    # @param b [Integer] C int
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se un componente non è un int del C
+    # @raise [TypeError, ArgumentError] if a component is not a C int
     def with_fg_rgb_clipped(r, g, b)
       int3!(r, g, b)
       update { |ptr| FFI.ncchannels_set_fg_rgb8_clipped(ptr, r, g, b) }
     end
 
-    # Sfondo RGB con componenti limitati a 0..255 (+ncchannels_set_bg_rgb8_clipped+).
+    # RGB background with the components clipped to 0..255
+    # (+ncchannels_set_bg_rgb8_clipped+).
     #
-    # @param r [Integer] int del C
-    # @param g [Integer] int del C
-    # @param b [Integer] int del C
+    # @param r [Integer] C int
+    # @param g [Integer] C int
+    # @param b [Integer] C int
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se un componente non è un int del C
+    # @raise [TypeError, ArgumentError] if a component is not a C int
     def with_bg_rgb_clipped(r, g, b)
       int3!(r, g, b)
       update { |ptr| FFI.ncchannels_set_bg_rgb8_clipped(ptr, r, g, b) }
     end
 
-    # Alpha del primo piano (+ncchannels_set_fg_alpha+).
+    # Alpha of the foreground (+ncchannels_set_fg_alpha+).
     #
     # @param alpha [Symbol, Integer] :opaque, :blend, :transparent, :highcontrast
     # @return [Channels]
-    # @raise [ArgumentError] se alpha non è valida
+    # @raise [ArgumentError] if alpha is not valid
     def with_fg_alpha(alpha)
       a = Util.alpha_value(alpha)
       update { |ptr| Util.check!(FFI.ncchannels_set_fg_alpha(ptr, a), ArgumentError, "ncchannels_set_fg_alpha") }
     end
 
-    # Alpha dello sfondo (+ncchannels_set_bg_alpha+). Lo sfondo non ammette
-    # :highcontrast.
+    # Alpha of the background (+ncchannels_set_bg_alpha+). The background does
+    # not allow :highcontrast.
     #
     # @param alpha [Symbol, Integer] :opaque, :blend, :transparent
     # @return [Channels]
-    # @raise [ArgumentError] se alpha non è valida o è :highcontrast
+    # @raise [ArgumentError] if alpha is not valid or is :highcontrast
     def with_bg_alpha(alpha)
       a = Util.alpha_value(alpha)
-      raise ArgumentError, "alpha :highcontrast non è ammessa per lo sfondo" if a == FFI::NCALPHA_HIGHCONTRAST
+      raise ArgumentError, "alpha :highcontrast is not allowed for the background" if a == FFI::NCALPHA_HIGHCONTRAST
 
       update { |ptr| Util.check!(FFI.ncchannels_set_bg_alpha(ptr, a), ArgumentError, "ncchannels_set_bg_alpha") }
     end
 
-    # Indice di palette del primo piano (+ncchannels_set_fg_palindex+).
+    # Palette index of the foreground (+ncchannels_set_fg_palindex+).
     #
     # @param index [Integer] 0..255
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se index non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if index is not an Integer in 0..255
     def with_fg_palindex(index)
       Util.integer!(index, "index", 0...FFI::NCPALETTESIZE)
       update { |ptr| Util.check!(FFI.ncchannels_set_fg_palindex(ptr, index), ArgumentError, "ncchannels_set_fg_palindex") }
     end
 
-    # Indice di palette dello sfondo (+ncchannels_set_bg_palindex+).
+    # Palette index of the background (+ncchannels_set_bg_palindex+).
     #
     # @param index [Integer] 0..255
     # @return [Channels]
-    # @raise [TypeError, ArgumentError] se index non è un Integer in 0..255
+    # @raise [TypeError, ArgumentError] if index is not an Integer in 0..255
     def with_bg_palindex(index)
       Util.integer!(index, "index", 0...FFI::NCPALETTESIZE)
       update { |ptr| Util.check!(FFI.ncchannels_set_bg_palindex(ptr, index), ArgumentError, "ncchannels_set_bg_palindex") }
     end
 
-    # Primo piano con il colore di default (+ncchannels_set_fg_default+).
+    # Foreground with the default color (+ncchannels_set_fg_default+).
     # @return [Channels]
     def with_fg_default = update { |ptr| FFI.ncchannels_set_fg_default(ptr) }
 
-    # Sfondo con il colore di default (+ncchannels_set_bg_default+).
+    # Background with the default color (+ncchannels_set_bg_default+).
     # @return [Channels]
     def with_bg_default = update { |ptr| FFI.ncchannels_set_bg_default(ptr) }
 
-    # @param other [Object] oggetto da confrontare
+    # @param other [Object] object to compare
     # @return [Boolean]
     def ==(other) = Channels === other && other.value == @value
     alias_method :eql?, :==
@@ -470,7 +478,7 @@ module Notcurses
     end
 
     def channel_value(channel)
-      raise TypeError, "channel deve essere Notcurses::Channel, non #{Util.class_name(channel)}" unless Channel === channel
+      raise TypeError, "channel must be Notcurses::Channel, not #{Util.class_name(channel)}" unless Channel === channel
 
       Util.uint32!(Util.own_value(Channel, channel), "channel")
     end

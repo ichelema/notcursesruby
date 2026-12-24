@@ -1,52 +1,50 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
-# Applicazione di benchmark/gvl/scroll.rb (studio ICH-611), in un processo
-# figlio: la avvia scroll.rb, non si esegue a mano.
+# Application of benchmark/gvl/scroll.rb (study ICH-611), in a child process:
+# scroll.rb starts it, it is not meant to be run by hand.
 #
-#   ruby -Ilib benchmark/gvl/scroll_app.rb FORMA MODO TTY
+#   ruby -Ilib benchmark/gvl/scroll_app.rb SHAPE MODE TTY
 #
-# Su uno stdplane che scorre ogni a capo fa notcurses_render dentro
-# ncplane_put (notcurses.c:1981-1984), anche fuori dall'ultima riga. Lo
-# studio misura dove rilasciare il GVL per quel render.
+# On a scrolling stdplane each newline does notcurses_render inside ncplane_put
+# (notcurses.c:1981-1984), even outside the last row. The study measures where
+# to release the GVL for that render.
 #
-# FORMA: frame (riempie lo stdplane senza render, poi una riga con "\n":
-# il render riscrive tutto lo schermo, circa 12 KB), short (un testo di
-# LINES righe corte in una chiamata) o short_calls (LINES chiamate di una
-# riga corta). MODO:
-# - today: Plane#putstr con release_gvl: false, come prima di ICH-611;
-# - gate: Plane#putstr con release_gvl: true, il codice finale
-#   (lib/notcurses/plane.rb): rilascia il GVL solo per l'EGC che va a capo, e
-#   solo se nessun altro thread è in stato "run" (Plane.computing_elsewhere?);
-# - egc: come gate, ma Plane.computing_elsewhere? dà sempre false: rilascia
-#   il GVL per l'EGC che va a capo anche con thread che calcolano (l'opzione
-#   scartata dall'utente: per confronto);
-# - every: un prototipo che rilascia il GVL per ogni EGC (il modo che la
-#   issue esclude: per confronto). Ha il ciclo del codice finale
-#   (Plane#put_breaking_lines): passa al C il resto della stringa e avanza
-#   dei byte che il C ha consumato, e chiama la gemella
-#   ncplane_putegc_yx_nogvl solo da Guard.exclusive, con il veto dei
-#   callback di resize.
+# SHAPE: frame (fills the stdplane without a render, then one line with "\n":
+# the render rewrites the whole screen, about 12 KB), short (a text of LINES
+# short lines in one call) or short_calls (LINES calls of one short line). MODE:
+# - today: Plane#putstr with release_gvl: false, as before ICH-611;
+# - gate: Plane#putstr with release_gvl: true, the final code
+#   (lib/notcurses/plane.rb): releases the GVL only for the EGC that wraps to
+#   the next row, and only if no other thread is in the "run" state
+#   (Plane.computing_elsewhere?);
+# - egc: like gate, but Plane.computing_elsewhere? always returns false:
+#   releases the GVL for the EGC that wraps to the next row even with threads
+#   that compute (the discarded option: for comparison);
+# - every: a prototype that releases the GVL for each EGC (the mode that the
+#   issue excludes: for comparison). It has the loop of the final code
+#   (Plane#put_breaking_lines): it passes the rest of the string to the C
+#   function and advances by the bytes that the C function has consumed, and it
+#   calls the twin ncplane_putegc_yx_nogvl only from Guard.exclusive, with the
+#   veto of the resize callbacks.
 #
-# BUSY: thread Ruby che calcolano senza fermarsi (default 0). LINES: righe
-# delle forme short (default 50). fd 3: righe per scroll.rb ("ready",
-# "rep JSON"); fd 4: righe "go" da scroll.rb, una prima di ogni ripetizione e
-# una per chiudere. REPS e WARMUP: ripetizioni; TIMEOUT_S: scadenza di ogni
-# attesa. Un thread «ticker» fa sleep 0.001 in un ciclo e tiene la pausa più
-# lunga fra due tick.
+# BUSY: Ruby threads that compute without stopping (default 0). LINES: lines of
+# the short shapes (default 50). fd 3: lines for scroll.rb ("ready",
+# "rep JSON"); fd 4: "go" lines from scroll.rb, one before each repetition and
+# one to close. REPS and WARMUP: repetitions; TIMEOUT_S: deadline of each wait.
+# A "ticker" thread does sleep 0.001 in a loop and keeps the longest pause
+# between two ticks.
 
 require "json"
 require "notcurses"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 
 def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
 F = Notcurses::FFI
 
-# Chiamate alla gemella senza GVL nella ripetizione in corso, anche quelle del
-# codice finale: la gemella si avvolge una volta, prima dell'init.
+# Calls to the twin without the GVL in the repetition in progress, including
+# those of the final code: the twin is wrapped once, before the init.
 COUNT = {nogvl: 0}
 F.singleton_class.prepend(Module.new do
   def ncplane_putegc_yx_nogvl(*args)
@@ -56,8 +54,8 @@ F.singleton_class.prepend(Module.new do
 end)
 
 shape, mode, tty_path = ARGV
-abort "forma sconosciuta: #{shape}" unless %w[frame short short_calls].include?(shape)
-abort "modo sconosciuto: #{mode}" unless %w[today gate egc every].include?(mode)
+abort "unknown shape: #{shape}" unless %w[frame short short_calls].include?(shape)
+abort "unknown mode: #{mode}" unless %w[today gate egc every].include?(mode)
 
 TIOCSCTTY = 0x540E # Linux
 REPS = Integer(ENV.fetch("REPS")) + Integer(ENV.fetch("WARMUP"))
@@ -65,8 +63,8 @@ WAIT_S = Float(ENV.fetch("TIMEOUT_S"))
 BUSY = Integer(ENV.fetch("BUSY", "0"))
 LINES = Integer(ENV.fetch("LINES", "50"))
 
-# Riempie tutto lo stdplane con il carattere della ripetizione i, senza
-# render (200 colonne da x = 0 non vanno a capo).
+# Fills the whole stdplane with the character of repetition i, without a render
+# (200 columns from x = 0 do not wrap).
 def fill(plane, i)
   rows, cols = plane.dims
   line = ("a".ord + (i % 26)).chr * cols
@@ -79,11 +77,12 @@ if mode == "egc"
   end)
 end
 
-# Il prototipo del modo every: scrive text dal cursore, ogni EGC senza GVL.
+# The prototype of the every mode: writes text from the cursor, each EGC without
+# the GVL.
 def every_write(nc, plane, text)
   Notcurses::Guard.run do
     ptr = plane.to_ptr
-    # come sync_scrolling_stdplane!: il render prima di una scrittura che può andare a capo
+    # like sync_scrolling_stdplane!: the render before a write that can wrap
     F.ncpile_render(ptr)
     used = FFI::MemoryPointer.new(:size_t)
     bytes = text.b
@@ -108,7 +107,7 @@ def write(nc, text)
   (MODE == "every") ? every_write(nc, plane, text) : plane.putstr(text)
 end
 
-def short_line(i, n) = format("riga %04d di log, ripetizione %02d\n", n, i)
+def short_line(i, n) = format("line %04d of log, repetition %02d\n", n, i)
 
 Process.setsid
 tty = File.open(tty_path, File::RDWR)
@@ -128,14 +127,14 @@ std.move_cursor(std.dims[0] - 1, 0)
 
 last_tick = now
 max_gap = 0.0
-# rubocop:disable ThreadSafety/NewThread -- il thread misurato e i thread che calcolano, accanto alle scritture
+# rubocop:disable ThreadSafety/NewThread -- the measured thread and the threads that compute, next to the writes
 Thread.new do
   loop do
     sleep 0.001
     t = now
     gap = t - last_tick
     max_gap = gap if gap > max_gap
-    last_tick = t # dopo max_gap: chi vede il tick nuovo vede anche la sua pausa
+    last_tick = t # after max_gap: whoever sees the new tick also sees its pause
   end
 end
 BUSY.times do
@@ -149,12 +148,12 @@ end
 wait_tick = lambda do |t|
   deadline = now + WAIT_S
   sleep 0.0002 until last_tick > t || now > deadline
-  raise "il ticker non gira" unless last_tick > t
+  raise "the ticker does not run" unless last_tick > t
 end
 
 wait_go = lambda do
-  raise "scroll.rb non risponde" unless control.wait_readable(WAIT_S)
-  raise "scroll.rb ha chiuso il canale" unless control.gets == "go\n"
+  raise "scroll.rb does not answer" unless control.wait_readable(WAIT_S)
+  raise "scroll.rb closed the channel" unless control.gets == "go\n"
 end
 
 begin

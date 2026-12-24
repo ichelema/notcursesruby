@@ -1,75 +1,73 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
-  # Radice della gerarchia delle eccezioni del wrapper. Gli errori di argomento
-  # (tipo o intervallo sbagliato) sono invece +TypeError+ e +ArgumentError+, e
-  # vengono sollevati prima di qualsiasi chiamata C.
+  # Root of the exception hierarchy of the wrapper. Argument errors (wrong type
+  # or range) are instead +TypeError+ and +ArgumentError+, and are raised before
+  # any C call.
   class Error < StandardError; end
 
-  # +notcurses_init+ o +ncdirect_init+ restituiscono NULL, oppure un altro
-  # contesto è già attivo nel processo (notcurses ne ammette uno solo).
+  # +notcurses_init+ or +ncdirect_init+ return NULL, or another context is
+  # already active in the process (notcurses allows only one).
   class InitError < Error; end
 
-  # Uso di un oggetto dopo +close+/+destroy+, o dopo la chiusura del suo
-  # proprietario (per esempio un piano dopo la chiusura del contesto).
+  # Use of an object after +close+ or +destroy+, or after its owner has been
+  # closed (for example a plane after the context has been closed).
   class ClosedError < Error; end
 
-  # +notcurses_render+, +ncpile_render+, +ncpile_rasterize+ o
-  # +notcurses_refresh+ restituiscono -1.
+  # +notcurses_render+, +ncpile_render+, +ncpile_rasterize+ or
+  # +notcurses_refresh+ return -1.
   class RenderError < Error; end
 
-  # Il terminale è più piccolo dei margini del contesto (margins: di
-  # {Context#initialize}). La sollevano, prima della chiamata C, le operazioni
-  # che disegnano: {Context#render}, {Context#refresh}, {Plane#render_pile} e le
-  # dissolvenze, {Visual#stream} senza blocco e, sullo stdplane che scorre,
-  # {Plane#scrollup}, {Plane#scrollup_child} e le scritture che vanno a capo.
-  # notcurses 3.0.18 sottrarrebbe i margini da misure senza segno
-  # (render.c:84-91), fino all'abort del processo. Un terminale grande quanto i
-  # margini si disegna ancora, in un'area 1x1.
+  # The terminal is smaller than the margins of the context (margins: of
+  # {Context#initialize}). The operations that draw raise it before the C call:
+  # {Context#render}, {Context#refresh}, {Plane#render_pile} and the fades,
+  # {Visual#stream} without a block and, on the scrolling stdplane,
+  # {Plane#scrollup}, {Plane#scrollup_child} and the writes that wrap. notcurses
+  # 3.0.18 would subtract the margins from unsigned sizes (render.c:84-91), up
+  # to aborting the process. A terminal exactly as large as the margins is still
+  # drawn, in a 1x1 area.
   #
-  # Quando il terminale torna abbastanza grande la stessa chiamata riesce. Dopo
-  # l'allargamento chiama prima {Context#refresh}: il solo render non riscrive
-  # le celle che per notcurses sono invariate, e il terminale può averle
-  # tagliate. {UI::EventLoop#run} salta il frame e lo fa da solo.
+  # When the terminal is large enough again, the same call succeeds. After the
+  # terminal grows, call {Context#refresh} first: the render alone does not
+  # rewrite the cells that notcurses considers unchanged, and the terminal may
+  # have cut them. {UI::EventLoop#run} skips the frame and does this by itself.
   #
-  # Il controllo viene subito prima della chiamata C, che rilegge il terminale da
-  # sola pochi microsecondi dopo. Se in quel tempo scende sotto i margini una
-  # sola misura, il render e il refresh sollevano lo stesso errore, purché il
-  # sistema neghi al C i circa 64 GiB che chiede: se li concede, il C comincia a
-  # riempirli. Se scendono sotto tutte e due, il processo può ancora abortire:
-  # serve un resize che le porti sotto insieme, in quell'istante. Il tempo è più
-  # lungo in due casi:
-  # - con no_winch_sighandler: false, perché dopo un resize il C rilegge le
-  #   misure alla fine del frame (render.c:1538-1541);
-  # - con una {Plane#hline} che va a capo più volte sullo stdplane che scorre,
-  #   perché il C fa un render a ogni a capo.
+  # The check comes right before the C call, which reads the terminal size again
+  # by itself a few microseconds later. If in that time only one of the two
+  # sizes drops below the margins, the render and the refresh raise the same
+  # error, provided that the system denies the C code the roughly 64 GiB that it
+  # requests: if the system grants them, the C code starts to fill them. If both
+  # sizes drop below, the process can still abort: this takes a resize that
+  # brings both below the margins at once, at that very moment. The time is
+  # longer in two cases:
+  # - with no_winch_sighandler: false, because after a resize the C code reads
+  #   the size again at the end of the frame (render.c:1538-1541);
+  # - with a {Plane#hline} that wraps more than once on the scrolling stdplane,
+  #   because the C code renders at each newline.
   #
-  # Una scrittura interrotta fra due a capo lascia il testo già scritto, e una
-  # dissolvenza i colori del passo già applicati.
+  # A write interrupted between two newlines leaves the text already written,
+  # and a fade leaves the colors of the step already applied.
   class TerminalTooSmallError < RenderError; end
 
-  # Operazione su un contesto fallita (cursore, mouse, schermo alternativo,
-  # segnali di linea, palette).
+  # Failed operation on a context (cursor, mouse, alternate screen, line
+  # signals, palette).
   class ContextError < Error; end
 
-  # Operazione su un piano fallita (-1 o NULL dal C).
+  # Failed operation on a plane (-1 or NULL from the C function).
   class PlaneError < Error; end
 
-  # Operazione su una cella fallita (+nccell_load+, +nccell_duplicate+, ...).
+  # Failed operation on a cell (+nccell_load+, +nccell_duplicate+, ...).
   class CellError < Error; end
 
-  # Operazione +ncvisual_*+ o +ncblit_*+ fallita.
+  # Failed +ncvisual_*+ or +ncblit_*+ operation.
   class VisualError < Error; end
 
-  # Errore di input: +notcurses_get+ o +ncdirect_get+ restituiscono
-  # +(uint32_t)-1+.
+  # Input error: +notcurses_get+ or +ncdirect_get+ return +(uint32_t)-1+.
   class InputError < Error; end
 
-  # Creazione o operazione di un widget fallita.
+  # Failed creation of a widget, or failed operation on it.
   class WidgetError < Error; end
 
-  # Operazione +ncdirect_*+ fallita.
+  # Failed +ncdirect_*+ operation.
   class DirectError < Error; end
 end

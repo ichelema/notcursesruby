@@ -1,39 +1,39 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Elenco con una voce scelta e lo scorrimento, scritto in Ruby (non
-    # sopra {Selector}): frecce, PgUp, PgDn, Home, Fine, rotella del mouse,
-    # clic con BUTTON1 su una voce. Invio chiama il blocco, se c'è. Con il
-    # focus la voce scelta usa focused_channels su tutta la riga, senza il
-    # focus è in grassetto. Una voce per riga, tagliata alla larghezza.
+    # List with a selected item and scrolling, written in Ruby (not on top of
+    # {Selector}): arrows, PgUp, PgDn, Home, End, mouse wheel, click with
+    # BUTTON1 on an item. Enter calls the block, if there is one. With the focus
+    # the selected item uses focused_channels on the whole row, without the
+    # focus it is in bold. One item per row, truncated to the width.
     #
     # @example
-    #   list = Notcurses::UI::ListView.new(app.root, items: %w[uno due tre]) { |l| open(l.selected_item) }
+    #   list = Notcurses::UI::ListView.new(app.root, items: %w[one two three]) { |l| open(l.selected_item) }
     class ListView
       include Component
 
-      # @return [Array<String>] voci (frozen)
+      # @return [Array<String>] items (frozen)
       attr_reader :items
 
-      # @return [Integer, nil] indice della voce scelta; nil con l'elenco vuoto
+      # @return [Integer, nil] index of the selected item; nil with an empty
+      #   list
       attr_reader :selected
 
-      # @param parent [Container] contenitore
-      # @param items [Array<String>] voci, una riga ciascuna (le regole di {Label})
-      # @param channels [Channels, Integer] colori delle voci
-      # @param focused_channels [Channels, Integer] colori della voce scelta
-      #   con il focus
-      # @param size [Integer, nil] dimensione fissa nel contenitore, >= 1
-      # @param weight [Integer, nil] quota dello spazio restante, >= 1 (default 1)
-      # @yieldparam list [ListView] l'elenco, quando arriva Invio
-      # @raise [ArgumentError] con una voce non ammessa, con size e weight insieme,
-      #   se channels o focused_channels hanno lo sfondo con alpha :highcontrast
-      # @raise [TypeError] se items non è un Array di String, o un argomento
-      #   ha il tipo sbagliato
-      # @raise [ClosedError] se il contenitore è chiuso
+      # @param parent [Container] container
+      # @param items [Array<String>] items, one line each (the rules of {Label})
+      # @param channels [Channels, Integer] colors of the items
+      # @param focused_channels [Channels, Integer] colors of the selected item
+      #   with the focus
+      # @param size [Integer, nil] fixed size in the container, >= 1
+      # @param weight [Integer, nil] share of the remaining space, >= 1 (default 1)
+      # @yieldparam list [ListView] the list, when Enter arrives
+      # @raise [ArgumentError] with an item that is not allowed, with size and
+      #   weight together, if channels or focused_channels have the background
+      #   with alpha :highcontrast
+      # @raise [TypeError] if items is not an Array of String, or an argument
+      #   has the wrong type
+      # @raise [ClosedError] if the container is closed
       def initialize(parent, items: [], channels: 0, focused_channels: FOCUSED_CHANNELS, size: nil, weight: nil, &block)
         @items = items!(items, Text.host(parent))
         @selected = @items.empty? ? nil : 0
@@ -44,12 +44,12 @@ module Notcurses
         attach_component!(parent, size: size, weight: weight)
       end
 
-      # Cambia le voci e ridisegna. La voce scelta resta allo stesso indice
-      # (l'ultima, se l'elenco si accorcia).
+      # Changes the items and redraws. The selected item stays at the same index
+      # (the last one, if the list becomes shorter).
       #
-      # @param items [Array<String>] come in {#initialize}
-      # @raise [ArgumentError, TypeError] se le voci non sono ammesse
-      # @raise [ClosedError] se il componente è chiuso
+      # @param items [Array<String>] as in {#initialize}
+      # @raise [ArgumentError, TypeError] if the items are not allowed
+      # @raise [ClosedError] if the component is closed
       def items=(items)
         to_ptr
         @items = items!(items, @plane)
@@ -57,28 +57,28 @@ module Notcurses
         redraw
       end
 
-      # Sceglie una voce e ridisegna (l'elenco scorre fino alla voce).
+      # Selects an item and redraws (the list scrolls to the item).
       #
-      # @param index [Integer] indice, 0...items.size
-      # @raise [TypeError, ArgumentError] se index non è un indice dell'elenco
-      # @raise [ClosedError] se il componente è chiuso
+      # @param index [Integer] index, 0...items.size
+      # @raise [TypeError, ArgumentError] if index is not an index of the list
+      # @raise [ClosedError] if the component is closed
       def selected=(index)
         to_ptr
         @selected = Util.integer!(index, "index", 0...@items.size)
         redraw
       end
 
-      # @return [String, nil] la voce scelta
+      # @return [String, nil] the selected item
       def selected_item = @selected && @items[@selected]
 
       # @return [Boolean] true
       def focusable? = true
 
-      # Sposta la scelta, o chiama il blocco con Invio.
+      # Moves the selection, or calls the block with Enter.
       #
-      # @param input [Input] l'evento
-      # @return [Boolean] true se l'evento è consumato
-      # @raise [Exception] l'eccezione del blocco
+      # @param input [Input] the event
+      # @return [Boolean] true if the event is consumed
+      # @raise [Exception] the exception of the block
       def offer_input(input)
         return false if input.release? || input.ctrl? || input.alt? || @items.empty?
 
@@ -98,10 +98,10 @@ module Notcurses
 
       private
 
-      # @param host [Plane, nil] piano per il controllo di notcurses (vedi {Text.check!})
-      # @raise [TypeError, ArgumentError] se le voci non sono ammesse
+      # @param host [Plane, nil] plane for the check of notcurses (see {Text.check!})
+      # @raise [TypeError, ArgumentError] if the items are not allowed
       def items!(items, host)
-        raise TypeError, "items deve essere Array, non #{items.class}" unless items.is_a?(Array)
+        raise TypeError, "items must be Array, not #{items.class}" unless items.is_a?(Array)
 
         items.each_with_index.map { |item, i| Text.check!(item, "items[#{i}]", host) }.freeze
       end

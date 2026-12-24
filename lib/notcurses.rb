@@ -1,48 +1,48 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Binding Ruby di notcurses 3.0.18.
+# Ruby binding for notcurses 3.0.18.
 #
-# - Notcurses::FFI (lib/notcurses/ffi): layer FFI raw, mappatura 1:1 dell'API C (Fase 1).
-# - Il resto del modulo: wrapper idiomatico (Fase 2) con classi, blocchi,
-#   eccezioni e gestione della memoria.
+# - Notcurses::FFI (lib/notcurses/ffi): raw FFI layer, a 1:1 mapping of the C
+#   API (Phase 1).
+# - The rest of the module: idiomatic wrapper (Phase 2) with classes, blocks,
+#   exceptions and memory management.
 #
-# Thread safety: notcurses non è thread-safe, e il wrapper non serializza i
-# metodi: un contesto e tutti i suoi oggetti vanno usati da un solo thread alla
-# volta, e le sequenze (per esempio scrittura più render) le sincronizza chi usa
-# più thread. Il wrapper garantisce solo che il rilascio del GVL non faccia
-# sovrapporre due chiamate C: la scrittura del frame ({Notcurses::Context#render},
-# {Notcurses::Context#refresh}, {Notcurses::Plane#render_pile}, e
-# {Notcurses::Plane#scrollup} e {Notcurses::Plane#scrollup_child} sullo
-# stdplane) rilascia il GVL solo se nessun altro thread è dentro un'operazione
-# del wrapper, e intanto le operazioni degli altri thread aspettano
-# all'ingresso (release_gvl: di {Notcurses::Context#initialize} la spegne). Un
-# callback di resize dell'utente non gira mai durante una scrittura senza GVL.
-# Anche l'a capo di una scrittura sullo stdplane che scorre scrive un frame: lo
-# rilascia alle stesse condizioni, se nessun altro thread Ruby sta calcolando.
-# Le altre scritture brevi tengono il GVL. Unica eccezione all'uso da un thread: durante
-# {Notcurses::UI::EventLoop#run} un thread di input del contesto legge i tasti
-# con +notcurses_getvec+, che notcurses permette in parallelo al render (durante
-# una scrittura senza GVL aspetta all'ingresso come gli altri). Oltre alla porta
-# della scrittura senza GVL, l'unico lock interno protegge il registro del
-# contesto attivo (notcurses ammette un solo contesto per processo).
+# Thread safety: notcurses is not thread-safe, and the wrapper does not
+# serialize the methods: a context and all its objects must be used by one
+# thread at a time, and the code that uses several threads synchronizes the
+# sequences (for example a write plus the render). The wrapper only guarantees
+# that releasing the GVL does not make two C calls overlap: the write of the
+# frame ({Notcurses::Context#render}, {Notcurses::Context#refresh},
+# {Notcurses::Plane#render_pile}, and {Notcurses::Plane#scrollup} and
+# {Notcurses::Plane#scrollup_child} on the stdplane) releases the GVL only if no
+# other thread is inside a wrapper operation, and meanwhile the operations of
+# the other threads wait at the entry (release_gvl: of
+# {Notcurses::Context#initialize} turns the release off). A user resize callback
+# never runs during a write without the GVL. The newline of a write on the
+# scrolling stdplane also writes a frame: it releases the GVL under the same
+# conditions, if no other Ruby thread is computing. The other short writes hold
+# the GVL. The only exception to the use from one thread: during
+# {Notcurses::UI::EventLoop#run} an input thread of the context reads the keys
+# with +notcurses_getvec+, which notcurses allows in parallel with the render
+# (during a write without the GVL it waits at the entry like the others).
+# Besides the gate of the write without the GVL, the only internal lock protects
+# the registry of the active context (notcurses allows only one context per
+# process).
 #
-# Fiber scheduler: i blocchi che notcurses chiama dentro una chiamata C (il
-# resize di un piano, {Notcurses::Visual#stream}, {Notcurses::Tree},
-# {Notcurses::Tabbed}) girano in un contesto bloccante. Dentro questi blocchi
-# sleep e l'I/O fermano il thread e non passano dallo scheduler, così nessun
-# altro Fiber rientra in notcurses a metà della chiamata. Senza scheduler non
-# cambia niente. Su Ruby 3.1, che non ha Fiber.blocking, sotto uno scheduler
-# il blocco gira in un Fiber bloccante nuovo: Fiber.current è un altro Fiber,
-# i valori locali al Fiber (Thread.current[:chiave]) del chiamante non si
-# vedono, e un throw verso fuori dal blocco diventa UncaughtThrowError al
-# posto di LocalJumpError.
+# Fiber scheduler: the blocks that notcurses calls inside a C call (the resize
+# of a plane, {Notcurses::Visual#stream}, {Notcurses::Tree},
+# {Notcurses::Tabbed}) run in a blocking context. Inside these blocks sleep and
+# I/O stop the thread and do not go through the scheduler, so no other Fiber
+# re-enters notcurses in the middle of the call. Without a scheduler nothing
+# changes. On Ruby 3.1, which has no Fiber.blocking, under a scheduler the block
+# runs in a new blocking Fiber: Fiber.current is another Fiber, the Fiber-local
+# values of the caller, like +Thread.current[:key]+, are not visible, and a
+# throw out of the block becomes UncaughtThrowError instead of LocalJumpError.
 #
 # @example
 #   require 'notcurses'
 #   Notcurses::Context.open do |nc|
-#     nc.stdplane.putstr('ciao', y: 0, x: 0)
+#     nc.stdplane.putstr('hello', y: 0, x: 0)
 #     nc.render
 #   end
 module Notcurses

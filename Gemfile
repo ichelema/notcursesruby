@@ -1,10 +1,8 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 source "https://rubygems.org"
 gem "ffi", "~> 1.16"
 
 group :development do
-  # parallel 2 richiede Ruby >= 3.3: il job Ruby 3.2 della CI installa dal lockfile
+  # parallel 2 requires Ruby >= 3.3: the Ruby 3.2 job of the CI installs from the lockfile
   gem "parallel", "< 2", require: false
   gem "rubocop", "~> 1.91.0", require: false
   gem "rubocop-performance", "~> 1.26.1", require: false

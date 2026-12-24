@@ -1,10 +1,8 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# Piani figli del piano dell'albero, dall'alto: [y, righe, testo della prima riga].
+# Child planes of the plane of the tree, from the top: [y, rows, text of the first row].
 module TreeSpecHelpers
   def item_layout(tree_plane)
     f = Notcurses::FFI
@@ -20,7 +18,7 @@ module TreeSpecHelpers
     out.sort
   end
 
-  # Blocco di disegno che scrive il valore e usa una riga (o rows[valore] righe).
+  # Drawing block that writes the value and uses one row (or rows[value] rows).
   def drawer(log = [], rows: {})
     lambda do |plane, value, distance|
       log << [value, distance, !plane.nil?]
@@ -33,7 +31,7 @@ module TreeSpecHelpers
   end
 end
 
-# Evento finto che si dichiara Notcurses::Input e chiude l'albero quando risponde (ICH-789).
+# Fake event that claims to be a Notcurses::Input and closes the tree when it answers (ICH-789).
 class TreeFakeInput
   attr_reader :calls
 
@@ -57,7 +55,7 @@ class TreeFakeInput
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in to_ffi (ICH-789).
+# Real event, a subclass of Input, that runs a hook in to_ffi (ICH-789).
 class TreeHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -70,7 +68,7 @@ class TreeHookedInput < Notcurses::Input
   end
 end
 
-# Percorso finto che si dichiara Array e chiude l'albero quando risponde (ICH-789).
+# Fake path that claims to be an Array and closes the tree when it answers (ICH-789).
 class TreeFakePath
   attr_reader :calls
 
@@ -125,7 +123,7 @@ class TreeFakePath
   def inspect = "#<TreeFakePath>"
 end
 
-# String con inspect che registra la chiamata: i messaggi di build_nodes non devono chiamarlo (ICH-789).
+# String with an inspect that records the call: the messages of build_nodes must not call it (ICH-789).
 class TreeInspectingString < String
   def initialize(str, hook)
     @hook = hook
@@ -139,7 +137,7 @@ class TreeInspectingString < String
 end
 
 RSpec.describe Notcurses::Tree do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
   include TreeSpecHelpers
 
   let(:std) { nc.stdplane }
@@ -151,9 +149,9 @@ RSpec.describe Notcurses::Tree do
     described_class.new(new_plane(rows: rows, cols: cols), items: items, indent: indent, &block || drawer(log))
   end
 
-  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-  # che il metodo dell'utente non giri.
+  # to_ptr redefined on the plane (ICH-789): it records each call and returns
+  # the real pointer, so the C code does not receive freed memory and the spec
+  # checks that the user method does not run.
   def watch_to_ptr(plane)
     real = plane.to_ptr
     plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -165,7 +163,7 @@ RSpec.describe Notcurses::Tree do
 
   def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
-  # Valori visitati in pre-ordine dalla prima voce.
+  # Values visited in pre-order from the first item.
   def walk(tree)
     tree.goto([0])
     seen = [tree.focused]
@@ -179,7 +177,7 @@ RSpec.describe Notcurses::Tree do
   end
 
   describe ".new" do
-    it "disegna le voci visibili e mette il fuoco sulla prima" do
+    it "draws the visible items and puts the focus on the first one" do
       log = []
       plane = new_plane
       tree = described_class.new(plane, items: items, indent: 2, &drawer(log))
@@ -198,7 +196,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "accetta un Hash come voci e un albero vuoto" do
+    it "accepts a Hash as items and an empty tree" do
       tree = described_class.new(new_plane, items: {"x" => ["y"], "z" => []}) { |_p, _v, _d| 1 }
       expect(walk(tree)).to eq(%w[x y z])
       tree.close
@@ -208,27 +206,28 @@ RSpec.describe Notcurses::Tree do
       empty.close
     end
 
-    it "valida gli argomenti prima di chiamare il C" do
+    it "validates the arguments before it calls the C code" do
       plane = new_plane
-      expect { described_class.new(plane, items: items) }.to raise_error(ArgumentError, /blocco/)
-      expect { described_class.new(plane, items: items, draw: drawer) { 1 } }.to raise_error(ArgumentError, /entrambi/)
-      expect { described_class.new(plane, items: items, draw: :disegna) }.to raise_error(TypeError, /call/)
+      expect { described_class.new(plane, items: items) }.to raise_error(ArgumentError, /block/)
+      expect { described_class.new(plane, items: items, draw: drawer) { 1 } }.to raise_error(ArgumentError, /both/)
+      expect { described_class.new(plane, items: items, draw: :draw) }.to raise_error(TypeError, /call/)
       expect { described_class.new(plane, items: "a") { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: ["a", %w[b c]]) { 1 } }.to raise_error(TypeError, /Hash/)
       expect { described_class.new(plane, items: [{"a" => "b"}]) { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: items, indent: -1) { 1 } }.to raise_error(ArgumentError)
       expect { described_class.new(plane, items: items, indent: 10) { 1 } }.to raise_error(ArgumentError, /indent/)
-      expect { described_class.new(:piano, items: items) { 1 } }.to raise_error(TypeError)
+      expect { described_class.new(:plane, items: items) { 1 } }.to raise_error(TypeError)
       expect { described_class.new(std, items: items) { 1 } }.to raise_error(Notcurses::WidgetError, /stdplane/)
       expect(plane).not_to be_closed
       expect(plane).not_to be_widget_plane
       plane.close
     end
 
-    # ICH-789: items Array/Hash dell'utente (sottoclassi con each_with_index/map ridefiniti) si copiano col core.
-    it "copia items Array e Hash dell'utente senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: the items Array/Hash of the user (subclasses with redefined each_with_index/map) are copied with the core
+    # methods.
+    it "copies the items Array and Hash of the user without calling their methods (ICH-789)" do
       array_class = Class.new(Array) do
-        def each_with_index = raise("each_with_index dell'utente")
+        def each_with_index = raise("user each_with_index")
       end
       list = array_class.new
       list << "a"
@@ -236,7 +235,7 @@ RSpec.describe Notcurses::Tree do
       expect(tree.focused).to eq("a")
       tree.close
       hash_class = Class.new(Hash) do
-        def map = raise("map dell'utente")
+        def map = raise("user map")
       end
       hash = hash_class.new
       hash["a"] = []
@@ -245,43 +244,44 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    # ICH-789: build_nodes usava value.inspect nel nome della voce dei figli: ora Util.shown senza chiamare metodi.
-    it "build_nodes mostra i byte originali del valore senza chiamare inspect dell'argomento (ICH-789)" do
+    # ICH-789: build_nodes used value.inspect in the name of the entry of the children: now Util.shown, without calling
+    # methods.
+    it "build_nodes shows the original bytes of the value without calling inspect of the argument (ICH-789)" do
       calls = []
       value = TreeInspectingString.new("a", -> { calls << :inspect })
       expect { described_class.new(new_plane, items: [{value => "x"}]) { 1 } }
-        .to raise_error(TypeError, 'i figli di "a" deve essere un Array o un Hash, non String')
+        .to raise_error(TypeError, 'the children of "a" must be an Array or a Hash, not String')
       expect(calls).to be_empty
     end
 
-    # ICH-789: draw chiedeva draw.nil? e mostrava draw.class nel messaggio; respond_to?(:call) resta il contratto.
-    it "new rifiuta draw: senza respond_to? e mostra la classe senza chiamare nil? e class (ICH-789)" do
-      hostile = NcHelpers::Hostile.new(nil?: false, respond_to?: false, class: "finta")
+    # ICH-789: draw asked draw.nil? and showed draw.class in the message; respond_to?(:call) is still the contract.
+    it "new rejects a draw: that fails respond_to? and shows the class without calling nil? and class (ICH-789)" do
+      hostile = NcHelpers::Hostile.new(nil?: false, respond_to?: false, class: "fake")
       expect { described_class.new(new_plane, items: ["a"], draw: hostile) }
-        .to raise_error(TypeError, "draw: deve rispondere a call, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "draw: must be an object that responds to call, not NcHelpers::Hostile")
       expect(hostile.calls).to eq([:respond_to?])
       expect(nc.stats.planes).to be >= 1
     end
 
-    it "rifiuta il piano di un altro widget e un piano preso in prestito" do
+    it "rejects the plane of another widget and a borrowed plane" do
       tree = new_tree
       expect { described_class.new(tree.plane, items: items) { 1 } }.to raise_error(Notcurses::WidgetError, /widget/)
       borrowed = Notcurses::Plane.new(new_plane.to_ptr, owned: false, context: nc, tracked: false)
-      expect { described_class.new(borrowed, items: items) { 1 } }.to raise_error(Notcurses::WidgetError, /prestito/)
+      expect { described_class.new(borrowed, items: items) { 1 } }.to raise_error(Notcurses::WidgetError, /borrowed/)
       tree.close
     end
 
-    it "open con un blocco chiude l'albero e il piano" do
+    it "open with a block closes the tree and the plane" do
       plane = new_plane
       result = described_class.open(plane, items: items, draw: drawer) do |tree|
         expect(tree).not_to be_closed
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(plane).to be_closed
     end
 
-    it "un'eccezione del blocco nel primo disegno esce da new e distrugge albero e piano" do
+    it "an exception of the block in the first draw comes out of new and destroys the tree and the plane" do
       plane = new_plane
       expect { described_class.new(plane, items: items) { |_p, _v, _d| raise ArgumentError, "boom" } }
         .to raise_error(ArgumentError, "boom")
@@ -289,22 +289,22 @@ RSpec.describe Notcurses::Tree do
       expect(nc.callback_errors).to be_empty
     end
 
-    it "break e throw nel blocco non attraversano il C: LocalJumpError, senza piani orfani" do
+    it "break and throw in the block do not cross the C code: LocalJumpError, without orphaned planes" do
       before = nc.stats.planes
       plane = new_plane
-      expect { described_class.new(plane, items: items) { |_p, _v, _d| break :uscita } }.to raise_error(LocalJumpError)
+      expect { described_class.new(plane, items: items) { |_p, _v, _d| break :leave } }.to raise_error(LocalJumpError)
       expect(plane).to be_closed
       expect(nc.stats.planes).to eq(before)
       expect(nc.callback_errors).to be_empty
       draw = ->(_p, _v, _d) { 1 }
       tree = described_class.new(new_plane, items: items, draw: ->(pl, v, d) { draw.call(pl, v, d) })
-      draw = ->(_p, _v, _d) { throw :fuori }
-      expect { catch(:fuori) { tree.redraw } }.to raise_error(LocalJumpError)
+      draw = ->(_p, _v, _d) { throw :outside }
+      expect { catch(:outside) { tree.redraw } }.to raise_error(LocalJumpError)
       expect(nc.callback_errors).to be_empty
       tree.close
     end
 
-    it "non si crea dentro un callback chiamato da notcurses" do
+    it "cannot be created inside a callback called by notcurses" do
       parent = std.create_child(rows: 3, cols: 3)
       target = new_plane
       parent.create_child(rows: 1, cols: 1, resize: ->(_p) { described_class.new(target, items: ["x"]) { 1 } })
@@ -316,8 +316,8 @@ RSpec.describe Notcurses::Tree do
     end
   end
 
-  describe "navigazione" do
-    it "next e prev seguono il pre-ordine e si fermano alle estremità" do
+  describe "navigation" do
+    it "next and prev follow the pre-order and stop at the ends" do
       tree = new_tree
       expect(tree.next).to eq("b")
       expect(tree.next).to eq("b0")
@@ -330,25 +330,25 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "goto sposta il fuoco in Ruby (nctree_goto di 3.0.18 è uno stub)" do
+    it "goto moves the focus in Ruby (nctree_goto of 3.0.18 is a stub)" do
       tree = new_tree
       expect(tree.goto([1, 1, 0])).to eq("b10")
       expect(tree.focused_path).to eq([1, 1, 0])
       expect(tree.goto([2])).to eq("c")
       expect { tree.goto([3]) }.to raise_error(ArgumentError)
-      expect { tree.goto([0, 0]) }.to raise_error(ArgumentError, /livello 1/)
-      expect { tree.goto([]) }.to raise_error(ArgumentError, /vuoto/)
+      expect { tree.goto([0, 0]) }.to raise_error(ArgumentError, /level 1/)
+      expect { tree.goto([]) }.to raise_error(ArgumentError, /empty/)
       expect { tree.goto("0") }.to raise_error(TypeError)
       expect { tree.goto([0.5]) }.to raise_error(TypeError)
       tree.close
     end
 
-    # ICH-789: path! copia il percorso con il core prima di to_ptr: una sottoclasse di Array con size ridefinito
-    # non gira, e il messaggio di errore mostra gli elementi con Util.shown.
-    it "goto non chiama size ridefinito sull'Array del percorso e mostra i byte degli elementi (ICH-789)" do
+    # ICH-789: path! copies the path with the core methods before to_ptr: an Array subclass with a redefined size does
+    # not run, and the error message shows the elements with Util.shown.
+    it "goto does not call size redefined on the Array of the path and shows the bytes of the elements (ICH-789)" do
       tree = new_tree
       allow(Notcurses::FFI).to receive(:nctree_offer_input).and_wrap_original do |m, *args|
-        raise "puntatore liberato" if tree.closed?
+        raise "freed pointer" if tree.closed?
 
         m.call(*args)
       end
@@ -364,35 +364,35 @@ RSpec.describe Notcurses::Tree do
       empty = described_class.new(new_plane) { |_p, _v, _d| 1 }
       hostile = NcHelpers::Hostile.new(inspect: "x")
       expect { empty.goto([0, hostile]) }
-        .to raise_error(ArgumentError, "path [0, #<NcHelpers::Hostile>]: al livello 0 non c'è la voce 0")
+        .to raise_error(ArgumentError, "path [0, #<NcHelpers::Hostile>]: at level 0 there is no item 0")
       expect(hostile.calls).to be_empty
       empty.close
     end
 
-    # ICH-789: un percorso finto che si dichiara Array e chiude l'albero in +: ora Array === lo rifiuta prima
-    # della lettura del puntatore e della chiamata C.
-    it "add rifiuta un percorso che si dichiara Array senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: a fake path that claims to be an Array and closes the tree in +: now Array === rejects it before the read
+    # of the pointer and the C call.
+    it "add rejects a path that claims to be an Array without calling its methods (ICH-789)" do
       tree = new_tree
       fake = TreeFakePath.new { tree.close }
       expect(Notcurses::FFI).not_to receive(:nctree_add)
-      expect { tree.add(fake, "b") }.to raise_error(TypeError, "path deve essere Array, non TreeFakePath")
+      expect { tree.add(fake, "b") }.to raise_error(TypeError, "path must be Array, not TreeFakePath")
       expect(fake.calls).to be_empty
       expect(tree).not_to be_closed
       tree.close
     end
 
-    # ICH-789: un percorso finto che chiude l'albero in last: delete rilegge il puntatore dopo il percorso.
-    it "delete rifiuta un percorso che si dichiara Array senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: a fake path that closes the tree in last: delete reads the pointer again after the path.
+    it "delete rejects a path that claims to be an Array without calling its methods (ICH-789)" do
       tree = new_tree
       fake = TreeFakePath.new { tree.close }
       expect(Notcurses::FFI).not_to receive(:nctree_focused)
-      expect { tree.delete(fake) }.to raise_error(TypeError, "path deve essere Array, non TreeFakePath")
+      expect { tree.delete(fake) }.to raise_error(TypeError, "path must be Array, not TreeFakePath")
       expect(fake.calls).to be_empty
       expect(tree).not_to be_closed
       tree.close
     end
 
-    it "offer_input: frecce, PgUp/PgDn, Home ed End; false per i rilasci e gli altri tasti" do
+    it "offer_input: arrows, PgUp/PgDn, Home and End; false for the releases and the other keys" do
       tree = new_tree
       key = ->(id, **kw) { Notcurses::Input.synthesize(id, **kw) }
       expect(tree.offer_input(key.call(Notcurses::Key::DOWN))).to be(true)
@@ -413,19 +413,19 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    # ICH-789: offer_input usava input.is_a?(Input) e input.to_ffi dopo idle!: un evento finto o un to_ffi
-    # ridefinito chiudeva l'albero. Ora Input === e l'evento si legge prima del puntatore usato dal C.
-    it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
+    # ICH-789: offer_input used input.is_a?(Input) and input.to_ffi after idle!: a fake event or a redefined to_ffi
+    # closed the tree. Now the check is Input === and the event is read before the pointer used by the C code.
+    it "offer_input rejects an event that claims to be an Input without calling its methods (ICH-789)" do
       tree = new_tree
       fake = TreeFakeInput.new { tree.close }
       expect { tree.offer_input(fake) }
-        .to raise_error(TypeError, "input deve essere Notcurses::Input, non TreeFakeInput")
+        .to raise_error(TypeError, "input must be Notcurses::Input, not TreeFakeInput")
       expect(fake.calls).to be_empty
       expect(tree).not_to be_closed
       tree.close
     end
 
-    it "offer_input legge l'evento prima del puntatore e una chiusura in to_ffi dà ClosedError (ICH-789)" do
+    it "offer_input reads the event before the pointer, and a close in to_ffi gives ClosedError (ICH-789)" do
       tree = new_tree
       event = TreeHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { tree.close })
       expect(Notcurses::FFI).not_to receive(:nctree_offer_input)
@@ -433,8 +433,8 @@ RSpec.describe Notcurses::Tree do
     end
   end
 
-  describe "modifiche" do
-    it "add inserisce una voce, anche in fondo, e il fuoco resta sulla stessa voce" do
+  describe "changes" do
+    it "add inserts an item, also at the end, and the focus stays on the same item" do
       tree = new_tree
       tree.goto([2])
       expect(tree.add([0], "z")).to equal(tree)
@@ -447,21 +447,21 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "add rifiuta percorsi non validi e un livello troppo indentato" do
+    it "add rejects invalid paths and a level that is indented too much" do
       tree = new_tree([{"r" => []}], cols: 5, indent: 2)
-      expect { tree.add([], "x") }.to raise_error(ArgumentError, /vuoto/)
+      expect { tree.add([], "x") }.to raise_error(ArgumentError, /empty/)
       expect { tree.add([2], "x") }.to raise_error(ArgumentError)
       expect { tree.add([0, 1], "x") }.to raise_error(ArgumentError)
       expect { tree.add([1, 0], "x") }.to raise_error(ArgumentError)
       expect { tree.add([-1], "x") }.to raise_error(ArgumentError)
       expect { tree.add(nil, "x") }.to raise_error(TypeError)
       tree.add([0, 0], "f").add([0, 0, 0], "g")
-      expect { tree.add([0, 0, 0, 0], "troppo") }.to raise_error(ArgumentError, /indent/)
+      expect { tree.add([0, 0, 0, 0], "too deep") }.to raise_error(ArgumentError, /indent/)
       expect(tree.count).to eq(3)
       tree.close
     end
 
-    it "add in un albero vuoto dà il fuoco alla nuova voce" do
+    it "add in an empty tree gives the focus to the new item" do
       tree = described_class.new(new_plane, &drawer)
       expect(tree.add([0], "primo").focused).to eq("primo")
       expect(tree.add([0], "prima").focused).to eq("primo")
@@ -469,7 +469,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "delete toglie la voce giusta (nctree_del legge spec[-1]) con i discendenti" do
+    it "delete removes the right item (nctree_del reads spec[-1]) with its descendants" do
       tree = new_tree(%w[x y z])
       expect(tree.delete([1])).to equal(tree)
       expect(walk(tree)).to eq(%w[x z])
@@ -482,7 +482,7 @@ RSpec.describe Notcurses::Tree do
       expect(item_layout(tree.plane).map(&:last)).to eq(%w[a.0 b.0 b0.0 c.0])
       tree.close
       tree = new_tree(["a", {"b" => %w[b0 b1 b2]}])
-      tree.delete([1, 0]) # una voce non ultima a profondità 2: il C sposta i fratelli successivi
+      tree.delete([1, 0]) # an item that is not the last one, at depth 2: the C code moves the following siblings
       expect(walk(tree)).to eq(%w[a b b1 b2])
       expect(tree.count).to eq(4)
       tree.delete([1, 1])
@@ -490,7 +490,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "delete sposta il fuoco sulla voce che prende il posto di quella cancellata" do
+    it "delete moves the focus to the item that takes the place of the deleted one" do
       tree = new_tree
       tree.goto([1, 1, 0])
       tree.delete([1, 1])
@@ -504,16 +504,16 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "delete rifiuta il percorso vuoto (double free in 3.0.18) e quelli inesistenti" do
+    it "delete rejects the empty path (double free in 3.0.18) and the paths that do not exist" do
       tree = new_tree
-      expect { tree.delete([]) }.to raise_error(ArgumentError, /vuoto/)
+      expect { tree.delete([]) }.to raise_error(ArgumentError, /empty/)
       expect { tree.delete([3]) }.to raise_error(ArgumentError)
       expect { tree.delete([0, 0]) }.to raise_error(ArgumentError)
       expect(tree.count).to eq(6)
       tree.close
     end
 
-    it "su un albero vuoto focused, next, prev e offer_input non chiamano il C" do
+    it "on an empty tree focused, next, prev and offer_input do not call the C code" do
       tree = new_tree(%w[solo])
       tree.delete([0])
       expect(tree).to be_empty
@@ -533,7 +533,7 @@ RSpec.describe Notcurses::Tree do
   end
 
   describe "#redraw" do
-    it "impila le voci di più righe sopra e sotto il fuoco senza sovrapporle" do
+    it "stacks the items of several rows above and below the focus without overlaps" do
       rows = (1..8).to_h { |i| ["v#{i}", (i == 3) ? 1 : 3] }
       tree = described_class.new(new_plane(rows: 20), items: rows.keys, &drawer(rows: rows))
       layouts = []
@@ -543,7 +543,7 @@ RSpec.describe Notcurses::Tree do
         layouts << [tree.focused, item_layout(tree.plane)]
       end
       layouts.each do |focused, layout|
-        # voci contigue, dentro il piano, e la voce con il fuoco è disegnata
+        # contiguous items, inside the plane, and the item with focus is drawn
         layout.each_cons(2) { |(y1, r1, _), (y2, _, _)| expect(y1 + r1).to eq(y2) }
         expect(layout.first[0]).to be >= 0
         expect(layout.last[0] + layout.last[1]).to be <= 20
@@ -552,9 +552,9 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    # prima del fix: SIGABRT nel processo figlio con 4 righe (2^32 + 80 celle), SIGSEGV al disegno dopo con l'albero
-    # di 1100 righe, dove una riga entra nel limite e tutte quelle libere no (ICH-792)
-    it "una voce spostata troppo a sinistra dà ArgumentError, anche al disegno dopo, e delete la toglie" do
+    # before the fix: SIGABRT in the child process with 4 rows (2^32 + 80 cells), SIGSEGV at the next draw with the tree
+    # of 1100 rows, where one row fits in the limit and all the free rows do not (ICH-792)
+    it "an item moved too far to the left gives ArgumentError, also at the next draw, and delete removes it" do
       script = <<~RUBY
         require 'notcurses'
         Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true) do |nc|
@@ -569,7 +569,7 @@ RSpec.describe Notcurses::Tree do
           redraw = lambda do |tree|
             drawn.clear
             tree.redraw
-            puts "disegnate \#{drawn.uniq.inspect}"
+            puts "drawn \#{drawn.uniq.inspect}"
           rescue ArgumentError => e
             puts e.message
           end
@@ -602,19 +602,19 @@ RSpec.describe Notcurses::Tree do
       expect(timed_out).to be(false), out
       expect(status.exitstatus).to eq(0), out
       expect(out.lines.map(&:chomp)).to match([
-        /\A4x1073741844 celle: troppe per il piano di una voce del Tree/, /\A\d+x1073741844 celle: troppe/, 'disegnate [["a", 0], ["b", 3]]',
-        'disegnate [["a", 0]]', /\A1100x4194324 celle: troppe/, /\Anew 4x1073741844 celle: troppe/
+        /\A4x1073741844 cells: too many for the plane of an item of the Tree/, /\A\d+x1073741844 cells: too many/, 'drawn [["a", 0], ["b", 3]]',
+        'drawn [["a", 0]]', /\A1100x4194324 cells: too many/, /\Anew 4x1073741844 cells: too many/
       ]), out
     end
 
-    context "con voci di altezze diverse (ICH-221)" do
+    context "with items of different heights (ICH-221)" do
       let(:heights) { {"a" => 1, "b" => 3, "c" => 2, "d" => 1, "e" => 3} }
 
       def tall_tree(names, rows:, log: [])
         described_class.new(new_plane(rows: rows), items: names, &drawer(log, rows: heights))
       end
 
-      # Esegue i passi con un redraw dopo ognuno: [fuoco, layout] per passo.
+      # Runs the steps with a redraw after each one: [focus, layout] per step.
       def walk_layouts(tree, steps)
         steps.map do |step|
           tree.public_send(step)
@@ -623,7 +623,7 @@ RSpec.describe Notcurses::Tree do
         end
       end
 
-      it "la voce con il fuoco sta nella riga data dalle altezze delle voci sopra" do
+      it "the item with the focus is on the row given by the heights of the items above it" do
         tree = tall_tree(%w[a b c], rows: 8)
         fixed = [[0, 1, "a.0"], [1, 3, "b.0"], [4, 2, "c.0"]]
         expect(item_layout(tree.plane)).to eq(fixed)
@@ -632,7 +632,7 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "se le voci non entrano scorre solo quanto serve per mostrare intera la voce con il fuoco" do
+      it "if the items do not fit it scrolls only as much as needed to show the whole item with the focus" do
         tree = tall_tree(%w[a b c d e], rows: 5)
         start = [[0, 1, "a.0"], [1, 3, "b.0"], [4, 1, "c.0"]]
         bottom = [[0, 1, "c.0"], [1, 1, "d.0"], [2, 3, "e.0"]]
@@ -640,12 +640,12 @@ RSpec.describe Notcurses::Tree do
         layouts = walk_layouts(tree, %i[next next next next prev prev prev prev])
         expect(layouts).to eq(
           [["b", start],
-            ["c", [[0, 3, "b.0"], [3, 2, "c.0"]]], # c era tagliata: l'albero sale di una riga
-            ["d", [[0, 2, "b.0"], [2, 2, "c.0"], [4, 1, "d.0"]]], # d era fuori: entra dal fondo
+            ["c", [[0, 3, "b.0"], [3, 2, "c.0"]]], # c was cut: the tree goes up by one row
+            ["d", [[0, 2, "b.0"], [2, 2, "c.0"], [4, 1, "d.0"]]], # d was outside: it enters from the bottom
             ["e", bottom],
             ["d", bottom],
             ["c", [[0, 2, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]],
-            ["b", [[0, 3, "b.0"], [3, 2, "c.0"]]], # b era fuori: entra dall'alto
+            ["b", [[0, 3, "b.0"], [3, 2, "c.0"]]], # b was outside: it enters from the top
             ["a", start]]
         )
         layouts.each do |focus, layout|
@@ -655,7 +655,7 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "non lascia righe vuote in alto quando la voce che perde il fuoco si accorcia" do
+      it "leaves no empty rows at the top when the item that loses the focus gets shorter" do
         calls = 0
         tree = described_class.new(new_plane(rows: 6), items: %w[a b c]) do |plane, value, distance|
           calls += 1
@@ -669,7 +669,7 @@ RSpec.describe Notcurses::Tree do
         tree.next
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 3, "b.0"], [4, 1, "c.0"]])
-        expect(calls).to eq(6) # secondo disegno: il primo lasciava due righe vuote sopra a
+        expect(calls).to eq(6) # second draw: the first one left two empty rows above a
         tree.next
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 1, "b.0"], [2, 3, "c.0"]])
@@ -681,15 +681,15 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "vale anche dopo più next senza redraw, goto, delete e un resize del piano" do
+      it "also holds after several next without redraw, goto, delete and a resize of the plane" do
         tree = tall_tree(%w[a b c d e], rows: 5)
         3.times { tree.next }
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 2, "b.0"], [2, 2, "c.0"], [4, 1, "d.0"]])
-        tree.delete([1]) # b: senza il secondo disegno resterebbe una riga vuota sopra a
+        tree.delete([1]) # b: without the second draw an empty row would stay above a
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 2, "c.0"], [3, 1, "d.0"], [4, 1, "e.0"]])
-        tree.goto([3]) # e era tagliata sull'ultima riga
+        tree.goto([3]) # e was cut on the last row
         tree.redraw
         expect(item_layout(tree.plane)).to eq([[0, 1, "c.0"], [1, 1, "d.0"], [2, 3, "e.0"]])
         tree.goto([0])
@@ -702,7 +702,7 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "dopo delete della voce con il fuoco, la voce che prende il suo posto entra dal fondo se non era disegnata" do
+      it "after delete of the item with the focus, the item that takes its place enters from the bottom if it was not drawn" do
         tree = described_class.new(new_plane(rows: 4), items: %w[a b c d e f g], &drawer(rows: {"d" => 2, "e" => 2}))
         tree.goto([3])
         tree.redraw
@@ -714,14 +714,14 @@ RSpec.describe Notcurses::Tree do
         tree.close
 
         tree = described_class.new(new_plane(rows: 4), items: %w[a b c], &drawer)
-        tree.delete([0]) # la prima voce: nessuna voce la precedeva
+        tree.delete([0]) # the first item: no item came before it
         tree.redraw
         expect(tree.focused).to eq("b")
         expect(item_layout(tree.plane)).to eq([[0, 1, "b.0"], [1, 1, "c.0"]])
         tree.close
       end
 
-      it "non lascia righe vuote in alto quando una voce si accorcia perché il secondo disegno le dà meno righe" do
+      it "leaves no empty rows at the top when an item gets shorter because the second draw gives it fewer rows" do
         tree = described_class.new(new_plane(rows: 6), items: %w[a b]) do |plane, value, distance|
           next 0 unless plane
 
@@ -738,11 +738,11 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "non lascia righe vuote in fondo se sopra ci sono voci nascoste, dopo add e delete" do
+      it "leaves no empty rows at the bottom if there are hidden items above, after add and delete" do
         tree = described_class.new(new_plane(rows: 4), items: %w[a b c], &drawer)
         tree.goto([2])
         tree.redraw
-        expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 1, "b.0"], [2, 1, "c.0"]]) # tutte visibili: c non scende
+        expect(item_layout(tree.plane)).to eq([[0, 1, "a.0"], [1, 1, "b.0"], [2, 1, "c.0"]]) # all visible: c does not drop
         tree.add([0], "z")
         tree.redraw
         expect(tree.focused).to eq("c")
@@ -772,20 +772,20 @@ RSpec.describe Notcurses::Tree do
         tree.close
       end
 
-      it "non lascia righe vuote in fondo se la voce sopra è tagliata, e scende solo quanto serve" do
+      it "leaves no empty rows at the bottom if the item above is cut, and goes down only as much as needed" do
         tree = described_class.new(new_plane(rows: 5), items: %w[b c d e], &drawer(rows: {"b" => 2, "e" => 2}))
         tree.goto([3])
         tree.redraw
-        expect(item_layout(tree.plane)).to eq([[0, 1, "b.0"], [1, 1, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]) # b tagliata
+        expect(item_layout(tree.plane)).to eq([[0, 1, "b.0"], [1, 1, "c.0"], [2, 1, "d.0"], [3, 2, "e.0"]]) # b cut
         tree.delete([3])
         tree.redraw
         expect(tree.focused).to eq("d")
-        # d scende di 2 righe, b torna intera e lascia una riga vuota in alto: l'albero risale di una riga
+        # d goes down by 2 rows, b is whole again and leaves an empty row at the top: the tree goes back up by one row
         expect(item_layout(tree.plane)).to eq([[0, 2, "b.0"], [2, 1, "c.0"], [3, 1, "d.0"]])
         tree.close
       end
 
-      it "dopo un'eccezione del blocco il redraw successivo tiene le righe dell'ultimo disegno riuscito" do
+      it "after an exception of the block the next redraw keeps the rows of the last successful draw" do
         boom = false
         tree = described_class.new(new_plane(rows: 8), items: %w[a b c]) do |plane, value, _distance|
           raise "boom" if boom && plane
@@ -803,7 +803,7 @@ RSpec.describe Notcurses::Tree do
       end
     end
 
-    it "passa nil per le voci spinte fuori dallo schermo" do
+    it "passes nil for the items pushed off the screen" do
       log = []
       tree = new_tree((1..6).map { |i| "v#{i}" }, rows: 3, log: log)
       log.clear
@@ -814,7 +814,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "dopo un resize del piano riporta il fuoco dentro il piano" do
+    it "after a resize of the plane brings the focus back inside the plane" do
       tree = new_tree((1..10).map { |i| "v#{i}" }, rows: 10)
       tree.goto([8])
       tree.redraw
@@ -825,18 +825,18 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "dopo un resize in larghezza i piani delle voci seguono la larghezza dell'albero" do
+    it "after a resize in width the planes of the items follow the width of the tree" do
       f = Notcurses::FFI
       widths = []
       tree = new_tree(["a", {"b" => ["b0"]}]) do |plane, value, _distance|
         next 0 unless plane
 
         widths << [value, plane.dim_x]
-        plane.putstr("#" * plane.dim_x, y: 0, x: 0) # il blocco riempie la riga della voce
+        plane.putstr("#" * plane.dim_x, y: 0, x: 0) # the block fills the row of the item
         1
       end
       tree.next
-      tree.next # fuoco su b0: ogni voce ha un piano
+      tree.next # focus on b0: each item has a plane
       tp = tree.plane.to_ptr
       {10 => [10, 10, 8], 30 => [30, 30, 28], 9 => [9, 9, 7]}.each do |cols, expected|
         tree.plane.resize(6, cols)
@@ -854,7 +854,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "un blocco che sposta il piano della voce oltre la larghezza dell'albero non blocca i redraw" do
+    it "a block that moves the plane of the item beyond the width of the tree does not block the redraws" do
       tree = new_tree(%w[x y], rows: 4) do |plane, _value, _distance|
         next 0 unless plane
 
@@ -865,7 +865,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "rifiuta un piano diventato troppo stretto per l'indentazione" do
+    it "rejects a plane that has become too narrow for the indentation" do
       tree = new_tree
       tree.plane.resize(6, 4)
       expect { tree.redraw }.to raise_error(Notcurses::WidgetError, /indent/)
@@ -874,18 +874,18 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "un'eccezione o un ritorno non Integer del blocco escono da redraw e l'albero resta utilizzabile" do
+    it "an exception or a non-Integer return value of the block comes out of redraw and the tree is still usable" do
       fail_on = nil
       tree = new_tree do |plane, value, _distance|
         raise "boom #{value}" if value == fail_on
-        next :righe if value == "b" && fail_on == :tipo
+        next :rows if value == "b" && fail_on == :type
 
         plane&.putstr(value, y: 0, x: 0)
         1
       end
       fail_on = "b0"
       expect { tree.redraw }.to raise_error(RuntimeError, "boom b0")
-      fail_on = :tipo
+      fail_on = :type
       expect { tree.redraw }.to raise_error(TypeError, /Integer/)
       fail_on = nil
       expect(tree.redraw).to equal(tree)
@@ -894,9 +894,9 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    # ICH-780: place_item chiedeva rows.is_a?(Integer) al ritorno del blocco, dopo la lettura del puntatore del
-    # piano della voce; un oggetto che mente arrivava a ncplane_resize_simple, e ruby-ffi ne chiama to_int.
-    it "rifiuta un ritorno del blocco che si dichiara Integer senza chiamarne i metodi" do
+    # ICH-780: place_item asked rows.is_a?(Integer) of the value returned by the block, after the read of the pointer of
+    # the plane of the item; an object that lies reached ncplane_resize_simple, and ruby-ffi calls its to_int.
+    it "rejects a block result that claims to be an Integer without calling its methods" do
       liar = NcHelpers::Hostile.new(is_a?: true)
       give = nil
       tree = new_tree do |plane, value, _distance|
@@ -906,14 +906,14 @@ RSpec.describe Notcurses::Tree do
         1
       end
       give = liar
-      expect { tree.redraw }.to raise_error(TypeError, /righe usate \(Integer\), non NcHelpers::Hostile/)
+      expect { tree.redraw }.to raise_error(TypeError, /rows used \(Integer\), not NcHelpers::Hostile/)
       expect(liar.calls).to be_empty
       give = nil
       expect(tree.redraw).to equal(tree)
       tree.close
     end
 
-    it "dentro il blocco i metodi dell'albero e la distruzione di piani sollevano WidgetError/PlaneError" do
+    it "inside the block the methods of the tree and the destruction of planes raise WidgetError/PlaneError" do
       errors = []
       other = new_plane
       tree = nil
@@ -941,7 +941,7 @@ RSpec.describe Notcurses::Tree do
       other.close
     end
 
-    it "dentro il blocco Tree.new, Tabbed.new e Reel.new sollevano WidgetError" do
+    it "inside the block Tree.new, Tabbed.new and Reel.new raise WidgetError" do
       targets = Array.new(3) { new_plane }
       makers = [->(pl) { described_class.new(pl, items: ["x"]) { 1 } }, ->(pl) { Notcurses::Tabbed.new(pl) },
         ->(pl) { Notcurses::Reel.new(pl) }]
@@ -959,7 +959,7 @@ RSpec.describe Notcurses::Tree do
         1
       end
       tree.redraw
-      expect(errors).to eq(%w[Tree Tabbed Reel].map { |w| "#{w}.new non è permesso dentro un callback chiamato da notcurses" })
+      expect(errors).to eq(%w[Tree Tabbed Reel].map { |w| "#{w}.new is not allowed inside a callback called by notcurses" })
       targets.each do |target|
         expect(target).not_to be_closed
         expect(target).not_to be_widget_plane
@@ -969,10 +969,10 @@ RSpec.describe Notcurses::Tree do
     end
   end
 
-  # ICH-789: initialize, redraw e add leggevano dim_x/dim_y con plane.dim_x e @plane.dim_x: un to_ptr ridefinito
-  # sul piano ricevuto girava (e poteva restituire al C un puntatore liberato). Ora la misura è FFI diretta.
-  describe "piano con to_ptr ridefinito (ICH-789)" do
-    it "new legge dim_x con la FFI diretta, senza to_ptr" do
+  # ICH-789: initialize, redraw and add read dim_x/dim_y with plane.dim_x and @plane.dim_x: a to_ptr redefined on the
+  # received plane ran (and could return a freed pointer to the C code). Now the size is a direct FFI call.
+  describe "plane with a redefined to_ptr (ICH-789)" do
+    it "new reads dim_x with the direct FFI, without to_ptr" do
       plane = watch_to_ptr(new_plane)
       tree = described_class.new(plane, items: items, indent: 2, &drawer)
       expect(to_ptr_calls(plane)).to be_empty
@@ -980,7 +980,7 @@ RSpec.describe Notcurses::Tree do
       expect { described_class.new(plane, items: items) { 1 } }.to raise_error(Notcurses::ClosedError)
     end
 
-    it "redraw legge dim_x e dim_y con la FFI diretta, senza to_ptr" do
+    it "redraw reads dim_x and dim_y with the direct FFI, without to_ptr" do
       plane = new_plane
       tree = described_class.new(plane, items: items, indent: 2, &drawer)
       watch_to_ptr(plane)
@@ -989,7 +989,7 @@ RSpec.describe Notcurses::Tree do
       tree.close
     end
 
-    it "add legge dim_x con la FFI diretta, senza to_ptr" do
+    it "add reads dim_x with the direct FFI, without to_ptr" do
       plane = new_plane
       tree = described_class.new(plane, items: items, indent: 2, &drawer)
       watch_to_ptr(plane)
@@ -999,8 +999,8 @@ RSpec.describe Notcurses::Tree do
     end
   end
 
-  describe "ciclo di vita" do
-    it "close distrugge albero e piano, è idempotente, e poi i metodi sollevano ClosedError" do
+  describe "lifecycle" do
+    it "close destroys the tree and the plane, is idempotent, and then the methods raise ClosedError" do
       tree = new_tree
       plane = tree.plane
       expect(tree.close).to be_nil
@@ -1008,7 +1008,7 @@ RSpec.describe Notcurses::Tree do
       expect(tree.destroy).to be_nil
       expect(tree).to be_closed
       expect(plane).to be_closed
-      expect(tree.inspect).to include("chiuso")
+      expect(tree.inspect).to include("closed")
       expect { tree.redraw }.to raise_error(Notcurses::ClosedError)
       expect { tree.focused }.to raise_error(Notcurses::ClosedError)
       expect { tree.focused_path }.to raise_error(Notcurses::ClosedError)
@@ -1023,7 +1023,7 @@ RSpec.describe Notcurses::Tree do
       expect { tree.offer_input(Notcurses::Input.synthesize(Notcurses::Key::DOWN)) }.to raise_error(Notcurses::ClosedError)
     end
 
-    it "il piano appartiene all'albero: Plane#close non fa nulla e un antenato non si distrugge" do
+    it "the plane belongs to the tree: Plane#close does nothing and an ancestor cannot be destroyed" do
       parent = new_plane(rows: 8)
       plane = parent.create_child(rows: 4, cols: 10)
       tree = described_class.new(plane, items: %w[a b], &drawer)
@@ -1037,10 +1037,10 @@ RSpec.describe Notcurses::Tree do
   end
 end
 
-RSpec.describe Notcurses::Tree, "con il contesto" do
+RSpec.describe Notcurses::Tree, "with the context" do
   include TreeSpecHelpers
 
-  it "Context#close chiude un albero aperto prima di notcurses_stop" do
+  it "Context#close closes an open tree before notcurses_stop" do
     tree = nil
     NcHelpers.open_context do |ctx|
       tree = described_class.new(ctx.stdplane.create_child(rows: 4, cols: 10), items: %w[a b], &drawer)
@@ -1049,7 +1049,7 @@ RSpec.describe Notcurses::Tree, "con il contesto" do
     expect { tree.focused }.to raise_error(Notcurses::ClosedError)
   end
 
-  it "Context#drop_planes chiude un albero aperto" do
+  it "Context#drop_planes closes an open tree" do
     NcHelpers.open_context do |ctx|
       plane = ctx.stdplane.create_child(rows: 4, cols: 10)
       tree = described_class.new(plane, items: %w[a b], &drawer)

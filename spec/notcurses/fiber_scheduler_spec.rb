@@ -1,16 +1,14 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require_relative "../support/nc_helpers"
 
-# ICH-604: sotto un Fiber scheduler i callback chiamati da notcurses girano in
-# un contesto bloccante, così non si sospendono a metà della chiamata C.
-RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
-  include_context "con un contesto notcurses"
+# ICH-604: under a Fiber scheduler the callbacks called by notcurses run in a
+# blocking context, so they are not suspended in the middle of the C call.
+RSpec.describe "Callbacks of notcurses under a Fiber scheduler" do
+  include_context "with a notcurses context"
 
-  # Scheduler minimo: conta le chiamate a kernel_sleep e non sospende mai, così
-  # Fiber.schedule esegue il blocco fino in fondo.
+  # Minimal scheduler: it counts the calls to kernel_sleep and never suspends,
+  # so Fiber.schedule runs the block to the end.
   let(:scheduler_class) do
     Class.new do
       attr_reader :sleeps
@@ -40,11 +38,11 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     end
   end
 
-  # Fiber#blocking? è false in un Fiber non bloccante; Fiber.blocking esiste da Ruby 3.2.
+  # Fiber#blocking? is false in a non-blocking Fiber; Fiber.blocking exists since Ruby 3.2.
   let(:fiber_blocking_api) { Fiber.respond_to?(:blocking) }
 
-  # Esegue il blocco in un Fiber non bloccante sotto lo scheduler di prova.
-  # @return lo scheduler, con le chiamate a kernel_sleep contate
+  # Runs the block in a non-blocking Fiber under the test scheduler.
+  # @return the scheduler, with the calls to kernel_sleep counted
   def under_scheduler(&)
     scheduler = scheduler_class.new
     Fiber.set_scheduler(scheduler)
@@ -54,7 +52,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     Fiber.set_scheduler(nil)
   end
 
-  # Figlio dello stdplane; alla fine distrugge l'intera famiglia.
+  # Child of the stdplane; at the end it destroys the whole family.
   def with_parent
     parent = nc.stdplane.create_child(rows: 10, cols: 20)
     yield parent
@@ -62,7 +60,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     parent.family_destroy if parent && !parent.closed?
   end
 
-  it "lo scheduler di prova riceve sleep da un Fiber non bloccante" do
+  it "the test scheduler receives sleep from a non-blocking Fiber" do
     blocking = nil
     scheduler = under_scheduler do
       blocking = Fiber.current.blocking?
@@ -72,7 +70,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     expect(scheduler.sleeps).to eq(1)
   end
 
-  it "un callback di resize che chiama sleep non passa dallo scheduler" do
+  it "a resize callback that calls sleep does not go through the scheduler" do
     with_parent do |p|
       p.create_child(rows: 2, cols: 2, resize: ->(_) { sleep 0 })
       scheduler = under_scheduler { p.resize(11, 21) }
@@ -80,7 +78,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     end
   end
 
-  it "il blocco di disegno di Tree che chiama sleep non passa dallo scheduler" do
+  it "the drawing block of Tree that calls sleep does not go through the scheduler" do
     calls = 0
     tree = nil
     scheduler = under_scheduler do
@@ -96,7 +94,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     tree&.close
   end
 
-  it "il blocco di una scheda di Tabbed che chiama sleep non passa dallo scheduler" do
+  it "the block of a tab of Tabbed that calls sleep does not go through the scheduler" do
     calls = 0
     tabbed = Notcurses::Tabbed.new(nc.stdplane.create_child(rows: 4, cols: 20))
     tabbed.add("X") do |_tab, _content|
@@ -111,7 +109,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     tabbed&.close
   end
 
-  it "il blocco di Visual#stream che chiama sleep non passa dallo scheduler" do
+  it "the block of Visual#stream that calls sleep does not go through the scheduler" do
     calls = 0
     mkv = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
     scheduler = Notcurses::Visual.open(mkv) do |v|
@@ -127,7 +125,7 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     expect(scheduler.sleeps).to eq(0)
   end
 
-  it "Util.guard esegue il blocco in un contesto bloccante" do
+  it "Util.guard runs the block in a blocking context" do
     blocking = nil
     scheduler = under_scheduler do
       Notcurses::Util.guard([], nil) do
@@ -139,12 +137,12 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     expect(scheduler.sleeps).to eq(0)
   end
 
-  it "throw nel callback resta un errore del callback: LocalJumpError, UncaughtThrowError su Ruby 3.1" do
+  it "throw in the callback stays an error of the callback: LocalJumpError, UncaughtThrowError on Ruby 3.1" do
     error = nil
     with_parent do |p|
-      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :fuori })
+      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :outside })
       under_scheduler do
-        catch(:fuori) { p.resize(11, 21) }
+        catch(:outside) { p.resize(11, 21) }
       rescue => e
         error = e
       end
@@ -153,53 +151,53 @@ RSpec.describe "Callback di notcurses sotto un Fiber scheduler" do
     expect(nc.callback_errors).to be_empty
   end
 
-  it "il callback vede Fiber.current e i valori locali al Fiber del chiamante, non su Ruby 3.1" do
+  it "the callback sees Fiber.current and the Fiber-local values of the caller, but not on Ruby 3.1" do
     seen = []
     outer = nil
     with_parent do |p|
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
       under_scheduler do
         outer = Fiber.current
-        Thread.current[:ich604] = :chiamante
+        Thread.current[:ich604] = :caller
         p.resize(11, 21)
       end
     end
     if fiber_blocking_api
-      expect(seen).to eq([outer, :chiamante])
+      expect(seen).to eq([outer, :caller])
     else
       expect(seen.first).not_to equal(outer)
       expect(seen.last).to be_nil
     end
   end
 
-  it "senza scheduler il callback gira nel Fiber del chiamante, come prima" do
+  it "without a scheduler the callback runs in the Fiber of the caller, as before" do
     seen = []
     with_parent do |p|
-      Thread.current[:ich604] = :chiamante
+      Thread.current[:ich604] = :caller
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
       p.resize(11, 21)
     ensure
       Thread.current[:ich604] = nil
     end
-    expect(seen).to eq([Fiber.current, :chiamante])
+    expect(seen).to eq([Fiber.current, :caller])
   end
 
-  it "in un Fiber non bloccante senza scheduler il callback gira nel Fiber del chiamante, anche su Ruby 3.1" do
+  it "in a non-blocking Fiber without a scheduler the callback runs in the Fiber of the caller, also on Ruby 3.1" do
     seen = []
     outer = nil
     error = nil
     with_parent do |p|
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
-      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :fuori })
+      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :outside })
       Fiber.new do
         outer = Fiber.current
-        Thread.current[:ich604] = :chiamante
-        catch(:fuori) { p.resize(11, 21) }
+        Thread.current[:ich604] = :caller
+        catch(:outside) { p.resize(11, 21) }
       rescue => e
         error = e
       end.resume
     end
-    expect(seen).to eq([outer, :chiamante])
+    expect(seen).to eq([outer, :caller])
     expect(error).to be_a(LocalJumpError)
   end
 end

@@ -5,5 +5,5 @@
 /coverage/
 /*.gem
 /.review-tmp/
-# clone locale dei sorgenti C
+# local clone of the C sources
 /notcurses/

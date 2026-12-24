@@ -1,33 +1,34 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Genera in doc/ il sito della documentazione, quello che pubblica
-# .github/workflows/docs.yml. Dalla radice del repository:
+# Generates in doc/ the documentation site, the one that
+# .github/workflows/docs.yml publishes. From the root of the repository:
 #
 #   BUNDLE_GEMFILE=site/Gemfile bundle exec ruby site/build.rb [TAG]
 #
-# TAG è la versione dei file a cui puntano i link su GitHub: master se manca.
+# TAG is the version of the files that the links to GitHub point to: master if
+# it is missing.
 require "fileutils"
 
 REPOSITORY = "https://github.com/ichelema/notcursesruby"
 
 ref = ARGV.fetch(0, "master")
 
-# Il tema sta qui e non in .yardopts: quel file è nella gem, e chi genera la
-# documentazione senza il plugin avrebbe un errore.
+# The theme and yard_markup.rb are here and not in .yardopts: that file is in
+# the gem, and anyone who generates the documentation without them would get an
+# error.
 system("yard", "doc", "--fail-on-warning", "--plugin", "galtzo", "--template-path", "site/templates",
-  exception: true)
+  "--load", "site/yard_markup.rb", exception: true)
 
-# I percorsi relativi del README valgono nel repository: le immagini si copiano
-# nel sito, i link che non portano a un file del sito vanno su GitHub.
+# The relative paths of the README are valid in the repository: the images are
+# copied to the site, and the links that do not lead to a file of the site go to
+# GitHub.
 %w[index.html file.README.html].each do |page|
   path = File.join("doc", page)
   html = File.read(path).gsub(/href="([^"#:?]+)"/) do |link|
     target = Regexp.last_match(1)
     next link if File.file?(File.join("doc", target))
 
-    abort "#{page}: il link #{target} non esiste" unless File.exist?(target)
+    abort "#{page}: the link #{target} does not exist" unless File.exist?(target)
     %(href="#{REPOSITORY}/blob/#{ref}/#{target}")
   end
   html.scan(/<img[^>]* src="([^":?]+)"/).flatten.uniq.each do |image|

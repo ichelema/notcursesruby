@@ -1,48 +1,48 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
-# Prototipo dello studio ICH-600: un Fiber scheduler minimo in Ruby puro, con
-# IO.select, per Ruby 3.1-4.0. Il codice finale è Notcurses::UI::Scheduler
-# (ICH-606), che misura run.rb; questo file resta per hook.rb (studio ICH-602).
-# Implementa solo gli hook che servivano alle misure del prototipo (io_wait,
-# kernel_sleep, block, unblock, fiber, close) e quelli che Ruby 4.0 chiede
-# (fiber_interrupt, yield). Riprende i Fiber con resume e Fiber.yield: il
-# design usa transfer, come io-event, perché Fiber.yield torna a chi ha fatto
-# resume, che con Fiber annidati non è il ciclo.
+# Prototype of the study ICH-600: a minimal Fiber scheduler in pure Ruby, with
+# IO.select, for Ruby 3.1-4.0. The final code is Notcurses::UI::Scheduler
+# (ICH-606), which run.rb measures; this file stays for hook.rb (study ICH-602).
+# It implements only the hooks that the measurements of the prototype needed
+# (io_wait, kernel_sleep, block, unblock, fiber, close) and those that Ruby 4.0
+# requires (fiber_interrupt, yield). It resumes the Fibers with resume and
+# Fiber.yield: the design uses transfer, like io-event, because Fiber.yield
+# returns to the code that called resume, which with nested Fibers is not the
+# loop.
 #
-# Il ciclo (#run) gira nel Fiber che lo chiama, di solito quello radice del
-# thread, che è bloccante: IO.select e il blocco idle (il render) non passano
-# dallo scheduler. I Fiber dell'applicazione sono non bloccanti: un'attesa li
-# sospende con Fiber.yield e il ciclo li riprende con resume.
+# The loop (#run) runs in the Fiber that calls it, usually the root Fiber of the
+# thread, which is blocking: IO.select and the idle block (the render) do not go
+# through the scheduler. The Fibers of the application are non-blocking: a wait
+# suspends them with Fiber.yield and the loop resumes them with resume.
 #
-# unblock può arrivare da un altro thread o da un gestore trap: usa solo una
-# Thread::Queue e write_nonblock sul pipe di risveglio, senza Mutex (dentro un
-# trap Mutex#synchronize solleva ThreadError, fase3-design.md sezione 1).
+# unblock can come from another thread or from a trap handler: it uses only a
+# Thread::Queue and write_nonblock on the wake-up pipe, without a Mutex (inside
+# a trap Mutex#synchronize raises ThreadError, fase3-design.md section 1).
 class ProtoScheduler
-  # Eccezione con cui #close sblocca i Fiber ancora in attesa. Non deriva da
-  # StandardError: un rescue generico dell'applicazione non la ferma.
+  # Exception with which #close unblocks the Fibers that are still waiting. It
+  # does not inherit from StandardError: a generic rescue of the application
+  # does not catch it.
   class Stop < Exception; end # rubocop:disable Lint/InheritException
 
-  # @param idle [#call, nil] chiamato nel Fiber del ciclo prima di ogni
-  #   attesa, se dall'attesa precedente almeno un Fiber è ripartito, con
-  #   true se il ciclo sta per attendere e false se un Fiber è ancora pronto
-  #   (#pass): l'attesa avrà timeout 0
+  # @param idle [#call, nil] called in the Fiber of the loop before each wait,
+  #   if at least one Fiber has resumed since the previous wait, with true if
+  #   the loop is about to wait and false if a Fiber is still ready (#pass): the
+  #   wait will have timeout 0
   def initialize(idle: nil)
     @idle = idle
     @readers = {} # io => fiber
     @writers = {} # io => fiber
-    @deadlines = {} # fiber => scadenza (CLOCK_MONOTONIC, secondi)
-    @blocked = {} # fiber => true, fermo in block o kernel_sleep
-    @ready = Thread::Queue.new # Fiber sbloccati da unblock, anche da un altro thread
-    @interrupts = Thread::Queue.new # [fiber, eccezione] di fiber_interrupt
+    @deadlines = {} # fiber => deadline (CLOCK_MONOTONIC, seconds)
+    @blocked = {} # fiber => true, stopped in block or kernel_sleep
+    @ready = Thread::Queue.new # Fibers unblocked by unblock, also from another thread
+    @interrupts = Thread::Queue.new # [fiber, exception] of fiber_interrupt
     @wake_r, @wake_w = IO.pipe
     @ran = false
     silence_io_buffer_warning
   end
 
-  # Esegue il ciclo finché il blocco restituisce true. Il blocco si controlla
-  # dopo ogni giro: chi chiede l'uscita deve svegliare il ciclo (#wake).
+  # Runs the loop until the block returns true. The block is checked after each
+  # iteration: the code that asks for the exit must wake up the loop (#wake).
   def run
     until yield
       resume_ready
@@ -56,11 +56,12 @@ class ProtoScheduler
     end
   end
 
-  # Sveglia il ciclo da qualsiasi thread, anche da un trap.
+  # Wakes up the loop from any thread, also from a trap.
   def wake = @wake_w.write_nonblock(".", exception: false)
 
-  # Hook: attende che io sia pronto per events, al massimo timeout secondi.
-  # @return [Integer, false] gli eventi pronti, o false a timeout scaduto
+  # Hook: waits until io is ready for events, at most timeout seconds.
+  # @return [Integer, false] the ready events, or false if the timeout has
+  #   expired
   def io_wait(io, events, timeout)
     fiber = Fiber.current
     @readers[io] = fiber if events.anybits?(IO::READABLE)
@@ -73,14 +74,14 @@ class ProtoScheduler
     @deadlines.delete(fiber)
   end
 
-  # Hook: sleep in un Fiber non bloccante.
+  # Hook: sleep in a non-blocking Fiber.
   def kernel_sleep(duration = nil)
     block(:sleep, duration)
     true
   end
 
-  # Hook: Mutex, Queue, ConditionVariable e join in un Fiber non bloccante.
-  # @return [Boolean] true se sbloccato, false a timeout scaduto
+  # Hook: Mutex, Queue, ConditionVariable and join in a non-blocking Fiber.
+  # @return [Boolean] true if unblocked, false if the timeout has expired
   def block(_blocker, timeout = nil)
     fiber = Fiber.current
     @blocked[fiber] = true
@@ -91,16 +92,16 @@ class ProtoScheduler
     @deadlines.delete(fiber)
   end
 
-  # Hook: sblocca fiber; si può chiamare da qualsiasi thread.
+  # Hook: unblocks fiber; it can be called from any thread.
   def unblock(_blocker, fiber)
     @ready.push(fiber)
     wake
   end
 
-  # Cede il ciclo: gli altri Fiber pronti, il render e l'attesa dell'I/O
-  # (senza timeout) girano prima che il Fiber corrente riparta. Serve a un
-  # Fiber che legge un flusso sempre pronto, che altrimenti non passa mai
-  # da io_wait e ferma il ciclo.
+  # Yields to the loop: the other ready Fibers, the render and the wait for I/O
+  # (without a timeout) run before the current Fiber resumes. It is meant for a
+  # Fiber that reads a stream that is always ready, which otherwise never goes
+  # through io_wait and stops the loop.
   def pass
     fiber = Fiber.current
     @blocked[fiber] = true
@@ -110,20 +111,21 @@ class ProtoScheduler
     @blocked.delete(fiber)
   end
 
-  # Hook di Ruby 4.0, dopo un segnale gestito in un punto bloccante
-  # (thread.c): cede il ciclo come #pass. Senza, Ruby chiama kernel_sleep(0).
+  # Hook of Ruby 4.0, after a signal handled at a blocking point (thread.c):
+  # yields to the loop like #pass. Without it, Ruby calls kernel_sleep(0).
   def yield = pass
 
-  # Hook di Ruby 4.0: per esempio IO#close di un IO su cui fiber attende.
-  # Ruby lo chiama con gli interrupt mascherati, anche da un altro thread,
-  # e senza l'hook scrive un warning a Fiber.set_scheduler: l'eccezione la
-  # solleva il ciclo, come fa async (FiberInterrupt in scheduler.rb).
+  # Hook of Ruby 4.0: for example IO#close of an IO that fiber waits on. Ruby
+  # calls it with the interrupts masked, also from another thread, and without
+  # the hook it writes a warning at Fiber.set_scheduler: the loop raises the
+  # exception, as async does (FiberInterrupt in scheduler.rb).
   def fiber_interrupt(fiber, exception)
     @interrupts.push([fiber, exception])
     wake
   end
 
-  # Hook di Fiber.schedule: il blocco parte subito, fino alla prima attesa.
+  # Hook of Fiber.schedule: the block starts at once and runs until its first
+  # wait.
   def fiber(&block)
     fiber = Fiber.new(blocking: false, &block)
     @ran = true
@@ -131,11 +133,11 @@ class ProtoScheduler
     fiber
   end
 
-  # Hook: Fiber.set_scheduler(nil) e la fine del thread. Non esegue i Fiber
-  # in attesa fino alla fine (un Fiber di input non finisce mai): li sblocca
-  # con Stop, così i loro ensure girano. Se l'ensure di un Fiber solleva,
-  # gli altri ricevono Stop lo stesso e close rilancia la prima eccezione,
-  # dopo aver chiuso il pipe di risveglio.
+  # Hook: Fiber.set_scheduler(nil) and the end of the thread. It does not run
+  # the waiting Fibers to their end (an input Fiber never ends): it unblocks
+  # them with Stop, so that their ensure clauses run. If the ensure of a Fiber
+  # raises, the others receive Stop anyway and close raises the first exception
+  # again, after it has closed the wake-up pipe.
   def close
     failure = nil
     waiting = (@readers.values + @writers.values + @deadlines.keys + @blocked.keys).uniq
@@ -143,7 +145,7 @@ class ProtoScheduler
       fiber.raise(Stop) if fiber.alive?
     rescue Stop
       nil
-    rescue Exception => e # rubocop:disable Lint/RescueException -- gli altri Fiber vanno fermati lo stesso
+    rescue Exception => e # rubocop:disable Lint/RescueException -- the other Fibers must be stopped anyway
       failure ||= e
     end
     raise failure if failure
@@ -161,17 +163,17 @@ class ProtoScheduler
     fiber.resume(value)
   end
 
-  # Fiber sbloccati da unblock o fermi in #pass: solo quelli in coda
-  # all'inizio, e solo se ancora fermi (un timeout può averli già ripresi).
-  # Un Fiber che chiama pass di nuovo riparte al giro successivo, dopo il
-  # render e l'attesa dell'I/O.
+  # Fibers unblocked by unblock or stopped in #pass: only those in the queue at
+  # the start, and only if they are still stopped (a timeout may have resumed
+  # them already). A Fiber that calls pass again resumes in the next iteration,
+  # after the render and the wait for I/O.
   def resume_ready
     @interrupts.size.times do
       fiber, exception = @interrupts.pop(true)
       next unless fiber.alive?
 
       @ran = true
-      fiber.raise(exception) # un'eccezione non gestita dal Fiber esce da run
+      fiber.raise(exception) # an exception that the Fiber does not handle propagates out of run
     end
     @ready.size.times do
       fiber = @ready.pop(true)
@@ -179,13 +181,13 @@ class ProtoScheduler
     end
   end
 
-  # Ruby 4.0 crea un IO::Buffer per ogni scrittura da un Fiber non bloccante,
-  # anche senza l'hook io_write (io.c, rb_io_write_memory), e il primo
-  # IO::Buffer del processo scrive su stderr «IO::Buffer is experimental»:
-  # in un'applicazione a schermo intero il testo finisce sullo schermo. Il
-  # warning esce una volta sola per processo (flag static in io_buffer.c,
-  # impostato anche con la categoria spenta): lo consuma qui, a categoria
-  # spenta per un istante.
+  # Ruby 4.0 creates an IO::Buffer for each write from a non-blocking Fiber,
+  # even without the io_write hook (io.c, rb_io_write_memory), and the first
+  # IO::Buffer of the process writes "IO::Buffer is experimental" to stderr: in
+  # a full-screen application the text ends up on the screen. The warning comes
+  # out only once per process (static flag in io_buffer.c, set even with the
+  # category off): this method consumes it here, with the category off for a
+  # moment.
   def silence_io_buffer_warning
     return unless defined?(IO::Buffer)
 
@@ -220,7 +222,7 @@ class ProtoScheduler
     expire
   end
 
-  # Riprende con false i Fiber con la scadenza passata.
+  # Resumes with false the Fibers whose deadline has passed.
   def expire
     now = clock
     @deadlines.select { |_, deadline| deadline <= now }.each_key do |fiber|

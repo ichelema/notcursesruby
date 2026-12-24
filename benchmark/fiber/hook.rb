@@ -1,21 +1,20 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
-# Studio ICH-600: l'hook Fiber::Scheduler#blocking_operation_wait (Ruby 3.4+)
-# sposta fuori dal ciclo dei Fiber le chiamate FFI con blocking: true?
+# Study ICH-600: does the hook Fiber::Scheduler#blocking_operation_wait (Ruby
+# 3.4+) move the FFI calls with blocking: true out of the loop of the Fibers?
 #
-# Uso, dalla radice del repository (serve solo la gem ffi, non notcurses):
+# Usage, from the root of the repository (only the ffi gem is needed, not
+# notcurses):
 #
 #   ruby benchmark/fiber/hook.rb
 #
-# Un Fiber conta un tick ogni TICK_MS ms; un altro Fiber fa un'operazione che
-# dura circa 100 ms. Se lo scheduler riceve l'operazione dall'hook, la
-# esegue in un thread e il Fiber che conta va avanti (circa 100 / TICK_MS
-# tick); altrimenti l'operazione ferma il thread del ciclo e i tick sono 0.
-# Le operazioni: usleep della libc con e senza blocking: true (dichiarato qui,
-# non nel layer FFI del progetto) e, come controllo, operazioni di Ruby che
-# rilasciano il GVL.
+# A Fiber counts a tick every TICK_MS ms; another Fiber does an operation that
+# lasts about 100 ms. If the scheduler receives the operation from the hook, it
+# runs it in a thread and the Fiber that counts goes on (about 100 / TICK_MS
+# ticks); otherwise the operation stops the thread of the loop and the ticks are 0.
+# The operations: usleep of the libc with and without blocking: true (declared
+# here, not in the FFI layer of the project) and, as a control, Ruby operations
+# that release the GVL.
 
 require "ffi"
 require "zlib"
@@ -23,7 +22,7 @@ require_relative "scheduler"
 
 TICK_MS = 5
 
-# usleep della libc, con e senza il rilascio del GVL.
+# usleep of the libc, with and without the release of the GVL.
 module LibC
   extend FFI::Library
 
@@ -32,8 +31,8 @@ module LibC
   attach_function :usleep_plain, :usleep, [:uint], :int
 end
 
-# ProtoScheduler con l'hook: conta le operazioni ricevute e le esegue in un
-# thread, con il Fiber chiamante sospeso.
+# ProtoScheduler with the hook: counts the operations that it receives and runs
+# them in a thread, with the calling Fiber suspended.
 class HookScheduler < ProtoScheduler
   attr_reader :offloaded
 
@@ -45,7 +44,7 @@ class HookScheduler < ProtoScheduler
   def blocking_operation_wait(work)
     @offloaded += 1
     fiber = Fiber.current
-    thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- il worker dell'operazione
+    thread = Thread.new do # rubocop:disable ThreadSafety/NewThread -- the worker of the operation
       work.call
     ensure
       unblock(nil, fiber)
@@ -70,7 +69,7 @@ def probe(name)
     end
   end
   Fiber.schedule do
-    sleep 0.02 # il contatore parte prima
+    sleep 0.02 # the counter starts first
     ticks = 0
     t0 = now
     yield
@@ -85,9 +84,9 @@ end
 big = Random.new(1).bytes(64 * 1_048_576)
 probes = {
   "usleep FFI blocking: true" => -> { LibC.usleep_blocking(100_000) },
-  "usleep FFI senza blocking" => -> { LibC.usleep_plain(100_000) },
-  "Zlib.deflate di 64 MB" => -> { Zlib.deflate(big) },
-  "IO::Buffer#copy di 64 MB" => lambda {
+  "usleep FFI without blocking" => -> { LibC.usleep_plain(100_000) },
+  "Zlib.deflate of 64 MB" => -> { Zlib.deflate(big) },
+  "IO::Buffer#copy of 64 MB" => lambda {
     Warning[:experimental] = false
     dst = IO::Buffer.new(big.bytesize)
     dst.copy(IO::Buffer.for(big))
@@ -95,6 +94,6 @@ probes = {
 }
 
 puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}", ""
-puts "| Operazione | Chiamate all'hook | Tick durante l'operazione | ms |"
+puts "| Operation | Calls to the hook | Ticks during the operation | ms |"
 puts "| --- | --- | --- | --- |"
 probes.each { |name, op| puts probe(name, &op) }

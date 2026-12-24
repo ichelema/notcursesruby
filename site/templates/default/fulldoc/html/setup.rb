@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 require "json"
@@ -9,8 +7,8 @@ def generate_assets
   asset("js/search_index.js", "window.siteSearchIndex = #{JSON.generate(search_index)};\n")
 end
 
-# Le voci della ricerca (js/site_search.js): [tipo, percorso, URL, voce
-# dell'elenco laterale, prima frase della documentazione].
+# The entries of the search (js/site_search.js): [type, path, URL, item of the
+# sidebar list, first sentence of the documentation].
 def search_index
   methods = prune_method_listing(Registry.all(:method), false)
   constants = run_verifier(Registry.all(:constant))

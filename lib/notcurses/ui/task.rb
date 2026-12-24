@@ -1,25 +1,23 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 module Notcurses
   module UI
-    # Task di {EventLoop#async} (ICH-607): un Fiber dello scheduler di
-    # {EventLoop#run}. Quando il blocco attende I/O (un pipe, un socket),
-    # +sleep+, una Queue, un Mutex o +Timeout.timeout+, il ciclo continua a
-    # consegnare eventi e riprende il task nel giro in cui l'attesa finisce.
+    # Task of {EventLoop#async} (ICH-607): a Fiber of the scheduler of
+    # {EventLoop#run}. When the block waits for I/O (a pipe, a socket), +sleep+,
+    # a Queue, a Mutex or +Timeout.timeout+, the loop continues to deliver
+    # events and resumes the task in the iteration in which the wait ends.
     #
-    # Il task finisce in tre modi: il blocco restituisce un valore ({#wait} lo
-    # restituisce), il task riceve {Stop} ({#stop} o l'uscita di run), oppure
-    # il blocco solleva un'eccezione, che esce da {EventLoop#run} come quella
-    # di un handler.
+    # The task ends in three ways: the block returns a value ({#wait} returns
+    # it), the task receives {Stop} ({#stop} or the exit of run), or the block
+    # raises an exception, which propagates out of {EventLoop#run} like the
+    # exception of a handler.
     #
-    # Un task che legge un flusso sempre pronto (un pipe sempre pieno, un
-    # file) non attende mai, e ferma input e render finché non cede il ciclo
-    # con {#pass}.
+    # A task that reads a stream that is always ready (a pipe that is always
+    # full, a file) never waits, and stops input and render until it yields to
+    # the loop with {#pass}.
     #
-    # Thread: {#stop} e {#wait} dal thread del ciclo, come {EventLoop}; gli
-    # altri thread usano {EventLoop#post}.
+    # Threads: {#stop} and {#wait} from the thread of the loop, like
+    # {EventLoop}; the other threads use {EventLoop#post}.
     #
     # @example
     #   reader = app.async do |task|
@@ -28,46 +26,48 @@ module Notcurses
     #       task.pass
     #     end
     #   rescue EOFError
-    #     log.append("fine\n")
+    #     log.append("end\n")
     #   end
     #   app.on_key('s') { reader.stop }
     class Task
-      # Eccezione con cui {Task#stop} e l'uscita di {EventLoop#run} fermano un
-      # task, anche uno di +Fiber.schedule+. Non deriva da StandardError: un
-      # +rescue => e+ del task non la ferma, e il suo ensure gira.
+      # Exception with which {Task#stop} and the exit of {EventLoop#run} stop a
+      # task, including one of +Fiber.schedule+. It does not inherit from
+      # StandardError: a +rescue => e+ of the task does not catch it, and the
+      # ensure of the task runs.
       class Stop < Exception; end # rubocop:disable Lint/InheritException
 
-      # @param block [Proc] il blocco di {EventLoop#async}
+      # @param block [Proc] the block of {EventLoop#async}
       # @api private
       def initialize(block)
         @block = block
-        @thread = nil # il thread del ciclo, da start: async fuori da run può arrivare da un altro thread
+        @thread = nil # the thread of the loop, from start: async outside run can come from another thread
         @fiber = nil
-        @scheduler = nil # lo scheduler che ha avviato il task
-        @state = :pending # :pending (non partito), :started, :stopped (fermato prima di partire)
+        @scheduler = nil # the scheduler that started the task
+        @state = :pending # :pending (not started), :started, :stopped (stopped before it started)
         @value = nil
-        @finished = Thread::Queue.new # chiusa alla fine del task: sveglia chi attende in wait
+        @finished = Thread::Queue.new # closed at the end of the task: wakes up the callers that are waiting in wait
       end
 
-      # Avvia il task con +Fiber.schedule+, nel thread del ciclo durante run.
+      # Starts the task with +Fiber.schedule+, in the thread of the loop during
+      # run.
       #
       # @return [self]
       # @api private
       def start
-        return self if finished? # fermato prima di partire
+        return self if finished? # stopped before it started
 
         @thread = Thread.current
         @scheduler = Fiber.scheduler
-        # prima di Fiber.schedule: il blocco può finire prima che schedule ritorni (body lo toglie)
+        # before Fiber.schedule: the block can end before schedule returns (body removes the task)
         @scheduler.track(self)
         Fiber.schedule { body }
         self
       end
 
-      # Il task non avanza più: {#stop} lo ferma prima che parta, o lo
-      # scheduler lo scarta alla chiusura (un task non ancora partito, o fermo
-      # in un ensure che attende di nuovo). Il task risulta finito, e chi
-      # attende in {#wait} riparte con nil.
+      # The task no longer advances: {#stop} stops it before it starts, or the
+      # scheduler discards it when it closes (a task that has not started yet,
+      # or that is stopped in an ensure that waits again). The task counts as
+      # finished, and the callers that wait in {#wait} resume with nil.
       #
       # @return [void]
       # @api private
@@ -78,45 +78,45 @@ module Notcurses
         @finished.close
       end
 
-      # @return [Boolean] true finché il task non è finito (anche prima che
-      #   parta)
+      # @return [Boolean] true until the task has finished (also before it
+      #   starts)
       def alive? = !finished?
 
-      # Attende la fine del task.
+      # Waits for the end of the task.
       #
-      # @return [Object, nil] il valore del blocco; nil se il task è stato
-      #   fermato o è uscito con un'eccezione
-      # @raise [Error] se il task non è finito e l'attesa bloccherebbe il
-      #   ciclo che lo fa avanzare: da un handler, fuori da run o dal task
-      #   stesso
+      # @return [Object, nil] the value of the block; nil if the task was
+      #   stopped or ended with an exception
+      # @raise [Error] if the task has not finished and the wait would block the
+      #   loop that runs it: from a handler, outside run or from the task itself
       def wait
         return @value if finished?
-        raise Error, "Task#wait: un task non può attendere sé stesso" if Fiber.current.equal?(@fiber)
+        raise Error, "Task#wait: a task cannot wait for itself" if Fiber.current.equal?(@fiber)
 
         unless suspendable?
-          raise Error, "Task#wait: il task non è finito, e qui l'attesa fermerebbe il ciclo che lo fa avanzare " \
-                       "(un handler, o fuori da run): attendi da un altro task, per esempio app.async { task.wait }"
+          raise Error, "Task#wait: the task has not finished, and here the wait would stop the loop that runs it " \
+                       "(a handler, or outside run): wait from another task, for example app.async { task.wait }"
         end
 
         @finished.pop
         @value
       end
 
-      # Ferma il task: il task riceve {Stop} nel punto in cui attende, e il
-      # suo ensure gira prima che stop ritorni, salvo un ensure che attende di
-      # nuovo (il task finisce allora in un giro successivo). Chiamato da un
-      # altro task, quel task cede il ciclo e riparte dopo. Da un Fiber che un
-      # handler riprende con resume (per esempio +Enumerator#next+) il task
-      # riceve {Stop} dopo la fine dell'handler: subito dopo stop {#alive?} è
-      # ancora true. Un task non ancora partito non parte più; chiamato dal
-      # task stesso, solleva {Stop} lì. Un task finito resta com'è.
+      # Stops the task: the task receives {Stop} at the point where it waits,
+      # and its ensure runs before stop returns, except for an ensure that waits
+      # again (the task then ends in a later iteration). When another task calls
+      # it, that task yields to the loop and resumes afterwards. From a Fiber
+      # that a handler resumes with resume (for example +Enumerator#next+) the
+      # task receives {Stop} after the end of the handler: right after stop
+      # {#alive?} is still true. A task that has not started yet will not start;
+      # called from the task itself, it raises {Stop} there. A finished task
+      # stays as it is.
       #
       # @return [self]
-      # @raise [Error] da un thread diverso da quello del ciclo
-      # @raise [Stop] chiamato dal task stesso
+      # @raise [Error] from a thread other than the thread of the loop
+      # @raise [Stop] if called from the task itself
       def stop
         if @thread && !Thread.current.equal?(@thread)
-          raise Error, "Task#stop: chiamalo dal thread del ciclo; da un altro thread usa post { task.stop }"
+          raise Error, "Task#stop: call it from the thread of the loop; from another thread use post { task.stop }"
         end
         return self if finished?
 
@@ -130,12 +130,12 @@ module Notcurses
         self
       end
 
-      # Cede il ciclo: gli altri task pronti, gli eventi e il render vengono
-      # prima che il task corrente riparta. Fuori da un task non fa niente.
+      # Yields to the loop: the other ready tasks, the events and the render
+      # come before the current task resumes. Outside a task it does nothing.
       #
       # @return [self]
       def pass
-        sleep(0) # sleep(0) chiama l'hook yield dello scheduler
+        sleep(0) # sleep(0) calls the yield hook of the scheduler
         self
       end
 
@@ -143,9 +143,10 @@ module Notcurses
 
       def finished? = @finished.closed?
 
-      # wait può sospendere il Fiber corrente: da un thread diverso da quello
-      # del ciclo, o da un task che il ciclo ha avviato con transfer. Prima che
-      # il task parta il thread del ciclo non si conosce: solo da un task.
+      # wait can suspend the current Fiber: from a thread other than the thread
+      # of the loop, or from a task that the loop has started with transfer.
+      # Before the task starts the thread of the loop is not known: only from a
+      # task.
       def suspendable?
         return true if @thread && !Thread.current.equal?(@thread)
 
@@ -154,15 +155,15 @@ module Notcurses
       end
 
       def body
-        return unless @state == :pending # fermato prima di partire
+        return unless @state == :pending # stopped before it started
 
         @fiber = Fiber.current
         @state = :started
         @value = @block.call(self)
       rescue Stop
-        nil # fermato: wait restituisce nil
+        nil # stopped: wait returns nil
       ensure
-        @block = nil # la closure e il suo scope non restano legati al Task finito
+        @block = nil # the closure and its scope do not stay tied to the finished Task
         @scheduler.untrack(self)
         @finished.close
       end
