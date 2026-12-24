@@ -18,8 +18,8 @@ RSpec.describe "NcHelpers.run_child (integration)" do
   def script(rest)
     <<~RUBY
       $stdout.sync = true
-      nipote = spawn(RbConfig.ruby, "-e", "File.open(ARGV[0], 'w') { }", #{@fifo.dump})
-      File.write(#{@pid_file.dump}, nipote.to_s)
+      grandchild = spawn(RbConfig.ruby, "-e", "File.open(ARGV[0], 'w') { }", #{@fifo.dump})
+      File.write(#{@pid_file.dump}, grandchild.to_s)
       puts "grandchild started"
       #{rest}
     RUBY

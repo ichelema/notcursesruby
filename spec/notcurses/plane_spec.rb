@@ -40,13 +40,13 @@ RSpec.describe Notcurses::Plane do
     it "create_child creates an owned child, closed by the block" do
       kept = nil
       result = std.create_child(rows: 10, cols: 20, y: 3, x: 4) do |parent|
-        child = parent.create_child(rows: 2, cols: 3, y: 1, x: 2, name: "figlio")
+        child = parent.create_child(rows: 2, cols: 3, y: 1, x: 2, name: "child")
         kept = child
         expect(child).to be_owned
         expect(child.dims).to eq([2, 3])
         expect(child.yx).to eq([1, 2])
         expect(child.abs_yx).to eq([4, 6])
-        expect(child.name).to eq("figlio")
+        expect(child.name).to eq("child")
         expect(child.parent).to equal(parent)
         expect(child.context).to equal(nc)
         :ok
@@ -142,7 +142,7 @@ RSpec.describe Notcurses::Plane do
         expect { parent.create_child(rows: 1, cols: 1, y: 2**31) }.to raise_error(ArgumentError)
         expect { parent.create_child(rows: 1, cols: 1, fixed: "no") }.to raise_error(TypeError)
         expect { parent.create_child(rows: 1, cols: 1, name: "a\0b") }.to raise_error(ArgumentError)
-        expect { parent.create_child(rows: 1, cols: 1, resize: :enorme) }.to raise_error(ArgumentError)
+        expect { parent.create_child(rows: 1, cols: 1, resize: :huge) }.to raise_error(ArgumentError)
         expect { parent.create_child(rows: 1, cols: 1, resize: 42) }.to raise_error(TypeError)
         expect { parent.create_child(rows: 1, cols: 1, resize: :marginalized) }.to raise_error(ArgumentError)
       end
@@ -722,18 +722,18 @@ RSpec.describe Notcurses::Plane do
         calls = []
         p.create_child(rows: 2, cols: 2, resize: ->(_) {
           calls << :a
-          throw :fuori
+          throw :outside
         })
         p.create_child(rows: 2, cols: 2, resize: ->(_) { calls << :b })
-        expect { catch(:fuori) { p.resize(11, 21) } }.to raise_error(LocalJumpError, /callback/)
+        expect { catch(:outside) { p.resize(11, 21) } }.to raise_error(LocalJumpError, /callback/)
         expect(calls).to eq(%i[b a])
         expect(nc.callback_errors).to be_empty
       end
       runner = Object.new
       def runner.go(parent)
-        parent.create_child(rows: 1, cols: 1, resize: proc { |_| return :dal_callback })
+        parent.create_child(rows: 1, cols: 1, resize: proc { |_| return :from_callback })
         parent.resize(12, 22)
-        :normale
+        :normal
       end
       with_parent { |p| expect { runner.go(p) }.to raise_error(LocalJumpError) }
     end
@@ -2336,7 +2336,7 @@ RSpec.describe Notcurses::Plane do
         expect(old).to eq(old)
         expect(old).not_to eq(fresh)
         expect(old.eql?(fresh)).to be(false)
-        expect({old => :vecchio}[fresh]).to be_nil
+        expect({old => :old}[fresh]).to be_nil
       end
     end
 
@@ -2470,12 +2470,12 @@ RSpec.describe Notcurses::Plane do
                                 drain_input: true) do |nc|
           std = nc.stdplane
           std.scrolling = true
-          { puttext: -> { std.puttext("riga uno\nriga due\nriga tre", y: 1) }, una_riga: -> { std.puttext('riga', y: 1) },
+          { puttext: -> { std.puttext("riga uno\nriga due\nriga tre", y: 1) }, one_row: -> { std.puttext('riga', y: 1) },
             left: -> { std.putstr('ab', y: 4, align: :left) }, center: -> { std.putstr('ab', y: 5, align: :center) },
             right: -> { std.putstr('ab', y: 6, align: :right) },
             stained: -> { std.putstr('ab', y: 7, align: :right, stained: true) },
-            largo: -> { std.putstr('x' * 80, y: 8, align: :center) },
-            a_capo: -> { std.putstr('ab') }, newline: -> { std.putstr("a\nb", y: 9, x: 0) } }.each do |name, call|
+            wide: -> { std.putstr('x' * 80, y: 8, align: :center) },
+            wrap: -> { std.putstr('ab') }, newline: -> { std.putstr("a\nb", y: 9, x: 0) } }.each do |name, call|
             std.move_cursor(0, std.dims[1] - 1)
             before = $renders
             call.call
@@ -2485,8 +2485,8 @@ RSpec.describe Notcurses::Plane do
       RUBY
       out, status, timed_out = NcHelpers.run_child(script, timeout: 30)
       expect(timed_out).to be(false), out
-      expect(out.lines(chomp: true)).to eq(["puttext 1", "una_riga 0", "left 0", "center 0", "right 0", "stained 0", "largo 0",
-        "a_capo 1", "newline 1"])
+      expect(out.lines(chomp: true)).to eq(["puttext 1", "one_row 0", "left 0", "center 0", "right 0", "stained 0", "wide 0",
+        "wrap 1", "newline 1"])
       expect(status.exitstatus).to eq(0), out
     end
 
@@ -2937,7 +2937,7 @@ RSpec.describe Notcurses::Plane do
         NcHelpers.fill_egcpool(p) # 12 MB in the pool
         before = p.contents
         # 6 MB each: with combining marks (Mn) and with only spacing marks (Mc, no candidate)
-        {combinanti: NcHelpers.big_egc("c"), spaziatura: "क#{"ि" * 2_000_000}"}.each do |kind, egc|
+        {combining: NcHelpers.big_egc("c"), spacing: "क#{"ि" * 2_000_000}"}.each do |kind, egc|
           {putstr: ->(t) { p.putstr(t, y: 2, x: 0) }, putegc: ->(t) { p.putegc(t, y: 2, x: 0) },
            puttext: ->(t) { p.puttext(t, y: 2) }}.each do |name, write|
             error = begin
@@ -2966,10 +2966,10 @@ RSpec.describe Notcurses::Plane do
         NcHelpers.occupy_row(p, 2)
         big = NcHelpers.big_egc("c")
         {putstr: -> { p.putstr(big, y: 2, x: 0) }, putegc: -> { p.putegc(big, y: 2, x: 0) },
-         puttext: -> { p.puttext(big, y: 2) }, largo: -> { p.putstr(big, y: 2, x: 2) },
-         meta_destra: -> { p.putstr(big, y: 2, x: 3) }, cursore: -> { p.putstr(big) }}
+         puttext: -> { p.puttext(big, y: 2) }, wide: -> { p.putstr(big, y: 2, x: 2) },
+         right_half: -> { p.putstr(big, y: 2, x: 3) }, cursor: -> { p.putstr(big) }}
           .each do |name, write|
-          p.move_cursor(*((name == :cursore) ? [2, 0] : [0, 1]))
+          p.move_cursor(*((name == :cursor) ? [2, 0] : [0, 1]))
           before = NcHelpers.plane_snapshot(p)
           expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), name.to_s
           expect(NcHelpers.plane_snapshot(p)).to eq(before), name.to_s
@@ -2981,7 +2981,7 @@ RSpec.describe Notcurses::Plane do
     # pool; with the pool almost full they did not fit, and the old glyph disappeared.
     it "with the egcpool almost full a write that does not fit puts back the long target glyph (before: it lost it)" do
       mid = ->(c) { "#{c}#{"\u{1D167}" * 750_000}" } # 3 MB: with two EGCs of 6 MB the pool reaches about 15 MB
-      {stretto: [mid.call("m"), 7], largo: [mid.call("漢"), 5]}.each do |kind, (glyph, x)|
+      {narrow: [mid.call("m"), 7], wide: [mid.call("漢"), 5]}.each do |kind, (glyph, x)|
         with_parent(rows: 3, cols: 8) do |p|
           p.channels = Notcurses::Channels.rgb(0, 255, 0, 0, 0, 255)
           p.styles = :italic
@@ -2990,10 +2990,10 @@ RSpec.describe Notcurses::Plane do
           NcHelpers.fill_egcpool(p, ys: [1, 2])
           big = NcHelpers.big_egc("z")
           writes = {putstr: -> { p.putstr(big, y: 0, x: x) }, putegc: -> { p.putegc(big, y: 0, x: x) }}
-          if kind == :stretto
+          if kind == :narrow
             writes[:puttext] = -> { p.puttext(big, y: 0, align: :right) }
           else
-            writes[:meta_destra] = -> { p.putstr(big, y: 0, x: x + 1) }
+            writes[:right_half] = -> { p.putstr(big, y: 0, x: x + 1) }
           end
           writes.each do |name, write|
             p.move_cursor(0, 1)
@@ -3016,7 +3016,7 @@ RSpec.describe Notcurses::Plane do
         p.putstr("k", y: 1, x: 0)
         wide = NcHelpers.big_egc("漢")
         {putstr: -> { p.putstr(wide, y: 0, x: 3) }, putegc: -> { p.putegc(wide, y: 0, x: 3) },
-         colonna_0: -> { p.putstr(wide, y: 1, x: 0) }}.each do |name, write|
+         column_0: -> { p.putstr(wide, y: 1, x: 0) }}.each do |name, write|
           p.move_cursor(0, 1)
           before = NcHelpers.plane_snapshot(p)
           expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool/), name.to_s
@@ -3065,7 +3065,7 @@ RSpec.describe Notcurses::Plane do
     # Review of ICH-533: the C code releases the EGC of the cell that it overwrites before it copies the new one, so a
     # long EGC on a cell with a long EGC fits even with the pool full; the check before the write rejected it.
     it "putstr, putegc and puttext on a cell with a long EGC write even with the egcpool full (before: PlaneError)" do
-      {combinanti: NcHelpers.method(:big_egc), spaziatura: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
+      {combining: NcHelpers.method(:big_egc), spacing: ->(c) { "#{c}#{"ि" * 2_000_000}" }}
         .each do |kind, big|
         with_parent(rows: 2, cols: 8) do |p|
           p.putstr(big.call("a"), y: 0, x: 0)
@@ -3190,7 +3190,7 @@ RSpec.describe Notcurses::Plane do
         lone_error = [ArgumentError, /lone regional indicator/]
         {
           putstr: -> { p.putstr("A#{lone}B", y: 0, x: 0) },
-          putstr_dopo_bandiera: -> { p.putstr("#{flag}#{lone}", y: 0, x: 0) },
+          putstr_after_flag: -> { p.putstr("#{flag}#{lone}", y: 0, x: 0) },
           putegc: -> { p.putegc(lone, y: 0, x: 0) },
           puttext: -> { p.puttext("A #{lone}", y: 0) },
           printf: -> { p.printf("%s", lone, y: 0, x: 0) },
@@ -4255,9 +4255,9 @@ RSpec.describe Notcurses::Plane do
         result = begin
           c.qrcode("ciao", rows: 20, cols: 40)
         rescue Notcurses::PlaneError
-          :senza_qrcodegen
+          :without_qrcodegen
         end
-        expect(result).to eq(:senza_qrcodegen).or match([Integer, Integer, Integer])
+        expect(result).to eq(:without_qrcodegen).or match([Integer, Integer, Integer])
       end
     end
 
@@ -4373,26 +4373,26 @@ RSpec.describe Notcurses::Plane do
         cell = Notcurses::Cell.new(egc: egc, styles: :italic, channels: grad)
         {
           putc: -> { p.putc(cell, y: 2, x: 0) },
-          putc_meta_destra: -> { p.putc(cell, y: 2, x: 3) },
-          putc_cursore: -> { p.putc(cell) },
+          putc_right_half: -> { p.putc(cell, y: 2, x: 3) },
+          putc_cursor: -> { p.putc(cell) },
           hline: -> { p.hline(cell, 3, y: 2, x: 0) },
-          hline_sfumata: -> { p.hline(cell, 3, y: 2, x: 0, from: grad, to: grad) },
-          hline_stringa: -> { p.hline(egc, 3, y: 2, x: 0) },
+          hline_gradient: -> { p.hline(cell, 3, y: 2, x: 0, from: grad, to: grad) },
+          hline_string: -> { p.hline(egc, 3, y: 2, x: 0) },
           vline: -> { p.vline(cell, 2, y: 2, x: 0) },
           polyfill: -> { p.polyfill(cell, y: 2, x: 0) },
-          polyfill_vuote: -> { p.polyfill(cell, y: 3, x: 0) },
-          box_celle: -> { p.box(2, 3, y: 2, x: 0, set: [dash, dash, dash, dash, cell, dash]) },
-          box_stringa: -> { p.box(2, 3, y: 2, x: 0, set: "abcd#{egc}f") },
+          polyfill_empty: -> { p.polyfill(cell, y: 3, x: 0) },
+          box_cells: -> { p.box(2, 3, y: 2, x: 0, set: [dash, dash, dash, dash, cell, dash]) },
+          box_string: -> { p.box(2, 3, y: 2, x: 0, set: "abcd#{egc}f") },
           perimeter: -> { p.perimeter(set: [dash, dash, dash, dash, dash, cell]) },
           gradient: -> { p.gradient(egc, grad, grad, grad, grad, y: 2, x: 0, rows: 1, cols: 3) },
-          gradient_vuote: -> { p.gradient(egc, grad, grad, grad, grad, y: 3, x: 0, rows: 1, cols: 3) },
+          gradient_empty: -> { p.gradient(egc, grad, grad, grad, grad, y: 3, x: 0, rows: 1, cols: 3) },
           set_base: -> { p.set_base(egc: egc, styles: :italic, channels: grad) }
         }
       end
 
       def expect_unchanged_failures(p, egc, except: [])
         cell_writes(p, egc).except(*except).each do |name, write|
-          p.move_cursor(*((name == :putc_cursore) ? [3, 0] : [0, 1]))
+          p.move_cursor(*((name == :putc_cursor) ? [3, 0] : [0, 1]))
           before = NcHelpers.plane_snapshot(p)
           base = p.base
           error = begin

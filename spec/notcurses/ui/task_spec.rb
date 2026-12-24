@@ -145,7 +145,7 @@ RSpec.describe Notcurses::UI::Task do
       ev.post do
         worker = ev.async do
           sleep 0.02
-          :fatto
+          :done
         end
         2.times { |i| ev.async { got << [i, worker.wait] } }
         ev.async do
@@ -155,18 +155,18 @@ RSpec.describe Notcurses::UI::Task do
         end
       end
       expect(run_loop(ev)).to eq(:stop)
-      expect(got).to contain_exactly([0, :fatto], [1, :fatto])
+      expect(got).to contain_exactly([0, :done], [1, :done])
     end
 
     it "from a handler: on a finished task returns the value, on one that has not finished raises Error; the advice works" do
       ev = new_loop
       results = {}
       ev.post do
-        done = ev.async { :subito }
+        done = ev.async { :immediate }
         results[:done] = done.wait
         worker = ev.async do
           sleep 0.02
-          :fatto
+          :done
         end
         begin
           worker.wait
@@ -179,14 +179,14 @@ RSpec.describe Notcurses::UI::Task do
         end
       end
       expect(run_loop(ev)).to eq(:stop)
-      expect(results[:done]).to eq(:subito)
+      expect(results[:done]).to eq(:immediate)
       expect(results[:error].message).to include("async { task.wait }")
-      expect(results[:advice]).to eq(:fatto)
+      expect(results[:advice]).to eq(:done)
     end
 
     it "outside run, on a task that has not finished, raises Error" do
       ev = new_loop
-      task = ev.async { :mai }
+      task = ev.async { :never }
       expect { task.wait }.to raise_error(Notcurses::Error, /async \{ task.wait \}/)
     end
 
@@ -289,12 +289,12 @@ RSpec.describe Notcurses::UI::Task do
       ev = new_loop
       task = nil
       ev.post do
-        task = ev.async { :valore }
+        task = ev.async { :value }
         task.stop
         ev.stop
       end
       expect(run_loop(ev)).to eq(:stop)
-      expect(task.wait).to eq(:valore)
+      expect(task.wait).to eq(:value)
     end
 
     it "from a Fiber that a handler resumes with resume: Task::Stop arrives after the end of the handler" do

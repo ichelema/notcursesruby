@@ -84,8 +84,8 @@ RSpec.describe Notcurses::FdPlane do
       expect { described_class.new(plane, reader, on_data: 42) }.to raise_error(TypeError)
       expect { described_class.new(plane, reader, on_done: "fine") { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, 0) { nil } }.to raise_error(TypeError)
-      expect { described_class.new(plane, reader, follow: "sì") { nil } }.to raise_error(TypeError)
-      expect { described_class.new(:piano, reader) { nil } }.to raise_error(TypeError)
+      expect { described_class.new(plane, reader, follow: "yes") { nil } }.to raise_error(TypeError)
+      expect { described_class.new(:plane, reader) { nil } }.to raise_error(TypeError)
       closed = plane.create_child(rows: 1, cols: 1)
       closed.close
       expect { described_class.new(closed, reader) { nil } }.to raise_error(Notcurses::ClosedError)

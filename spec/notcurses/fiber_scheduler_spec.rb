@@ -142,9 +142,9 @@ RSpec.describe "Callbacks of notcurses under a Fiber scheduler" do
   it "throw in the callback stays an error of the callback: LocalJumpError, UncaughtThrowError on Ruby 3.1" do
     error = nil
     with_parent do |p|
-      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :fuori })
+      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :outside })
       under_scheduler do
-        catch(:fuori) { p.resize(11, 21) }
+        catch(:outside) { p.resize(11, 21) }
       rescue => e
         error = e
       end
@@ -160,12 +160,12 @@ RSpec.describe "Callbacks of notcurses under a Fiber scheduler" do
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
       under_scheduler do
         outer = Fiber.current
-        Thread.current[:ich604] = :chiamante
+        Thread.current[:ich604] = :caller
         p.resize(11, 21)
       end
     end
     if fiber_blocking_api
-      expect(seen).to eq([outer, :chiamante])
+      expect(seen).to eq([outer, :caller])
     else
       expect(seen.first).not_to equal(outer)
       expect(seen.last).to be_nil
@@ -175,13 +175,13 @@ RSpec.describe "Callbacks of notcurses under a Fiber scheduler" do
   it "without a scheduler the callback runs in the Fiber of the caller, as before" do
     seen = []
     with_parent do |p|
-      Thread.current[:ich604] = :chiamante
+      Thread.current[:ich604] = :caller
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
       p.resize(11, 21)
     ensure
       Thread.current[:ich604] = nil
     end
-    expect(seen).to eq([Fiber.current, :chiamante])
+    expect(seen).to eq([Fiber.current, :caller])
   end
 
   it "in a non-blocking Fiber without a scheduler the callback runs in the Fiber of the caller, also on Ruby 3.1" do
@@ -190,16 +190,16 @@ RSpec.describe "Callbacks of notcurses under a Fiber scheduler" do
     error = nil
     with_parent do |p|
       p.create_child(rows: 2, cols: 2, resize: ->(_) { seen.push(Fiber.current, Thread.current[:ich604]) })
-      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :fuori })
+      p.create_child(rows: 2, cols: 2, resize: ->(_) { throw :outside })
       Fiber.new do
         outer = Fiber.current
-        Thread.current[:ich604] = :chiamante
-        catch(:fuori) { p.resize(11, 21) }
+        Thread.current[:ich604] = :caller
+        catch(:outside) { p.resize(11, 21) }
       rescue => e
         error = e
       end.resume
     end
-    expect(seen).to eq([outer, :chiamante])
+    expect(seen).to eq([outer, :caller])
     expect(error).to be_a(LocalJumpError)
   end
 end

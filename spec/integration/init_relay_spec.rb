@@ -301,7 +301,7 @@ RSpec.describe "Terminal answers split during the init (integration, pty)", if: 
       open_nc.close
       before = [fds, IO.for_fd(0, autoclose: false).nonblock?]
       begin
-        open_nc(termtype: "terminale-inesistente", loglevel: :silent)
+        open_nc(termtype: "no-such-terminal", loglevel: :silent)
       rescue Notcurses::InitError
         p before == [fds, IO.for_fd(0, autoclose: false).nonblock?], relay_threads
       end

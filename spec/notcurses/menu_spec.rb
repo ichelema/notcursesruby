@@ -234,7 +234,7 @@ RSpec.describe Notcurses::Menu do
       new_menu do |menu|
         expect { menu.set_item_enabled("Help", "About", false) }.to raise_error(Notcurses::WidgetError, /divider/)
         expect { menu.set_item_enabled("File", "Quit", false) }.to raise_error(Notcurses::WidgetError, /separator/)
-        expect { menu.set_item_enabled("Nessuna", "New", false) }.to raise_error(ArgumentError, /section/)
+        expect { menu.set_item_enabled("Missing", "New", false) }.to raise_error(ArgumentError, /section/)
         expect { menu.set_item_enabled("File", "Open", false) }.to raise_error(ArgumentError, /item/)
         expect { menu.set_item_enabled("File", "New", "no") }.to raise_error(TypeError)
         expect { menu.item_enabled?(:File, "New") }.to raise_error(TypeError)
@@ -402,18 +402,18 @@ RSpec.describe Notcurses::Menu do
         it "finds the items of a section on the right with the name longer than the items#{" (bar at the bottom)" if bottom}" do
           described_class.open(std, sections: right_long, bottom: bottom) do |menu|
             menu.unroll(2)
-            info, sep, sito = Array.new(3) { |i| item_row(menu, i, 3, bottom) }
+            info, sep, site = Array.new(3) { |i| item_row(menu, i, 3, bottom) }
             cols = drawn(menu, info)
             expect(cols.size).to eq(4)
             expect(found(menu, info)).to eq(cols)
-            expect(found(menu, sito)).to eq(cols)
+            expect(found(menu, site)).to eq(cols)
             expect(found(menu, sep)).to eq([])
-            expect(menu.mouse_selected(tap(menu, sito, cols.first)).desc).to eq("Sito")
+            expect(menu.mouse_selected(tap(menu, site, cols.first)).desc).to eq("Sito")
             expect(menu.selected.desc).to eq("Info") # mouse_selected does not change the selection
             # the C code looked for the items 10 columns further right: width of the name minus width of the items
-            expect(menu.offer_input(tap(menu, sito, cols.last + 10))).to be false
+            expect(menu.offer_input(tap(menu, site, cols.last + 10))).to be false
             expect(menu.selected.desc).to eq("Info")
-            expect(menu.offer_input(tap(menu, sito, cols.last))).to be true
+            expect(menu.offer_input(tap(menu, site, cols.last))).to be true
             expect(menu.selected.desc).to eq("Sito")
             expect_coherent_clicks(menu, bottom)
           end
@@ -501,7 +501,7 @@ RSpec.describe Notcurses::Menu do
         .to raise_error(ArgumentError, /divider/)
       expect { described_class.new(std, sections: [:left]) }.to raise_error(TypeError)
       expect { described_class.new(std, sections: [{items: ["x"]}]) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: [{name: "a", items: ["x"], colore: 1}]) }
+      expect { described_class.new(std, sections: [{name: "a", items: ["x"], color: 1}]) }
         .to raise_error(ArgumentError, /keys/)
       expect { described_class.new(std, sections: [{name: "a", items: []}]) }.to raise_error(ArgumentError)
       expect { described_class.new(std, sections: [{name: "a", items: [nil, nil]}]) }.to raise_error(ArgumentError)
@@ -509,7 +509,7 @@ RSpec.describe Notcurses::Menu do
       expect { described_class.new(std, sections: [{name: "a", items: [1]}]) }.to raise_error(TypeError)
       expect { described_class.new(std, sections: [{name: "a\n", items: ["x"]}]) }.to raise_error(ArgumentError)
       expect { described_class.new(std, sections: [{name: "a", items: [{desc: "\t"}]}]) }.to raise_error(ArgumentError)
-      expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", tasto: 1}]}]) }
+      expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", key: 1}]}]) }
         .to raise_error(ArgumentError)
       expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", shortcut: "q"}]}]) }
         .to raise_error(TypeError)
@@ -520,7 +520,7 @@ RSpec.describe Notcurses::Menu do
       expect { described_class.new(std, sections: [{name: "a", shortcut: ev(0), items: ["x"]}]) }
         .to raise_error(ArgumentError)
       expect { described_class.new(std, sections: sections, bottom: 1) }.to raise_error(TypeError)
-      expect { described_class.new(std, sections: sections, header_channels: "grigio") }.to raise_error(TypeError)
+      expect { described_class.new(std, sections: sections, header_channels: "grey") }.to raise_error(TypeError)
       expect(nc.stats.planes).to eq(1)
     end
 
@@ -618,12 +618,12 @@ RSpec.describe Notcurses::Menu do
     # Util.shown shows the original bytes with the core String#inspect.
     it "set_item_enabled and locate! show the original bytes without calling inspect of the argument (ICH-789)" do
       new_menu do |menu|
-        sec = NcHelpers::RecordingString.new("Assente")
-        item = NcHelpers::RecordingString.new("Assente")
+        sec = NcHelpers::RecordingString.new("Missing")
+        item = NcHelpers::RecordingString.new("Missing")
         expect { menu.set_item_enabled(sec, "New", false) }
-          .to raise_error(ArgumentError, 'the section "Assente" does not exist')
+          .to raise_error(ArgumentError, 'the section "Missing" does not exist')
         expect { menu.set_item_enabled("File", item, false) }
-          .to raise_error(ArgumentError, 'the item "Assente" does not exist in the section "File"')
+          .to raise_error(ArgumentError, 'the item "Missing" does not exist in the section "File"')
         help = NcHelpers::RecordingString.new("Help")
         expect { menu.set_item_enabled(help, "About", false) }
           .to raise_error(Notcurses::WidgetError, /the section "Help" comes after the divider/)

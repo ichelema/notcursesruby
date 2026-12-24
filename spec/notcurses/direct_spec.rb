@@ -61,9 +61,9 @@ RSpec.describe Notcurses::Direct do
         direct = d
         expect(Notcurses.active_context).to equal(d)
         expect(d.pid).to eq(Process.pid)
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(direct).to be_closed
       expect(Notcurses.active_context).to be_nil
     end
@@ -87,7 +87,7 @@ RSpec.describe Notcurses::Direct do
       expect(d).to be_closed
       expect(Notcurses.active_context).to be_nil
       expect(d.inspect).to include("closed")
-      png = "mai-letta.png" # ClosedError comes before the read
+      png = "never-read.png" # ClosedError comes before the read
       calls = [
         [:set_fg_rgb, 1, 2, 3], [:set_bg_rgb, 1, 2, 3], [:set_fg_rgb24, 1], [:set_bg_rgb24, 1],
         [:set_fg_palindex, 1], [:set_bg_palindex, 1], [:set_fg_default], [:set_bg_default], [:palette_size],
@@ -134,7 +134,7 @@ RSpec.describe Notcurses::Direct do
 
     it "with a termtype that does not exist raises InitError and restores TERM" do
       before = ENV.fetch("TERM", nil)
-      expect { open_direct(termtype: "terminale-inesistente-xyz") }.to raise_error(Notcurses::InitError)
+      expect { open_direct(termtype: "no-such-terminal-xyz") }.to raise_error(Notcurses::InitError)
       expect(ENV.fetch("TERM", nil)).to eq(before)
       expect(Notcurses.active_context).to be_nil
       open_direct { |d| expect(d).not_to be_closed }
@@ -220,8 +220,8 @@ RSpec.describe Notcurses::Direct do
       expect { open_direct(drain_input: nil) }.to raise_error(TypeError)
       expect { open_direct(verbose: 1) }.to raise_error(TypeError)
       expect { open_direct(release_gvl: 1) }.to raise_error(TypeError)
-      expect { open_direct(colori: true) }.to raise_error(ArgumentError)
-      expect { open_direct(output: "/percorso/inesistente/out") }.to raise_error(Notcurses::InitError, /fopen/)
+      expect { open_direct(colors: true) }.to raise_error(ArgumentError)
+      expect { open_direct(output: "/no/such/path/out") }.to raise_error(Notcurses::InitError, /fopen/)
       expect(ffi).not_to have_received(:ncdirect_init)
       expect(Notcurses.active_context).to be_nil
     end
@@ -279,10 +279,10 @@ RSpec.describe Notcurses::Direct do
 
     # ICH-789: the fopen message called output.inspect of the argument; now it uses Util.shown with the original bytes.
     it "fopen shows the original bytes of the output without calling its inspect" do
-      path = NcHelpers::RecordingString.new("/percorso/inesistente/\u00e9/out".b)
+      path = NcHelpers::RecordingString.new("/no/such/path/\u00e9/out".b)
       def path.inspect = raise("user inspect")
       expect { open_direct(output: path) }.to raise_error(Notcurses::InitError) do |error|
-        expect(error.message).to include('fopen("/percorso/inesistente/\xC3\xA9/out", "w") failed')
+        expect(error.message).to include('fopen("/no/such/path/\xC3\xA9/out", "w") failed')
       end
       expect(path.calls).to be_empty
       expect(Notcurses.active_context).to be_nil
@@ -492,15 +492,15 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :dup2 && Thread.current[:pausa] && !Thread.current[:fatto]
-            Thread.current[:fatto] = true if (Thread.current[:dup2] = Thread.current[:dup2].to_i + 1) == 2
-            next unless Thread.current[:fatto] # the second dup2: the one of unmute_stdout!
+            next unless t.method_id == :dup2 && Thread.current[:pause] && !Thread.current[:done]
+            Thread.current[:done] = true if (Thread.current[:dup2] = Thread.current[:dup2].to_i + 1) == 2
+            next unless Thread.current[:done] # the second dup2: the one of unmute_stdout!
             paused << true
             resume.pop
           end
           tp.enable
           a = Thread.new do
-            Thread.current[:pausa] = true
+            Thread.current[:pause] = true
             d.close
           rescue RuntimeError
             nil
@@ -603,12 +603,12 @@ RSpec.describe Notcurses::Direct do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:return) do |t|
-            next unless t.method_id == :mute_stdout! && Thread.current[:pausa]
+            next unless t.method_id == :mute_stdout! && Thread.current[:pause]
             paused << true
             resume.pop
           end
           tp.enable
-          a = Thread.new { Thread.current[:pausa] = true; d.close }
+          a = Thread.new { Thread.current[:pause] = true; d.close }
           paused.pop
           d.close
           resume << true
@@ -835,7 +835,7 @@ RSpec.describe Notcurses::Direct do
         expect { d.styles = :undercurl }.to raise_error(ArgumentError, /undercurl/)
         expect { d.on_styles(0x8000) }.to raise_error(ArgumentError, /0x8000/)
         expect { d.on_styles(:bold, :undercurl) }.to raise_error(ArgumentError, /undercurl/)
-        expect { d.styles = :lampeggiante }.to raise_error(ArgumentError)
+        expect { d.styles = :blinking }.to raise_error(ArgumentError)
         expect { d.styles = "bold" }.to raise_error(TypeError)
         expect(ffi).not_to have_received(:ncdirect_set_styles)
         expect(d.off_styles(:undercurl)).to equal(d)
@@ -853,7 +853,7 @@ RSpec.describe Notcurses::Direct do
       it "putstr validates text and channels" do
         expect { d.putstr(nil) }.to raise_error(TypeError)
         expect { d.putstr("a\0b") }.to raise_error(ArgumentError)
-        expect { d.putstr("x", channels: "rosso") }.to raise_error(TypeError)
+        expect { d.putstr("x", channels: "red") }.to raise_error(TypeError)
         expect { d.putstr("x", channels: -1) }.to raise_error(ArgumentError)
       end
 
@@ -1128,11 +1128,11 @@ RSpec.describe Notcurses::Direct do
       it "box validates the arguments" do
         expect { d.box(1, 4) }.to raise_error(ArgumentError)
         expect { d.box(3, Notcurses::Direct::MAX_LINE + 1) }.to raise_error(ArgumentError)
-        expect { d.box(3, 4, set: :tratteggiato) }.to raise_error(ArgumentError, /set/)
+        expect { d.box(3, 4, set: :dashed) }.to raise_error(ArgumentError, /set/)
         expect { d.box(3, 4, set: "abc") }.to raise_error(ArgumentError)
         expect { d.box(3, 4, set: "ab中def") }.to raise_error(ArgumentError)
         expect { d.box(3, 4, set: "abcde\n") }.to raise_error(ArgumentError)
-        expect { d.box(3, 4, hide: [:centro]) }.to raise_error(ArgumentError)
+        expect { d.box(3, 4, hide: [:center]) }.to raise_error(ArgumentError)
         expect { d.box(3, 4, corners: 4) }.to raise_error(ArgumentError)
         expect { d.box(3, 4, ul: Notcurses::Channels.new.with_fg_palindex(1)) }.to raise_error(ArgumentError)
         expect { d.box(3, 4, lr: "blue") }.to raise_error(TypeError)
@@ -1178,7 +1178,7 @@ RSpec.describe Notcurses::Direct do
       end
 
       it "render_image reports the missing files and validates align, blitter and scale" do
-        expect { d.render_image(File.join(@dir, "manca.png")) }.to raise_error(Notcurses::DirectError)
+        expect { d.render_image(File.join(@dir, "missing.png")) }.to raise_error(Notcurses::DirectError)
         png = data_file("onedot.png")
         expect { d.render_image(png, align: :unaligned) }.to raise_error(ArgumentError)
         expect { d.render_image(png, blitter: :four_by_one) }.to raise_error(ArgumentError)
@@ -1207,7 +1207,7 @@ RSpec.describe Notcurses::Direct do
       end
 
       it "render_frame reports the errors and validates the arguments" do
-        expect { d.render_frame(File.join(@dir, "manca.png")) }.to raise_error(Notcurses::DirectError)
+        expect { d.render_frame(File.join(@dir, "missing.png")) }.to raise_error(Notcurses::DirectError)
         expect { d.render_frame(data_file("onedot.png"), scale: :none) }.to raise_error(Notcurses::DirectError)
         expect { d.render_frame(data_file("worldmap.png"), max_rows: -1) }.to raise_error(ArgumentError)
         expect { d.render_frame(data_file("worldmap.png"), blitter: :eight_by_one) }.to raise_error(ArgumentError)
@@ -1256,7 +1256,7 @@ RSpec.describe Notcurses::Direct do
           m.call(ptr)
         end
         result, created = NcHelpers.raise_at_c_return(:ncdirectf_from_file) do
-          d.load_image(data_file("onedot.png")) { :blocco }
+          d.load_image(data_file("onedot.png")) { :block }
         end
         expect([result, freed]).to eq(["interrupted", created])
         expect(created.first).not_to eq(0)
@@ -1274,12 +1274,12 @@ RSpec.describe Notcurses::Direct do
       end
 
       it "Image reports the errors and validates the arguments" do
-        expect { d.load_image(File.join(@dir, "manca.png")) }.to raise_error(Notcurses::DirectError)
+        expect { d.load_image(File.join(@dir, "missing.png")) }.to raise_error(Notcurses::DirectError)
         expect { Notcurses::Direct::Image.new(:direct, data_file("onedot.png")) }.to raise_error(TypeError)
         d.load_image(data_file("onedot.png")) do |image|
           expect { image.render(d, scale: :none) }.to raise_error(Notcurses::DirectError)
           expect { image.render(nil) }.to raise_error(TypeError)
-          expect { image.geometry(d, blitter: :quadrato) }.to raise_error(ArgumentError)
+          expect { image.geometry(d, blitter: :square) }.to raise_error(ArgumentError)
         end
       end
 
@@ -1354,9 +1354,9 @@ RSpec.describe Notcurses::Direct do
         seen = []
         result = d.stream(@gif) do |i|
           seen << i
-          break :basta
+          break :enough
         end
-        expect(result).to eq(:basta)
+        expect(result).to eq(:enough)
         expect(seen).to eq([0])
         expect(ffi).to have_received(:ncdirect_raster_frame).once
         expect(ffi).to have_received(:ncdirectf_free).once
@@ -1364,7 +1364,7 @@ RSpec.describe Notcurses::Direct do
 
       it "stream propagates the exceptions of the block and reports the missing files" do
         expect { d.stream(@gif) { raise "enough" } }.to raise_error(RuntimeError, "enough")
-        expect { d.stream(File.join(@dir, "manca.gif")) }.to raise_error(Notcurses::DirectError)
+        expect { d.stream(File.join(@dir, "missing.gif")) }.to raise_error(Notcurses::DirectError)
         expect { d.stream(@gif, align: :unaligned) }.to raise_error(ArgumentError)
         expect { d.stream(@gif, scale: :zoom) }.to raise_error(ArgumentError)
       end
@@ -1378,7 +1378,7 @@ RSpec.describe Notcurses::Direct do
     it "readline without a terminal raises; get returns EOF, then always the same EOF" do
       expect { @d.readline }.to raise_error(Notcurses::DirectError, /cursor position/)
       expect { @d.get(timeout: -1) }.to raise_error(ArgumentError)
-      expect { @d.get(timeout: "presto") }.to raise_error(TypeError)
+      expect { @d.get(timeout: "soon") }.to raise_error(TypeError)
       ev = @d.get(timeout: 2)
       expect(ev).to be_a(Notcurses::Input)
       expect(ev.id).to eq(Notcurses::Key::EOF)

@@ -653,7 +653,7 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
       end
       OPTS = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
       def square(x)
-        got = :nessuno
+        got = :none
         Notcurses::Context.open(**OPTS) do |nc|
           ev = Notcurses::UI::EventLoop.new(nc)
           ev.after(3) { ev.stop }
@@ -693,7 +693,7 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
       module Lingering
         def self.call
           Thread.new { sleep 3 }
-          :fatto
+          :done
         end
       end
       opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
@@ -718,7 +718,7 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
     expect(timed_out).to be(false), output
     expect(status).to be_success, output
     result, elapsed = output.split
-    expect(result).to eq(":fatto"), output
+    expect(result).to eq(":done"), output
     expect(Float(elapsed)).to be < 1.8
   end
 
@@ -955,7 +955,7 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
           ensure
             sleep 3
           end
-          :fatto
+          :done
         end
       end
       module Square

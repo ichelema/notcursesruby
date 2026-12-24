@@ -124,7 +124,7 @@ RSpec.describe Notcurses::Subprocess do
 
     it "a failed exec raises at once and leaves no open fds" do
       before = open_fds
-      expect { described_class.new(plane, "/percorso/inesistente") { nil } }.to raise_error(Errno::ENOENT)
+      expect { described_class.new(plane, "/no/such/path") { nil } }.to raise_error(Errno::ENOENT)
       expect(open_fds).to eq(before)
       expect(plane).not_to be_scrolling # like the C code: the plane is touched only after the start
     end
@@ -140,7 +140,7 @@ RSpec.describe Notcurses::Subprocess do
       expect { described_class.new(plane, "true", env: {"" => "1"}) { nil } }.to raise_error(ArgumentError)
       expect { described_class.new(plane, "true", env: {V: "1"}) { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, "true", path: "no") { nil } }.to raise_error(TypeError)
-      expect { described_class.new(:piano, "true") { nil } }.to raise_error(TypeError)
+      expect { described_class.new(:plane, "true") { nil } }.to raise_error(TypeError)
       closed = plane.create_child(rows: 1, cols: 1)
       closed.close
       expect { described_class.new(closed, "true") { nil } }.to raise_error(Notcurses::ClosedError)

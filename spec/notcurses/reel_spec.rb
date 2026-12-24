@@ -127,12 +127,12 @@ RSpec.describe Notcurses::Reel do
       plane = new_plane
       expect { described_class.new(plane, border_mask: 16) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, tablet_mask: -1) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, border_mask: [:alto]) }.to raise_error(ArgumentError, /side/)
+      expect { described_class.new(plane, border_mask: [:upper]) }.to raise_error(ArgumentError, /side/)
       expect { described_class.new(plane, border_mask: "top") }.to raise_error(TypeError)
-      expect { described_class.new(plane, focused_channels: "giallo") }.to raise_error(TypeError)
+      expect { described_class.new(plane, focused_channels: "yellow") }.to raise_error(TypeError)
       expect { described_class.new(plane, infinite_scroll: 1) }.to raise_error(TypeError)
       expect { described_class.new(plane, circular: true) }.to raise_error(ArgumentError, /infinite_scroll/)
-      expect { described_class.new(:piano) }.to raise_error(TypeError)
+      expect { described_class.new(:plane) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       borrowed = Notcurses::Plane.new(plane.to_ptr, owned: false, context: nc, tracked: false)
       expect { described_class.new(borrowed) }.to raise_error(Notcurses::WidgetError, /borrowed/)
@@ -182,9 +182,9 @@ RSpec.describe Notcurses::Reel do
       plane = new_plane
       result = described_class.open(plane, infinite_scroll: true) do |reel|
         reel.add(&writer("x"))
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(plane).to be_closed
     end
 
@@ -257,9 +257,9 @@ RSpec.describe Notcurses::Reel do
     end
 
     it "the returned rows are reduced to the space; 0 = no data plane; a non-Integer value is an error" do
-      rows = {"zero" => 0, "tante" => 100, "neg" => -5}
+      rows = {"zero" => 0, "many" => 100, "neg" => -5}
       reel = new_reel(rows: 16)
-      zero, tante, neg = rows.map do |name, n|
+      zero, many, neg = rows.map do |name, n|
         reel.add do |tablet, _from_top|
           tablet.plane.putstr(name, y: 0, x: 0)
           n
@@ -267,16 +267,16 @@ RSpec.describe Notcurses::Reel do
       end
       expect(zero.plane).to be_nil
       expect(screen(4)).to eq(["+--------------+", "|+------------+|", "|+------------+|", "|              |"])
-      expect(reel.next).to equal(tante)
-      expect(tante.plane.dim_y).to eq(12) # the whole data space: 16 rows minus two borders
+      expect(reel.next).to equal(many)
+      expect(many.plane.dim_y).to eq(12) # the whole data space: 16 rows minus two borders
       expect(reel.next).to equal(neg)
       expect(neg.plane).to be_nil
-      expect { reel.add(before: neg) { :righe } }.to raise_error(TypeError, /Integer/)
+      expect { reel.add(before: neg) { :rows } }.to raise_error(TypeError, /Integer/)
       expect(reel.tablet_count).to eq(4)
       expect(reel.tablets.map(&:plane)).to all(be_nil)
       reel.delete(reel.tablets[2])
-      expect(reel.prev).to equal(tante)
-      expect(tante.plane.dim_y).to eq(12)
+      expect(reel.prev).to equal(many)
+      expect(many.plane.dim_y).to eq(12)
       reel.close
     end
 
@@ -376,7 +376,7 @@ RSpec.describe Notcurses::Reel do
     # ICH-789: offer_input used input.is_a?(Input): an object that claims to be an Input passed; now Input ===.
     it "offer_input rejects an event that claims to be an Input without calling its methods (ICH-789)" do
       reel = new_reel
-      hostile = NcHelpers::Hostile.new(is_a?: true, class: "finta")
+      hostile = NcHelpers::Hostile.new(is_a?: true, class: "fake")
       expect { reel.offer_input(hostile) }
         .to raise_error(TypeError, "input must be Notcurses::Input, not NcHelpers::Hostile")
       expect(hostile.calls).to be_empty

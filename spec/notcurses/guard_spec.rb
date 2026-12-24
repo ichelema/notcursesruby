@@ -209,7 +209,7 @@ RSpec.describe Notcurses::Guard do
     # @handing, one per round, until hand_off finishes without exceptions.
     it "an exception after each write of hand_off does not lose the closes and does not remove the operation of another thread" do
       probe = {at: 0, hits: 0}
-      sonda = Class.new(Array) do
+      probe_array = Class.new(Array) do
         %i[<< pop].each do |name|
           define_method(name) do |*args|
             value = super(*args)
@@ -225,8 +225,8 @@ RSpec.describe Notcurses::Guard do
       while raised
         probe[:at] += 1
         probe[:hits] = 0
-        described_class.instance_variable_set(:@ops, sonda.new)
-        described_class.instance_variable_set(:@handing, sonda.new)
+        described_class.instance_variable_set(:@ops, probe_array.new)
+        described_class.instance_variable_set(:@handing, probe_array.new)
         release = Queue.new
         entered = Queue.new
         other = Thread.new { described_class.run { entered << true && release.pop } }
@@ -293,10 +293,10 @@ RSpec.describe Notcurses::Guard do
         described_class.exclusive(true) do |free|
           expect(free).to be(true)
           expect(owner).to equal(Thread.current)
-          :fatto
+          :done
         end
       end
-      expect(value).to eq(:fatto)
+      expect(value).to eq(:done)
     end
 
     it "with another thread inside the wrapper free is false and the gate stays free" do
@@ -349,14 +349,14 @@ RSpec.describe Notcurses::Guard do
       described_class.run do
         described_class.exclusive(true) do |free|
           expect(free).to be(true)
-          other = Thread.new { described_class.run { log << :altro } }
+          other = Thread.new { described_class.run { log << :other } }
           Thread.pass until waiting.size == 1
           expect(described_class.busy).to eq(1) # a thread that waits is not an operation in progress
-          log << :esclusiva
+          log << :exclusive
         end
       end
       other.join(5)
-      expect([log.pop, log.pop]).to eq(%i[esclusiva altro])
+      expect([log.pop, log.pop]).to eq(%i[exclusive other])
     end
 
     it "an exception of the block frees the gate" do

@@ -122,13 +122,13 @@ RSpec.describe Notcurses::Plot do
         expect { described_class.new(plane, min: 0, max: 5, detect_max_only: true) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, type: :double, max: Float::NAN) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, type: :double, min: "0") }.to raise_error(TypeError)
-        expect { described_class.new(plane, blitter: :nessuno) }.to raise_error(ArgumentError)
+        expect { described_class.new(plane, blitter: :unknown) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, blitter: 42) }.to raise_error(ArgumentError) # outside the enum: C aborts
         expect { described_class.new(plane, range_x: -1) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, title: "a\nb") }.to raise_error(ArgumentError)
         expect { described_class.new(plane, title: 7) }.to raise_error(TypeError)
-        expect { described_class.new(plane, legend_style: :lampeggiante) }.to raise_error(ArgumentError)
-        expect { described_class.new(plane, max_channels: "rosso") }.to raise_error(TypeError)
+        expect { described_class.new(plane, legend_style: :blinking) }.to raise_error(ArgumentError)
+        expect { described_class.new(plane, max_channels: "red") }.to raise_error(TypeError)
         expect { described_class.new(plane, exponential: 1) }.to raise_error(TypeError)
         expect { described_class.new(plane, no_degrade: nil) }.to raise_error(TypeError)
         # 7 columns with the labels: the C code would write outside the plane
@@ -136,7 +136,7 @@ RSpec.describe Notcurses::Plot do
         expect(plane).not_to be_closed
         expect(plane).not_to be_widget_plane
         plane.close
-        expect { described_class.new(:piano) }.to raise_error(TypeError)
+        expect { described_class.new(:plane) }.to raise_error(TypeError)
         expect { described_class.new(plane) }.to raise_error(Notcurses::ClosedError)
         expect { described_class.new(nc.stdplane) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       end
@@ -428,9 +428,9 @@ RSpec.describe Notcurses::Plot do
         result = described_class.open(plane, type: :double) do |plot|
           kept = plot
           plot.add_sample(0, 1.5)
-          :fatto
+          :done
         end
-        expect(result).to eq(:fatto)
+        expect(result).to eq(:done)
         expect(kept).to be_closed
         expect(plane).to be_closed
       end

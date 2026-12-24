@@ -89,7 +89,7 @@ RSpec.describe Notcurses::Input do
       expect { described_class.synthesize(-1) }.to raise_error(ArgumentError)
       expect { described_class.synthesize(65, modifiers: [:nope]) }.to raise_error(ArgumentError)
       expect { described_class.synthesize(65, modifiers: "x") }.to raise_error(TypeError)
-      expect { described_class.synthesize(65, evtype: :boh) }.to raise_error(ArgumentError)
+      expect { described_class.synthesize(65, evtype: :bogus) }.to raise_error(ArgumentError)
       expect { described_class.synthesize(65, utf8: "abcde") }.to raise_error(ArgumentError, /4 byte/)
       expect { described_class.synthesize(65, y: 2**31) }.to raise_error(ArgumentError)
     end
@@ -180,7 +180,7 @@ RSpec.describe Notcurses::Input do
     end
 
     it "synthesize rejects modifiers of the wrong type without calling their class" do
-      liar = NcHelpers::Hostile.new(class: "finta")
+      liar = NcHelpers::Hostile.new(class: "fake")
       expect { described_class.synthesize(65, modifiers: liar) }
         .to raise_error(TypeError, "modifiers must be Integer or Array of Symbol, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty

@@ -215,10 +215,10 @@ RSpec.describe "Fiber scheduler of Notcurses::UI::EventLoop" do
     end
     pusher = Thread.new do
       sleep 0.2
-      queue << :valore
+      queue << :value
     end
     expect(run_loop(ev)).to eq(:stop)
-    expect(got).to eq(waited: true, popped: :valore)
+    expect(got).to eq(waited: true, popped: :value)
     pusher.join
   end
 

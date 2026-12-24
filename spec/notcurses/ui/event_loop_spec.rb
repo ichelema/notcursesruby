@@ -147,10 +147,10 @@ RSpec.describe Notcurses::UI::EventLoop do
       it "outside run another thread with the queue full waits for the next run" do
         ev = new_loop(queue_limit: 1)
         log = []
-        ev.post { log << :primo }
+        ev.post { log << :first }
         waiter = Thread.new do
           ev.post do
-            log << :attesa
+            log << :waiting
             ev.stop
           end
         end
@@ -158,7 +158,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         expect(ev.try_post { log << :no }).to be(false)
         expect(run_loop(ev)).to eq(:stop)
         expect(waiter.join(2)).to equal(waiter)
-        expect(log).to eq(%i[primo attesa])
+        expect(log).to eq(%i[first waiting])
       ensure
         waiter&.kill&.join
       end
@@ -168,15 +168,15 @@ RSpec.describe Notcurses::UI::EventLoop do
         results = []
         ev.post do
           # the queue is empty: the place of the stopped producer must be free
-          results << ev.try_post { results << :primo }
-          results << ev.try_post { results << :secondo } # from the thread of the loop: false, not beyond the limit
+          results << ev.try_post { results << :first }
+          results << ev.try_post { results << :second } # from the thread of the loop: false, not beyond the limit
           ev.post { ev.stop }
         end
-        producer = Thread.new { ev.post { results << :fermato } }
+        producer = Thread.new { ev.post { results << :stopped } }
         wait_sleeping(producer)
         producer.kill.join
         expect(run_loop(ev)).to eq(:stop)
-        expect(results).to eq([true, false, :primo])
+        expect(results).to eq([true, false, :first])
       ensure
         producer&.kill&.join
       end
@@ -219,7 +219,7 @@ RSpec.describe Notcurses::UI::EventLoop do
               sleep 0.01 until trapped
               ev.post { log << :c } # handler, queue full
               ev.post do
-                ev.post { log << :resta } # stays in the queue after stop
+                ev.post { log << :stays } # stays in the queue after stop
                 ev.stop
               end
             end
@@ -228,12 +228,12 @@ RSpec.describe Notcurses::UI::EventLoop do
             # after run the thread that ran it does not wait, also from a trap
             done = false
             Signal.trap("USR1") do
-              ev.post { log << :trap_dopo }
+              ev.post { log << :trap_after }
               done = true
             end
             Process.kill("USR1", Process.pid)
             sleep 0.01 until done
-            ev.post { log << :dopo }
+            ev.post { log << :after }
             ev.post { ev.stop }
             ev.run
             $stdout.write("after: \#{log.inspect}\\n")
@@ -243,7 +243,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         expect(timed_out).to be(false), output
         expect(status).to be_success, output
         expect(output).to eq("run: [:a, :b, :trap, :c] try_post=false\n" \
-                             "after: [:a, :b, :trap, :c, :resta, :trap_dopo, :dopo]\n")
+                             "after: [:a, :b, :trap, :c, :stays, :trap_after, :after]\n")
       end
 
       # Inside a trap Ruby defers the other signals: a post that waits there does not stop even with Ctrl+C. The case
@@ -257,7 +257,7 @@ RSpec.describe Notcurses::UI::EventLoop do
             # before the first run: no thread of the loop
             ev = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
             log = []
-            ev.post { log << :primo }
+            ev.post { log << :first }
             done = false
             Signal.trap("USR1") do
               ev.post { log << :trap }
@@ -279,10 +279,10 @@ RSpec.describe Notcurses::UI::EventLoop do
             ev.post do
               busy << true
               release.pop
-              log << :occupato
+              log << :busy
             end
             busy.pop
-            ev.post { log << :pieno }
+            ev.post { log << :full }
             done = false
             Signal.trap("USR1") do
               ev.post { log << :trap }
@@ -306,10 +306,10 @@ RSpec.describe Notcurses::UI::EventLoop do
         output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
         expect(timed_out).to be(false), output
         expect(status).to be_success, output
-        expect(output).to eq("before run: [:primo, :trap] true false\n" \
+        expect(output).to eq("before run: [:first, :trap] true false\n" \
                              "trap returned with the loop stopped: true\n" \
                              "wait outside the trap: true\n" \
-                             "[:occupato, :pieno, :trap]\n")
+                             "[:busy, :full, :trap]\n")
       end
 
       # There is a single delivery thread for the jobs per process: if it stays stopped in the post of a full loop, in
@@ -330,7 +330,7 @@ RSpec.describe Notcurses::UI::EventLoop do
           Notcurses::Context.open(**opts) do |nc|
             log = []
             a = Notcurses::UI::EventLoop.new(nc, queue_limit: 1)
-            a.post { log << :a_primo } # queue full, and the loop does not run
+            a.post { log << :a_first } # queue full, and the loop does not run
             a.background(Twice, 1) { |r| log << [:a, r] }
             b = Notcurses::UI::EventLoop.new(nc)
             b.after(5) { b.stop && log << :timeout_b }
@@ -349,7 +349,7 @@ RSpec.describe Notcurses::UI::EventLoop do
         output, status, timed_out = NcHelpers.run_child(script, timeout: 30)
         expect(timed_out).to be(false), output
         expect(status).to be_success, output
-        expect(output).to eq("[[:b, 4], :a_primo, [:a, 2]] true false\n")
+        expect(output).to eq("[[:b, 4], :a_first, [:a, 2]] true false\n")
       end
 
       # A try_post that waits in the trap would hang the process: the case runs in a child.
@@ -378,14 +378,14 @@ RSpec.describe Notcurses::UI::EventLoop do
       ev = new_loop
       log = []
       ev.post do
-        ev.post { log << :dopo }
+        ev.post { log << :after }
         ev.stop
       end
       expect(run_loop(ev)).to eq(:stop)
       expect(log).to eq([])
       ev.post { ev.stop }
       expect(run_loop(ev)).to eq(:stop)
-      expect(log).to eq([:dopo])
+      expect(log).to eq([:after])
     end
 
     it "a stop requested when run is not running applies to the next run" do
@@ -451,13 +451,13 @@ RSpec.describe Notcurses::UI::EventLoop do
     it "an after timer becomes inactive before the block; with the same deadline the order of creation applies" do
       ev = new_loop
       log = []
-      timer = ev.after(0) { |t| log << [:primo, t.active?] }
+      timer = ev.after(0) { |t| log << [:first, t.active?] }
       ev.after(0) do
-        log << :secondo
+        log << :second
         ev.stop
       end
       expect(run_loop(ev)).to eq(:stop)
-      expect(log).to eq([[:primo, false], :secondo])
+      expect(log).to eq([[:first, false], :second])
       expect(timer).not_to be_active
     end
 
@@ -740,13 +740,13 @@ RSpec.describe Notcurses::UI::EventLoop do
       ev.on_resize { |rows, cols| sizes << [rows, cols] }
       small = Notcurses::TerminalTooSmallError
       frames = []
-      allow(nc).to receive(:render) { ((frames << :chiesto).size < 3) ? raise(small) : frames << :disegnato }
+      allow(nc).to receive(:render) { ((frames << :requested).size < 3) ? raise(small) : frames << :drawn }
       allow(nc).to receive(:refresh).and_raise(small)
       ev.post { Process.kill("WINCH", Process.pid) }
       ev.after(0.2) { ev.stop }
       expect(run_loop(ev)).to eq(:stop)
       expect(sizes).to be_empty
-      expect(frames.first(4)).to eq(%i[chiesto chiesto chiesto disegnato])
+      expect(frames.first(4)).to eq(%i[requested requested requested drawn])
     end
 
     it "with the SIGWINCH handler of notcurses does not install traps" do
@@ -765,7 +765,7 @@ RSpec.describe Notcurses::UI::EventLoop do
       ev.on_key(Notcurses::Key::TAB, shift: true) { log << :backtab }
       ev.on_key(Notcurses::Key::TAB) { log << :tab }
       ev.on_key("x", alt: true) { |input| log << [:alt_x, input.id] }
-      ev.on_key("q") { log << :secondo_q }
+      ev.on_key("q") { log << :second_q }
       ev.on_input { |input| log << [:input, input.id] }
       expect(ev.dispatch(syn("C".ord, modifiers: [:ctrl]))).to be(true) # this is how notcurses delivers Ctrl+c
       expect(ev.dispatch(syn("Q".ord, modifiers: [:shift]))).to be(false)

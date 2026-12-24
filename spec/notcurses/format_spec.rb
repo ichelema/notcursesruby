@@ -97,7 +97,7 @@ RSpec.describe "Notcurses: formatting functions" do
       expect(Notcurses.blitter_name(Notcurses::FFI::NCBLIT_BRAILLE)).to eq("braille")
       expect { Notcurses.parse_blitter("2x1") }.to raise_error(ArgumentError)
       expect { Notcurses.parse_blitter(:half) }.to raise_error(TypeError)
-      expect { Notcurses.blitter_name(:enorme) }.to raise_error(ArgumentError)
+      expect { Notcurses.blitter_name(:huge) }.to raise_error(ArgumentError)
     end
 
     it "parse_scale and scale_name" do
@@ -106,7 +106,7 @@ RSpec.describe "Notcurses: formatting functions" do
       expect(Notcurses.parse_scale("scalehi")).to eq(:scale_hires)
       expect(Notcurses.scale_name(:scale)).to eq("scale")
       expect { Notcurses.parse_scale("inflate") }.to raise_error(ArgumentError)
-      expect { Notcurses.scale_name(:gigante) }.to raise_error(ArgumentError)
+      expect { Notcurses.scale_name(:giant) }.to raise_error(ArgumentError)
     end
   end
 

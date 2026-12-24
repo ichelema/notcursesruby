@@ -181,7 +181,7 @@ RSpec.describe Notcurses::UI::App do
       app.dispatch(syn("q".ord, evtype: :release))
       expect(a.log).to eq([])
       expect(released).to eq(["q".ord])
-      app.on_key(Notcurses::Key::TAB) { :mio }
+      app.on_key(Notcurses::Key::TAB) { :mine }
       expect(app.dispatch(syn(Notcurses::Key::TAB))).to be(true)
       expect(app.focused).to equal(a)
       expect(b.log).to eq([])
@@ -1192,7 +1192,7 @@ RSpec.describe Notcurses::UI::App do
     it "close inside run stops the loop at the end of the iteration" do
       ran = []
       app.post { app.close }
-      app.post { ran << :stesso_giro }
+      app.post { ran << :same_iteration }
       app.after(5) { ran << :timeout }
       expect(app.run).to eq(:stop)
       expect(ran).to eq([]) # stop does not deliver other events
