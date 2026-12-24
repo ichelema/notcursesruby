@@ -19,8 +19,6 @@ require:
 inherit_gem:
   standard: config/base.yml
 
-inherit_from: .rubocop_todo.yml
-
 AllCops:
   Exclude:
     - 'vendor/**/*'
@@ -42,3 +40,79 @@ Lint/RedundantCopDisableDirective:
 
 Style/Documentation:
   Enabled: false
+
+# Accepted offenses, from the introduction of RuboCop. Do not add files
+# here to let new code pass: fix the offense
+
+Lint/BooleanSymbol:
+  Exclude:
+    - 'spec/notcurses/subprocess_spec.rb'
+
+Lint/ConstantDefinitionInBlock:
+  Exclude:
+    - 'spec/integration/lifecycle_spec.rb'
+
+Lint/InterpolationCheck:
+  Exclude:
+    - 'examples/demo/app.rb'
+
+Naming/ConstantName:
+  Exclude:
+    - 'lib/notcurses/ffi/enums.rb'
+
+Performance/CollectionLiteralInLoop:
+  Exclude:
+    - 'spec/inline_reimpl_spec.rb'
+    - 'spec/notcurses/api_spec.rb'
+    - 'spec/notcurses/reel_spec.rb'
+
+Performance/UnfreezeString:
+  Exclude:
+    - 'spec/notcurses/plane_spec.rb'
+    - 'spec/notcurses/ui/app_spec.rb'
+
+Security/CompoundHash:
+  Exclude:
+    - 'lib/notcurses/input.rb'
+
+Style/ComparableBetween:
+  Exclude:
+    - 'lib/notcurses/ffi/inline_reimpl.rb'
+
+Style/FileNull:
+  Exclude:
+    - 'spec/ffi_sanity_spec.rb'
+    - 'spec/inline_reimpl_spec.rb'
+    - 'spec/notcurses/context_spec.rb'
+    - 'spec/notcurses/direct_spec.rb'
+
+Style/GlobalStdStream:
+  Exclude:
+    - 'lib/notcurses/context.rb'
+    - 'spec/notcurses/context_spec.rb'
+
+Style/HashExcept:
+  Exclude:
+    - 'spec/notcurses/api_spec.rb'
+
+Style/ItAssignment:
+  Exclude:
+    - 'lib/notcurses/widgets/menu.rb'
+
+ThreadSafety/ClassAndModuleAttributes:
+  Exclude:
+    - 'spec/notcurses/ui/app_spec.rb'
+    - 'spec/notcurses/ui/dialog_spec.rb'
+
+ThreadSafety/ClassInstanceVariable:
+  Exclude:
+    - 'lib/notcurses/context.rb'
+    - 'spec/inline_reimpl_spec.rb'
+
+ThreadSafety/NewThread:
+  Exclude:
+    - 'lib/notcurses/context.rb'
+    - 'lib/notcurses/fd_plane.rb'
+    - 'spec/integration/pty_spec.rb'
+    - 'spec/notcurses/ui/event_loop_spec.rb'
+    - 'spec/notcurses/visual_spec.rb'
