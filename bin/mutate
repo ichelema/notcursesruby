@@ -99,21 +99,6 @@ def copy_tree(dest)
     FileUtils.mkdir_p(File.dirname(dst))
     FileUtils.cp(src, dst, preserve: true)
   end
-  data = data_dir
-  return unless data
-  FileUtils.mkdir_p(File.join(dest, "notcurses"))
-  File.symlink(data, File.join(dest, "notcurses", "data"))
-end
-
-# Le immagini di notcurses/data: quelle del checkout, oppure, in un worktree
-# senza submodule, quelle del checkout principale, come fa bin/gate. Il link va
-# solo nella copia: il checkout non cambia.
-def data_dir
-  own = File.join(ROOT, "notcurses", "data")
-  return own if File.directory?(own)
-  common, = Open3.capture2("git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
-  main = File.join(common.strip.delete_suffix("/.git"), "notcurses", "data")
-  File.directory?(main) ? main : nil
 end
 
 @child = nil

@@ -85,14 +85,6 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      # serve solo notcurses/data (immagini delle spec).
-      # Il workspace appartiene a un altro utente del container: checkout toglie
-      # la sua eccezione safe.directory alla fine dello step.
-      - name: Submodule notcurses
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git submodule update --init --depth 1 notcurses
-
       - name: Cache di Ruby
         uses: actions/cache@v6
         with:
