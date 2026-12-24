@@ -275,11 +275,11 @@ RSpec.describe Notcurses::MultiSelector do
       expect { described_class.new(plane, items: "a") }.to raise_error(TypeError)
       expect { described_class.new(plane, items: [[]]) }.to raise_error(TypeError)
       expect { described_class.new(plane, items: [["a", "b", true, 4]]) }.to raise_error(TypeError)
-      expect { described_class.new(plane, items: [["a", "b", "sì"]]) }.to raise_error(TypeError)
+      expect { described_class.new(plane, items: [["a", "b", "yes"]]) }.to raise_error(TypeError)
       expect { described_class.new(plane, items: [["a\n"]]) }.to raise_error(ArgumentError, /control/)
       expect { described_class.new(plane, items: ["a"], title: "\t") }.to raise_error(ArgumentError)
       expect { described_class.new(plane, items: ["a"], max_display: 2**32) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, items: ["a"], desc_channels: :blu) }.to raise_error(TypeError)
+      expect { described_class.new(plane, items: ["a"], desc_channels: :blue) }.to raise_error(TypeError)
       expect(plane).to be_owned
       plane.close
     end

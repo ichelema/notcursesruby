@@ -1365,7 +1365,7 @@ RSpec.describe "Close during an operation in progress (integration)" do
               v.close
               begin
                 #{call}
-                $log << :eseguita
+                $log << :ran
               rescue Notcurses::ClosedError
                 $log << :closed_error
               end
@@ -1530,7 +1530,7 @@ RSpec.describe "Close during an operation in progress (integration)" do
     # Call in the handler that records whether it succeeded or raised
     # ClosedError.
     def call_body(call)
-      "begin; #{call}; $log << :eseguita; rescue Notcurses::ClosedError; $log << :closed_error; end"
+      "begin; #{call}; $log << :ran; rescue Notcurses::ClosedError; $log << :closed_error; end"
     end
 
     %w[rotate blit].each do |op|

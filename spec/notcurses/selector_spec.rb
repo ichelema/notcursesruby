@@ -178,7 +178,7 @@ RSpec.describe Notcurses::Selector do
 
     it "validates the arguments before the C call, without touching the plane" do
       plane = new_plane
-      expect { described_class.new(:piano) }.to raise_error(TypeError)
+      expect { described_class.new(:plane) }.to raise_error(TypeError)
       expect { described_class.new(plane, items: "a") }.to raise_error(TypeError)
       expect { described_class.new(plane, items: [42]) }.to raise_error(TypeError)
       expect { described_class.new(plane, items: [%w[a b c]]) }.to raise_error(TypeError)
@@ -190,7 +190,7 @@ RSpec.describe Notcurses::Selector do
       expect { described_class.new(plane, items: %w[a b], default: 2) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, default: 1) }.to raise_error(ArgumentError)
       expect { described_class.new(plane, max_display: -1) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, op_channels: "rosso") }.to raise_error(TypeError)
+      expect { described_class.new(plane, op_channels: "red") }.to raise_error(TypeError)
       expect { described_class.new(plane, box_channels: -1) }.to raise_error(ArgumentError)
       expect(plane).to be_owned
       expect(plane.dims).to eq([1, 1])

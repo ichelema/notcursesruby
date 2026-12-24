@@ -13,28 +13,28 @@ RSpec.describe "Notcurses::Util.run_steps" do
     expect do
       catch(:b) do
         catch(:a) do
-          run_steps(-> { raise error }, -> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo })
+          run_steps(-> { raise error }, -> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :last })
         end
       end
     end.to raise_error { |e| expect(e).to equal(error) }
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
   it "with two throws the first one goes on, and the remaining steps run (ICH-459)" do
     ran = []
     result = catch(:a) do
-      inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :ultimo }) }
-      [:dopo_b, inner]
+      inner = catch(:b) { run_steps(-> { throw :a, :va }, -> { throw :b, :vb }, -> { ran << :last }) }
+      [:after_b, inner]
     end
     expect(result).to eq(:va)
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
   it "after a throw the exception of a remaining step is lost, even an Interrupt: the first exit wins (ICH-459)" do
     ran = []
-    result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :ultimo }) }
+    result = catch(:a) { run_steps(-> { throw :a, :va }, -> { raise Interrupt }, -> { ran << :last }) }
     expect(result).to eq(:va)
-    expect(ran).to eq([:ultimo])
+    expect(ran).to eq([:last])
   end
 
   it "a Thread#kill during a step stops the thread even after a collected exception (ICH-459)" do
@@ -45,16 +45,16 @@ RSpec.describe "Notcurses::Util.run_steps" do
       run_steps(-> { raise "first" }, lambda {
         ready << true
         sleep
-      }, -> { log << :terzo })
+      }, -> { log << :third })
     rescue => e
       log << e.message
-      :sopravvissuto
+      :survived
     end
     # rubocop:enable ThreadSafety/NewThread
     ready.pop
     sleep 0.01 until thread.status == "sleep"
     thread.kill
     expect(thread.value).to be_nil
-    expect(log).to eq([:terzo]) # the remaining steps run, then the thread dies
+    expect(log).to eq([:third]) # the remaining steps run, then the thread dies
   end
 end

@@ -466,7 +466,7 @@ RSpec.describe Notcurses::Util do
       expect(described_class.shown(nil)).to eq("nil")
       expect(described_class.shown(true)).to eq("true")
       expect(described_class.shown(1.5)).to eq("1.5")
-      hostile = NcHelpers::Hostile.new(inspect: "falso", class: "finta")
+      hostile = NcHelpers::Hostile.new(inspect: "fake", class: "fake")
       expect(described_class.shown(hostile)).to eq("#<NcHelpers::Hostile>")
       expect(hostile.calls).to be_empty
     end
@@ -552,7 +552,7 @@ RSpec.describe Notcurses::Util do
   # ICH-789: bool! and segments_width do not call inspect of the argument in the error message.
   describe "messages without inspect of the argument (ICH-789)" do
     it "bool! shows the class of an object without calling its inspect or ==" do
-      hostile = NcHelpers::Hostile.new(inspect: "falso", class: "finta")
+      hostile = NcHelpers::Hostile.new(inspect: "fake", class: "fake")
       expect { described_class.bool!(hostile, "flag") }
         .to raise_error(TypeError, "flag must be true or false, not #<NcHelpers::Hostile>")
       expect(hostile.calls).to be_empty

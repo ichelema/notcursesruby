@@ -405,7 +405,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       sleep 0.5
       events = nc.getvec(10, timeout: 5)
       puts "getvec #{events.map { |e| e.id == Notcurses::Key::UP ? 'UP' : e.utf8 }.join(',')}"
-      puts "getvec_vuoto #{nc.getvec(3, timeout: 0.2).inspect}"
+      puts "getvec_empty #{nc.getvec(3, timeout: 0.2).inspect}"
       Thread.new { sleep 0.3; master.write("\ex") } # Alt+x as a real terminal sends it
       alt = nc.get(timeout: 5)
       puts "alt #{alt.id.chr} #{alt.alt?} #{alt.modifier_list.inspect}"
@@ -415,7 +415,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       rescue Interrupt
         puts 'interrupt ok'
       end
-      puts "dopo_interrupt #{nc.get(timeout: 0.1).inspect}"
+      puts "after_interrupt #{nc.get(timeout: 0.1).inspect}"
     end
     puts 'fine'
   RUBY
@@ -426,8 +426,8 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     expect(status.exitstatus).to eq(0), out
     expect(out).to match(/^timeout nil 0\.3$/)
     expect(out[/^get a ticks (\d+)$/, 1].to_i).to be > 20 # a wait of 0.5 s: the other threads run
-    expect(out).to include("get2 b\n", "getvec x,y,z,UP\n", "getvec_vuoto []\n", "alt x true [:alt]\n",
-      "interrupt ok\n", "dopo_interrupt nil\n")
+    expect(out).to include("get2 b\n", "getvec x,y,z,UP\n", "getvec_empty []\n", "alt x true [:alt]\n",
+      "interrupt ok\n", "after_interrupt nil\n")
     expect(out).to end_with("fine\n")
   end
 
@@ -1563,7 +1563,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       2.times { nc.render }
       halves = (0...6).map do |x|
         cell = ffi::NcCell.new
-        next :illeggibile if ffi.ncplane_at_yx_cell(pl.to_ptr, 0, x, cell).negative?
+        next :unreadable if ffi.ncplane_at_yx_cell(pl.to_ptr, 0, x, cell).negative?
 
         half = if ffi.nccell_wide_left_p(cell) then :left
                elsif ffi.nccell_wide_right_p(cell) then :right
@@ -2120,7 +2120,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       Process.wait(pid)
     when 'redirect'
       File.open(ENV.fetch('NC_FILE'), 'w') { |file| STDOUT.reopen(file) }
-      d.putstr("DOPO_REDIRECT\n").flush
+      d.putstr("AFTER_REDIRECT\n").flush
     else
       d.putstr('x' * 65_536).flush
       STDERR.puts 'putstr ok'
@@ -2175,7 +2175,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     Dir.mktmpdir do |dir|
       file = File.join(dir, "out")
       _, log = run_direct_shared_tty("redirect", env: {"NC_FILE" => file})
-      expect(log).to include("DOPO_REDIRECT")
+      expect(log).to include("AFTER_REDIRECT")
       expect(File.binread(file)).to eq("RUBY_AFTER_CLOSE\n")
     end
   end
@@ -2755,8 +2755,8 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
             pl.close
             puts "blit #{blit_err.class.name[/\w+\z/]}: #{blit_err.message}" if blit_err
             puts "geometry #{geom_err.class.name[/\w+\z/]}: #{geom_err.message}" if geom_err
-            uguali = !blit_err.nil? && blit_err.class == geom_err.class && blit_err.message == geom_err.message
-            puts "equal #{uguali}"
+            equal = !blit_err.nil? && blit_err.class == geom_err.class && blit_err.message == geom_err.message
+            puts "equal #{equal}"
           end
         end
         puts 'fine'
@@ -2859,14 +2859,14 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
             end
           }
           attempts.each do |name, attempt|
-            esito = begin
+            outcome = begin
               attempt.call
               'no error'
             rescue Notcurses::Error => e
               "#{e.class.name[/\w+\z/]} (#{e.message})"
             end
             puts "#{name}: snapshot equal #{NcHelpers.plane_snapshot(pl) == before} yx equal #{pl.yx == yx} " \
-                 "outcome #{esito}"
+                 "outcome #{outcome}"
           end
           pl.close
         end
@@ -2940,14 +2940,14 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
           end
           st = pl.send(:internals, pl.to_ptr)
           sprite_null = st ? st[:sprite].null? : :no_internals
-          testo = begin
+          text = begin
             pl.contents(y: 0, rows: 1)
           rescue Notcurses::Error => e
             "error #{e.class.name[/\w+\z/]}"
           end
           puts "outcome #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'no error'} " \
                "frames #{frames} dims #{pl.dims.inspect} yx #{pl.yx.inspect} sprite_null #{sprite_null} " \
-               "text #{testo.inspect}"
+               "text #{text.inspect}"
           film.close
           pl.close
         end
@@ -2965,7 +2965,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
           puts "pixel #{nc.pixel_support}"
           film = Notcurses::Visual.from_file(VIDEO)
           frames = []
-          esito = begin
+          outcome = begin
             film.stream(blitter: :pixel, scale: :stretch, pxoffx: 1) do |plane, _|
               frames << plane.dims[1]
               nil
@@ -2973,7 +2973,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
           rescue Notcurses::Error => e
             "#{e.class.name[/\w+\z/]}: #{e.message}"
           end
-          puts "outcome #{esito} columns #{frames.inspect}"
+          puts "outcome #{outcome} columns #{frames.inspect}"
           film.close
         end
         puts 'fine'
@@ -3001,13 +3001,13 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
                 e
               end
             end
-            stato = if err
+            state = if err
               "#{err.class.name[/\w+\z/]} degenerate " \
                 "#{err.is_a?(Notcurses::VisualError) && err.message.include?('degenerate :pixel bitmap')}"
             else
               'ok'
             end
-            puts "#{name}: #{stato} dims #{pl.dims.inspect} yx #{pl.yx.inspect}"
+            puts "#{name}: #{state} dims #{pl.dims.inspect} yx #{pl.yx.inspect}"
             pl.close
             puts "#{name}: close ok"
           end
@@ -3047,8 +3047,8 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
               parent = std.create_child(rows: rows, cols: 10, y: 2, x: 3)
               geom = v.geometry(plane: parent, child: true, blitter: :pixel, **opts)
               child = v.blit(plane: parent, child: true, blitter: :pixel, **opts)
-              uguali = [geom.rcelly, geom.rcellx] == child.dims
-              puts "#{name}: geom #{geom.rcelly}x#{geom.rcellx} child #{child.dims.inspect} yx #{child.yx.inspect} equal #{uguali}"
+              equal = [geom.rcelly, geom.rcellx] == child.dims
+              puts "#{name}: geom #{geom.rcelly}x#{geom.rcellx} child #{child.dims.inspect} yx #{child.yx.inspect} equal #{equal}"
               parent.family_destroy
             end
           end
@@ -3266,7 +3266,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
           {'child' => {parent: nc.stdplane, y: 2, x: 3}, 'pile' => {}}.each do |kind, where|
             cases.each do |name, rows, cols, opts|
               before = nc.stats.planes
-              esito = Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
+              outcome = Notcurses::Visual.from_rgba("\xff".b * (rows * cols * 4), rows: rows, cols: cols) do |v|
                 pl = v.create_plane(rows: 4, cols: 10, blitter: :pixel, **where, **opts)
                 dims = pl.dims
                 pl.close
@@ -3274,7 +3274,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
               rescue Notcurses::Error => e
                 "#{e.class.name[/\w+\z/]}: #{e.message}"
               end
-              puts "#{kind} #{name}: planes #{nc.stats.planes - before} #{esito}"
+              puts "#{kind} #{name}: planes #{nc.stats.planes - before} #{outcome}"
             end
           end
         end
@@ -3350,7 +3350,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
                 end
                 same = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)] == before
                 puts "#{name} #{method}: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'} " \
-                     "piano_uguale #{same}"
+                     "same_plane #{same}"
               end
             end
             pl.close
@@ -3407,7 +3407,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
               e
             end
             same = [pl.dims, pl.yx, pl.contents(y: 0, rows: 1)] == before
-            puts "child: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'} piano_uguale #{same}"
+            puts "child: #{err ? "#{err.class.name[/\w+\z/]}: #{err.message}" : 'ok'} same_plane #{same}"
           end
           pl.close
         end
@@ -3428,12 +3428,12 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
         expect(status.exitstatus).to eq(0), out
         expect(out).to include("pixel #{pixel}", "fine")
         error = "VisualError: ncvisual_geom returned an error: " \
-                "the visual cannot be drawn in the plane with these options piano_uguale true"
+                "the visual cannot be drawn in the plane with these options same_plane true"
         cases.each do |name|
           plane_methods.each do |method|
             expect(out).to include("#{name} #{method}: #{error}")
           end
-          expect(out).to include("#{name} geometry: VisualError: ncvisual_geom failed (-1) piano_uguale true")
+          expect(out).to include("#{name} geometry: VisualError: ncvisual_geom failed (-1) same_plane true")
         end
       end
 
@@ -3456,7 +3456,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
         line = out[/^child: .*$/].to_s
         expect(line).to start_with("child: VisualError: ncvisual_blit returned NULL (")
         expect(line).to include("pxoffy/pxoffx with a cell blitter?",
-          "with child: true, a :pixel bitmap without scaling that is larger than the parent?", "piano_uguale true")
+          "with child: true, a :pixel bitmap without scaling that is larger than the parent?", "same_plane true")
         expect(line).not_to include("stdplane")
       end
     end
@@ -3886,7 +3886,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
         end
         Notcurses::Context.open(**OPTS) { |nc| nc.render }
         say.call("close: #{extra.call}")
-        failed = try.call { Notcurses::Context.new(**OPTS, termtype: 'inesistente', loglevel: :silent) }
+        failed = try.call { Notcurses::Context.new(**OPTS, termtype: 'no-such-terminal', loglevel: :silent) }
         say.call("failed init: #{failed} #{extra.call}")
         # without InitRelay, which closes its copy by itself before or after the fork (init_relay_spec.rb)
         Notcurses::Context.open(**OPTS, reassemble_replies: false) do |nc|

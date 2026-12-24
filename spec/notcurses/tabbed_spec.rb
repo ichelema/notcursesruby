@@ -148,9 +148,9 @@ RSpec.describe Notcurses::Tabbed do
       expect { described_class.new(plane, separator: "a\tb") }.to raise_error(ArgumentError, /control/)
       expect { described_class.new(plane, separator: "\xff".b) }.to raise_error(ArgumentError, /UTF-8/)
       expect { described_class.new(plane, separator: 5) }.to raise_error(TypeError)
-      expect { described_class.new(plane, selected_channels: "rosso") }.to raise_error(TypeError)
+      expect { described_class.new(plane, selected_channels: "red") }.to raise_error(TypeError)
       expect { described_class.new(plane, bottom: 1) }.to raise_error(TypeError)
-      expect { described_class.new(:piano) }.to raise_error(TypeError)
+      expect { described_class.new(:plane) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       borrowed = Notcurses::Plane.new(plane.to_ptr, owned: false, context: nc, tracked: false)
       expect { described_class.new(borrowed) }.to raise_error(Notcurses::WidgetError, /borrowed/)
@@ -197,9 +197,9 @@ RSpec.describe Notcurses::Tabbed do
       plane = new_plane
       result = described_class.open(plane, separator: "|") do |tabbed|
         tabbed.add("x")
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(plane).to be_closed
     end
 
@@ -731,7 +731,7 @@ RSpec.describe Notcurses::Tabbed do
       expect(tabbed.selected_channels.value).to eq(0)
       tabbed.separator_channels = Notcurses::Channels.new(value: 0x9abc)
       expect(tabbed.separator_channels.value).to eq(0x9abc)
-      expect { tabbed.header_channels = "rosso" }.to raise_error(TypeError)
+      expect { tabbed.header_channels = "red" }.to raise_error(TypeError)
       expect { tabbed.separator_channels = -1 }.to raise_error(ArgumentError)
       tabbed.close
     end
@@ -794,8 +794,8 @@ RSpec.describe Notcurses::Tabbed do
 
     it "throw in the block does not cross the C code: LocalJumpError from redraw" do
       tabbed = described_class.new(new_plane)
-      tabbed.add("X") { |_tab, _content| throw :fuori }
-      expect { catch(:fuori) { tabbed.redraw } }.to raise_error(LocalJumpError)
+      tabbed.add("X") { |_tab, _content| throw :outside }
+      expect { catch(:outside) { tabbed.redraw } }.to raise_error(LocalJumpError)
       expect(nc.callback_errors).to be_empty
       tabbed.close
     end

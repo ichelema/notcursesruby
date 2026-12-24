@@ -192,7 +192,7 @@ RSpec.describe Notcurses::Reader do
         expect { reader.write("a\nb") }.to raise_error(ArgumentError, /control/)
         expect { reader.write("\e[1m") }.to raise_error(ArgumentError)
         expect { reader.write("\xff".b) }.to raise_error(ArgumentError, /UTF-8/)
-        expect { reader.write(:testo) }.to raise_error(TypeError)
+        expect { reader.write(:text) }.to raise_error(TypeError)
         expect(reader.contents).to eq("")
         reader.write("abcd")
         expect { reader.write("漢") }.to raise_error(Notcurses::WidgetError, /ncreader_write_egc/)

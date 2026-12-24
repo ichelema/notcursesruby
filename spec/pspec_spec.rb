@@ -110,11 +110,11 @@ RSpec.describe "bin/pspec" do
     _, _, status = run_pspec("-j", "2", "--write-times")
     expect(status.exitstatus).to eq(0)
     expect(File.read(times).lines.map { |line| line.chomp.split("\t").last }.sort).to eq(%w[spec/a_spec.rb spec/b_spec.rb])
-    File.write(times, "vecchio\n")
+    File.write(times, "old\n")
     probe_spec("c", "expect(1).to eq(2)")
     _, _, status = run_pspec("-j", "2", "--write-times")
     expect(status.exitstatus).to eq(1)
-    expect(File.read(times)).to eq("vecchio\n")
+    expect(File.read(times)).to eq("old\n")
   end
 
   it "a process that exceeds --timeout exits with 137 and the output says so" do

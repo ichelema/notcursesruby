@@ -488,16 +488,16 @@ RSpec.describe "Notcurses::Visual (integration)" do
         out = decoder_end(<<~RUBY)
           v = Notcurses::Visual.from_file(#{path.inspect})
           frames = 0
-          errore = nil
+          error = nil
           begin
             loop do
               break unless v.decode
               frames += 1
             end
           rescue Notcurses::VisualError => e
-            errore = e.class
+            error = e.class
           end
-          puts "frames \#{frames} error \#{errore}"
+          puts "frames \#{frames} error \#{error}"
           puts "pixel \#{hexes(pixels(v))}"
           plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
           puts "blit \#{colors(plane, [0, 0], [7, 7])}"
@@ -514,16 +514,16 @@ RSpec.describe "Notcurses::Visual (integration)" do
         out = decoder_end(<<~RUBY)
           v = Notcurses::Visual.from_file(#{path.inspect})
           frames = 0
-          errore = nil
+          error = nil
           begin
             loop do
               break unless v.decode_loop
               frames += 1
             end
           rescue Notcurses::VisualError => e
-            errore = e.class
+            error = e.class
           end
-          puts "frames \#{frames} error \#{errore}"
+          puts "frames \#{frames} error \#{error}"
           puts "pixel \#{hexes(pixels(v))}"
           plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
           puts "blit \#{colors(plane, [0, 0], [7, 7])}"

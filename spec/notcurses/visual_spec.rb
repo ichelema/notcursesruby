@@ -296,7 +296,7 @@ RSpec.describe Notcurses::Visual do
 
       it "validates the arguments" do
         expect { described_class.from_plane(:plane, blitter: :ascii) }.to raise_error(TypeError)
-        expect { described_class.from_plane(nc.stdplane, blitter: :nessuno) }.to raise_error(ArgumentError)
+        expect { described_class.from_plane(nc.stdplane, blitter: :unknown) }.to raise_error(ArgumentError)
         expect { described_class.from_plane(nc.stdplane, blitter: :ascii, rows: -1) }.to raise_error(ArgumentError)
         expect { described_class.from_plane(nc.stdplane, blitter: :ascii, y: 0.5) }.to raise_error(TypeError)
       end
@@ -351,7 +351,7 @@ RSpec.describe Notcurses::Visual do
           destroyed << ptr.address
           m.call(ptr)
         end
-        result, created = NcHelpers.raise_at_c_return(:ncvisual_from_file) { described_class.from_file(png) { :blocco } }
+        result, created = NcHelpers.raise_at_c_return(:ncvisual_from_file) { described_class.from_file(png) { :block } }
         expect([result, destroyed]).to eq(["interrupted", created])
         expect(created.first).not_to eq(0)
       end
@@ -384,7 +384,7 @@ RSpec.describe Notcurses::Visual do
       it "returns the default blitter as a symbol" do
         expect(Notcurses::Util::BLITTERS.keys).to include(described_class.media_default_blitter)
         expect(described_class.media_default_blitter(scale: :stretch)).to be_a(Symbol)
-        expect { described_class.media_default_blitter(scale: :enorme) }.to raise_error(ArgumentError)
+        expect { described_class.media_default_blitter(scale: :huge) }.to raise_error(ArgumentError)
       end
     end
 
@@ -471,7 +471,7 @@ RSpec.describe Notcurses::Visual do
         expect { visual.geometry(blitter: :pixel, no_degrade: true) }.to raise_error(Notcurses::VisualError)
         expect { visual.geometry(child: true) }.to raise_error(ArgumentError, /child/)
         expect { visual.geometry(begy: 4) }.to raise_error(ArgumentError, /outside/)
-        expect { visual.geometry(colore: 1) }.to raise_error(ArgumentError)
+        expect { visual.geometry(color: 1) }.to raise_error(ArgumentError)
       end
 
       it "Geometry requires an ncvgeom struct" do
@@ -512,11 +512,11 @@ RSpec.describe Notcurses::Visual do
     # ncvisual_resize_noninterpolative (owndata true) before every C call that decodes, and in stream_function after
     # every block that continues.
     describe "pixels of the decoder (ICH-763)" do
-      # Records :copia, :decode and :decode_loop in the order of the C calls.
+      # Records :copy, :decode and :decode_loop in the order of the C calls.
       def record_pixel_events
         events = []
         allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_wrap_original do |m, *args|
-          events << :copia
+          events << :copy
           m.call(*args)
         end
         allow(ffi).to receive(:ncvisual_decode).and_wrap_original do |m, *args|
@@ -534,7 +534,7 @@ RSpec.describe Notcurses::Visual do
         events = record_pixel_events
         described_class.open(raw) do |v|
           expect([v.decode, v.decode, v.decode, v.decode]).to eq([true, true, true, false])
-          expect(events).to eq([:copia, :decode] * 4)
+          expect(events).to eq([:copy, :decode] * 4)
           expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
           expect(v.at(7, 7)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
         end
@@ -552,7 +552,7 @@ RSpec.describe Notcurses::Visual do
         events = record_pixel_events
         described_class.open(raw) do |v|
           expect([v.decode_loop, v.decode_loop, v.decode_loop, v.decode_loop]).to eq([true, true, true, false])
-          expect(events).to eq([:copia, :decode_loop] * 4)
+          expect(events).to eq([:copy, :decode_loop] * 4)
           expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 0, 0))
         end
       end
@@ -586,7 +586,7 @@ RSpec.describe Notcurses::Visual do
             end
             expect(done).to be(true)
             expect(calls).to eq(4)
-            expect(events).to eq([:copia] * 4)
+            expect(events).to eq([:copy] * 4)
             expect(v.at(0, 0)).to eq(Notcurses::Pixel.rgb(255, 255, 255))
           end
         end
@@ -596,7 +596,7 @@ RSpec.describe Notcurses::Visual do
         events = []
         calls = 0
         allow(ffi).to receive(:ncvisual_resize_noninterpolative).and_wrap_original do |m, *args|
-          events << :copia
+          events << :copy
           calls += 1
           (calls == 1) ? -1 : m.call(*args)
         end
@@ -606,9 +606,9 @@ RSpec.describe Notcurses::Visual do
         end
         described_class.open(raw) do |v|
           expect { v.decode }.to raise_error(Notcurses::VisualError)
-          expect(events).to eq([:copia])
+          expect(events).to eq([:copy])
           plane = v.blit(plane: nc.stdplane, child: true, blitter: :ascii)
-          expect(events).to eq([:copia])
+          expect(events).to eq([:copy])
           expect(cell(plane, 0, 0)[1]).to eq(0xff0000)
           plane.close
         end
@@ -636,15 +636,15 @@ RSpec.describe Notcurses::Visual do
           paused = Queue.new
           resume = Queue.new
           tp = TracePoint.new(:c_return) do |t|
-            next unless t.method_id == :ncvisual_resize_noninterpolative && Thread.current[:pausa] && !Thread.current[:fatto]
+            next unless t.method_id == :ncvisual_resize_noninterpolative && Thread.current[:pause] && !Thread.current[:done]
 
-            Thread.current[:fatto] = true
+            Thread.current[:done] = true
             paused << true
             resume.pop
           end
           tp.enable
           a = Thread.new do
-            Thread.current[:pausa] = true
+            Thread.current[:pause] = true
             v.rotate(Math::PI / 2)
           rescue RuntimeError
             nil
@@ -875,7 +875,7 @@ RSpec.describe Notcurses::Visual do
 
             calls.each do |name, call|
               call.call
-              refused << [name, :eseguita]
+              refused << [name, :ran]
             rescue Notcurses::VisualError => e
               refused << [name, e.message]
             end
@@ -905,7 +905,7 @@ RSpec.describe Notcurses::Visual do
 
             calls.each do |name, call|
               call.call
-              refused << [name, :eseguita]
+              refused << [name, :ran]
             rescue Notcurses::VisualError => e
               refused << [name, e.message]
             end
@@ -938,7 +938,7 @@ RSpec.describe Notcurses::Visual do
             v.close
             calls.each do |name, call|
               call.call
-              errors << [name, :eseguita]
+              errors << [name, :ran]
             rescue Notcurses::Error => e
               errors << [name, e.class]
             end
@@ -999,7 +999,7 @@ RSpec.describe Notcurses::Visual do
         expect { visual.at(4, 0) }.to raise_error(ArgumentError, /outside/)
         expect { visual.set(0, 2, 0) }.to raise_error(ArgumentError)
         expect { visual.polyfill(-1, 0, 0) }.to raise_error(ArgumentError)
-        expect { visual.set(0, 0, "rosso") }.to raise_error(TypeError)
+        expect { visual.set(0, 0, "red") }.to raise_error(TypeError)
         expect { visual.set(0, 0, 0x1_0000_0000) }.to raise_error(ArgumentError)
       end
     end
@@ -1066,10 +1066,10 @@ RSpec.describe Notcurses::Visual do
         expect { visual.blit(plane: nc.stdplane, y: :left) }.to raise_error(ArgumentError)
         expect { visual.blit(plane: nc.stdplane, lenx: 3) }.to raise_error(ArgumentError, /outside/)
         expect { visual.blit(plane: :std) }.to raise_error(TypeError)
-        expect { visual.blit(plane: nc.stdplane, scale: :enorme) }.to raise_error(ArgumentError)
+        expect { visual.blit(plane: nc.stdplane, scale: :huge) }.to raise_error(ArgumentError)
         expect { visual.blit(plane: nc.stdplane, blend: 1) }.to raise_error(TypeError)
         expect { visual.blit(plane: nc.stdplane, transcolor: 0x1000000) }.to raise_error(ArgumentError)
-        expect { visual.blit(plane: nc.stdplane, colore: 1) }.to raise_error(ArgumentError)
+        expect { visual.blit(plane: nc.stdplane, color: 1) }.to raise_error(ArgumentError)
       end
     end
 
@@ -1357,7 +1357,7 @@ RSpec.describe Notcurses::Visual do
               v.blit(plane: other, blitter: :ascii)
               :stop
             end,
-            eccezione: ->(_v) { raise IOError, "block" }
+            exception: ->(_v) { raise IOError, "block" }
           }
           stops.each do |name, stop|
             described_class.open(mkv) do |v|
@@ -1365,7 +1365,7 @@ RSpec.describe Notcurses::Visual do
               begin
                 expect(v.stream(blitter: :ascii) { ((calls += 1) == 2) ? stop.call(v) : nil }).to be(false)
               rescue IOError
-                expect(name).to eq(:eccezione)
+                expect(name).to eq(:exception)
               end
               expect(calls).to eq(2), name.to_s
               first = nil
@@ -1484,7 +1484,7 @@ RSpec.describe Notcurses::Visual do
             destroyed = spy_destroyed
             result, created = NcHelpers.raise_at_c_return(create) do
               described_class.public_send(blit, one_pixel(blit), plane: plane, rows: 1, cols: 1, blitter: :ascii)
-              :finito
+              :finished
             end
             expect([blit, result, destroyed]).to eq([blit, "interrupted", created])
             expect(created.first).not_to eq(0)
@@ -3006,11 +3006,11 @@ RSpec.describe Notcurses::Visual do
           calls = []
           v = described_class.from_rgba(rgbw, rows: 4, cols: 2)
           fn = v.send(:stream_function, nc, lambda { |_p, _at|
-            calls << :blocco
+            calls << :block
             :stop
           }, ->(phase) { calls << phase })
           expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)
-          expect(calls).to eq(%i[frame blocco block_done])
+          expect(calls).to eq(%i[frame block block_done])
           calls.clear
           v.close
           expect(fn.call(nil, frame.to_ptr, tspec.to_ptr, nil)).to eq(1)

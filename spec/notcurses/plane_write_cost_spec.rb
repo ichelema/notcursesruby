@@ -112,7 +112,7 @@ RSpec.describe Notcurses::Plane, "cost of the writes" do
       with_plane do |p|
         2.times do
           expect { p.putegc("\u0301", y: 1, x: 2) }.to raise_error(ArgumentError, /zero-width/)
-          expect { p.putegc("é", y: 1, x: 2, stained: :si) }.to raise_error(TypeError)
+          expect { p.putegc("é", y: 1, x: 2, stained: :yes) }.to raise_error(TypeError)
         end
         expect(p.putegc("é", y: 1, x: 2)).to eq(1)
       end

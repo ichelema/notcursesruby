@@ -212,13 +212,13 @@ RSpec.describe Notcurses::Tree do
       plane = new_plane
       expect { described_class.new(plane, items: items) }.to raise_error(ArgumentError, /block/)
       expect { described_class.new(plane, items: items, draw: drawer) { 1 } }.to raise_error(ArgumentError, /both/)
-      expect { described_class.new(plane, items: items, draw: :disegna) }.to raise_error(TypeError, /call/)
+      expect { described_class.new(plane, items: items, draw: :draw) }.to raise_error(TypeError, /call/)
       expect { described_class.new(plane, items: "a") { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: ["a", %w[b c]]) { 1 } }.to raise_error(TypeError, /Hash/)
       expect { described_class.new(plane, items: [{"a" => "b"}]) { 1 } }.to raise_error(TypeError)
       expect { described_class.new(plane, items: items, indent: -1) { 1 } }.to raise_error(ArgumentError)
       expect { described_class.new(plane, items: items, indent: 10) { 1 } }.to raise_error(ArgumentError, /indent/)
-      expect { described_class.new(:piano, items: items) { 1 } }.to raise_error(TypeError)
+      expect { described_class.new(:plane, items: items) { 1 } }.to raise_error(TypeError)
       expect { described_class.new(std, items: items) { 1 } }.to raise_error(Notcurses::WidgetError, /stdplane/)
       expect(plane).not_to be_closed
       expect(plane).not_to be_widget_plane
@@ -258,7 +258,7 @@ RSpec.describe Notcurses::Tree do
 
     # ICH-789: draw asked draw.nil? and showed draw.class in the message; respond_to?(:call) is still the contract.
     it "new rejects a draw: that fails respond_to? and shows the class without calling nil? and class (ICH-789)" do
-      hostile = NcHelpers::Hostile.new(nil?: false, respond_to?: false, class: "finta")
+      hostile = NcHelpers::Hostile.new(nil?: false, respond_to?: false, class: "fake")
       expect { described_class.new(new_plane, items: ["a"], draw: hostile) }
         .to raise_error(TypeError, "draw: must be an object that responds to call, not NcHelpers::Hostile")
       expect(hostile.calls).to eq([:respond_to?])
@@ -277,9 +277,9 @@ RSpec.describe Notcurses::Tree do
       plane = new_plane
       result = described_class.open(plane, items: items, draw: drawer) do |tree|
         expect(tree).not_to be_closed
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(plane).to be_closed
     end
 
@@ -294,14 +294,14 @@ RSpec.describe Notcurses::Tree do
     it "break and throw in the block do not cross the C code: LocalJumpError, without orphaned planes" do
       before = nc.stats.planes
       plane = new_plane
-      expect { described_class.new(plane, items: items) { |_p, _v, _d| break :uscita } }.to raise_error(LocalJumpError)
+      expect { described_class.new(plane, items: items) { |_p, _v, _d| break :leave } }.to raise_error(LocalJumpError)
       expect(plane).to be_closed
       expect(nc.stats.planes).to eq(before)
       expect(nc.callback_errors).to be_empty
       draw = ->(_p, _v, _d) { 1 }
       tree = described_class.new(new_plane, items: items, draw: ->(pl, v, d) { draw.call(pl, v, d) })
-      draw = ->(_p, _v, _d) { throw :fuori }
-      expect { catch(:fuori) { tree.redraw } }.to raise_error(LocalJumpError)
+      draw = ->(_p, _v, _d) { throw :outside }
+      expect { catch(:outside) { tree.redraw } }.to raise_error(LocalJumpError)
       expect(nc.callback_errors).to be_empty
       tree.close
     end
@@ -458,7 +458,7 @@ RSpec.describe Notcurses::Tree do
       expect { tree.add([-1], "x") }.to raise_error(ArgumentError)
       expect { tree.add(nil, "x") }.to raise_error(TypeError)
       tree.add([0, 0], "f").add([0, 0, 0], "g")
-      expect { tree.add([0, 0, 0, 0], "troppo") }.to raise_error(ArgumentError, /indent/)
+      expect { tree.add([0, 0, 0, 0], "too deep") }.to raise_error(ArgumentError, /indent/)
       expect(tree.count).to eq(3)
       tree.close
     end
@@ -880,14 +880,14 @@ RSpec.describe Notcurses::Tree do
       fail_on = nil
       tree = new_tree do |plane, value, _distance|
         raise "boom #{value}" if value == fail_on
-        next :righe if value == "b" && fail_on == :tipo
+        next :rows if value == "b" && fail_on == :type
 
         plane&.putstr(value, y: 0, x: 0)
         1
       end
       fail_on = "b0"
       expect { tree.redraw }.to raise_error(RuntimeError, "boom b0")
-      fail_on = :tipo
+      fail_on = :type
       expect { tree.redraw }.to raise_error(TypeError, /Integer/)
       fail_on = nil
       expect(tree.redraw).to equal(tree)

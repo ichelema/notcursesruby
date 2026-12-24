@@ -13,9 +13,9 @@ RSpec.describe Notcurses::Context do
       result = NcHelpers.open_context do |nc|
         ctx = nc
         expect(Notcurses.active_context).to equal(nc)
-        :fatto
+        :done
       end
-      expect(result).to eq(:fatto)
+      expect(result).to eq(:done)
       expect(ctx).to be_closed
       expect(Notcurses.active_context).to be_nil
     end
@@ -56,12 +56,12 @@ RSpec.describe Notcurses::Context do
       expect { nc.render }.to raise_error(Notcurses::ClosedError)
       expect { nc.stdplane }.to raise_error(Notcurses::ClosedError)
       expect { plane.dims }.to raise_error(Notcurses::ClosedError)
-      expect(nc.inspect).to include("closed").or include("closed")
+      expect(nc.inspect).to include("closed")
     end
 
     it "with a termtype that does not exist raises InitError and restores TERM" do
       before = ENV.fetch("TERM", nil)
-      expect { NcHelpers.open_context(termtype: "terminale-inesistente-xyz") }.to raise_error(Notcurses::InitError)
+      expect { NcHelpers.open_context(termtype: "no-such-terminal-xyz") }.to raise_error(Notcurses::InitError)
       expect(ENV.fetch("TERM", nil)).to eq(before)
       expect(Notcurses.active_context).to be_nil
       NcHelpers.open_context { |nc| expect(nc).not_to be_closed }
@@ -141,9 +141,9 @@ RSpec.describe Notcurses::Context do
     it "validates the options before it starts notcurses" do
       expect { NcHelpers.open_context(output: 42) }.to raise_error(TypeError)
       expect { NcHelpers.open_context(output: ::FFI::Pointer::NULL) }.to raise_error(ArgumentError)
-      expect { NcHelpers.open_context(output: "/percorso/inesistente/out") }.to raise_error(Notcurses::InitError)
-      expect { NcHelpers.open_context(loglevel: :rumoroso) }.to raise_error(ArgumentError)
-      expect { NcHelpers.open_context(scrolling: "si") }.to raise_error(TypeError)
+      expect { NcHelpers.open_context(output: "/no/such/path/out") }.to raise_error(Notcurses::InitError)
+      expect { NcHelpers.open_context(loglevel: :noisy) }.to raise_error(ArgumentError)
+      expect { NcHelpers.open_context(scrolling: "yes") }.to raise_error(TypeError)
       expect { NcHelpers.open_context(margins: "1,2") }.to raise_error(ArgumentError)
       expect { NcHelpers.open_context(margins: "1", margin_t: 1) }.to raise_error(ArgumentError)
       expect { NcHelpers.open_context(margin_t: -1) }.to raise_error(ArgumentError)
@@ -157,10 +157,10 @@ RSpec.describe Notcurses::Context do
         .to raise_error(TypeError, "output must be nil, String or ::FFI::Pointer (FILE*), not NcHelpers::Hostile")
       expect(hostile.calls).to be_empty
 
-      path = NcHelpers::RecordingString.new("/percorso/inesistente/\u00e9/out".b)
+      path = NcHelpers::RecordingString.new("/no/such/path/\u00e9/out".b)
       def path.inspect = raise("user inspect")
       expect { NcHelpers.open_context(output: path) }.to raise_error(Notcurses::InitError) do |error|
-        expect(error.message).to include('fopen("/percorso/inesistente/\xC3\xA9/out", "w") failed')
+        expect(error.message).to include('fopen("/no/such/path/\xC3\xA9/out", "w") failed')
       end
       expect(path.calls).to be_empty
       expect(Notcurses.active_context).to be_nil
@@ -366,7 +366,7 @@ RSpec.describe Notcurses::Context do
       expect { nc.enter_alternate_screen }.to raise_error(Notcurses::ContextError)
       expect { nc.leave_alternate_screen }.to raise_error(Notcurses::ContextError)
       expect { nc.mice_enable }.to raise_error(Notcurses::ContextError)
-      expect { nc.mice_enable(events: :clic) }.to raise_error(ArgumentError)
+      expect { nc.mice_enable(events: :click) }.to raise_error(ArgumentError)
       expect(nc.mice_disable).to equal(nc)
     end
 

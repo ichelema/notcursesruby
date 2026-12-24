@@ -260,7 +260,7 @@ RSpec.describe Notcurses::ProgBar do
       expect { described_class.new("piano") }.to raise_error(TypeError)
       expect { described_class.new(plane, ul_channel: Notcurses::Channels.new) }.to raise_error(TypeError)
       expect { described_class.new(plane, br_channel: 2**32) }.to raise_error(ArgumentError)
-      expect { described_class.new(plane, retrograde: :si) }.to raise_error(TypeError)
+      expect { described_class.new(plane, retrograde: :yes) }.to raise_error(TypeError)
       expect { described_class.new(std) }.to raise_error(Notcurses::WidgetError, /stdplane/)
       described_class.open(plane) do |bar|
         expect { described_class.new(bar.plane) }.to raise_error(Notcurses::WidgetError, /widget/)
