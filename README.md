@@ -224,7 +224,7 @@ To test, run:
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 bundle exec rspec < /dev/null
 ```
 
-The image specs read the pictures that the notcurses package installs in `/usr/share/notcurses`.
+The image specs read the pictures of notcurses in `/usr/share/notcurses`. On Arch Linux the `notcurses` package installs them, on Debian the `notcurses-data` package.
 
 To run all the checks before a pull request (coverage, random order, and RuboCop), run:
 
