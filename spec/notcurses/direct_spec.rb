@@ -87,7 +87,7 @@ RSpec.describe Notcurses::Direct do
       expect(d).to be_closed
       expect(Notcurses.active_context).to be_nil
       expect(d.inspect).to include("chiuso")
-      png = data_file("onedot.png")
+      png = "mai-letta.png" # ClosedError arriva prima della lettura
       calls = [
         [:set_fg_rgb, 1, 2, 3], [:set_bg_rgb, 1, 2, 3], [:set_fg_rgb24, 1], [:set_bg_rgb24, 1],
         [:set_fg_palindex, 1], [:set_bg_palindex, 1], [:set_fg_default], [:set_bg_default], [:palette_size],
