@@ -3,8 +3,9 @@
 #
 # Pubblica la gem su RubyGems.org a ogni tag vX.Y.Z creato da git bumpversion --publish.
 # Le credenziali RubyGems arrivano dal trusted publisher configurato per questo
-# repository e workflow; la firma della gem usa i secret GEM_SIGNING_KEY e
-# GEM_PRIVATE_KEY_PASSPHRASE.
+# repository e workflow. RubyGems firma la gem da solo quando trova chiave e
+# certificato in ~/.gem: arrivano dai secret GEM_SIGNING_KEY e
+# GEM_PRIVATE_KEY_PASSPHRASE e dalla variabile GEM_PUBLIC_CERT.
 name: Release
 
 on:
@@ -35,20 +36,26 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.GEM_SIGNING_KEY }}
           SIGNING_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
+          PUBLIC_CERT: ${{ vars.GEM_PUBLIC_CERT }}
         run: |
-          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSPHRASE" ]; then
-            echo "secret GEM_SIGNING_KEY o GEM_PRIVATE_KEY_PASSPHRASE mancante" >&2
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSPHRASE" ] || [ -z "$PUBLIC_CERT" ]; then
+            echo "secret GEM_SIGNING_KEY o GEM_PRIVATE_KEY_PASSPHRASE, o variabile GEM_PUBLIC_CERT, mancante" >&2
             exit 1
           fi
           umask 077
-          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/gem-private_key.pem"
+          mkdir -p "$HOME/.gem"
+          printf '%s\n' "$SIGNING_KEY" > "$HOME/.gem/gem-private_key.pem"
+          printf '%s\n' "$PUBLIC_CERT" > "$HOME/.gem/gem-public_cert.pem"
 
       - name: Build and push gem
         env:
           GITHUB_TAG: ${{ github.ref_name }}
-          GEM_SIGNING_KEY: ${{ runner.temp }}/gem-private_key.pem
           GEM_PRIVATE_KEY_PASSPHRASE: ${{ secrets.GEM_PRIVATE_KEY_PASSPHRASE }}
         run: |
           ruby -e 'spec = Gem::Specification.load("notcursesruby.gemspec"); abort "tag #{ENV.fetch("GITHUB_TAG")} != v#{spec.version}" unless ENV.fetch("GITHUB_TAG") == "v#{spec.version}"'
           gem build notcursesruby.gemspec
+          if ! tar -tf notcursesruby-*.gem | grep -x 'checksums.yaml.gz.sig'; then
+            echo "la gem non è firmata" >&2
+            exit 1
+          fi
           gem push notcursesruby-*.gem
