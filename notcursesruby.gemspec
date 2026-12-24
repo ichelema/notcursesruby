@@ -28,12 +28,6 @@ Gem::Specification.new do |spec|
     "rubygems_mfa_required" => "true"
   }
 
-  signing_key = ENV["GEM_SIGNING_KEY"]
-  if signing_key
-    spec.signing_key = signing_key
-    spec.cert_chain = [File.expand_path("certs/gems.pem", __dir__)]
-  end
-
   # Elenco esplicito invece di git ls-files: la gem si costruisce anche fuori da
   # git, e restano fuori per costruzione spec/ e documentazione interna.
   spec.files = Dir.glob(%w[lib/**/*.rb examples/**/*.rb], base: __dir__).sort +
