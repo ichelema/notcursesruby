@@ -6,6 +6,8 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - `examples/video/app.rb`, a video player with `Visual#stream`: pause, speed, size of the image, and pixels, sextants
@@ -1452,7 +1454,8 @@ First version. Complete binding of notcurses 3.0.17.
 - notcurses is not thread-safe: a context must be used from one thread at a time.
 - Tested only on Linux x86_64. macOS is not tested; Windows is not supported.
 
-[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/ichelema/notcursesruby/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ichelema/notcursesruby/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/ichelema/notcursesruby/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/ichelema/notcursesruby/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ichelema/notcursesruby/compare/v0.2.0...v0.2.1

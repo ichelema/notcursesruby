@@ -2,7 +2,7 @@
 
 module Notcurses
   # Version of the gem (of the Ruby binding, not of the C library).
-  VERSION = "0.2.3"
+  VERSION = "0.3.0"
 
   # Version of the C headers from which the FFI layer was generated.
   HEADER_VERSION = [FFI::NOTCURSES_VERSION_MAJOR, FFI::NOTCURSES_VERSION_MINOR,
