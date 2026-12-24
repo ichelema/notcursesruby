@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # Child process of the graphics specs (spec/graphics/terminal_spec.rb): it opens

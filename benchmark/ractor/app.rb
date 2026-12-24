@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
 # Application of benchmark/ractor/run.rb (study ICH-601), in a child process:

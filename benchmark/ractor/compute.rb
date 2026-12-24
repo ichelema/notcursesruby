@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/visual.c
 # frozen_string_literal: true
 
 # Study ICH-601: computation in pure Ruby in series, in Threads and in Ractors,

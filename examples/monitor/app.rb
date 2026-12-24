@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # A system monitor for Linux, with Notcurses::UI and charts in pixels:

@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
 # Other sources: direct.h, nckeys.h, ncseqs.h and version.h

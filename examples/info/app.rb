@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/info/main.c
 # frozen_string_literal: true
 
 # notcurses-info in Ruby: prints what notcurses knows about the terminal.

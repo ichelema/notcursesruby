@@ -1,6 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
-#
 # CI in an Arch Linux container with the packages of a fixed snapshot of the
 # Arch Linux Archive: notcurses 3.0.18-1 and ffmpeg 9.1-2, as on the development
 # machine (with libnotcurses-ffi.so.3 and the asserts enabled). Ruby from mise.

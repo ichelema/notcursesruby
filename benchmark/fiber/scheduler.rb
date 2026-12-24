@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
 # Prototype of the study ICH-600: a minimal Fiber scheduler in pure Ruby, with

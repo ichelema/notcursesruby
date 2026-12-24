@@ -1,6 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/include/notcurses/notcurses.h
-#
 # Publishes the gem on RubyGems.org on every vX.Y.Z tag created by git
 # bumpversion --publish. The RubyGems credentials come from the trusted
 # publisher configured for this repository and workflow. RubyGems signs the gem

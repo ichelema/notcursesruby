@@ -1,6 +1,3 @@
-<!-- Generated from notcurses 3.0.18
-Source: notcurses/include/notcurses/notcurses.h
--->
 # Changelog
 
 All notable changes to notcursesruby. The format is based on

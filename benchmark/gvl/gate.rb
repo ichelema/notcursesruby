@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
 # Counters of the "exclusive gate" of Notcurses::Guard, for

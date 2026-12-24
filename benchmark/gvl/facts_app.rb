@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
 # Application of benchmark/gvl/facts.rb (study ICH-602), in a child process:

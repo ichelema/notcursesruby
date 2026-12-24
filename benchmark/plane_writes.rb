@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
 # Measures the writes of Notcurses::Plane against the direct FFI (ICH-594) and

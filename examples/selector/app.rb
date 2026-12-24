@@ -1,5 +1,3 @@
-# Generated from notcurses 3.0.18
-# Source: notcurses/src/poc/selector.c
 # frozen_string_literal: true
 
 # Manual test of Notcurses::Selector on a real terminal:
