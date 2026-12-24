@@ -869,7 +869,7 @@ RSpec.describe Notcurses::Menu do
           rejected.each do |name, (by_cp, col)|
             [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
               expect { described_class.new(std, sections: sections) }
-                .to raise_error(ArgumentError, /column #{by_cp} .*column #{col}.*shortcut: nil.*in upper or lower case/)
+                .to raise_error(ArgumentError, /column #{by_cp} .*column #{col}.*shortcut: nil.*either upper or lower case/)
             end
             # the advice (rule 22): without the shortcut, or with a letter that the name does not contain
             described_class.open(std, sections: [sec("F"), :right, sec(name)]) do |menu|
