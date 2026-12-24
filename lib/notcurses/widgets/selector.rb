@@ -93,7 +93,7 @@ module Notcurses
         if ptr.null?
           plane_destroyed_on_failure!(plane)
           ctx.raise_callback_errors!
-          raise WidgetError, "ncselector_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncselector_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
       end
@@ -191,12 +191,12 @@ module Notcurses
         item = [item] if String === item
         item = Util.array!(item, "items[#{i}]") if Array === item
         unless Array === item && item.size.between?(1, 2)
-          raise TypeError, "items[#{i}] deve essere una String o [opzione, descrizione], non #{Util.shown(item)}"
+          raise TypeError, "items[#{i}] must be a String or [option, description], not #{Util.shown(item)}"
         end
 
         option, desc = item
-        [text!(option, "items[#{i}] (opzione)"),
-          (NilClass === desc) ? nil : text!(desc, "items[#{i}] (descrizione)")]
+        [text!(option, "items[#{i}] (option)"),
+          (NilClass === desc) ? nil : text!(desc, "items[#{i}] (description)")]
       end
     end
   end

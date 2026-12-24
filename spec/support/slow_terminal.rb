@@ -91,7 +91,7 @@ class SlowTerminal
   # Reads at most n bytes without waiting and returns how many it has read.
   def take(n)
     data = @master.read_nonblock(n, exception: false)
-    raise IOError, "EOF sul master" if data.nil?
+    raise IOError, "EOF on the master" if data.nil?
 
     t = now
     if data == :wait_readable

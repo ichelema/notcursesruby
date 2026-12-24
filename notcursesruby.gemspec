@@ -5,7 +5,7 @@
 # The version is read from the file: version.rb uses the FFI constants, and a
 # require would load libnotcurses just to build the gem.
 version = File.read(File.join(__dir__, "lib/notcurses/version.rb"))[/^\s*VERSION = (['"])([^'"]+)\1/, 2] or
-  raise "Notcurses::VERSION non trovato in lib/notcurses/version.rb"
+  raise "Notcurses::VERSION not found in lib/notcurses/version.rb"
 
 Gem::Specification.new do |spec|
   spec.name = "notcursesruby"

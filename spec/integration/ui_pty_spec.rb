@@ -8,7 +8,7 @@ require_relative "../support/nc_helpers"
 # opens a pty, makes it its own controlling terminal (so Ctrl-C and the change
 # of size send SIGINT and SIGWINCH from the kernel) and a "user" thread writes
 # the keys on the master side, like a person at the keyboard.
-RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
+RSpec.describe "Notcurses::UI with a terminal (integration, pty)" do
   def run_child(script, timeout:) = NcHelpers.run_child(script, timeout:)
 
   def app_script = <<~'RUBY'
@@ -21,7 +21,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     def wait_for(what)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
       sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      raise "attesa scaduta: #{what}" unless yield
+      raise "wait timed out: #{what}" unless yield
     end
 
     Process.setsid
@@ -77,21 +77,21 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       user = Thread.new do
         wait_for('run') { app.running? }
         type.('ab')
-        wait_for('testo') { name.text == 'ab' }
+        wait_for('text') { name.text == 'ab' }
         type.("\t")
         wait_for('Tab') { app.focused.is_a?(ui::Button) }
         type.("\r")
-        wait_for('Invio') { pressed == ['ab'] }
+        wait_for('Enter') { pressed == ['ab'] }
         # dragged click on the Button (row 4): notcurses loses the motion bit (32), the block must be called once
         type.("\e[<0;2;4M\e[<32;3;4M\e[<32;4;4M\e[<0;4;4m")
         wait_for('drag') { pressed.size == 2 }
         type.("\e[<0;5;2M\e[<0;5;2m") # SGR click on row 2, column 5 (1-based): the TextInput
-        wait_for('clic') { app.focused.equal?(name) }
+        wait_for('click') { app.focused.equal?(name) }
         # drag from the user component (row 6) over the Button (row 4) and over the LogView (row 9): moves and release
         # go only to the component of the press, the Button does not fire and the focus stays (ICH-457)
         type.("\e[<0;3;6M\e[<32;4;4M\e[<32;5;9M\e[<0;5;9m")
-        wait_for('drag catturato') { track.events.size == 4 }
-        raise "focus dopo il drag: #{app.focused.class}" unless app.focused.equal?(name)
+        wait_for('captured drag') { track.events.size == 4 }
+        raise "focus after the drag: #{app.focused.class}" unless app.focused.equal?(name)
         type.("c\x18") # c and Ctrl+X
         wait_for('Ctrl+X') { name.text == 'abc' && ctrl_x == 1 }
         slave.winsize = [30, 100] # the kernel sends SIGWINCH
@@ -105,7 +105,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
           w.write("riga 1\nriga 2\n")
           w.close
         end
-        wait_for('dati') { (log.lines & ['riga 1', 'riga 2', 'dal figlio']).size == 3 }
+        wait_for('data') { (log.lines & ['riga 1', 'riga 2', 'dal figlio']).size == 3 }
         type.("\x03") # Ctrl-C: SIGINT from the terminal
       rescue StandardError => e
         failure = e
@@ -145,7 +145,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     opts = { output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: false }
     Notcurses::Context.open(**opts) do |nc|
       # one loop per pair: the expired safety timers of the other pair would wake the run
-      [['ab', 'stop'], ['cd', 'eccezione']].each do |keys, label|
+      [['ab', 'stop'], ['cd', 'exception']].each do |keys, label|
         ev = Notcurses::UI::EventLoop.new(nc)
         got = []
         ev.on_key('a') { got << :a; ev.stop }
@@ -153,7 +153,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         ev.on_key('c') { got << :c; raise 'boom' }
         ev.on_key('d') { got << :d; ev.stop }
         keys_w.write(keys)
-        [label, "dopo #{label}"].each do |name|
+        [label, "after #{label}"].each do |name|
           safety = ev.after(3) { got << :timeout; ev.stop }
           t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           reason = begin
@@ -162,7 +162,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
             e.message
           end
           fast = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0 < 1
-          puts "#{name}: #{reason} #{got.inspect} #{fast ? 'subito' : 'in ritardo'}"
+          puts "#{name}: #{reason} #{got.inspect} #{fast ? 'at once' : 'late'}"
           safety.cancel
         end
       end
@@ -181,7 +181,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     def wait_for(what)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
       sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      raise "attesa scaduta: #{what}" unless yield
+      raise "wait timed out: #{what}" unless yield
     end
 
     Process.setsid
@@ -223,27 +223,27 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
           e.message
         end
         thread.join
-        same = before == stty.('-g') ? 'uguale' : 'diverso'
+        same = before == stty.('-g') ? 'same' : 'changed'
         puts "#{name}: #{reason} #{keys.inspect} stty #{same}#{" failure #{failure.message}" if failure}"
       end
       on = { no_flow_control: true, no_linesigs: true }
-      session.('accese', on, lambda {
+      session.('options on', on, lambda {
         type.("\x11\x13\x03z") # Ctrl+Q, Ctrl+S, Ctrl+C, z
-        wait_for('tasti') { keys.include?('z') }
+        wait_for('keys') { keys.include?('z') }
         app.stop
       })
-      session.('spente', {}, lambda {
+      session.('options off', {}, lambda {
         type.("\x13\x11z") # the terminal consumes Ctrl+S and Ctrl+Q
         wait_for('z') { keys.include?('z') }
         type.("\x03") # Ctrl-C: SIGINT from the terminal
       })
-      session.('eccezione', on, -> { type.('x') })
-      session.('solo no_linesigs', { no_linesigs: true }, lambda {
+      session.('exception', on, -> { type.('x') })
+      session.('no_linesigs only', { no_linesigs: true }, lambda {
         type.("\x13\x11\x03z") # Ctrl+S and Ctrl+Q stay flow control, Ctrl+C arrives
         wait_for('z') { keys.include?('z') }
         app.stop
       })
-      session.('solo no_flow_control', { no_flow_control: true }, lambda {
+      session.('no_flow_control only', { no_flow_control: true }, lambda {
         type.("\x11z")
         wait_for('z') { keys.include?('z') }
         type.("\x03") # ISIG stays: Ctrl-C sends SIGINT
@@ -254,21 +254,21 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         app.stop
       }
       nc.linesigs_disable
-      session.('isig spento prima con linesigs_disable', on, ctrl_c)
+      session.('isig turned off before with linesigs_disable', on, ctrl_c)
       nc.linesigs_enable
       system('stty', '-isig', in: slave)
-      session.('isig spento prima con stty', on, ctrl_c)
+      session.('isig turned off before with stty', on, ctrl_c)
       system('stty', 'isig', in: slave)
       system('stty', 'intr', 'undef', in: slave)
-      session.('intr rimappato', {}, ctrl_c) # ISIG stays: the byte 0x03 is a key, not a signal
+      session.('intr remapped', {}, ctrl_c) # ISIG stays: the byte 0x03 is a key, not a signal
       system('stty', 'intr', '^C', in: slave)
       system('stty', '-ixon', in: slave)
-      session.('ixon spento prima', on, lambda {
+      session.('ixon turned off before', on, lambda {
         type.("\x11z")
         wait_for('z') { keys.include?('z') }
         app.stop
       })
-      puts "ixon dopo #{stty.('-a')[/-?ixon\b/]}"
+      puts "ixon after #{stty.('-a')[/-?ixon\b/]}"
     end
     puts 'fine'
   RUBY
@@ -285,7 +285,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     def wait_for(what)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
       sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      raise "attesa scaduta: #{what}" unless yield
+      raise "wait timed out: #{what}" unless yield
     end
 
     master, slave = PTY.open
@@ -315,7 +315,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       user = Thread.new do
         wait_for('run') { app.running? }
         type.("\e[49;2;33u\e[50;2;64u") # kitty Shift+1 and Shift+2 (US keyboard)
-        wait_for('testo') { field.text.size == 2 }
+        wait_for('text') { field.text.size == 2 }
         app.stop
       rescue StandardError => e
         failure = e
@@ -355,22 +355,22 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         reason = ev.run(**opts)
         timer.cancel
         user&.join
-        puts "#{name}: #{reason} #{seen.inspect}#{' stty diverso' if stty.('-g') != before}"
+        puts "#{name}: #{reason} #{seen.inspect}#{' stty changed' if stty.('-g') != before}"
       end
       session.('numlock', "\e[99;133u")
       session.('capslock', "\e[99;69u")
-      session.('solo ctrl', "\e[99;5u") # run raises the signal, after it has read the event
-      session.('dopo solo ctrl', nil, no_linesigs: true) # ICH-455: the Ctrl+C does not stay in the queue
-      session.('ctrl+c e x', "\e[99;5ux")
-      session.('dopo ctrl+c e x', nil, no_linesigs: true) # the x stays in the queue
-      session.('ctrl+c tenuto e x', "\e[99;5u\e[99;5:2u\e[99;5:3ux")
-      session.('dopo ctrl+c tenuto e x', nil, no_linesigs: true) # the repeat does not reach on_key
-      session.('ripetizione e rilascio', "\e[99;133:2u\e[99;133:3u")
-      session.('ctrl+\\ con numlock', "\e[92;133u")
+      session.('ctrl only', "\e[99;5u") # run raises the signal, after it has read the event
+      session.('after ctrl only', nil, no_linesigs: true) # ICH-455: the Ctrl+C does not stay in the queue
+      session.('ctrl+c and x', "\e[99;5ux")
+      session.('after ctrl+c and x', nil, no_linesigs: true) # the x stays in the queue
+      session.('ctrl+c held and x', "\e[99;5u\e[99;5:2u\e[99;5:3ux")
+      session.('after ctrl+c held and x', nil, no_linesigs: true) # the repeat does not reach on_key
+      session.('repeat and release', "\e[99;133:2u\e[99;133:3u")
+      session.('ctrl+\\ with numlock', "\e[92;133u")
       session.('no_linesigs', "\e[99;133u", no_linesigs: true)
-      session.('no_linesigs solo ctrl', "\e[99;5u", no_linesigs: true)
+      session.('no_linesigs, ctrl only', "\e[99;5u", no_linesigs: true)
       session.('xterm modifyOtherKeys', "\e[27;5;99~")
-      session.('dopo xterm', nil, no_linesigs: true)
+      session.('after xterm', nil, no_linesigs: true)
       # ICH-454: ISIG changed outside notcurses
       nc.linesigs_enable # the flag of notcurses goes back on: only run turns it off, stty does not
       system('stty', '-isig', in: slave)
@@ -378,28 +378,28 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       system('stty', 'isig', in: slave)
       nc.linesigs_disable
       system('stty', 'isig', in: slave)
-      session.('linesigs_disable e stty isig', "\e[99;5u")
+      session.('linesigs_disable and stty isig', "\e[99;5u")
       # ICH-456: one signal per press, nothing for the repeat and the release
       nc.linesigs_enable # the notcurses default: ISIG and its flag on
-      session.('solo rilascio', "\e[99;5:3u")
-      session.('solo ripetizione', "\e[99;5:2u")
-      session.('premuto', "\e[99;5u")
+      session.('release only', "\e[99;5:3u")
+      session.('repeat only', "\e[99;5:2u")
+      session.('pressed', "\e[99;5u")
       outside = begin
         type.("\e[99;5:2u\e[99;5:3u") # repeat and release after run, with the context open
         sleep 0.3
-        'nessun Interrupt'
+        'no Interrupt'
       rescue Interrupt
         'Interrupt'
       end
-      puts "fuori da run: #{outside}"
+      puts "outside run: #{outside}"
       ints = 0
       Signal.trap('INT') { ints += 1 }
-      session.('premuto, ripetuto e rilasciato', "\e[99;5u\e[99;5:2u\e[99;5:3u")
-      session.('ctrl+\\ premuto, ripetuto e rilasciato', "\e[92;5u\e[92;5:2u\e[92;5:3u")
+      session.('pressed, repeated and released', "\e[99;5u\e[99;5:2u\e[99;5:3u")
+      session.('ctrl+\\ pressed, repeated and released', "\e[92;5u\e[92;5:2u\e[92;5:3u")
       system('stty', 'intr', 'undef', in: slave)
       session.('byte 0x03', "\x03") # ISIG stays: with kitty the byte arrives as :press, but it is a key
       system('stty', 'intr', '^C', in: slave)
-      session.('tasto classico', 'a')
+      session.('classic key', 'a')
       puts "kitty #{kitty.()} quits #{quits} ints #{ints} evtypes #{evtypes.inspect}"
     end
     puts 'fine'
@@ -428,15 +428,15 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         timer.cancel
         user&.join
         $stderr.flush
-        puts "#{name}: #{reason}#{' stty diverso' if stty.('-g') != before}"
+        puts "#{name}: #{reason}#{' stty changed' if stty.('-g') != before}"
       end
-      session.('primo')
-      session.('secondo')
+      session.('first')
+      session.('second')
       session.('no_linesigs', no_linesigs: true)
-      session.('terzo')
+      session.('third')
       nc.linesigs_enable
-      session.('dopo linesigs_enable', "\e[99;5u\e[99;5:2u\e[99;5:3u")
-      session.('ultimo')
+      session.('after linesigs_enable', "\e[99;5u\e[99;5:2u\e[99;5:3u")
+      session.('last')
       puts "kitty #{kitty.()} ints #{ints}"
     end
     puts 'fine'
@@ -470,16 +470,16 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         puts "#{name}: #{reason} #{keys.inspect} #{inputs.inspect}"
       end
       a = new_loop.()
-      session.('tenuto', a, "\e[99;5u")
+      session.('held', a, "\e[99;5u")
       # a new Ctrl+\, then the repeat and the release of the previous Ctrl+C
-      session.('altro tasto di segnale', a, "\e[92;5u\e[99;5:2u\e[99;5:3u", no_linesigs: true)
-      session.('premuto, ripetuto e rilasciato', a, "\e[99;5u\e[99;5:2u\e[99;5:3u")
+      session.('other signal key', a, "\e[92;5u\e[99;5:2u\e[99;5:3u", no_linesigs: true)
+      session.('pressed, repeated and released', a, "\e[99;5u\e[99;5:2u\e[99;5:3u")
       b = new_loop.()
-      session.('secondo ciclo', b, nil, no_linesigs: true)
-      session.('nuova pressione', b, "\e[99;5u", no_linesigs: true)
-      session.('tenuto di nuovo', a, "\e[99;5u")
+      session.('second loop', b, nil, no_linesigs: true)
+      session.('new press', b, "\e[99;5u", no_linesigs: true)
+      session.('held again', a, "\e[99;5u")
       # Ctrl released before C: the repeat and the release of C arrive without Ctrl
-      session.('lasciato Ctrl prima di C', b, "\e[99;1:2u\e[99;1:3u", no_linesigs: true)
+      session.('Ctrl released before C', b, "\e[99;1:2u\e[99;1:3u", no_linesigs: true)
       puts "kitty #{kitty.()}"
     end
     puts 'fine'
@@ -512,7 +512,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       ev = Notcurses::UI::EventLoop.new(nc)
       ev.on_key('x') { sleep 2 }
       start = nil
-      when_s = ->(t) { t && t - start < 1 ? 'subito' : format('dopo %.1f s', t ? t - start : -1) }
+      when_s = ->(t) { t && t - start < 1 ? 'at once' : format('after %.1f s', t ? t - start : -1) }
       session = lambda do |busy, *steps, limit: 4|
         user = Thread.new do
           wait_for('run') { ev.running? }
@@ -539,7 +539,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       { 'ctrl+c' => "\e[99;5u\e[99;5:2u\e[99;5:3u", 'ctrl+\\' => "\e[92;5u\e[92;5:2u\e[92;5:3u" }.each do |name, keys|
         signals.clear
         reason, = session.(-> { ev.post { sleep 1.5 } }, 0.3, keys, limit: 2)
-        puts "#{name} contato: #{reason} #{signals.map(&:first).inspect} #{when_s.(signals.dig(0, 1))}"
+        puts "#{name} counted: #{reason} #{signals.map(&:first).inspect} #{when_s.(signals.dig(0, 1))}"
       end
       Signal.trap('INT', 'DEFAULT')
       Signal.trap('QUIT', 'DEFAULT')
@@ -555,7 +555,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       # CPU busy, notcurses queues them faster than the thread reads them, and discards the Ctrl+C even with the thread
       # free (in.c:523-527, limit in the YARD of EventLoop#run; ICH-595)
       reason, ended = session.(-> { ev.after(0) { sleep 2 } }, 0.3, *(['a' * 1000, 0.05] * 10), "\e[99;5u")
-      puts "coda piena: #{reason} #{format('%.1f s', ended - start)}"
+      puts "full queue: #{reason} #{format('%.1f s', ended - start)}"
       puts "kitty #{kitty.()}"
     end
     puts 'fine'
@@ -605,13 +605,13 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       user = Thread.new do
         wait_for('run') { app.running? }
         type.("\e[97u\e[97;1:3u\e[98;1:1u\e[98;1:2u\e[98;1:3u") # a: press and release, b: press, repeat and release
-        wait_for('testo') { field.text == 'abb' && releases.size == 2 }
+        wait_for('text') { field.text == 'abb' && releases.size == 2 }
         type.("\e[120;133u\e[120;133:3u") # Ctrl+X with NumLock
         wait_for('Ctrl+X') { ctrl_x == 1 && releases.size == 3 }
         type.("\e[9u\e[9;1:3u") # Tab
         wait_for('Tab') { app.focused.equal?(button) && releases.size == 4 }
         type.("\e[13u\e[13;1:3u") # Enter
-        wait_for('Invio') { pressed == 1 && releases.size == 5 }
+        wait_for('Enter') { pressed == 1 && releases.size == 5 }
         type.("\e[99;5u") # Ctrl+C: run raises the signal
       rescue StandardError => e
         failure = e
@@ -638,7 +638,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     def wait_for(what)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
       sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      raise "attesa scaduta: #{what}" unless yield
+      raise "wait timed out: #{what}" unless yield
     end
 
     Process.setsid
@@ -682,11 +682,11 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     puts 'fine'
   RUBY
 
-  it "tasti veri, clic e drag SGR, resize dal kernel, dati di FdPlane e Subprocess con post, Ctrl-C → :interrupt" do
-    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "real keys, SGR click and drag, resize from the kernel, data of FdPlane and Subprocess with post, Ctrl-C → :interrupt" do
+    skip "TIOCSCTTY and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(app_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("failure"), out
     expect(out).to include("reason interrupt")
@@ -697,136 +697,136 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     expect(out).to end_with("fine\n")
   end
 
-  it "a fine input (stdin su /dev/null) run restituisce :eof" do
+  it "at the end of the input (stdin on /dev/null) run returns :eof" do
     out, status, timed_out = run_child(eof_script, timeout: 20)
     expect(timed_out).to be(false), out
     expect(status.exitstatus).to eq(0), out
     expect(out).to include("reason eof")
   end
 
-  it "un tasto rimasto in coda dopo stop o dopo un'eccezione arriva subito nel run successivo" do
+  it "a key left in the queue after stop or after an exception arrives at once in the next run" do
     out, status, timed_out = run_child(queued_keys_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).to include("stop: stop [:a] subito\n", "dopo stop: stop [:a, :b] subito\n")
-    expect(out).to include("eccezione: boom [:c] subito\n", "dopo eccezione: stop [:c, :d] subito\n")
+    expect(out).to include("stop: stop [:a] at once\n", "after stop: stop [:a, :b] at once\n")
+    expect(out).to include("exception: boom [:c] at once\n", "after exception: stop [:c, :d] at once\n")
     expect(out).to end_with("fine\n")
   end
 
-  it "no_flow_control e no_linesigs: Ctrl+Q, Ctrl+S e Ctrl+C arrivano a on_key, e stty -g torna quello di prima" do
-    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "no_flow_control and no_linesigs: Ctrl+Q, Ctrl+S and Ctrl+C reach on_key, and stty -g goes back to its previous value" do
+    skip "TIOCSCTTY and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(ctrl_keys_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("failure"), out
-    expect(out).to include('accese: stop ["^q", "^s", "^c", "z"] stty uguale')
-    expect(out).to include('spente: interrupt ["z"] stty uguale')
-    expect(out).to include("eccezione: boom [] stty uguale")
-    expect(out).to include('solo no_linesigs: stop ["^c", "z"] stty uguale')
-    expect(out).to include('solo no_flow_control: interrupt ["^q", "z"] stty uguale')
-    expect(out).to include('isig spento prima con linesigs_disable: stop ["^c", "z"] stty uguale')
-    expect(out).to include('isig spento prima con stty: stop ["^c", "z"] stty uguale')
-    expect(out).to include('intr rimappato: stop ["^c", "z"] stty uguale')
-    expect(out).to include('ixon spento prima: stop ["^q", "z"] stty uguale')
-    expect(out).to include("ixon dopo -ixon")
+    expect(out).to include('options on: stop ["^q", "^s", "^c", "z"] stty same')
+    expect(out).to include('options off: interrupt ["z"] stty same')
+    expect(out).to include("exception: boom [] stty same")
+    expect(out).to include('no_linesigs only: stop ["^c", "z"] stty same')
+    expect(out).to include('no_flow_control only: interrupt ["^q", "z"] stty same')
+    expect(out).to include('isig turned off before with linesigs_disable: stop ["^c", "z"] stty same')
+    expect(out).to include('isig turned off before with stty: stop ["^c", "z"] stty same')
+    expect(out).to include('intr remapped: stop ["^c", "z"] stty same')
+    expect(out).to include('ixon turned off before: stop ["^q", "z"] stty same')
+    expect(out).to include("ixon after -ixon")
     expect(out).to end_with("fine\n")
   end
 
-  it "protocollo kitty: il TextInput riceve il testo digitato con Shift, non il tasto senza Shift" do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "kitty protocol: the TextInput receives the text typed with Shift, not the key without Shift" do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_text_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("failure"), out
     expect(out).to include('kitty true reason stop text "!@"')
     expect(out).to end_with("fine\n")
   end
 
-  it 'protocollo kitty: Ctrl+C e Ctrl+\ sono segnali una volta per pressione, anche dopo stty, e non arrivano a on_key' do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it 'kitty protocol: Ctrl+C and Ctrl+\ are signals once per press, also after stty, and do not reach on_key' do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_signals_script, timeout: 60)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).not_to include("stty diverso") # stty -g after each run is the same as before
-    expect(out).to include("numlock: interrupt []\n", "capslock: interrupt []\n", "solo ctrl: interrupt []\n")
-    expect(out).to include("dopo solo ctrl: stop []\n") # ICH-455
-    expect(out).to include("ctrl+c e x: interrupt []\n", "dopo ctrl+c e x: stop [:x]\n")
-    expect(out).to include("ctrl+c tenuto e x: interrupt []\n", "dopo ctrl+c tenuto e x: stop [:x]\n")
-    expect(out).to include("ripetizione e rilascio: stop []\n")
-    expect(out).to include("ctrl+\\ con numlock: stop []\n")
-    expect(out).to include("no_linesigs: stop [[:ctrl, :numlock]]\n", "no_linesigs solo ctrl: stop [[:ctrl]]\n")
-    expect(out).to include("xterm modifyOtherKeys: interrupt []\n", "dopo xterm: stop []\n")
-    expect(out).to include("stty -isig: stop [[:ctrl]]\n", "linesigs_disable e stty isig: interrupt []\n") # ICH-454
-    expect(out).to include("solo rilascio: stop []\n", "solo ripetizione: stop []\n", "premuto: interrupt []\n") # ICH-456
-    expect(out).to include("fuori da run: nessun Interrupt\n")
-    expect(out).to include("premuto, ripetuto e rilasciato: stop []\n", "ctrl+\\ premuto, ripetuto e rilasciato: stop []\n")
+    expect(out).not_to include("stty changed") # stty -g after each run is the same as before
+    expect(out).to include("numlock: interrupt []\n", "capslock: interrupt []\n", "ctrl only: interrupt []\n")
+    expect(out).to include("after ctrl only: stop []\n") # ICH-455
+    expect(out).to include("ctrl+c and x: interrupt []\n", "after ctrl+c and x: stop [:x]\n")
+    expect(out).to include("ctrl+c held and x: interrupt []\n", "after ctrl+c held and x: stop [:x]\n")
+    expect(out).to include("repeat and release: stop []\n")
+    expect(out).to include("ctrl+\\ with numlock: stop []\n")
+    expect(out).to include("no_linesigs: stop [[:ctrl, :numlock]]\n", "no_linesigs, ctrl only: stop [[:ctrl]]\n")
+    expect(out).to include("xterm modifyOtherKeys: interrupt []\n", "after xterm: stop []\n")
+    expect(out).to include("stty -isig: stop [[:ctrl]]\n", "linesigs_disable and stty isig: interrupt []\n") # ICH-454
+    expect(out).to include("release only: stop []\n", "repeat only: stop []\n", "pressed: interrupt []\n") # ICH-456
+    expect(out).to include("outside run: no Interrupt\n")
+    expect(out).to include("pressed, repeated and released: stop []\n", "ctrl+\\ pressed, repeated and released: stop []\n")
     expect(out).to include("byte 0x03: stop [[:ctrl]]\n")
     expect(out).to include("kitty true quits 2 ints 1 evtypes [:press]") # :press: notcurses has turned the protocol on
     expect(out).to end_with("fine\n")
   end
 
-  it "ICH-538: con loglevel :warning più run di fila non trovano mai il flag dei segnali già spento" do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "ICH-538: with loglevel :warning several runs in a row never find the signal flag already off" do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_loglevel_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("already disabled"), out
-    expect(out).not_to include("stty diverso"), out
-    expect(out).to include("primo: stop\n", "secondo: stop\n", "no_linesigs: stop\n", "terzo: stop\n")
-    expect(out).to include("dopo linesigs_enable: stop\n", "ultimo: stop\n")
+    expect(out).not_to include("stty changed"), out
+    expect(out).to include("first: stop\n", "second: stop\n", "no_linesigs: stop\n", "third: stop\n")
+    expect(out).to include("after linesigs_enable: stop\n", "last: stop\n")
     expect(out).to include("kitty true ints 1") # after linesigs_enable run takes the signal away from notcurses again
     expect(out).to end_with("fine\n")
   end
 
-  it "ICH-537: la ripetizione e il rilascio di un tasto di segnale tenuto non arrivano a un altro run, per tasto e per contesto" do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "ICH-537: the repeat and the release of a held signal key do not reach another run, per key and per context" do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_held_keys_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).to include("tenuto: interrupt [] []\n")
-    expect(out).to include(%(altro tasto di segnale: stop [["\\\\", :press]] []\n))
-    expect(out).to include("premuto, ripetuto e rilasciato: interrupt [] []\n")
-    expect(out).to include("secondo ciclo: stop [] []\n") # another EventLoop on the same context
-    expect(out).to include(%(nuova pressione: stop [["c", :press]] []\n))
-    expect(out).to include("tenuto di nuovo: interrupt [] []\n", "lasciato Ctrl prima di C: stop [] []\n")
+    expect(out).to include("held: interrupt [] []\n")
+    expect(out).to include(%(other signal key: stop [["\\\\", :press]] []\n))
+    expect(out).to include("pressed, repeated and released: interrupt [] []\n")
+    expect(out).to include("second loop: stop [] []\n") # another EventLoop on the same context
+    expect(out).to include(%(new press: stop [["c", :press]] []\n))
+    expect(out).to include("held again: interrupt [] []\n", "Ctrl released before C: stop [] []\n")
     expect(out).to include("kitty true")
     expect(out).to end_with("fine\n")
   end
 
-  it 'ICH-536: con il ciclo occupato Ctrl+C, Ctrl+\ e Ctrl+Z di kitty alzano subito un solo segnale' do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it 'ICH-536: with the loop busy the kitty Ctrl+C, Ctrl+\ and Ctrl+Z raise only one signal, at once' do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_busy_script, timeout: 60)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
-    expect(out).to include("post: interrupt subito\n", "timer: interrupt subito\n", "handler: interrupt subito\n")
-    expect(out).to include("ctrl+c contato: stop [:int] subito\n", "ctrl+\\ contato: stop [:quit] subito\n")
-    expect(out).to include("ctrl+z: stop 1 subito\n") # SIGSTOP: only one stop, during the post block
-    expect(out).to include("coda piena: interrupt")
+    expect(out).to include("post: interrupt at once\n", "timer: interrupt at once\n", "handler: interrupt at once\n")
+    expect(out).to include("ctrl+c counted: stop [:int] at once\n", "ctrl+\\ counted: stop [:quit] at once\n")
+    expect(out).to include("ctrl+z: stop 1 at once\n") # SIGSTOP: only one stop, during the post block
+    expect(out).to include("full queue: interrupt")
     expect(out).to include("kitty true")
     expect(out).to end_with("fine\n")
   end
 
-  it "drain_input: il Ctrl+C di kitty resta un segnale di notcurses, perché run non legge i tasti" do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "drain_input: the kitty Ctrl+C stays a notcurses signal, because run does not read the keys" do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_drain_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).to include("drain: interrupt\n")
     expect(out).to end_with("fine\n")
   end
 
-  it "protocollo kitty: CSI u con rilasci e NumLock, Tab, Invio e Ctrl+C → :interrupt, i rilasci solo a on_input" do
-    skip "pty e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "kitty protocol: CSI u with releases and NumLock, Tab, Enter and Ctrl+C → :interrupt, the releases only to on_input" do
+    skip "pty and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(kitty_app_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("failure"), out
     expect(out).to include('kitty true reason interrupt text "abb" ctrl_x 1 pressed 1')
@@ -834,11 +834,11 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     expect(out).to end_with("fine\n")
   end
 
-  it "resize con il gestore SIGWINCH di notcurses: on_resize gira prima del tasto che lo porta" do
-    skip "TIOCSCTTY e /proc: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "resize with the SIGWINCH handler of notcurses: on_resize runs before the key that brings it" do
+    skip "TIOCSCTTY and /proc: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     out, status, timed_out = run_child(winch_script, timeout: 30)
-    expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+    expect(timed_out).to be(false), "child process hung:\n#{out}"
     expect(status.exitstatus).to eq(0), out
     expect(out).not_to include("failure"), out
     expect(out).to include("reason stop log [[:resize, 30, 100], [:z, [30, 100]]]")
@@ -848,7 +848,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
   # In a context with margins the methods that draw raise TerminalTooSmallError if the terminal is smaller than the
   # margins: the loop skips the frame and resumes when the terminal grows. Before, run exited with an error, and at 3x5
   # the process aborted.
-  describe "con il terminale più piccolo dei margini del contesto (ICH-816)" do
+  describe "with a terminal smaller than the margins of the context (ICH-816)" do
     # Start of the scripts: the pty is the controlling terminal, so winsize sends SIGWINCH. seen is the terminal output,
     # TRIES counts the renders requested by the loop. play runs run while another thread plays the part of the user.
     def small_app_script(body) = <<~'RUBY' + body + "end\nputs 'fine'\n"
@@ -861,7 +861,7 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
       def wait_for(what)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
         sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-        raise "attesa scaduta: #{what}" unless yield
+        raise "wait timed out: #{what}" unless yield
       end
 
       Process.setsid
@@ -908,16 +908,16 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     RUBY
 
     def expect_small_app(body, *lines)
-      skip "TIOCSCTTY: solo Linux" unless RUBY_PLATFORM.include?("linux")
+      skip "TIOCSCTTY: Linux only" unless RUBY_PLATFORM.include?("linux")
 
       out, status, timed_out = run_child(small_app_script(body), timeout: 30)
-      expect(timed_out).to be(false), "processo figlio bloccato:\n#{out}"
+      expect(timed_out).to be(false), "child process hung:\n#{out}"
       expect(out.lines(chomp: true)).to eq([*lines, "fine"])
       expect(status.exitstatus).to eq(0), out
     end
 
     [[3, 5], [3, 80]].each do |size|
-      it "a #{size.join("x")} run continua senza disegnare, e al ritorno lo schermo mostra gli aggiornamenti" do
+      it "at #{size.join("x")} run continues without drawing, and after the return the screen shows the updates" do
         expect_small_app("SIZE = #{size}\n#{<<~'RUBY'}",
           ticks = 0
           app.every(0.02) { ticks += 1 }
@@ -926,37 +926,37 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
             wait_for('timer') { ticks > from + 5 }
           end
           play.call(app) do
-            wait_for('primo frame') { seen.include?('PRIMA') }
+            wait_for('first frame') { seen.include?('PRIMA') }
             slave.winsize = SIZE
             pass.call
             app.post { label.text = 'DOPO' }
             pass.call
-            puts "piccolo: disegnato #{seen.include?('DOPO')} on_resize #{sizes}"
+            puts "small: drawn #{seen.include?('DOPO')} on_resize #{sizes}"
             slave.winsize = [24, 80]
             wait_for('DOPO') { seen.include?('DOPO') }
             pass.call
-            puts "stessa misura: on_resize #{sizes}"
+            puts "same size: on_resize #{sizes}"
             slave.winsize = SIZE
             pass.call
             slave.winsize = [30, 100]
             wait_for('on_resize') { sizes.any? }
             pass.call
-            puts "misura diversa: on_resize #{sizes} radice #{app.root.plane.dims}"
+            puts "different size: on_resize #{sizes} root #{app.root.plane.dims}"
           end
         RUBY
-          "piccolo: disegnato false on_resize []", "stessa misura: on_resize []",
-          "misura diversa: on_resize [[26, 94]] radice [26, 94]", "run stop")
+          "small: drawn false on_resize []", "same size: on_resize []",
+          "different size: on_resize [[26, 94]] root [26, 94]", "run stop")
       end
     end
 
     # Without other events: the frame skipped at the start must remain to be drawn, and the loop must not spin idle
-    it "run avviato con il terminale già piccolo disegna appena il terminale si allarga" do
-      expect_small_app(<<~'RUBY', "piccolo: disegnato false, pochi tentativi true", "run stop")
+    it "run started with the terminal already small draws as soon as the terminal grows" do
+      expect_small_app(<<~'RUBY', "small: drawn false, few attempts true", "run stop")
         slave.winsize = [3, 5]
         play.call(app) do
-          wait_for('primo tentativo') { TRIES.any? }
+          wait_for('first attempt') { TRIES.any? }
           sleep 0.3
-          puts "piccolo: disegnato #{seen.include?('PRIMA')}, pochi tentativi #{TRIES.size < 5}"
+          puts "small: drawn #{seen.include?('PRIMA')}, few attempts #{TRIES.size < 5}"
           slave.winsize = [24, 80]
           wait_for('PRIMA') { seen.include?('PRIMA') }
         end
@@ -964,8 +964,8 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
     end
 
     # LATE shrinks the terminal at the entry of the C function, after the check: the loop skips this frame too
-    it "run continua anche se una misura scende sotto i margini fra il controllo e il C, nel render e nel refresh" do
-      expect_small_app(<<~'RUBY', "render: saltato, poi disegnato", "refresh: saltato, poi disegnato", "run stop")
+    it "run continues even if one size drops below the margins between the check and the C call, in the render and in the refresh" do
+      expect_small_app(<<~'RUBY', "render: skipped, then drawn", "refresh: skipped, then drawn", "run stop")
         LATE = {}
         module ShrinkLate
           def ncpile_render(*) = shrink(:render) && super
@@ -975,33 +975,33 @@ RSpec.describe "Notcurses::UI con un terminale (integrazione, pty)" do
         end
         Notcurses::FFI.singleton_class.prepend(ShrinkLate)
         play.call(app) do
-          wait_for('primo frame') { seen.include?('PRIMA') }
+          wait_for('first frame') { seen.include?('PRIMA') }
           { render: 'UNO', refresh: 'DUE' }.each do |name, text|
             LATE[name] = -> { slave.winsize = [3, 80] }
             name == :refresh ? Process.kill('WINCH', Process.pid) : app.post { nil }
-            wait_for('terminale piccolo') { LATE.empty? && slave.winsize == [3, 80] }
+            wait_for('small terminal') { LATE.empty? && slave.winsize == [3, 80] }
             app.post { label.text = text }
             sleep 0.1
             skipped = !seen.include?(text)
             slave.winsize = [24, 80]
             wait_for(text) { seen.include?(text) }
-            puts "#{name}: #{skipped ? 'saltato' : 'disegnato'}, poi disegnato"
+            puts "#{name}: #{skipped ? 'skipped' : 'drawn'}, then drawn"
           end
         end
       RUBY
     end
 
-    it "con un task sempre pronto i tentativi di render restano sotto max_fps" do
-      expect_small_app(<<~'RUBY', "sotto max_fps true", "run stop")
+    it "with a task that is always ready the render attempts stay below max_fps" do
+      expect_small_app(<<~'RUBY', "below max_fps true", "run stop")
         app.async { |task| loop { task.pass } }
         play.call(app) do
-          wait_for('primo frame') { seen.include?('PRIMA') }
+          wait_for('first frame') { seen.include?('PRIMA') }
           slave.winsize = [3, 5]
           sleep 0.1
           from = TRIES.size
           sleep 0.5
           tries = TRIES.size - from # 60 per second: 30, plus the margin for a long sleep
-          puts "sotto max_fps #{tries < 100 || tries}"
+          puts "below max_fps #{tries < 100 || tries}"
         end
       RUBY
     end

@@ -234,7 +234,7 @@ end
 
 op_name, mode, tty_path = ARGV
 op = OPS.fetch(op_name)
-abort "modo sconosciuto: #{mode}" unless %w[today blocking gate].include?(mode)
+abort "unknown mode: #{mode}" unless %w[today blocking gate].include?(mode)
 
 RELEASE_GVL = mode == "gate"
 TIOCSCTTY = 0x540E # Linux
@@ -245,7 +245,7 @@ if mode == "blocking"
   op[:blocking].each do |name|
     old = Notcurses::FFI.attached_functions.fetch(name)
     Notcurses::FFI.attach_function(name, old.param_types, old.return_type, blocking: true)
-    raise "#{name}: ridichiarazione non attiva" if Notcurses::FFI.attached_functions.fetch(name).equal?(old)
+    raise "#{name}: redeclaration not active" if Notcurses::FFI.attached_functions.fetch(name).equal?(old)
   end
 end
 
@@ -276,12 +276,12 @@ end
 wait_tick = lambda do |t|
   deadline = now + WAIT_S
   sleep 0.0002 until last_tick > t || now > deadline
-  raise "il ticker non gira" unless last_tick > t
+  raise "the ticker does not run" unless last_tick > t
 end
 
 wait_go = lambda do
-  raise "run.rb non risponde" unless control.wait_readable(WAIT_S)
-  raise "run.rb ha chiuso il canale" unless control.gets == "go\n"
+  raise "run.rb does not answer" unless control.wait_readable(WAIT_S)
+  raise "run.rb closed the channel" unless control.gets == "go\n"
 end
 
 res = op[:setup].call(tty_path)

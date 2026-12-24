@@ -11,11 +11,11 @@
 # stopped by these specs only if the mutated file turns out to be loaded.
 require "notcurses"
 
-RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
+RSpec.describe "Notcurses::Guard in the methods of the wrapper" do
   before(:all) do
     require "prism"
   rescue LoadError
-    skip "serve la gem prism (in Gemfile.lock tramite rubocop)"
+    skip "needs the prism gem (in Gemfile.lock through rubocop)"
   end
 
   def lib_dir = File.expand_path("../../lib/notcurses", __dir__)
@@ -27,18 +27,18 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
 
   # "file:method" that read a pointer outside the guard, with the reason.
   def exceptions = {
-    "context.rb:release_native!" => "chiusura fisica: la esegue Guard con nessuna operazione in corso",
-    "direct.rb:release_native!" => "chiusura fisica: la esegue Guard con nessuna operazione in corso",
-    "direct.rb:get" => "la guardia copre la lettura C, non l'attesa dell'input",
-    "context.rb:wait_input" => "to_ptr nel rescue: controllo di chiusura dopo un errore del descrittore",
-    "direct.rb:wait_input" => "to_ptr nel rescue: controllo di chiusura dopo un errore del descrittore",
-    "direct.rb:_fork" => "la guardia copre solo il flush, non il fork",
-    "visual.rb:release_native!" => "ncvisual_destroy: la esegue close o l'ultima operazione sul visual",
-    "visual.rb:self.from_file" => "variante C: la lettura non usa il contesto; la guardia copre l'adozione",
-    "visual.rb:reshape_free!" => "to_ptr solo come controllo di chiusura, dentro la guardia del metodo che la chiama",
-    "plane.rb:keep_glyphs_whole" => "ptr_of solo come rilettura nell'ensure, dentro la guardia del metodo che la chiama",
-    "plane.rb:address" => "legge l'indirizzo, non dereferenzia il puntatore",
-    "plane.rb:address_ptr" => "restituisce il puntatore grezzo (@api private), non chiama il C"
+    "context.rb:release_native!" => "physical close: Guard runs it with no operation in progress",
+    "direct.rb:release_native!" => "physical close: Guard runs it with no operation in progress",
+    "direct.rb:get" => "the guard covers the C read, not the wait for the input",
+    "context.rb:wait_input" => "to_ptr in the rescue: close check after an error of the descriptor",
+    "direct.rb:wait_input" => "to_ptr in the rescue: close check after an error of the descriptor",
+    "direct.rb:_fork" => "the guard covers only the flush, not the fork",
+    "visual.rb:release_native!" => "ncvisual_destroy: close or the last operation on the visual runs it",
+    "visual.rb:self.from_file" => "C variant: the read does not use the context; the guard covers the adoption",
+    "visual.rb:reshape_free!" => "to_ptr only as a close check, inside the guard of the method that calls it",
+    "plane.rb:keep_glyphs_whole" => "ptr_of only as a second read in the ensure, inside the guard of the method that calls it",
+    "plane.rb:address" => "reads the address, does not dereference the pointer",
+    "plane.rb:address_ptr" => "returns the raw pointer (@api private), does not call the C code"
   }
 
   def guarded = /\A(?:Guard\.run|visual_guard|created = Guard\.run)\b/
@@ -79,7 +79,7 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
     finder.hits.map { |d| ["#{"self." if d.receiver}#{d.name}", d.body&.slice.to_s.lstrip, d.location.start_line] }
   end
 
-  it "ogni metodo che legge un puntatore inizia con la guardia, salvo le eccezioni motivate" do
+  it "each method that reads a pointer starts with the guard, except those listed with a reason" do
     missing = []
     seen = []
     files.each do |path|
@@ -88,11 +88,11 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
         key = "#{rel}:#{name}"
         next seen << key if exceptions.key?(key)
 
-        missing << "#{key} (riga #{line})" unless body.match?(guarded)
+        missing << "#{key} (line #{line})" unless body.match?(guarded)
       end
     end
-    expect(missing).to be_empty, "metodi senza Guard.run: #{missing.join(", ")}"
-    expect(exceptions.keys - seen).to be_empty, "eccezioni non più usate: #{(exceptions.keys - seen).join(", ")}"
+    expect(missing).to be_empty, "methods without Guard.run: #{missing.join(", ")}"
+    expect(exceptions.keys - seen).to be_empty, "exceptions no longer used: #{(exceptions.keys - seen).join(", ")}"
   end
 
   # ICH-682: a close during an operation on the visual finds the visual busy and
@@ -100,8 +100,8 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
   # read of the pointer is inside the block: a to_ptr before the block leaves a
   # window in which the close destroys at once.
   def visual_pin_exceptions = {
-    "release_native!" => "ncvisual_destroy: la esegue close o l'ultima operazione sul visual",
-    "reshape_free!" => "to_ptr solo come controllo di chiusura, dentro il pin del metodo che la chiama"
+    "release_native!" => "ncvisual_destroy: close or the last operation on the visual runs it",
+    "reshape_free!" => "to_ptr only as a close check, inside the pin of the method that calls it"
   }
 
   # Reads of the pointer of the visual (to_ptr without a receiver or with self, @ptr)
@@ -169,12 +169,12 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
     finder.reads
   end
 
-  it "in visual.rb il puntatore del visual si legge solo dentro visual_guard (ICH-682)" do
+  it "in visual.rb the pointer of the visual is read only inside visual_guard (ICH-682)" do
     reads = visual_pointer_reads
     outside = reads.reject { |name, _, pinned| pinned || visual_pin_exceptions.key?(name) }
-    expect(outside.map { |name, line, _| "#{name} (riga #{line})" }).to be_empty
+    expect(outside.map { |name, line, _| "#{name} (line #{line})" }).to be_empty
     unused = visual_pin_exceptions.keys - reads.map(&:first)
-    expect(unused).to be_empty, "eccezioni non più usate: #{unused.join(", ")}"
+    expect(unused).to be_empty, "exceptions no longer used: #{unused.join(", ")}"
   end
 
   # The first method call that node evaluates: first the children (receiver and arguments of a call, condition of an
@@ -190,7 +190,7 @@ RSpec.describe "Notcurses::Guard nei metodi del wrapper" do
   # ICH-736: Ruby delivers an asynchronous exception on return from a method call, also inside an ensure. With a call
   # before ncvisual_destroy (for example src.null?) the exception skipped the destruction of the temporary visual of the
   # blit_* methods.
-  it "nell'ensure di Visual.blit_buffer nessuna chiamata precede ncvisual_destroy (ICH-736)" do
+  it "in the ensure of Visual.blit_buffer no call comes before ncvisual_destroy (ICH-736)" do
     tree = Prism.parse_file(File.join(lib_dir, "visual.rb")).value
     method = tree.breadth_first_search { |node| node.is_a?(Prism::DefNode) && node.name == :blit_buffer }
     ensure_clause = method.breadth_first_search { |node| node.is_a?(Prism::EnsureNode) }

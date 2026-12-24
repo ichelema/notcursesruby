@@ -79,7 +79,7 @@ module Notcurses
         claim_plane!(plane)
         Util.context_of(plane).check_not_in_callback!("Tabbed.new", WidgetError)
         rows = FFI.ncplane_dim_y(Util.ptr_of(plane, Plane, "plane"))
-        raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
+        raise WidgetError, "the plane of the Tabbed must have at least 2 rows (it has #{rows})" if rows < 2
 
         opts = FFI::NcTabbedOptions.new
         opts[:selchan] = Util.channels_value(selected_channels, "selected_channels")
@@ -94,7 +94,7 @@ module Notcurses
         if ptr.null?
           victims.each(&:invalidate!)
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, "nctabbed_create ha restituito NULL"
+          raise WidgetError, "nctabbed_create returned NULL"
         end
 
         @tabs = {}
@@ -173,7 +173,7 @@ module Notcurses
         view = Util.ptr_of(@plane, Plane, "plane")
         rows = FFI.ncplane_dim_y(view)
         cols = FFI.ncplane_dim_x(view)
-        raise WidgetError, "il piano del Tabbed deve avere almeno 2 righe (ne ha #{rows})" if rows < 2
+        raise WidgetError, "the plane of the Tabbed must have at least 2 rows (it has #{rows})" if rows < 2
 
         fit_header!
         # without tabs nctabbed_redraw returns before it resizes the content (tabbed.c:27-31)
@@ -231,7 +231,7 @@ module Notcurses
         aptr = member_ptr(after, "after", nil_ok: true)
         bptr = member_ptr(before, "before", nil_ok: true)
         if after && before && FFI.nctab_next(aptr).address != bptr.address
-          raise ArgumentError, "add: before deve essere il tab subito dopo after"
+          raise ArgumentError, "add: before must be the tab that directly follows after"
         end
 
         tab = Tab.new(self, block)
@@ -342,7 +342,7 @@ module Notcurses
       Guard.run do
         ptr = idle!
         # Integer ===, as in Util.integer!: after the pointer has been read, no code of amt runs (ICH-773)
-        raise TypeError, "amt deve essere Integer, non #{Util.class_name(amt)}" unless Integer === amt
+        raise TypeError, "amt must be Integer, not #{Util.class_name(amt)}" unless Integer === amt
 
         count = FFI.nctabbed_tabcount(ptr)
         return self if count.zero?
@@ -414,7 +414,7 @@ module Notcurses
     def separator=(separator)
       Guard.run do
         ptr = idle!
-        raise ArgumentError, 'separator non può essere nil: usa "" per non mostrarlo' if NilClass === separator
+        raise ArgumentError, 'separator cannot be nil: use "" to hide it' if NilClass === separator
 
         text = Tabbed.label!(separator, "separator")
         Util.check!(FFI.nctabbed_set_separator(ptr, text), WidgetError, "nctabbed_set_separator")
@@ -430,7 +430,7 @@ module Notcurses
     # @raise [WidgetError] inside the block of a tab
     def idle!
       Guard.run do
-        raise WidgetError, "Notcurses::Tabbed: metodo non permesso dentro il blocco di un tab" if @drawing
+        raise WidgetError, "Notcurses::Tabbed: method not allowed inside the block of a tab" if @drawing
 
         to_ptr
       end
@@ -442,17 +442,17 @@ module Notcurses
     def member_ptr(tab, name, nil_ok: false)
       Guard.run do
         return ::FFI::Pointer::NULL if nil_ok && NilClass === tab
-        raise TypeError, "#{name} deve essere Notcurses::Tab, non #{Util.class_name(tab)}" unless Tab === tab
+        raise TypeError, "#{name} must be Notcurses::Tab, not #{Util.class_name(tab)}" unless Tab === tab
 
         # closed? and the membership are read without methods of the Tab: a Tab with redefined methods is user code
         # (ICH-789)
-        raise ArgumentError, "#{name} non è un tab aperto di questo Tabbed" if Tab.instance_method(:closed?).bind_call(tab)
+        raise ArgumentError, "#{name} is not an open tab of this Tabbed" if Tab.instance_method(:closed?).bind_call(tab)
 
         ptr = Kernel.instance_method(:instance_variable_get).bind_call(tab, :@ptr)
         addr = (::FFI::Pointer === ptr) ? ::FFI::Pointer.instance_method(:address).bind_call(ptr) : nil
         member = addr ? @tabs[addr] : nil
         unless member && BasicObject.instance_method(:equal?).bind_call(member, tab)
-          raise ArgumentError, "#{name} non è un tab aperto di questo Tabbed"
+          raise ArgumentError, "#{name} is not an open tab of this Tabbed"
         end
 
         ptr
@@ -470,7 +470,7 @@ module Notcurses
     # @raise [TypeError, ArgumentError] if the text is not valid
     def self.label!(value, name)
       text = Util.string!(value, name)
-      raise ArgumentError, "#{name} = #{Util.shown(value)} contiene caratteri di controllo" if text.match?(CONTROL)
+      raise ArgumentError, "#{name} = #{Util.shown(value)} contains control characters" if text.match?(CONTROL)
 
       Notcurses.strwidth(text)
       Util.widget_bytes!(text, name)
@@ -488,7 +488,7 @@ module Notcurses
           !other.equal?(plane) && FFI.ncplane_descendant_p(other.address_ptr, ptr) != 0
         end
         if victims.any? { |other| other.widget_plane? && !other.equal?(except) }
-          raise WidgetError, "un discendente del piano è il piano di un widget aperto (chiudi prima quel widget)"
+          raise WidgetError, "a descendant of the plane is the plane of an open widget (close that widget first)"
         end
 
         victims
@@ -628,7 +628,7 @@ module Notcurses
     def callback=(callback)
       Guard.run do
         unless NilClass === callback || callback.respond_to?(:call)
-          raise TypeError, "callback deve rispondere a call, o essere nil, non #{Util.class_name(callback)}"
+          raise TypeError, "callback must be nil or an object that responds to call, not #{Util.class_name(callback)}"
         end
 
         @tabbed.idle!
@@ -657,13 +657,13 @@ module Notcurses
       Guard.run do
         nt = @tabbed.idle!
         unless (NilClass === after) ^ (NilClass === before)
-          raise ArgumentError, "move: indica esattamente uno tra after: e before:"
+          raise ArgumentError, "move: give exactly one of after: and before:"
         end
 
         target = after || before
         tptr = @tabbed.member_ptr(target, after ? "after" : "before")
         if BasicObject.instance_method(:equal?).bind_call(target, self)
-          raise ArgumentError, "move: un tab non si sposta accanto a se stesso"
+          raise ArgumentError, "move: a tab cannot be moved next to itself"
         end
 
         ptr = to_ptr

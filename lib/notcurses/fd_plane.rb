@@ -128,8 +128,8 @@ module Notcurses
     # @raise [ThreadError] if the thread cannot be created
     def initialize(plane, io, follow: false, on_data: nil, on_done: nil, &block)
       callbacks = callbacks!(on_data, on_done, block)
-      raise TypeError, "io deve essere un IO, non #{Util.class_name(io)}" unless IO === io
-      raise ArgumentError, "io è chiuso" if io.closed?
+      raise TypeError, "io must be an IO, not #{Util.class_name(io)}" unless IO === io
+      raise ArgumentError, "io is closed" if io.closed?
 
       start!(plane, io, Util.bool!(follow, "follow"), callbacks)
     end
@@ -186,13 +186,13 @@ module Notcurses
     # The data block (or on_data:) and on_done:, checked.
     # @return [Array(#call, #call)]
     def callbacks!(on_data, on_done, block)
-      raise ArgumentError, "passa il blocco dei dati oppure on_data:, non entrambi" if on_data && block
+      raise ArgumentError, "pass the data block or on_data:, not both" if on_data && block
 
       data = on_data || block
-      raise ArgumentError, "serve un blocco per i dati (oppure on_data:)" if NilClass === data
-      raise TypeError, "on_data: deve rispondere a call, non #{Util.class_name(data)}" unless data.respond_to?(:call)
+      raise ArgumentError, "a block for the data is required (or on_data:)" if NilClass === data
+      raise TypeError, "on_data: must be an object that responds to call, not #{Util.class_name(data)}" unless data.respond_to?(:call)
       unless NilClass === on_done || on_done.respond_to?(:call)
-        raise TypeError, "on_done: deve rispondere a call, non #{Util.class_name(on_done)}"
+        raise TypeError, "on_done: must be an object that responds to call, not #{Util.class_name(on_done)}"
       end
 
       [data, on_done]
@@ -200,7 +200,7 @@ module Notcurses
 
     # Registers the object in the context and starts the reading thread.
     def start!(plane, io, follow, (on_data, on_done))
-      raise TypeError, "plane deve essere Notcurses::Plane, non #{Util.class_name(plane)}" unless Plane === plane
+      raise TypeError, "plane must be Notcurses::Plane, not #{Util.class_name(plane)}" unless Plane === plane
 
       # the scrolling on the pointer of Util.ptr_of: plane.scrolling= would call to_ptr of the received plane (ICH-789)
       Guard.run do

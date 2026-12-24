@@ -15,7 +15,7 @@ require_relative "../support/slow_terminal"
 # writes its measurements in "result NAME JSON" lines. The thresholds are wide:
 # the durations alternate between about 80 and 120 ms (study ICH-602,
 # memory/design/studio-gvl.md), and the CI runs in a container.
-RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty lento)" do
+RSpec.describe "Release of the GVL in the write of the frame (integration, slow pty)" do
   # Common start of the children: the pty as stdin and as output of the context,
   # a warm-up frame (the first frame after the init fits in the kernel buffer
   # without waiting), a "ticker" thread that does sleep 0.001 in a loop and
@@ -74,7 +74,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       def wait_after(t)
         deadline = now + WAIT_S
         sleep 0.0002 until @last > t || now > deadline
-        raise "il ticker non gira" unless @last > t
+        raise "the ticker does not run" unless @last > t
       end
     end
 
@@ -103,7 +103,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     out, status, timed_out = NcHelpers.run_child(head + prelude + body, timeout:,
       env: env.merge("NC_TTY" => terminal.path))
     log = terminal.drain
-    expect(timed_out).to be(false), "il figlio non è terminato in #{timeout} s (un thread bloccato?):\n#{out}"
+    expect(timed_out).to be(false), "the child did not finish within #{timeout} s (a blocked thread?):\n#{out}"
     expect(status.exitstatus).to eq(0), out
     results = out.lines.grep(/\Aresult /).to_h do |line|
       name, json = line.delete_prefix("result ").split(" ", 2)
@@ -156,9 +156,9 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   end
 
   {"render" => "Context#render", "refresh" => "Context#refresh",
-   "scrollup" => "Plane#scrollup sullo stdplane che scorre"}.each do |op, what|
-    it "#{what} lascia girare un altro thread Ruby mentre il terminale lento legge il frame, " \
-       "e con release_gvl: false lo tiene fermo" do
+   "scrollup" => "Plane#scrollup on the scrolling stdplane"}.each do |op, what|
+    it "#{what} lets another Ruby thread run while the slow terminal reads the frame, " \
+       "and with release_gvl: false keeps it stopped" do
       duration, pause, reps = frame_medians(op)
       # the write really waits for the terminal: 12 KB at 100 KB/s
       expect(duration).to be >= 50, reps.to_s
@@ -210,8 +210,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   end
 
   %w[putstr putegc putc hline puttext].each do |op|
-    it "Plane##{op} che fa scorrere lo stdplane lascia girare un altro thread mentre il terminale lento legge " \
-       "il frame, con una sola chiamata senza GVL; con release_gvl: false lo tiene fermo" do
+    it "Plane##{op} that scrolls the stdplane lets another thread run while the slow terminal reads " \
+       "the frame, with only one call without the GVL; with release_gvl: false it keeps the thread stopped" do
       duration, pause, reps = line_medians(op)
       expect(duration).to be >= 50, reps.to_s
       expect(pause).to be < duration * 0.25, reps.to_s
@@ -282,7 +282,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
                      render_ms: renders.map { |t0, t1| ms(t1 - t0) }}
   RUBY
 
-  it "il blocco di un FdPlane non fa chiamate C mentre il render scrive senza GVL" do
+  it "the block of an FdPlane makes no C calls while the render writes without the GVL" do
     results, = run_gvl(fdplane_script)
     probe = results.fetch("probe")
     expect(probe["overlaps"]).to eq({}), probe.to_s
@@ -383,8 +383,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     nc.close
   RUBY
 
-  it "un Thread#raise e un gestore trap che chiama il wrapper durante il render non bloccano nessun thread " \
-     "e non tagliano il frame" do
+  it "a Thread#raise and a trap handler that calls the wrapper during the render do not block any thread " \
+     "and do not cut the frame" do
     results, log = run_gvl(interrupt_script)
     raises = results.fetch("raise")
     info = results.to_s
@@ -398,7 +398,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     expect([own["nogvl"], own["trap_y"].is_a?(Integer)]).to eq([true, true]), info
     other = results.fetch("other_render")
     expect([other["nogvl"], other["main_y"].is_a?(Integer), other["trap_y"].is_a?(Integer)]).to eq([true, true, true]), info
-    %w[k m p v w].each { |ch| expect(cells(log, ch)).to eq(60 * 200), "frame #{ch}: #{cells(log, ch)} celle\n#{info}" }
+    %w[k m p v w].each { |ch| expect(cells(log, ch)).to eq(60 * 200), "frame #{ch}: #{cells(log, ch)} cells\n#{info}" }
   end
 
   # ICH-611: an asynchronous exception during the render without the GVL of a
@@ -454,8 +454,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     report "reps", reps
   RUBY
 
-  it "un Thread#raise durante il render di un a capo arriva subito dopo l'EGC che va a capo; " \
-     "dentro Thread.handle_interrupt(Object => :never) il testo si scrive tutto" do
+  it "a Thread#raise during the render of a newline arrives right after the EGC that wraps; " \
+     "inside Thread.handle_interrupt(Object => :never) the text is written completely" do
     reps = run_gvl(line_interrupt_script).first.fetch("reps")
     info = reps.to_s
     free, masked = reps.partition { |r| !r["masked"] }
@@ -510,8 +510,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   RUBY
 
   %w[putstr putc hline puttext].each do |op|
-    it "Plane##{op}: una chiusura da un altro thread durante una riga che scorre, con un thread fermo " \
-       "all'ingresso, avviene dopo la scrittura" do
+    it "Plane##{op}: a close from another thread during a line that scrolls, with a thread stopped " \
+       "at the entry, happens after the write" do
       close = run_gvl(close_during_line_script, env: {"NC_OP" => op}).first.fetch("close")
       expect(close["a"]).to eq("written").or(eq("closed")), close.to_s
       expect(close["c"]).to eq("closed"), close.to_s
@@ -559,14 +559,14 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
 
   {"render" => true, "render_pile" => true, "refresh" => false, "scrollup" => false,
    "putstr" => false, "putegc" => false, "putc" => false, "hline" => false}.each do |op, nogvl|
-    it "#{op}: un callback di resize che aspetta un altro thread che usa il wrapper non blocca " \
-       "(#{nogvl ? "il frame si scrive ancora senza GVL" : "la chiamata tiene il GVL"})" do
+    it "#{op}: a resize callback that waits for another thread that uses the wrapper does not hang " \
+       "(#{nogvl ? "the frame is still written without the GVL" : "the call holds the GVL"})" do
       resize = run_gvl(resize_wait_script, env: {"NC_OP" => op}).first.fetch("resize")
       expect([resize["joined"], resize["nogvl"]]).to eq([[true], nogvl]), resize.to_s
     end
   end
 
-  it "refresh senza callback di resize dell'utente (:placewithin) scrive ancora senza GVL" do
+  it "refresh without a user resize callback (:placewithin) still writes without the GVL" do
     resize = run_gvl(resize_wait_script, env: {"NC_OP" => "refresh", "NC_SYMBOL" => "1"}).first.fetch("resize")
     expect(resize["nogvl"]).to be(true), resize.to_s
   end
@@ -580,7 +580,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     go = Queue.new
     other = Thread.new { m.synchronize { inside << true; go.pop; nc.stdplane.dims } }
     inside.pop
-    Thread.new { sleep WAIT_S; puts "guardiano: refresh fermo"; exit!(9) }
+    Thread.new { sleep WAIT_S; puts "watchdog: refresh is stuck"; exit!(9) }
     cb = lambda do |_plane|
       go << true
       m.synchronize { :layout }
@@ -594,7 +594,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     report "mutex", {ok: true}
   RUBY
 
-  it "refresh: un callback di resize che prende un Mutex tenuto da un thread fermo all'ingresso non blocca" do
+  it "refresh: a resize callback that takes a Mutex held by a thread stopped at the entry does not hang" do
     expect(run_gvl(resize_mutex_script).first.fetch("mutex")).to eq({"ok" => true})
   end
 
@@ -628,7 +628,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     nc.close
   RUBY
 
-  it "con il gestore di SIGWINCH di notcurses il rasterize che chiama un callback di resize tiene il GVL" do
+  it "with the SIGWINCH handler of notcurses the rasterize that calls a resize callback holds the GVL" do
     raster = run_gvl(raster_resize_script).first.fetch("raster")
     expect([raster["calls"], raster["joined"], raster["nogvl"]]).to eq([2, [true], false]), raster.to_s
   end
@@ -680,7 +680,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     report "fork", {exit: status&.exitstatus, seconds: (now - t0).round(2)}
   RUBY
 
-  it "un fork mentre un altro thread scrive il frame senza GVL lascia usare il wrapper nel figlio" do
+  it "a fork while another thread writes the frame without the GVL leaves the wrapper usable in the child" do
     fork = run_gvl(fork_body, head: gate_at_fork).first.fetch("fork")
     # exit nil: the fork child was stuck for 3 s; 3: the fork happened without the gate of the render
     expect(fork["exit"]).to eq(0), fork.to_s
@@ -742,8 +742,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # Criteria 1 and 3 of ICH-612: 64 KB at 100 KB/s wait for the terminal about
   # half a second.
   %w[putstr print_aligned].each do |op|
-    it "Direct##{op} di 64 KB lascia girare un altro thread Ruby mentre il terminale lento legge il testo, " \
-       "e con release_gvl: false lo tiene fermo" do
+    it "Direct##{op} of 64 KB lets another Ruby thread run while the slow terminal reads the text, " \
+       "and with release_gvl: false keeps it stopped" do
       duration, pause, reps = direct_medians(op)
       expect(duration).to be >= 200, reps.to_s
       expect(pause).to be < 10, reps.to_s
@@ -811,8 +811,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
   # that is, it was sent while the write was in progress and arrived at the end
   # of the text, and not in the sleep that follows; the signals counted are the
   # ones handled inside that write (targeted review of PR #54, finding 6).
-  {"raise" => "un Thread#raise", "trap" => "un gestore trap con un segnale ogni 20 ms"}.each do |mode, what|
-    it "#{what} durante una Direct#putstr di 64 KB senza GVL non perde testo" do
+  {"raise" => "a Thread#raise", "trap" => "a trap handler with a signal every 20 ms"}.each do |mode, what|
+    it "#{what} during a Direct#putstr of 64 KB without the GVL does not lose text" do
       results, log = run_gvl(direct_prelude + direct_interrupt_script, env: {"NC_MODE" => mode})
       reps = results.fetch("reps")
       info = reps.to_s
@@ -901,8 +901,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     [reps, free, log]
   end
 
-  {"signal" => "un Ctrl-C", "raise" => "un Thread#raise(Interrupt), come un Ctrl-C,"}.each do |mode, what|
-    it "#{what} durante una Direct#putstr di 64 KB senza GVL la interrompe subito, e la scrittura dopo riesce" do
+  {"signal" => "a Ctrl-C", "raise" => "a Thread#raise(Interrupt), like a Ctrl-C,"}.each do |mode, what|
+    it "#{what} during a Direct#putstr of 64 KB without the GVL interrupts it at once, and the next write succeeds" do
       reps, free, log = direct_sigint_reps(mode)
       free.each do |r|
         expect(r["interrupt"]).to be < 300, reps.to_s # at 100 ms; the whole write takes about 500 ms
@@ -911,8 +911,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     end
   end
 
-  it "un Ctrl-C non interrompe una Direct#putstr di 64 KB senza GVL di un thread non principale: " \
-     "l'Interrupt arriva al thread principale e la scrittura finisce" do
+  it "a Ctrl-C does not interrupt a Direct#putstr of 64 KB without the GVL of a thread that is not the main one: " \
+     "the Interrupt reaches the main thread and the write finishes" do
     reps, free, log = direct_sigint_reps("worker")
     free.each do |r|
       expect(r["interrupt"]).to be < 300, reps.to_s
@@ -945,12 +945,12 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     expect(text).to match(/PRIMA[^L]*\e\[38[;:]2[;:][^L]*L{4000}[^L]*DOPO[^è]*è{1000}[^è]*FINE/m), text[0, 300].inspect
   end
 
-  it "una Direct#putstr lunga senza GVL tiene l'ordine con il testo breve e con i colori, su un terminale" do
+  it "a long Direct#putstr without the GVL keeps the order with the short text and with the colors, on a terminal" do
     results, log = run_gvl(direct_prelude + direct_order_script)
     expect_direct_order(results, log)
   end
 
-  it "una Direct#putstr lunga senza GVL tiene l'ordine anche con output: su un file regolare" do
+  it "a long Direct#putstr without the GVL keeps the order also with output: on a regular file" do
     Dir.mktmpdir do |dir|
       file = File.join(dir, "out")
       results, = run_gvl(direct_prelude + direct_order_script, env: {"NC_FILE" => file})
@@ -958,7 +958,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     end
   end
 
-  it "una Direct#putstr lunga senza GVL scrive i byte UTF-8 anche con Encoding.default_internal impostato" do
+  it "a long Direct#putstr without the GVL writes the UTF-8 bytes also with Encoding.default_internal set" do
     head = "Encoding.default_external = Encoding::US_ASCII\nEncoding.default_internal = Encoding::UTF_8\n"
     results, log = run_gvl(direct_prelude + direct_order_script, head:)
     expect_direct_order(results, log)
@@ -990,9 +990,9 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     closer.join
     after = begin
       d.putstr("x")
-      "aperto"
+      "open"
     rescue Notcurses::ClosedError
-      "chiuso"
+      "closed"
     end
     # closed? and ClosedError look at the close request; the native stop frees the registry, and only then a new context
     # opens
@@ -1005,11 +1005,11 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     report "close", {putstr: PUTSTR.first, during: during, closed: d.closed?, after: after, reopened: reopened}
   RUBY
 
-  {"thread" => "da un altro thread", "trap" => "da un gestore trap"}.each do |mode, what|
-    it "Direct#close #{what} durante una putstr di 64 KB senza GVL aspetta la fine della scrittura" do
+  {"thread" => "from another thread", "trap" => "from a trap handler"}.each do |mode, what|
+    it "Direct#close #{what} during a putstr of 64 KB without the GVL waits for the end of the write" do
       results, log = run_gvl(direct_prelude + direct_close_script, env: {"NC_MODE" => mode})
       close = results.fetch("close")
-      expect(close).to eq("putstr" => 0, "during" => true, "closed" => true, "after" => "chiuso", "reopened" => true)
+      expect(close).to eq("putstr" => 0, "during" => true, "closed" => true, "after" => "closed", "reopened" => true)
       expect(cells(log, "k")).to eq(direct_letters), close.to_s
     end
   end
@@ -1040,10 +1040,10 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     Notcurses::FFI.fclose(fp) if fp
   RUBY
 
-  {"devtty" => "sullo stdout della libc (fd 1), senza il terminale riaperto",
-   "pointer" => "su un FILE* del chiamante"}.each do |mode, what|
-    it "una Direct#putstr di 64 KB senza GVL scrive tutto il testo #{what}" do
-      skip "/dev/tty e TIOCSCTTY: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  {"devtty" => "to the libc stdout (fd 1), without the reopened terminal",
+   "pointer" => "to a FILE* of the caller"}.each do |mode, what|
+    it "a Direct#putstr of 64 KB without the GVL writes all the text #{what}" do
+      skip "/dev/tty and TIOCSCTTY: Linux only" unless RUBY_PLATFORM.include?("linux")
 
       results, log = run_gvl(direct_prelude + direct_output_script, env: {"NC_MODE" => mode})
       expect(results.fetch("putstr")).to eq([0])
@@ -1089,8 +1089,8 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
     d.flush.close
   RUBY
 
-  it "un gestore trap con il terminale fermo non fa fallire il flush che precede una Direct#putstr lunga" do
-    skip "TCXONC: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "a trap handler with the terminal stopped does not make the flush that precedes a long Direct#putstr fail" do
+    skip "TCXONC: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     results, log = run_gvl(direct_prelude + direct_flush_script)
     flush = results.fetch("flush")
@@ -1125,15 +1125,15 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame (integrazione, pty le
       d.putstr("L" * 1025)
       "ok"
     rescue Interrupt
-      "interrotta"
+      "interrupted"
     end
     text = reader.read_nonblock(65_536, exception: false).to_s.count("L")
     STDERR.puts "result pipe " + JSON.generate({result: result, ready: ready, putstr: PUTSTR, text: text})
     d.close
   RUBY
 
-  it "una Direct#putstr lunga su una pipe che non segnala POLLOUT ma accetta il testo non resta ferma" do
-    skip "F_SETPIPE_SZ: solo Linux" unless RUBY_PLATFORM.include?("linux")
+  it "a long Direct#putstr on a pipe that does not report POLLOUT but accepts the text does not hang" do
+    skip "F_SETPIPE_SZ: Linux only" unless RUBY_PLATFORM.include?("linux")
 
     pipe = run_gvl(direct_prelude + direct_pipe_script).first.fetch("pipe")
     expect(pipe).to eq("result" => "ok", "ready" => false, "putstr" => [0], "text" => 1025)

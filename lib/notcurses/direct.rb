@@ -138,7 +138,7 @@ module Notcurses
         case value
         when Channels then Util.uint64!(Util.own_value(Channels, value), name)
         when Integer then Util.uint64!(value, name)
-        else raise TypeError, "#{name} deve essere Notcurses::Channels o Integer, non #{Util.class_name(value)}"
+        else raise TypeError, "#{name} must be Notcurses::Channels or Integer, not #{Util.class_name(value)}"
         end
       end
 
@@ -153,7 +153,7 @@ module Notcurses
       def line_channels(value, name)
         v = channels(value, name)
         if FFI.ncchannels_fg_palindex_p(v) || FFI.ncchannels_bg_palindex_p(v)
-          raise ArgumentError, "#{name}: linee e box usano solo colori RGB o di default, non indici di palette"
+          raise ArgumentError, "#{name}: lines and boxes use only RGB or default colors, not palette indexes"
         end
 
         v
@@ -168,7 +168,7 @@ module Notcurses
       def line_egc(value)
         egc = Util.string!(value, "egc")
         unless egc.grapheme_clusters.size == 1 && !egc.match?(/\p{Cc}/) && FFI.ncstrwidth(egc, nil, nil) == 1
-          raise ArgumentError, "egc = #{egc.inspect}: serve un solo carattere (EGC) largo una colonna"
+          raise ArgumentError, "egc = #{egc.inspect}: it must be a single character (EGC), one column wide"
         end
 
         egc
@@ -350,7 +350,7 @@ module Notcurses
         ptr = ready.pop
         raise ptr if ptr.is_a?(Exception)
         if ptr.null?
-          raise InitError, "ncdirect_init ha restituito NULL (terminfo non trovata per TERM o termtype? stdin chiuso?)"
+          raise InitError, "ncdirect_init returned NULL (terminfo not found for TERM or termtype? stdin closed?)"
         end
 
         Util.undo_nonblock(1, stdout_nonblock) # ICH-610: the fallback without the reopened terminal
@@ -539,7 +539,7 @@ module Notcurses
         end
       end
       # ncdirect_stop returns the OR of several return values: any value other than 0 is an error
-      raise DirectError, "ncdirect_stop fallita (#{rc})" unless rc.zero?
+      raise DirectError, "ncdirect_stop failed (#{rc})" unless rc.zero?
 
       nil
     end
@@ -799,10 +799,10 @@ module Notcurses
         if cols.negative?
           # the C function writes sbytes only after it has recognized the EGC
           if sbytes.read_int.negative?
-            raise ArgumentError, "text = #{s.inspect} inizia con un carattere di controllo (o non valido nella locale)"
+            raise ArgumentError, "text = #{s.inspect} starts with a control character (or one that is not valid in the locale)"
           end
 
-          raise DirectError, "ncdirect_putegc fallita (#{cols})"
+          raise DirectError, "ncdirect_putegc failed (#{cols})"
         end
         [cols, sbytes.read_int]
       end
@@ -841,7 +841,7 @@ module Notcurses
         width = begin
           Notcurses.strwidth(s)
         rescue ArgumentError
-          raise ArgumentError, "text = #{s.inspect} contiene caratteri di controllo"
+          raise ArgumentError, "text = #{s.inspect} contains control characters"
         end
 
         x = (a == FFI::NCALIGN_LEFT) ? 0 : aligned_x(a, width, dims[1])
@@ -877,7 +877,7 @@ module Notcurses
         ptr = to_ptr
         rows = FFI.ncdirect_dim_y(ptr)
         cols = FFI.ncdirect_dim_x(ptr)
-        raise DirectError, "ncdirect_dim_y/ncdirect_dim_x fallita (0)" if rows.zero? || cols.zero?
+        raise DirectError, "ncdirect_dim_y/ncdirect_dim_x failed (0)" if rows.zero? || cols.zero?
 
         [rows, cols]
       end
@@ -923,7 +923,7 @@ module Notcurses
         col = (NilClass === x) ? -1 : Util.nonneg_int!(x, "x")
         return self if row == -1 && col == -1
         if col == -1 && !FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, "move_cursor(x: nil): senza un terminale che riporti il cursore la colonna non si conserva"
+          raise DirectError, "move_cursor(x: nil): without a terminal that reports the cursor position the column cannot be kept"
         end
 
         Util.check!(FFI.ncdirect_cursor_move_yx(ptr, row, col), DirectError, "ncdirect_cursor_move_yx")
@@ -1034,7 +1034,7 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         unless FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, "cursor_yx: il terminale non riporta la posizione del cursore"
+          raise DirectError, "cursor_yx: the terminal does not report the cursor position"
         end
 
         y = ::FFI::MemoryPointer.new(:uint)
@@ -1166,8 +1166,8 @@ module Notcurses
         when :ascii then FFI.ncdirect_ascii_box(ptr, *corner, rows, cols, ctlword)
         when String then FFI.ncdirect_box(ptr, *corner, box_chars(set), rows, cols, ctlword)
         else
-          raise ArgumentError, "set = #{Util.shown(set)} non valido: usa uno di " \
-                               "#{BOX_STYLES.map(&:inspect).join(", ")} o 6 caratteri"
+          raise ArgumentError, "set = #{Util.shown(set)} is not valid: use one of " \
+                               "#{BOX_STYLES.map(&:inspect).join(", ")} or 6 characters"
         end
         Util.check!(rc, DirectError, "ncdirect_box")
         self
@@ -1194,7 +1194,7 @@ module Notcurses
     def get(timeout: nil)
       to_ptr
       timeout = Util.float!(timeout, "timeout", Util::TIMEOUT) unless NilClass === timeout
-      raise InputError, "ncdirect_get: l'input è scartato (drain_input: true)" if @drain_input
+      raise InputError, "ncdirect_get: the input is discarded (drain_input: true)" if @drain_input
       return @eof_input if @eof_input
 
       # the guard covers the C read, not the wait: a close during the wait stops the context at once
@@ -1251,10 +1251,10 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         text = Util.string!(prompt, "prompt")
-        raise InputError, "ncdirect_readline: l'input è scartato (drain_input: true)" if @drain_input
+        raise InputError, "ncdirect_readline: the input is discarded (drain_input: true)" if @drain_input
         return nil if @eof_input
         unless FFI.ncdirect_canget_cursor(ptr)
-          raise DirectError, "readline: il terminale non riporta la posizione del cursore"
+          raise DirectError, "readline: the terminal does not report the cursor position"
         end
 
         Util.take_string(FFI.ncdirect_readline(ptr, text))
@@ -1324,7 +1324,7 @@ module Notcurses
         Util.nonneg_int!(max_cols, "max_cols")
         Util.create_resource do
           v = FFI.ncdirect_render_frame(ptr, file, b, s, max_rows, max_cols)
-          raise DirectError, "ncdirect_render_frame(#{file.inspect}) ha restituito NULL" if v.null?
+          raise DirectError, "ncdirect_render_frame(#{file.inspect}) returned NULL" if v.null?
 
           Frame.new(v, self)
         end
@@ -1548,8 +1548,8 @@ module Notcurses
           Util.create_resource do
             ptr = FFI.ncdirectf_from_file(dptr, file)
             if ptr.null?
-              raise DirectError, "ncdirectf_from_file(#{file.inspect}) ha restituito NULL (file mancante o non " \
-                                 "decodificabile? contesto senza multimedia?)"
+              raise DirectError, "ncdirectf_from_file(#{file.inspect}) returned NULL (missing file, or one that cannot " \
+                                 "be decoded? context without multimedia?)"
             end
 
             @ptr = ptr
@@ -1591,7 +1591,7 @@ module Notcurses
           dptr = Util.ptr_of(direct, Direct, "direct")
           vopts = Args.visual_options(blitter, scale)
           v = FFI.ncdirectf_render(dptr, to_ptr, vopts)
-          raise DirectError, "ncdirectf_render ha restituito NULL" if v.null?
+          raise DirectError, "ncdirectf_render returned NULL" if v.null?
 
           Frame.new(v, direct)
         end
@@ -1863,7 +1863,7 @@ module Notcurses
           Util.check!(FFI.ncdirect_flush(ptr), DirectError, "ncdirect_flush")
           Thread.handle_interrupt(SignalException => :immediate) { out.write(text) }
         rescue SystemCallError, IOError => e
-          raise DirectError, "scrittura sull'output fallita (#{e.class}: #{e.message})"
+          raise DirectError, "writing to the output failed (#{e.class}: #{e.message})"
         end
       end
       nil
@@ -1873,8 +1873,8 @@ module Notcurses
       case output
       when NilClass, String then nil
       when ::FFI::Pointer
-        raise ArgumentError, "output è un puntatore NULL: usa nil per lo stdout" if output.null?
-      else raise TypeError, "output deve essere nil, String o ::FFI::Pointer (FILE*), non #{Util.class_name(output)}"
+        raise ArgumentError, "output is a NULL pointer: use nil for stdout" if output.null?
+      else raise TypeError, "output must be nil, String or ::FFI::Pointer (FILE*), not #{Util.class_name(output)}"
       end
     end
 
@@ -1891,7 +1891,7 @@ module Notcurses
       end
 
       fp = FFI.fopen(Util.string!(output, "output"), "w")
-      raise InitError, "fopen(#{Util.shown(output)}, \"w\") fallita" if fp.null?
+      raise InitError, "fopen(#{Util.shown(output)}, \"w\") failed" if fp.null?
 
       [fp, true]
     end
@@ -1925,7 +1925,7 @@ module Notcurses
 
       names = Util.styles_symbols(extra)
       names = format("0x%04x", extra) if names.empty?
-      raise ArgumentError, "stili non supportati dal terminale: #{names.inspect}"
+      raise ArgumentError, "styles not supported by the terminal: #{names.inspect}"
     end
 
     # Column of ncdirect_align (direct.c:411-426): 0 if the text does not fit.
@@ -1939,7 +1939,7 @@ module Notcurses
     def box_chars(set)
       chars = Util.string!(set, "set").chars
       unless chars.size == 6 && chars.all? { |c| FFI.wcwidth(c.ord) == 1 }
-        raise ArgumentError, "set = #{Util.shown(set)}: servono 6 caratteri larghi una colonna"
+        raise ArgumentError, "set = #{Util.shown(set)}: it must be 6 characters, each one column wide"
       end
 
       ::FFI::MemoryPointer.new(:int32, 6).put_array_of_int32(0, chars.map(&:ord))

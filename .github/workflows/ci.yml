@@ -34,7 +34,7 @@ defaults:
 
 jobs:
   test:
-    name: Ruby ${{ matrix.ruby }}, ordine ${{ matrix.suite == 'normal' && 'normale' || 'casuale' }}${{ matrix.full && ' (coverage, gem, YARD)' || '' }}
+    name: Ruby ${{ matrix.ruby }}, ${{ matrix.suite == 'normal' && 'normal' || 'random' }} order${{ matrix.full && ' (coverage, gem, YARD)' || '' }}
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
@@ -56,7 +56,7 @@ jobs:
       # with the cache the step downloads nothing from archive.archlinux.org,
       # which often times out (7 failed runs out of 11 between 2026-11-21 and
       # 2026-11-27).
-      - name: Cache dei pacchetti Arch
+      - name: Cache of the Arch packages
         id: pacman-cache
         uses: actions/cache@v6
         with:
@@ -65,7 +65,7 @@ jobs:
             /var/lib/pacman/sync
           key: pacman-${{ env.ARCH_SNAPSHOT }}-v2
 
-      - name: Pacchetti dello snapshot ${{ env.ARCH_SNAPSHOT }}
+      - name: Packages of the snapshot ${{ env.ARCH_SNAPSHOT }}
         env:
           HIT: ${{ steps.pacman-cache.outputs.cache-hit }}
         run: |
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: Cache di Ruby
+      - name: Cache of Ruby
         uses: actions/cache@v6
         with:
           path: ${{ env.MISE_DATA_DIR }}/installs/ruby/${{ matrix.ruby }}
@@ -103,7 +103,7 @@ jobs:
           mise install "ruby@${{ matrix.ruby }}"
           echo "$(mise where "ruby@${{ matrix.ruby }}")/bin" >> "$GITHUB_PATH"
 
-      - name: Gemfile (Ruby 3.1 senza lockfile)
+      - name: Gemfile (Ruby 3.1 without a lockfile)
         env:
           RUBY_VERSION: ${{ matrix.ruby }}
         run: |
@@ -118,7 +118,7 @@ jobs:
           fi
           ruby -v
 
-      - name: Cache delle gem
+      - name: Cache of the gems
         uses: actions/cache@v6
         with:
           path: ${{ env.BUNDLE_PATH }}
@@ -126,12 +126,12 @@ jobs:
 
       - run: bundle install --jobs 4
 
-      - name: ruby -w senza warning
+      - name: ruby -w without warnings
         run: |
           bundle exec ruby -w -Ilib -e 'require "notcurses"' 2> "$RUNNER_TEMP/warnings.log"
           if [[ -s "$RUNNER_TEMP/warnings.log" ]]; then cat "$RUNNER_TEMP/warnings.log"; exit 1; fi
 
-      - name: Suite in ordine normale${{ matrix.full && ', con la coverage' || '' }}
+      - name: Suite in normal order${{ matrix.full && ', with coverage' || '' }}
         id: suite
         if: matrix.suite == 'normal'
         run: |
@@ -141,28 +141,28 @@ jobs:
           timeout -k 10 -s TERM 700 bin/pspec "${args[@]}" < /dev/null
 
       # one seed for all the processes, in the log ("Randomized with seed N"): bin/pspec --order rand:N reproduces it
-      - name: Suite in ordine casuale
+      - name: Suite in random order
         if: matrix.suite == 'random'
         run: timeout -k 10 -s TERM 700 bin/pspec --order rand < /dev/null
 
       # with failed specs SimpleCov does not write .last_run.json (it does write the HTML report)
-      - name: Riepilogo della coverage
+      - name: Coverage summary
         if: matrix.full && steps.suite.outcome == 'success'
         run: |
           ruby -rjson -e '
             r = JSON.parse(File.read("coverage/.last_run.json"))["result"]
-            puts "### Coverage (layer FFI escluso)", "", "| Righe | Branch |", "| ---: | ---: |",
+            puts "### Coverage (without the FFI layer)", "", "| Lines | Branches |", "| ---: | ---: |",
                  "| #{r["line"]} % | #{r["branch"]} % |"
           ' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Artifact della coverage
+      - name: Coverage artifact
         if: matrix.full && !cancelled() && steps.suite.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage/
 
-      - name: gem build senza warning e prova della gem installata
+      - name: gem build without warnings and test of the installed gem
         if: matrix.full
         run: |
           gem build notcursesruby.gemspec 2>&1 | tee "$RUNNER_TEMP/build.log"
@@ -174,18 +174,18 @@ jobs:
             require "notcurses"
             Notcurses::Context.open(output: "/dev/null", termtype: "xterm-256color", suppress_banners: true) { }
             path = $LOADED_FEATURES.grep(/notcurses\.rb\z/).first
-            abort "caricata dal repository: #{path}" unless path.start_with?(ENV.fetch("GEM_HOME"))
-            puts "OK #{Notcurses::VERSION} da #{path}"
+            abort "loaded from the repository: #{path}" unless path.start_with?(ENV.fetch("GEM_HOME"))
+            puts "OK #{Notcurses::VERSION} from #{path}"
           ' < /dev/null
 
-      - name: YARD senza warning e al 100%
+      - name: YARD without warnings and at 100%
         if: matrix.full
         run: |
           bundle exec yard doc --fail-on-warning
           bundle exec yard stats --list-undoc | tee "$RUNNER_TEMP/yard-stats.log"
           grep -q '100.00% documented' "$RUNNER_TEMP/yard-stats.log"
 
-      - name: Artifact della documentazione
+      - name: Documentation artifact
         if: matrix.full
         uses: actions/upload-artifact@v7
         with:
@@ -193,7 +193,7 @@ jobs:
           path: doc/
 
       # a single run: the outcome does not depend on the Ruby of the matrix
-      - name: RuboCop senza offense
+      - name: RuboCop without offenses
         if: matrix.full
         run: bundle exec rubocop
 
@@ -205,7 +205,7 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Esito dei job test
+      - name: Result of the test jobs
         env:
           RESULT: ${{ needs.test.result }}
         run: |

@@ -39,7 +39,7 @@ WARMUP = 3
 TIMEOUT_S = Float(ENV.fetch("TIMEOUT_S", "30"))
 
 def fmt_rate(rate)
-  return "senza limite" if rate.zero?
+  return "no limit" if rate.zero?
   return "#{rate / 1_000_000} MB/s" if (rate % 1_000_000).zero?
   return "#{rate / 1000} KB/s" if (rate % 1000).zero?
 
@@ -47,7 +47,7 @@ def fmt_rate(rate)
 end
 
 def measure(op, mode, rate)
-  warn "misuro #{op}, #{fmt_rate(rate)}, #{mode}"
+  warn "measuring #{op}, #{fmt_rate(rate)}, #{mode}"
   reps = []
   error = nil
   term = Terminal.new
@@ -55,14 +55,14 @@ def measure(op, mode, rate)
   child = Child.new(APP, [op, mode, term.path], env, TIMEOUT_S)
   begin
     child.expect("ready")
-    raise "il pty non si svuota dopo l'init" unless term.drain(TIMEOUT_S)
+    raise "the pty does not drain after the init" unless term.drain(TIMEOUT_S)
 
     term.rate = rate
     base = term.bytes
     (WARMUP + REPS).times do |i|
       child.go
       rep = JSON.parse(child.expect("rep"))
-      raise "il pty non si svuota dopo la ripetizione #{i}" unless term.drain(TIMEOUT_S)
+      raise "the pty does not drain after repetition #{i}" unless term.drain(TIMEOUT_S)
 
       bytes = term.bytes
       reps << rep.merge("bytes" => bytes - base)
@@ -71,7 +71,7 @@ def measure(op, mode, rate)
     term.rate = 0 # the close of the context does not wait for the slow reader
     child.go
   rescue => e
-    error = "#{e.message} (dopo #{reps.size} ripetizioni, riscaldamento compreso)"
+    error = "#{e.message} (after #{reps.size} repetitions, warm-up included)"
   ensure
     status = child.finish
     term.close
@@ -83,15 +83,15 @@ def ms(values) = "#{fmt(median(values) * 1000)} / #{fmt(values.max * 1000)}"
 
 def print_table(op, rows)
   parts = rows.flat_map { |r| r["reps"].flat_map { |rep| rep["parts"]&.keys || [] } }.uniq
-  puts "### #{op} (#{REPS} ripetizioni, più #{WARMUP} di riscaldamento scartate)", ""
-  puts "| Velocità | Modo | Durata ms (mediana / max) | Pausa dell'altro thread ms (mediana / max) | " \
-       "Byte per ripetizione (mediana) |#{parts.map { |p| " #{p} ms (mediana / max) |" }.join}"
+  puts "### #{op} (#{REPS} repetitions, plus #{WARMUP} discarded warm-up ones)", ""
+  puts "| Speed | Mode | Duration ms (median / max) | Pause of the other thread ms (median / max) | " \
+       "Bytes per repetition (median) |#{parts.map { |p| " #{p} ms (median / max) |" }.join}"
   puts "|#{" --- |" * (5 + parts.size)}"
   rows.each do |r|
     head = "| #{fmt_rate(r["rate"])} | #{r["mode"]} |"
     if r["error"] || r["child"] || r["reps"].empty?
-      why = [r["error"], r["child"] && "figlio #{r["child"]}"].compact.join("; ")
-      puts "#{head} errore: #{why} |#{" — |" * (3 + parts.size)}"
+      why = [r["error"], r["child"] && "child #{r["child"]}"].compact.join("; ")
+      puts "#{head} error: #{why} |#{" — |" * (3 + parts.size)}"
       next
     end
     reps = r["reps"]
@@ -103,7 +103,7 @@ def print_table(op, rows)
 end
 
 ops = ENV["OPS"]&.split(",") || IO.popen([RbConfig.ruby, "-I", File.join(GVL_ROOT, "lib"), APP, "list"], &:read).split
-puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, schermo 200x60", ""
+puts "Ruby #{RUBY_VERSION}, ffi #{FFI::VERSION}, notcurses #{Notcurses.lib_version}, screen 200x60", ""
 all = ops.map do |op|
   rows = RATES.flat_map { |rate| MODES.map { |mode| measure(op, mode, rate) } }
   print_table(op, rows)

@@ -5,7 +5,7 @@
 require_relative "../../support/nc_helpers"
 
 RSpec.describe Notcurses::UI::TextInput do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
 
   let(:app) { Notcurses::UI::App.new(nc) }
 
@@ -24,7 +24,7 @@ RSpec.describe Notcurses::UI::TextInput do
 
   def shown(input) = input.plane.contents(y: 0, rows: 1)
 
-  it "inserisce al cursore; frecce, Home e Fine spostano il cursore; Backspace e Canc cancellano" do
+  it "inserts at the cursor; arrows, Home and End move the cursor; Backspace and Delete remove characters" do
     input = field(20, text: "ac")
     expect(input.position).to eq(2)
     key(Notcurses::Key::LEFT)
@@ -47,7 +47,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(shown(input)).to eq("abc")
   end
 
-  it "il cursore si muove per grapheme: un segno combinante si unisce al carattere prima, da solo è rifiutato" do
+  it "the cursor moves by grapheme: a combining mark joins the character before it, alone it is rejected" do
     input = field(20)
     expect(app.dispatch(syn(0x301))).to be(false) # at the start it would be a zero-width character
     type("e")
@@ -61,7 +61,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(input.text).to eq("漢")
   end
 
-  it "un keycap, che notcurses 3.0.18 divide con un pezzo largo 0, è rifiutato; un emoji no (ICH-232)" do
+  it "a keycap, which notcurses 3.0.18 splits with a piece 0 columns wide, is rejected; an emoji is not (ICH-232)" do
     keycap = "1\uFE0F\u20E3"
     expect { field(20, text: keycap) }.to raise_error(ArgumentError, /#{Regexp.escape(keycap.inspect)}/)
     input = field(20, text: "\u{1F44D}")
@@ -71,7 +71,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(input.text).to eq("\u{1F44D}1\uFE0F")
   end
 
-  it "il testo scorre in orizzontale per tenere visibile il cursore, anche con i glifi larghi" do
+  it "the text scrolls horizontally to keep the cursor visible, also with wide glyphs" do
     input = field(5)
     type("abcd")
     expect([shown(input), input.cursor]).to eq(["abcd", [0, 4]])
@@ -85,7 +85,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect([shown(input), input.cursor]).to eq(["abcd", [0, 4]]) # shows the start again
   end
 
-  it "un glifo largo sotto il cursore nell'ultima colonna resta visibile; in 1 colonna non si blocca" do
+  it "a wide glyph under the cursor in the last column stays visible; in 1 column it does not hang" do
     input = field(5, text: "abcd漢")
     key(Notcurses::Key::LEFT)
     expect([shown(input), input.cursor]).to eq(["bcd漢", [0, 3]])
@@ -97,7 +97,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect([narrow.position, narrow.cursor]).to eq([1, [0, 0]])
   end
 
-  it "inserisce il testo digitato (eff_text), non il tasto senza Shift del protocollo kitty" do
+  it "inserts the typed text (eff_text), not the key without Shift of the kitty protocol" do
     input = field(10)
     app.dispatch(syn("1".ord, modifiers: [:shift], eff_text: "!")) # kitty Shift+1: id and utf8 "1"
     app.dispatch(syn(0xe8, modifiers: [:capslock], eff_text: "È"))
@@ -108,7 +108,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(input.text).to eq("!È")
   end
 
-  it "Invio chiama il blocco; senza blocco, con Ctrl o Alt, o con il mouse l'evento non è consumato" do
+  it "Enter calls the block; without a block, with Ctrl or Alt, or with the mouse the event is not consumed" do
     sent = []
     input = field(10) { |i| sent << i.text }
     type("ok")
@@ -125,7 +125,7 @@ RSpec.describe Notcurses::UI::TextInput do
     expect(input.text).to eq("ok")
   end
 
-  it "text= porta il cursore in fondo; colori con e senza il focus; il cursore arriva all'App" do
+  it "text= moves the cursor to the end; colors with and without the focus; the cursor reaches the App" do
     input = field(10, text: "x")
     input.text = "nuovo"
     expect([input.text, input.position]).to eq(%w[nuovo] + [5])

@@ -56,8 +56,8 @@ F.singleton_class.prepend(Module.new do
 end)
 
 shape, mode, tty_path = ARGV
-abort "forma sconosciuta: #{shape}" unless %w[frame short short_calls].include?(shape)
-abort "modo sconosciuto: #{mode}" unless %w[today gate egc every].include?(mode)
+abort "unknown shape: #{shape}" unless %w[frame short short_calls].include?(shape)
+abort "unknown mode: #{mode}" unless %w[today gate egc every].include?(mode)
 
 TIOCSCTTY = 0x540E # Linux
 REPS = Integer(ENV.fetch("REPS")) + Integer(ENV.fetch("WARMUP"))
@@ -109,7 +109,7 @@ def write(nc, text)
   (MODE == "every") ? every_write(nc, plane, text) : plane.putstr(text)
 end
 
-def short_line(i, n) = format("riga %04d di log, ripetizione %02d\n", n, i)
+def short_line(i, n) = format("line %04d of log, repetition %02d\n", n, i)
 
 Process.setsid
 tty = File.open(tty_path, File::RDWR)
@@ -150,12 +150,12 @@ end
 wait_tick = lambda do |t|
   deadline = now + WAIT_S
   sleep 0.0002 until last_tick > t || now > deadline
-  raise "il ticker non gira" unless last_tick > t
+  raise "the ticker does not run" unless last_tick > t
 end
 
 wait_go = lambda do
-  raise "scroll.rb non risponde" unless control.wait_readable(WAIT_S)
-  raise "scroll.rb ha chiuso il canale" unless control.gets == "go\n"
+  raise "scroll.rb does not answer" unless control.wait_readable(WAIT_S)
+  raise "scroll.rb closed the channel" unless control.gets == "go\n"
 end
 
 begin

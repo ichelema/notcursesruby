@@ -33,14 +33,14 @@ module Notcurses
     # @return [::FFI::Pointer]
     # @raise [ClosedError] if the object or its owner is closed
     def to_ptr
-      raise ClosedError, "#{self.class.name}: oggetto già chiuso" if closed?
+      raise ClosedError, "#{self.class.name}: object already closed" if closed?
 
       @ptr
     end
 
     # @return [String]
     def inspect
-      return "#<#{self.class.name} (chiuso)>" if closed?
+      return "#<#{self.class.name} (closed)>" if closed?
 
       format("#<%<cls>s 0x%<addr>x>", cls: self.class.name, addr: @ptr.address)
     end

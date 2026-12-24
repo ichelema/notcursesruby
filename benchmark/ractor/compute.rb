@@ -33,7 +33,7 @@ WAIT = Ractor.method_defined?(:value) ? ->(r) { r.value } : ->(r) { r.take }
 
 def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
+def fmt(value, digits = 1) = format("%.#{digits}f", value)
 
 # [median, minimum, maximum] in ms of REPS executions, and the GCs of the
 # median.
@@ -49,12 +49,12 @@ end
 
 # The data of the transport, also built inside a Ractor.
 module Payload
-  KINDS = ["String di 16 MB", "Array di 200 000 String corte", "Array di 1 000 000 Float"].freeze
+  KINDS = ["String of 16 MB", "Array of 200,000 short Strings", "Array of 1,000,000 Floats"].freeze
 
   def self.build(kind)
     case kind
     when 0 then "x" * (16 << 20)
-    when 1 then Array.new(200_000) { |i| "valore #{i}" }
+    when 1 then Array.new(200_000) { |i| "value #{i}" }
     else Array.new(1_000_000) { |i| i * 0.5 }
     end
   end
@@ -89,10 +89,10 @@ def latency
   Array.new(REPS) { yield * 1000 }.sort[REPS / 2]
 end
 
-puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} core, #{JOBS} job per carico, #{REPS} ripetizioni", ""
-puts "### Calcolo: #{JOBS} job uguali (mediana, tra parentesi minimo e massimo)", ""
-puts "| Carico | 1 job ms | 1 job in un Ractor ms | #{JOBS} in serie ms | #{JOBS} Thread ms | #{JOBS} Ractor ms | " \
-     "Ractor contro serie | GC in serie / in Ractor | Pausa max del thread principale con #{JOBS} Ractor ms |"
+puts "Ruby #{RUBY_VERSION}, #{Etc.nprocessors} cores, #{JOBS} jobs per workload, #{REPS} repetitions", ""
+puts "### Computation: #{JOBS} equal jobs (median, with minimum and maximum in parentheses)", ""
+puts "| Workload | 1 job ms | 1 job in a Ractor ms | #{JOBS} in series ms | #{JOBS} Threads ms | #{JOBS} Ractors ms | " \
+     "Ractors against series | GCs in series / in Ractors | Max pause of the main thread with #{JOBS} Ractors ms |"
 puts "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 Jobs.inputs.each do |job, args|
   one = measure { job.call(*args) }
@@ -112,10 +112,10 @@ Jobs.inputs.each do |job, args|
 end
 puts
 
-puts "### Trasporto: latenza di un passaggio (mediana)", ""
-puts "| Dati | Al Ractor: copia ms | Al Ractor: condivisi ms | Al Ractor: send(move: true) ms | " \
-     "Dal Ractor: valore finale ms | Dal Ractor: main.send(move: true) ms | Dal Ractor: main.send con copia ms | " \
-     "Dal Ractor: Port#send(move: true) ms (solo 4.0) |"
+puts "### Transport: latency of one transfer (median)", ""
+puts "| Data | To the Ractor: copy ms | To the Ractor: shared ms | To the Ractor: send(move: true) ms | " \
+     "From the Ractor: final value ms | From the Ractor: main.send(move: true) ms | From the Ractor: main.send with a copy ms | " \
+     "From the Ractor: Port#send(move: true) ms (4.0 only) |"
 puts "| --- | --- | --- | --- | --- | --- | --- | --- |"
 Payload::KINDS.each_with_index do |label, kind|
   data = Payload.build(kind)
@@ -179,9 +179,9 @@ puts
 # Median of REPS measurements of max_pause.
 def pause_median(&) = Array.new(REPS) { max_pause(&) }.sort[REPS / 2]
 
-puts "### Trasporto: pausa più lunga del thread principale (mediana)", ""
-puts "| Dati | Argomento copiato da Ractor.new ms | main.send(move: true) ricevuto da un thread ms | " \
-     "Port#send(move: true) ricevuto da un thread ms (solo 4.0) |"
+puts "### Transport: longest pause of the main thread (median)", ""
+puts "| Data | Argument copied by Ractor.new ms | main.send(move: true) received by a thread ms | " \
+     "Port#send(move: true) received by a thread ms (4.0 only) |"
 puts "| --- | --- | --- | --- |"
 Payload::KINDS.each_with_index do |label, kind|
   data = Payload.build(kind)

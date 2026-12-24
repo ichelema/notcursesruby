@@ -102,13 +102,13 @@ module Notcurses
         @manage_cursor = cursor
         # ncplane_put would scroll or grow only the view (reader.c:90-104)
         view = Util.ptr_of(plane, Plane, "plane")
-        raise WidgetError, "il piano di un reader non può avere lo scrolling attivo" if FFI.ncplane_scrolling_p(view)
-        raise WidgetError, "il piano di un reader non può avere l'autogrow attivo" if FFI.ncplane_autogrow_p(view)
+        raise WidgetError, "the plane of a reader cannot have scrolling enabled" if FFI.ncplane_scrolling_p(view)
+        raise WidgetError, "the plane of a reader cannot have autogrow enabled" if FFI.ncplane_autogrow_p(view)
 
         ptr = FFI.ncreader_create(view, opts)
         if ptr.null?
           plane_destroyed_on_failure!(plane)
-          raise WidgetError, "ncreader_create ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "ncreader_create returned NULL (the plane has been destroyed)"
         end
         attach!(ptr, plane)
         # the hidden copy starts empty with the cursor at (0, 0): this makes the view start in the same way
@@ -269,7 +269,7 @@ module Notcurses
       Guard.run do
         redraw do |ptr|
           str = Util.string!(text, "text")
-          raise ArgumentError, "text = #{Util.shown(text)} contiene caratteri di controllo" if str.match?(/[\p{Cc}&&[^\t]]/)
+          raise ArgumentError, "text = #{Util.shown(text)} contains control characters" if str.match?(/[\p{Cc}&&[^\t]]/)
 
           view = Util.ptr_of(@plane, Plane, "plane")
           if str.bytesize > Util::MAX_EGC_BYTES
@@ -447,7 +447,7 @@ module Notcurses
         view = Util.ptr_of(@plane, Plane, "plane")
         if FFI.ncplane_dim_y(view) != @dims[0] || FFI.ncplane_dim_x(view) != @dims[1] ||
             FFI.ncplane_scrolling_p(view) || FFI.ncplane_autogrow_p(view)
-          raise WidgetError, "il piano del reader è stato ridimensionato o ha attivato scrolling o autogrow"
+          raise WidgetError, "the plane of the reader was resized, or scrolling or autogrow was enabled on it"
         end
 
         move_view_cursor!(*@cursor)

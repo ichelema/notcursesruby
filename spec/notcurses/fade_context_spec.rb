@@ -5,9 +5,9 @@
 require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::FadeContext do
-  include_context "con un contesto notcurses"
+  include_context "with a notcurses context"
 
-  before { skip "il terminale non permette le dissolvenze" unless nc.can_fade? }
+  before { skip "the terminal does not allow fades" unless nc.can_fade? }
 
   def with_colored_plane
     nc.stdplane.create_child(rows: 1, cols: 5) do |p|
@@ -17,7 +17,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it "Plane#fade_context fotografa i colori; con un blocco restituisce il valore del blocco e libera la fotografia" do
+  it "Plane#fade_context takes a snapshot of the colors; with a block returns the value of the block and frees the snapshot" do
     with_colored_plane do |p|
       kept = nil
       result = p.fade_context do |fc|
@@ -35,7 +35,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it "fadeout e fadein applicano i passi tra i colori fotografati e il nero" do
+  it "fadeout and fadein apply the steps between the snapshot colors and black" do
     with_colored_plane do |p|
       p.fade_context do |fc|
         expect(fc.fadeout(fc.iterations)).to equal(fc)
@@ -50,7 +50,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it "rifiuta i passi fuori intervallo e l'uso dopo close" do
+  it "rejects steps outside the range and the use after close" do
     with_colored_plane do |p|
       fc = p.fade_context
       expect { fc.fadeout(-1) }.to raise_error(ArgumentError)
@@ -61,7 +61,7 @@ RSpec.describe Notcurses::FadeContext do
     end
   end
 
-  it "non sopravvive al piano, e rifiuta ciò che non è un Plane" do
+  it "does not outlive the plane, and rejects anything that is not a Plane" do
     fc = nil
     with_colored_plane { |p| fc = p.fade_context }
     expect { fc.fadeout(0) }.to raise_error(Notcurses::ClosedError)
@@ -71,7 +71,7 @@ RSpec.describe Notcurses::FadeContext do
 
   # ICH-214: ncfadectx_setup reads the colors in logical order (fade.c:38), the steps write them in physical order
   # (fade.c:122, 185)
-  it "su un piano che ha fatto scroll sfuma ogni riga con i suoi colori (prima: colori spostati di una riga)" do
+  it "on a plane that has scrolled fades each row with its own colors (before: colors shifted by one row)" do
     nc.stdplane.create_child(rows: 3, cols: 2, vscroll: true) do |p|
       fg = -> { Array.new(3) { |y| p.at(y: y, x: 0).channels.fg_rgb24 } }
       [0x400000, 0x800000, 0xc00000].each_with_index { |rgb, y| p.set_fg_rgb24(rgb).putstr("ab", y: y, x: 0) }

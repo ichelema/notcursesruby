@@ -391,7 +391,7 @@ module Notcurses
     # @param ncinput [FFI::NcInput] struct filled by notcurses
     # @raise [TypeError] if ncinput is not an FFI::NcInput
     def initialize(ncinput)
-      raise TypeError, "ncinput deve essere Notcurses::FFI::NcInput, non #{Util.class_name(ncinput)}" unless FFI::NcInput === ncinput
+      raise TypeError, "ncinput must be Notcurses::FFI::NcInput, not #{Util.class_name(ncinput)}" unless FFI::NcInput === ncinput
 
       @id = ncinput[:id]
       @y = ncinput[:y]
@@ -432,7 +432,7 @@ module Notcurses
       ni[:y] = Util.int!(y, "y")
       ni[:x] = Util.int!(x, "x")
       text = (NilClass === utf8) ? default_utf8(id) : Util.string!(utf8, "utf8")
-      raise ArgumentError, "utf8 = #{text.inspect} supera 4 byte" if text.bytesize > 4
+      raise ArgumentError, "utf8 = #{text.inspect} exceeds 4 bytes" if text.bytesize > 4
 
       ni[:utf8].to_ptr.put_bytes(0, text.b)
       ni[:evtype] = Util.enum_value(Util::EVTYPES, evtype, "evtype")
@@ -442,7 +442,7 @@ module Notcurses
       ni[:xpx] = Key.mouse?(id) ? -1 : 0
       effective = (NilClass === eff_text) ? default_eff_text(id) : Util.string!(eff_text, "eff_text").codepoints
       max = FFI::NCINPUT_MAX_EFF_TEXT_CODEPOINTS
-      raise ArgumentError, "eff_text supera #{max} codepoint" if effective.size > max
+      raise ArgumentError, "eff_text exceeds #{max} codepoints" if effective.size > max
 
       effective.each_with_index { |cp, i| ni[:eff_text][i] = cp }
       new(ni)
@@ -540,7 +540,7 @@ module Notcurses
       when Integer then Util.uint32!(modifiers, "modifiers")
       # copy made by the core: the reduce of an Array subclass is user code (ICH-789)
       when Array then Util.array!(modifiers, "modifiers").reduce(0) { |mask, m| mask | Util.enum_value(MODIFIERS, m, "modifiers") }
-      else raise TypeError, "modifiers deve essere Integer o Array di Symbol, non #{Util.class_name(modifiers)}"
+      else raise TypeError, "modifiers must be Integer or Array of Symbol, not #{Util.class_name(modifiers)}"
       end
     end
 

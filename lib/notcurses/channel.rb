@@ -221,8 +221,8 @@ module Notcurses
     # @return [Channels]
     # @raise [TypeError] if fg or bg is not a Channel
     def self.combine(fg, bg)
-      raise TypeError, "fg deve essere Notcurses::Channel, non #{Util.class_name(fg)}" unless Channel === fg
-      raise TypeError, "bg deve essere Notcurses::Channel, non #{Util.class_name(bg)}" unless Channel === bg
+      raise TypeError, "fg must be Notcurses::Channel, not #{Util.class_name(fg)}" unless Channel === fg
+      raise TypeError, "bg must be Notcurses::Channel, not #{Util.class_name(bg)}" unless Channel === bg
 
       new(value: FFI.ncchannels_combine(Util.uint32!(Util.own_value(Channel, fg), "fg"),
         Util.uint32!(Util.own_value(Channel, bg), "bg")))
@@ -324,7 +324,7 @@ module Notcurses
     # @return [Channels]
     # @raise [TypeError] if other is not Channels
     def with_channels(other)
-      raise TypeError, "other deve essere Notcurses::Channels, non #{Util.class_name(other)}" unless Channels === other
+      raise TypeError, "other must be Notcurses::Channels, not #{Util.class_name(other)}" unless Channels === other
 
       value = Util.uint64!(Util.own_value(Channels, other), "other")
       update { |ptr| FFI.ncchannels_set_channels(ptr, value) }
@@ -420,7 +420,7 @@ module Notcurses
     # @raise [ArgumentError] if alpha is not valid or is :highcontrast
     def with_bg_alpha(alpha)
       a = Util.alpha_value(alpha)
-      raise ArgumentError, "alpha :highcontrast non è ammessa per lo sfondo" if a == FFI::NCALPHA_HIGHCONTRAST
+      raise ArgumentError, "alpha :highcontrast is not allowed for the background" if a == FFI::NCALPHA_HIGHCONTRAST
 
       update { |ptr| Util.check!(FFI.ncchannels_set_bg_alpha(ptr, a), ArgumentError, "ncchannels_set_bg_alpha") }
     end
@@ -480,7 +480,7 @@ module Notcurses
     end
 
     def channel_value(channel)
-      raise TypeError, "channel deve essere Notcurses::Channel, non #{Util.class_name(channel)}" unless Channel === channel
+      raise TypeError, "channel must be Notcurses::Channel, not #{Util.class_name(channel)}" unless Channel === channel
 
       Util.uint32!(Util.own_value(Channel, channel), "channel")
     end

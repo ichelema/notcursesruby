@@ -127,7 +127,7 @@ module Notcurses
     # @raise [ClosedError] if parent is closed
     def initialize(parent, sections:, bottom: false, header_channels: 0, section_channels: 0)
       Guard.run do
-        raise TypeError, "parent deve essere Notcurses::Plane, non #{Util.class_name(parent)}" unless Plane === parent
+        raise TypeError, "parent must be Notcurses::Plane, not #{Util.class_name(parent)}" unless Plane === parent
 
         Util.ptr_of(parent, Plane, "parent") # ClosedError before the errors of the sections (ICH-789)
         ctx = Util.context_of(parent)
@@ -402,13 +402,13 @@ module Notcurses
         si, ii = locate!(section, item)
         divider = @sections.index(nil)
         if divider && si > divider
-          raise WidgetError, "set_item_enabled: la sezione #{Util.shown(section)} viene dopo il divisore " \
-                             "(notcurses 3.0.18 andrebbe in segfault)"
+          raise WidgetError, "set_item_enabled: the section #{Util.shown(section)} comes after the divider " \
+                             "(notcurses 3.0.18 would segfault)"
         end
         sec = @sections[si]
         if sec[:items].first(ii).include?(nil)
-          raise WidgetError, "set_item_enabled: la voce #{Util.shown(item)} viene dopo un separatore " \
-                             "(notcurses 3.0.18 andrebbe in segfault)"
+          raise WidgetError, "set_item_enabled: the item #{Util.shown(item)} comes after a separator " \
+                             "(notcurses 3.0.18 would segfault)"
         end
         return self if sec[:enabled][ii] == enabled
 
@@ -489,10 +489,10 @@ module Notcurses
         next unless width.zero?
 
         codes = piece.each_codepoint.first(4).map { |cp| format("U+%04X", cp) }.join(" ")
-        raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 scrive #{codes} come un " \
-                             "carattere di larghezza zero, in una cella propria"
+        raise ArgumentError, "#{name} = #{Util.egc_label(text)}: notcurses 3.0.18 writes #{codes} as a " \
+                             "zero-width character, in a cell of its own"
       end
-      raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" if read < text.bytesize
+      raise ArgumentError, "#{name}: notcurses does not accept #{Util.egc_label(text)}" if read < text.bytesize
     end
 
     # Column, from the start of +text+, of the piece that notcurses writes for
@@ -524,7 +524,7 @@ module Notcurses
           col += width
           off += piece.bytesize
         end
-        raise ArgumentError, "#{name}: notcurses non accetta #{Util.egc_label(text)}" unless reached == true
+        raise ArgumentError, "#{name}: notcurses does not accept #{Util.egc_label(text)}" unless reached == true
 
         col
       end
@@ -565,23 +565,23 @@ module Notcurses
     # menu.c:825-833) and ncmenu_create frees them again (menu.c:432-436). The
     # process terminates (ICH-640).
     def mirror_sections(parent, sections)
-      raise TypeError, "sections deve essere un Array, non #{Util.class_name(sections)}" unless Array === sections
+      raise TypeError, "sections must be an Array, not #{Util.class_name(sections)}" unless Array === sections
 
       # core copy: the methods of a subclass of Array or Hash are user code (ICH-789)
       sections = Util.array!(sections, "sections")
-      raise ArgumentError, "sections deve avere almeno una sezione" if sections.empty?
-      raise ArgumentError, "sections ammette al massimo un divisore :right" if sections.count { |s| :right.equal?(s) } > 1
+      raise ArgumentError, "sections must have at least one section" if sections.empty?
+      raise ArgumentError, "sections allows at most one :right divider" if sections.count { |s| :right.equal?(s) } > 1
       if sections.size == 1 && :right.equal?(sections[0])
-        raise ArgumentError, "il divisore :right non può essere l'unica sezione"
+        raise ArgumentError, "the :right divider cannot be the only section"
       end
 
       # each section after the divider gets xoff = -(columns + 2) (menu.c:207-208): write_header writes the second one
       # from dimx - 2, and a name that is only partly written is an error (menu.c:316-336, notcurses.h:2283-2285)
       divider = sections.index { |s| :right.equal?(s) }
       if divider && sections.size - divider > 2
-        raise ArgumentError, "sections ammette una sola sezione dopo il divisore :right, non " \
-                             "#{sections.size - divider - 1}: notcurses 3.0.18 scrive le altre sopra il bordo " \
-                             "destro della barra"
+        raise ArgumentError, "sections allows only one section after the :right divider, not " \
+                             "#{sections.size - divider - 1}: notcurses 3.0.18 writes the others over the right " \
+                             "edge of the bar"
       end
 
       xoff = 2
@@ -594,27 +594,27 @@ module Notcurses
         end
 
         where = "sections[#{si}]"
-        raise TypeError, "#{where} deve essere un Hash o :right, non #{Util.shown(sec)}" unless Hash === sec
+        raise TypeError, "#{where} must be a Hash or :right, not #{Util.shown(sec)}" unless Hash === sec
 
         sec = Util.hash!(sec, where)
         extra = sec.keys.reject { |k| Symbol === k && (k == :name || k == :items || k == :shortcut) }
         unless extra.empty?
-          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+          raise ArgumentError, "#{where}: unknown keys [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
         end
         name_at = "#{where}[:name]"
         name = text!(sec[:name], name_at)
         bytes += name.bytesize
         if bytes > SECTION_NAMES_MAX_BYTES
-          raise ArgumentError, "sections: i nomi delle sezioni occupano più di #{SECTION_NAMES_MAX_BYTES} byte in " \
-                               "tutto (#{name_at} porta il totale a #{bytes})"
+          raise ArgumentError, "sections: the section names take more than #{SECTION_NAMES_MAX_BYTES} bytes in " \
+                               "total (#{name_at} brings the total to #{bytes})"
         end
         # a zero-width piece takes a cell (notcurses.c:1957) that ncstrwidth does not count: the name of a section on
         # the right goes past the edge. check_zero_width! measures the whole name, as the C code writes it
         check_name!(parent, name, name_at)
         items = sec[:items]
-        raise TypeError, "#{where}[:items] deve essere un Array, non #{Util.class_name(items)}" unless Array === items
+        raise TypeError, "#{where}[:items] must be an Array, not #{Util.class_name(items)}" unless Array === items
         items = Util.array!(items, "#{where}[:items]")
-        raise ArgumentError, "#{where} deve avere almeno una voce che non sia un separatore" if items.compact.empty?
+        raise ArgumentError, "#{where} must have at least one item that is not a separator" if items.compact.empty?
 
         entries = items.each_with_index.map { |it, ii| mirror_item(name, it, "#{where}[:items][#{ii}]") }
         cols = FFI.ncstrwidth(name, nil, nil)
@@ -655,10 +655,10 @@ module Notcurses
       col = piece_column(parent, name, byte, where)
       return if col == by_codepoint
 
-      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 cerca la scorciatoia nel nome per " \
-                           "codepoint e sottolineerebbe la colonna #{by_codepoint} del nome, ma #{char.inspect} è " \
-                           "nella colonna #{col}: togli la scorciatoia della sezione (shortcut: nil) o scegli una " \
-                           "lettera che il nome non contiene, né maiuscola né minuscola"
+      raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 looks for the shortcut in the name by " \
+                           "codepoint and would underline column #{by_codepoint} of the name, but #{char.inspect} is " \
+                           "in column #{col}: remove the shortcut of the section (shortcut: nil) or choose a " \
+                           "letter that the name does not contain, in upper or lower case"
     end
 
     # First character of the name that is equal to the letter according to
@@ -731,11 +731,11 @@ module Notcurses
         item = Util.hash!(item, where)
         extra = item.keys.reject { |k| Symbol === k && (k == :desc || k == :shortcut) }
         unless extra.empty?
-          raise ArgumentError, "#{where}: chiavi sconosciute [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
+          raise ArgumentError, "#{where}: unknown keys [#{extra.map { |k| Util.shown(k) }.join(", ")}]"
         end
 
         Item.new(section, text!(item[:desc], "#{where}[:desc]"), shortcut!(item[:shortcut], "#{where}[:shortcut]", item: true))
-      else raise TypeError, "#{where} deve essere una String, un Hash o nil (separatore), non #{Util.class_name(item)}"
+      else raise TypeError, "#{where} must be a String, a Hash or nil (separator), not #{Util.class_name(item)}"
       end
     end
 
@@ -744,13 +744,13 @@ module Notcurses
     # or CapsLock, evtype :press, y = x = ypx = xpx = 0 (Input.synthesize).
     def shortcut!(input, where, item:)
       return nil if NilClass === input
-      raise TypeError, "#{where} deve essere Notcurses::Input o nil, non #{Util.class_name(input)}" unless Input === input
+      raise TypeError, "#{where} must be Notcurses::Input or nil, not #{Util.class_name(input)}" unless Input === input
 
       id = input.id
-      raise ArgumentError, "#{where}: un Input con id 0 non è una scorciatoia (usa nil)" if id.zero?
+      raise ArgumentError, "#{where}: an Input with id 0 is not a shortcut (use nil)" if id.zero?
       if item && !(id.between?(0x20, 0x7ff) && !id.between?(0x7f, 0x9f))
-        raise ArgumentError, "#{where}: la scorciatoia di una voce deve essere un carattere stampabile sotto U+0800 " \
-                             "(notcurses 3.0.18 scrive oltre il buffer della descrizione), non #{format("0x%x", id)}"
+        raise ArgumentError, "#{where}: the shortcut of an item must be a printable character below U+0800 " \
+                             "(notcurses 3.0.18 writes past the buffer of the description), not #{format("0x%x", id)}"
       end
       modifiers = input.modifiers
       upcase = modifiers.anybits?(FFI::NCKEY_MOD_CTRL | FFI::NCKEY_MOD_SHIFT | FFI::NCKEY_MOD_CAPSLOCK)
@@ -825,10 +825,10 @@ module Notcurses
       name = Util.string!(section, "section")
       desc = Util.string!(item, "item")
       si = @sections.index { |sec| sec && sec[:name] == name }
-      raise ArgumentError, "sezione #{Util.shown(section)} inesistente" if si.nil?
+      raise ArgumentError, "the section #{Util.shown(section)} does not exist" if si.nil?
 
       ii = @sections[si][:items].index { |entry| entry&.desc == desc }
-      raise ArgumentError, "voce #{Util.shown(item)} inesistente nella sezione #{Util.shown(section)}" if ii.nil?
+      raise ArgumentError, "the item #{Util.shown(item)} does not exist in the section #{Util.shown(section)}" if ii.nil?
 
       [si, ii]
     end

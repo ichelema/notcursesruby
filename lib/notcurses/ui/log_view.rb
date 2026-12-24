@@ -95,7 +95,7 @@ module Notcurses
       # @raise [ClosedError] if the component is closed
       def append(data)
         to_ptr
-        raise TypeError, "data deve essere String, non #{data.class}" unless data.is_a?(String)
+        raise TypeError, "data must be String, not #{data.class}" unless data.is_a?(String)
 
         parts = (@partial + data.b).split("\n", -1)
         partial = parts.pop || "".b # "".split("\n", -1) is []

@@ -129,7 +129,7 @@ module Notcurses
       max_channels: 0, min_channels: 0, legend_style: 0, label_ticks: false,
       exponential: false, no_degrade: false, detect_max_only: false, print_sample: false)
       Guard.run do
-        raise ArgumentError, "type = #{Util.shown(type)} non valido: usa :uint64 o :double" unless TYPES.include?(type)
+        raise ArgumentError, "type = #{Util.shown(type)} is not valid: use :uint64 or :double" unless TYPES.include?(type)
 
         @double = type == :double
         @min = value!(min, "min")
@@ -155,7 +155,7 @@ module Notcurses
         cols = FFI.ncplane_dim_x(Util.ptr_of(plane, Plane, "plane"))
         if @label_ticks && cols <= FFI::NCPREFIXCOLUMNS
           raise WidgetError,
-            "label_ticks: richiede un piano di almeno #{FFI::NCPREFIXCOLUMNS + 1} colonne (ne ha #{cols})"
+            "label_ticks: requires a plane of at least #{FFI::NCPREFIXCOLUMNS + 1} columns (it has #{cols})"
         end
 
         @blitter = resolve_blitter(ctx, plane, requested, no_degrade)
@@ -174,7 +174,7 @@ module Notcurses
           plane_destroyed_on_failure!(plane) # "takes ownership of n on all paths" (plot.c:677)
           ctx.raise_callback_errors!
           what = @double ? "ncdplot_create" : "ncuplot_create"
-          raise WidgetError, "#{what} ha restituito NULL (il piano è stato distrutto)"
+          raise WidgetError, "#{what} returned NULL (the plane has been destroyed)"
         end
 
         # window in user coordinates (newest) and in those of the C code (newest_c): user x = C x + base
@@ -270,7 +270,7 @@ module Notcurses
 
         if x <= @newest
           total = read_sample(ptr, xc) + value
-          raise ArgumentError, "add_sample: la somma #{total} esce dal tipo #{type}" unless valid_value?(total)
+          raise ArgumentError, "add_sample: the sum #{total} does not fit in the type #{type}" unless valid_value?(total)
         end
         rc = @double ? FFI.ncdplot_add_sample(ptr, xc, value) : FFI.ncuplot_add_sample(ptr, xc, value)
         advance!(x, xc, base)
@@ -357,11 +357,11 @@ module Notcurses
     # Rules of +create_*+ (plot.c:447-462), checked before the plane is touched.
     def check_domain!(detect_max_only)
       if @min == @max && !@min.zero?
-        raise ArgumentError, "min == max (#{@min}) vale solo per 0, il dominio automatico"
+        raise ArgumentError, "min == max (#{@min}) is valid only for 0, the automatic domain"
       end
       raise ArgumentError, "max (#{@max}) < min (#{@min})" if @max < @min
       if Util.bool!(detect_max_only, "detect_max_only") && @min != @max
-        raise ArgumentError, "detect_max_only: richiede il dominio automatico (min: 0, max: 0)"
+        raise ArgumentError, "detect_max_only: requires the automatic domain (min: 0, max: 0)"
       end
 
       @fixed = @min != @max
@@ -370,7 +370,7 @@ module Notcurses
     # Title without control characters (the C code writes it with printf).
     def title!(title)
       text = Util.string!(title, "title")
-      raise ArgumentError, "title = #{Util.shown(title)} contiene caratteri di controllo" if text.match?(/\p{Cc}/)
+      raise ArgumentError, "title = #{Util.shown(title)} contains control characters" if text.match?(/\p{Cc}/)
 
       Util.widget_bytes!(text, "title")
     end
@@ -390,8 +390,8 @@ module Notcurses
         return id if available
 
         if no_degrade
-          raise WidgetError, "blitter #{Util.enum_symbol(Util::BLITTERS, id).inspect} non disponibile " \
-                             "su questo terminale (no_degrade: true)"
+          raise WidgetError, "blitter #{Util.enum_symbol(Util::BLITTERS, id).inspect} not available " \
+                             "on this terminal (no_degrade: true)"
         end
 
         id = fallback
@@ -440,8 +440,8 @@ module Notcurses
         cols = FFI.ncplane_dim_x(Util.ptr_of(@plane, Plane, "plane"))
         return if cols > FFI::NCPREFIXCOLUMNS
 
-        raise WidgetError, "il piano del grafico ha #{cols} colonne: con label_ticks ne servono almeno " \
-                           "#{FFI::NCPREFIXCOLUMNS + 1} (il C scriverebbe fuori dal piano)"
+        raise WidgetError, "the plane of the plot has #{cols} columns: with label_ticks it needs at least " \
+                           "#{FFI::NCPREFIXCOLUMNS + 1} (the C code would write outside the plane)"
       end
     end
 
@@ -460,7 +460,7 @@ module Notcurses
           base = @base
           xc = x - base
         end
-        raise ArgumentError, "x = #{x}: la finestra del grafico non può avanzare oltre" if xc > Util::INT64.max
+        raise ArgumentError, "x = #{x}: the window of the plot cannot advance further" if xc > Util::INT64.max
 
         [xc, base]
       elsif x > @newest - @slot_count
@@ -487,7 +487,7 @@ module Notcurses
         buf = ::FFI::MemoryPointer.new(:uint64)
         rc = FFI.ncuplot_sample(ptr, xc, buf)
       end
-      raise WidgetError, "finestra del grafico non coerente con il C (x C = #{xc})" unless rc.zero?
+      raise WidgetError, "the window of the plot does not match the C code (C x = #{xc})" unless rc.zero?
 
       @double ? buf.read_double : buf.read_uint64
     end
@@ -500,7 +500,7 @@ module Notcurses
       value = read_sample(ptr, xc)
       return false if @fixed && (value < @min || value > @max)
 
-      raise WidgetError, "#{what}: ridisegno del grafico fallito (#{rc})"
+      raise WidgetError, "#{what}: redrawing the plot failed (#{rc})"
     end
   end
 end

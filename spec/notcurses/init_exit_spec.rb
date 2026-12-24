@@ -10,11 +10,11 @@ require "pty"
 # ICH-576: the parts of the exit with an init stuck in the C code that run in
 # the rspec process. The integration spec (spec/integration/pty_spec.rb) tests
 # them in a child process, which SimpleCov does not count.
-RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
+RSpec.describe "Exit with an init stuck in the C code (ICH-576)" do
   let(:util) { Notcurses::Util }
 
-  describe "save_init_tty e restore_init_tty" do
-    it "salvano il termios del tty dell'output e lo rimettono, dopo le sequenze" do
+  describe "save_init_tty and restore_init_tty" do
+    it "save the termios of the output tty and put it back, after the sequences" do
       master, slave = PTY.open
       tty = util.save_init_tty(slave.path, "\e[<u")
       expect(tty).not_to be_nil
@@ -29,7 +29,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
       [master, slave].each { |io| io&.close }
     end
 
-    it "senza un tty restituisce nil, e restore_init_tty e close_init_tty non fanno nulla" do
+    it "without a tty it returns nil, and restore_init_tty and close_init_tty do nothing" do
       allow(File).to receive(:open).and_call_original
       allow(File).to receive(:open).with("/dev/tty", any_args).and_raise(Errno::ENXIO)
       tty = util.save_init_tty(File::NULL, "")
@@ -41,13 +41,13 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
 
   # rubocop:disable ThreadSafety/NewThread -- fake init threads
   describe "watch_init" do
-    it "con un init già finito non avvia il thread di controllo" do
+    it "with an init that has already finished it does not start the watchdog thread" do
       pending_init = util::PendingInit.new(Thread.new {}.tap(&:join))
       expect(util.watch_init(pending_init, nil)).to be_nil
       expect(util.watch_init(nil, nil)).to be_nil
     end
 
-    it "con l'init ancora fermo dopo la scadenza ripristina il terminale e chiude il processo con l'errore" do
+    it "with the init still stuck after the deadline it restores the terminal and ends the process with the error" do
       stuck = Queue.new
       init = Thread.new { stuck.pop }
       pending_init = util::PendingInit.new(init, util.monotonic - 2, :tty)
@@ -60,7 +60,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
       init&.join
     end
 
-    it "se l'init finisce prima della scadenza non chiude il processo" do
+    it "does not end the process if the init finishes before the deadline" do
       stuck = Queue.new
       init = Thread.new { stuck.pop }
       pending_init = util::PendingInit.new(init, util.monotonic + 5, nil)
@@ -82,11 +82,11 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
 
     def exit_status(error) = catch(:exited) { util.force_exit(error) }
 
-    it "senza errore esce con 0, con una SystemExit con il suo stato" do
+    it "without an error it exits with 0, with a SystemExit it exits with its status" do
       expect([exit_status(nil), exit_status(SystemExit.new(3))]).to eq([0, 3])
     end
 
-    it "con una SignalException rimette il default del segnale e lo manda al processo; Interrupt va su stderr" do
+    it "with a SignalException it restores the default of the signal and sends the signal to the process; Interrupt goes to stderr" do
       status = nil
       expect { status = exit_status(Interrupt.new) }.to output(/Interrupt/).to_stderr
       expect(Signal).to have_received(:trap).with(Signal.list["INT"], "SYSTEM_DEFAULT")
@@ -95,7 +95,7 @@ RSpec.describe "Uscita con un init fermo nel C (ICH-576)" do
       expect { exit_status(SignalException.new("TERM")) }.not_to output.to_stderr
     end
 
-    it "con un'altra eccezione scrive il messaggio su stderr ed esce con 1" do
+    it "with another exception it writes the message to stderr and exits with 1" do
       status = nil
       expect { status = exit_status(RuntimeError.new("boom")) }.to output(/boom/).to_stderr
       expect(status).to eq(1)

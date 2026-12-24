@@ -12,7 +12,7 @@ require "rbconfig"
 # the rspec process and writes the answers in pieces; the child opens the
 # context and writes to its stdout the keys received, up to the "z" that the
 # terminal sends last.
-RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pty)", if: RUBY_PLATFORM.include?("linux") do
+RSpec.describe "Terminal answers split during the init (integration, pty)", if: RUBY_PLATFORM.include?("linux") do
   def prelude = <<~'RUBY'
     require "notcurses"
     $stdout.sync = true
@@ -113,13 +113,13 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
   # A child that opens the context, writes the keys received and closes: expects the exit with 0 and only the given
   # keys.
   def expect_keys(expected, answers, typed: ["z"], klass: "Context")
-    lines, status, = run_child(<<~RUBY, answers, on: {"aperto" => typed}, klass:)
+    lines, status, = run_child(<<~RUBY, answers, on: {"open" => typed}, klass:)
       nc = open_nc
-      puts "aperto"
+      puts "open"
       puts keys(nc)
       nc.close
     RUBY
-    expect(lines).to eq(["aperto", expected])
+    expect(lines).to eq(["open", expected])
     expect(status&.exitstatus).to eq(0)
   end
 
@@ -127,60 +127,60 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
 
   %w[Context Direct].each do |klass|
     describe klass do
-      it "una risposta spezzata a metà non arriva come tasti (prima: Esc e ]4;182;rgb:d7d7/afaf/d7d7)" do
+      it "an answer split in half does not arrive as keys (before: Esc and ]4;182;rgb:d7d7/afaf/d7d7)" do
         expect_keys("z", replies(*split(15)), klass:)
       end
 
-      it "una risposta con il solo terminatore nella seconda lettura non ferma il processo (prima: assert di in.c:2229)" do
+      it "an answer with only the terminator in the second read does not stop the process (before: assert of in.c:2229)" do
         expect_keys("z", replies(*split(-2), gap), klass:)
       end
 
-      it "con la risposta a DA1 spezzata l'init torna (prima: restava fermo per sempre)" do
+      it "with the answer to DA1 split the init returns (before: it hung forever)" do
         expect_keys("z", [whole.join.delete_suffix("2;22c"), gap, "2;22c"], klass:)
       end
 
-      it "con reassemble_replies: false resta il difetto di prima: tasti mai premuti, l'assert di in.c:2229 o l'init fermo" do
-        lines, status, = run_child(<<~RUBY, replies(*split(15, 0.2)), on: {"aperto" => ["z"]}, klass:, timeout: 10)
+      it "with reassemble_replies: false the old defect stays: keys never pressed, the assert of in.c:2229 or the init stuck" do
+        lines, status, = run_child(<<~RUBY, replies(*split(15, 0.2)), on: {"open" => ["z"]}, klass:, timeout: 10)
           nc = open_nc(reassemble_replies: false)
-          puts "aperto"
+          puts "open"
           puts keys(nc)
         RUBY
-        result = status ? lines.join("\n") : "fermo #{lines}"
-        expect(result).to match(%r{\Aaperto\n<Esc>\]4;182;rgb:d7d7/afaf/d7d7z\z|in\.c:2229|\Afermo \[\]\z})
+        result = status ? lines.join("\n") : "stuck #{lines}"
+        expect(result).to match(%r{\Aopen\n<Esc>\]4;182;rgb:d7d7/afaf/d7d7z\z|in\.c:2229|\Astuck \[\]\z})
       end
 
-      it "il primo tasto arriva anche se il processo ha fatto fork, con o senza close nel figlio" do
-        lines, status, = run_child(<<~RUBY, whole, on: {"pronto" => ["abz"]}, klass:)
+      it "the first key arrives even if the process has forked, with or without a close in the child" do
+        lines, status, = run_child(<<~RUBY, whole, on: {"ready" => ["abz"]}, klass:)
           nc = open_nc
           closed = fork { nc.close }
           Process.wait(closed)
           alive = fork { sleep } # keeps the copies of the fds open
-          puts "pronto"
+          puts "ready"
           puts keys(nc)
           Process.kill(:KILL, alive)
           nc.close
         RUBY
-        expect([lines, status&.exitstatus]).to eq([["pronto", "abz"], 0])
+        expect([lines, status&.exitstatus]).to eq([["ready", "abz"], 0])
       end
 
       # The notcurses thread, woken by the first key, may find the terminal already empty: something must remain to wake
       # it for the next key. The thread that computes delays the wake-up, so usually the child reads first.
-      it "i tasti arrivano anche se il primo lo ha letto un processo figlio" do
-        lines, status, = run_child(<<~RUBY, whole, on: {"figlio" => [0.2, "a"], "aperto" => ["z"]}, klass:)
+      it "the keys arrive even if a child process has read the first one" do
+        lines, status, = run_child(<<~RUBY, whole, on: {"child" => [0.2, "a"], "open" => ["z"]}, klass:)
           nc = open_nc
           busy = Thread.new { loop { 1 + 1 } }
-          puts "figlio"
+          puts "child"
           system(RbConfig.ruby, "-e", 'IO.select([$stdin], nil, nil, 1); puts $stdin.read_nonblock(1, exception: false)')
           busy.kill
-          puts "aperto"
+          puts "open"
           puts keys(nc)
           nc.close
         RUBY
-        expect(lines).to eq(%w[figlio a aperto z]).or eq(%w[figlio wait_readable aperto az])
+        expect(lines).to eq(%w[child a open z]).or eq(%w[child wait_readable open az])
         expect(status&.exitstatus).to eq(0)
       end
 
-      it "dopo close non restano né fd né thread, e il fd 0 ha i flag di prima" do
+      it "after close no fd and no thread is left, and fd 0 has its previous flags" do
         lines, status, = run_child(<<~RUBY, whole, klass:)
           def state(fd) = [fd.close_on_exec?, fd.nonblock?, File.readlink("/proc/self/fd/0")]
           fd0 = IO.for_fd(0, autoclose: false)
@@ -200,23 +200,23 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
 
       # An at_exit hook registered before the require runs after the one of the wrapper, which no longer sees the
       # context: this is the case of minitest/autorun, which runs the tests in its hook.
-      it "un contesto aperto dopo l'hook at_exit del wrapper, e lasciato aperto, non ferma l'uscita" do
-        lines, status, = run_child("puts 'fine'", whole, before: "at_exit { $nc = open_nc; puts 'aperto' }\n", klass:, timeout: 10)
-        expect([lines, status&.exitstatus]).to eq([%w[fine aperto], 0])
+      it "a context opened after the at_exit hook of the wrapper, and left open, does not stop the exit" do
+        lines, status, = run_child("puts 'fine'", whole, before: "at_exit { $nc = open_nc; puts 'open' }\n", klass:, timeout: 10)
+        expect([lines, status&.exitstatus]).to eq([%w[fine open], 0])
       end
 
-      it "un init che finisce in un altro thread dopo l'hook at_exit del wrapper non ferma l'uscita" do
-        lines, status, = run_child(<<~RUBY, [0.5, *whole], before: "at_exit { sleep 0.01 until $nc; puts 'aperto' }\n", klass:, timeout: 10)
+      it "an init that finishes in another thread after the at_exit hook of the wrapper does not stop the exit" do
+        lines, status, = run_child(<<~RUBY, [0.5, *whole], before: "at_exit { sleep 0.01 until $nc; puts 'open' }\n", klass:, timeout: 10)
           Thread.new { $nc = open_nc }
           sleep 0.2
           exit 7
         RUBY
-        expect([lines, status&.exitstatus]).to eq([["aperto"], 7])
+        expect([lines, status&.exitstatus]).to eq([["open"], 7])
       end
     end
   end
 
-  it "la coda di una risposta arriva da sola 200 volte: nessun tasto e nessun blocco" do
+  it "the tail of an answer arrives alone 200 times: no key and no hang" do
     lines, status, = run_child(<<~RUBY, replies(*split(-2), gap), timeout: 60)
       wrong = 200.times.count do
         nc = open_nc
@@ -229,40 +229,40 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
     expect([lines, status&.exitstatus]).to eq([["0"], 0])
   end
 
-  it "le risposte tagliate ogni 7 byte non arrivano come tasti" do
+  it "answers cut every 7 bytes do not arrive as keys" do
     pieces = whole.join.scan(/.{1,7}/m).flat_map { |piece| [piece, 0.0002] }
     expect_keys("z", pieces)
   end
 
-  it "l'Esc e i tasti premuti durante l'init arrivano, e così quelli premuti dopo" do
+  it "the Esc and the keys pressed during the init arrive, and so do the ones pressed afterwards" do
     expect_keys("<Esc>q<Esc>xz", replies(gap, "\e", 0.2, "q", gap, color(182)), typed: ["\e", 0.2, "xz"])
   end
 
-  it "i tasti battuti appena finiscono le risposte arrivano tutti, in ordine" do
+  it "the keys typed right after the end of the answers all arrive, in order" do
     expect_keys("abcdefz", [*whole, "ab", 0.001, "cd", 0.001, "efz"], typed: [])
   end
 
-  it "con drain_input: true una risposta spezzata non ferma né l'init né il processo" do
+  it "with drain_input: true a split answer stops neither the init nor the process" do
     answers = [*replies(*split(-2), gap)[0..-2], "#{colors(183...256)}\e[?6", gap, "2;22c"]
     lines, status, = run_child("open_nc(drain_input: true).close\nputs 'fine'", answers)
     expect([lines, status&.exitstatus]).to eq([["fine"], 0])
   end
 
-  it "Thread#kill degli altri thread, durante o dopo l'init, non ferma l'input" do
+  it "Thread#kill of the other threads, during or after the init, does not stop the input" do
     %w[0.1 0.6].each do |delay|
-      lines, status, = run_child(<<~RUBY, [0.3, *whole], on: {"aperto" => [0.6, "abz"]})
+      lines, status, = run_child(<<~RUBY, [0.3, *whole], on: {"open" => [0.6, "abz"]})
         main = Thread.main
         Thread.new { sleep #{delay}; (Thread.list - [main, Thread.current]).each(&:kill) }
         nc = open_nc
-        puts "aperto"
+        puts "open"
         puts keys(nc)
         nc.close
       RUBY
-      expect([lines, status&.exitstatus]).to eq([["aperto", "abz"], 0])
+      expect([lines, status&.exitstatus]).to eq([["open", "abz"], 0])
     end
   end
 
-  it "exit con l'init in corso in un altro thread aspetta le risposte e ripristina il terminale" do
+  it "exit with the init in progress in another thread waits for the answers and restores the terminal" do
     lines, status, screen, seconds = run_child(<<~RUBY, [0.5, *whole])
       Thread.new { open_nc }
       sleep 0.2
@@ -273,18 +273,18 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
     expect(seconds).to be < 2.4
   end
 
-  it "con lo stop rinviato all'uscita (un Fiber sospeso dentro un'operazione, ICH-541) il processo esce" do
+  it "with the stop still deferred at exit (a Fiber suspended inside an operation, ICH-541) the process exits" do
     lines, status, = run_child(<<~RUBY, whole)
       nc = open_nc
       inside = Fiber.new { Notcurses::Guard.run { Fiber.yield } }
       inside.resume
       nc.close
-      puts "chiuso"
+      puts "closed"
     RUBY
-    expect([lines, status&.exitstatus]).to eq([["chiuso"], 0])
+    expect([lines, status&.exitstatus]).to eq([["closed"], 0])
   end
 
-  it "close da un gestore trap, prima del primo tasto e due volte, chiude tutto" do
+  it "close from a trap handler, before the first key and twice, closes everything" do
     lines, status, = run_child(<<~RUBY, whole)
       nc = open_nc
       trap("USR1") { nc.close; nc.close }
@@ -296,8 +296,8 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
     expect([lines, status&.exitstatus]).to eq([["0", "nil"], 0])
   end
 
-  it "un init fallito non lascia fd né thread, e il contesto dopo si apre e legge i tasti" do
-    lines, status, = run_child(<<~RUBY, whole, on: {"aperto" => ["z"]})
+  it "a failed init leaves no fd and no thread, and the next context opens and reads the keys" do
+    lines, status, = run_child(<<~RUBY, whole, on: {"open" => ["z"]})
       open_nc.close
       before = [fds, IO.for_fd(0, autoclose: false).nonblock?]
       begin
@@ -306,23 +306,23 @@ RSpec.describe "Risposte del terminale spezzate durante l'init (integrazione, pt
         p before == [fds, IO.for_fd(0, autoclose: false).nonblock?], relay_threads
       end
       nc = open_nc
-      puts "aperto"
+      puts "open"
       puts keys(nc)
       nc.close
     RUBY
-    expect([lines, status&.exitstatus]).to eq([%w[true 0 aperto z], 0])
+    expect([lines, status&.exitstatus]).to eq([%w[true 0 open z], 0])
   end
 
-  it "un thread Ruby che calcola rallenta l'init ma non lo ferma" do
-    lines, status, _screen, seconds = run_child(<<~RUBY, whole, on: {"aperto" => ["z"]})
+  it "a Ruby thread that computes slows the init down but does not stop it" do
+    lines, status, _screen, seconds = run_child(<<~RUBY, whole, on: {"open" => ["z"]})
       Thread.new { loop { 1 + 1 } }
       nc = open_nc
-      puts "aperto"
+      puts "open"
       puts keys(nc)
       nc.close
       exit!(0)
     RUBY
-    expect([lines, status&.exitstatus]).to eq([%w[aperto z], 0])
+    expect([lines, status&.exitstatus]).to eq([%w[open z], 0])
     expect(seconds).to be < 10
   end
 end

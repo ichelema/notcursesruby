@@ -37,7 +37,7 @@ jobs:
           ruby-version: "4.0.9"
           bundler-cache: true
 
-      - name: Genera il sito
+      - name: Generate the site
         env:
           REF: ${{ github.ref_name }}
         run: bundle exec ruby site/build.rb "$REF"

@@ -39,7 +39,7 @@ module Notcurses
     def initialize(context)
       Guard.run do
         raw = FFI.ncpalette_new(Util.ptr_of(context, Context, "context"))
-        raise ContextError, "ncpalette_new ha restituito NULL" if raw.null?
+        raise ContextError, "ncpalette_new returned NULL" if raw.null?
 
         @context = context
         @ptr = ::FFI::AutoPointer.new(raw.to_ptr, RELEASER)

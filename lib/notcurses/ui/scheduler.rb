@@ -250,8 +250,8 @@ module Notcurses
       # @raise [Error] from the thread of the loop, when the loop cannot run
       def fiber_interrupt(fiber, exception)
         if Thread.current.equal?(@thread) && (Fiber.current.blocking? || !@transferring)
-          raise Error, "IO#close: un task (Fiber.schedule) attende su questo IO, e close da un handler bloccherebbe " \
-                       "il ciclo: chiudi l'IO da un altro task o da un altro thread"
+          raise Error, "IO#close: a task (Fiber.schedule) is waiting on this IO, and close from a handler would block " \
+                       "the loop: close the IO from another task or from another thread"
         end
 
         @interrupts.push([fiber, exception])

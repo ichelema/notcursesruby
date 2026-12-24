@@ -19,7 +19,7 @@ RSpec.describe Notcurses::Subprocess do
   def wait_until(seconds = 5)
     deadline = now + seconds
     until yield
-      raise "condizione non raggiunta in tempo" if now > deadline
+      raise "condition not reached in time" if now > deadline
 
       sleep 0.01
     end
@@ -44,14 +44,14 @@ RSpec.describe Notcurses::Subprocess do
     [out, status, sub]
   end
 
-  describe "con un contesto condiviso" do
-    include_context "con un contesto notcurses"
+  describe "with a shared context" do
+    include_context "with a notcurses context"
 
     let(:plane) { nc.stdplane.create_child(rows: 5, cols: 40) }
 
     after { plane.close }
 
-    it "esegue il programma, passa stdout e stderr al blocco e lo stato a on_done:" do
+    it "runs the program, passes stdout and stderr to the block and the status to on_done:" do
       before = open_fds
       events = Queue.new
       sub = described_class.new(plane, "sh", "-c", "echo ciao; echo errore >&2; exit 3",
@@ -85,7 +85,7 @@ RSpec.describe Notcurses::Subprocess do
       expect(plane.contents(rows: 1)).to start_with("ciao")
     end
 
-    it "il figlio legge da /dev/null, non dallo stdin del processo, e non eredita altri fd" do
+    it "the child reads from /dev/null, not from the stdin of the process, and does not inherit other fds" do
       # the specs run with stdin on /dev/null: the check is on the options passed to spawn
       allow(Process).to receive(:spawn).and_call_original
       expect(Process).to receive(:spawn)
@@ -104,7 +104,7 @@ RSpec.describe Notcurses::Subprocess do
       sub.close
     end
 
-    it "path: cerca nel PATH (execvp) oppure usa il percorso (execv)" do
+    it "path: searches the PATH (execvp) or uses the path (execv)" do
       out, status, sub = run_command(plane, "echo", "a b", "$HOME") # no shell
       expect([out, status.exitstatus]).to eq(["a b $HOME\n", 0])
       sub.close
@@ -115,23 +115,23 @@ RSpec.describe Notcurses::Subprocess do
       expect { described_class.new(plane, "echo", path: false) { nil } }.to raise_error(Errno::ENOENT)
     end
 
-    it "env: è l'unico ambiente del figlio (come execvpe)" do
+    it "env: is the only environment of the child (like execvpe)" do
       env = ENV.fetch("PATH").split(":").map { |dir| File.join(dir, "env") }.find { |f| File.executable?(f) }
       out, status, sub = run_command(plane, env, env: {"V" => "42"})
       expect([out, status.exitstatus]).to eq(["V=42\n", 0])
       sub.close
     end
 
-    it "un exec fallito solleva subito e non lascia fd aperti" do
+    it "a failed exec raises at once and leaves no open fds" do
       before = open_fds
       expect { described_class.new(plane, "/percorso/inesistente") { nil } }.to raise_error(Errno::ENOENT)
       expect(open_fds).to eq(before)
       expect(plane).not_to be_scrolling # like the C code: the plane is touched only after the start
     end
 
-    it "valida gli argomenti prima di avviare il processo" do
-      expect { described_class.new(plane, "true") }.to raise_error(ArgumentError, /blocco/)
-      expect { described_class.new(plane, "") { nil } }.to raise_error(ArgumentError, /vuoto/)
+    it "validates the arguments before it starts the process" do
+      expect { described_class.new(plane, "true") }.to raise_error(ArgumentError, /block/)
+      expect { described_class.new(plane, "") { nil } }.to raise_error(ArgumentError, /empty/)
       expect { described_class.new(plane, :true) { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, "echo", 1) { nil } }.to raise_error(TypeError)
       expect { described_class.new(plane, "echo", "a\0b") { nil } }.to raise_error(ArgumentError)
@@ -148,25 +148,25 @@ RSpec.describe Notcurses::Subprocess do
 
     # ICH-789: plane.is_a?(Plane), env.nil?/env.is_a?(Hash), key.inspect are code of the argument; the pointer of the
     # plane is read with Util.ptr_of, and the Hash of env is copied with Util.hash!.
-    it "rifiuta plane, env e chiavi di env ospiti senza chiamarne i metodi" do
+    it "rejects hostile plane, env and env keys without calling their methods" do
       liar = NcHelpers::Hostile.new(is_a?: true, nil?: true)
       expect { described_class.new(liar, "true") { nil } }
-        .to raise_error(TypeError, "plane deve essere Notcurses::Plane, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "plane must be Notcurses::Plane, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty
       expect { described_class.new(plane, "true", env: liar) { nil } }
-        .to raise_error(TypeError, "env deve essere Hash, non NcHelpers::Hostile")
+        .to raise_error(TypeError, "env must be Hash, not NcHelpers::Hostile")
       expect(liar.calls).to be_empty
       key = +"A=B"
       key.instance_variable_set(:@seen, [])
       key.singleton_class.module_eval("def inspect\n  @seen << :inspect\n  super\nend", __FILE__, __LINE__)
       expect { described_class.new(plane, "true", env: {key => "1"}) { nil } }
-        .to raise_error(ArgumentError, 'nome di env "A=B" non valido (vuoto o con "=")')
+        .to raise_error(ArgumentError, 'env name "A=B" is not valid (empty, or with "=")')
       expect(key.instance_variable_get(:@seen)).to be_empty
     end
 
-    it "env: copia un Hash dell'utente senza chiamarne to_h" do
+    it "env: copies a Hash of the user without calling its to_h" do
       env_class = Class.new(Hash) do
-        def to_h(*) = raise("to_h dell'utente")
+        def to_h(*) = raise("user to_h")
       end
       env = env_class.new.update("V" => "1")
       sub = described_class.new(plane, "true", env: env) { nil }
@@ -175,7 +175,7 @@ RSpec.describe Notcurses::Subprocess do
 
     # ICH-789: Subprocess goes through FdPlane#start!, which enabled scrolling with plane.scrolling = true and called
     # the to_ptr (and closed?) redefined on the received plane; now the C call uses the pointer of Util.ptr_of.
-    it "new non chiama to_ptr né closed? ridefiniti sul piano" do
+    it "new does not call to_ptr or closed? redefined on the plane" do
       calls = []
       plane.instance_variable_set(:@user_calls, calls)
       plane.singleton_class.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
@@ -197,7 +197,7 @@ RSpec.describe Notcurses::Subprocess do
       end
     end
 
-    it "close con il figlio vivo lo uccide, lo raccoglie e chiude i fd in meno di un secondo" do
+    it "close with the child alive kills it, reaps it and closes the fds in less than a second" do
       before = open_fds
       sub = described_class.new(plane, "sleep", "30") { nil }
       pid = sub.pid
@@ -209,7 +209,7 @@ RSpec.describe Notcurses::Subprocess do
       expect(open_fds).to eq(before)
     end
 
-    it "close con yes che scrive sul piano termina in meno di un secondo (il C va in deadlock)" do
+    it "close with yes that writes on the plane finishes in less than a second (the C code deadlocks)" do
       before = open_fds
       chunks = Queue.new
       sub = described_class.new(plane, "yes") do |s, bytes|
@@ -224,7 +224,7 @@ RSpec.describe Notcurses::Subprocess do
       expect(open_fds).to eq(before)
     end
 
-    it "close dal blocco restituisce lo stato senza aspettare se stesso" do
+    it "close from the block returns the status without waiting for itself" do
       events = Queue.new
       sub = described_class.new(plane, "yes") { |s, _bytes| events << s.close }
       status = pop(events)
@@ -233,10 +233,10 @@ RSpec.describe Notcurses::Subprocess do
       expect(sub.close).to equal(status)
     end
 
-    it "un nipote che tiene aperta la pipe non blocca close" do
+    it "a grandchild that keeps the pipe open does not block close" do
       lines = Queue.new
-      sub = described_class.new(plane, "sh", "-c", "sleep 3 & echo partito") { |_s, bytes| lines << bytes }
-      expect(pop(lines)).to eq("partito\n")
+      sub = described_class.new(plane, "sh", "-c", "sleep 3 & echo started") { |_s, bytes| lines << bytes }
+      expect(pop(lines)).to eq("started\n")
       sleep 0.2
       expect(sub).not_to be_done # sh has exited, but the pipe is still open
       started = now
@@ -244,18 +244,18 @@ RSpec.describe Notcurses::Subprocess do
       expect(now - started).to be < 1
     end
 
-    it "un'eccezione nel blocco viene rilanciata da close, che uccide comunque il figlio" do
+    it "an exception in the block is raised again by close, which kills the child anyway" do
       before = open_fds
-      sub = described_class.new(plane, "yes") { raise KeyError, "nel blocco" }
+      sub = described_class.new(plane, "yes") { raise KeyError, "in the block" }
       pid = sub.pid
       wait_until { sub.done? }
-      expect { sub.close }.to raise_error(KeyError, "nel blocco")
+      expect { sub.close }.to raise_error(KeyError, "in the block")
       expect(process_exists?(pid)).to be(false)
       expect(sub.close.termsig).to eq(9)
       expect(open_fds).to eq(before)
     end
 
-    it "open con un blocco chiude il sottoprocesso alla fine" do
+    it "open with a block closes the subprocess at the end" do
       kept = nil
       result = described_class.open(plane, "sleep", "30", on_data: ->(*) {}) do |sub|
         kept = sub
@@ -266,13 +266,13 @@ RSpec.describe Notcurses::Subprocess do
       expect(process_exists?(result)).to be(false)
     end
 
-    it "close è idempotente, destroy è un alias, e dopo la chiusura i metodi sollevano ClosedError" do
+    it "close is idempotent, destroy is an alias, and after the close the methods raise ClosedError" do
       sub = described_class.new(plane, "sleep", "30") { nil }
       status = sub.destroy
       expect(status).to be_a(Process::Status)
       expect(sub.close).to equal(status)
       expect(sub).to be_closed
-      expect(sub.inspect).to include("chiuso")
+      expect(sub.inspect).to include("closed")
       expect { sub.pid }.to raise_error(Notcurses::ClosedError)
       expect { sub.done? }.to raise_error(Notcurses::ClosedError)
       expect { sub.plane }.to raise_error(Notcurses::ClosedError)
@@ -280,7 +280,7 @@ RSpec.describe Notcurses::Subprocess do
       expect(plane).not_to be_closed
     end
 
-    it "drop_planes lo chiude prima di distruggere i piani, senza blocchi" do
+    it "drop_planes closes it before it destroys the planes, without a hang" do
       sub = described_class.new(plane, "yes") { |s, bytes| s.plane.putstr(bytes) }
       pid = sub.pid
       sleep 0.05
@@ -291,14 +291,14 @@ RSpec.describe Notcurses::Subprocess do
       expect(process_exists?(pid)).to be(false)
     end
 
-    it "se l'avvio della lettura fallisce uccide e raccoglie il figlio e rilancia l'errore" do
+    it "if the start of the reading fails it kills and reaps the child and raises the error again" do
       pids = []
       allow_any_instance_of(described_class).to receive(:start!) do |sub, *|
         pids << sub.pid
-        raise "avvio fallito"
+        raise "start failed"
       end
       before = open_fds
-      expect { described_class.new(plane, "sleep", "30") { nil } }.to raise_error(RuntimeError, "avvio fallito")
+      expect { described_class.new(plane, "sleep", "30") { nil } }.to raise_error(RuntimeError, "start failed")
       expect(pids.size).to eq(1)
       expect(process_exists?(pids.first)).to be(false)
       expect(open_fds).to eq(before)
@@ -306,8 +306,8 @@ RSpec.describe Notcurses::Subprocess do
     end
   end
 
-  describe "chiusura del contesto" do
-    it "Context#close uccide e raccoglie un figlio vivo prima di notcurses_stop" do
+  describe "closing the context" do
+    it "Context#close kills and reaps a live child before notcurses_stop" do
       before = open_fds
       sub = nil
       started = nil

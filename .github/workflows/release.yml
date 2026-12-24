@@ -40,7 +40,7 @@ jobs:
           PUBLIC_CERT: ${{ vars.GEM_PUBLIC_CERT }}
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSPHRASE" ] || [ -z "$PUBLIC_CERT" ]; then
-            echo "secret GEM_SIGNING_KEY o GEM_PRIVATE_KEY_PASSPHRASE, o variabile GEM_PUBLIC_CERT, mancante" >&2
+            echo "missing secret GEM_SIGNING_KEY or GEM_PRIVATE_KEY_PASSPHRASE, or variable GEM_PUBLIC_CERT" >&2
             exit 1
           fi
           umask 077
@@ -56,7 +56,7 @@ jobs:
           ruby -e 'spec = Gem::Specification.load("notcursesruby.gemspec"); abort "tag #{ENV.fetch("GITHUB_TAG")} != v#{spec.version}" unless ENV.fetch("GITHUB_TAG") == "v#{spec.version}"'
           gem build notcursesruby.gemspec
           if ! tar -tf notcursesruby-*.gem | grep -x 'checksums.yaml.gz.sig'; then
-            echo "la gem non è firmata" >&2
+            echo "the gem is not signed" >&2
             exit 1
           fi
           gem push notcursesruby-*.gem

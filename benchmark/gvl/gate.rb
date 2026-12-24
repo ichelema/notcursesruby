@@ -63,7 +63,7 @@ module GvlGate
       next unless from
 
       waiting = trace.any? { |l| l.path == GUARD_FILE && l.base_label == "wait_gate" }
-      "#{File.basename(from.path, ".rb")}##{from.base_label} (#{waiting ? "alla porta" : thread.status})"
+      "#{File.basename(from.path, ".rb")}##{from.base_label} (#{waiting ? "at the gate" : thread.status})"
     end
   end
 

@@ -113,7 +113,7 @@ module Notcurses
       Guard.run do
         ptr = Util.ptr_of(context, Context, "context")
         st = FFI.notcurses_stats_alloc(ptr)
-        raise ContextError, "notcurses_stats_alloc ha restituito NULL" if st.null?
+        raise ContextError, "notcurses_stats_alloc returned NULL" if st.null?
 
         begin
           reset ? FFI.notcurses_stats_reset(ptr, st) : FFI.notcurses_stats(ptr, st)
@@ -129,7 +129,7 @@ module Notcurses
     # @param st [FFI::NcStats]
     # @raise [TypeError] if st is not an FFI::NcStats
     def initialize(st)
-      raise TypeError, "st deve essere Notcurses::FFI::NcStats, non #{Util.class_name(st)}" unless FFI::NcStats === st
+      raise TypeError, "st must be Notcurses::FFI::NcStats, not #{Util.class_name(st)}" unless FFI::NcStats === st
 
       @renders = st[:renders]
       @writeouts = st[:writeouts]

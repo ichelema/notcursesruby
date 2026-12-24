@@ -113,7 +113,7 @@ begin
       res[:cursor] = field.cursor
     end
   else
-    raise ArgumentError, "modo sconosciuto: #{mode}"
+    raise ArgumentError, "unknown mode: #{mode}"
   end
 rescue Exception => e # rubocop:disable Lint/RescueException
   res[:error] = "#{e.class}: #{e.message}"

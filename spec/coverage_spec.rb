@@ -5,7 +5,7 @@
 # Coverage of Phase 1: each FFI function (397 attach_function and 248 inline
 # reimplementations) is called by the idiomatic wrapper or is excluded here,
 # with the reason.
-RSpec.describe "Copertura delle funzioni FFI" do
+RSpec.describe "Coverage of the FFI functions" do
   root = File.expand_path("..", __dir__)
   ffi_dir = File.join(root, "lib/notcurses/ffi")
   attached = File.read(File.join(ffi_dir, "functions.rb")).scan(/^\s*attach_function :(\w+)/).flatten
@@ -14,57 +14,57 @@ RSpec.describe "Copertura delle funzioni FFI" do
   used = sources.flat_map { |f| File.read(f).scan(/\bFFI\.(\w+)/).flatten }.uniq
 
   reasons = {
-    const: "variante const, identica a quella senza const",
-    libc: "funzione libc di supporto delle reimplementazioni inline della Fase 1",
-    text: "raggruppata in Plane#putstr/#putegc/#putc/#printf (wchar_t, varargs e va_list non servono da Ruby)",
-    wchar: "conversione wchar_t: in Ruby si usa String#encode",
-    box: "raggruppata in Plane#box/#perimeter (set: :rounded, :double, :ascii, ...)",
-    cell_value: "Cell è un valore Ruby: EGC, stili e larghezza in Ruby, colori con Channels (ncchannels_*); nessuna nccell C conservata",
-    cell_macro: "macro con bug sui caratteri non ASCII (EGC non valido o finta cella larga): Cell.new passa da nccell_load",
-    cell_alloc: "alloca con strdup: Cell legge l'EGC con nccell_extended_gcluster",
-    cell_dup: "svuota la cella se sorgente e destinazione coincidono e non copia tra piani: una Cell si copia come valore",
-    cell_load: "Cell.new accetta una String o un codepoint e si carica con nccell_prime",
-    load_box: "Plane#box carica le 6 celle una per una, controllando che notcurses legga ogni glifo come un solo EGC",
-    render_buffer: "bug di 3.0.18: render_to_file fa un double free, il buffer di render_to_buffer è memoria interna",
-    ruby_resize: "resize_marginalized di 3.0.18 usa la posizione corrente come margine alto e sinistro (ICH-758); " \
-                 "resize_placewithin di 3.0.18 confronta coordinate assolute: reimplementate in Ruby, " \
+    const: "const variant, identical to the one without const",
+    libc: "libc function that supports the inline reimplementations of Phase 1",
+    text: "grouped in Plane#putstr/#putegc/#putc/#printf (wchar_t, varargs and va_list are not needed from Ruby)",
+    wchar: "wchar_t conversion: in Ruby use String#encode",
+    box: "grouped in Plane#box/#perimeter (set: :rounded, :double, :ascii, ...)",
+    cell_value: "Cell is a Ruby value: EGC, styles and width in Ruby, colors with Channels (ncchannels_*); no C nccell is kept",
+    cell_macro: "macro with bugs on non-ASCII characters (invalid EGC or fake wide cell): Cell.new goes through nccell_load",
+    cell_alloc: "allocates with strdup: Cell reads the EGC with nccell_extended_gcluster",
+    cell_dup: "clears the cell if source and destination are the same and does not copy between planes: a Cell is copied as a value",
+    cell_load: "Cell.new accepts a String or a codepoint and is loaded with nccell_prime",
+    load_box: "Plane#box loads the 6 cells one by one, and checks that notcurses reads each glyph as a single EGC",
+    render_buffer: "3.0.18 bug: render_to_file does a double free, the buffer of render_to_buffer is internal memory",
+    ruby_resize: "resize_marginalized of 3.0.18 uses the current position as the top and left margin (ICH-758); " \
+                 "resize_placewithin of 3.0.18 compares absolute coordinates: reimplemented in Ruby, " \
                  "Plane#resize_marginalized/#resize_placewithin",
-    context: "Plane#context restituisce il Context Ruby",
-    at_cursor: "Plane#at senza coordinate legge la cella del cursore",
-    set_base_cell: "Plane#set_base(egc:, styles:, channels:) usa ncplane_set_base",
-    contents: "bug di 3.0.18 (ogni chiamata lascia copie nell'egcpool): Plane#contents è scritto in Ruby",
-    userptr: "userptr è usato da notcurses per i widget (il menu): in Ruby si associa un oggetto al Plane con le strutture Ruby",
-    mergedown: "bug di 3.0.18 (ignora la regione): Plane#merge_down usa ncplane_mergedown_simple",
-    puttext: "bug di 3.0.18 (ciclo infinito, -1 dopo una scrittura completa, allineamento): Plane#puttext è scritto in Ruby",
-    fade: "renderizza la pila standard, dorme tenendo il GVL, con un callback lento non arriva in fondo: Plane#fadeout/#fadein usano FadeContext",
-    pulse: "bug di 3.0.18 (resta nero dopo il primo ciclo, senza callback non ritorna): Plane#pulse è scritto in Ruby",
-    aligned: "Plane#putstr(align:) calcola la colonna con ncplane_halign e scrive con ncplane_putstr_yx",
-    get_blocking: "attende tenendo il GVL e senza timeout: Context#get/Direct#get attendono in Ruby su inputready_fd",
-    get: "Context#get usa notcurses_get_nblock dopo l'attesa in Ruby",
-    direct_printf: 'scrive su stdout e aggiunge "\n", varargs: Direct#print_aligned',
-    direct_stream: "ignora il ritorno del callback, SIGSEGV con vopts NULL, GVL per tutto il video: Direct#stream è scritto in Ruby",
-    direct_get: "chiamata attraverso l'inline ncdirect_get_nblock",
-    simple_streamer: "va in crash con vopts->n NULL; Visual#stream senza blocco ne fa il lavoro in Ruby (render e attesa) per " \
-                     "controllare a ogni frame se il visual o il contesto sono stati chiusi",
-    blit_rgb_packed: "bug di 3.0.18 (passo di 1 byte invece di 3): Visual.blit_rgb_packed usa ncvisual_from_rgb_packed e ncvisual_blit",
-    blit_rgba: "crea un secondo ncvisual con gli stessi pixel (blit.c:1463): Visual.blit_rgba disegna con ncvisual_blit il " \
-               "ncvisual che crea per il controllo dei glifi larghi (ICH-562)",
-    from_palidx: "bug di 3.0.18 (ignora i colori della palette, visual.c:969): Visual.from_palidx costruisce i pixel RGBA in Ruby",
-    visualplane_create: "crea il piano e fa subito il blit: Visual#create_plane ne esegue i passi (ncplane_create o " \
-                        "ncpile_create, poi ncvisual_blit) per controllare la geometria :pixel fra i due (ICH-764)",
-    rotate: "bug di 3.0.18 (perde la prima riga e la prima colonna, visual.c:746): Visual#rotate è scritto in Ruby",
-    byte_order: "macro di byte order: in Ruby i pixel si leggono e scrivono con pack/unpack",
-    printf_format: "macro di larghezza per i formati printf: Notcurses.metric e i *_prefix restituiscono String (si allineano con String#rjust)",
-    delitem: "bug di 3.0.18 (selector.c:436-441: selezione fuori limite, startdisp mai aggiornato, segfault nel ridisegno, double free nel destroy): Selector non cancella voci",
-    fdplane: "bug di 3.0.18 (destroy durante o dentro il callback blocca l'interprete, fd.c:136-148; busy loop con follow a fine file, fd.c:50-70; il ritorno del callback non ferma il thread): FdPlane è scritto in Ruby",
-    subproc: "bug di 3.0.18 (destroy in deadlock con il figlio vivo, fd.c:432-436; 3 fd lasciati aperti, fd.c:231-234 e 438; stdin ereditato, fd.c:196; exec fallito non segnalato, fd.c:207; SIGKILL a un PID riciclato, fd.c:411): Subprocess è scritto in Ruby",
-    reel: "bug di 3.0.18 (heap corrotto in trim_reel_overhang, reel.c:494-544; infinite_scroll e circular validati e poi ignorati, reel.c:774-781): Reel e Tablet sono scritti in Ruby",
-    tree_goto: "stub in 3.0.18 (tree.c:609-616): Tree#goto è scritto in Ruby con nctree_next/nctree_prev",
-    tab_cb: "restituisce il puntatore C del trampolino: Tab#callback restituisce il Proc Ruby",
-    menu_mouse: "cerca le voci in colonne diverse da quelle disegnate (menu.c:471-475, 657-664): " \
-                "Menu#mouse_selected è scritto in Ruby (ICH-219)",
-    tab_userptr: "il curry passato al C è sempre NULL: i dati dell'utente stanno nel Tab e nella closure del blocco",
-    tabbed_channels: "chiamata attraverso le inline nctabbed_hdrchan, nctabbed_selchan e nctabbed_sepchan"
+    context: "Plane#context returns the Ruby Context",
+    at_cursor: "Plane#at without coordinates reads the cell of the cursor",
+    set_base_cell: "Plane#set_base(egc:, styles:, channels:) uses ncplane_set_base",
+    contents: "3.0.18 bug (each call leaves copies in the egcpool): Plane#contents is written in Ruby",
+    userptr: "notcurses uses userptr for the widgets (the menu): in Ruby an object is associated with the Plane through the Ruby structures",
+    mergedown: "3.0.18 bug (ignores the region): Plane#merge_down uses ncplane_mergedown_simple",
+    puttext: "3.0.18 bug (infinite loop, -1 after a complete write, alignment): Plane#puttext is written in Ruby",
+    fade: "renders the standard pile, sleeps while it holds the GVL, does not reach the end with a slow callback: Plane#fadeout/#fadein use FadeContext",
+    pulse: "3.0.18 bug (stays black after the first cycle, does not return without a callback): Plane#pulse is written in Ruby",
+    aligned: "Plane#putstr(align:) computes the column with ncplane_halign and writes with ncplane_putstr_yx",
+    get_blocking: "waits while it holds the GVL and without a timeout: Context#get/Direct#get wait in Ruby on inputready_fd",
+    get: "Context#get uses notcurses_get_nblock after the wait in Ruby",
+    direct_printf: 'writes to stdout and adds "\n", varargs: Direct#print_aligned',
+    direct_stream: "ignores the return value of the callback, SIGSEGV with vopts NULL, GVL for the whole video: Direct#stream is written in Ruby",
+    direct_get: "called through the inline ncdirect_get_nblock",
+    simple_streamer: "crashes with vopts->n NULL; Visual#stream without a block does its work in Ruby (render and wait) to " \
+                     "check at each frame whether the visual or the context has been closed",
+    blit_rgb_packed: "3.0.18 bug (stride of 1 byte instead of 3): Visual.blit_rgb_packed uses ncvisual_from_rgb_packed and ncvisual_blit",
+    blit_rgba: "creates a second ncvisual with the same pixels (blit.c:1463): Visual.blit_rgba draws with ncvisual_blit the " \
+               "ncvisual that it creates for the check of the wide glyphs (ICH-562)",
+    from_palidx: "3.0.18 bug (ignores the palette colors, visual.c:969): Visual.from_palidx builds the RGBA pixels in Ruby",
+    visualplane_create: "creates the plane and does the blit at once: Visual#create_plane runs its steps (ncplane_create or " \
+                        "ncpile_create, then ncvisual_blit) to check the :pixel geometry between the two (ICH-764)",
+    rotate: "3.0.18 bug (loses the first row and the first column, visual.c:746): Visual#rotate is written in Ruby",
+    byte_order: "byte order macro: in Ruby the pixels are read and written with pack/unpack",
+    printf_format: "width macros for the printf formats: Notcurses.metric and the *_prefix methods return a String (aligned with String#rjust)",
+    delitem: "3.0.18 bug (selector.c:436-441: selection out of range, startdisp never updated, segfault in the redraw, double free in the destroy): Selector does not delete items",
+    fdplane: "3.0.18 bug (a destroy during or inside the callback hangs the interpreter, fd.c:136-148; busy loop with follow at end of file, fd.c:50-70; the return value of the callback does not stop the thread): FdPlane is written in Ruby",
+    subproc: "3.0.18 bug (the destroy deadlocks with the child alive, fd.c:432-436; 3 fds left open, fd.c:231-234 and 438; stdin inherited, fd.c:196; failed exec not reported, fd.c:207; SIGKILL to a recycled PID, fd.c:411): Subprocess is written in Ruby",
+    reel: "3.0.18 bug (corrupted heap in trim_reel_overhang, reel.c:494-544; infinite_scroll and circular validated and then ignored, reel.c:774-781): Reel and Tablet are written in Ruby",
+    tree_goto: "stub in 3.0.18 (tree.c:609-616): Tree#goto is written in Ruby with nctree_next/nctree_prev",
+    tab_cb: "returns the C pointer of the trampoline: Tab#callback returns the Ruby Proc",
+    menu_mouse: "looks for the items in columns different from the drawn ones (menu.c:471-475, 657-664): " \
+                "Menu#mouse_selected is written in Ruby (ICH-219)",
+    tab_userptr: "the curry passed to the C code is always NULL: the user data is in the Tab and in the closure of the block",
+    tabbed_channels: "called through the inlines nctabbed_hdrchan, nctabbed_selchan and nctabbed_sepchan"
   }.freeze
 
   excluded = {
@@ -127,18 +127,18 @@ RSpec.describe "Copertura delle funzioni FFI" do
   end
   excluded.freeze
 
-  it "ogni funzione FFI è chiamata dal wrapper o esclusa con un motivo" do
+  it "each FFI function is called by the wrapper or excluded with a reason" do
     missing = (attached + inline) - used - excluded.keys
-    expect(missing).to be_empty, "funzioni né usate né escluse: #{missing.join(", ")}"
+    expect(missing).to be_empty, "functions neither used nor excluded: #{missing.join(", ")}"
   end
 
-  it "le esclusioni riguardano solo funzioni esistenti e non usate, ognuna con un motivo" do
+  it "the exclusions cover only functions that exist and are not used, each with a reason" do
     expect(excluded.keys - (attached + inline)).to be_empty
     expect(excluded.keys & used).to be_empty
     expect(excluded.values - reasons.keys).to be_empty
   end
 
-  it "conta 645 funzioni, senza nomi doppi" do
+  it "counts 645 functions, without duplicate names" do
     expect(attached.size).to eq(397)
     expect(inline.size).to eq(248)
     expect((attached + inline).uniq.size).to eq(645)

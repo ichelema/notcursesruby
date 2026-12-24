@@ -48,12 +48,12 @@ module Notcurses
       #   character of 16 MiB or more ({Plane#check_text!})
       def check!(text, name, plane, newlines: false)
         str = Util.string!(text, name)
-        raise ArgumentError, "#{name} contiene un TAB: espandilo prima (per esempio con String#gsub)" if str.include?("\t")
-        raise ArgumentError, "#{name} contiene un a capo" if !newlines && str.include?("\n")
-        raise ArgumentError, "#{name} contiene un carattere di controllo" if str.match?(/(?!\n)\p{Cc}/)
-        raise ArgumentError, "#{name} contiene U+2028 o U+2029, che notcurses tronca a un byte" if str.match?(/[\u2028\u2029]/)
+        raise ArgumentError, "#{name} contains a TAB: expand it first (for example with String#gsub)" if str.include?("\t")
+        raise ArgumentError, "#{name} contains a newline" if !newlines && str.include?("\n")
+        raise ArgumentError, "#{name} contains a control character" if str.match?(/(?!\n)\p{Cc}/)
+        raise ArgumentError, "#{name} contains U+2028 or U+2029, which notcurses truncates to one byte" if str.match?(/[\u2028\u2029]/)
         if str.match?(ZERO_WIDTH) && str.each_grapheme_cluster.any? { |g| zero_width?(g) }
-          raise ArgumentError, "#{name} contiene un carattere di larghezza zero isolato"
+          raise ArgumentError, "#{name} contains an isolated zero-width character"
         end
         Util.lone_regional_indicator!(str, name)
 
@@ -427,7 +427,7 @@ module Notcurses
       # @raise [Exception] the exception of the drawing: the component is
       #   already closed
       def attach_component!(parent, size:, weight:)
-        raise ArgumentError, "usa size: oppure weight:, non entrambi" if size && weight
+        raise ArgumentError, "use size: or weight:, not both" if size && weight
 
         @layout_size = size && Util.integer!(size, "size", 1..Util::NONNEG_INT.max)
         @layout_weight = weight.nil? ? 1 : Util.integer!(weight, "weight", 1..Util::NONNEG_INT.max)
@@ -437,15 +437,15 @@ module Notcurses
           @app = parent.app
           @parent = parent
         when App
-          raise ClosedError, "Notcurses::UI::App: applicazione già chiusa" if parent.closed?
+          raise ClosedError, "Notcurses::UI::App: application already closed" if parent.closed?
           unless parent.root.nil? || is_a?(Dialog)
-            raise ArgumentError, "#{self.class.name}: sopra l'App stanno solo root e i Dialog (usa app.root)"
+            raise ArgumentError, "#{self.class.name}: only root and the Dialogs sit directly on the App (use app.root)"
           end
 
           host = parent.context.stdplane
           @app = parent
           @parent = nil
-        else raise TypeError, "parent deve essere Notcurses::UI::Container o App, non #{parent.class}"
+        else raise TypeError, "parent must be Notcurses::UI::Container or App, not #{parent.class}"
         end
         @plane = host.create_child(rows: 1, cols: 1, y: OFFSCREEN, x: OFFSCREEN)
         @plane.set_base(egc: " ") # opaque: a Dialog covers what is under it
