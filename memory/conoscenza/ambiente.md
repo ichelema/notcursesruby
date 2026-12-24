@@ -76,4 +76,5 @@
 - Blast Radius (`~/.claude/mods/blast-radius`) lascia passare senza conferma un `rm -rf` sotto `~/.claude/tmp/` e
   sotto `$CLAUDE_CODE_TMPDIR`, dove stanno gli scratchpad. Lascia passare anche un `rm -rf` di `.review-tmp/` se il
   comando contiene `.claude/worktrees/review+…/.review-tmp`. Un comando in attesa che l'utente conferma più tardi
-  parte quando lui preme Yes, anche a lavoro andato avanti.
+  parte quando lui preme Yes, anche a lavoro andato avanti: nel lotto 73 un `mkdir -p` del reviewer ha ricreato la
+  cartella `review+…` dopo la rimozione del worktree. Prima di aprire un'altra review guarda `.claude/worktrees/`.

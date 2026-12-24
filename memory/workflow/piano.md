@@ -6,18 +6,16 @@ gruppo o chiudi la fase. Il prossimo passo è in [handoff.md](../../handoff.md).
 
 ## Ordine dei lavori
 
-Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 73. Prima i bug Medium, poi le issue Low in blocchi
-per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente. ICH-833 viene prima perché
-ogni lotto dopo ne ha un vantaggio.
+Un gruppo per lotto, in quest'ordine; il prossimo lotto è il 74. Prima i bug Medium, poi le issue Low in blocchi
+per file toccato: una issue nuova entra nel blocco del suo file, con la scelta dell'utente.
 
-1. Repository: CG (ICH-833).
-2. `plane.rb` e `context.rb`: BT (ICH-793), BV (ICH-795), BW (ICH-796), BZ (ICH-806), CD (ICH-821), CE (ICH-823).
-3. `menu.rb`: AO (ICH-689, ICH-690), Z (ICH-643), AT (ICH-720).
-4. Widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY (ICH-735), CB (ICH-817).
-5. UI: AB (ICH-646), AD (ICH-651), AM (ICH-685), M (ICH-614), BX (ICH-797).
-6. `direct.rb`: AN (ICH-688), U (ICH-635), CF (ICH-819).
-7. GVL: O (ICH-620), P (ICH-621, ICH-624), Q (ICH-622).
-8. YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675).
+1. `plane.rb` e `context.rb`: BT (ICH-793), BV (ICH-795), BW (ICH-796), BZ (ICH-806), CD (ICH-821), CE (ICH-823).
+2. `menu.rb`: AO (ICH-689, ICH-690), Z (ICH-643), AT (ICH-720).
+3. Widget: AA (ICH-642), AH (ICH-671), AW (ICH-733), AY (ICH-735), CB (ICH-817).
+4. UI: AB (ICH-646), AD (ICH-651), AM (ICH-685), M (ICH-614), BX (ICH-797).
+5. `direct.rb`: AN (ICH-688), U (ICH-635), CF (ICH-819).
+6. GVL: O (ICH-620), P (ICH-621, ICH-624), Q (ICH-622).
+7. YARD dei grapheme: AI (ICH-673, ICH-674, ICH-675).
 
 Fuori dall'ordine: ICH-603 aspetta una prova a mano su Ghostty con un display (su Kitty il difetto c'è, provato in
 Xvfb nel lotto 71); ICH-719 (storia pubblica
@@ -55,4 +53,3 @@ l'init) è una proposta a monte, senza una PR in questo repository. ICH-542 è i
 | CD | ICH-821 | Bug Low del lotto 71, presente anche prima: dopo un init fallito perché il terminale non è più grande dei margini il C lascia vivi il thread di input e 5 fd ([bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Dal lotto 72 il `Context.open` successivo si apre; resta fermo dove `InitRelay` è spento (`reassemble_replies: false`, macOS). La portata nuova è in un commento della issue: fd e thread rimasti, il blocco senza `InitRelay`, una spec per il caso che oggi funziona. Da sola; tocca `context.rb` |
 | CE | ICH-823 | Bug Low del lotto 71 (verify della PR #109), presente anche prima: con `margins:` lo scroll dello stdplane non fa scorrere il terminale, e il render lascia le righe vecchie fino a `Context#refresh` ([bug-notcurses.md](../conoscenza/bug-notcurses.md), «Bug noti non aggirati»). Workaround o limite nello YARD da scegliere (regola 14). Vicina a ICH-603, con un'altra causa. Da sola; tocca `plane.rb` e `context.rb` |
 | CF | ICH-819 | Bug Low aperto fuori dai lotti: dentro Zellij la conferma di un'immagine kitty arriva dopo `Context#close` e finisce nella shell (`kitty.c:786-799`: `q=2` manca nel primo pezzo). Scelte aperte (regola 14): attesa fissa oppure una domanda al terminale con risposta certa prima di `notcurses_stop`, con un tempo massimo. Da controllare anche `Direct#close`. Da sola; tocca `context.rb` e `direct.rb` |
-| CG | ICH-833 | Improvement Low, aperta fuori dai lotti: togliere il submodule `notcurses`. Le 4 immagini usate da spec, benchmark ed esempi passano in `data/`, e i sorgenti C restano in un clone locale ignorato da git. Scelte aperte (regola 14): dove sta il clone, e le immagini `worldmap.png` e `changes.jpg`, la cui licenza va controllata prima di copiarle. Il clone locale non si cancella: contiene il commit `b26048eeb`, che le citazioni vecchie usano. Da sola, senza altri lotti aperti; tocca `spec/`, `bin/`, la CI, `memory/` e la skill `notcurses-man` |

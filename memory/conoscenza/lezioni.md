@@ -789,6 +789,13 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
   (riapre ICH-541), un ripristino del terminale da Ruby (parziale) e il pin nell'hook `at_exit` (un hook registrato
   prima del `require`, per esempio `minitest/autorun`, gira dopo quello del wrapper: exit 139 misurato). Lo stesso pin
   copre un contesto lasciato aperto in un hook `at_exit` tardivo.
+- Submodule `notcurses` rimosso (ICH-833). I sorgenti C stanno in un clone nella radice del checkout principale, ignorato
+  da git; le immagini delle spec vengono dal clone o dal pacchetto installato, cercate file per file
+  (`NcHelpers.image_path`, [ambiente.md](ambiente.md)). Scartati: una cartella `data/` versionata con un'immagine
+  generata da noi, un clone temporaneo a ogni uso, il fork in `Progetti/Fork` (il suo albero è su un altro branch, con
+  righe diverse) e la ricerca del clone del checkout principale da un worktree (una chiamata a git per leggere gli
+  stessi file del pacchetto). Un'immagine che manca ferma la spec con il suo nome: con il percorso di un file assente due
+  spec passerebbero per il motivo sbagliato, perché anche quel percorso dà `DirectError`.
 
 ## Review
 
