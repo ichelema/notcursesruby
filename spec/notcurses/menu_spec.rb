@@ -4,7 +4,7 @@
 
 require_relative "../support/nc_helpers"
 
-# Evento finto che si dichiara Notcurses::Input e chiude il menu quando risponde (ICH-789).
+# Fake event that claims to be a Notcurses::Input and closes the menu when it answers (ICH-789).
 class MenuFakeInput
   attr_reader :calls
 
@@ -35,7 +35,7 @@ class MenuFakeInput
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+# Real event, a subclass of Input, that runs a hook in id (ICH-789).
 class MenuHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -52,7 +52,7 @@ RSpec.describe Notcurses::Menu do
   let(:key) { Notcurses::Key }
   let(:quit) { ev("q".ord, modifiers: [:ctrl]) }
   let(:alt_f) { ev("f".ord, modifiers: [:alt]) }
-  # File (0) | Edit (1, voce dopo un separatore) | divisore (2) | Help (3, a destra)
+  # File (0, with an item after a separator) | Edit (1) | divider (2) | Help (3, on the right)
   let(:sections) do
     [{name: "File", shortcut: alt_f, items: ["New", nil, {desc: "Quit", shortcut: quit}]},
       {name: "Edit", items: %w[Cut Copy]},
@@ -70,16 +70,16 @@ RSpec.describe Notcurses::Menu do
     end.join
   end
 
-  # Colore di primo piano (0xRRGGBB) della cella.
+  # Foreground color (0xRRGGBB) of the cell.
   def fg_at(plane, y, x)
     channels = ::FFI::MemoryPointer.new(:uint64)
     Notcurses::Util.free(Notcurses::FFI.ncplane_at_yx(plane.to_ptr, y, x, nil, channels))
     Notcurses::Channels.new(value: channels.read_uint64).fg_rgb24
   end
 
-  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-  # che il metodo dell'utente non giri.
+  # to_ptr redefined on the plane (ICH-789): it records each call and returns
+  # the real pointer, so the C code does not receive freed memory and the spec
+  # checks that the user method does not run.
   def watch_to_ptr(plane)
     real = plane.to_ptr
     plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -104,7 +104,7 @@ RSpec.describe Notcurses::Menu do
         plane = menu.plane
         expect(plane).not_to equal(std)
         expect(plane.parent).to eq(std)
-        expect(plane.dims).to eq([6, std.dim_x]) # 3 + la sezione più lunga
+        expect(plane.dims).to eq([6, std.dim_x]) # 3 + the longest section
         expect(plane.yx).to eq([0, 0])
         expect(plane).to be_widget_plane
         expect(std).not_to be_widget_plane
@@ -146,8 +146,8 @@ RSpec.describe Notcurses::Menu do
         expect(row_text(menu.plane, 2)).to include("New")
         expect(menu.unroll(1)).to be true
         expect(menu.selected.desc).to eq("Cut")
-        expect(menu.unroll(2)).to be false # il divisore
-        expect(menu.selected.desc).to eq("Cut") # nessun cambiamento
+        expect(menu.unroll(2)).to be false # the divider
+        expect(menu.selected.desc).to eq("Cut") # no change
         expect(menu.rollup).to equal(menu)
         expect(menu.selected).to be_nil
         expect(menu.rollup.selected).to be_nil
@@ -159,7 +159,7 @@ RSpec.describe Notcurses::Menu do
 
     it "next_item e prev_item saltano i separatori, in modo circolare" do
       new_menu do |menu|
-        # senza sezioni aperte srotola la prima e si sposta dalla sua voce selezionata
+        # without open sections it unrolls the first one and moves from its selected item
         expect(menu.next_item.desc).to eq("Quit")
         expect(menu.next_item.desc).to eq("New")
         expect(menu.prev_item.desc).to eq("Quit")
@@ -190,7 +190,7 @@ RSpec.describe Notcurses::Menu do
         menu.unroll(0)
         quit_item = menu.next_item
         expect(quit_item).to be_frozen
-        expect(quit_item.shortcut.id).to eq("Q".ord) # Ctrl+q arriva come 'Q' con Ctrl
+        expect(quit_item.shortcut.id).to eq("Q".ord) # Ctrl+q arrives as 'Q' with Ctrl
         expect(quit_item.shortcut.ctrl?).to be true
         expect(quit_item.shortcut).to eq(ev("Q".ord, modifiers: [:ctrl]))
         expect(quit_item.inspect).to include("File", "Quit")
@@ -206,10 +206,10 @@ RSpec.describe Notcurses::Menu do
         expect(menu.unroll(1)).to be true
         expect(menu.selected.desc).to eq("Copy")
         expect(menu.next_item.desc).to eq("Copy")
-        expect(menu.set_item_enabled("Edit", "Cut", false)).to equal(menu) # stato invariato: nessuna chiamata
+        expect(menu.set_item_enabled("Edit", "Cut", false)).to equal(menu) # state unchanged: no call
         menu.set_item_enabled("Edit", "Copy", false)
-        expect(menu.selected).to be_nil # la sezione aperta senza voci viene chiusa
-        expect(fg_at(menu.plane, 0, 8)).to eq(0xdddddd) # intestazione grigia
+        expect(menu.selected).to be_nil # the open section without items is closed
+        expect(fg_at(menu.plane, 0, 8)).to eq(0xdddddd) # gray header
         expect(menu.unroll(1)).to be false
         menu.set_item_enabled("Edit", "Copy", true)
         expect(fg_at(menu.plane, 0, 8)).not_to eq(0xdddddd)
@@ -255,7 +255,7 @@ RSpec.describe Notcurses::Menu do
       described_class.open(std, sections: [:right, {name: "Solo", items: %w[a b]}]) do |menu|
         expect(menu.next_item.desc).to eq("b")
         menu.rollup
-        expect(menu.prev_item.desc).to eq("a") # la sezione ricorda la voce selezionata
+        expect(menu.prev_item.desc).to eq("a") # the section remembers the selected item
       end
     end
 
@@ -274,46 +274,46 @@ RSpec.describe Notcurses::Menu do
         expect(menu.selected.section).to eq("File")
         expect(menu.offer_input(ev(key::ESC))).to be true
         expect(menu.selected).to be_nil
-        expect(menu.offer_input(ev(key::ESC))).to be false # nulla aperto
-        expect(menu.offer_input(ev(key::F01))).to be true # scorciatoia di Help
+        expect(menu.offer_input(ev(key::ESC))).to be false # nothing open
+        expect(menu.offer_input(ev(key::F01))).to be true # shortcut of Help
         expect(menu.selected.desc).to eq("About")
       end
     end
 
     it "offer_input non consuma rilasci, eventi vuoti, scorciatoie di voci e scorciatoie con y o x diversi da 0" do
       described_class.open(std, sections: [{name: "Senza", items: %w[a]}, {name: "Con", shortcut: alt_f, items: %w[b]}]) do |menu|
-        expect(menu.offer_input(ev(0))).to be false # il C aprirebbe la sezione senza scorciatoia
+        expect(menu.offer_input(ev(0))).to be false # the C code would open the section without a shortcut
         expect(menu.selected).to be_nil
         expect(menu.offer_input(ev(0xffff_ffff))).to be false
         expect(menu.offer_input(ev("f".ord, modifiers: [:alt], evtype: :release))).to be false
         expect(menu.offer_input(ev("f".ord, modifiers: [:alt], y: 3))).to be false
-        expect(menu.offer_input(ev(key::DOWN))).to be false # nulla aperto
+        expect(menu.offer_input(ev(key::DOWN))).to be false # nothing open
         expect(menu.offer_input(ev("f".ord, modifiers: [:alt], evtype: :unknown))).to be true
       end
       new_menu do |menu|
         menu.unroll(0)
-        expect(menu.offer_input(quit)).to be false # le scorciatoie delle voci sono dell'applicazione
+        expect(menu.offer_input(quit)).to be false # the shortcuts of the items belong to the application
         expect { menu.offer_input(:quit) }.to raise_error(TypeError)
       end
     end
 
     it "offer_input e mouse_selected con il mouse: intestazione e voci" do
       new_menu do |menu|
-        expect(menu.offer_input(click(0, 3))).to be true # su "File"
+        expect(menu.offer_input(click(0, 3))).to be true # on "File"
         expect(menu.selected.desc).to eq("New")
-        # voci dalla riga 2 (riga 1: bordo), colonne dopo il bordo sinistro
+        # items from row 2 (row 1: border), columns after the left border
         expect(menu.mouse_selected(click(4, 4)).desc).to eq("Quit")
-        expect(menu.selected.desc).to eq("New") # mouse_selected non cambia la selezione
-        expect(menu.mouse_selected(click(3, 4))).to be_nil # separatore
+        expect(menu.selected.desc).to eq("New") # mouse_selected does not change the selection
+        expect(menu.mouse_selected(click(3, 4))).to be_nil # separator
         expect(menu.mouse_selected(ev(key::BUTTON1, evtype: :press, y: 4, x: 4))).to be_nil
         expect(menu.mouse_selected(ev(0))).to be_nil
-        expect(menu.offer_input(click(4, 4))).to be true # il C restituisce false
+        expect(menu.offer_input(click(4, 4))).to be true # the C function returns false
         expect(menu.selected.desc).to eq("Quit")
-        expect(menu.offer_input(click(0, 9))).to be true # su "Edit"
+        expect(menu.offer_input(click(0, 9))).to be true # on "Edit"
         expect(menu.selected.section).to eq("Edit")
-        expect(menu.offer_input(click(0, 9))).to be true # di nuovo: chiude
+        expect(menu.offer_input(click(0, 9))).to be true # again: it closes
         expect(menu.selected).to be_nil
-        expect(menu.offer_input(click(20, 20))).to be false # fuori dal menu
+        expect(menu.offer_input(click(20, 20))).to be false # outside the menu
         expect { menu.mouse_selected(nil) }.to raise_error(TypeError)
       end
     end
@@ -323,10 +323,10 @@ RSpec.describe Notcurses::Menu do
         [{name: "File", items: ["New", nil, "Quit"]}, :right, {name: "Aiuto in linea", items: ["Info", nil, "Sito"]}]
       end
 
-      # Clic in coordinate del piano del menu.
+      # Click in coordinates of the plane of the menu.
       def tap(menu, y, x) = click(menu.plane.abs_y + y, menu.plane.abs_x + x)
 
-      # Colonne della riga y fra i due bordi verticali del riquadro disegnato.
+      # Columns of row y between the two vertical borders of the drawn box.
       def drawn(menu, y)
         ptr = menu.plane.to_ptr
         bars = (0...menu.plane.dim_x).select do |x|
@@ -336,13 +336,13 @@ RSpec.describe Notcurses::Menu do
         ((bars[0] + 1)...bars[1]).to_a
       end
 
-      # Colonne della riga y in cui mouse_selected trova una voce.
+      # Columns of row y in which mouse_selected finds an item.
       def found(menu, y) = (0...menu.plane.dim_x).select { |x| menu.mouse_selected(tap(menu, y, x)) }
 
-      # Riga della voce index di una sezione aperta con count voci.
+      # Row of the item index of an open section with count items.
       def item_row(menu, index, count, bottom) = bottom ? menu.plane.dim_y - count - 2 + index : 2 + index
 
-      # In ogni cella fuori dalla barra offer_input seleziona la voce che mouse_selected trova lì, o non cambia nulla.
+      # In each cell outside the bar offer_input selects the item that mouse_selected finds there, or changes nothing.
       def expect_coherent_clicks(menu, bottom)
         bar = bottom ? menu.plane.dim_y - 1 : 0
         (0...menu.plane.dim_y).each do |y|
@@ -358,7 +358,7 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "un clic su un separatore non toglie la selezione" do
-        # il C leggeva un flag non inizializzato (menu.c:172-175, 722): il difetto dipendeva dalla memoria
+        # the C code read an uninitialized flag (menu.c:172-175, 722): the defect depended on the memory
         20.times do
           new_menu do |menu|
             menu.unroll(0)
@@ -373,22 +373,22 @@ RSpec.describe Notcurses::Menu do
           menu.set_item_enabled("Edit", "Copy", false)
           menu.unroll(0)
           expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
-          expect(menu.offer_input(click(3, 4))).to be false # separatore
+          expect(menu.offer_input(click(3, 4))).to be false # separator
           expect(menu.selected.desc).to eq("New")
           menu.unroll(1)
-          expect(menu.offer_input(click(3, 10))).to be false # "Copy", disabilitata
-          expect(menu.offer_input(click(4, 10))).to be false # bordo inferiore
-          expect(menu.offer_input(click(2, 20))).to be false # a destra del riquadro
+          expect(menu.offer_input(click(3, 10))).to be false # "Copy", disabled
+          expect(menu.offer_input(click(4, 10))).to be false # bottom border
+          expect(menu.offer_input(click(2, 20))).to be false # to the right of the box
           expect(menu.selected.desc).to eq("Cut")
           menu.rollup
-          expect(menu.offer_input(click(2, 10))).to be false # nessuna sezione aperta
+          expect(menu.offer_input(click(2, 10))).to be false # no open section
         end
       end
 
       it "una sezione aperta senza voce selezionata non riceve clic" do
         described_class.open(std, sections: [{name: "S", items: ["a", nil]}]) do |menu|
           menu.set_item_enabled("S", "a", false)
-          expect(menu.unroll(0)).to be true # il C conta il separatore fra le voci abilitate (menu.c:178)
+          expect(menu.unroll(0)).to be true # the C code counts the separator among the enabled items (menu.c:178)
           expect(menu.selected).to be_nil
           expect(Notcurses::FFI).not_to receive(:ncmenu_offer_input)
           [2, 3].each do |y|
@@ -409,8 +409,8 @@ RSpec.describe Notcurses::Menu do
             expect(found(menu, sito)).to eq(cols)
             expect(found(menu, sep)).to eq([])
             expect(menu.mouse_selected(tap(menu, sito, cols.first)).desc).to eq("Sito")
-            expect(menu.selected.desc).to eq("Info") # mouse_selected non cambia la selezione
-            # il C cercava le voci 10 colonne più a destra: larghezza del nome meno larghezza delle voci
+            expect(menu.selected.desc).to eq("Info") # mouse_selected does not change the selection
+            # the C code looked for the items 10 columns further right: width of the name minus width of the items
             expect(menu.offer_input(tap(menu, sito, cols.last + 10))).to be false
             expect(menu.selected.desc).to eq("Info")
             expect(menu.offer_input(tap(menu, sito, cols.last))).to be true
@@ -427,7 +427,7 @@ RSpec.describe Notcurses::Menu do
           expect(menu.plane.dim_x).to eq(59)
           menu.unroll(1)
           cols = drawn(menu, 2)
-          expect(cols).to eq((7..55).to_a) # il nome parte dalla colonna 8, il riquadro dalla 6
+          expect(cols).to eq((7..55).to_a) # the name starts at column 8, the box at column 6
           expect(found(menu, 2)).to eq(cols)
           expect(found(menu, 3)).to eq(cols)
           expect_coherent_clicks(menu, false)
@@ -443,7 +443,7 @@ RSpec.describe Notcurses::Menu do
             menu.unroll(1)
             parent.resize(8, 9)
             y = item_row(menu, 1, 2, bottom)
-            expect(drawn(menu, y)).to eq([5]) # il C cerca la voce nella colonna 9 (menu.c:662), il piano ne ha 9
+            expect(drawn(menu, y)).to eq([5]) # the C code looks for the item in column 9 (menu.c:662), the plane has 9
             expect(menu.mouse_selected(tap(menu, y, 5)).desc).to eq("Y")
             expect(menu.offer_input(tap(menu, y, 5))).to be true
             expect(menu.selected.desc).to eq("Y")
@@ -459,7 +459,7 @@ RSpec.describe Notcurses::Menu do
           parent = std.create_child(rows: 8, cols: 20)
           described_class.open(parent, sections: sections) do |menu|
             menu.unroll(sections.size - 1)
-            # il piano del menu si stringe, poi ncmenu_unroll fallisce prima del riquadro (menu.c:365, 374, 473-482)
+            # the plane of the menu shrinks, then ncmenu_unroll fails before the box (menu.c:365, 374, 473-482)
             expect { parent.resize(8, 10) }.to raise_error(Notcurses::PlaneError)
             expect(menu.plane.dim_x).to eq(10)
             (1...menu.plane.dim_y).each do |y|
@@ -481,7 +481,7 @@ RSpec.describe Notcurses::Menu do
           described_class.open(std, sections: sections) do |menu|
             menu.unroll(sections.size - 1)
             cols = drawn(menu, 2)
-            expect(cols.size).to eq(16) # "Apri", due spazi, "Alt+Ctrl+A"
+            expect(cols.size).to eq(16) # "Apri", two spaces, "Alt+Ctrl+A"
             rows.each { |y| expect(found(menu, y)).to eq(cols) }
             expect(found(menu, 3)).to eq([])
             expect_coherent_clicks(menu, false)
@@ -513,7 +513,7 @@ RSpec.describe Notcurses::Menu do
         .to raise_error(ArgumentError)
       expect { described_class.new(std, sections: [{name: "a", items: [{desc: "x", shortcut: "q"}]}]) }
         .to raise_error(TypeError)
-      # scorciatoie delle voci da U+0800: buffer overflow (U+10000 e i Key: abort del processo)
+      # item shortcuts from U+0800: buffer overflow (U+10000 and the Keys: abort of the process)
       [0x800, 0xffff, 0x10000, 0x1f600, Notcurses::Key::UP, Notcurses::Key::F01, 0x1b, 0x85, 0].each do |id|
         expect { described_class.new(std, sections: item_sc.call(id)) }.to raise_error(ArgumentError)
       end
@@ -524,8 +524,8 @@ RSpec.describe Notcurses::Menu do
       expect(nc.stats.planes).to eq(1)
     end
 
-    # ICH-789: parent.is_a?(Plane) mentibile accettava un oggetto che poi arrivava a to_ptr (A-FFI). Plane === lo
-    # rifiuta senza chiamarne metodi.
+    # ICH-789: parent.is_a?(Plane), which can lie, accepted an object that then reached to_ptr (A-FFI). Plane ===
+    # rejects it without calling its methods.
     it "new rifiuta un parent che si dichiara Plane senza chiamarne i metodi (ICH-789)" do
       hostile = NcHelpers::Hostile.new(is_a?: true)
       expect { described_class.new(hostile, sections: [{name: "File", items: ["Apri"]}]) }
@@ -533,9 +533,9 @@ RSpec.describe Notcurses::Menu do
       expect(hostile.calls).to be_empty
     end
 
-    # ICH-789: una scorciatoia finta (is_a? che mente) veniva accettata da shortcut! e il suo id chiudeva parent;
-    # il puntatore letto prima di mirror_sections arrivava al C liberato. Ora Input === e il puntatore si rilegge
-    # dopo le sezioni.
+    # ICH-789: shortcut! accepted a fake shortcut (an is_a? that lies), and its id closed parent; the pointer read
+    # before mirror_sections reached the C code freed. Now the check is Input === and the pointer is read again after
+    # the sections.
     it "new rifiuta una scorciatoia che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       parent = std.create_child(rows: 5, cols: 30)
       fake = MenuFakeInput.new(0x66) { parent.close }
@@ -547,8 +547,8 @@ RSpec.describe Notcurses::Menu do
       parent.close
     end
 
-    # ICH-789: un Input vero con id ridefinito che chiude parent dentro mirror_sections: il puntatore del parent si
-    # rilegge dopo le sezioni, quindi la creazione dà ClosedError invece di passare al C il puntatore liberato.
+    # ICH-789: a real Input with a redefined id that closes parent inside mirror_sections: the pointer of the parent is
+    # read again after the sections, so the creation gives ClosedError instead of passing the freed pointer to C.
     it "new legge il puntatore di parent dopo le sezioni: una chiusura in shortcut dà ClosedError (ICH-789)" do
       parent = std.create_child(rows: 5, cols: 30)
       hooked = MenuHookedInput.new(Notcurses::Input.synthesize("f".ord).to_ffi, -> { parent.close })
@@ -557,7 +557,8 @@ RSpec.describe Notcurses::Menu do
         .to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-789: sections, sezioni e voci Hash/Array dell'utente (sottoclassi con metodi ridefiniti) si copiano col core.
+    # ICH-789: sections, and the Hash/Array sections and items of the user (subclasses with redefined methods), are
+    # copied with the core methods.
     it "copia sections, sezioni e items Hash/Array dell'utente senza chiamarne i metodi (ICH-789)" do
       hash_class = Class.new(Hash) do
         def keys = raise("keys dell'utente")
@@ -581,8 +582,8 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
-    # ICH-789: mouse_selected usava input.is_a?(Input) e il codice dell'evento dopo to_ptr. Input === rifiuta un
-    # evento finto senza chiamarne metodi; l'evento vero si legge prima di rileggere il puntatore.
+    # ICH-789: mouse_selected used input.is_a?(Input) and the code of the event after to_ptr. Input === rejects a fake
+    # event without calling its methods; the real event is read before the pointer is read again.
     it "mouse_selected rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       new_menu do |menu|
         fake = MenuFakeInput.new(0x71) { menu.close }
@@ -593,7 +594,7 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
-    # ICH-789: offer_input legge l'evento prima di rileggere il puntatore: chiudere il menu in id dà ClosedError.
+    # ICH-789: offer_input reads the event before it reads the pointer again: closing the menu in id gives ClosedError.
     it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
       new_menu do |menu|
         event = MenuHookedInput.new(Notcurses::Input.synthesize(0x71).to_ffi, -> { menu.close })
@@ -613,8 +614,8 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
-    # ICH-789: i messaggi di set_item_enabled e locate! chiamavano inspect degli argomenti (String dell'utente):
-    # ora Util.shown mostra i byte originali con String#inspect del core.
+    # ICH-789: the messages of set_item_enabled and locate! called inspect of the arguments (user Strings): now
+    # Util.shown shows the original bytes with the core String#inspect.
     it "set_item_enabled e locate! mostrano i byte originali senza chiamare inspect dell'argomento (ICH-789)" do
       new_menu do |menu|
         sec = NcHelpers::RecordingString.new("Assente")
@@ -644,19 +645,19 @@ RSpec.describe Notcurses::Menu do
       end
     end
 
-    # ICH-640: se write_header fallisce dentro ncmenu_create, il C libera due volte sezioni e menu
-    # (menu.c:428-436, 825-833) e il processo termina: ogni caso gira in un processo figlio (regola 11)
+    # ICH-640: if write_header fails inside ncmenu_create, the C code frees sections and menu twice (menu.c:428-436,
+    # 825-833) and the process terminates: each case runs in a child process (rule 11)
     describe "sezioni con cui ncmenu_create termina il processo" do
       {
         "più sezioni dopo :right" => '[sec.("File"), :right, sec.("Uno"), sec.("Due")]',
         "un nome con un carattere di larghezza zero" => '[sec.("File"), :right, sec.("A" + (zwsp * 5))]',
-        # larghi zero per wcwidth e per notcurses, ma fuori dalle categorie Unicode che Ruby dà ai caratteri
-        # di larghezza zero: U+3164 è una lettera (Lo), U+0897 è un segno (Mn) solo da Unicode 16 (Ruby 4.0)
+        # zero columns wide for wcwidth and for notcurses, but outside the Unicode categories that Ruby gives to the
+        # zero-width characters: U+3164 is a letter (Lo), U+0897 is a mark (Mn) only since Unicode 16 (Ruby 4.0)
         "un nome con il riempitivo hangul U+3164" => '[sec.("File"), :right, sec.("A" + ("\u{3164}" * 3))]',
         "un nome con un segno che Ruby 3.4 non conosce" => '[sec.("File"), :right, sec.(("\u{AD}\u{897}" * 3) + "Z")]',
-        # per Ruby la sillaba U+AC00 U+11A8 è un grapheme solo, largo 2; notcurses parte da U+115F, unisce
-        # U+0E33 e U+AC00 e stacca il jamo finale U+11A8 in una cella larga zero (egcpool.h:123): lo trova
-        # solo la misura sul nome intero, non quella per grapheme di Ruby
+        # for Ruby the syllable U+AC00 U+11A8 is a single grapheme, 2 columns wide; notcurses starts from U+115F, joins
+        # U+0E33 and U+AC00 and splits off the final jamo U+11A8 into a zero-width cell (egcpool.h:123): only the
+        # measurement of the whole name finds it, not the one per Ruby grapheme
         "un nome che notcurses divide diversamente da Ruby" =>
           '[sec.("File"), :right, sec.("\u{115F}\u{E33}\u{AC00}\u{11A8}" * 3)]',
         "una scorciatoia su un nome con un'emoji ZWJ" => '[sec.("File"), :right, sec.(family + "X", alt_x)]',
@@ -701,7 +702,7 @@ RSpec.describe Notcurses::Menu do
 
       def sec(name, shortcut = nil) = {name: name, items: ["Voce"], shortcut: shortcut}
 
-      # La riga della barra: contents non ripete un glifo largo per ogni sua cella, row_text sì.
+      # The row of the bar: contents does not repeat a wide glyph for each of its cells, row_text does.
       def bar(menu) = menu.plane.contents(y: 0, x: 0, rows: 1)
 
       it "rifiuta più sezioni dopo :right, anche quelle che il C scriverebbe" do
@@ -725,14 +726,14 @@ RSpec.describe Notcurses::Menu do
       end
 
       it "rifiuta una scorciatoia di sezione che il C sottolineerebbe in un'altra cella, e la accetta senza" do
-        # la X dopo l'emoji con ZWJ (per notcurses un solo grapheme con la X: 2 colonne, 9 per codepoint) e
-        # dopo una consonante devanagari con un segno vocalico (3 colonne, 4 per codepoint)
+        # the X after the emoji with ZWJ (for notcurses a single grapheme with the X: 2 columns, 9 by codepoint) and
+        # after a Devanagari consonant with a vowel sign (3 columns, 4 by codepoint)
         ["#{family}X", "\u{930}\u{93E} X"].each do |name|
           [[sec(name, alt_x)], [sec("File"), :right, sec(name, alt_x)]].each do |sections|
             expect { described_class.new(std, sections: sections) }
               .to raise_error(ArgumentError, /scorciatoia.*shortcut: nil/)
           end
-          # il consiglio del messaggio (regola 22): senza la scorciatoia il menu si crea e la sezione si apre
+          # the advice of the message (rule 22): without the shortcut the menu is created and the section opens
           described_class.open(std, sections: [sec("File"), :right, sec(name)]) do |menu|
             expect(bar(menu)).to end_with("#{name}  ")
             expect(menu.unroll(2)).to be true
@@ -751,8 +752,9 @@ RSpec.describe Notcurses::Menu do
         end
       end
 
-      # ICH-683: U+0600 è un Prepend: notcurses scrive il nome intero come un solo pezzo largo 1, anche se per Ruby
-      # i grapheme sono "\u0600\u0915\u093F" e "\uFFA0" (largo zero per wcwidth). La misura sul nome intero lo accetta.
+      # ICH-683: U+0600 is a Prepend: notcurses writes the whole name as a single piece 1 column wide, even if for Ruby
+      # the graphemes are "\u0600\u0915\u093F" and "\uFFA0" (zero columns wide for wcwidth). The measurement of the
+      # whole name accepts it.
       it "accetta un nome con U+0600 che notcurses scrive in un solo pezzo largo 1 (ICH-683)" do
         name = "\u{600}\u{915}\u{93F}\u{FFA0}"
         described_class.open(std, sections: [sec("File"), :right, sec(name)]) do |menu|
@@ -766,12 +768,12 @@ RSpec.describe Notcurses::Menu do
       it "limita i nomi delle sezioni a SECTION_NAMES_MAX_BYTES byte in tutto" do
         max = described_class::SECTION_NAMES_MAX_BYTES
         expect(max).to eq(1 << 20)
-        long = "a#{"\u{301}" * ((max - 4) / 2)}" # un grapheme di max - 3 byte
+        long = "a#{"\u{301}" * ((max - 4) / 2)}" # a grapheme of max - 3 bytes
         alt_a = ev("a".ord, modifiers: [:alt])
         expect { described_class.new(std, sections: [sec(long, alt_a), sec("abcd")]) }
           .to raise_error(ArgumentError, /più di #{max} byte.*sections\[1\]\[:name\] porta il totale a #{max + 1}/)
         expect(nc.stats.planes).to eq(1)
-        # al limite, con la scorciatoia che fa copiare nel pool il grapheme lungo (menu.c:337-346)
+        # at the limit, with the shortcut that makes the C code copy the long grapheme into the pool (menu.c:337-346)
         described_class.open(std, sections: [sec(long, alt_a), :right, sec("abc")]) do |menu|
           expect(menu.unroll(0)).to be true
           expect(menu.unroll(2)).to be true
@@ -788,13 +790,13 @@ RSpec.describe Notcurses::Menu do
         parent&.close
       end
 
-      # ICH-684: ncmenu_create cerca la lettera della scorciatoia per codepoint (menu.c:43-61) e write_header
-      # sottolinea la cella a quella colonna (menu.c:337-345). Menu.new rifiuta solo se la cella è sbagliata.
+      # ICH-684: ncmenu_create looks for the letter of the shortcut by codepoint (menu.c:43-61) and write_header
+      # underlines the cell at that column (menu.c:337-345). Menu.new rejects only if the cell is wrong.
       describe "scorciatoia di sezione e cella sottolineata (ICH-684)" do
         let(:alt_q) { ev("q".ord, modifiers: [:alt]) }
-        let(:ra) { "\u{930}\u{93E}" } # consonante devanagari con un segno vocalico: 2 codepoint, 1 colonna
+        let(:ra) { "\u{930}\u{93E}" } # Devanagari consonant with a vowel sign: 2 codepoints, 1 column
 
-        # Colonne sottolineate della barra, con lo stile letto dal C anche nella metà destra di un glifo largo.
+        # Underlined columns of the bar, with the style read by the C code also in the right half of a wide glyph.
         def underlined(menu)
           plane = menu.plane
           styles = ::FFI::MemoryPointer.new(:uint16)
@@ -804,11 +806,11 @@ RSpec.describe Notcurses::Menu do
           end
         end
 
-        # La scorciatoia apre la sezione: offer_input restituisce true anche se ncmenu_unroll fallisce (menu.c:750).
+        # The shortcut opens the section: offer_input returns true even if ncmenu_unroll fails (menu.c:750).
         def opens?(menu, shortcut, name) = menu.offer_input(shortcut) && menu.selected&.section == name
 
         it "accetta la scorciatoia se la lettera non è nel nome" do
-          hindi = "\u{92B}\u{93E}\u{907}\u{932}" # «file» in hindi: 4 codepoint, 3 colonne
+          hindi = "\u{92B}\u{93E}\u{907}\u{932}" # "file" in Hindi: 4 codepoints, 3 columns
           [[hindi, alt_f], ["#{ra} Xyz", alt_q], ["#{ra} X", ev(key::F01)]].each do |name, shortcut|
             [[sec(name, shortcut)], [sec("F"), :right, sec(name, shortcut)]].each do |sections|
               described_class.open(std, sections: sections) do |menu|
@@ -818,7 +820,7 @@ RSpec.describe Notcurses::Menu do
               end
             end
           end
-          # un id oltre U+10FFFF arriva a towlower com'è, come dal C
+          # an id above U+10FFFF reaches towlower as it is, as from the C code
           described_class.open(std, sections: [sec("#{ra} X", ev(0x8000_0000))]) do |menu|
             expect(underlined(menu)).to be_empty
           end
@@ -832,10 +834,10 @@ RSpec.describe Notcurses::Menu do
           end
           parent = std.create_child(rows: 6, cols: 20)
           described_class.open(parent, sections: [sec("F"), :right, sec(name, alt_x)]) do |menu|
-            [20, 30, 10].each do |cols| # la barra entra sempre: il genitore più stretto è ICH-689
+            [20, 30, 10].each do |cols| # the bar always fits: a narrower parent is ICH-689
               parent.resize(6, cols)
               expect(bar(menu)).to end_with("#{name}  ")
-              expect(underlined(menu)).to eq([cols - 5]) # il nome è largo 3, più 2 colonne di margine
+              expect(underlined(menu)).to eq([cols - 5]) # the name is 3 columns wide, plus 2 margin columns
             end
             expect(opens?(menu, alt_x, name)).to be true
           end
@@ -846,7 +848,7 @@ RSpec.describe Notcurses::Menu do
         it "cerca la lettera con towlower di libc, come il C" do
           alt_i = ev("I".ord, modifiers: [:alt])
           alt_k = ev("K".ord, modifiers: [:alt])
-          # glibc porta U+0130 a i (String#downcase di Ruby dà "i̇") e il segno Kelvin U+212A a k
+          # glibc maps U+0130 to i (String#downcase of Ruby gives "i̇") and the Kelvin sign U+212A to k
           {"x #{ra}" => alt_x, "\u{130} #{ra}" => alt_i, "\u{212A} #{ra}" => alt_k}.each do |name, shortcut|
             described_class.open(std, sections: [sec(name, shortcut)]) do |menu|
               expect(underlined(menu)).to eq([2])
@@ -861,15 +863,15 @@ RSpec.describe Notcurses::Menu do
         end
 
         it "rifiuta la scorciatoia se il C sottolineerebbe un'altra cella, e i consigli del messaggio funzionano" do
-          thumbs = "\u{1F44D}\u{1F3FD}" # pollice con il tono della pelle: per notcurses 2 colonne, 4 per codepoint
-          # con U+0378 (wcwidth -1) davanti la colonna per codepoint è 0, non negativa: il C sottolinea U+0378
+          thumbs = "\u{1F44D}\u{1F3FD}" # thumb with a skin tone: for notcurses 2 columns, 4 by codepoint
+          # with U+0378 (wcwidth -1) in front the column by codepoint is 0, not negative: the C code underlines U+0378
           rejected = {"#{ra} Xyz" => [3, 2], "#{ra} X" => [3, 2], "#{thumbs}X\u{6F22}" => [4, 2], "\u{378}aX" => [0, 2]}
           rejected.each do |name, (by_cp, col)|
             [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
               expect { described_class.new(std, sections: sections) }
                 .to raise_error(ArgumentError, /colonna #{by_cp} .*colonna #{col}.*shortcut: nil.*né maiuscola né minuscola/)
             end
-            # i consigli (regola 22): senza la scorciatoia, o con una lettera che il nome non contiene
+            # the advice (rule 22): without the shortcut, or with a letter that the name does not contain
             described_class.open(std, sections: [sec("F"), :right, sec(name)]) do |menu|
               expect(bar(menu)).to end_with("#{name}  ")
               expect(menu.unroll(2)).to be true
@@ -889,11 +891,11 @@ RSpec.describe Notcurses::Menu do
           expect(nc.stats.planes).to eq(1)
         end
 
-        # Con un codepoint che la libc non conosce (wcwidth -1) prima della lettera la colonna per codepoint può
-        # essere negativa: ncmenu_create la tiene (menu.c:230-233) e write_header non sottolinea niente
-        # (menu.c:337), come per una lettera che il nome non contiene.
+        # With a codepoint that the libc does not know (wcwidth -1) before the letter, the column by codepoint can be
+        # negative: ncmenu_create keeps it (menu.c:230-233) and write_header underlines nothing (menu.c:337), as for a
+        # letter that the name does not contain.
         it "accetta la scorciatoia se la colonna per codepoint è negativa, e il C non sottolinea niente" do
-          expect(Notcurses::FFI.wcwidth(0x378)).to eq(-1) # U+0378 non è assegnato
+          expect(Notcurses::FFI.wcwidth(0x378)).to eq(-1) # U+0378 is not assigned
           ["\u{378}X", "a\u{378}\u{378}Xyz"].each do |name|
             [[sec(name, alt_x)], [sec("F"), :right, sec(name, alt_x)]].each do |sections|
               described_class.open(std, sections: sections) do |menu|
@@ -905,9 +907,9 @@ RSpec.describe Notcurses::Menu do
           expect(nc.stats.planes).to eq(1)
         end
 
-        # Un wcwidth negativo può pareggiare la somma dei wcwidth con ncstrwidth anche con la colonna per codepoint
-        # sbagliata. Se Menu.new accettasse il nome, dopo :right la cella cadrebbe fuori dal piano e ncmenu_create
-        # libererebbe due volte il menu (menu.c:428-436): il caso gira in un processo figlio (regola 11).
+        # A negative wcwidth can make the sum of the wcwidth values equal to ncstrwidth even with a wrong column by
+        # codepoint. If Menu.new accepted the name, after :right the cell would fall outside the plane and ncmenu_create
+        # would free the menu twice (menu.c:428-436): the case runs in a child process (rule 11).
         it "rifiuta la scorciatoia quando un wcwidth negativo pareggia le due misure del nome" do
           script = <<~'RUBY'
             require 'notcurses'
@@ -938,8 +940,8 @@ RSpec.describe Notcurses::Menu do
           expect(out).not_to include("creato")
         end
 
-        # Criterio 4: notcurses 3.0.18 parte solo con un locale UTF-8 o ASCII (notcurses.c:1208-1220), e nel
-        # locale ASCII Widget#text! rifiuta ogni nome non ASCII, con o senza la scorciatoia.
+        # Criterion 4: notcurses 3.0.18 starts only with a UTF-8 or ASCII locale (notcurses.c:1208-1220), and in the
+        # ASCII locale Widget#text! rejects every non-ASCII name, with or without the shortcut.
         it "nel locale ASCII una sezione con una scorciatoia ha un nome ASCII, come ogni sezione" do
           script = <<~'RUBY'
             require 'notcurses'
@@ -969,19 +971,19 @@ RSpec.describe Notcurses::Menu do
           expect(out).not_to include("creato")
         end
 
-        # Criterio 3: per ogni nome che Menu.new accetta, il menu vero non termina il processo e sottolinea il
-        # glifo che contiene il primo carattere uguale alla lettera per towlower, o nessun glifo. L'oracolo
-        # prende i glifi dalla barra dello stesso menu senza scorciatoia, non dalla regola di Menu.
+        # Criterion 3: for each name that Menu.new accepts, the real menu does not terminate the process and underlines
+        # the glyph that contains the first character equal to the letter for towlower, or no glyph. The oracle takes
+        # the glyphs from the bar of the same menu without a shortcut, not from the rule of Menu.
         it "su nomi casuali sottolinea sempre il glifo della lettera, o nessuno" do
           script = <<~'RUBY'.sub("SEED", RSpec.configuration.seed.to_s)
             require 'notcurses'
-            $stdout.sync = true # se il C termina il processo, il seme, l'ultimo caso e i FAIL restano nell'output
+            $stdout.sync = true # if the C code ends the process, the output keeps the seed, the last case and the FAILs
             F = Notcurses::FFI
             seed = SEED
             puts "seme #{seed}"
             rng = Random.new(seed)
             ascii = ["X", "x", "a", "K", "i", "I", " "]
-            # U+0378 non è assegnato (wcwidth -1): la colonna per codepoint può essere negativa
+            # U+0378 is not assigned (wcwidth -1): the column by codepoint can be negative
             tokens = ascii + ["\u{930}\u{93E}", "\u{92B}\u{93E}", "\u{915}\u{94D}\u{937}", "\u{E01}\u{E33}",
                               "\u{E01}\u{E34}", "e\u{301}", "\u{6F22}", "\u{1F44D}", "\u{1F44D}\u{1F3FD}",
                               "\u{1F468}\u{200D}\u{1F469}", "\u{200D}", "\u{2764}\u{FE0F}", "\u{1F1EE}\u{1F1F9}",
@@ -1009,8 +1011,8 @@ RSpec.describe Notcurses::Menu do
                   counts[:invalid] += 1
                   next
                 end
-                # glifi del nome nella barra senza scorciatoia: [colonne, testo]. Un glifo occupa le colonne della
-                # sua larghezza: la metà destra di un glifo largo può ripetere il testo (un EGC lungo) o essere ""
+                # glyphs of the name in the bar without a shortcut: [columns, text]. A glyph takes the columns of its
+                # width: the right half of a wide glyph can repeat the text (a long EGC) or be ""
                 cols = F.ncstrwidth(name, nil, nil)
                 start = right ? base.plane.dim_x - cols - 2 : 2
                 glyphs = []
@@ -1024,7 +1026,7 @@ RSpec.describe Notcurses::Menu do
                 base.close
                 target = F.towlower(id)
                 hit = glyphs.find { |_, egc| egc.each_codepoint.any? { |cp| F.towlower(cp) == target } }
-                # con la colonna per codepoint negativa il C non sottolinea niente (menu.c:337)
+                # with a negative column by codepoint the C code underlines nothing (menu.c:337)
                 by_codepoint = name.each_char.take_while { |c| F.towlower(c.ord) != target }.sum { |c| F.wcwidth(c.ord) }
                 begin
                   menu = Notcurses::Menu.new(parent, sections: sections.(shortcut))
@@ -1057,7 +1059,7 @@ RSpec.describe Notcurses::Menu do
             puts "fine"
           RUBY
           out, status, timed_out = NcHelpers.run_child(script, timeout: 120, env: {"TERM" => "xterm-256color"})
-          # nei messaggi solo l'ultimo caso, quello in corso se il C ha terminato il processo
+          # in the messages only the last case, the one in progress if the C code terminated the process
           cases = out.lines.grep(/^caso /)
           diag = out.lines.grep_v(/^caso /).join + cases.last.to_s
           expect(timed_out).to be(false), diag
@@ -1123,9 +1125,9 @@ RSpec.describe Notcurses::Menu do
       parent.family_destroy
     end
 
-    # ICH-789: mirror_sections e underline_in_name! chiamavano check_zero_width!, check_text! e piece_column su
-    # parent, e mouse_selected/offer_input/item_under translate_abs, dim_y e dims su @plane: metodi di Plane che
-    # chiamano to_ptr sul piano ricevuto. Ora le letture e le operazioni usano Util.ptr_of e la FFI diretta.
+    # ICH-789: mirror_sections and underline_in_name! called check_zero_width!, check_text! and piece_column on parent,
+    # and mouse_selected/offer_input/item_under called translate_abs, dim_y and dims on @plane: Plane methods that call
+    # to_ptr on the received plane. Now the reads and the operations use Util.ptr_of and the direct FFI.
     describe "piani con to_ptr ridefinito (ICH-789)" do
       it "new controlla nome e pezzi con la FFI diretta, senza to_ptr su parent" do
         parent = watch_to_ptr(std.create_child(rows: 10, cols: 30))

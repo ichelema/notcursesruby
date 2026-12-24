@@ -11,7 +11,7 @@ RSpec.describe Notcurses::UI::Label do
 
   after { app.close }
 
-  # Riga di 'rows' righe in root, per dare al componente rows x cols.
+  # Row of 'rows' rows in root, to give the component rows x cols.
   def row(rows) = Notcurses::UI::Container.new(app.root, direction: :horizontal, size: rows)
 
   def lines(component) = Array.new(component.plane.dim_y) { |y| component.plane.contents(y: y, rows: 1) }
@@ -19,7 +19,7 @@ RSpec.describe Notcurses::UI::Label do
   it "una riga del piano per ogni riga del testo, tagliata alla larghezza; le righe in più non si vedono" do
     label = described_class.new(row(2), text: "uno\nabcd漢字\ntre", size: 6)
     expect(label.plane.dims).to eq([2, 6])
-    expect(lines(label)).to eq(%w[uno abcd漢]) # 字 non entra: servirebbero 8 colonne
+    expect(lines(label)).to eq(%w[uno abcd漢]) # 字 does not fit: it would need 8 columns
     expect(label.text).to eq("uno\nabcd漢字\ntre")
     expect(label.align).to eq(:left)
     expect(label).not_to be_focusable
@@ -29,12 +29,12 @@ RSpec.describe Notcurses::UI::Label do
     center = described_class.new(row(1), text: "ab", align: :center, size: 6)
     right = described_class.new(row(1), text: "漢", align: :right, size: 5)
     expect(center.plane.contents(y: 0, rows: 1, x: 2, cols: 2)).to eq("ab")
-    expect(center.plane.at(y: 0, x: 1).egc).to eq(" ") # cella base
+    expect(center.plane.at(y: 0, x: 1).egc).to eq(" ") # base cell
     expect(right.plane.at(y: 0, x: 3).egc).to eq("漢")
   end
 
   it "taglia e allinea il testo con una sequenza ZWJ" do
-    dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # un grapheme: 2 colonne
+    dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # one grapheme: 2 columns
     left = described_class.new(row(1), text: "#{dev} sviluppatrice molto brava", size: 10)
     right = described_class.new(row(1), text: "#{dev}ab", align: :right, size: 10)
     expect(lines(left)).to eq(["#{dev} svilupp"])
@@ -68,7 +68,7 @@ RSpec.describe Notcurses::UI::Label do
     expect { described_class.new(app.root, styles: :blink) }.to raise_error(ArgumentError)
   end
 
-  # ICH-232: Text.check! applicava solo le regole che Ruby vede; il keycap passava e al disegno diventava "?".
+  # ICH-232: Text.check! applied only the rules that Ruby sees; the keycap passed and became "?" when it was drawn.
   it 'un grapheme che notcurses 3.0.18 divide con un pezzo largo 0 (keycap) è ArgumentError (prima: "?")' do
     keycap = "1\uFE0F\u20E3"
     expect { described_class.new(row(1), text: "#{keycap} ok", size: 6) }
@@ -79,8 +79,8 @@ RSpec.describe Notcurses::UI::Label do
     expect(label.text).to eq("\u{1F44D} ok")
   end
 
-  # ICH-586: notcurses conta un indicatore regionale da solo largo 1 colonna, Ghostty e Kitty lo disegnano largo 2:
-  # il layout (Text.truncate, Text.wrap) e lo schermo non vanno più d'accordo sulle colonne.
+  # ICH-586: notcurses counts a lone regional indicator as 1 column wide, Ghostty and Kitty draw it 2 columns wide: the
+  # layout (Text.truncate, Text.wrap) and the screen no longer agree on the columns.
   it "un indicatore regionale da solo è ArgumentError, una bandiera no" do
     lone = "\u{1F1EE}"
     flag = "\u{1F1EE}\u{1F1F9}"
@@ -92,8 +92,8 @@ RSpec.describe Notcurses::UI::Label do
     expect(label.text).to eq("#{flag} ok")
   end
 
-  # Review di ICH-232: il controllo del testo prima della creazione carica gli EGC nel pool del contenitore, che non
-  # è il piano dove il componente scriverà; con quel pool pieno sollevava PlaneError.
+  # Review of ICH-232: the check of the text before the creation loads the EGCs into the pool of the container, which is
+  # not the plane where the component will write; with that pool full it raised PlaneError.
   it "un testo con un EGC lungo è accettato anche con l'egcpool del contenitore pieno (prima: PlaneError)" do
     big = ->(c) { "#{c}#{"\u0301" * 3_000_000}" }
     box = row(2)

@@ -50,7 +50,7 @@ RSpec.describe Notcurses::Pixel do
     expect(described_class.rgb(1, 2, 3)).not_to eq(described_class.rgb(1, 2, 4))
   end
 
-  # finding 6 della review della PR #98 (ICH-789): == chiedeva is_a? e value all'argomento
+  # finding 6 of the review of PR #98 (ICH-789): == asked the argument for is_a? and value
   it "== rifiuta un oggetto che si dichiara Pixel senza chiamarne i metodi (ICH-789)" do
     liar = NcHelpers::Hostile.new(is_a?: true, value: described_class.rgb(1, 2, 3).value)
     expect(described_class.rgb(1, 2, 3) == liar).to be(false)

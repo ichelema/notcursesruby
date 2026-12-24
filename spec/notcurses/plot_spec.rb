@@ -5,12 +5,12 @@
 require_relative "../support/nc_helpers"
 
 RSpec.describe Notcurses::Plot do
-  # Piano figlio dello stdplane da dare al grafico.
+  # Child plane of the stdplane to give to the plot.
   def new_plane(rows: 3, cols: 20) = nc.stdplane.create_child(rows: rows, cols: cols)
 
-  # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-  # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-  # che il metodo dell'utente non giri.
+  # to_ptr redefined on the plane (ICH-789): it records each call and returns
+  # the real pointer, so the C code does not receive freed memory and the spec
+  # checks that the user method does not run.
   def watch_to_ptr(plane)
     real = plane.to_ptr
     plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -22,7 +22,8 @@ RSpec.describe Notcurses::Plot do
 
   def to_ptr_calls(plane) = plane.instance_variable_get(:@user_to_ptr_calls)
 
-  # Chiamata raw a ncuplot_sample/ncdplot_sample con una x già in coordinate C.
+  # Raw call to ncuplot_sample/ncdplot_sample with an x already in C
+  # coordinates.
   def raw_sample(plot, xc)
     if plot.type == :double
       buf = ::FFI::MemoryPointer.new(:double)
@@ -41,13 +42,13 @@ RSpec.describe Notcurses::Plot do
         plane = new_plane(cols: 20)
         plot = described_class.new(plane)
         expect(plot.type).to eq(:uint64)
-        expect(plot.blitter).to eq(:half) # 8x1 senza quadranti degrada a 4x1 e poi a 2x1
+        expect(plot.blitter).to eq(:half) # 8x1 without quadrants degrades to 4x1 and then to 2x1
         expect(plot.slot_count).to eq(20)
         expect(plot.window).to eq(0..0)
         expect(plot.plane).to equal(plane)
         expect(plot.context).to equal(nc)
         expect(plane).to be_widget_plane
-        expect(plane.close).to be_nil # il piano è del grafico: close non fa nulla
+        expect(plane.close).to be_nil # the plane belongs to the plot: close does nothing
         expect(plane).not_to be_closed
         expect(plot.inspect).to match(/Notcurses::Plot 0x/)
         plot.close
@@ -55,14 +56,14 @@ RSpec.describe Notcurses::Plot do
 
       it "sceglie il blitter con la catena di ripieghi del C e il C usa lo stesso numero di slot" do
         caps = nc.capabilities
-        expect(caps.quadrants? || caps.sextants? || caps.octants?).to be(false) # contesto headless
+        expect(caps.quadrants? || caps.sextants? || caps.octants?).to be(false) # headless context
         expected = {default: :half, ascii: :ascii, half: :half, quad: :half, sextant: :half, octant: :half,
                     braille: :braille, pixel: :half, four_by_one: :half, eight_by_one: :half}
         expected.each do |requested, blitter|
           plot = described_class.new(new_plane(rows: 2, cols: 10), blitter: requested)
           expect(plot.blitter).to eq(blitter), "blitter #{requested}"
           expect(plot.slot_count).to eq((blitter == :braille) ? 20 : 10)
-          # dopo un salto il C ha slotx = slot_count: x C 1 è in finestra, 0 è dietro
+          # after a jump the C code has slotx = slot_count: C x 1 is in the window, 0 is behind it
           expect(plot.add_sample(10**12, 4)).to be(true)
           expect(raw_sample(plot, 1).first).to eq(0), "blitter #{requested}"
           expect(raw_sample(plot, 0).first).to eq(-1), "blitter #{requested}"
@@ -122,7 +123,7 @@ RSpec.describe Notcurses::Plot do
         expect { described_class.new(plane, type: :double, max: Float::NAN) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, type: :double, min: "0") }.to raise_error(TypeError)
         expect { described_class.new(plane, blitter: :nessuno) }.to raise_error(ArgumentError)
-        expect { described_class.new(plane, blitter: 42) }.to raise_error(ArgumentError) # fuori enum: abort nel C
+        expect { described_class.new(plane, blitter: 42) }.to raise_error(ArgumentError) # outside the enum: C aborts
         expect { described_class.new(plane, range_x: -1) }.to raise_error(ArgumentError)
         expect { described_class.new(plane, title: "a\nb") }.to raise_error(ArgumentError)
         expect { described_class.new(plane, title: 7) }.to raise_error(TypeError)
@@ -130,7 +131,7 @@ RSpec.describe Notcurses::Plot do
         expect { described_class.new(plane, max_channels: "rosso") }.to raise_error(TypeError)
         expect { described_class.new(plane, exponential: 1) }.to raise_error(TypeError)
         expect { described_class.new(plane, no_degrade: nil) }.to raise_error(TypeError)
-        # 7 colonne con le etichette: il C scriverebbe fuori dal piano
+        # 7 columns with the labels: the C code would write outside the plane
         expect { described_class.new(plane, label_ticks: true) }.to raise_error(Notcurses::WidgetError, /almeno 8/)
         expect(plane).not_to be_closed
         expect(plane).not_to be_widget_plane
@@ -148,13 +149,14 @@ RSpec.describe Notcurses::Plot do
       end
 
       it "passa al C il blocco scelto con NODEGRADE: se il C non lo ha, fallisce invece di cambiare gli slot" do
-        # capacità finte con i quadranti: il Ruby sceglie :quad (2 slot per colonna), il C non li ha
+        # fake capabilities with the quadrants: the Ruby code chooses :quad (2 slots per column), the C code does not
+        # have them
         fake = instance_double(Notcurses::Capabilities, utf8?: true, braille?: true, octants?: false,
           sextants?: false, quadrants?: true, halfblocks?: true)
         allow(nc).to receive(:capabilities).and_return(fake)
         plane = new_plane
         expect { described_class.new(plane, blitter: :quad) }.to raise_error(Notcurses::WidgetError, /NULL/)
-        expect(plane).to be_closed # il C prende il piano anche quando fallisce
+        expect(plane).to be_closed # the C code takes the plane even when it fails
       end
 
       it "se il C restituisce NULL solleva WidgetError e il piano risulta distrutto" do
@@ -163,11 +165,11 @@ RSpec.describe Notcurses::Plot do
         allow(Notcurses::FFI).to receive(:ncuplot_create).and_return(::FFI::Pointer::NULL)
         expect { described_class.new(plane) }.to raise_error(Notcurses::WidgetError, /NULL/)
         expect(plane).to be_closed
-        Notcurses::FFI.ncplane_destroy(ptr) # lo stub non lo ha distrutto davvero
+        Notcurses::FFI.ncplane_destroy(ptr) # the stub has not really destroyed it
       end
 
-      # ICH-789: initialize e pixel_plot? leggevano dim_x e pixel_geom con metodi di Plane sul piano ricevuto, che
-      # chiamano to_ptr: un to_ptr ridefinito dall'utente girava. Ora le misure sono FFI dirette su Util.ptr_of.
+      # ICH-789: initialize and pixel_plot? read dim_x and pixel_geom with Plane methods on the received plane, which
+      # call to_ptr: a to_ptr redefined by the user ran. Now the sizes are direct FFI calls on Util.ptr_of.
       it "new legge dim_x con la FFI diretta, senza to_ptr" do
         plane = watch_to_ptr(new_plane)
         plot = described_class.new(plane)
@@ -221,7 +223,7 @@ RSpec.describe Notcurses::Plot do
 
       it "dopo un salto della finestra legge i valori giusti (bug F9.9 di 3.0.18)" do
         plot = described_class.new(new_plane, range_x: 10)
-        expect(plot.add_sample(13, 7)).to be(true) # il C da solo leggerebbe 0
+        expect(plot.add_sample(13, 7)).to be(true) # the C code alone would read 0
         expect(plot.sample(13)).to eq(7)
         expect(plot.add_sample(14, 5)).to be(true)
         expect(plot.sample(14)).to eq(5)
@@ -234,7 +236,7 @@ RSpec.describe Notcurses::Plot do
 
       it "con il dominio fisso controlla lo slot giusto e restituisce false fuori dominio (valore memorizzato)" do
         plot = described_class.new(new_plane, range_x: 10, min: 1, max: 100)
-        expect(plot.add_sample(13, 50)).to be(true) # il C da solo restituirebbe -1
+        expect(plot.add_sample(13, 50)).to be(true) # the C code alone would return -1
         expect(plot.add_sample(14, 500)).to be(false)
         expect(plot.sample(14)).to eq(500)
         expect(plot.set_sample(14, 60)).to be(true)
@@ -254,11 +256,11 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      # ICH-789: check_width! e initialize leggono la larghezza con FFI.ncplane_dim_x (plane.dim_x chiama la stessa
-      # FFI): lo stub fa credere al Ruby un piano di 40 colonne mentre il C ne ha 20.
+      # ICH-789: check_width! and initialize read the width with FFI.ncplane_dim_x (plane.dim_x calls the same FFI
+      # function): the stub makes the Ruby code see a plane of 40 columns while the C code has 20.
       it "se la finestra del Ruby fosse più larga di quella del C, set_sample non scriverebbe fuori dal buffer" do
         plane = new_plane(cols: 20)
-        allow(Notcurses::FFI).to receive(:ncplane_dim_x).and_return(40) # il Ruby calcola 40 slot, il C ne ha 20
+        allow(Notcurses::FFI).to receive(:ncplane_dim_x).and_return(40) # Ruby computes 40 slots, the C code has 20
         plot = described_class.new(plane, blitter: :ascii)
         expect(plot.slot_count).to eq(40)
         plot.add_sample(1_000, 1)
@@ -290,11 +292,11 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      # Limite di 3.0.18 documentato, non aggirato (plot.c:298-306): fallisce se un notcurses nuovo lo cambia.
-      # Sopra il limite la conversione C è indefinita: "184.47P" su x86-64-v4, "0.00" su x86-64 generico (CI).
+      # Documented 3.0.18 limit, not worked around (plot.c:298-306): it fails if a new notcurses changes it. Above the
+      # limit the C conversion is undefined: "184.47P" on x86-64-v4, "0.00" on generic x86-64 (CI).
       it "con label_ticks le etichette sono sbagliate sopra circa 1.8e17 (limite di 3.0.18)" do
         {10**17 => [%w[100.00P]], 2 * 10**17 => [%w[184.47P], %w[0.00]]}.each do |value, labels|
-          plot = described_class.new(new_plane, label_ticks: true, blitter: :ascii) # add_sample somma: un grafico nuovo
+          plot = described_class.new(new_plane, label_ticks: true, blitter: :ascii) # add_sample adds: a new plot
           plot.add_sample(0, value)
           expect(labels).to include((0...3).map { |y| plot.plane.contents(y: y, rows: 1, cols: 7) }.uniq)
           expect(plot.sample(0)).to eq(value)
@@ -321,10 +323,10 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      # ICH-780: add_sample e set_sample leggevano il puntatore e poi chiamavano il to_f del valore. Un to_f che
-      # chiude il grafico faceva arrivare al C il puntatore liberato; uno che riduce il piano a 7 colonne saltava
-      # check_width!, e il C scriveva fuori dal piano. La chiamata C non deve arrivare: l'aspettativa negativa
-      # solleva al posto del C.
+      # ICH-780: add_sample and set_sample read the pointer and then called the to_f of the value. A to_f that closes
+      # the plot made the freed pointer reach the C code; one that shrinks the plane to 7 columns skipped check_width!,
+      # and the C code wrote outside the plane. The C call must not happen: the negative expectation raises in place of
+      # the C code.
       it "add_sample e set_sample chiamano to_f prima di leggere il puntatore e di controllare il piano" do
         value = Class.new(Numeric) do
           attr_accessor :hook
@@ -375,9 +377,10 @@ RSpec.describe Notcurses::Plot do
         plot.close
       end
 
-      # ICH-789: check_width! leggeva la larghezza con @plane.dim_x, metodo che l'utente può ridefinire: un dim_x
-      # singleton che chiude il grafico faceva passare al C il puntatore liberato (SIGSEGV). Ora la larghezza si
-      # legge con FFI.ncplane_dim_x sul puntatore di Util.ptr_of: il singleton non gira e il C riceve un piano vivo.
+      # ICH-789: check_width! read the width with @plane.dim_x, a method that the user can redefine: a singleton dim_x
+      # that closes the plot made the freed pointer reach the C code (SIGSEGV). Now the width is read with
+      # FFI.ncplane_dim_x on the pointer of Util.ptr_of: the singleton method does not run and the C code receives a
+      # live plane.
       it "check_width! misura il piano con la FFI diretta, senza chiamare dim_x (ICH-789)" do
         script = <<~'RUBY'
           require 'notcurses'

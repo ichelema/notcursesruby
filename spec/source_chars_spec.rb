@@ -4,9 +4,9 @@
 
 require "ripper"
 
-# Lotto 8b: un segno combinante o un carattere invisibile scritto nel sorgente come carattere non si vede alla lettura
-# ("é" può essere "e" + U+0301, U+2028 non si vede affatto), e una modifica del testo non lo ritrova. Nel codice si
-# scrivono come escape ("\u0301"); nei commenti restano ammessi, così lo YARD mostra "1️⃣".
+# Batch 8b: a combining mark or an invisible character written in the source as a character cannot be seen by a reader
+# ("é" can be "e" + U+0301, U+2028 is not visible at all), and an edit of the text does not find it. In the code they
+# are written as escapes ("\u0301"); in the comments they are still allowed, so the YARD shows "1️⃣".
 RSpec.describe "caratteri invisibili nel sorgente" do
   invisible = /[\p{Mn}\p{Me}\p{Cf}\p{Zl}\p{Zp}]/
   comments = %i[on_comment on_embdoc on_embdoc_beg on_embdoc_end].freeze

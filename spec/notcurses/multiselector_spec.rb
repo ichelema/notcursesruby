@@ -6,7 +6,7 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
-# Evento finto che si dichiara Notcurses::Input e chiude il widget quando risponde (ICH-789).
+# Fake event that claims to be a Notcurses::Input and closes the widget when it answers (ICH-789).
 class MultiSelectorFakeInput
   attr_reader :calls
 
@@ -35,7 +35,7 @@ class MultiSelectorFakeInput
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+# Real event, a subclass of Input, that runs a hook in id (ICH-789).
 class MultiSelectorHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -67,7 +67,7 @@ RSpec.describe Notcurses::MultiSelector do
       ms = described_class.new(plane, items: [["a", "uno", true], ["b"], "c"], title: "T", secondary: "s", footer: "f")
       expect(ms.plane).to equal(plane)
       expect(plane).to be_widget_plane
-      expect(plane.dims).to eq([9, 11]) # 2 (titolo) + 4 + 3 voci; "a" + "uno" + 7 colonne
+      expect(plane.dims).to eq([9, 11]) # 2 (title) + 4 + 3 items; "a" + "uno" + 7 columns
       expect(ms.selected).to eq([true, false, false])
       expect(nc.stats.planes).to eq(before)
       ms.close
@@ -99,13 +99,13 @@ RSpec.describe Notcurses::MultiSelector do
         expect(ms.selected).to eq([false])
         ms.offer_input(space)
         expect(ms.selected).to eq([true])
-        ms.offer_input(ev(" ".ord, modifiers: [:shift])) # il C commuta con qualunque modificatore
+        ms.offer_input(ev(" ".ord, modifiers: [:shift])) # the C code toggles with any modifier
         expect(ms.selected).to eq([false])
       end
     end
 
-    # Lettura diretta del C su un buffer riempito con 0xAA: un byte che il C non
-    # scrive resta 0xAA (con un buffer azzerato un false non distingue i due casi).
+    # Direct read of the C code into a buffer filled with 0xAA: a byte that the C code does not write stays 0xAA (with a
+    # zeroed buffer a false does not tell the two cases apart).
     def c_selected(ms, count)
       buf = ::FFI::MemoryPointer.new(:bool, count)
       buf.put_array_of_uint8(0, [0xAA] * count)
@@ -117,11 +117,11 @@ RSpec.describe Notcurses::MultiSelector do
       described_class.open(new_plane, items: [["a", "", true], ["b"], ["c"]]) do |ms|
         expect(c_selected(ms, 3)).to eq([1, 0, 0])
         expect(ms.selected).to eq([true, false, false])
-        expect(ms.offer_input(space)).to be true # spazio sulla voce 0
+        expect(ms.offer_input(space)).to be true # space on item 0
         expect(c_selected(ms, 3)).to eq([0, 0, 0])
         expect(ms.selected).to eq([false, false, false])
         expect(ms.offer_input(ev(key::DOWN))).to be true
-        expect(ms.offer_input(space)).to be true # spazio sulla voce 1
+        expect(ms.offer_input(space)).to be true # space on item 1
         expect(c_selected(ms, 3)).to eq([0, 1, 0])
         expect(ms.selected).to eq([false, true, false])
       end
@@ -170,7 +170,7 @@ RSpec.describe Notcurses::MultiSelector do
 
     it "offer_input: navigazione, pagine, rotella e clic; non consuma Invio, rilasci ed eventi vuoti" do
       described_class.open(new_plane(y: 2, x: 2), items: %w[a b c d e], max_display: 2) do |ms|
-        expect(ms.offer_input(ev(key::PGDOWN))).to be true # una pagina = 2 voci
+        expect(ms.offer_input(ev(key::PGDOWN))).to be true # a page = 2 items
         expect(ms.offer_input(space)).to be true
         expect(ms.selected).to eq([false, false, true, false, false])
         expect(ms.offer_input(ev(key::PGUP))).to be true
@@ -183,7 +183,7 @@ RSpec.describe Notcurses::MultiSelector do
         expect(ms.offer_input(ev(0))).to be false
         expect(ms.offer_input(ev(0xffff_ffff))).to be false
         y, x = ms.plane.abs_yx
-        # senza titolo: riga 1 freccia su, voci dalla riga 2; il clic sposta la voce corrente
+        # without a title: row 1 up arrow, items from row 2; the click moves the current item
         expect(ms.offer_input(ev(key::BUTTON1, evtype: :release, y: y + 3, x: x + 4))).to be true
         expect(ms.offer_input(space)).to be true
         expect(ms.selected).to eq([true, true, true, false, false])
@@ -192,8 +192,8 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    # ICH-789: title, secondary e footer chiedevano nil? all'argomento: un oggetto che risponde true saltava text! e
-    # arrivava NULL al C. Ora si usa NilClass === e il messaggio mostra la classe senza chiamare metodi.
+    # ICH-789: title, secondary and footer asked the argument nil?: an object that answers true skipped text!, and NULL
+    # reached the C code. Now NilClass === is used, and the message shows the class without calling methods.
     it "rifiuta titolo, secondary e footer che si dichiarano nil senza chiamarne i metodi (ICH-789)" do
       %i[title secondary footer].each do |field|
         plane = new_plane(rows: 10, cols: 30)
@@ -214,7 +214,8 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    # ICH-789: items Hash/Array dell'utente (sottoclassi con to_a/each_with_index ridefiniti) ora si copiano col core.
+    # ICH-789: the items Hash/Array of the user (subclasses with redefined to_a/each_with_index) are now copied with the
+    # core methods.
     it "copia items Hash e Array dell'utente senza chiamarne i metodi (ICH-789)" do
       hash_class = Class.new(Hash) do
         def to_a = raise("to_a dell'utente")
@@ -234,8 +235,8 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    # ICH-789: la terza voce (selezionata) si controllava con on.nil?: un oggetto che mente saltava bool! e arrivava
-    # al C come true/false. Ora NilClass === e boolean! rifiutano senza chiamare metodi dell'argomento.
+    # ICH-789: the third element (selected) was checked with on.nil?: an object that lies skipped bool! and reached the
+    # C code as true/false. Now NilClass === and boolean! reject it without calling methods of the argument.
     it "rifiuta la voce selezionata che si dichiara nil senza chiamarne i metodi (ICH-789)" do
       plane = new_plane(rows: 10, cols: 30)
       hostile = NcHelpers::Hostile.new(nil?: true)
@@ -246,7 +247,7 @@ RSpec.describe Notcurses::MultiSelector do
       plane.close
     end
 
-    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    # ICH-789: an event that claims to be an Input but is not one: Input === rejects it without calling its methods.
     it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       described_class.open(new_plane(rows: 10, cols: 30), items: ["uno"]) do |ms|
         fake = MultiSelectorFakeInput.new { ms.close }
@@ -258,8 +259,8 @@ RSpec.describe Notcurses::MultiSelector do
       end
     end
 
-    # ICH-789: un Input vero con id ridefinito girava dopo ptr = to_ptr: chiudendo il widget, ncmultiselector_plane
-    # riceveva il puntatore liberato. Ora l'evento si legge prima e il puntatore si rilegge dopo.
+    # ICH-789: a real Input with a redefined id ran after ptr = to_ptr: when it closed the widget, ncmultiselector_plane
+    # received the freed pointer. Now the event is read first, and the pointer is read again after it.
     it "offer_input legge l'evento prima del puntatore e una chiusura in id dà ClosedError (ICH-789)" do
       ms = described_class.new(new_plane(rows: 10, cols: 30), items: ["uno"])
       event = MultiSelectorHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { ms.close })

@@ -9,20 +9,20 @@ require "tmpdir"
 require "timeout"
 require_relative "../support/nc_helpers"
 
-# Helper delle spec di Notcurses::Direct: contesti su /dev/null o su un file
-# temporaneo (mai un TTY), terminfo fisso, input scartato.
+# Helpers of the Notcurses::Direct specs: contexts on /dev/null or on a
+# temporary file (never a TTY), fixed terminfo, input discarded.
 module DirectSpecHelpers
   OPTIONS = {output: "/dev/null", termtype: "xterm-256color", drain_input: true}.freeze
   LIB_DIR = File.expand_path("../../lib", __dir__)
 
   module_function
 
-  # @return [Notcurses::Direct, Object] il contesto, o il valore del blocco
+  # @return [Notcurses::Direct, Object] the context, or the value of the block
   def open_direct(**opts, &block) = Notcurses::Direct.open(**OPTIONS, **opts, &block)
 
   def data_file(name) = NcHelpers.image_path(name)
 
-  # GIF 1x1 con due frame (bianco, poi nero): codici LZW scritti a mano.
+  # 1x1 GIF with two frames (white, then black): LZW codes written by hand.
   def write_two_frame_gif(path)
     frame = lambda do |lzw|
       "\x21\xF9\x04\x00\x0A\x00\x00\x00".b + "\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00".b +
@@ -34,7 +34,7 @@ module DirectSpecHelpers
     path
   end
 
-  # GIF 1x3 (1 colonna, 3 righe) con due frame (bianco, poi nero): codici LZW 4, idx, 6, 5.
+  # 1x3 GIF (1 column, 3 rows) with two frames (white, then black): LZW codes 4, idx, 6, 5.
   def write_tall_two_frame_gif(path)
     frame = lambda do |lzw|
       "\x21\xF9\x04\x00\x0A\x00\x00\x00".b + "\x2C\x00\x00\x00\x00\x01\x00\x03\x00\x00".b +
@@ -87,7 +87,7 @@ RSpec.describe Notcurses::Direct do
       expect(d).to be_closed
       expect(Notcurses.active_context).to be_nil
       expect(d.inspect).to include("chiuso")
-      png = "mai-letta.png" # ClosedError arriva prima della lettura
+      png = "mai-letta.png" # ClosedError comes before the read
       calls = [
         [:set_fg_rgb, 1, 2, 3], [:set_bg_rgb, 1, 2, 3], [:set_fg_rgb24, 1], [:set_bg_rgb24, 1],
         [:set_fg_palindex, 1], [:set_bg_palindex, 1], [:set_fg_default], [:set_bg_default], [:palette_size],
@@ -140,8 +140,8 @@ RSpec.describe Notcurses::Direct do
       open_direct { |d| expect(d).not_to be_closed }
     end
 
-    # ICH-226: il thread interno dell'init aveva report_on_exception attivo, e un errore della chiamata C finiva
-    # anche su stderr.
+    # ICH-226: the internal thread of the init had report_on_exception enabled, and an error of the C call also ended up
+    # on stderr.
     it "un errore nel thread di init arriva al chiamante senza scrivere su stderr e libera il registro" do
       allow(ffi).to receive(:ncdirect_init).and_raise(RuntimeError, "boom")
       expect do
@@ -150,8 +150,8 @@ RSpec.describe Notcurses::Direct do
       expect(Notcurses.active_context).to be_nil
     end
 
-    # Review della PR #30: un'eccezione asincrona al ritorno di open_output, prima dell'assegnazione del FILE*,
-    # lasciava aperto il file dell'output.
+    # Review of PR #30: an asynchronous exception on the return of open_output, before the assignment of the FILE*, left
+    # the output file open.
     it "un Thread#raise al ritorno di open_output non lascia aperto il file dell'output" do
       Dir.mktmpdir do |dir|
         fds = NcHelpers.open_fd_count
@@ -162,10 +162,10 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # Review della PR #30: un errore dentro il rollback del thread di init (qui dopo lo stop vero del C) non deve
-    # lasciare il registro occupato né il file dell'output aperto. Anche TERM, che il C ha già cambiato con
-    # termtype:, torna com'era. ICH-577: l'errore del rollback sostituiva l'eccezione del chiamante (Thread#join lo
-    # rilanciava).
+    # Review of PR #30: an error inside the rollback of the init thread (here after the real stop of the C code) must
+    # leave neither the registry occupied nor the output file open. TERM too, which the C code has already changed with
+    # termtype:, goes back to what it was. ICH-577: the error of the rollback replaced the exception of the caller
+    # (Thread#join raised it again).
     [RuntimeError, Interrupt].each do |error|
       it "un errore nel rollback del thread di init lascia al chiamante il suo #{error}, libera il registro e " \
          "non scrive su stderr" do
@@ -173,10 +173,11 @@ RSpec.describe Notcurses::Direct do
           m.call(ptr)
           raise "stop"
         end
-        # il chiamante rinuncia al contesto al ritorno di ready.pop (metodo C fino a Ruby 3.x, metodo Ruby da 4.0)
+        # the caller gives up the context on the return of ready.pop (a C method up to Ruby 3.x, a Ruby method since
+        # 4.0)
         pop = Thread::Queue.instance_method(:pop).source_location ? :return : :c_return
         term = ENV.fetch("TERM", nil)
-        ENV["TERM"] = "vt100" # diverso dal termtype: di open_direct
+        ENV["TERM"] = "vt100" # different from the termtype: of open_direct
         Dir.mktmpdir do |dir|
           fds = NcHelpers.open_fd_count
           result = nil
@@ -193,8 +194,8 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ICH-577: con il puntatore NULL il rollback non ferma nulla, ma chiude il FILE* dell'output; un errore lì
-    # sostituiva l'InitError.
+    # ICH-577: with the NULL pointer the rollback stops nothing, but it closes the FILE* of the output; an error there
+    # replaced the InitError.
     it "un errore nel rollback dopo un init NULL lascia al chiamante l'InitError e libera il registro" do
       allow(ffi).to receive(:ncdirect_init).and_return(::FFI::Pointer::NULL)
       allow(ffi).to receive(:fclose).and_wrap_original do |m, fp|
@@ -225,8 +226,8 @@ RSpec.describe Notcurses::Direct do
       expect(Notcurses.active_context).to be_nil
     end
 
-    # ICH-789: check_output! chiamava output.class nel messaggio e open_output output.is_a?(FFI::Pointer) e nil?:
-    # un oggetto dell'utente poteva dichiararsi FILE* e arrivare al C (SIGSEGV in close).
+    # ICH-789: check_output! called output.class in the message and open_output called output.is_a?(FFI::Pointer) and
+    # nil?: a user object could claim to be a FILE* and reach the C code (SIGSEGV in close).
     it "rifiuta un output dell'utente senza chiamarne i metodi" do
       hostile = NcHelpers::Hostile.new(is_a?: true)
       expect { open_direct(output: hostile) }
@@ -235,8 +236,8 @@ RSpec.describe Notcurses::Direct do
       expect(Notcurses.active_context).to be_nil
     end
 
-    # ICH-789: una String dell'utente che si dichiara FFI::Pointer con is_a? passava al C come FILE*. In un
-    # processo figlio: prima del fix l'init accettava l'oggetto e close andava in SIGSEGV.
+    # ICH-789: a user String that claims to be an FFI::Pointer with is_a? was passed to the C function as a FILE*. In a
+    # child process: before the fix the init accepted the object and close caused a SIGSEGV.
     it "tratta una String dell'utente che si dichiara FFI::Pointer come percorso, senza chiamarne nil? o is_a?" do
       script = <<~'RUBY'
         require "notcurses"
@@ -276,7 +277,7 @@ RSpec.describe Notcurses::Direct do
       expect(output).to eq("CALLS=[] POINTER=true\n")
     end
 
-    # ICH-789: il messaggio di fopen chiamava output.inspect dell'argomento; ora usa Util.shown con i byte originali.
+    # ICH-789: the fopen message called output.inspect of the argument; now it uses Util.shown with the original bytes.
     it "fopen mostra i byte originali dell'output senza chiamare il suo inspect" do
       path = NcHelpers::RecordingString.new("/percorso/inesistente/\u00e9/out".b)
       def path.inspect = raise("inspect dell'utente")
@@ -313,7 +314,7 @@ RSpec.describe Notcurses::Direct do
     it "accetta un FILE* del chiamante e non lo chiude" do
       fp = ffi.fopen("/dev/null", "w")
       open_direct(output: fp) { |d| d.putstr("x").flush }
-      # se il wrapper lo avesse chiuso, questo sarebbe un secondo fclose
+      # if the wrapper had closed it, this would be a second fclose
       expect(ffi.fclose(fp)).to eq(0)
     end
 
@@ -329,7 +330,7 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ICH-222: ncdirect_stop scrive il proprio reset sullo stdout della libc anche con un altro output (direct.c:841).
+    # ICH-222: ncdirect_stop writes its own reset to the stdout of the libc also with another output (direct.c:841).
     it 'close con output: su un file non scrive niente sullo stdout del processo (prima: "\e[39;49m\e(B\e[m")' do
       Dir.mktmpdir do |dir|
         out = File.join(dir, "out")
@@ -337,7 +338,7 @@ RSpec.describe Notcurses::Direct do
         {
           "output: #{out.inspect}" => "before\nafter\n",
           "output: Notcurses::FFI.fopen(#{out.inspect}, 'w')" => "before\nafter\n",
-          "output: nil" => "before\nx\e[39;49m\e(B\e[mafter\n" # lo stdout è l'output: il reset del C resta
+          "output: nil" => "before\nx\e[39;49m\e(B\e[mafter\n" # stdout is the output: the reset of the C code stays
         }.each do |output, expected|
           script = "require 'notcurses'; print \"before\\n\"; " \
                    "Notcurses::Direct.open(#{output}, termtype: 'xterm-256color', drain_input: true) { |d| d.putstr('x') }; " \
@@ -351,9 +352,9 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ICH-560: lo stop svuota lo stdout della libc (fflush in fbuf_finalize, fbuf.h:321) quando il fd 1 punta già a
-    # /dev/null. Il testo che codice C ha lasciato in quel buffer (su un file o una pipe la libc lo tiene per intero)
-    # andava perso; ora il wrapper lo svuota prima di spostare il fd 1. Il reset del C continua a non arrivare.
+    # ICH-560: the stop flushes the stdout of the libc (fflush in fbuf_finalize, fbuf.h:321) when fd 1 already points to
+    # /dev/null. The text that C code had left in that buffer (on a file or a pipe the libc holds all of it) was lost;
+    # now the wrapper flushes it before it moves fd 1. The reset of the C code still does not arrive.
     it "close con output: su un file conserva il testo nel buffer dello stdout della libc (prima: perso)" do
       Dir.mktmpdir do |dir|
         stdout = File.join(dir, "stdout")
@@ -369,20 +370,20 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # Review della PR #29: lo stdout del processo dopo close con output: su un file, in casi limite del fd 1.
-    # Ogni caso: preparazione, controllo dopo close, stdout atteso (nil: non controllato), stderr atteso.
+    # Review of PR #29: the stdout of the process after close with output: on a file, in edge cases of fd 1.
+    # Each case: setup, check after close, expected stdout (nil: not checked), expected stderr.
     {
-      # $stdout di Ruby è un altro IO, chiuso: prima il flush sollevava IOError e il fd 1 non veniva silenziato
+      # the $stdout of Ruby is another IO, closed: before, the flush raised IOError and fd 1 was not muted
       "$stdout chiuso" => ['$stdout = File.open(File::NULL, "w"); $stdout.close', 'STDOUT.write("after\\n")',
         "after\n", ""],
-      # $stdout senza flush: prima close sollevava NoMethodError
+      # $stdout without flush: before, close raised NoMethodError
       "$stdout senza flush" => ["w = Object.new; def w.write(*) = 0; $stdout = w", 'STDOUT.write("after\\n")',
         "after\n", ""],
-      # FD_CLOEXEC del fd 1: prima reopen lo toglieva
+      # FD_CLOEXEC of fd 1: before, reopen removed it
       "close_on_exec" => ["STDOUT.close_on_exec = true", 'STDOUT.write("after " + STDOUT.close_on_exec?.to_s + "\\n")',
         "after true\n", ""],
-      # fd 1 chiuso (con close della libc: STDOUT.close non chiude i fd da 0 a 2): fopen dà all'output il fd 1, e
-      # prima il ripristino dopo fclose sollevava Errno::EBADF; dopo close il fd 1 è di nuovo chiuso
+      # fd 1 closed (with close of the libc: STDOUT.close does not close the fds from 0 to 2): fopen gives fd 1 to the
+      # output, and before, the restore after fclose raised Errno::EBADF; after close fd 1 is closed again
       "fd 1 chiuso" => ["module C; extend FFI::Library; ffi_lib FFI::Library::LIBC; " \
                         "attach_function :close, [:int], :int; end; C.close(1)",
         'STDERR.write(begin; IO.for_fd(1, autoclose: false).stat; "aperto"; rescue Errno::EBADF; "chiuso"; end)',
@@ -404,9 +405,9 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # Review della PR #29 (round 3): con il fd 1 aperto in sola lettura il ripristino (IO#reopen fra modi d'accesso
-    # diversi) mandava Ruby in SIGSEGV. Come prima del mute: il reset del C non si scrive, close solleva DirectError
-    # e il registro si libera; il fd 1 resta in sola lettura.
+    # Review of PR #29 (round 3): with fd 1 open read-only the restore (IO#reopen between different access modes) caused
+    # a SIGSEGV in Ruby. As before the mute: the reset of the C code is not written, close raises DirectError and the
+    # registry is freed; fd 1 stays read-only.
     it "close con output: su un file e il fd 1 in sola lettura solleva DirectError senza crash (prima: SIGSEGV)" do
       Dir.mktmpdir do |dir|
         script = <<~RUBY
@@ -431,11 +432,11 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # Review della PR #73: un -1 di dup2 diventa SystemCallError. Nello spostamento del fd 1 l'errore resta ignorato e
-    # lo stop avviene con il fd 1 al suo posto: il reset del C arriva sullo stdout. Nel ripristino l'errore esce da
-    # close, l'ensure esterno di release_native! rimette il fd 1 e il registro si libera lo stesso (prima restava
-    # occupato, e ogni Direct.open successivo sollevava InitError). dup2 fallisce una volta sola, alla chiamata numero
-    # FAIL, con un fd non valido passato alla libc: l'errno dell'eccezione è quello vero (EBADF), non uno vecchio.
+    # Review of PR #73: a -1 from dup2 becomes a SystemCallError. While fd 1 is moved the error stays ignored and the
+    # stop happens with fd 1 in its place: the reset of the C code arrives on stdout. While fd 1 is restored the error
+    # comes out of close, the outer ensure of release_native! puts fd 1 back and the registry is freed anyway (before,
+    # it stayed occupied, and every later Direct.open raised InitError). dup2 fails only once, at call number FAIL, with
+    # an fd that is not valid passed to the libc: the errno of the exception is the real one (EBADF), not an old one.
     {
       "nello spostamento del fd 1" => ["1", "nessun errore", "before\n\e[39;49m\e(B\e[mafter\n"],
       "nel ripristino del fd 1" => ["2", "Errno::EBADF dup2", "before\nafter\n"]
@@ -479,10 +480,10 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # Review della PR #29: un secondo close che non fa lo stop (claim perso) rimetteva il fd 1 mentre il primo stava
-    # per chiamare ncdirect_stop, e il reset arrivava sullo stdout.
-    # Review della PR #29 (round 2): un'eccezione asincrona consegnata fra il ripristino del fd 1 e mark_closed!
-    # lasciava il registro occupato dopo lo stop del C: ogni Direct.open successivo sollevava InitError.
+    # Review of PR #29: a second close that does not do the stop (lost claim) put fd 1 back while the first one was
+    # about to call ncdirect_stop, and the reset arrived on stdout.
+    # Review of PR #29 (round 2): an asynchronous exception delivered between the restore of fd 1 and mark_closed! left
+    # the registry occupied after the stop of the C code: every later Direct.open raised InitError.
     it "un Thread#raise durante il ripristino dello stdout non lascia occupato il registro" do
       Dir.mktmpdir do |dir|
         script = <<~RUBY
@@ -493,7 +494,7 @@ RSpec.describe Notcurses::Direct do
           tp = TracePoint.new(:c_return) do |t|
             next unless t.method_id == :dup2 && Thread.current[:pausa] && !Thread.current[:fatto]
             Thread.current[:fatto] = true if (Thread.current[:dup2] = Thread.current[:dup2].to_i + 1) == 2
-            next unless Thread.current[:fatto] # il secondo dup2: quello di unmute_stdout!
+            next unless Thread.current[:fatto] # the second dup2: the one of unmute_stdout!
             paused << true
             resume.pop
           end
@@ -515,7 +516,7 @@ RSpec.describe Notcurses::Direct do
         err = File.join(dir, "stderr")
         pid = spawn(RbConfig.ruby, "-I", DirectSpecHelpers::LIB_DIR, "-e", script,
           in: File::NULL, out: File::NULL, err: err)
-        # se il TracePoint non vede il secondo dup2, paused.pop non torna (review della PR #73)
+        # if the TracePoint does not see the second dup2, paused.pop does not return (review of PR #73)
         status = begin
           Timeout.timeout(30) { Process.wait2(pid)[1] }
         rescue Timeout::Error
@@ -527,9 +528,9 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ICH-568: nel rollback di Direct.new un secondo Thread#raise consegnato alla fine del ripristino dello stdout
-    # saltava TERM, il rilascio del registro e fclose: ogni Direct.open successivo sollevava InitError. Da ICH-226 il
-    # rollback è del thread di init: il secondo Interrupt fa uscire il chiamante dall'attesa, e il rollback finisce.
+    # ICH-568: in the rollback of Direct.new a second Thread#raise delivered at the end of the restore of stdout skipped
+    # TERM, the release of the registry and fclose: every later Direct.open raised InitError. Since ICH-226 the rollback
+    # belongs to the init thread: the second Interrupt makes the caller leave the wait, and the rollback finishes.
     it "un secondo Thread#raise durante il ripristino dello stdout nel rollback dell'init completa il rollback" do
       Dir.mktmpdir do |dir|
         out = File.join(dir, "out")
@@ -544,13 +545,13 @@ RSpec.describe Notcurses::Direct do
           caller_thread = nil
           dup2s = 0
           popped = false
-          # Queue#pop è un metodo C su alcune versioni di Ruby e un metodo Ruby su altre
+          # Queue#pop is a C method on some Ruby versions and a Ruby method on others
           tp = TracePoint.new(:c_return, :return) do |t|
             case t.method_id
-            when :pop # ready.pop nel chiamante: il puntatore c'è
+            when :pop # ready.pop in the caller: the pointer is there
               next unless Thread.current.equal?(caller_thread) && !popped
               popped = true
-            when :dup2 # il secondo dup2: quello di unmute_stdout!, nel thread di init
+            when :dup2 # the second dup2: the one of unmute_stdout!, in the init thread
               next unless (dup2s += 1) == 2
             else next
             end
@@ -565,16 +566,16 @@ RSpec.describe Notcurses::Direct do
           rescue Interrupt => e
             e.message
           end
-          paused.pop # il chiamante è al ritorno di ready.pop
-          a.raise(Interrupt, 'primo') # esce subito dall'attesa del TracePoint ed entra nell'ensure di new
-          paused.pop # il thread di init è fermo a metà rollback, il chiamante aspetta nel join
-          a.raise(Interrupt, 'secondo') # il chiamante esce dall'attesa
+          paused.pop # the caller is at the return of ready.pop
+          a.raise(Interrupt, 'primo') # it leaves the wait of the TracePoint at once and enters the ensure of new
+          paused.pop # the init thread is stopped halfway through the rollback, the caller waits in the join
+          a.raise(Interrupt, 'secondo') # the caller leaves the wait
           result = a.value
           busy = Notcurses.active_context.class
-          resume << true # il rollback riprende
+          resume << true # the rollback resumes
           200.times { Notcurses.active_context.nil? ? break : sleep(0.01) }
           tp.disable
-          same_fds = Dir.children(#{NcHelpers::FD_DIR.dump}).size == fds # FILE* dell'output e copia del fd 1 chiusi
+          same_fds = Dir.children(#{NcHelpers::FD_DIR.dump}).size == fds # FILE* of the output and copy of fd 1 closed
           STDERR.write([result, busy, Notcurses.active_context.inspect, ENV['TERM'], stdout_ino.call == fd1, same_fds].inspect)
           Notcurses::Direct.open(output: #{File.join(dir, "out2").dump}, termtype: 'xterm-256color', drain_input: true) { nil }
           STDERR.write(' riaperto')
@@ -650,12 +651,12 @@ RSpec.describe Notcurses::Direct do
       FileUtils.remove_entry(@dir) if @dir
     end
 
-    # ogni esempio parte da colori e stili di default
+    # every example starts from the default colors and styles
     before { @d.putstr("", channels: 0).styles = 0 }
 
     let(:d) { @d }
 
-    # Byte scritti sull'output durante il blocco.
+    # Bytes written to the output during the block.
     def written
       @d.flush
       start = File.size(@path)
@@ -664,9 +665,9 @@ RSpec.describe Notcurses::Direct do
       File.binread(@path, nil, start).force_encoding(Encoding::UTF_8)
     end
 
-    # ICH-780: print_aligned, move_cursor e get chiedevano y.nil?, x.nil? e timeout.nil? all'argomento: con nil? che
-    # mente la validazione saltava, e y || -1 passava l'oggetto al C. I canali passavano al C il value di una
-    # sottoclasse di Channels.
+    # ICH-780: print_aligned, move_cursor and get asked the argument for y.nil?, x.nil? and timeout.nil?: with a nil?
+    # that lies the validation was skipped, and y || -1 passed the object to the C function. The channels passed to the
+    # C function the value of a subclass of Channels.
     describe "oggetti dell'utente (ICH-780)" do
       let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
 
@@ -677,7 +678,7 @@ RSpec.describe Notcurses::Direct do
         expect(liar.calls).to be_empty
       end
 
-      # float! chiama per contratto is_a?, real? e to_f dell'argomento (ICH-773): senza puntatori in mano
+      # by contract float! calls is_a?, real? and to_f of the argument (ICH-773): with no pointers in hand
       it "get valida un timeout che si dichiara nil" do
         expect { d.get(timeout: liar) }.to raise_error(TypeError, /timeout deve essere un numero reale/)
         expect(liar.calls).not_to include(:nil?)
@@ -692,9 +693,9 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ICH-789: styles= e on_styles copiano la lista prima di reduce con Array.new; box copia hide con Util.array! e
-    # rifiuta to_ary; i messaggi usano Util.shown. Prima, metodi dell'argomento giravano dopo to_ptr e con reduce o |
-    # un oggetto dell'utente arrivava al C come maschera.
+    # ICH-789: styles= and on_styles copy the list with Array.new before reduce; box copies hide with Util.array! and
+    # rejects to_ary; the messages use Util.shown. Before, methods of the argument ran after to_ptr and with reduce or |
+    # a user object reached the C code as a mask.
     describe "oggetti dell'utente (ICH-789)" do
       it "styles= e on_styles copiano la lista senza chiamare reduce della sottoclasse" do
         list = Class.new(Array) do
@@ -858,14 +859,14 @@ RSpec.describe Notcurses::Direct do
 
       it "putegc scrive solo il primo EGC e ne restituisce colonne e byte" do
         expect(written { expect(d.putegc("中x")).to eq([2, 3]) }).to eq("中")
-        expect(d.putegc("e\u0301x")).to eq([1, 3]) # e + accento combinante: un EGC di 3 byte
+        expect(d.putegc("e\u0301x")).to eq([1, 3]) # e + combining accent: an EGC of 3 bytes
         expect(d.putegc("")).to eq([0, 0])
         expect { d.putegc("\x01") }.to raise_error(ArgumentError, /controllo/)
         expect { d.putegc(nil) }.to raise_error(TypeError)
       end
 
       it "putegc con una sequenza ZWJ scrive solo il primo EGC" do
-        family = [0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467].pack("U*") # un grapheme: 2 colonne, 18 byte
+        family = [0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467].pack("U*") # one grapheme: 2 columns, 18 bytes
         expect(written { expect(d.putegc("#{family}xyz")).to eq([2, 18]) }).to eq(family)
         expect(written { expect(d.putegc("x#{family}")).to eq([1, 1]) }).to eq("x")
         expect(written { d.putegc("#{family}\x01x") }).to eq(family)
@@ -905,9 +906,10 @@ RSpec.describe Notcurses::Direct do
         expect(File.binread(@path)).to end_with("buffer")
       end
 
-      # ICH-612: oltre LONG_WRITE byte, a porta libera, il testo va sul fd dell'output da Ruby, senza GVL, e al C
-      # arriva solo "" per i colori. Plane.computing_elsewhere? è fissato: nel processo di rspec un altro thread
-      # può essere in stato "run". Gli esempi con il terminale lento sono in spec/integration/gvl_spec.rb.
+      # ICH-612: over LONG_WRITE bytes, with the gate free, the text goes to the fd of the output from Ruby, without the
+      # GVL, and only "" for the colors reaches the C function. Plane.computing_elsewhere? is pinned: in the rspec
+      # process another thread can be in the "run" state. The examples with the slow terminal are in
+      # spec/integration/gvl_spec.rb.
       describe "scrittura lunga senza GVL" do
         let(:long) { "L" * (described_class::LONG_WRITE + 1) }
 
@@ -944,7 +946,7 @@ RSpec.describe Notcurses::Direct do
           allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
           inside = Queue.new
           leave = Queue.new
-          other = Thread.new do # rubocop:disable ThreadSafety/NewThread -- un altro thread dentro il wrapper
+          other = Thread.new do # rubocop:disable ThreadSafety/NewThread -- another thread inside the wrapper
             Notcurses::Guard.run do
               inside << true
               leave.pop
@@ -968,10 +970,10 @@ RSpec.describe Notcurses::Direct do
           expect(written { d.putstr(long) }).to eq(long)
         end
 
-        # Scheduler minimo che conta le chiamate agli hook di attesa e di scrittura. In un Fiber non bloccante
-        # IO#wait_readable e IO#write passano dagli hook (la prova positiva, prima della putstr); la porta di Guard
-        # gira in Util.blocking, e l'attesa e la scrittura del percorso lungo no. tty? è fissato a true: l'output
-        # di queste spec è un file, e l'attesa vale solo per un terminale.
+        # Minimal scheduler that counts the calls to the wait and write hooks. In a non-blocking Fiber IO#wait_readable
+        # and IO#write go through the hooks (the positive test, before the putstr); the gate of Guard runs in
+        # Util.blocking, and the wait and the write of the long path do not go through them. tty? is pinned to true: the
+        # output of these specs is a file, and the wait applies only to a terminal.
         it "sotto un Fiber scheduler non passa dagli hook io_wait e io_write" do
           scheduler = Class.new do
             attr_reader :calls
@@ -1001,8 +1003,8 @@ RSpec.describe Notcurses::Direct do
           counts = []
           text = nil
           experimental = Warning[:experimental]
-          Warning[:experimental] = false # Ruby 4.0: «IO::Buffer is experimental» alla prima io_write
-          Thread.new do # rubocop:disable ThreadSafety/NewThread -- lo scheduler vale per un thread
+          Warning[:experimental] = false # Ruby 4.0: "IO::Buffer is experimental" at the first io_write
+          Thread.new do # rubocop:disable ThreadSafety/NewThread -- the scheduler applies to one thread
             Fiber.set_scheduler(scheduler)
             Fiber.schedule do
               IO.pipe { |reader, _writer| reader.wait_readable(0.01) }
@@ -1098,7 +1100,7 @@ RSpec.describe Notcurses::Direct do
         expect { d.hline(nil, 1) }.to raise_error(TypeError)
         expect { d.hline("-", 0) }.to raise_error(ArgumentError)
         expect { d.hline("-", Notcurses::Direct::MAX_LINE + 1) }.to raise_error(ArgumentError)
-        # con UINT_MAX il C va in SIGFPE
+        # with UINT_MAX the C code causes a SIGFPE
         expect { d.vline("|", 0xffff_ffff) }.to raise_error(ArgumentError)
         palette = Notcurses::Channels.new.with_bg_palindex(3)
         expect { d.vline("|", 2, to: palette) }.to raise_error(ArgumentError, /palette/)
@@ -1223,7 +1225,7 @@ RSpec.describe Notcurses::Direct do
         image = d.load_image(data_file("worldmap.png"))
         expect(image).to be_a(Notcurses::Direct::Image)
         geom = image.geometry(d, blitter: :half)
-        # rcelly/rcellx dipendono da LINES/COLUMNS senza un tty: non si controllano
+        # rcelly/rcellx depend on LINES/COLUMNS without a tty: they are not checked
         expect(geom.to_h).to include(pixy: 475, pixx: 860, scaley: 2, scalex: 1, blitter: :half)
         expect(geom).to be_a(Notcurses::Visual::Geometry)
         first = image.render(d, blitter: :half)
@@ -1245,8 +1247,8 @@ RSpec.describe Notcurses::Direct do
         expect(result).to eq(1)
       end
 
-      # ICH-474: un'eccezione asincrona al ritorno di ncdirectf_from_file arrivava prima che il wrapper incapsulasse
-      # il puntatore: l'immagine restava allocata, con il file aperto.
+      # ICH-474: an asynchronous exception on the return of ncdirectf_from_file arrived before the wrapper encapsulated
+      # the pointer: the image stayed allocated, with the file open.
       it "un Thread#raise al ritorno di ncdirectf_from_file libera l'immagine creata dal C" do
         freed = []
         allow(ffi).to receive(:ncdirectf_free).and_wrap_original do |m, ptr|
@@ -1260,8 +1262,8 @@ RSpec.describe Notcurses::Direct do
         expect(created.first).not_to eq(0)
       end
 
-      # Review della PR #30: render_frame non aveva una spec sotto eccezione asincrona. Il frame non si può liberare
-      # (3.0.18 non ha un free sicuro): render_frame lo abbandona come Frame#close.
+      # Review of PR #30: render_frame had no spec under an asynchronous exception. The frame cannot be freed (3.0.18
+      # has no safe free): render_frame abandons it like Frame#close.
       it "un Thread#raise al ritorno di ncdirect_render_frame abbandona il frame creato dal C" do
         frames = []
         allow(Notcurses::Direct::Frame).to receive(:new).and_wrap_original { |m, *args| m.call(*args).tap { |f| frames << f } }
@@ -1310,8 +1312,8 @@ RSpec.describe Notcurses::Direct do
         expect(ffi).to have_received(:ncdirect_cursor_up).once.with(anything, sizes.first[0])
       end
 
-      # ICH-458: stream fa posto sotto il cursore (VT e CUU in più) solo per i bitmap. Qui il terminale non ha la
-      # grafica a pixel e il C degrada :pixel a un blitter di celle.
+      # ICH-458: stream makes room below the cursor (extra VT and CUU) only for bitmaps. Here the terminal does not have
+      # pixel graphics and the C code degrades :pixel to a cell blitter.
       it "stream con blitter: :pixel senza grafica a pixel sale come con le celle, senza fare posto" do
         expect(d.can_pixel?).to be(false)
         out = written { d.stream(write_tall_two_frame_gif(File.join(@dir, "alta.gif")), blitter: :pixel, scale: :none) }
@@ -1319,10 +1321,10 @@ RSpec.describe Notcurses::Direct do
         expect(out).not_to include("\v")
       end
 
-      # Review della PR #29: prima i ritorni dei movimenti che fanno posto sotto il cursore erano ignorati, e lo
-      # stream continuava con i frame su righe diverse.
+      # Review of PR #29: before, the return values of the moves that make room below the cursor were ignored, and the
+      # stream continued with the frames on different rows.
       it "stream con :pixel solleva DirectError se il cursore non si sposta per fare posto" do
-        tall = write_tall_two_frame_gif(File.join(@dir, "alta.gif")) # 3 righe: meno dello schermo
+        tall = write_tall_two_frame_gif(File.join(@dir, "alta.gif")) # 3 rows: fewer than the screen
         allow(ffi).to receive(:ncdirect_check_pixel_support).and_return(1)
         %i[ncdirect_cursor_down ncdirect_cursor_up].each do |move|
           allow(ffi).to receive(move).and_return(-1)
@@ -1331,12 +1333,13 @@ RSpec.describe Notcurses::Direct do
         end
       end
 
-      # Review della PR #29 (round 2): la risalita fra un frame bitmap e il successivo ignorava il ritorno del C.
+      # Review of PR #29 (round 2): the move up between a bitmap frame and the next one ignored the return value of the
+      # C function.
       it "stream con :pixel solleva DirectError se il cursore non risale sul frame precedente" do
         tall = write_tall_two_frame_gif(File.join(@dir, "alta.gif"))
         allow(ffi).to receive(:ncdirect_check_pixel_support).and_return(1)
         calls = 0
-        # 1: la risalita che fa posto al primo frame; 2: quella sul primo frame, prima del secondo
+        # 1: the move up that makes room for the first frame; 2: the one over the first frame, before the second
         allow(ffi).to receive(:ncdirect_cursor_up).and_wrap_original do |original, *args|
           calls += 1
           (calls == 2) ? -1 : original.call(*args)
@@ -1381,7 +1384,7 @@ RSpec.describe Notcurses::Direct do
       expect(ev.id).to eq(Notcurses::Key::EOF)
       allow(Notcurses::FFI).to receive(:ncdirect_get).and_call_original
       expect(@d.get(timeout: 0)).to equal(ev)
-      expect(@d.get(timeout: (2**31) - 1)).to equal(ev) # il timeout massimo è valido
+      expect(@d.get(timeout: (2**31) - 1)).to equal(ev) # the maximum timeout is valid
       expect { @d.get(timeout: 1e19) }.to raise_error(ArgumentError, /0\.0\.\.2147483647\.0/)
       expect(@d.get).to equal(ev)
       expect(Notcurses::FFI).not_to have_received(:ncdirect_get)
@@ -1390,20 +1393,20 @@ RSpec.describe Notcurses::Direct do
     end
   end
 
-  # ICH-463, come in context_spec.rb: con notcurses 3.0.17 il carattere spezzato dalla lettura da 8192 byte bloccava
-  # il thread di input (get fermo a 2730, close senza ritorno). Il figlio esce dalla sessione del terminale, così
-  # notcurses non apre /dev/tty, e scrive tutti i byte prima dell'init.
+  # ICH-463, as in context_spec.rb: with notcurses 3.0.17 the character split by the read of 8192 bytes blocked the
+  # input thread (get stopped at 2730, close without return). The child leaves the session of the terminal, so notcurses
+  # does not open /dev/tty, and writes all the bytes before the init.
   describe "input da una pipe con un carattere UTF-8 spezzato fra due letture" do
     it "get restituisce tutti i caratteri e close ritorna" do
       script = <<~RUBY
         require "notcurses"
         Process.setsid
         r, w = IO.pipe
-        w.write("日" * 2731) # 8193 byte: la prima lettura da 8192 spezza l'ultimo carattere
+        w.write("日" * 2731) # 8193 bytes: the first read of 8192 splits the last character
         STDIN.reopen(r)
         d = Notcurses::Direct.open(output: "/dev/null", termtype: "xterm-256color", drain_input: false)
         got = []
-        # fino a 2731 eventi entro 15 s in tutto: un get lento sotto carico non chiude il ciclo prima del tempo
+        # up to 2731 events within 15 s in total: a slow get under load does not end the loop too early
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
         while got.size < 2731 && (left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)) > 0
           ev = d.get(timeout: left) or break
@@ -1436,8 +1439,8 @@ RSpec.describe Notcurses::Direct do
     end
   end
 
-  # ICH-789: Util.ptr_of leggeva value.to_ptr (un Direct con to_ptr singleton passava al C il puntatore finto) e
-  # Frame#raster usava @owner.to_ptr. Il to_ptr ridefinito sull'immagine stessa resta il limite di Resource.
+  # ICH-789: Util.ptr_of read value.to_ptr (a Direct with a singleton to_ptr passed the fake pointer to the C function)
+  # and Frame#raster used @owner.to_ptr. The to_ptr redefined on the image itself remains the limit of Resource.
   describe "Image con un Direct dell'utente (ICH-789)" do
     it "Image, render, geometry e raster usano il puntatore del Direct senza un to_ptr ridefinito" do
       d = open_direct
@@ -1478,8 +1481,8 @@ RSpec.describe Notcurses::Direct do
     end
   end
 
-  # ICH-610: con output: nil Direct riapre il terminale dello stdout, o spegne O_NONBLOCK dopo l'init. Le prove su un
-  # terminale lento sono in spec/integration/pty_spec.rb; qui gli helper, con fd veri.
+  # ICH-610: with output: nil Direct reopens the terminal of stdout, or turns off O_NONBLOCK after the init. The tests
+  # on a slow terminal are in spec/integration/pty_spec.rb; here are the helpers, with real fds.
   describe "stdout che condivide il file aperto di stdin (ICH-610)" do
     let(:pty) { PTY.open }
     let(:master) { pty.first }
@@ -1487,7 +1490,7 @@ RSpec.describe Notcurses::Direct do
 
     after { [master, slave].each { |io| io.close unless io.closed? } }
 
-    # @return [Integer] il numero di un fd appena chiuso
+    # @return [Integer] the number of an fd that was just closed
     def closed_fd
       reader, writer = IO.pipe
       fd = writer.fileno
@@ -1519,7 +1522,7 @@ RSpec.describe Notcurses::Direct do
         reader, writer = IO.pipe
         writer.nonblock = false
         before = Notcurses::Util.nonblock?(writer.fileno)
-        writer.nonblock = true # come l'init di notcurses sul file aperto del fd 0
+        writer.nonblock = true # like the init of notcurses on the open file of fd 0
         expect(Notcurses::Util.undo_nonblock(writer.fileno, before)).to be(true)
         expect(writer.nonblock?).to be(false)
         writer.nonblock = true
@@ -1537,10 +1540,10 @@ RSpec.describe Notcurses::Direct do
       end
     end
 
-    # ncdirect_stop scrive il reset sullo stdout della libc: il fd 1 va su /dev/null quando lo stdout non è l'output
+    # ncdirect_stop writes the reset to the stdout of the libc: fd 1 goes to /dev/null when stdout is not the output
     describe "#mute_stop?" do
       let(:direct) { described_class.allocate }
-      let(:fp) { ::FFI::Pointer.new(1) } # solo il confronto con NULL
+      let(:fp) { ::FFI::Pointer.new(1) } # only the comparison with NULL
 
       def mute_stop?(fp, default_output) = direct.send(:mute_stop?, fp, default_output)
 
@@ -1563,7 +1566,8 @@ RSpec.describe Notcurses::Direct do
     end
   end
 
-  # ICH-612: l'IO di Ruby sul fd dell'output, per le scritture lunghe senza GVL
+  # ICH-612: the Ruby IO on the fd of the output, for the long writes without
+  # the GVL
   describe "#output_io" do
     let(:direct) { described_class.allocate }
 

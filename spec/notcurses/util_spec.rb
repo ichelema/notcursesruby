@@ -4,10 +4,11 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-773: i controlli dei numeri restituivano al wrapper l'oggetto dell'utente
-# che ridefinisce is_a?(Integer), o il to_f dell'utente; il wrapper lo passava
-# al C, e ruby-ffi ne chiama to_int nella conversione, dopo la lettura dei
-# puntatori. Un to_int che chiude il piano faceva arrivare al C memoria liberata.
+# ICH-773: the checks of the numbers returned to the wrapper the user object
+# that redefines is_a?(Integer), or the result of the user to_f; the wrapper
+# passed it to the C code, and ruby-ffi calls its to_int in the conversion,
+# after the pointers are read. A to_int that closes the plane made freed memory
+# reach the C code.
 RSpec.describe Notcurses::Util do
   let(:fake) { NcHelpers::FakeInteger.new(1) }
 
@@ -39,8 +40,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # Review della PR #93, finding 2: i messaggi d'errore chiamavano class e inspect dell'argomento rifiutato, e un
-  # oggetto derivato da BasicObject, che non li ha, dava NoMethodError al posto dell'eccezione del contratto.
+  # Review of PR #93, finding 2: the error messages called class and inspect of the rejected argument, and an object
+  # derived from BasicObject, which does not have them, gave NoMethodError instead of the exception of the contract.
   describe "messaggi d'errore con un argomento derivato da BasicObject (ICH-773)" do
     let(:proxy) { Class.new(BasicObject) { def is_a?(klass) = klass == ::Integer }.new }
 
@@ -53,7 +54,7 @@ RSpec.describe Notcurses::Util do
         .to raise_error(ArgumentError, /scale = #<#<Class:.*>> non valido: usa uno di :none/)
     end
 
-    # Review mirata della PR #93, finding 2: il primo controllo di float! chiamava is_a? e real? dell'argomento.
+    # Targeted review of PR #93, finding 2: the first check of float! called is_a? and real? of the argument.
     it "float! solleva TypeError con un argomento derivato da BasicObject o senza real?" do
       bare = BasicObject.new
       numeric_proxy = Class.new(BasicObject) { def is_a?(klass) = klass == ::Numeric }.new
@@ -63,8 +64,8 @@ RSpec.describe Notcurses::Util do
       end
     end
 
-    # Terza review della PR #93, finding 1 e 4: un vero Numeric senza real? o senza to_f dava NoMethodError, e
-    # Numeric === accettava una sottoclasse che non si dichiara Numeric.
+    # Third review of PR #93, findings 1 and 4: a genuine Numeric without real? or without to_f gave NoMethodError, and
+    # Numeric === accepted a subclass that does not claim to be Numeric.
     it "float! solleva TypeError per un Numeric senza real? o to_f e per uno che non si dichiara Numeric" do
       without_real = Class.new(Numeric) do
         undef_method :real?
@@ -83,18 +84,18 @@ RSpec.describe Notcurses::Util do
       end
     end
 
-    # Terza review della PR #93, finding 2: Kernel === rifiutava un proxy derivato da BasicObject (Delegator) che
-    # si dichiara Numeric e ha real? e to_f.
+    # Third review of PR #93, finding 2: Kernel === rejected a proxy derived from BasicObject (Delegator) that claims to
+    # be Numeric and has real? and to_f.
     it "float! accetta un SimpleDelegator che si dichiara Numeric" do
       require "delegate"
       proxy = Class.new(SimpleDelegator) { def is_a?(klass) = klass == Numeric || super }.new(1.25)
       expect(described_class.float!(proxy, "t")).to eql(1.25)
     end
 
-    # Quarta review della PR #93, finding 1 e 2: conta l'esito della chiamata, non respond_to?. Un to_f gestito da
-    # method_missing va accettato, un to_f dichiarato da respond_to_missing? ma assente dà TypeError.
+    # Fourth review of PR #93, findings 1 and 2: the outcome of the call counts, not respond_to?. A to_f handled by
+    # method_missing must be accepted, a to_f declared by respond_to_missing? but missing gives TypeError.
     it "float! accetta un Numeric che gestisce to_f con method_missing" do
-      # senza respond_to_missing? di proposito: è il proxy che la review ha trovato rifiutato
+      # without respond_to_missing? on purpose: it is the proxy that the review found rejected
       dynamic = Class.new(Numeric) { def method_missing(name, *args) = (name == :to_f) ? 1.25 : super }.new # rubocop:disable Style/MissingRespondToMissing
       expect(described_class.float!(dynamic, "t")).to eql(1.25)
     end
@@ -115,8 +116,8 @@ RSpec.describe Notcurses::Util do
       expect { described_class.float!(other_to_f, "t") }.to raise_error(NoMethodError, /to_f/)
     end
 
-    # Quarta review della PR #93, finding 3: dal fix della terza review float! non chiede respond_to? all'argomento,
-    # quindi una duck che lo ridefinisce per negare real? è accettata se real? e to_f funzionano.
+    # Fourth review of PR #93, finding 3: since the fix of the third review float! does not ask the argument for
+    # respond_to?, so a duck that redefines it to deny real? is accepted if real? and to_f work.
     it "float! accetta una duck che nega real? con il suo respond_to?" do
       duck = Class.new do
         def is_a?(klass) = klass == Numeric || super
@@ -128,8 +129,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # Review mirata della PR #93, finding 1 e 3: enum_value chiamava inspect di una String rifiutata, float! to_s del
-  # numero non finito o fuori intervallo; un metodo che solleva sostituiva l'ArgumentError del contratto.
+  # Targeted review of PR #93, findings 1 and 3: enum_value called inspect of a rejected String, float! called to_s of a
+  # number that is not finite or outside the range; a method that raises replaced the ArgumentError of the contract.
   describe "messaggi d'errore senza metodi dell'argomento (ICH-773)" do
     it "enum_value mostra una String rifiutata senza chiamarne inspect" do
       text = +"x"
@@ -192,9 +193,9 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-780: i controlli chiedevano nil?, is_a?(String), is_a?(klass) e value all'argomento. Un oggetto dell'utente
-  # che mente salta il controllo e arriva al C, oppure esegue codice (per esempio chiude il piano) dopo la lettura
-  # del puntatore. I controlli usano Module#=== e i reader del core, senza chiamare metodi dell'argomento.
+  # ICH-780: the checks asked the argument for nil?, is_a?(String), is_a?(klass) and value. A user object that lies
+  # skips the check and reaches the C code, or runs code (for example it closes the plane) after the pointer is read.
+  # The checks use Module#=== and the core readers, without calling methods of the argument.
   describe "oggetti dell'utente (ICH-780)" do
     let(:liar) { NcHelpers::Hostile.new(nil?: true, is_a?: true) }
 
@@ -220,7 +221,7 @@ RSpec.describe Notcurses::Util do
     it "string! non chiama i metodi singleton di una String" do
       text = +"àb"
       text.instance_variable_set(:@seen, [])
-      # metodi singleton scritti come testo: la regola 8 vieta define_method
+      # singleton methods written as text: rule 8 forbids define_method
       text.singleton_class.module_eval(%i[encoding valid_encoding? include? encode dup force_encoding].map do |name|
         "def #{name}(...)\n  @seen << #{name.inspect}\n  super\nend\n"
       end.join)
@@ -274,9 +275,9 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: il puntatore di un oggetto del wrapper ricevuto come argomento si legge con i metodi del wrapper legati,
-  # non con i metodi dell'oggetto: to_ptr o closed? ridefiniti (sottoclasse o singleton) possono chiudere l'oggetto e
-  # restituire il puntatore liberato. Il puntatore deve essere un FFI::Pointer non NULL.
+  # ICH-789: the pointer of a wrapper object received as an argument is read with the bound methods of the wrapper, not
+  # with the methods of the object: a redefined to_ptr or closed? (subclass or singleton) can close the object and
+  # return the freed pointer. The pointer must be an FFI::Pointer that is not NULL.
   describe "ptr_of (ICH-789)" do
     include_context "con un contesto notcurses"
 
@@ -294,7 +295,7 @@ RSpec.describe Notcurses::Util do
     end
 
     it "rifiuta un piano chiuso anche con closed? singleton che mente" do
-      # senza il blocco di create_child: il suo ensure chiamerebbe close con closed? singleton ancora falso
+      # without the block of create_child: its ensure would call close with the singleton closed? still false
       plane = nc.stdplane.create_child(rows: 1, cols: 2)
       plane.close
       plane.instance_variable_set(:@seen, [])
@@ -343,8 +344,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: il contesto di un piano ricevuto si legge dall'ivar con il metodo del core legato, non con context, che
-  # un oggetto dell'utente può ridefinire per chiudere il piano.
+  # ICH-789: the context of a received plane is read from the ivar with the bound core method, not with context, which a
+  # user object can redefine to close the plane.
   describe "context_of (ICH-789)" do
     include_context "con un contesto notcurses"
 
@@ -367,8 +368,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: array! e hash! copiano una collezione dell'utente in una del core senza chiamarne metodi (each, reduce,
-  # to_ary, to_hash...): quei metodi possono chiudere il bersaglio dopo la lettura del puntatore.
+  # ICH-789: array! and hash! copy a user collection into a core one without calling its methods (each, reduce, to_ary,
+  # to_hash...): those methods can close the target after the pointer is read.
   describe "array! e hash! (ICH-789)" do
     array_overrides = %i[each reduce map to_ary to_a size length []]
     hash_overrides = %i[each each_pair reduce map to_hash to_a size length [] keys]
@@ -450,8 +451,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: shown mostra un argomento nei messaggi d'errore senza chiamarne metodi; una String mostra i byte
-  # originali (anche BINARY), un altro oggetto solo la classe.
+  # ICH-789: shown shows an argument in the error messages without calling its methods; a String shows the original
+  # bytes (also BINARY), another object only its class.
   describe "shown (ICH-789)" do
     it "mostra una String con i byte originali anche se è una sottoclasse con metodi che registrano" do
       text = NcHelpers::RecordingString.new("\u00e9\t".b)
@@ -471,7 +472,7 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: styles_mask copia la lista prima di reduce: il reduce di una sottoclasse di Array è codice dell'utente.
+  # ICH-789: styles_mask copies the list before reduce: the reduce of an Array subclass is user code.
   describe "styles_mask (ICH-789)" do
     it "non chiama reduce di una sottoclasse di Array" do
       list = Class.new(Array) do
@@ -500,8 +501,8 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: styles_value copia l'Array prima di reduce e nel messaggio non chiama class dell'argomento: styles=,
-  # set_base e box lo chiamano dopo la lettura del puntatore.
+  # ICH-789: styles_value copies the Array before reduce and does not call class of the argument in the message:
+  # styles=, set_base and box call styles_value after the pointer is read.
   describe "styles_value (ICH-789)" do
     it "non chiama reduce di una sottoclasse di Array" do
       list = Class.new(Array) do
@@ -529,7 +530,7 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: check_ptr! non chiama nil?/null? dell'argomento; un oggetto che non è FFI::Pointer dà TypeError.
+  # ICH-789: check_ptr! does not call nil?/null? of the argument; an object that is not an FFI::Pointer gives TypeError.
   describe "check_ptr! (ICH-789)" do
     it "rifiuta un oggetto che non è FFI::Pointer senza chiamarne nil? o null?" do
       liar = NcHelpers::Hostile.new(nil?: false, null?: false)
@@ -548,7 +549,7 @@ RSpec.describe Notcurses::Util do
     end
   end
 
-  # ICH-789: bool! e segments_width non chiamano inspect dell'argomento nel messaggio d'errore.
+  # ICH-789: bool! and segments_width do not call inspect of the argument in the error message.
   describe "messaggi senza inspect dell'argomento (ICH-789)" do
     it "bool! mostra la classe di un oggetto senza chiamarne inspect o ==" do
       hostile = NcHelpers::Hostile.new(inspect: "falso", class: "finta")

@@ -7,11 +7,12 @@ require "open3"
 require "shellwords"
 require "tmpdir"
 
-# Genera un programma C dalle definizioni Ruby, lo compila contro gli header
-# di notcurses installati e confronta il suo output con layout e costanti di
-# Notcurses::FFI (sizeof, alignment, offset e dimensione dei campi, valori).
+# Generates a C program from the Ruby definitions, compiles it against the
+# installed notcurses headers and compares its output with the layout and the
+# constants of Notcurses::FFI (sizeof, alignment, offset and size of the fields,
+# values).
 module FfiLayoutSpec
-  # Classe Ruby -> tipo C (alcuni tipi non hanno typedef).
+  # Ruby class -> C type (some types have no typedef).
   C_TYPES = {
     Timespec: "struct timespec", NcCell: "nccell", NotcursesOptions: "notcurses_options",
     NcInput: "ncinput", NcPlaneOptions: "ncplane_options", NcPalette: "ncpalette",
@@ -28,8 +29,8 @@ module FfiLayoutSpec
     Termios: "struct termios"
   }.freeze
 
-  # Termios è opaca e sovradimensionata di proposito: si confrontano solo
-  # questi offset e sizeof(struct termios) <= Termios.size.
+  # Termios is opaque and oversized on purpose: only these offsets and
+  # sizeof(struct termios) <= Termios.size are compared.
   TERMIOS_FIELDS = %i[c_iflag c_oflag c_cflag c_lflag].freeze
 
   PRELUDE = <<~C
@@ -65,7 +66,7 @@ module FfiLayoutSpec
 
   Check = Struct.new(:group, :key, :c_expr, :expected)
 
-  # Interi come signed 64 bit (enumeratori negativi, maschere sopra 2**63).
+  # Integers as signed 64 bit (negative enumerators, masks above 2**63).
   def self.s64(n)
     n &= 2**64 - 1
     (n >= 2**63) ? n - 2**64 : n
@@ -73,7 +74,8 @@ module FfiLayoutSpec
 
   def self.struct_classes = Notcurses::FFI.constants(false).select { |c| Notcurses::FFI.const_get(c).is_a?(Class) }
 
-  # Integer/String da confrontare; le altre costanti le segnala l'esempio "copertura".
+  # Integer/String constants to compare; the example "each constant is a struct, an Integer or a String" reports the
+  # others.
   def self.constant_names
     (Notcurses::FFI.constants(false) - struct_classes)
       .select { |c| [Integer, String].include?(Notcurses::FFI.const_get(c).class) }
@@ -125,8 +127,8 @@ module FfiLayoutSpec
     ["-D_GNU_SOURCE"]
   end
 
-  # => [motivo dello skip, nil] oppure [nil, {chiave => valore stampato dal C}].
-  # Un errore di compilazione del programma generato è un fallimento, non uno skip.
+  # => [reason of the skip, nil] or [nil, {key => value printed by the C program}].
+  # A compile error of the generated program is a failure, not a skip.
   def self.run(checks)
     cc = compiler
     return ["nessun compilatore C trovato (CC, cc, gcc, clang)", nil] unless cc
@@ -156,9 +158,9 @@ RSpec.describe "Layout FFI contro gli header C" do
     expect(FfiLayoutSpec.struct_classes).to match_array(FfiLayoutSpec::C_TYPES.keys)
   end
 
-  # Nessuna costante resta fuori senza che lo spec se ne accorga: una nuova
-  # costante Integer/String finisce nel programma C e, senza macro omonima,
-  # il programma non compila.
+  # No constant is left out without the spec noticing it: a new Integer/String
+  # constant ends up in the C program and, without a macro of the same name, the
+  # program does not compile.
   it "ogni costante è una struct, un Integer o una String" do
     others = Notcurses::FFI.constants(false) - FfiLayoutSpec.struct_classes - FfiLayoutSpec.constant_names
     expect(others).to be_empty

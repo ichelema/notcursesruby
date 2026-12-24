@@ -2,9 +2,9 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# Copertura della Fase 1: ogni funzione FFI (397 attach_function e 248
-# reimplementazioni inline) è chiamata dal wrapper idiomatico oppure è esclusa
-# qui, con il motivo.
+# Coverage of Phase 1: each FFI function (397 attach_function and 248 inline
+# reimplementations) is called by the idiomatic wrapper or is excluded here,
+# with the reason.
 RSpec.describe "Copertura delle funzioni FFI" do
   root = File.expand_path("..", __dir__)
   ffi_dir = File.join(root, "lib/notcurses/ffi")

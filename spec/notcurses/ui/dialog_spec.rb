@@ -21,7 +21,7 @@ RSpec.describe Notcurses::UI::Dialog do
 
   it "è centrato e largo quanto serve al testo, al titolo e ai pulsanti" do
     dialog = described_class.new(app, text: "Uscire davvero?", title: "Conferma", buttons: %w[Sì No])
-    expect(place(dialog)).to eq([[9, 29], [5, 22]]) # pulsanti 9 + 9, più 4 colonne; righe: testo, vuota, pulsanti, bordo
+    expect(place(dialog)).to eq([[9, 29], [5, 22]]) # buttons 9 + 9, plus 4 columns; rows: text, empty, buttons, border
     expect(dialog.parent).to be_nil
     expect([dialog.text, dialog.buttons, dialog.title]).to eq(["Uscire davvero?", %w[Sì No], "Conferma"])
     expect(dialog.plane.contents(y: 0, rows: 1, cols: 12)).to eq("╭ Conferma ─")
@@ -55,7 +55,7 @@ RSpec.describe Notcurses::UI::Dialog do
   it "con almeno una colonna per pulsante ogni pulsante resta visibile e il focus non cambia (ICH-460)" do
     dialog = described_class.new(app, text: "Delete?", buttons: %w[No Yes])
     first = buttons_of(dialog).first
-    dialog.place(24, 4) # la riga dei pulsanti ha 2 colonne
+    dialog.place(24, 4) # the row of the buttons has 2 columns
     expect(buttons_of(dialog)).to all(be_visible)
     expect(buttons_of(dialog).map { |b| b.plane.dim_x }).to eq([1, 1])
     expect(app.focused).to equal(first)
@@ -63,7 +63,7 @@ RSpec.describe Notcurses::UI::Dialog do
     [%w[No Yes], ["No", "Yes, delete all the files now"], %w[Salva Annulla Aiuto], %w[A B Longest]].each do |labels|
       dialog = described_class.new(app, text: "Delete?", buttons: labels)
       buttons = buttons_of(dialog)
-      (labels.size + 2..dialog.plane.dim_x).reverse_each do |cols| # bordo: 2 colonne
+      (labels.size + 2..dialog.plane.dim_x).reverse_each do |cols| # border: 2 columns
         dialog.place(24, cols)
         widths = buttons.map { |b| b.visible? ? b.plane.dim_x : 0 }
         expect([widths.min.positive?, widths.sum, app.focused]).to eq([true, cols - 2, buttons.first]), "#{labels} a #{cols}"
@@ -74,7 +74,7 @@ RSpec.describe Notcurses::UI::Dialog do
     narrow = Notcurses::UI::Label.new(row, text: "x", weight: 7)
     Notcurses::UI::Label.new(row, text: "y", weight: 8)
     row.layout(1, 2)
-    expect(narrow).not_to be_visible # gli altri contenitori dividono lo spazio come prima
+    expect(narrow).not_to be_visible # the other containers divide the space as before
   end
 
   it "su un terminale stretto il testo va a capo sulle parole e il dialogo resta dentro lo schermo" do
@@ -82,17 +82,17 @@ RSpec.describe Notcurses::UI::Dialog do
     dialog.place(24, 14)
     expect(place(dialog)).to eq([[8, 0], [8, 14]])
     body = dialog.children.first
-    expect(body.text).to eq("uno due\ntre\nquattro\ncinque sei") # a capo a 10 colonne (14 meno bordo e margini)
+    expect(body.text).to eq("uno due\ntre\nquattro\ncinque sei") # wrapped at 10 columns (14 minus border and margins)
     dialog.place(3, 10)
     expect(place(dialog)).to eq([[0, 0], [3, 10]])
   end
 
   it "misura e manda a capo il testo con una sequenza ZWJ" do
-    dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # un grapheme: 2 colonne
+    dev = [0x1F469, 0x200D, 0x1F4BB].pack("U*") # one grapheme: 2 columns
     dialog = described_class.new(app, text: "#{dev}abc de", buttons: ["K"])
-    expect(dialog.plane.dims).to eq([5, 12]) # testo 8 + 4 colonne
+    expect(dialog.plane.dims).to eq([5, 12]) # text 8 + 4 columns
     dialog.place(24, 9)
-    expect(dialog.children.first.text).to eq("#{dev}abc\nde") # a capo a 5 colonne: la prima parola ne occupa 5
+    expect(dialog.children.first.text).to eq("#{dev}abc\nde") # wrapped at 5 columns: the first word takes 5
   end
 
   it "prende il focus, Tab resta dentro e il mouse fuori dal dialogo non arriva ai componenti sotto" do
@@ -162,7 +162,7 @@ RSpec.describe Notcurses::UI::Dialog do
     app.post { Process.kill("WINCH", Process.pid) }
     app.after(5) { app.stop }
     app.run
-    expect(place(dialog)).to eq([[12, 43], [5, 13]]) # largo quanto il pulsante: "OK" + 7, più 4
+    expect(place(dialog)).to eq([[12, 43], [5, 13]]) # as wide as the button: "OK" + 7, plus 4
     app.close
     expect(dialog).to be_closed
   end
@@ -181,11 +181,11 @@ RSpec.describe Notcurses::UI::Dialog do
     app.post { Process.kill("WINCH", Process.pid) }
     app.after(5) { app.stop }
     expect(app.run).to eq(:stop)
-    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter arriva di nuovo al pulsante sotto
+    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter reaches the button below again
     app.focus(nil)
     expect { described_class.new(app, text: "Sicuro?") }.to raise_error(ArgumentError, "pulsante rotto")
-    expect(app.focused).to be_nil # nessun focus prima, nessun focus dopo
-    Notcurses::UI::Label.new(app.root, text: "x", size: 1).close # il layout dopo la chiusura non toglie il focus(nil)
+    expect(app.focused).to be_nil # no focus before, no focus after
+    Notcurses::UI::Label.new(app.root, text: "x", size: 1).close # the layout after the close keeps the focus(nil)
     expect(app.focused).to be_nil
   end
 
@@ -212,7 +212,7 @@ RSpec.describe Notcurses::UI::Dialog do
     end
   end
 
-  # Due resize durante run (small righe, poi 24); il blocco gira a small righe.
+  # Two resizes during run (small rows, then 24); the block runs at small rows.
   def shrink_and_restore(small = 2)
     sizes = [[small, 80], [24, 80]]
     allow(nc).to receive(:refresh) { sizes.shift || [24, 80] }
@@ -233,7 +233,7 @@ RSpec.describe Notcurses::UI::Dialog do
     app.focus(under)
     described_class.new(app, text: "Quit?", buttons: %w[Yes No])
     shrink_and_restore { key(Notcurses::Key::ESC) }
-    expect(app.focused).to equal(under) # quello di prima, non il primo candidato
+    expect(app.focused).to equal(under) # the previous one, not the first candidate
   end
 
   it "il focus torna dopo il resize anche se il dialogo si apre a terminale piccolo (ICH-292)" do
@@ -250,7 +250,7 @@ RSpec.describe Notcurses::UI::Dialog do
     expect(app.focused).to equal(buttons_of(dialog).first)
     expect(key(Notcurses::Key::ENTER)).to be(true)
     expect(choices).to eq(["Yes"])
-    expect(app.focused).to equal(under) # alla chiusura torna quello di prima del resize
+    expect(app.focused).to equal(under) # on close the one from before the resize returns
   end
 
   it "il focus torna dopo il resize anche se un pulsante del dialogo lo ha avuto a terminale piccolo (ICH-292)" do
@@ -261,23 +261,23 @@ RSpec.describe Notcurses::UI::Dialog do
     shrink_and_restore(4) do
       allow(nc).to receive(:dims).and_return([4, 80])
       dialog = described_class.new(app, text: "Quit?")
-      expect(app.focused).to equal(buttons_of(dialog).first) # il pulsante è visibile a 4 righe
+      expect(app.focused).to equal(buttons_of(dialog).first) # the button is visible at 4 rows
       key(Notcurses::Key::ESC)
     end
     expect(app.focused).to equal(second)
   end
 
   it "un dialogo aperto a terminale piccolo prende il focus quando il resize mostra i pulsanti (ICH-461)" do
-    Notcurses::UI::Label.new(app.root, text: "x", size: 1) # nessun componente focusabile sotto
+    Notcurses::UI::Label.new(app.root, text: "x", size: 1) # no focusable component below
     choices = []
     dialog = nil
     shrink_and_restore do
       allow(nc).to receive(:dims).and_return([2, 80])
       dialog = described_class.new(app, text: "Quit?", buttons: %w[Yes No]) { |c| choices << c }
-      expect(app.focused).to be_nil # i pulsanti non hanno spazio
+      expect(app.focused).to be_nil # the buttons have no space
     end
     expect(app.focused).to equal(buttons_of(dialog).first)
-    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter arriva al pulsante senza Tab
+    expect(key(Notcurses::Key::ENTER)).to be(true) # Enter reaches the button without Tab
     expect(choices).to eq(["Yes"])
   end
 
@@ -287,18 +287,18 @@ RSpec.describe Notcurses::UI::Dialog do
     dialog = described_class.new(app, text: "Quit?")
     expect(app.focused).to equal(buttons_of(dialog).first)
     key(Notcurses::Key::ESC)
-    expect(app.focused).to be_nil # torna il focus(nil), non il primo candidato
+    expect(app.focused).to be_nil # the focus(nil) returns, not the first candidate
     dialog = nil
     shrink_and_restore do
       allow(nc).to receive(:dims).and_return([2, 80])
       dialog = described_class.new(app, text: "Quit?", buttons: %w[Yes No])
     end
-    expect(app.focused).to equal(buttons_of(dialog).first) # anche aperto a terminale piccolo
+    expect(app.focused).to equal(buttons_of(dialog).first) # also when opened on a small terminal
     dialog.close
     expect([app.focused, under.visible?]).to eq([nil, true])
     app.focus(under)
     described_class.new(app, text: "Quit?").close
-    expect(app.focused).to equal(under) # senza focus(nil) il focus torna dove era
+    expect(app.focused).to equal(under) # without focus(nil) the focus returns where it was
   end
 
   it "il focus(nil) della radice torna anche se il dialogo sotto si chiude prima di quello in cima (ICH-461)" do
@@ -307,7 +307,7 @@ RSpec.describe Notcurses::UI::Dialog do
     lower = described_class.new(app, text: "A")
     upper = described_class.new(app, text: "B")
     lower.close
-    expect(app.focused).to equal(buttons_of(upper).first) # il dialogo in cima tiene il focus
+    expect(app.focused).to equal(buttons_of(upper).first) # the top dialog keeps the focus
     upper.close
     expect(app.focused).to be_nil
   end
@@ -342,10 +342,10 @@ RSpec.describe Notcurses::UI::Dialog do
     under.close
     dialog.close
     expect(app.focused).to be_nil
-    expect(app.focus_state).to eq([nil, nil, false]) # niente focus in sospeso
+    expect(app.focus_state).to eq([nil, nil, false]) # no pending focus
   end
 
-  # Componente di prova: con armed, focusable? solleva.
+  # Test component: with armed, focusable? raises.
   let(:moody_class) do
     Class.new do
       include Notcurses::UI::Component
@@ -377,11 +377,11 @@ RSpec.describe Notcurses::UI::Dialog do
     other = moody_class.new(app.root)
     app.focus(under)
     dialog = described_class.new(app, text: "Quit?")
-    under.close # il focus salvato non si può ridare: serve un altro candidato
+    under.close # the saved focus cannot be given back: another candidate is needed
     other.armed = true
     expect { dialog.close }.to raise_error(RuntimeError, "focusable? rotto")
     expect(dialog).to be_closed
-    expect(app.focused).to be_nil # non un pulsante del dialogo chiuso
+    expect(app.focused).to be_nil # not a button of the closed dialog
     other.armed = false
     app.send(:resized, *nc.dims)
     expect(app.focused).to equal(other)
@@ -392,12 +392,12 @@ RSpec.describe Notcurses::UI::Dialog do
     under = moody_class.new(app.root)
     app.focus(under)
     dialog = described_class.new(app, text: "Quit?")
-    under.armed = true # il focus salvato è ancora nell'albero, ma la scelta solleva
+    under.armed = true # the saved focus is still in the tree, but the choice raises
     expect { dialog.close }.to raise_error(RuntimeError, "focusable? rotto")
     expect([dialog.closed?, app.focused]).to eq([true, nil])
     under.armed = false
     app.send(:resized, *nc.dims)
-    expect(app.focused).to equal(under) # non il primo candidato
+    expect(app.focused).to equal(under) # not the first candidate
   end
 
   it "se la scelta alla chiusura del dialogo solleva una volta sola, il focus torna subito al componente salvato (ICH-461)" do
@@ -411,7 +411,7 @@ RSpec.describe Notcurses::UI::Dialog do
       def focusable?
         return true unless armed
 
-        self.armed = false # solleva una volta sola
+        self.armed = false # raises only once
         raise "focusable? rotto"
       end
     end
@@ -422,7 +422,7 @@ RSpec.describe Notcurses::UI::Dialog do
     under.armed = true
     expect { dialog.close }.to raise_error(RuntimeError, "focusable? rotto")
     expect(dialog).to be_closed
-    expect(app.focused).to equal(under) # non il primo candidato
+    expect(app.focused).to equal(under) # not the first candidate
   end
 
   it "senza il focus salvato la chiusura dà il focus al primo candidato, senza chiedere focusable? a quelli dopo (ICH-461)" do
@@ -432,7 +432,7 @@ RSpec.describe Notcurses::UI::Dialog do
     other = moody_class.new(app.root)
     app.focus(under)
     dialog = described_class.new(app, text: "Quit?")
-    under.close # il focus salvato non si può ridare
+    under.close # the saved focus cannot be given back
     other.armed = true
     dialog.close
     expect(app.focused).to equal(first)
@@ -524,8 +524,8 @@ RSpec.describe Notcurses::UI::Dialog do
     expect { broken.new(app, text: "Sicuro?") }.to raise_error(ArgumentError, "creazione rotta")
     dialog = broken.last
     expect(dialog).to be_closed
-    expect(dialog.children).to eq([]) # i figli si chiudono ed escono dal dialogo
-    expect(app.component_at(12, 40)).to equal(app.root) # al centro non resta il dialogo
+    expect(dialog.children).to eq([]) # the children are closed and leave the dialog
+    expect(app.component_at(12, 40)).to equal(app.root) # the dialog does not stay at the center
   end
 
   it "senza focus un tasto va alla radice attiva: Esc chiude il dialogo (ICH-292)" do

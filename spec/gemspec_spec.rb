@@ -6,8 +6,9 @@ require "fileutils"
 require "notcurses"
 require "tmpdir"
 
-# Contenuto e metadati della gem: solo i file che servono, una sola dipendenza
-# runtime (regola 10), versione allineata a Notcurses::VERSION e al changelog.
+# Content and metadata of the gem: only the files that are needed, a single
+# runtime dependency (rule 10), a version aligned with Notcurses::VERSION and
+# with the changelog.
 RSpec.describe "notcursesruby.gemspec" do
   root = File.expand_path("..", __dir__)
   spec = Gem::Specification.load(File.join(root, "notcursesruby.gemspec"))
@@ -34,8 +35,8 @@ RSpec.describe "notcursesruby.gemspec" do
     expect(changelog[/^## \[(\d+\.\d+\.\d+)\]/, 1]).to eq(Notcurses::VERSION)
   end
 
-  # Il gemspec legge VERSION dal testo di version.rb: la regex non dipende dallo
-  # stile delle virgolette (ICH-469).
+  # The gemspec reads VERSION from the text of version.rb: the regex does not
+  # depend on the style of the quotes (ICH-469).
   %w[' "].each do |quote|
     it "legge VERSION scritta con le virgolette #{quote}" do
       Dir.mktmpdir do |dir|

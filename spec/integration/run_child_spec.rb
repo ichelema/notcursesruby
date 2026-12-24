@@ -5,15 +5,16 @@
 require "tmpdir"
 require_relative "../support/nc_helpers"
 
-# ICH-593: un processo nipote che eredita la pipe dell'output di
-# NcHelpers.run_child e resta fermo non deve fermare la suite. Il nipote resta
-# fermo in File.open(fifo, "w") finché nessuno apre la FIFO in lettura. Ogni
-# esempio chiama run_child in un thread con un limite: se run_child non torna,
-# l'esempio fallisce senza fermare la suite.
+# ICH-593: a grandchild process that inherits the output pipe of
+# NcHelpers.run_child and stays blocked must not stop the suite. The grandchild
+# stays blocked in File.open(fifo, "w") as long as nobody opens the FIFO for
+# reading. Each example calls run_child in a thread with a limit: if run_child
+# does not return, the example fails without stopping the suite.
 RSpec.describe "NcHelpers.run_child (integrazione)" do
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-  # Script del figlio: avvia il nipote fermo, scrive il suo pid e poi esegue rest.
+  # Script of the child: it starts the blocked grandchild, writes its pid and
+  # then runs rest.
   def script(rest)
     <<~RUBY
       $stdout.sync = true
@@ -24,16 +25,17 @@ RSpec.describe "NcHelpers.run_child (integrazione)" do
     RUBY
   end
 
-  # @return [Array(Array, Float)] il risultato di run_child (nil se non torna entro 15 s) e i secondi passati
+  # @return [Array(Array, Float)] the result of run_child (nil if it does not return within 15 s) and the seconds
+  #   elapsed
   def bounded_run(rest, **opts)
     start = now
-    # rubocop:disable ThreadSafety/NewThread -- un run_child fermo non deve fermare l'esempio
+    # rubocop:disable ThreadSafety/NewThread -- a blocked run_child must not stop the example
     result = Thread.new { NcHelpers.run_child(script(rest), **opts) }.join(15)&.value
     # rubocop:enable ThreadSafety/NewThread
     [result, now - start]
   end
 
-  # true se il processo non esiste più o è uno zombie che aspetta il wait del padre
+  # true if the process no longer exists or is a zombie that waits for the wait of its parent
   def gone?(pid)
     state = IO.popen(["ps", "-o", "stat=", "-p", pid.to_s], err: File::NULL, &:read).strip
     state.empty? || state.start_with?("Z")
@@ -46,7 +48,7 @@ RSpec.describe "NcHelpers.run_child (integrazione)" do
       File.mkfifo(@fifo)
       example.run
     ensure
-      # il nipote rimasto vivo tiene aperta la pipe e fermo il thread di run_child
+      # a grandchild that is still alive holds the pipe open and keeps the thread of run_child blocked
       pid = File.exist?(@pid_file) ? File.read(@pid_file).to_i : 0
       begin
         Process.kill(:KILL, pid) if pid.positive?

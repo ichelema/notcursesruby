@@ -19,7 +19,7 @@ RSpec.describe Notcurses::Input do
     ni[:xpx] = 6
     ni[:eff_text][0] = "É".ord
     input = described_class.new(ni)
-    ni[:id] = 0 # la copia non dipende più dalla struct
+    ni[:id] = 0 # the copy no longer depends on the struct
     expect(input.id).to eq("é".ord)
     expect([input.y, input.x, input.ypx, input.xpx]).to eq([3, 4, 5, 6])
     expect(input.utf8).to eq("é")
@@ -33,7 +33,7 @@ RSpec.describe Notcurses::Input do
     expect(input.eff_text).to be_frozen
   end
 
-  # ESC + tasto: notcurses 3.0.18 imposta solo il campo deprecato alt, modifiers resta 0 (automaton.c:578-582)
+  # ESC + key: notcurses 3.0.18 sets only the deprecated field alt, modifiers stays 0 (automaton.c:578-582)
   it "Alt segnalato solo nel campo deprecato alt (ESC + tasto) diventa NCKEY_MOD_ALT" do
     ni = Notcurses::FFI::NcInput.new
     ni[:id] = "x".ord
@@ -120,11 +120,11 @@ RSpec.describe Notcurses::Input do
     expect(described_class.synthesize(65)).not_to be_synthesized
   end
 
-  # ICH-789: Input.new, Input#== e i messaggi chiamavano is_a?, nil?, class o to_ffi dell'argomento; un oggetto
-  # che si dichiara Input arrivava a ncinput_equal_p. synthesize non è un bypass (Util.string! copia il core), ma i
-  # suoi nil? sono codice dell'utente.
+  # ICH-789: Input.new, Input#== and the messages called is_a?, nil?, class or to_ffi of the argument; an object that
+  # claims to be an Input reached ncinput_equal_p. synthesize is not a bypass (Util.string! copies with the core
+  # methods), but the nil? that it calls are user code.
   describe "oggetti dell'utente (ICH-789)" do
-    # finding 5 della review della PR #98: modifiers_mask chiamava reduce dell'Array dell'utente
+    # finding 5 of the review of PR #98: modifiers_mask called reduce of the user Array
     it "synthesize copia modifiers: senza chiamare reduce di una sottoclasse di Array" do
       list = Class.new(Array) do
         def reduce(*) = raise("reduce dell'utente")

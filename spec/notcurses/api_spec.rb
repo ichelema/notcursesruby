@@ -4,8 +4,8 @@
 
 require "notcurses"
 
-# Convenzioni dell'API pubblica, controllate per riflessione su tutte le classi
-# e i moduli del wrapper (FFI e Util esclusi: sono interni).
+# Conventions of the public API, checked by reflection on all the classes and
+# modules of the wrapper (FFI and Util excluded: they are internal).
 RSpec.describe "API pubblica" do
   def api_modules(mod = Notcurses, seen = [])
     return seen if seen.include?(mod) || [Notcurses::FFI, Notcurses::Util].include?(mod)
@@ -18,7 +18,7 @@ RSpec.describe "API pubblica" do
     seen
   end
 
-  # [nome, parametri] dei metodi pubblici di istanza e di classe, e di new.
+  # [name, parameters] of the public instance and class methods, and of new.
   def public_signatures
     api_modules.flat_map do |mod|
       own = mod.public_instance_methods(false).map { |m| ["#{mod}##{m}", mod.instance_method(m).parameters] }

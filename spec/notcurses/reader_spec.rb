@@ -6,7 +6,7 @@ require "open3"
 require "rbconfig"
 require_relative "../support/nc_helpers"
 
-# Evento finto che si dichiara Notcurses::Input e chiude il reader quando risponde (ICH-789).
+# Fake event that claims to be a Notcurses::Input and closes the reader when it answers (ICH-789).
 class ReaderFakeInput
   attr_reader :calls
 
@@ -39,7 +39,7 @@ class ReaderFakeInput
   end
 end
 
-# Evento vero, sottoclasse di Input, che esegue un hook in id (ICH-789).
+# Real event, a subclass of Input, that runs a hook in id (ICH-789).
 class ReaderHookedInput < Notcurses::Input
   def initialize(ncinput, hook)
     @hook = hook
@@ -52,7 +52,7 @@ class ReaderHookedInput < Notcurses::Input
   end
 end
 
-# String con inspect che chiude il reader: il messaggio di write non deve chiamarlo (ICH-789).
+# String with an inspect that closes the reader: the message of write must not call it (ICH-789).
 class ReaderInspectingString < NcHelpers::RecordingString
   def initialize(str, hook)
     @hook = hook
@@ -79,10 +79,10 @@ RSpec.describe Notcurses::Reader do
 
     let(:std) { nc.stdplane }
 
-    # Il contesto è condiviso: un esempio precedente che ha lasciato il cursore acceso con cursor_enable farebbe
-    # fallire il cursor_disable di questo esempio (senza un tty il C non spegne il cursore). Con lo stato noto
-    # sconosciuto cursor_disable tollera l'errore del C e riporta il cursore chiesto a nascosto. Prima delle
-    # aspettative sulle chiamate FFI dell'esempio, che conterebbero queste.
+    # The context is shared: an earlier example that left the cursor on with cursor_enable would make the cursor_disable
+    # of this example fail (without a tty the C code does not turn the cursor off). When the known state is unknown,
+    # cursor_disable tolerates the error of the C code and brings the requested cursor back to hidden. This comes before
+    # the expectations on the FFI calls of the example, which would count these calls.
     before do
       nc.cursor_state_unknown!
       nc.cursor_disable
@@ -92,9 +92,9 @@ RSpec.describe Notcurses::Reader do
 
     def new_reader(rows: 2, cols: 10, **opts, &block) = described_class.open(new_plane(rows: rows, cols: cols), **opts, &block)
 
-    # to_ptr ridefinito sul piano (ICH-789): registra ogni chiamata e restituisce
-    # il puntatore vero, così il C non riceve memoria liberata e la spec controlla
-    # che il metodo dell'utente non giri.
+    # to_ptr redefined on the plane (ICH-789): it records each call and returns
+    # the real pointer, so the C code does not receive freed memory and the spec
+    # checks that the user method does not run.
     def watch_to_ptr(plane)
       real = plane.to_ptr
       plane.instance_variable_set(:@user_to_ptr_calls, [])
@@ -118,7 +118,7 @@ RSpec.describe Notcurses::Reader do
       expect(reader.contents).to eq("")
       expect(plane.cursor).to eq([0, 0])
       reader.close
-      expect(nc.stats.planes).to eq(before - 1) # vista e piano nascosto
+      expect(nc.stats.planes).to eq(before - 1) # view and hidden plane
     end
 
     it "write scrive grapheme cluster e restituisce self; in fondo alla riga sovrascrive l'ultima colonna" do
@@ -129,14 +129,14 @@ RSpec.describe Notcurses::Reader do
         reader.write("cdefg")
         expect(reader.contents).to eq("abcdg")
         reader.clear
-        reader.write("e\u0301漢") # un grapheme di due codepoint e un glifo largo
+        reader.write("e\u0301漢") # a grapheme of two codepoints and a wide glyph
         expect(reader.contents).to eq("e\u0301漢")
         expect(reader.write("")).to equal(reader)
       end
     end
 
-    # ICH-789: write mostrava i byte originali con inspect dell'argomento: una sottoclasse di String poteva chiudere il
-    # reader mentre rispondeva. Ora il messaggio usa String#inspect del core, senza chiamare l'argomento.
+    # ICH-789: write showed the original bytes with inspect of the argument: a String subclass could close the reader
+    # while it answered. Now the message uses the core String#inspect, without calling the argument.
     it "write mostra i byte originali nel messaggio senza chiamare inspect dell'argomento (ICH-789)" do
       new_reader(rows: 1, cols: 5) do |reader|
         hook_calls = []
@@ -151,8 +151,8 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
-    # ICH-789: cursor e no_cmd_keys passavano a Util.flag/Util.bool!, che chiama inspect dell'argomento nel messaggio:
-    # un inspect che chiude il piano lo lasciava chiuso. Ora boolean! mostra la classe senza chiamare metodi.
+    # ICH-789: cursor and no_cmd_keys went to Util.flag/Util.bool!, which calls inspect of the argument in the message:
+    # an inspect that closes the plane left it closed. Now boolean! shows the class without calling methods.
     it "new rifiuta cursor e no_cmd_keys non booleani senza chiamare metodi dell'argomento (ICH-789)" do
       %i[no_cmd_keys cursor].each do |field|
         plane = new_plane(rows: 1, cols: 5)
@@ -165,7 +165,7 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
-    # ICH-789: un evento che si dichiara Input senza esserlo: Input === lo rifiuta senza chiamarne metodi.
+    # ICH-789: an event that claims to be an Input but is not one: Input === rejects it without calling its methods.
     it "offer_input rifiuta un evento che si dichiara Input senza chiamarne i metodi (ICH-789)" do
       new_reader(rows: 1, cols: 5) do |reader|
         fake = ReaderFakeInput.new { reader.close }
@@ -177,8 +177,8 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
-    # ICH-789: un Input vero con id ridefinito (sottoclasse) girava dentro redraw, dopo prepare!: chiudendo il reader,
-    # il C riceveva il puntatore liberato (ncreader_write_egc). Ora l'evento si legge prima di redraw.
+    # ICH-789: a real Input with a redefined id (subclass) ran inside redraw, after prepare!: when it closed the reader,
+    # the C code received the freed pointer (ncreader_write_egc). Now the event is read before redraw.
     it "offer_input legge l'evento prima del ridisegno e una chiusura in id dà ClosedError (ICH-789)" do
       new_reader(rows: 1, cols: 5) do |reader|
         event = ReaderHookedInput.new(Notcurses::Input.synthesize(0x61).to_ffi, -> { reader.close })
@@ -210,7 +210,7 @@ RSpec.describe Notcurses::Reader do
         reader.clear
         reader.write("abcd")
         expect(reader.offer_input(ev(key::TAB))).to be true
-        expect(reader.contents).to eq("abcd ") # la riga sotto resta vuota
+        expect(reader.contents).to eq("abcd ") # the row below stays empty
         reader.write("\t")
         expect(reader.contents).to eq("abcd ")
       end
@@ -220,9 +220,9 @@ RSpec.describe Notcurses::Reader do
       new_reader do |reader|
         expect(reader.offer_input(ev("a".ord))).to be true
         expect(reader.offer_input(ev("b".ord, modifiers: [:shift], eff_text: "B"))).to be true
-        expect(reader.offer_input(ev("x".ord, eff_text: "wxyz"))).to be true # il C leggerebbe oltre eff_text
+        expect(reader.offer_input(ev("x".ord, eff_text: "wxyz"))).to be true # the C code would read past eff_text
         expect(reader.contents).to eq("aBwxyz")
-        expect(reader.offer_input(ev(key::ESC))).to be true # consumato, non scrive nulla
+        expect(reader.offer_input(ev(key::ESC))).to be true # consumed, writes nothing
         expect(reader.offer_input(ev("c".ord, evtype: :release))).to be false
         expect(reader.offer_input(ev(key::ENTER))).to be false
         expect(reader.offer_input(ev(key::F01))).to be false
@@ -238,11 +238,11 @@ RSpec.describe Notcurses::Reader do
         reader.write("abc")
         expect(reader.offer_input(ev(key::LEFT))).to be true
         expect(reader.offer_input(ev(key::BACKSPACE))).to be true
-        expect(reader.contents).to eq("ac") # cancella la cella, senza spostare il resto
+        expect(reader.contents).to eq("ac") # deletes the cell, without moving the rest
         expect(reader.plane.cursor).to eq([0, 1])
         expect(reader.offer_input(ev(key::RIGHT))).to be true
         expect(reader.offer_input(ev(key::DOWN))).to be true
-        expect(reader.offer_input(ev(key::DOWN))).to be true # consumata anche senza spostamento
+        expect(reader.offer_input(ev(key::DOWN))).to be true # consumed even if the cursor does not move
         expect(reader.offer_input(ev(key::UP))).to be true
         expect(reader.plane.cursor).to eq([0, 2])
       end
@@ -253,7 +253,7 @@ RSpec.describe Notcurses::Reader do
         reader.write("ab")
         2.times { expect(reader.offer_input(ev(key::BACKSPACE))).to be true }
         expect([reader.contents, reader.plane.at(y: 0, x: 0).egc, reader.plane.cursor]).to eq(["", "", [0, 0]])
-        expect(reader.offer_input(ev(key::BACKSPACE))).to be true # in (0, 0) non fa nulla
+        expect(reader.offer_input(ev(key::BACKSPACE))).to be true # at (0, 0) it does nothing
         reader.write("c")
         reader.move_down
         reader.offer_input(ctrl("A"))
@@ -278,7 +278,7 @@ RSpec.describe Notcurses::Reader do
       [2, 1].each do |col|
         new_reader(rows: 1, cols: 6) do |reader|
           reader.write("漢")
-          reader.move_left if col == 1 # la freccia sinistra sposta di una colonna
+          reader.move_left if col == 1 # the left arrow moves by one column
           expect(reader.offer_input(ev(key::BACKSPACE))).to be true
           expect([reader.contents, reader.plane.at(y: 0, x: 0).egc]).to eq(["", ""]), "cursore in colonna #{col}"
           expect(orphan_wide_right?(reader.plane, 0)).to be(false)
@@ -295,7 +295,7 @@ RSpec.describe Notcurses::Reader do
           expect(reader.plane.cursor).to eq([0, 2])
           expect(reader.offer_input(ev(key::BACKSPACE))).to be true
           expect([reader.contents, reader.plane.cursor]).to eq(["", [0, 0]])
-          expect(nc.cursor_yx).to eq([3, 3]) if cursor # cursore del terminale: piano in (3, 3)
+          expect(nc.cursor_yx).to eq([3, 3]) if cursor # cursor of the terminal: plane at (3, 3)
           reader.write("a")
           expect([reader.contents, reader.plane.at(y: 0, x: 0).egc, reader.plane.at(y: 0, x: 1).egc]).to eq(["a", "a", ""])
           reader.clear.write("a漢")
@@ -305,7 +305,7 @@ RSpec.describe Notcurses::Reader do
           reader.write("c")
           cells = (0..3).map { |x| reader.plane.at(y: 0, x: x).egc }
           expect([reader.contents, cells, reader.plane.cursor]).to eq(["ac", ["a", "c", "", ""], [0, 2]])
-          reader.offer_input(ev(key::BACKSPACE)) # dopo un carattere stretto non cambia
+          reader.offer_input(ev(key::BACKSPACE)) # after a narrow character nothing changes
           expect([reader.contents, reader.plane.cursor]).to eq(["a", [0, 1]])
         end
       end
@@ -320,7 +320,7 @@ RSpec.describe Notcurses::Reader do
           expect(reader.plane.cursor).to eq([1, 5])
           expect(reader.offer_input(ev(key::BACKSPACE))).to be true
           expect([reader.contents, reader.plane.cursor]).to eq(["abc", [1, 3]])
-          expect(nc.cursor_yx).to eq([4, 6]) if cursor # piano in (3, 3)
+          expect(nc.cursor_yx).to eq([4, 6]) if cursor # plane at (3, 3)
           reader.write("d")
           expect([reader.contents, reader.plane.at(y: 1, x: 3).egc, reader.plane.at(y: 1, x: 4).egc]).to eq(["abcd", "d", ""])
         end
@@ -349,7 +349,7 @@ RSpec.describe Notcurses::Reader do
         3.times { reader.move_left }
         expect(reader.offer_input(ctrl("W"))).to be true
         expect(reader.contents).to eq(" cd")
-        reader.clear.write(" ab") # uno spazio in colonna 0 ferma la parola, come per il C
+        reader.clear.write(" ab") # a space in column 0 stops the word, as for the C code
         expect(reader.offer_input(ctrl("W"))).to be true
         expect([reader.contents, reader.plane.cursor]).to eq([" ", [0, 0]])
         reader.clear.write("漢")
@@ -360,14 +360,14 @@ RSpec.describe Notcurses::Reader do
     end
 
     it "Backspace a inizio riga torna alla riga sopra con vista e testo allineati (prima: abort con la freccia sinistra)" do
-      new_reader(rows: 3, cols: 5, cursor: true) do |reader| # cursor: true, il reader sposta il cursore del terminale
+      new_reader(rows: 3, cols: 5, cursor: true) do |reader| # cursor: true, the reader moves the cursor of the terminal
         reader.write("abcde")
         reader.move_down
         reader.offer_input(ctrl("A"))
         expect(reader.plane.cursor).to eq([1, 0])
         expect(reader.offer_input(ev(key::BACKSPACE))).to be true
         expect(reader.plane.cursor).to eq([0, 4])
-        expect(nc.cursor_yx).to eq([3, 7]) # cursore del terminale: piano in (3, 3)
+        expect(nc.cursor_yx).to eq([3, 7]) # cursor of the terminal: plane at (3, 3)
         expect(reader.contents).to eq("abcd")
         3.times { expect(reader.offer_input(ev(key::LEFT))).to be true }
         expect(reader.plane.cursor).to eq([0, 1])
@@ -378,8 +378,7 @@ RSpec.describe Notcurses::Reader do
       end
     end
 
-    # true se nella riga y del piano c'è una metà destra di glifo largo (gcluster 0,
-    # width >= 2) senza la sua metà sinistra
+    # true if row y of the plane has a right half of a wide glyph (gcluster 0, width >= 2) without its left half
     def orphan_wide_right?(plane, y)
       cell = Notcurses::FFI::NcCell.new
       cells = (0...plane.dim_x).map do |x|
@@ -408,14 +407,14 @@ RSpec.describe Notcurses::Reader do
       [ev(key::BACKSPACE), ctrl("U"), ctrl("W")].each do |input|
         new_reader(rows: 1, cols: 8) do |reader|
           reader.write("漢漢漢")
-          2.times { reader.move_left } # colonna 4: glifi prima e dopo il cursore
+          2.times { reader.move_left } # column 4: glyphs before and after the cursor
           expect(reader.offer_input(input)).to be true
           cell = Notcurses::FFI::NcCell.new
           widths = (0...8).map do |x|
             Notcurses::FFI.ncplane_at_yx_cell(reader.plane.to_ptr, 0, x, cell)
             cell[:width].tap { Notcurses::FFI.nccell_release(reader.plane.to_ptr, cell) }
           end
-          lefts = (0...8).step(2).select { |x| reader.plane.at(y: 0, x: x).egc == "漢" } # metà sinistre
+          lefts = (0...8).step(2).select { |x| reader.plane.at(y: 0, x: x).egc == "漢" } # left halves
           expect(lefts).not_to be_empty, input.inspect
           lefts.each do |x|
             expect([widths[x + 1], reader.plane.at(y: 0, x: x + 1).egc]).to eq([2, "漢"]), "#{input.inspect} x=#{x + 1}"
@@ -437,7 +436,7 @@ RSpec.describe Notcurses::Reader do
               reader.move_right
               reader.offer_input(input)
               reader.move_right while reader.plane.cursor[1] < 4
-              reader.write('漢') # in colonna 4: con la metà destra orfana in 5 il C scriveva oltre la riga
+              reader.write('漢') # in column 4: with the orphaned right half in 5 the C code wrote past the row
             end
           end
         end
@@ -460,7 +459,7 @@ RSpec.describe Notcurses::Reader do
           keys.product(%w[a 漢]).each do |input, glyph|
             Notcurses::Reader.open(nc.stdplane.create_child(rows: 1, cols: 6)) do |reader|
               reader.write(glyph)
-              reader.move_left # sul glifo largo: cursore a metà, in colonna 1
+              reader.move_left # on the wide glyph: cursor in the middle, in column 1
               reader.move_right if glyph == 'a'
               reader.offer_input(input)
               raise "#{input.id} #{glyph}: #{reader.contents.inspect}" unless reader.contents.empty?
@@ -483,7 +482,7 @@ RSpec.describe Notcurses::Reader do
       new_reader(rows: 1, cols: 8) do |reader|
         reader.write("Mi piace")
         expect(reader.plane.cursor).to eq([0, 7])
-        expect([0x2764, 0xFE0F].map { |cp| reader.offer_input(ev(cp)) }).to eq([true, true]) # "❤️" digitato
+        expect([0x2764, 0xFE0F].map { |cp| reader.offer_input(ev(cp)) }).to eq([true, true]) # "❤️" typed
         expect([reader.plane.cursor, reader.contents]).to eq([[0, 7], "Mi piac❤"])
         expect(reader.offer_input(ev("x".ord))).to be true
         expect(reader.contents).to eq("Mi piacx")
@@ -495,7 +494,7 @@ RSpec.describe Notcurses::Reader do
           expect(reader.write("x").contents).to eq("Mi piacx")
         end
       end
-      new_reader(rows: 1, cols: 8) do |reader| # prima dell'ultima colonna ha una cella propria, come prima
+      new_reader(rows: 1, cols: 8) do |reader| # before the last column it has a cell of its own, as before
         expect(reader.write("ab\u200Bc").contents).to eq("ab\u200Bc")
         expect(reader.plane.cursor).to eq([0, 4])
       end
@@ -527,7 +526,7 @@ RSpec.describe Notcurses::Reader do
     end
 
     it "write non perde i grapheme che notcurses divide" do
-      # keycap, bandiera e congiunto devanagari: notcurses li divide, ogni pezzo ha una cella
+      # keycap, flag and Devanagari conjunct: notcurses splits them, each piece has a cell
       ["1\u{FE0F}\u{20E3}x", "\u{1F1EE}\u{1F1F9}x", "क\u094Dषx"].each do |text|
         new_reader(rows: 1, cols: 10) do |reader|
           expect([reader.write(text).contents, reader.plane.cursor]).to eq([text, [0, 3]]), text.inspect
@@ -538,8 +537,8 @@ RSpec.describe Notcurses::Reader do
           expect([reader.write(text).contents, reader.plane.cursor]).to eq([text, cursor]), text.inspect
         end
       end
-      # U+2028 dipende da wcwidth della libc (egcpool.h:134-141). glibc: -1, nccell_load legge 1 byte e
-      # il C riceve il carattere intero, che rifiuta. macOS: 0, U+2028 è un EGC intero e il C lo scrive.
+      # U+2028 depends on the wcwidth of the libc (egcpool.h:134-141). glibc: -1, nccell_load reads 1 byte and the C
+      # code receives the whole character, which it rejects. macOS: 0, U+2028 is a whole EGC and the C code writes it.
       new_reader(rows: 1, cols: 10) do |reader|
         if ::FFI::Platform.mac?
           expect(reader.write("a\u2028b").contents).to eq("a\u2028b")
@@ -571,22 +570,22 @@ RSpec.describe Notcurses::Reader do
 
     it "un pezzo di larghezza zero di un grapheme diviso, sull'ultima colonna, viene scartato" do
       new_reader(rows: 1, cols: 5) do |reader|
-        reader.write("abcd1\u{FE0F}\u{20E3}") # U+20E3 resta da solo sull'ultima colonna
+        reader.write("abcd1\u{FE0F}\u{20E3}") # U+20E3 stays alone on the last column
         expect(reader.plane.cursor).to eq([0, 4])
         expect(reader.write("x").contents).to eq("abcdx")
       end
     end
 
     it "contents non fa crescere l'egcpool della vista" do
-      text = "e#{"\u0301" * 50}" * 10 # 10 EGC di 101 byte: stanno nell'egcpool della vista
+      text = "e#{"\u0301" * 50}" * 10 # 10 EGCs of 101 bytes: they fit in the egcpool of the view
       new_reader(rows: 1, cols: 10) do |reader|
         reader.write(text)
-        expect(20_000.times.count { reader.contents == text }).to eq(20_000) # prima: WidgetError dopo circa 16 450
+        expect(20_000.times.count { reader.contents == text }).to eq(20_000) # before: WidgetError after about 16,450
       end
     end
 
-    # ICH-789: contents legge la vista con la FFI (non con Plane#contents); una cella che ncplane_at_yx_cell non copia
-    # (egcpool pieno, ICH-490) si legge con ncplane_at_yx, come in Plane#contents.
+    # ICH-789: contents reads the view with the FFI (not with Plane#contents); a cell that ncplane_at_yx_cell does not
+    # copy (egcpool full, ICH-490) is read with ncplane_at_yx, as in Plane#contents.
     it "contents legge con ncplane_at_yx una cella che ncplane_at_yx_cell non copia" do
       new_reader(rows: 1, cols: 4) do |reader|
         reader.write("ab")
@@ -612,7 +611,7 @@ RSpec.describe Notcurses::Reader do
       allow(Notcurses::FFI).to receive(:ncplane_cursor_move_yx).and_call_original
       new_reader(rows: 1, cols: 8) do |reader|
         reader.write("abc")
-        allow(Notcurses::FFI).to receive(:ncplane_cursor_move_yx).and_return(0, -1) # prepare!, poi il workaround
+        allow(Notcurses::FFI).to receive(:ncplane_cursor_move_yx).and_return(0, -1) # prepare!, then the workaround
         expect(Notcurses::FFI).not_to receive(:ncreader_offer_input)
         expect { reader.offer_input(ev(key::BACKSPACE)) }.to raise_error(Notcurses::WidgetError, /ncplane_cursor_move_yx/)
       end
@@ -638,9 +637,9 @@ RSpec.describe Notcurses::Reader do
         expect(reader.offer_input(ctrl("W"))).to be true
         expect(reader.contents).to eq("uno ")
         expect(reader.offer_input(ctrl("U"))).to be true
-        expect(reader.contents).to eq(" ") # anche la colonna 0 (3.0.18 la lasciava: 'u ')
+        expect(reader.contents).to eq(" ") # column 0 too (3.0.18 left it: 'u ')
         expect(reader.plane.cursor).to eq([0, 0])
-        expect(reader.offer_input(ctrl("a"))).to be false # le lettere con Ctrl arrivano maiuscole
+        expect(reader.offer_input(ctrl("a"))).to be false # the letters with Ctrl arrive in upper case
         expect(reader.offer_input(ctrl("Z"))).to be false
         expect(reader.offer_input(alt("x"))).to be false
       end
@@ -666,11 +665,11 @@ RSpec.describe Notcurses::Reader do
         expect(reader.plane.cursor).to eq([1, 1])
         expect(reader.move_down).to be false
         expect(reader.move_right).to be true
-        expect(reader.move_right).to be false # ultima colonna dell'ultima riga
+        expect(reader.move_right).to be false # last column of the last row
         expect(reader.move_up).to be true
-        expect(reader.move_right).to be true # dall'ultima colonna all'inizio della riga sotto
+        expect(reader.move_right).to be true # from the last column to the start of the row below
         expect(reader.plane.cursor).to eq([1, 0])
-        expect(reader.move_left).to be true # dalla colonna 0 all'ultima colonna della riga sopra
+        expect(reader.move_left).to be true # from column 0 to the last column of the row above
         expect(reader.plane.cursor).to eq([0, 2])
       end
     end
@@ -687,7 +686,7 @@ RSpec.describe Notcurses::Reader do
     it "protegge vista e testo nascosto dalle modifiche al piano" do
       new_reader(rows: 1, cols: 5) do |reader|
         reader.write("abc")
-        reader.plane.move_cursor(0, 0) # il C allineerebbe male vista e testo (lettura fuori dal piano)
+        reader.plane.move_cursor(0, 0) # the C code would misalign view and text (read outside the plane)
         expect(reader.move_left).to be true
         expect(reader.plane.cursor).to eq([0, 2])
         reader.plane.autogrow = true
@@ -719,7 +718,7 @@ RSpec.describe Notcurses::Reader do
       plane.autogrow = false
       expect { described_class.new(plane, cursor: 1) }.to raise_error(TypeError)
       expect { described_class.new(plane, no_cmd_keys: nil) }.to raise_error(TypeError)
-      # HORSCROLL non è offerto: con due glifi larghi il C termina il processo (asserzione xproject >= 0)
+      # HORSCROLL is not offered: with two wide glyphs the C code terminates the process (assertion xproject >= 0)
       expect { described_class.new(plane, horizontal_scroll: true) }.to raise_error(ArgumentError)
       expect(plane).to be_owned
       plane.close
@@ -730,7 +729,7 @@ RSpec.describe Notcurses::Reader do
     end
 
     it "con cursor: false ogni ridisegno rispegne il cursore del terminale, che il C accende (prima: restava acceso)" do
-      nc.cursor_disable # stato noto (il contesto è dell'intero file): nascosto
+      nc.cursor_disable # known state (the context belongs to the whole file): hidden
       new_reader do |reader|
         expect(Notcurses::FFI).to receive(:notcurses_cursor_disable).exactly(4).times.and_call_original
         reader.write("a")
@@ -739,7 +738,7 @@ RSpec.describe Notcurses::Reader do
         reader.offer_input(ev("b".ord))
       end
       expect(Notcurses::FFI).not_to receive(:notcurses_cursor_disable)
-      expect(nc.cursor_disable).to equal(nc) # resta nascosto per il wrapper: idempotente, senza chiamare il C
+      expect(nc.cursor_disable).to equal(nc) # still hidden for the wrapper: idempotent, without calling the C code
     end
 
     it "con cursor: false il ridisegno rimette il cursore acceso nella posizione di Context#cursor_enable" do
@@ -749,13 +748,13 @@ RSpec.describe Notcurses::Reader do
         reader.write("a")
         reader.move_left
       end
-      # senza un tty il C non spegne il cursore acceso, e cursor_disable solleva: un reader con cursor: true rende
-      # lo stato sconosciuto, e cursor_disable lo tollera
+      # without a tty the C code does not turn off the cursor that is on, and cursor_disable raises: a reader with
+      # cursor: true makes the state unknown, and cursor_disable tolerates it
       new_reader(cursor: true) { |reader| reader.write("a") }
       expect(nc.cursor_disable).to equal(nc)
     end
 
-    # una chiamata di ogni operazione che ridisegna: ogni ridisegno del C accende il cursore
+    # one call of each operation that redraws: each redraw of the C code turns the cursor on
     def redraw_all(reader)
       reader.write("ab")
       reader.offer_input(ev(key::BACKSPACE))
@@ -789,12 +788,12 @@ RSpec.describe Notcurses::Reader do
       new_reader(cursor: true) do |reader|
         reader.write("a")
         nc.cursor_enable(y: 1, x: 2)
-        reader.write("b") # il reader con cursor: true riaccende il cursore nel campo
+        reader.write("b") # the reader with cursor: true turns the cursor on again in the field
         new_reader do |other|
           expect(Notcurses::FFI).to receive(:notcurses_cursor_enable).with(nc.to_ptr, 1, 2).exactly(8).times.and_call_original
           redraw_all(other)
         end
-        reader.write("c") # stato del C di nuovo sconosciuto: cursor_disable chiama il C e tollera l'errore
+        reader.write("c") # state of the C code unknown again: cursor_disable calls the C code and tolerates the error
         nc.cursor_disable
         reader.write("d")
         new_reader do |other|
@@ -856,9 +855,9 @@ RSpec.describe Notcurses::Reader do
       target.close
     end
 
-    # ICH-789: initialize, contents, clear, offer_input, put_egc, moved?, wrap_backspace e rewind_wide_backspace
-    # leggevano scrolling?, autogrow?, dims, cursor, contents e abs_yx sul piano ricevuto: metodi di Plane che
-    # chiamano to_ptr. Ora le letture sono FFI dirette su Util.ptr_of.
+    # ICH-789: initialize, contents, clear, offer_input, put_egc, moved?, wrap_backspace and rewind_wide_backspace read
+    # scrolling?, autogrow?, dims, cursor, contents and abs_yx on the received plane: Plane methods that call to_ptr.
+    # Now the reads are direct FFI calls on Util.ptr_of.
     describe "piano con to_ptr ridefinito (ICH-789)" do
       it "new legge scrolling, autogrow, dims e cursor con la FFI diretta, senza to_ptr" do
         plane = watch_to_ptr(new_plane)
@@ -920,7 +919,7 @@ RSpec.describe Notcurses::Reader do
     end
   end
 
-  # ICH-745: la stessa forma di Plane#half_at; il caso gira in un processo figlio (regola 11).
+  # ICH-745: the same form as Plane#half_at; the case runs in a child process (rule 11).
   it "un'eccezione asincrona alla creazione della cella di wide_right_cell? arriva a chi chiama (prima: SIGSEGV)" do
     skip "manca #{NcHelpers::MALLOC_DEBUG}" unless File.exist?(NcHelpers::MALLOC_DEBUG)
 

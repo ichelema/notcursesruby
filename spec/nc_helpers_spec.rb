@@ -5,15 +5,15 @@
 require "tmpdir"
 require_relative "support/nc_helpers"
 
-# ICH-805: plane_snapshot legge le celle con l'EGC nell'egcpool dal framebuffer e non con Plane#at. Le spec di «piano
-# invariato» si fidano di lei: deve vedere ogni differenza che vedeva con Plane#at.
+# ICH-805: plane_snapshot reads the cells with the EGC in the egcpool from the framebuffer and not with Plane#at. The
+# "plane unchanged" specs rely on it: it must see every difference that it saw with Plane#at.
 RSpec.describe NcHelpers, ".plane_snapshot" do
   include_context "con un contesto notcurses"
 
   let(:long) { "a#{"\u{1D167}" * 20}" }
   let(:wide) { "漢#{"\u{1D167}" * 20}" }
 
-  # Istantanea di un piano 2x6 nuovo, dopo il blocco.
+  # Snapshot of a new 2x6 plane, after the block.
   def snapshot_of
     nc.stdplane.create_child(rows: 2, cols: 6) do |p|
       yield p
@@ -21,7 +21,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     end
   end
 
-  # Azzera la larghezza della cella (0, x) nel framebuffer, come farebbe un difetto del C o del wrapper.
+  # Zeroes the width of the cell (0, x) in the framebuffer, as a defect of the C code or of the wrapper would do.
   def clear_width(plane, x)
     cell = Notcurses::FFI::NcCell
     plane.send(:internals, plane.to_ptr)[:fb].put_uint8((x * cell.size) + cell.offset_of(:width), 0)
@@ -39,7 +39,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
         expect(cell.egc).to eq(egc)
         expect(cells[x]).to eq([described_class.snapshot_egc(cell.egc), cell.styles, cell.channels.value, cell.width])
       end
-      expect(cells[3]).to eq(cells[2]) # la metà destra dà il glifo, come Plane#at
+      expect(cells[3]).to eq(cells[2]) # the right half gives the glyph, like Plane#at
     end
   end
 
@@ -94,7 +94,7 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
     expect(rows.map { |row| row.first.first }).to eq(["y", described_class.snapshot_egc(long)])
   end
 
-  # Plane#at copia nell'egcpool l'EGC della cella che legge, anche dalla metà destra di un glifo largo.
+  # Plane#at copies into the egcpool the EGC of the cell that it reads, also from the right half of a wide glyph.
   it "non tocca l'egcpool del piano, che la scrittura provata deve trovare com'era", :aggregate_failures do
     skip "servono i campi privati di notcurses 3.0.18" unless Notcurses::Util.private_layouts?
 
@@ -120,8 +120,8 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
   end
 end
 
-# ICH-833: le immagini vengono dal clone locale di notcurses o, dove manca (CI, worktree), dal pacchetto installato. Il
-# ramo del clone non gira nella CI: lo provano queste cartelle finte.
+# ICH-833: the images come from the local clone of notcurses or, where it is missing (CI, worktree), from the installed
+# package. The branch of the clone does not run in the CI: these fake folders test it.
 RSpec.describe NcHelpers, ".image_path" do
   around do |example|
     Dir.mktmpdir("image_path.") do |dir|
@@ -143,7 +143,7 @@ RSpec.describe NcHelpers, ".image_path" do
     expect(image_path).to eq(File.join(@package, "a.png"))
   end
 
-  # Su Debian le immagini non stanno nel pacchetto della libreria: il rimedio nomina il pacchetto che le contiene.
+  # On Debian the images are not in the package of the library: the remedy names the package that contains them.
   it "solleva un errore con il nome dell'immagine, le cartelle e i pacchetti se manca ovunque" do
     expect { image_path }.to raise_error(RuntimeError,
       /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}: .*notcurses su Arch, notcurses-data su Debian/)

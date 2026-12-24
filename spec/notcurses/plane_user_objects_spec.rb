@@ -4,9 +4,8 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-789: oggetti dell'utente passati a Notcurses::Plane: predicati che mentono (is_a?, nil?, ==,
-# respond_to?, to_ary, Array()), collezioni copiate dopo la lettura del puntatore, Cell dell'utente,
-# messaggi d'errore che chiamano metodi dell'argomento.
+# ICH-789: user objects passed to Notcurses::Plane: predicates that lie (is_a?, nil?, ==, respond_to?, to_ary, Array()),
+# collections copied after the read of the pointer, user Cells, error messages that call methods of the argument.
 RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
   include_context "con un contesto notcurses"
 
@@ -19,8 +18,8 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     parent.family_destroy if parent && !parent.closed?
   end
 
-  # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e sollevano:
-  # se il wrapper li chiama la spec fallisce con un messaggio chiaro.
+  # User plane with the given methods redefined as singletons that record themselves and raise: if the wrapper calls
+  # them the spec fails with a clear message.
   def watched_plane(plane, *names)
     plane.instance_variable_set(:@user_calls, [])
     plane.singleton_class.module_eval(names.map do |name|
@@ -29,8 +28,8 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     plane
   end
 
-  # Piano dell'utente con i metodi indicati ridefiniti come singleton che si registrano e delegano al wrapper:
-  # se il wrapper li chiama, @user_calls li elenca.
+  # User plane with the given methods redefined as singletons that record themselves and delegate to the wrapper: if the
+  # wrapper calls them, @user_calls lists them.
   def recording_plane(plane, *names)
     plane.instance_variable_set(:@user_calls, [])
     plane.singleton_class.module_eval(names.map do |name|
@@ -39,7 +38,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     plane
   end
 
-  # Cell dell'utente che registra i metodi chiamati e delega al core.
+  # User Cell that records the called methods and delegates to the core.
   def recording_cell_class(names)
     klass = Class.new(Notcurses::Cell) do
       def initialize(...)
@@ -195,7 +194,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- piani ricevuti come argomento ---
+  # --- planes received as an argument ---
 
   describe "piani ricevuti come argomento" do
     it "reparent e reparent_family leggono @ptr e @context senza chiamare to_ptr o context" do
@@ -282,7 +281,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- ordine del primo errore ---
+  # --- order of the first error ---
 
   it "con il piano chiuso tiene la classe del primo errore di oggi" do
     closed = std.create_child(rows: 2, cols: 2)
@@ -325,7 +324,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     expect(liar.calls).to be_empty
   end
 
-  # --- contents, region! e gli argomenti nil ---
+  # --- contents, region! and the nil arguments ---
 
   it "contents non chiama nil? di rows e cols dopo la lettura del puntatore" do
     with_parent(rows: 2, cols: 5) do |p|
@@ -425,7 +424,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- stili e cella base ---
+  # --- styles and base cell ---
 
   it "set_base, styles=, on_styles e off_styles non chiamano i metodi di un Array di stili" do
     with_parent(rows: 2, cols: 5) do |p|
@@ -451,7 +450,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- celle dell'utente ---
+  # --- user cells ---
 
   it "putc, polyfill, hline, vline, box e perimeter usano Cell.own! senza chiamare i metodi della Cell" do
     with_parent(rows: 4, cols: 8) do |p|
@@ -592,9 +591,9 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       expect { Notcurses::FadeContext.new(p) }.to raise_error(Notcurses::ClosedError)
     end
 
-    # ICH-789: FadeContext#initialize chiamava plane.fade_setup, che rileggeva to_ptr del piano (e closed? via
-    # Resource#to_ptr): un to_ptr ridefinito sul piano girava prima di ncfadectx_setup. Ora il setup usa il
-    # puntatore di Util.ptr_of in un metodo del wrapper che riceve ptr.
+    # ICH-789: FadeContext#initialize called plane.fade_setup, which read to_ptr of the plane again (and closed? through
+    # Resource#to_ptr): a to_ptr redefined on the plane ran before ncfadectx_setup. Now the setup uses the pointer of
+    # Util.ptr_of in a method of the wrapper that receives ptr.
     it "new non chiama to_ptr, closed? né fade_setup ridefiniti sul piano" do
       skip "il terminale non permette le dissolvenze" unless nc.can_fade?
 
@@ -611,8 +610,8 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
       end
     end
 
-    # ICH-789: fadeout e fadein chiamavano @plane.to_ptr del piano ricevuto, che può essere ridefinito (e chiuso
-    # prima della chiamata C). Ora il puntatore si legge con Util.ptr_of.
+    # ICH-789: fadeout and fadein called @plane.to_ptr of the received plane, which can be redefined (and closed before
+    # the C call). Now the pointer is read with Util.ptr_of.
     it "fadeout e fadein non chiamano to_ptr né closed? ridefiniti sul piano" do
       skip "il terminale non permette le dissolvenze" unless nc.can_fade?
 
@@ -647,7 +646,7 @@ RSpec.describe "Notcurses::Plane con oggetti dell'utente (ICH-789)" do
     end
   end
 
-  # --- messaggi d'errore ---
+  # --- error messages ---
 
   it "i messaggi d'errore non chiamano inspect, class o to_s degli argomenti" do
     with_parent(rows: 4, cols: 6) do |p|

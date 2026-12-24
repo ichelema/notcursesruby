@@ -4,10 +4,10 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-609: quale funzione C scrive il frame. Con release_gvl: true (default) e
-# nessun altro thread dentro il wrapper, la gemella _nogvl (blocking: true);
-# altrimenti la funzione di prima, che tiene il GVL. La misura su un
-# terminale lento è in spec/integration/gvl_spec.rb.
+# ICH-609: which C function writes the frame. With release_gvl: true (default)
+# and no other thread inside the wrapper, the _nogvl twin (blocking: true);
+# otherwise the same function as before, which holds the GVL. The measurement on
+# a slow terminal is in spec/integration/gvl_spec.rb.
 RSpec.describe "Rilascio del GVL nella scrittura del frame" do
   let(:ffi) { Notcurses::FFI }
 
@@ -110,11 +110,11 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
   end
 
-  # ICH-611: su uno stdplane che scorre ogni a capo fa notcurses_render dentro
-  # ncplane_put (notcurses.c:1981-1984). Solo la chiamata C dell'EGC che va a
-  # capo usa la gemella, e solo se nessun altro thread Ruby calcola. Qui
-  # Plane.computing_elsewhere? è uno stub: il processo di rspec può avere
-  # thread di altre spec in stato "run". La regola ha le sue spec più sotto.
+  # ICH-611: on a scrolling stdplane each newline does a notcurses_render inside
+  # ncplane_put (notcurses.c:1981-1984). Only the C call of the EGC that wraps
+  # uses the twin, and only if no other Ruby thread is computing. Here
+  # Plane.computing_elsewhere? is a stub: the rspec process can have threads of
+  # other specs in the "run" state. The rule has its own specs further below.
   context "righe che fanno scorrere lo stdplane (ICH-611)" do
     include_context "con un contesto notcurses"
 
@@ -129,7 +129,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       plane.move_cursor(rows - 1, 0)
     end
 
-    # Chiamate durante il blocco alle gemelle e a ncplane_putegc_yx, per nome.
+    # Calls to the twins and to ncplane_putegc_yx during the block, by name.
     def calls
       count = Hash.new(0)
       (twins + [:ncplane_putegc_yx]).each do |name|
@@ -161,7 +161,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
 
     it "putegc, putc e hline che vanno a capo usano la loro gemella" do
-      plane.putstr("a" * cols, y: rows - 1, x: 0) # il cursore resta a x == cols
+      plane.putstr("a" * cols, y: rows - 1, x: 0) # the cursor stays at x == cols
       expect(calls { plane.putegc("z") }).to include(ncplane_putegc_yx_nogvl: 1)
       plane.putstr("a" * cols, y: rows - 1, x: 0)
       expect(calls { plane.putc(Notcurses::Cell.new(egc: "z")) }).to include(ncplane_putc_yx_nogvl: 1)
@@ -192,15 +192,15 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
   end
 
-  # La regola di ICH-611: un altro thread in stato "run" calcola; uno che
-  # dorme, aspetta un IO o è dentro una chiamata C senza GVL no.
+  # The rule of ICH-611: another thread in the "run" state is computing; one
+  # that sleeps, waits for an IO or is inside a C call without the GVL is not.
   describe "Plane.computing_elsewhere?" do
     it "è true con un altro thread che calcola, false con un thread che dorme" do
-      sleeper = Thread.new { sleep } # rubocop:disable ThreadSafety/NewThread -- il thread osservato
+      sleeper = Thread.new { sleep } # rubocop:disable ThreadSafety/NewThread -- the observed thread
       Thread.pass until sleeper.status == "sleep"
       allow(Thread).to receive(:list).and_return([Thread.current, sleeper])
       expect(Notcurses::Plane.computing_elsewhere?).to be(false)
-      busy = Thread.new { loop { Thread.pass } } # rubocop:disable ThreadSafety/NewThread -- il thread osservato
+      busy = Thread.new { loop { Thread.pass } } # rubocop:disable ThreadSafety/NewThread -- the observed thread
       Thread.pass until busy.status == "run"
       allow(Thread).to receive(:list).and_return([Thread.current, sleeper, busy])
       expect(Notcurses::Plane.computing_elsewhere?).to be(true)
@@ -209,9 +209,9 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
     end
   end
 
-  # Review della PR #50: un callback di resize dell'utente può aspettare un
-  # altro thread, quindi non gira mai a porta chiusa. Un contesto per esempio:
-  # il flag non torna indietro.
+  # Review of PR #50: a user resize callback can wait for another thread, so it
+  # never runs with the gate closed. One context per example: the flag does not
+  # go back.
   context "con un callback di resize dell'utente (veto)" do
     around do |example|
       NcHelpers.open_context do |ctx|
@@ -234,14 +234,14 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       plane = scrolling_stdplane(nc)
       child = plane.create_child(rows: 2, cols: 4, resize: ->(_p) { 0 })
       child.close
-      expect(nc.resize_veto.call).to be(true) # anche dopo la chiusura del piano
-      expect(nc.raster_veto.call).to be(false) # no_winch_sighandler: true, il default
+      expect(nc.resize_veto.call).to be(true) # also after the close of the plane
+      expect(nc.raster_veto.call).to be(false) # no_winch_sighandler: true, the default
       %i[notcurses_refresh_nogvl ncplane_scrollup_nogvl ncplane_putegc_yx_nogvl].each { |name| expect(ffi).not_to receive(name) }
       expect(ffi).to receive(:ncpile_rasterize_nogvl).and_call_original
       allow(Notcurses::Plane).to receive(:computing_elsewhere?).and_return(false)
       nc.refresh
       plane.scrollup
-      plane.putstr("ab\ncd") # ICH-611: anche le righe che scorrono
+      plane.putstr("ab\ncd") # ICH-611: also the lines that scroll
       nc.render
     ensure
       plane&.scrolling = false
@@ -279,7 +279,7 @@ RSpec.describe "Rilascio del GVL nella scrittura del frame" do
       plane.render_pile
       plane.scrollup
       plane.scrollup_child(child)
-      # ICH-611: le righe che fanno scorrere lo stdplane
+      # ICH-611: the lines that make the stdplane scroll
       rows, cols = plane.dims
       plane.putstr("ab\ncd")
       plane.putstr("a" * cols, y: rows - 1, x: 0)
