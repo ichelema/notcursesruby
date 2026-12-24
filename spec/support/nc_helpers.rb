@@ -141,7 +141,8 @@ module NcHelpers
   #   passerebbe anche una spec che aspetta un DirectError per un altro motivo
   def image_path(name, dirs: IMAGE_DIRS)
     dirs.map { |dir| File.join(dir, name) }.find { |path| File.file?(path) } ||
-      raise("immagine #{name} assente in #{dirs.join(", ")}: installa il pacchetto notcurses")
+      raise("immagine #{name} assente in #{dirs.join(", ")}: installa le immagini di notcurses " \
+        "(pacchetto notcurses su Arch, notcurses-data su Debian)")
   end
 
   # Esegue script in un processo Ruby figlio sotto {MALLOC_DEBUG}, con lib/ nel

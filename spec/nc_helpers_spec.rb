@@ -143,7 +143,9 @@ RSpec.describe NcHelpers, ".image_path" do
     expect(image_path).to eq(File.join(@package, "a.png"))
   end
 
-  it "solleva un errore con il nome dell'immagine e le cartelle se manca ovunque" do
-    expect { image_path }.to raise_error(RuntimeError, /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}/)
+  # Su Debian le immagini non stanno nel pacchetto della libreria: il rimedio nomina il pacchetto che le contiene.
+  it "solleva un errore con il nome dell'immagine, le cartelle e i pacchetti se manca ovunque" do
+    expect { image_path }.to raise_error(RuntimeError,
+      /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}: .*notcurses su Arch, notcurses-data su Debian/)
   end
 end

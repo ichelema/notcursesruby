@@ -23,8 +23,10 @@
 - `rg` e `fd` saltano `notcurses/` quando partono dalla radice, perché git lo ignora: passa il percorso (`rg <testo>
   notcurses/src`). `ugrep` lo legge sempre.
 - Le immagini delle spec (`NcHelpers.image_path`) vengono dal clone o, dove manca (CI, worktree, copia di `bin/mutate`),
-  da `/usr/share/notcurses`, che installa il pacchetto notcurses. `worldmap.png` e `changes.jpg` non vanno copiate nel
-  repository: la prima è di Vecteezy, che vieta di ridistribuirla, e l'origine della seconda non è documentata.
+  da `/usr/share/notcurses`: le installa il pacchetto `notcurses` su Arch e `notcurses-data` su Debian, dove
+  `libnotcurses3` da sola non basta (prova del 2026-12-24 su Debian sid). `worldmap.png` e `changes.jpg` non vanno
+  copiate nel repository: la prima è di Vecteezy, che vieta di ridistribuirla, e l'origine della seconda non è
+  documentata.
 - Il Ruby di mise ha `DT_RPATH=/./lib`, cioè `/usr/lib`, che il loader cerca prima di `LD_LIBRARY_PATH`: con
   `LD_LIBRARY_PATH` una prova carica ancora le librerie di sistema. Per caricare una build locale lancia
   `unshare --map-root-user --mount bash <script> <comando>`: lo script fa il `mount --bind` di
