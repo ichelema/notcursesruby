@@ -4,11 +4,11 @@ Registro dei bug e dei limiti di notcurses 3.0.18 trovati dal progetto: per ognu
 nel wrapper. Un bug nuovo va nella tabella della sua area, con il lotto e la issue (regola 11 di
 [regole.md](../workflow/regole.md)).
 
-I numeri di riga C sono quelli del submodule `notcurses/` al tag `v3.0.18`, la versione del progetto dal lotto 47
+I numeri di riga C sono quelli del clone locale `notcurses/` al tag `v3.0.18`, la versione del progetto dal lotto 47
 (ICH-755; per una versione nuova vedi [ambiente.md](ambiente.md), «Versione nuova di notcurses»). Le citazioni scritte
 prima usano il checkout `v3.0.17-22-gb26048eeb`: le sezioni 0.1.0 e 0.2.0 di `CHANGELOG.md`, le PR fino alla #82, i
-commenti su Linear e i fatti di Hindsight. Il commit è nel submodule: una di quelle righe si legge con
-`git -C notcurses show b26048eeb:<path>`.
+commenti su Linear e i fatti di Hindsight. Il commit è nel clone locale: una di quelle righe si legge con
+`git -C notcurses show b26048eeb:<path>`, dal checkout principale.
 
 ## Regola
 

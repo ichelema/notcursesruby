@@ -44,9 +44,6 @@ env GEM_HOME=$G GEM_PATH=$G PATH="$(mise where ruby@3.4.12)/bin:$PATH" TERM=xter
   instabile, ripeti la suite con `--coverage`.
 - Prima di una suite lunga controlla `free -h`: con la memoria quasi finita il sistema ferma i comandi in
   background, e le spec dei pty e la coverage si bloccano (lotto 8b).
-- Le spec con il tag `:notcurses_data` leggono le immagini di `notcurses/data`. Senza la cartella, una run che le
-  contiene si ferma subito e stampa il comando che crea il link ([ambiente.md](../conoscenza/ambiente.md)). In un
-  worktree `bin/gate` crea il link da solo.
 - Non lanciare `rspec` con cwd in un checkout per provare il codice di un altro: `rspec` mette il `lib/` del cwd nel
   load path prima di `-I`. Senza `cd` usa `mise -C <checkout> x -- bundle exec rspec ...`, che gira con cwd in
   `<checkout>` e carica il suo `lib/`.

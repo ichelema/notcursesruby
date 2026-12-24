@@ -211,7 +211,7 @@ ruby -Ilib benchmark/ractor/run.rb
 To contribute, run:
 
 ```sh
-git clone --recurse-submodules https://github.com/ichelema/notcursesruby
+git clone https://github.com/ichelema/notcursesruby
 cd notcursesruby
 bundle install
 ```
@@ -223,6 +223,8 @@ To test, run:
 ```sh
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 bundle exec rspec < /dev/null
 ```
+
+The image specs read the pictures that the notcurses package installs in `/usr/share/notcurses`.
 
 To run all the checks before a pull request (coverage, random order, and RuboCop), run:
 
