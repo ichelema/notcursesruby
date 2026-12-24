@@ -9,8 +9,8 @@ RSpec.describe "Workflow della CI" do
     it "#{name}: ogni action fuori da actions/ è fissata a uno SHA completo, con la versione in un commento" do
       workflow = File.read(File.expand_path("../.github/workflows/#{name}", __dir__))
       uses = workflow.scan(/^\s*(?:-\s*)?uses:\s*(.+)$/).flatten.map(&:strip)
+      expect(uses).not_to be_empty
       third_party = uses.reject { |ref| ref.start_with?("actions/") }
-      expect(third_party).not_to be_empty
       expect(third_party).to all(match(/\A[\w.-]+\/[\w.\/-]+@\h{40} # v\d+(\.\d+)*\z/))
     end
   end

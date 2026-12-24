@@ -6,7 +6,6 @@
 # coverage. Lo usano spec/support/coverage.rb (una suite) e bin/pspec, che
 # unisce con SimpleCov.collate i risultati dei suoi processi.
 require "simplecov"
-require "simplecov-cobertura"
 
 SimpleCov.profiles.define "notcurses" do
   root File.expand_path("../..", __dir__)
@@ -16,8 +15,7 @@ SimpleCov.profiles.define "notcurses" do
   add_filter %r{\A/lib/notcurses/ffi(/|\.rb\z)}
   add_group("Wrapper (Fase 2)") { |src| !src.project_filename.start_with?("/lib/notcurses/ui") }
   add_group "UI (Fase 3)", "/lib/notcurses/ui"
-  formatter SimpleCov::Formatter::MultiFormatter.new([SimpleCov::Formatter::HTMLFormatter,
-    SimpleCov::Formatter::CoberturaFormatter])
+  formatter SimpleCov::Formatter::HTMLFormatter
   minimum_coverage 98
   minimum_coverage_by_file 90
 end

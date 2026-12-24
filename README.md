@@ -14,7 +14,6 @@ Source: notcurses/include/notcurses/notcurses.h
 [![Ruby >= 3.1](https://img.shields.io/badge/Ruby-%3E%3D%203.1-CC342D.svg)](https://www.ruby-lang.org/)
 [![notcurses 3.0.18](https://img.shields.io/badge/notcurses-3.0.18-blue.svg)](https://github.com/dankamongmen/notcurses)
 [![Builds (GitHub Actions)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ichelema/notcursesruby/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/ichelema/notcursesruby/branch/master/graph/badge.svg)](https://codecov.io/gh/ichelema/notcursesruby)
 [![ABI: 100%](https://img.shields.io/badge/ABI-100%25-brightgreen.svg)](lib/notcurses/ffi)
 
 </div>
@@ -234,7 +233,7 @@ bundle exec rubocop
 
 ## Coverage
 
-Coverage data is collected with [SimpleCov](https://github.com/simplecov-ruby/simplecov) in CI and uploaded to [codecov](https://codecov.io/gh/ichelema/notcursesruby). To create the report in `coverage/`, run:
+Coverage data is collected with [SimpleCov](https://github.com/simplecov-ruby/simplecov) in CI, which fails under 98% of the lines, or under 90% in one file. To create the report in `coverage/`, run:
 
 ```sh
 TERM=xterm-256color COLORTERM=truecolor LANG=C.UTF-8 bundle exec rspec --require ./spec/support/coverage.rb < /dev/null
