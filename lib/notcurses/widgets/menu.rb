@@ -658,7 +658,7 @@ module Notcurses
       raise ArgumentError, "#{where} = #{Util.egc_label(name)}: notcurses 3.0.18 looks for the shortcut in the name by " \
                            "codepoint and would underline column #{by_codepoint} of the name, but #{char.inspect} is " \
                            "in column #{col}: remove the shortcut of the section (shortcut: nil) or choose a " \
-                           "letter that the name does not contain, in upper or lower case"
+                           "letter that the name does not contain in either upper or lower case"
     end
 
     # First character of the name that is equal to the letter according to
