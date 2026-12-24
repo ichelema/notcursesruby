@@ -854,8 +854,8 @@ module Notcurses
     # Flushes the buffer of the output (+ncdirect_flush+).
     #
     # @return [self]
-    # @raise [DirectError] if fflush fails (with glibc, the FILE* may write
-    #   nothing more after an error)
+    # @raise [DirectError] if fflush fails: with glibc the text in the buffer is
+    #   lost, and the text written later arrives when the output works again
     # @raise [ClosedError] if the context is closed
     def flush
       Guard.run do
@@ -1075,7 +1075,7 @@ module Notcurses
     # value of channels to the value of to (+ncdirect_hline_interp+). The C
     # function does not check the edge of the screen: at the end of the row the
     # terminal wraps. The last character does not fully reach to; when one side
-    # is default and the other is not, the interpolation starts from black.
+    # is default and the other is not, the default side counts as black.
     #
     # @param egc [String] a single character, one column wide
     # @param len [Integer] characters, 1..{MAX_LINE}
