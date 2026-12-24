@@ -2,18 +2,18 @@
 # Source: notcurses/src/lib/fbuf.h
 # frozen_string_literal: true
 
-# Parti comuni di benchmark/gvl/run.rb e benchmark/gvl/facts.rb (studio
-# ICH-602): il terminale finto a velocità fissa, il processo figlio con i
-# suoi canali e le funzioni di misura. Si carica con require_relative.
+# Parts shared by benchmark/gvl/run.rb and benchmark/gvl/facts.rb (study
+# ICH-602): the fake terminal with a fixed speed, the child process with its
+# channels and the measurement functions. It is loaded with require_relative.
 #
-# Il terminale finto sta nel processo di run.rb o facts.rb, mai in quello
-# dell'applicazione: un terminale nello stesso processo si fermerebbe con il
-# GVL e non misurerebbe niente.
+# The fake terminal is in the process of run.rb or facts.rb, never in the
+# process of the application: a terminal in the same process would stop with the
+# GVL and would not measure anything.
 
 require "json"
 require "pty"
 require "io/console"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 require "rbconfig"
 
@@ -30,19 +30,19 @@ def median(values) = percentile(values, 0.5)
 
 def fmt(value, digits = 1) = format("%.#{digits}f", value).tr(".", ",")
 
-# Terminale finto a velocità fissa, su un pty 60x200: risponde a DA1 e alla
-# posizione del cursore, anche se la domanda arriva spezzata fra due letture.
-# Con rate 0 legge senza limite; altrimenti al più rate byte al secondo (un
-# secchiello di token, una quota ogni millisecondo), così il buffer del pty
-# si riempie e le write dell'applicazione aspettano. In pausa non legge
-# niente (e non risponde alle domande).
+# Fake terminal with a fixed speed, on a 60x200 pty: answers DA1 and the query
+# of the cursor position, even if the query arrives split between two reads.
+# With rate 0 it reads without a limit; otherwise it reads at most rate bytes
+# per second (a token bucket, one quota every millisecond), so the buffer of the
+# pty fills up and the writes of the application wait. While paused it reads
+# nothing (and does not answer the queries).
 class Terminal
   QUERIES = /\e\[6n|\e\[c/
   ANSWERS = {"\e[6n" => "\e[5;7R", "\e[c" => "\e[?62;22c"}.freeze
-  TAIL = 3        # byte da tenere per una domanda spezzata: la più lunga ha 4 byte
-  TICK_S = 0.001  # una quota di lettura ogni millisecondo
-  BURST_S = 0.002 # il secchiello tiene al più 2 ms di quote
-  QUIET_S = 0.01  # pty vuoto: nessun dato per 10 ms dopo una lettura a vuoto
+  TAIL = 3        # bytes to keep for a split query: the longest one has 4 bytes
+  TICK_S = 0.001  # one read quota every millisecond
+  BURST_S = 0.002 # the bucket holds at most 2 ms of quotas
+  QUIET_S = 0.01  # empty pty: no data for 10 ms after an empty read
 
   attr_reader :path
 
@@ -56,33 +56,33 @@ class Terminal
     @bytes = 0
     @last_data = @last_empty = now
     @tail = "".b
-    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- lettore del pty
+    @thread = Thread.new { pump } # rubocop:disable ThreadSafety/NewThread -- reader of the pty
   end
 
   def rate=(value)
     @lock.synchronize { @rate = value }
   end
 
-  # Smette di leggere: il buffer del pty si riempie e la write aspetta.
+  # Stops reading: the buffer of the pty fills up and the write waits.
   def pause!
     @lock.synchronize { @paused = true }
   end
 
-  # Torna a leggere alla velocità di prima.
+  # Starts reading again, at the earlier speed.
   def resume!
     @lock.synchronize { @paused = false }
   end
 
-  # Scrive text sul master, come tasti battuti sul terminale.
+  # Writes text on the master, like keys typed on the terminal.
   def type(text)
     @master.write(text)
   end
 
-  # Byte letti finora dal master.
+  # Bytes read so far from the master.
   def bytes = @lock.synchronize { @bytes }
 
-  # Aspetta il pty vuoto: una lettura a vuoto dopo l'ultimo dato e QUIET_S
-  # senza dati, almeno QUIET_S dopo la chiamata. false alla scadenza.
+  # Waits until the pty is empty: an empty read after the last data and QUIET_S
+  # without data, at least QUIET_S after the call. false at the deadline.
   def drain(timeout)
     start = now
     loop do
@@ -125,7 +125,7 @@ class Terminal
     nil
   end
 
-  # Legge al più n byte senza aspettare e restituisce quanti ne ha letti.
+  # Reads at most n bytes without waiting and returns how many it has read.
   def take(n)
     data = @master.read_nonblock(n, exception: false)
     raise IOError, "EOF sul master" if data.nil?
@@ -151,14 +151,14 @@ class Terminal
       last = Regexp.last_match.end(0)
     end
     rest = buf.byteslice(last..)
-    # una domanda intera nella coda avrebbe già avuto risposta
+    # a whole query in the tail would already have received an answer
     @tail = rest.byteslice([rest.bytesize - TAIL, 0].max..)
   end
 end
 
-# Processo figlio dell'applicazione (app è il percorso dello script), con lo
-# stdout sullo stderr di questo processo: righe dal figlio su fd 3, comandi
-# al figlio su fd 4.
+# Child process of the application (app is the path of the script), with its
+# stdout on the stderr of this process: lines from the child on fd 3, commands
+# to the child on fd 4.
 class Child
   def initialize(app, args, env, timeout)
     @timeout = timeout
@@ -170,14 +170,14 @@ class Child
     ctl_r.close
   end
 
-  # La riga successiva del figlio, intera.
+  # The next line of the child, whole.
   def line
     raise "il figlio non risponde entro #{fmt(@timeout, 0)} s" unless @res_r.wait_readable(@timeout)
 
     @res_r.gets || raise("il figlio ha chiuso il canale")
   end
 
-  # La riga successiva del figlio, che deve iniziare con word, senza word.
+  # The next line of the child, which must start with word, without word.
   def expect(word)
     got = line
     raise "atteso #{word}, arrivato #{got.inspect}" unless got.start_with?(word)
@@ -189,8 +189,8 @@ class Child
 
   def go = tell("go")
 
-  # Chiude i canali, aspetta il figlio al più il timeout e poi gli manda
-  # SIGKILL. nil se è uscito con 0, altrimenti come è finito.
+  # Closes the channels, waits for the child at most for the timeout and then
+  # sends SIGKILL to it. nil if the child exited with 0, otherwise how it ended.
   def finish
     @ctl_w.close
     @res_r.close

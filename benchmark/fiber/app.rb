@@ -2,20 +2,20 @@
 # Source: notcurses/src/lib/in.c
 # frozen_string_literal: true
 
-# Applicazione di benchmark/fiber/run.rb (studio ICH-600), in un processo
-# figlio: la avvia run.rb, non si esegue a mano.
+# Application of benchmark/fiber/run.rb (study ICH-600), in a child process:
+# run.rb starts it, it is not meant to be run by hand.
 #
-#   ruby -Ilib benchmark/fiber/app.rb MODELLO BANCO TTY
+#   ruby -Ilib benchmark/fiber/app.rb MODEL BENCH TTY
 #
-# MODELLO: threads (Notcurses::UI::App senza task: timer, FdPlane e post),
-# fibers (App con i task del Fiber scheduler di EventLoop, ICH-606: sleep e
-# lettura del pipe in un task) o fibers-pass (banco pipe: il task cede il
-# ciclo con sleep(0) dopo ogni blocco). Con tutti i modelli l'input lo legge
-# il thread di input. BANCO: keys, pipe, ctrlc.
-# Il processo diventa leader di sessione e prende TTY come terminale di
-# controllo. fd 3: righe per run.rb ("ready", "busy T", "lat-done",
-# "result JSON"); fd 4, solo nel banco pipe: il pipe dei dati. PIPE_MODE:
-# append (LogView#append di ogni blocco) o read (solo lettura).
+# MODEL: threads (Notcurses::UI::App without tasks: timer, FdPlane and post),
+# fibers (App with the tasks of the Fiber scheduler of EventLoop, ICH-606: sleep
+# and the read of the pipe in a task) or fibers-pass (pipe bench: the task
+# yields to the loop with sleep(0) after each chunk). With all the models the
+# input thread reads the input. BENCH: keys, pipe, ctrlc. The process becomes a
+# session leader and takes TTY as its controlling terminal. fd 3: lines for
+# run.rb ("ready", "busy T", "lat-done", "result JSON"); fd 4, only in the pipe
+# bench: the pipe of the data. PIPE_MODE: append (LogView#append of each chunk)
+# or read (only the read).
 
 require "io/nonblock"
 require "json"
@@ -57,9 +57,9 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
         app.stop
       end
     end
-    # Ciclo fermo, senza input: tre segni dopo 0,2 s, IDLE_S / 4 e IDLE_S, con un timer (threads) o uno
-    # sleep in un task (fibers). Ognuna delle due finestre fra i segni contiene un risveglio e il render di uno
-    # schermo invariato: run.rb toglie questo costo fisso con la differenza fra le due finestre.
+    # Idle loop, without input: three marks after 0.2 s, IDLE_S / 4 and IDLE_S, with a timer (threads) or a sleep in a
+    # task (fibers). Each of the two windows between the marks contains a wake-up and the render of an unchanged screen:
+    # run.rb removes this fixed cost with the difference between the two windows.
     waits = [0.2, Float(ENV.fetch("IDLE_S")) / 4, Float(ENV.fetch("IDLE_S"))]
     idle = []
     chain = lambda do |rest|
@@ -115,16 +115,16 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
       end
     end
     if model == "threads"
-      # come in fase3-design.md, sezione 5: il thread di lettura passa i dati al ciclo con post
+      # as in fase3-design.md, section 5: the reader thread passes the data to the loop with post
       Notcurses::FdPlane.new(log.plane, data) { |_f, bytes| app.post { handle.call(bytes) unless log.closed? } }
     else
-      data.nonblock = true # una read bloccante fermerebbe il thread, non solo il task
+      data.nonblock = true # a blocking read would stop the thread, not only the task
       pass = model == "fibers-pass"
-      app.post do # Fiber.schedule solo durante run
+      app.post do # Fiber.schedule only during run
         Fiber.schedule do
           loop do
             handle.call(data.readpartial(Notcurses::FdPlane::CHUNK_SIZE))
-            sleep(0) if pass # cede il ciclo: render e input
+            sleep(0) if pass # yields to the loop: render and input
           end
         rescue EOFError
           nil
@@ -151,7 +151,7 @@ Notcurses::Context.open(output: tty_path, termtype: "xterm-256color", suppress_b
       end
     end
     app.post do
-      Fiber.schedule { sleep } if model == "fibers" # un task in attesa: lo scheduler non cambia Ctrl+C
+      Fiber.schedule { sleep } if model == "fibers" # a waiting task: the scheduler does not change Ctrl+C
       results.puts "ready"
     end
     out[:reason] = app.run

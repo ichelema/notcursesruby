@@ -2,29 +2,27 @@
 # Source: notcurses/src/lib/render.c
 # frozen_string_literal: true
 
-# Applicazione di benchmark/gvl/facts.rb (studio ICH-602), in un processo
-# figlio: la avvia facts.rb, non si esegue a mano.
+# Application of benchmark/gvl/facts.rb (study ICH-602), in a child process:
+# facts.rb starts it, it is not meant to be run by hand.
 #
-#   ruby -Ilib benchmark/gvl/facts_app.rb SCENARIO MODO TTY
+#   ruby -Ilib benchmark/gvl/facts_app.rb SCENARIO MODE TTY
 #
-# SCENARIO: una chiave di SCENARIOS. MODO: today (Context.new con
-# release_gvl: false, il comportamento di prima di ICH-609), blocking (come
-# today, e prima dell'init ridichiara ncpile_rasterize con blocking: true,
-# solo in questo processo, con lo stesso controllo di app.rb) o gate
-# (release_gvl: true, la porta esclusiva di lib/notcurses/guard.rb: il
-# rasterize rilascia il GVL solo quando nessun altro thread è dentro il
-# wrapper; gate.rb aggiunge i contatori). Il setup del tty è quello di
-# app.rb. fd 3: righe per facts.rb
-# ("ready", "mark", "frame", "pause SECONDI", "type SECONDI", "result JSON");
-# fd 4: le risposte di facts.rb ("go", "go BYTE" dopo "mark", "go" dopo
-# "pause" quando il lettore è fermo). TIMEOUT_S: scadenza di
-# ogni attesa. HOGS: thread che calcolano (fatto 11). STRESS_S: durata della
-# prova di sforzo (fatto 14, default 5).
+# SCENARIO: one of SCENARIOS. MODE: today (Context.new with release_gvl: false,
+# the behavior from before ICH-609), blocking (like today, and before the init
+# it redeclares ncpile_rasterize with blocking: true, only in this process, with
+# the same check as app.rb) or gate (release_gvl: true, the exclusive gate of
+# lib/notcurses/guard.rb: the rasterize releases the GVL only when no other
+# thread is inside the wrapper; gate.rb adds the counters). The setup of the tty
+# is the one of app.rb. fd 3: lines for facts.rb ("ready", "mark", "frame",
+# "pause SECONDS", "type SECONDS", "result JSON"); fd 4: the answers of facts.rb
+# ("go", "go BYTES" after "mark", "go" after "pause" when the reader has
+# stopped). TIMEOUT_S: deadline of each wait. HOGS: threads that compute (fact
+# 11). STRESS_S: duration of the stress test (fact 14, default 5).
 
 require "json"
 require "monitor"
 require "notcurses"
-# IO#wait_readable è nel core da Ruby 3.2: su 4.0 require "io/wait" stampa un avviso (come context.rb)
+# IO#wait_readable has been in the core since Ruby 3.2: on 4.0 require "io/wait" prints a warning (as in context.rb)
 require "io/wait" unless IO.method_defined?(:wait_readable)
 
 scenario, mode, tty_path = ARGV
@@ -41,7 +39,7 @@ def ms(seconds) = seconds && (seconds * 1000).round(2)
 
 def p95(values) = values.sort[((values.size * 0.95).ceil - 1).clamp(0, values.size - 1)]
 
-# Riempie tutto lo stdplane con il carattere di i (come app.rb).
+# Fills the whole stdplane with the character of i (like app.rb).
 def fill(nc, i)
   plane = nc.stdplane
   rows, cols = plane.dims
@@ -51,11 +49,11 @@ end
 
 def failure(error) = "#{error.class}: #{error.message}"
 
-# L'eccezione che i thread degli scenari mandano al thread principale.
+# The exception that the threads of the scenarios send to the main thread.
 class Stop < StandardError; end
 
-# Un thread che fa sleep 0.001 in un ciclo e tiene la pausa più lunga fra
-# due tick (e, con keep, tutte le pause).
+# A thread that does sleep 0.001 in a loop and keeps the longest pause between
+# two ticks (and, with keep, all the pauses).
 class Ticker
   attr_reader :max, :gaps
 
@@ -63,14 +61,15 @@ class Ticker
     @last = now
     @max = 0.0
     @gaps = keep ? [] : nil
-    @thread = Thread.new { loop { tick } } # rubocop:disable ThreadSafety/NewThread -- il thread misurato
+    @thread = Thread.new { loop { tick } } # rubocop:disable ThreadSafety/NewThread -- the measured thread
   end
 
   def reset!
     @max = 0.0
   end
 
-  # Aspetta un tick dopo l'istante t: la pausa che finisce dopo t è già in max.
+  # Waits for a tick after the instant t: the pause that ends after t is already
+  # in max.
   def wait_after(t)
     deadline = now + WAIT_S
     sleep 0.0002 until @last > t || now > deadline
@@ -85,11 +84,11 @@ class Ticker
     gap = t - @last
     @max = gap if gap > @max
     @gaps&.push(gap)
-    @last = t # dopo max: chi vede il tick nuovo vede anche la sua pausa
+    @last = t # after max: whoever sees the new tick also sees its pause
   end
 end
 
-# Il canale con facts.rb.
+# The channel with facts.rb.
 class Parent
   def initialize
     @out = IO.new(3, "w")
@@ -99,7 +98,7 @@ class Parent
 
   def say(text) = @out.puts(text)
 
-  # Aspetta "go" e restituisce quello che lo segue.
+  # Waits for "go" and returns what follows it.
   def wait_go
     raise "facts.rb non risponde" unless @in.wait_readable(WAIT_S)
 
@@ -109,18 +108,20 @@ class Parent
     line.delete_prefix("go").strip
   end
 
-  # facts.rb svuota il pty e risponde con i byte letti dalla mark precedente.
+  # facts.rb drains the pty and answers with the bytes read since the previous
+  # mark.
   def mark
     say "mark"
     Integer(wait_go)
   end
 
-  # facts.rb batte un tasto ogni 5 ms per seconds secondi, senza risposta.
+  # facts.rb types a key every 5 ms for the given number of seconds, without an
+  # answer.
   def type(seconds) = say("type #{seconds}")
 end
 
-# Fatto 1: il blocco di un FdPlane scrive sul suo piano mentre il thread
-# principale fa render dello stdplane.
+# Fact 1: the block of an FdPlane writes on its plane while the main thread
+# renders the stdplane.
 def fdplane(nc, _parent)
   plane = nc.stdplane.create_child(rows: 10, cols: 200, y: 50, x: 0)
   r, w = IO.pipe
@@ -131,7 +132,7 @@ def fdplane(nc, _parent)
     spans << [t, now]
   end
   feeding = true
-  # rubocop:disable ThreadSafety/NewThread -- feeder: una riga corta ogni ms
+  # rubocop:disable ThreadSafety/NewThread -- feeder: a short line every ms
   feeder = Thread.new do
     n = 0
     while feeding
@@ -161,13 +162,15 @@ def fdplane(nc, _parent)
     errors << "FdPlane#close: #{failure(e)}"
   end
   plane.close
-  # 2 ms da ogni lato escludono il Ruby di render prima e dopo la chiamata C
+  # 2 ms on each side exclude the Ruby code of render before and after the C
+  # call
   inside = spans.count { |s, _| renders.any? { |r0, r1| s > r0 + 0.002 && s < r1 - 0.002 } }
   {putstr: spans.size, putstr_in_render: inside, renders: renders.size,
    render_ms: renders.map { |r0, r1| ms(r1 - r0) }, errors: errors}
 end
 
-# Fatto 2: task di EventLoop#async e Thread fuori dal ciclo durante i render.
+# Fact 2: a task of EventLoop#async and a Thread outside the loop during the
+# renders.
 def eventloop(nc, _parent)
   count = 0
   Notcurses::Context.prepend(Module.new do
@@ -198,12 +201,12 @@ def eventloop(nc, _parent)
    thread: {max: ms(thread_gaps.max), p95: ms(p95(thread_gaps)), ticks: thread_gaps.size}}
 end
 
-# Un thread che, quando il principale sta per fare render, aspetta delay
-# secondi e poi gli manda Stop. Restituisce [thread, coda, istante del raise].
+# A thread that, when the main thread is about to render, waits delay seconds
+# and then sends Stop to it. Returns [thread, queue, instant of the raise].
 def raiser(delay)
   q = Queue.new
   at = []
-  # rubocop:disable ThreadSafety/NewThread -- il thread che interrompe il render
+  # rubocop:disable ThreadSafety/NewThread -- the thread that interrupts the render
   thread = Thread.new do
     q.pop
     sleep delay
@@ -214,8 +217,8 @@ def raiser(delay)
   [thread, q, at]
 end
 
-# render con un Stop in arrivo: resta nel begin finché lo Stop non arriva.
-# Restituisce [inizio, fine del render o nil, rescue].
+# render with a Stop on its way: stays in the begin until the Stop arrives.
+# Returns [start, end of the render or nil, rescue].
 def render_until_stop(nc, queue)
   t_end = nil
   queue.push(true)
@@ -230,14 +233,15 @@ def render_until_stop(nc, queue)
   end
 end
 
-# Un frame fuori dalla misura: il primo frame di 12 KB dopo l'init entra nel
-# buffer del pty in meno di 1 ms, i successivi aspettano il lettore.
+# A frame outside the measurement: the first frame of 12 KB after the init
+# enters the buffer of the pty in less than 1 ms, the next ones wait for the
+# reader.
 def warm_up(nc)
   fill(nc, 25)
   nc.render
 end
 
-# Fatto 3: Thread#raise 20 ms dopo l'inizio di un render.
+# Fact 3: Thread#raise 20 ms after the start of a render.
 def raise_render(nc, parent)
   warm_up(nc)
   Array.new(10) do |i|
@@ -259,8 +263,8 @@ def raise_render(nc, parent)
   end
 end
 
-# Fatto 4: un render fermo per 1 s (facts.rb mette in pausa il terminale),
-# con Thread#raise 100 ms dopo l'inizio.
+# Fact 4: a render stopped for 1 s (facts.rb pauses the terminal), with
+# Thread#raise 100 ms after the start.
 def stuck_render(nc, parent)
   warm_up(nc)
   ticker = Ticker.new
@@ -287,7 +291,7 @@ rescue => e
   failure(e)
 end
 
-# Fatto 6: un callback di resize chiamato dal C dentro Plane#resize.
+# Fact 6: a resize callback called by the C code inside Plane#resize.
 def callbacks(nc, _parent)
   seen = {}
   cb = lambda do |plane|
@@ -308,15 +312,15 @@ def callbacks(nc, _parent)
   seen
 end
 
-# Il lock attorno a Guard.run del fatto 7 (nil prima del prepend).
+# The lock around Guard.run of fact 7 (nil before the prepend).
 GUARD_LOCK = Struct.new(:lock).new
 
-# Guard.run dentro GUARD_LOCK.lock.
+# Guard.run inside GUARD_LOCK.lock.
 module LockedGuardRun
   def run(&block) = GUARD_LOCK.lock.synchronize { super(&block) }
 end
 
-# Fatto 7: costo di Guard.run senza lock, con un Monitor e con un Mutex.
+# Fact 7: cost of Guard.run without a lock, with a Monitor and with a Mutex.
 def guard_cost(nc, _parent)
   calls = 200_000
   plane = nc.stdplane.create_child(rows: 60, cols: 200)
@@ -342,13 +346,13 @@ def guard_cost(nc, _parent)
   out[:monitor] = ops.transform_values { |op| bench.call(op) }
   GUARD_LOCK.lock = Mutex.new
   out[:mutex] = ops.transform_values { |op| bench.call(op) }
-  GUARD_LOCK.lock = Monitor.new # plane.close passa da Guard.run annidati
+  GUARD_LOCK.lock = Monitor.new # plane.close goes through nested Guard.run calls
   plane.close
   out
 end
 
-# Fatto 8: Direct dopo 65536 byte, poi 10 byte. Il setup (stdout sullo
-# stesso file aperto di stdin, output di default o un file nuovo) è in fondo.
+# Fact 8: Direct after 65536 bytes, then 10 bytes. The setup (stdout on the same
+# open file as stdin, default output or a new file) is at the end of this file.
 def direct_write_twice(d, parent)
   text = ((("a" * 199) + "\n") * 328).byteslice(0, 65_536)
   parent.mark
@@ -368,8 +372,8 @@ def direct_shared(d, parent) = direct_write_twice(d, parent)
 
 def direct_file(d, parent) = direct_write_twice(d, parent)
 
-# Fatto 9: Context#close subito dopo un frame grande. I byte arrivati dopo li
-# conta facts.rb dalla riga "result".
+# Fact 9: Context#close right after a large frame. facts.rb counts the bytes
+# that arrive afterwards, starting from the "result" line.
 def close_after_frame(nc, parent)
   fill(nc, 1)
   parent.mark
@@ -380,8 +384,8 @@ def close_after_frame(nc, parent)
   {render_ms: ms(t1 - t0), close_ms: ms(now - t1)}
 end
 
-# Fatto 10: costo di blocking: true per Plane#putegc (ncplane_putegc_yx),
-# senza e con 4 thread che fanno sleep 0.001 in un ciclo.
+# Fact 10: cost of blocking: true for Plane#putegc (ncplane_putegc_yx), without
+# and with 4 threads that do sleep 0.001 in a loop.
 def putegc_cost(nc, _parent)
   calls = 200_000
   plane = nc.stdplane.create_child(rows: 60, cols: 200)
@@ -395,7 +399,7 @@ def putegc_cost(nc, _parent)
   end
   with_sleepers = lambda do
     stop = false
-    # rubocop:disable ThreadSafety/NewThread -- thread che vogliono il GVL ogni ms
+    # rubocop:disable ThreadSafety/NewThread -- threads that want the GVL every ms
     sleepers = Array.new(4) { Thread.new { sleep 0.001 until stop } }
     # rubocop:enable ThreadSafety/NewThread
     value = bench.call
@@ -414,18 +418,18 @@ def putegc_cost(nc, _parent)
   out
 end
 
-# Massimo, 95° percentile e numero delle pause di un Ticker (keep: true).
+# Maximum, 95th percentile and number of the pauses of a Ticker (keep: true).
 def gap_stats(gaps)
   return {max: nil, p95: nil, ticks: 0} if gaps.empty?
 
   {max: ms(gaps.max), p95: ms(p95(gaps)), ticks: gaps.size}
 end
 
-# Esegue il blocco con count thread che calcolano senza sosta: ognuno tiene
-# il GVL per tutto il suo turno (100 ms).
+# Runs the block with count threads that compute without a break: each one holds
+# the GVL for its whole turn (100 ms).
 def with_hogs(count)
   stop = false
-  # rubocop:disable ThreadSafety/NewThread -- i thread di calcolo della misura
+  # rubocop:disable ThreadSafety/NewThread -- the computing threads of the measurement
   hogs = Array.new(count) do
     Thread.new do
       x = 0
@@ -433,15 +437,15 @@ def with_hogs(count)
     end
   end
   # rubocop:enable ThreadSafety/NewThread
-  sleep 0.2 if count.positive? # i thread sono partiti
+  sleep 0.2 if count.positive? # the threads have started
   yield
 ensure
   stop = true
   hogs&.each { |h| h.join(WAIT_S) }
 end
 
-# Fatto 11: fill e Context#render, 20 volte, con HOGS thread che calcolano e
-# un ticker che dorme 1 ms (un thread di I/O).
+# Fact 11: fill and Context#render, 20 times, with HOGS threads that compute and
+# a ticker that sleeps 1 ms (an I/O thread).
 def hog_render(nc, _parent)
   warm_up(nc)
   ticker = Ticker.new(keep: true)
@@ -460,7 +464,7 @@ def hog_render(nc, _parent)
   {reps: reps, ticker: gap_stats(gaps)}
 end
 
-# Fatto 11: lo scenario del fatto 2 con HOGS thread che calcolano.
+# Fact 11: the scenario of fact 2 with HOGS threads that compute.
 def hog_eventloop(nc, parent)
   with_hogs(Integer(ENV.fetch("HOGS", "0"))) do
     t0 = now
@@ -468,19 +472,19 @@ def hog_eventloop(nc, parent)
   end
 end
 
-# I contatori della porta (gate.rb), nil negli altri modi.
+# The counters of the gate (gate.rb), nil in the other modes.
 def gate_report = defined?(GvlGate) ? GvlGate.report : nil
 
-# Istanti delle chiamate C di notcurses fatte dal wrapper (fatto 14), presi
-# con un prepend sulla classe singleton di Notcurses::FFI: l'inizio di ogni
-# chiamata che usa il contesto, un piano o una cella, e l'intervallo di ogni
-# rasterize o refresh che gira senza GVL (le gemelle _nogvl di
-# lib/notcurses/ffi/functions.rb; nel modo blocking ncpile_rasterize). Una
-# sovrapposizione è una chiamata di un altro thread che inizia dentro uno di
-# quegli intervalli, almeno 2 ms dopo il suo
-# inizio e 2 ms prima della sua fine (il margine del fatto 1: esclude il
-# Ruby prima e dopo il C). Le letture dell'input, che notcurses permette
-# insieme al render, sono contate a parte.
+# Instants of the C calls of notcurses made by the wrapper (fact 14), taken with
+# a prepend on the singleton class of Notcurses::FFI: the start of each call
+# that uses the context, a plane or a cell, and the interval of each rasterize
+# or refresh that runs without the GVL (the _nogvl twins of
+# lib/notcurses/ffi/functions.rb; in the blocking mode ncpile_rasterize). An
+# overlap is a call of another thread that starts inside one of those intervals,
+# at least 2 ms after its start and 2 ms before its end (the margin of fact 1:
+# it excludes the Ruby code before and after the C code). The reads of the
+# input, which notcurses allows together with the render, are counted
+# separately.
 class Probe
   MARGIN_S = 0.002
   WATCHED = /\A(?:ncplane|ncpile|nccell|notcurses)_/
@@ -517,9 +521,9 @@ class Probe
     end)
   end
 
-  # @return [Hash] chiamate C viste, rasterize e refresh senza GVL e con il
-  #   GVL, sovrapposizioni (con le tre funzioni più frequenti), letture
-  #   dell'input dentro un intervallo senza GVL
+  # @return [Hash] C calls seen, rasterize and refresh without the GVL and with
+  #   the GVL, overlaps (with the three most frequent functions), reads of the
+  #   input inside an interval without the GVL
   def summary
     starts = @starts.dup.sort_by { |_, _, at| at }
     spans = @spans.dup
@@ -540,33 +544,33 @@ class Probe
   end
 end
 
-# Fatto 14a: lo scenario del fatto 1 con le chiamate C misurate da Probe e
-# un ticker che non usa il wrapper.
+# Fact 14a: the scenario of fact 1 with the C calls measured by Probe and a
+# ticker that does not use the wrapper.
 def fdplane_probe(nc, parent)
   probe = Probe.new
   ticker = Ticker.new(keep: true)
   fdplane(nc, parent).merge(ticker: gap_stats(ticker.gaps.dup), probe: probe.summary, gate: gate_report)
 end
 
-# Fatto 14: lo scenario del fatto 2 con un tasto ogni 5 ms, battuto da
-# facts.rb, per vedere che cosa fa il thread di input durante i render.
+# Fact 14: the scenario of fact 2 with a key every 5 ms, typed by facts.rb, to
+# see what the input thread does during the renders.
 def eventloop_keys(nc, parent)
   probe = Probe.new
   parent.type(3)
   eventloop(nc, parent).merge(probe: probe.summary, gate: gate_report)
 end
 
-# Fatto 14c: prova di sforzo sul wrapper. Il thread principale riempie lo
-# schermo e fa render senza sosta, con 1 ms di sleep dopo ogni render (fuori
-# dal wrapper, come un ciclo che aspetta l'input: senza, il principale è
-# sempre dentro un'operazione e il render del blocco non parte mai senza
-# GVL). Il blocco di un FdPlane scrive sul suo piano le righe che un
-# thread gli manda ogni ms e, fuori dal modo blocking, ogni mezzo secondo fa
-# un render (nel modo blocking due rasterize insieme senza GVL userebbero lo
-# stesso buffer del C). Un secondo thread chiama Plane#cursor_y ogni 0,5 ms.
-# Un gestore di SIGUSR1 chiama Plane#cursor_y, con un segnale ogni 5 ms. Un
-# thread manda Stop al thread principale ogni 10 ms: il principale lo riceve
-# attorno al render e riprende.
+# Fact 14c: stress test on the wrapper. The main thread fills the screen and
+# renders without a break, with 1 ms of sleep after each render (outside the
+# wrapper, like a loop that waits for the input: without it, the main thread is
+# always inside an operation and the render of the block never starts without
+# the GVL). The block of an FdPlane writes on its plane the lines that a thread
+# sends to it every ms and, outside the blocking mode, does a render every half
+# second (in the blocking mode two rasterize calls at the same time without the
+# GVL would use the same buffer of the C code). A second thread calls
+# Plane#cursor_y every 0.5 ms. A SIGUSR1 handler calls Plane#cursor_y, with a
+# signal every 5 ms. A thread sends Stop to the main thread every 10 ms: the
+# main thread receives it around the render and continues.
 def gate_stress(nc, _parent)
   seconds = Float(ENV.fetch("STRESS_S", "5"))
   probe = Probe.new
@@ -590,7 +594,7 @@ def gate_stress(nc, _parent)
   Signal.trap("USR1") do
     next if stop
 
-    # lo Stop per il thread principale non deve uscire dal gestore come un suo errore
+    # the Stop for the main thread must not come out of the handler as an error of the handler
     Thread.handle_interrupt(Stop => :never) do
       side.cursor_y
       traps += 1
@@ -598,7 +602,7 @@ def gate_stress(nc, _parent)
       errors << "trap: #{failure(e)}"
     end
   end
-  # rubocop:disable ThreadSafety/NewThread -- i thread della prova
+  # rubocop:disable ThreadSafety/NewThread -- the threads of the test
   helpers = {
     "feeder" => Thread.new do
       n = 0
@@ -649,17 +653,17 @@ def gate_stress(nc, _parent)
         filled = false
       rescue Stop
         stops += 1
-        # uno Stop già in coda arriva prima del render: lo schermo riempito è ancora da scrivere
+        # a Stop already in the queue arrives before the render: the filled screen is still to be written
         filled = now - t < 0.005
       rescue => e
         errors << "render: #{failure(e)}"
         filled = false
       end
-      sleep 0.001 unless filled # fuori dal wrapper, come un ciclo che aspetta l'input: gli altri thread entrano
+      sleep 0.001 unless filled # outside the wrapper, like a loop that waits for the input: the other threads enter
     end
     stop = true
     stuck = helpers.reject { |_, thread| thread.join(5) }.keys
-    # gli Stop mandati e non ancora arrivati
+    # the Stops sent and not arrived yet
     while Thread.pending_interrupt?
       begin
         Thread.handle_interrupt(Stop => :immediate) { Thread.pass }
@@ -681,8 +685,8 @@ def gate_stress(nc, _parent)
    ticker: gap_stats(ticker.gaps.dup), probe: probe.summary, gate: gate_report}
 end
 
-# Guard.run di prima di ICH-609, senza l'attesa all'ingresso: la base del
-# fatto 14d.
+# Guard.run from before ICH-609, without the wait at the entry: the baseline of
+# fact 14d.
 module UngatedGuardRun
   def run
     @ops << true
@@ -694,7 +698,7 @@ module UngatedGuardRun
       raise
     ensure
       if counted
-        counted = false # rubocop:disable Lint/UselessAssignment -- letto da un ensure rieseguito
+        counted = false # rubocop:disable Lint/UselessAssignment -- read by an ensure that runs again
         @ops.pop
         settle(failed) if @ops.empty? && !@pending.empty?
       end
@@ -702,9 +706,9 @@ module UngatedGuardRun
   end
 end
 
-# Fatto 14d: il costo dell'ingresso di Guard.run con la porta (lib/) e senza
-# (UngatedGuardRun, con un prepend dopo la prima misura), con le operazioni
-# del fatto 7.
+# Fact 14d: the cost of the entry of Guard.run with the gate (lib/) and without
+# it (UngatedGuardRun, with a prepend after the first measurement), with the
+# operations of fact 7.
 def gate_cost(nc, _parent)
   calls = 200_000
   plane = nc.stdplane.create_child(rows: 60, cols: 200)
@@ -723,7 +727,7 @@ def gate_cost(nc, _parent)
       runs.sort[2].round(3)
     end
   end
-  bench.call # riscaldamento, scartato
+  bench.call # warm-up, discarded
   out = {calls: calls, gate: bench.call}
   Notcurses::Guard.singleton_class.prepend(UngatedGuardRun)
   out[:none] = bench.call
@@ -737,9 +741,9 @@ rescue => e
   failure(e)
 end
 
-# Cambia le dimensioni del pty e subito dopo fa Context#refresh:
-# notcurses_refresh ridimensiona lo stdplane e chiama i callback di resize
-# dei suoi figli (notcurses.c:1009) da dentro la chiamata C.
+# Changes the size of the pty and right afterwards does Context#refresh:
+# notcurses_refresh resizes the stdplane and calls the resize callbacks of its
+# children (notcurses.c:1009) from inside the C call.
 def resized_refresh(nc, ticker, seen, rows, cols)
   seen.clear
   GvlGate.reset!
@@ -753,14 +757,14 @@ def resized_refresh(nc, ticker, seen, rows, cols)
   {dims: dims, ms: ms(t1 - t0), ticker_max_ms: ms(ticker.max), callback: seen.dup, calls: GvlGate.report}
 end
 
-# Un altro thread fa il render senza GVL. Dopo 20 ms il thread principale
-# chiama Plane#cursor_y e aspetta alla porta; 10 ms dopo un gestore di
-# SIGUSR1, che gira nel thread principale dentro quell'attesa, chiama anche
-# lui Plane#cursor_y (in un trap l'attesa non può usare Mutex#lock).
+# Another thread does the render without the GVL. After 20 ms the main thread
+# calls Plane#cursor_y and waits at the gate; 10 ms later a SIGUSR1 handler,
+# which runs in the main thread inside that wait, also calls Plane#cursor_y (in
+# a trap the wait cannot use Mutex#lock).
 def render_elsewhere(nc)
   side = nc.stdplane.create_child(rows: 2, cols: 2)
   fill(nc, 5)
-  nc.render # riempie il buffer del pty: il render successivo aspetta il lettore
+  nc.render # fills the buffer of the pty: the next render waits for the reader
   fill(nc, 6)
   GvlGate.reset!
   in_trap = {}
@@ -769,7 +773,7 @@ def render_elsewhere(nc)
     in_trap[:result] = try { side.cursor_y }
     in_trap[:ms] = ms(now - t)
   end
-  # rubocop:disable ThreadSafety/NewThread -- il thread del render e quello del segnale
+  # rubocop:disable ThreadSafety/NewThread -- the thread of the render and the one of the signal
   renderer = Thread.new do
     t = now
     [try { nc.render }, ms(now - t)]
@@ -785,18 +789,18 @@ def render_elsewhere(nc)
   took = ms(now - t)
   render, render_ms = renderer.join(WAIT_S)&.value || ["non finito", nil]
   signal.join(WAIT_S)
-  sleep 0.01 # un segnale arrivato tardi trova ancora il gestore
+  sleep 0.01 # a signal that arrives late still finds the handler
   Signal.trap("USR1", old)
   side.close
   {render: render, render_ms: render_ms, main: result, main_ms: took, trap: in_trap, calls: GvlGate.report}
 end
 
-# Fatto 14e: i casi limite della porta sul wrapper. Un callback Ruby
-# dell'utente chiamato dal C dentro un refresh (veto di Guard.exclusive: il
-# refresh tiene il GVL, review della PR #50); lo stesso da un task di EventLoop (sotto
-# lo scheduler: su Ruby 3.1 Util.blocking usa un Fiber nuovo); un render in
-# un altro thread mentre il principale e un suo gestore trap chiamano il
-# wrapper; Context#close da un altro thread 20 ms dopo l'inizio di un render.
+# Fact 14e: the edge cases of the gate on the wrapper. A user Ruby callback
+# called by the C code inside a refresh (veto of Guard.exclusive: the refresh
+# holds the GVL, review of PR #50); the same from a task of EventLoop (under the
+# scheduler: on Ruby 3.1 Util.blocking uses a new Fiber); a render in another
+# thread while the main thread and one of its trap handlers call the wrapper;
+# Context#close from another thread 20 ms after the start of a render.
 def gate_edges(nc, _parent)
   raise "gate_edges gira solo nel modo gate" unless MODE == "gate"
 
@@ -807,8 +811,8 @@ def gate_edges(nc, _parent)
     seen[:blocking_fiber] = Fiber.current.blocking?
     seen[:busy] = Notcurses::Guard.busy
     seen[:owner_is_me] = Notcurses::Guard.gate_owner.equal?(Thread.current)
-    seen[:dims] = plane.dims # un'operazione del wrapper dal callback: passa la porta
-    # come nel wrapper, dentro una Guard.run: l'operazione annidata conta
+    seen[:dims] = plane.dims # a wrapper operation from the callback: it passes the gate
+    # as in the wrapper, inside a Guard.run: the nested operation counts
     seen[:nested_free] = Notcurses::Guard.run { Notcurses::Guard.exclusive(true) { |free| free } }
   end
   nc.stdplane.create_child(rows: 5, cols: 10, resize: cb)
@@ -832,11 +836,11 @@ def gate_edges(nc, _parent)
   out[:other] = render_elsewhere(nc)
 
   fill(nc, 3)
-  nc.render # riempie il buffer del pty: il render successivo aspetta il lettore
+  nc.render # fills the buffer of the pty: the next render waits for the reader
   fill(nc, 4)
   GvlGate.reset!
   q = Queue.new
-  # rubocop:disable ThreadSafety/NewThread -- il thread che chiude il contesto durante il render
+  # rubocop:disable ThreadSafety/NewThread -- the thread that closes the context during the render
   closer = Thread.new do
     q.pop
     sleep 0.02
@@ -856,9 +860,9 @@ def gate_edges(nc, _parent)
   out
 end
 
-# Le coppie di escape brevi del fatto 15: la prima chiamata scrive l'escape
-# che la seconda toglie, così ogni chiamata scrive (cursor_enable alla
-# stessa posizione e mice_disable con il mouse spento non scriverebbero).
+# The pairs of short escapes of fact 15: the first call writes the escape that
+# the second one undoes, so each call writes (cursor_enable at the same position
+# and mice_disable with the mouse off would not write).
 ESCAPE_PAIRS = {
   "cursor_enable/cursor_disable" => [->(nc) { nc.cursor_enable(y: 0, x: 0) }, ->(nc) { nc.cursor_disable }],
   "mice_enable/mice_disable" => [->(nc) { nc.mice_enable }, ->(nc) { nc.mice_disable }]
@@ -866,9 +870,9 @@ ESCAPE_PAIRS = {
 ESCAPE_CALLS = 5000
 SLOW_S = 0.1
 
-# Fatto 15: escape brevi con il lettore del terminale in pausa per 1,5 s.
-# Le chiamate si alternano fino a ESCAPE_CALLS o alla prima che dura più di
-# SLOW_S; bytes sono i byte di tutte le chiamate, la lenta compresa.
+# Fact 15: short escapes with the reader of the terminal paused for 1.5 s. The
+# calls alternate up to ESCAPE_CALLS or until the first one that lasts longer
+# than SLOW_S; bytes are the bytes of all the calls, including the slow one.
 def short_escapes(nc, parent)
   ticker = Ticker.new
   ESCAPE_PAIRS.to_h do |name, ops|
@@ -876,7 +880,7 @@ def short_escapes(nc, parent)
     ticker.wait_after(now)
     ticker.reset!
     parent.say "pause 1.5"
-    parent.wait_go # il lettore è in pausa
+    parent.wait_go # the reader is paused
     t_start = now
     calls = 0
     slow = nil
@@ -916,10 +920,10 @@ parent = Parent.new
 
 res = case scenario
 when "direct_shared", "direct_file"
-  # fd 0 e 1 dup dello stesso open del tty, come in un terminale vero
+  # fd 0 and 1 are dups of the same open of the tty, as in a real terminal
   $stdout.reopen(tty)
-  # output: nil = dal lotto 23 (ICH-610) un open nuovo del tty dello stdout, come un percorso: il difetto del
-  # fatto 8 (stdout della libc che condivide l'O_NONBLOCK di stdin) si misura solo con la lib di prima
+  # output: nil = since batch 23 (ICH-610) a new open of the tty of stdout, like a path: the defect of fact 8 (stdout of
+  # the libc that shares the O_NONBLOCK of stdin) can be measured only with the lib from before
   Notcurses::Direct.new(termtype: "xterm-256color", output: (scenario == "direct_file") ? tty_path : nil)
 else
   Notcurses::Context.new(output: tty_path, termtype: "xterm-256color", suppress_banners: true,

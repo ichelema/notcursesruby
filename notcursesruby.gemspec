@@ -2,8 +2,8 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
-# La versione si legge dal file: version.rb usa le costanti FFI, e un require
-# caricherebbe libnotcurses anche solo per costruire la gem.
+# The version is read from the file: version.rb uses the FFI constants, and a
+# require would load libnotcurses just to build the gem.
 version = File.read(File.join(__dir__, "lib/notcurses/version.rb"))[/^\s*VERSION = (['"])([^'"]+)\1/, 2] or
   raise "Notcurses::VERSION non trovato in lib/notcurses/version.rb"
 
@@ -28,8 +28,8 @@ Gem::Specification.new do |spec|
     "rubygems_mfa_required" => "true"
   }
 
-  # Elenco esplicito invece di git ls-files: la gem si costruisce anche fuori da
-  # git, e restano fuori per costruzione spec/ e documentazione interna.
+  # Explicit list instead of git ls-files: the gem can be built outside git too,
+  # and spec/ and the internal documentation stay out by construction.
   spec.files = Dir.glob(%w[lib/**/*.rb examples/**/*.rb], base: __dir__).sort +
     %w[README.md LICENSE NOTICE CHANGELOG.md .yardopts]
   spec.require_paths = ["lib"]

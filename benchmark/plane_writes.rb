@@ -2,21 +2,21 @@
 # Source: notcurses/src/lib/notcurses.c
 # frozen_string_literal: true
 
-# Misura le scritture di Notcurses::Plane contro la FFI diretta (ICH-594) e
-# stampa una tabella markdown: tempo del wrapper, tempo della FFI, rapporto e
-# obiettivo.
+# Measures the writes of Notcurses::Plane against the direct FFI (ICH-594) and
+# prints a markdown table: time of the wrapper, time of the FFI, ratio and
+# target.
 #
-# Uso, dalla radice del repository:
+# Usage, from the root of the repository:
 #
 #   TERM=xterm-256color ruby -Ilib benchmark/plane_writes.rb < /dev/null
 #
-# Per misurare un altro albero (per esempio master, per i numeri «prima») usa
-# il suo lib/: ruby -I/percorso/di/master/lib benchmark/plane_writes.rb
+# To measure another tree (for example master, for the "before" numbers) use its
+# lib/: ruby -I/path/to/master/lib benchmark/plane_writes.rb
 #
-# Le scritture vanno su un piano 60x200 di un contesto con l'output su
-# /dev/null: non toccano il terminale, quindi il tempo è solo quello del
-# wrapper e del C. Ogni riga è la mediana di REPS ripetizioni; la riga
-# dell'EGC da 6 MB ne fa meno, perché ogni ripetizione dura da 0,1 a 1 s.
+# The writes go on a 60x200 plane of a context with the output on /dev/null:
+# they do not touch the terminal, so the time is only the time of the wrapper
+# and of the C code. Each row is the median of REPS repetitions; the row of the
+# 6 MB EGC does fewer, because each repetition lasts from 0.1 to 1 s.
 
 require "notcurses"
 
@@ -25,7 +25,7 @@ COLS = 200
 REPS = 15
 BIG_REPS = 5
 
-# Un EGC di circa 6 MB: base e 3 milioni di U+0301.
+# An EGC of about 6 MB: base and 3 million U+0301.
 BIG_EGC = "a#{"́" * 3_000_000}".freeze
 
 NC_FFI = Notcurses::FFI
@@ -35,8 +35,8 @@ def median(values)
   sorted[sorted.size / 2]
 end
 
-# Tempo in millisecondi del blocco, mediana di reps ripetizioni. Il piano si
-# svuota prima di ogni ripetizione, fuori dal tempo misurato.
+# Time in milliseconds of the block, median of reps repetitions. The plane is
+# erased before each repetition, outside the measured time.
 def measure(plane, reps: REPS)
   samples = Array.new(reps + 1) do
     plane.erase
@@ -45,15 +45,15 @@ def measure(plane, reps: REPS)
     yield
     (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000.0
   end
-  median(samples.drop(1)) # la prima ripetizione scalda il codice
+  median(samples.drop(1)) # the first repetition warms up the code
 end
 
-# Ogni cella dello schermo, una chiamata per cella; step è la larghezza del carattere.
+# Each cell of the screen, one call per cell; step is the width of the character.
 def each_cell(step: 1)
   ROWS.times { |y| (0...COLS).step(step) { |x| yield y, x } }
 end
 
-# Cella C con l'EGC dato, caricata sull'egcpool del piano.
+# C cell with the given EGC, loaded on the egcpool of the plane.
 def with_nccell(ptr, egc)
   nc = NC_FFI::NcCell.new
   raise "nccell_load fallita" unless NC_FFI.nccell_load(ptr, nc, egc).positive?
@@ -63,7 +63,8 @@ ensure
   NC_FFI.nccell_release(ptr, nc) if nc
 end
 
-# @return [Array(String, Float, Float, String)] nome, ms wrapper, ms FFI, obiettivo
+# @return [Array<Array(String, String, Proc, Proc)>] name, target, and the lambdas that return the ms of the wrapper and
+#   of the FFI
 def cases(plane)
   ptr = plane.to_ptr
   ascii_line = "x" * COLS
