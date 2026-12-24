@@ -2,6 +2,7 @@
 # Source: notcurses/include/notcurses/notcurses.h
 # frozen_string_literal: true
 
+require "tmpdir"
 require_relative "support/nc_helpers"
 
 # ICH-805: plane_snapshot legge le celle con l'EGC nell'egcpool dal framebuffer e non con Plane#at. Le spec di «piano
@@ -116,5 +117,35 @@ RSpec.describe NcHelpers, ".plane_snapshot" do
       expect(p).to receive(:at).exactly(3).times.and_call_original
       expect(described_class.plane_snapshot(p).first.first.first.first).to eq(described_class.snapshot_egc(long))
     end
+  end
+end
+
+# ICH-833: le immagini vengono dal clone locale di notcurses o, dove manca (CI, worktree), dal pacchetto installato. Il
+# ramo del clone non gira nella CI: lo provano queste cartelle finte.
+RSpec.describe NcHelpers, ".image_path" do
+  around do |example|
+    Dir.mktmpdir("image_path.") do |dir|
+      @clone, @package = %w[clone package].map { |name| File.join(dir, name).tap { |path| Dir.mkdir(path) } }
+      example.run
+    end
+  end
+
+  def image_path = described_class.image_path("a.png", dirs: [@clone, @package])
+
+  it "preferisce la prima cartella, il clone" do
+    [@clone, @package].each { |dir| File.write(File.join(dir, "a.png"), "") }
+    expect(image_path).to eq(File.join(@clone, "a.png"))
+  end
+
+  it "passa al pacchetto se il clone c'è ma non ha quel file" do
+    File.write(File.join(@clone, "b.png"), "")
+    File.write(File.join(@package, "a.png"), "")
+    expect(image_path).to eq(File.join(@package, "a.png"))
+  end
+
+  # Su Debian le immagini non stanno nel pacchetto della libreria: il rimedio nomina il pacchetto che le contiene.
+  it "solleva un errore con il nome dell'immagine, le cartelle e i pacchetti se manca ovunque" do
+    expect { image_path }.to raise_error(RuntimeError,
+      /a\.png.*#{Regexp.escape(@clone)}.*#{Regexp.escape(@package)}: .*notcurses su Arch, notcurses-data su Debian/)
   end
 end

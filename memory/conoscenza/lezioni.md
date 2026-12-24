@@ -216,9 +216,8 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 - CI: allo scadere dell'attesa di `commands/ci.md` di Trinity (10 minuti) la run può ancora arrivare, e una volta GitHub
   non ha creato la run del `pull_request`: dopo 30 minuti un commit vuoto (`ci: retrigger CI`) l'ha fatta partire. Non
   dipende dal codice un job che fallisce al passo «Pacchetti dello snapshot» per un timeout di `archive.archlinux.org`,
-  al passo «Initialize containers» per il pull dell'immagine `archlinux` da Docker Hub (`Docker pull failed`) o al passo
-  «Submodule notcurses» per un timeout del clone da GitHub: `gh run rerun <id> --failed`, a run conclusa. Un confronto
-  con `headSha` di `gh run list --json` vuole lo SHA completo.
+  o al passo «Initialize containers» per il pull dell'immagine `archlinux` da Docker Hub (`Docker pull failed`):
+  `gh run rerun <id> --failed`, a run conclusa. Un confronto con `headSha` di `gh run list --json` vuole lo SHA completo.
 - Per le spec con un processo figlio usa `NcHelpers.run_child`: il suo commento spiega perché un `spawn` semplice o un
   process group non bastano.
 - `rspec file:riga` con una riga calcolata prima di un edit esegue un altro esempio: ricalcola la riga dopo ogni edit
@@ -344,7 +343,7 @@ Insidie del codice, dei test e delle review, e scelte di design chiuse. Le lezio
 - rspec-core 3.13 calcola gli id degli esempi con una regex costruita dal percorso della directory corrente senza escape
   (`Metadata.relative_path_regex`). In un worktree con `+` nel nome (`bug+…`, `review+…`) gli id restano assoluti, e
   `--order rand:N` dà un ordine diverso da quello della CI. Per ripetere l'ordine della CI esporta l'albero in una
-  directory senza `+` (`git archive <sha> | tar -x -C <dir>`, più il link `notcurses/data`) e lancia da lì
+  directory senza `+` (`git archive <sha> | tar -x -C <dir>`) e lancia da lì
   `bin/pspec --order rand:N`, come la CI; per un solo processo rosso basta il comando rspec che `bin/pspec` stampa nel
   log («ripeti il processo»). Per lo stesso motivo in un worktree con `+` `bin/pspec --write-times` esce con 1 e
   `NoMethodError` dopo una suite verde: lancialo dalla directory esportata e copia `spec/support/spec_times.tsv`.

@@ -37,8 +37,8 @@ File `notcursesruby.gemspec`, con l'intestazione di due righe del progetto.
 | `files` | `Dir.glob` con `base: __dir__`: `lib/**/*.rb`, `examples/**/*.rb`, `README.md`, `LICENSE`, `NOTICE`, `CHANGELOG.md`, `.yardopts` | vedi sotto |
 
 **Perché `Dir.glob` e non `git ls-files`:** la gem si costruisce anche da un tarball o da una copia senza `.git`, e
-`git ls-files` includerebbe anche file tracciati che non servono. Un pattern esplicito esclude per costruzione i
-submodule, `spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.md`.
+`git ls-files` includerebbe anche file tracciati che non servono. Un pattern esplicito esclude per costruzione
+`spec/`, `memory/`, `RICONSEGNA.md`, `handoff.md` e i file `CLAUDE_*.md`.
 
 **`examples/demo/app.rb`:** incluso (utente). Il README lo cita nella sezione `Examples`, con
 `ruby -Ilib examples/demo/app.rb`. I `README.md`, le GIF e gli script di registrazione degli esempi restano fuori.
@@ -174,7 +174,7 @@ File `.github/workflows/ci.yml`.
 | Altri pacchetti | `git`, `mise`, `base-devel` (per Ruby 3.1), `libyaml`, `openssl`, `zlib`, `libffi` | elenco esatto nello step «Pacchetti dello snapshot» di `ci.yml` |
 | Ruby 3.2–4.0 | `mise install ruby@X` con i binari precompilati `jdx/ruby`: 3.2.11, 3.3.13, 3.4.12, 4.0.9 | versioni esatte per chiavi di cache stabili; in locale c'è 4.0.7 |
 | Ruby 3.1 | `mise install ruby@3.1.7` compilato con `CFLAGS` e `RUBY_CFLAGS` `-std=gnu17` | `jdx/ruby` non ha 3.1; stesso build della macchina di sviluppo |
-| `notcurses/data` | `git submodule update --init --depth 1 notcurses` | servono `notcurses/data/*.png` a `direct_spec.rb` e `pty_spec.rb` |
+| Immagini delle spec | nessun passo: `/usr/share/notcurses` del pacchetto notcurses | le leggono `direct_spec.rb` e `pty_spec.rb` (`NcHelpers.image_path`) |
 
 **Strada scartata (Ubuntu):** su Ubuntu 26.04 il pacchetto ha 3.0.17 ma `-DBUILD_FFI_LIBRARY=off` (la spec
 differenziale andrebbe in skip) e setup-ruby non ha Ruby 3.1; su Ubuntu 24.04 serve il build di notcurses da sorgente.

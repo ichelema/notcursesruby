@@ -55,7 +55,7 @@ versione. Decidi in base a ciò che riguarda la domanda:
   dall'header anche i tipi dei parametri e del valore di ritorno.
 - **Comportamento → il codice che gira.** Per il codice `static inline` il corpo
   nell'header è l'implementazione. Per le funzioni esportate, controlla il sorgente
-  nel submodule `notcurses/` (`notcurses/src/lib/`) se i testi sono in conflitto.
+  nel clone locale `notcurses/` (`notcurses/src/lib/`) se i testi sono in conflitto.
   Esempio: per `ncplane_putstr_yx` la man page dice che un valore negativo è un
   errore di input, mentre il corpo nell'header restituisce `-ret`, il conteggio
   negato delle colonne scritte prima del fallimento (quindi anche `0` può indicare
@@ -78,6 +78,10 @@ colmare il vuoto a memoria. I simboli che non sono affatto negli header di notcu
 (`man 3 wcwidth`).
 
 ## Sorgenti grezzi
+
+`notcurses/` è un clone locale che git ignora: sta solo nel checkout principale. Da un
+worktree usa il percorso assoluto; se manca, il comando che lo crea è in
+`memory/conoscenza/ambiente.md`. `rg` lo salta se non gli passi il percorso.
 
 - `notcurses/doc/man/man3/*.md`: sorgenti pandoc delle stesse pagine, identici a
   quelli installati al tag `v3.0.18`. Comodi per cercare con Grep tra le pagine.

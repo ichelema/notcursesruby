@@ -15,8 +15,8 @@ FFI raw, wrapper idiomatico e framework `Notcurses::UI`.
 | `spec/` | Suite RSpec: unità in `spec/notcurses/`, pty in `spec/integration/`, prove grafiche in `spec/graphics/` (`NC_GRAPHICS=1`), helper in `spec/support/` |
 | `examples/` | Una cartella per esempio, con `app.rb` (nel pacchetto della gem), `README.md`, la GIF e lo script che la registra: `<nome>.tape` per `vhs`, oppure, per gli esempi con i pixel (`gradient`, `markdown`, `monitor`, `video`, `the_big_swallow` e `inside_the_terminal`), `<nome>.keys` per `record_kitty.sh` (Kitty su Xvfb). `record_kitty.sh` e i `.keys` stanno solo in locale, fuori da git (`.git/info/exclude`): non aggiungerli a un commit. `demo` (`Notcurses::UI`), `monitor` (monitor di sistema per Linux, dati da `/proc`: componente di `Notcurses::UI` con le curve in pixel di `Visual.blit_rgba`, oppure con `Plot` senza la grafica in pixel), `direct` (`Direct`), `cli` (`Context` con `cli_mode: true`), `gradient` (`Visual.blit_rgba` con `:pixel`), `info` (`notcurses-info` in Ruby), `test_fps` (fps e tempi di un frame), `markdown` (visualizzatore Markdown; documento di prova in `markdown.md` e `images/`), `video` (lettore video con `Visual#stream`; senza argomenti riproduce `inside_the_terminal.webm`), `the_big_swallow` (spettacolo in cinque atti con un film del 1901, nella sua cartella; `finale.gif` è in testa al README principale), `inside_the_terminal` (scena 3D dal vivo sulla GPU: celle lette con `Plane#at`, EGL e OpenGL via `ffi`, `Visual.blit_rgba`; `--video` genera `examples/video/inside_the_terminal.webm`) e uno per widget (`menu`, `selector`, `multiselect`, `tabbed`, `tree`). Testi in inglese |
 | `benchmark/` | `plane_writes.rb`: scritture di `Plane` contro la FFI diretta (ICH-594); `fiber/`: thread di `Notcurses::UI` contro Fiber (studio ICH-600); `ractor/`: calcolo in Ractor contro `Thread` e handler (studio ICH-601); `gvl/`: scritture sul terminale con e senza GVL, su un terminale lento (studio ICH-602). Fuori dal pacchetto della gem |
-| `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, ognuna in 2 processi, RuboCop, link `notcurses/data` in un worktree. `pspec`: la suite divisa in processi paralleli con i tempi di `spec/support/spec_times.tsv` (4 nella CI e nella suite intera di `mutate`), coverage unita. `spec31`: spec con Ruby 3.1.7 (regola 21). `mutate`: mutanti di un fix da una lista YAML (regola 28) |
-| `notcurses/` | Submodule: sorgenti C di notcurses 3.0.18, per leggere i percorsi C (regola 20) |
+| `bin/` | Script del progetto, fuori dal pacchetto della gem. `gate`: gate prima della PR, cioè suite con la coverage e in ordine casuale in parallelo, ognuna in 2 processi, e RuboCop. `pspec`: la suite divisa in processi paralleli con i tempi di `spec/support/spec_times.tsv` (4 nella CI e nella suite intera di `mutate`), coverage unita. `spec31`: spec con Ruby 3.1.7 (regola 21). `mutate`: mutanti di un fix da una lista YAML (regola 28) |
+| `notcurses/` | Clone locale dei sorgenti C di notcurses 3.0.18, per leggere i percorsi C (regola 20). Git lo ignora: esiste solo nel checkout principale, e il comando che lo crea è in [memory/conoscenza/ambiente.md](memory/conoscenza/ambiente.md) |
 | `.github/workflows/ci.yml` | CI: matrice Ruby 3.1–4.0 in un container Arch Linux |
 | `.github/workflows/docs.yml`, `site/`, `.yard-galtzo.yml` | Sito della documentazione su GitHub Pages, pubblicato a ogni tag `v*`: `site/build.rb` lo genera in `doc/` con YARD e il tema `yard-galtzo` (Gemfile a parte in `site/`, colori e ricerca in `site/templates/`). Fuori dal pacchetto della gem |
 | `handoff.md` | Cosa fare nella prossima sessione |
@@ -166,7 +166,7 @@ sono in [memory/workflow/regole.md](memory/workflow/regole.md).
   una suite in ordine casuale con un seme nuovo (`--order rand`: il seme lo sceglie `bin/pspec`) e
   `bundle exec rubocop`. La CI controlla l'ordine casuale e la soglia della coverage: un controllo
   saltato in locale costa un giro di CI. Il gate si lancia con `bin/gate` (gate leggero:
-  `--light`), che in un worktree crea anche il link `notcurses/data`. Se la suite in ordine casuale
+  `--light`). Se la suite in ordine casuale
   fallisce, ripetila con lo stesso seme (`--rand N`), non con un seme nuovo: un altro seme può
   nascondere la dipendenza. Se il fallimento si ripete e riguarda spec che il lotto non tocca,
   fermati e chiedi all'utente (regola 16). Se il diff tocca grapheme o Unicode, esegui le spec
@@ -201,12 +201,10 @@ sono in [memory/workflow/regole.md](memory/workflow/regole.md).
   comando crea le issue dei finding residui senza chiedere: in questo progetto chiedi prima la
   conferma all'utente (regola 16). Le istruzioni per i reviewer sono le regole 23 e 24 di
   [memory/workflow/regole.md](memory/workflow/regole.md).
-- **Worktree**: `git worktree remove` rifiuta un worktree con il submodule inizializzato. In un
-  worktree di lotto usa `--force` solo se il worktree ha in più il submodule `notcurses` e
-  `git status` è vuoto; negli altri casi chiedi conferma
-  all'utente. Con il link di `notcurses/data`
-  ([memory/conoscenza/ambiente.md](memory/conoscenza/ambiente.md)) il submodule nei worktree non
-  serve. Nei worktree di review rimuovi con `git worktree remove`, senza `--force`.
+- **Worktree**: rimuovi un worktree con `git worktree remove`, senza `--force`; se git rifiuta,
+  chiedi conferma all'utente. Non creare il clone `notcurses/` in un worktree: git lo ignora, e
+  `git worktree remove` lo cancella senza avviso. Dal worktree i sorgenti C si leggono nel checkout
+  principale ([memory/conoscenza/ambiente.md](memory/conoscenza/ambiente.md)).
 
 ### Chiusura del lotto e handoff.md
 

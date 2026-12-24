@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # gate: il controllo da eseguire prima di una PR, dalla radice del checkout che contiene lo script (anche un
 # worktree). Senza argomenti esegue in parallelo la suite con la coverage e una suite in ordine casuale con un seme
-# nuovo, ognuna divisa in 2 processi da bin/pspec (4 rspec in tutto), poi RuboCop. In un worktree crea prima il link notcurses/data al checkout
-# principale: senza, le spec con il tag :notcurses_data non partono.
+# nuovo, ognuna divisa in 2 processi da bin/pspec (4 rspec in tutto), poi RuboCop.
 #
 # Uso: bin/gate [--light | --rand SEME]
 #   --light     gate leggero: solo la suite con la coverage e RuboCop
@@ -12,7 +11,7 @@
 set -uo pipefail
 
 usage() {
-  sed -n '7,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '6,8p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -31,8 +30,6 @@ esac
 [ "$mode" = rand ] || [ $# -le 1 ] || usage
 
 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
-common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || exit 2
-main="${common%/.git}"
 cd "$root" || exit 2
 
 echo "gate: $mode in $root"
@@ -52,19 +49,6 @@ if [ -n "$others" ]; then
   echo "FAIL: un'altra suite è in corso; aspetta che finisca:" >&2
   echo "$others" >&2
   exit 2
-fi
-
-if [ ! -d notcurses/data ]; then
-  if [ "$main" != "$root" ] && [ -d "$main/notcurses/data" ] && [ ! -e notcurses/data ] && [ ! -L notcurses/data ]; then
-    if ! ln -s "$main/notcurses/data" notcurses/data; then
-      echo "FAIL: link notcurses/data -> $main/notcurses/data non creato" >&2
-      exit 1
-    fi
-    echo "link creato: notcurses/data -> $main/notcurses/data"
-  else
-    echo "FAIL: manca notcurses/data; nel checkout principale: git submodule update --init --depth 1 notcurses" >&2
-    exit 1
-  fi
 fi
 
 dir="${GATE_DIR:-}"

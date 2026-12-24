@@ -8,10 +8,25 @@
 
 ## notcurses nei worktree e nelle build locali
 
-- Nei worktree il submodule `notcurses` non va inizializzato. I sorgenti C (regola 20) si leggono dal checkout
-  principale, in `<repo>/notcurses/src/`, in sola lettura. Le immagini delle spec arrivano dal link
-  `<worktree>/notcurses/data` verso `<repo>/notcurses/data`, che crea `bin/gate`. Git non vede il link, e
-  `git worktree remove` lo toglie senza `--force` e senza toccare la cartella di destinazione (prova del 2026-11-23).
+- I sorgenti C (regola 20) stanno in `<repo>/notcurses/`, un clone locale che git ignora: esiste solo nel checkout
+  principale, e da un worktree si legge con il percorso assoluto `<repo>/notcurses/src/`, in sola lettura. `git clean
+  -ffdx` lo cancella; `git clean -fdx` e `git stash -a` no. Si ricrea dalla radice del checkout principale con:
+
+  ```sh
+  git clone --branch v3.0.18 --depth 1 https://github.com/dankamongmen/notcurses notcurses
+  git -C notcurses fetch --depth 1 origin b26048eebc74d5d254717d3332fa484718f9efe6:refs/tags/v3.0.17-22-gb26048eeb
+  ```
+
+  Il secondo comando prende il commit delle citazioni vecchie ([bug-notcurses.md](bug-notcurses.md)); il tag lo
+  protegge da `git gc`. Una sessione isolata in un worktree (`EnterWorktree`) legge i file del clone, ma non può
+  lanciare git lì.
+- `rg` e `fd` saltano `notcurses/` quando partono dalla radice, perché git lo ignora: passa il percorso (`rg <testo>
+  notcurses/src`). `ugrep` lo legge sempre.
+- Le immagini delle spec (`NcHelpers.image_path`) vengono dal clone o, dove manca (CI, worktree, copia di `bin/mutate`),
+  da `/usr/share/notcurses`: le installa il pacchetto `notcurses` su Arch e `notcurses-data` su Debian, dove
+  `libnotcurses3` da sola non basta (prova del 2026-12-24 su Debian sid). `worldmap.png` e `changes.jpg` non vanno
+  copiate nel repository: la prima è di Vecteezy, che vieta di ridistribuirla, e l'origine della seconda non è
+  documentata.
 - Il Ruby di mise ha `DT_RPATH=/./lib`, cioè `/usr/lib`, che il loader cerca prima di `LD_LIBRARY_PATH`: con
   `LD_LIBRARY_PATH` una prova carica ancora le librerie di sistema. Per caricare una build locale lancia
   `unshare --map-root-user --mount bash <script> <comando>`: lo script fa il `mount --bind` di
@@ -33,9 +48,10 @@
 
 1. In `ci.yml` cambia `ARCH_SNAPSHOT` e il digest dell'immagine `archlinux:base`: la chiave della cache dei
    pacchetti cambia da sola.
-2. Fai il diff a monte degli header pubblici e di `internal.h`, `egcpool.h`, `fbuf.h`, `visual-details.h` e `reader.c`.
-   `spec/ffi_layout_spec.rb` controlla solo gli header pubblici, e solo `sizeof` e offset: non vede le struct
-   private né un campo nuovo nel padding finale di una struct.
+2. Porta il clone locale `notcurses/` al tag nuovo su ogni macchina (git non ne registra la versione) e tieni il tag
+   vecchio, che serve al passo 5. Fai il diff a monte degli header pubblici e di `internal.h`, `egcpool.h`, `fbuf.h`,
+   `visual-details.h` e `reader.c`. `spec/ffi_layout_spec.rb` controlla solo gli header pubblici, e solo `sizeof` e
+   offset: non vede le struct private né un campo nuovo nel padding finale di una struct.
 3. Esegui sulla libreria nuova le spec dei workaround dei campi privati, con i controlli accesi
    (`PRIVATE_LAYOUT_VERSION` di `lib/notcurses/util.rb`). Con un'altra versione i workaround si spengono senza
    avviso, e `Visual#rotate` passa al percorso pixel per pixel.
