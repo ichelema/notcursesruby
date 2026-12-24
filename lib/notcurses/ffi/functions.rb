@@ -4,30 +4,31 @@
 
 module Notcurses
   module FFI
-    # ffi_lib è caricata in ffi.rb (libnotcurses, libnotcurses-core, libc)
-    # Ritorno Classe.by_ref: NULL diventa un'istanza con .null? == true, non nil.
-    # blocking: true (la chiamata rilascia il GVL) solo per le funzioni che
-    # aspettano il terminale o il tempo: gli init (risposta a DA1, senza timeout
-    # con un tty), ncdirect_cursor_yx, ncdirect_cursor_move_yx, ncdirect_readline,
-    # ncvisual_stream, ncdirect_render_image e ncdirect_raster_frame (con un
-    # blitter pixel, o con un allineamento su un terminale senza hpa, chiedono
-    # la posizione del cursore: direct.c:225 e 439). Anche ncvisual_from_file,
-    # ncvisual_decode, ncvisual_decode_loop, ncdirect_render_frame e
-    # ncdirectf_from_file: aprono o leggono il file con ffmpeg, un I/O senza
-    # limite di tempo (FIFO, URL, file system lento). Solo su macOS anche
-    # notcurses_stop: tcsetattr(TCSAFLUSH) (notcurses.c:147) aspetta che il
-    # terminale legga l'output in coda, mentre su Linux un pty non aspetta. Le
-    # altre tengono il GVL durante la chiamata.
-    # Le funzioni che scrivono il frame (ncpile_rasterize, notcurses_refresh,
-    # ncplane_scrollup e ncplane_scrollup_child sullo stdplane) hanno una
-    # gemella con lo stesso simbolo C, il suffisso _nogvl e blocking: true
-    # (ICH-609). Anche le scritture che vanno a capo sullo stdplane che scorre
-    # (ncplane_putegc_yx, ncplane_putc_yx, ncplane_hline_interp) scrivono un
-    # frame: il render è dentro ncplane_put (notcurses.c:1981-1984, ICH-611).
-    # Il wrapper chiama la gemella solo da Guard.exclusive, cioè
-    # quando nessun altro thread è dentro un'operazione del wrapper: ogni
-    # funzione nuova con blocking: true che tocca lo stato del contesto passa
-    # da lì.
+    # ffi_lib is loaded in ffi.rb (libnotcurses, libnotcurses-core, libc)
+    # Return type SomeClass.by_ref: NULL becomes an instance with .null? ==
+    # true, not nil.
+    # blocking: true (the call releases the GVL) only for the functions that
+    # wait for the terminal or for time to pass: the init functions (answer to
+    # DA1, without a timeout with a tty), ncdirect_cursor_yx,
+    # ncdirect_cursor_move_yx, ncdirect_readline, ncvisual_stream,
+    # ncdirect_render_image and ncdirect_raster_frame (with a pixel blitter, or
+    # with an alignment on a terminal without hpa, they ask for the cursor
+    # position: direct.c:225 and 439). Also ncvisual_from_file, ncvisual_decode,
+    # ncvisual_decode_loop, ncdirect_render_frame and ncdirectf_from_file: they
+    # open or read the file with ffmpeg, which is I/O without a time limit
+    # (FIFO, URL, slow file system). Only on macOS, also notcurses_stop:
+    # tcsetattr(TCSAFLUSH) (notcurses.c:147) waits until the terminal has read
+    # the queued output, while on Linux a pty does not wait. The others hold the
+    # GVL during the call.
+    # The functions that write the frame (ncpile_rasterize, notcurses_refresh,
+    # ncplane_scrollup and ncplane_scrollup_child on the stdplane) have a twin
+    # with the same C symbol, the suffix _nogvl and blocking: true (ICH-609).
+    # The writes that wrap on the scrolling stdplane (ncplane_putegc_yx,
+    # ncplane_putc_yx, ncplane_hline_interp) also write a frame: the render is
+    # inside ncplane_put (notcurses.c:1981-1984, ICH-611). The wrapper calls the
+    # twin only from Guard.exclusive, that is, when no other thread is inside a
+    # wrapper operation: every new function with blocking: true that touches the
+    # state of the context goes through there.
 
     # ═══════════════════════════════════════
     # Notcurses lifecycle
@@ -42,14 +43,14 @@ module Notcurses
     attach_function :notcurses_core_init, [NotcursesOptions.by_ref, :pointer], :pointer, blocking: true
     attach_function :notcurses_stop, [:pointer], :int, blocking: ::FFI::Platform.mac?
 
-    # --- opzioni ---
+    # --- options ---
     attach_function :notcurses_lex_margins, [:string, NotcursesOptions.by_ref], :int
     attach_function :notcurses_lex_blitter, [:string, :pointer], :int
     attach_function :notcurses_str_blitter, [:ncblitter_e], :string
     attach_function :notcurses_lex_scalemode, [:string, :pointer], :int
     attach_function :notcurses_str_scalemode, [:ncscale_e], :string
 
-    # --- schermo ---
+    # --- screen ---
     attach_function :notcurses_enter_alternate_screen, [:pointer], :int
     attach_function :notcurses_leave_alternate_screen, [:pointer], :int
     attach_function :notcurses_refresh, [:pointer, :pointer, :pointer], :int
@@ -64,14 +65,16 @@ module Notcurses
     attach_function :ncpile_render, [:pointer], :int
     attach_function :ncpile_rasterize, [:pointer], :int
     attach_function :ncpile_rasterize_nogvl, :ncpile_rasterize, [:pointer], :int, blocking: true
-    # REVIEW: bug di 3.0.18 (src/lib/render.c): senza postpaint il testo non viene emesso (*buflen 0); *buf è il buffer interno di notcurses (mmap su Linux, malloc altrove): non chiamare free() benché l'header lo chieda
+    # REVIEW: 3.0.18 bug (src/lib/render.c): without postpaint the text is not emitted (*buflen 0); *buf is the internal
+    # buffer of notcurses (mmap on Linux, malloc elsewhere): do not call free() even though the header asks for it
     attach_function :ncpile_render_to_buffer, [:pointer, :pointer, :pointer], :int
-    # REVIEW: bug di 3.0.18 (src/lib/render.c): non scrive nulla su fp (raster_and_write usa nc->rstate.f) e libera pile->crender senza azzerarlo (double free in notcurses_stop)
+    # REVIEW: 3.0.18 bug (src/lib/render.c): it writes nothing to fp (raster_and_write uses nc->rstate.f) and frees
+    # pile->crender without resetting it (double free in notcurses_stop)
     attach_function :ncpile_render_to_file, [:pointer, :pointer], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :notcurses_at_yx, [:pointer, :uint, :uint, :pointer, :pointer], :pointer
 
-    # --- cursore ---
+    # --- cursor ---
     attach_function :notcurses_cursor_enable, [:pointer, :int, :int], :int
     attach_function :notcurses_cursor_disable, [:pointer], :int
     attach_function :notcurses_cursor_yx, [:pointer, :pointer, :pointer], :int
@@ -79,7 +82,7 @@ module Notcurses
     # --- capabilities ---
     attach_function :notcurses_supported_styles, [:pointer], :uint16
     attach_function :notcurses_palette_size, [:pointer], :uint
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :notcurses_detected_terminal, [:pointer], :pointer
     attach_function :notcurses_capabilities, [:pointer], NcCapabilities.by_ref
     attach_function :notcurses_check_pixel_support, [:pointer], :ncpixelimpl_e
@@ -95,7 +98,7 @@ module Notcurses
     attach_function :ncpile_bottom, [:pointer], :pointer
     attach_function :ncpile_create, [:pointer, NcPlaneOptions.by_ref], :pointer
 
-    # --- creazione ---
+    # --- creation ---
     attach_function :ncplane_create, [:pointer, NcPlaneOptions.by_ref], :pointer
     attach_function :ncplane_resize_maximize, [:pointer], :int
     attach_function :ncplane_resize_marginalized, [:pointer], :int
@@ -106,14 +109,14 @@ module Notcurses
     # callback: int (*)(struct ncplane*)
     attach_function :ncplane_resizecb, [:pointer], :pointer
     attach_function :ncplane_set_name, [:pointer, :string], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncplane_name, [:pointer], :pointer
     attach_function :ncplane_dup, [:pointer, :pointer], :pointer
     attach_function :ncplane_resize, [:pointer, :int, :int, :uint, :uint, :int, :int, :uint, :uint], :int
     attach_function :ncplane_destroy, [:pointer], :int
     attach_function :ncplane_family_destroy, [:pointer], :int
 
-    # --- relazioni ---
+    # --- relations ---
     attach_function :ncplane_notcurses, [:pointer], :pointer
     attach_function :ncplane_notcurses_const, [:pointer], :pointer
     attach_function :ncplane_reparent, [:pointer, :pointer], :pointer
@@ -121,7 +124,7 @@ module Notcurses
     attach_function :ncplane_parent, [:pointer], :pointer
     attach_function :ncplane_parent_const, [:pointer], :pointer
 
-    # --- geometria ---
+    # --- geometry ---
     attach_function :ncplane_dim_yx, [:pointer, :pointer, :pointer], :void
     attach_function :ncplane_pixel_geom, [:pointer, :pointer, :pointer, :pointer, :pointer, :pointer, :pointer], :void
     attach_function :ncplane_translate, [:pointer, :pointer, :pointer, :pointer], :void
@@ -155,39 +158,39 @@ module Notcurses
     attach_function :ncplane_rotate_cw, [:pointer], :int
     attach_function :ncplane_rotate_ccw, [:pointer], :int
 
-    # --- cursore ---
+    # --- cursor ---
     attach_function :ncplane_cursor_move_yx, [:pointer, :int, :int], :int
     attach_function :ncplane_cursor_move_rel, [:pointer, :int, :int], :int
     attach_function :ncplane_home, [:pointer], :void
     attach_function :ncplane_cursor_yx, [:pointer, :pointer, :pointer], :void
 
-    # --- contenuto ---
+    # --- content ---
     attach_function :ncplane_set_base_cell, [:pointer, NcCell.by_ref], :int
     attach_function :ncplane_set_base, [:pointer, :string, :uint16, :uint64], :int
     attach_function :ncplane_base, [:pointer, NcCell.by_ref], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncplane_at_cursor, [:pointer, :pointer, :pointer], :pointer
     attach_function :ncplane_at_cursor_cell, [:pointer, NcCell.by_ref], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncplane_at_yx, [:pointer, :int, :int, :pointer, :pointer], :pointer
     attach_function :ncplane_at_yx_cell, [:pointer, :int, :int, NcCell.by_ref], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncplane_contents, [:pointer, :int, :int, :uint, :uint], :pointer
     attach_function :ncplane_set_userptr, [:pointer, :pointer], :pointer
     attach_function :ncplane_userptr, [:pointer], :pointer
-    # NOTE: potrebbe appartenere a NcVisual
-    # ALLOC: restituisce memoria da liberare con free()
+    # NOTE: might belong to NcVisual
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncplane_as_rgba, [:pointer, :ncblitter_e, :int, :int, :uint, :uint, :pointer, :pointer], :pointer
     attach_function :ncplane_mergedown_simple, [:pointer, :pointer], :int
     attach_function :ncplane_mergedown, [:pointer, :pointer, :int, :int, :uint, :uint, :int, :int], :int
     attach_function :ncplane_erase, [:pointer], :void
     attach_function :ncplane_erase_region, [:pointer, :int, :int, :int, :int], :int
     attach_function :ncplane_greyscale, [:pointer], :void
-    # NOTE: potrebbe appartenere a NcVisual
+    # NOTE: might belong to NcVisual
     attach_function :ncplane_qrcode, [:pointer, :pointer, :pointer, :pointer, :size_t], :int
 
     # --- output ---
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (utilità stringhe)
+    # NOTE: might belong to Notcurses lifecycle (string utilities)
     attach_function :ncstrwidth, [:string, :pointer, :pointer], :int
     attach_function :ncplane_putc_yx, [:pointer, :int, :int, NcCell.by_ref], :int
     attach_function :ncplane_putc_yx_nogvl, :ncplane_putc_yx, [:pointer, :int, :int, NcCell.by_ref], :int, blocking: true
@@ -196,27 +199,27 @@ module Notcurses
     attach_function :ncplane_putegc_yx_nogvl, :ncplane_putegc_yx, [:pointer, :int, :int, :string, :pointer], :int,
       blocking: true
     attach_function :ncplane_putegc_stained, [:pointer, :string, :pointer], :int
-    # gclust: const wchar_t*, vettore di :wchar_t terminato da 0
+    # gclust: const wchar_t*, array of :wchar_t terminated by 0
     attach_function :ncplane_putwegc_stained, [:pointer, :pointer, :pointer], :int
     attach_function :ncplane_putnstr_aligned, [:pointer, :int, :ncalign_e, :size_t, :string], :int
-    # gclustarr: const wchar_t*, vettore di :wchar_t terminato da 0
+    # gclustarr: const wchar_t*, array of :wchar_t terminated by 0
     attach_function :ncplane_putwstr_stained, [:pointer, :pointer], :int
-    # REVIEW: va_list non costruibile da Ruby; usare le inline ncplane_printf* di inline_reimpl.rb
+    # REVIEW: a va_list cannot be built from Ruby; use the inline ncplane_printf* functions of inline_reimpl.rb
     attach_function :ncplane_vprintf_aligned, [:pointer, :int, :ncalign_e, :string, :pointer], :int
-    # REVIEW: va_list non costruibile da Ruby; usare le inline ncplane_printf* di inline_reimpl.rb
+    # REVIEW: a va_list cannot be built from Ruby; use the inline ncplane_printf* functions of inline_reimpl.rb
     attach_function :ncplane_vprintf_yx, [:pointer, :int, :int, :string, :pointer], :int
-    # REVIEW: va_list non costruibile da Ruby; usare le inline ncplane_printf* di inline_reimpl.rb
+    # REVIEW: a va_list cannot be built from Ruby; use the inline ncplane_printf* functions of inline_reimpl.rb
     attach_function :ncplane_vprintf_stained, [:pointer, :string, :pointer], :int
     attach_function :ncplane_puttext, [:pointer, :int, :ncalign_e, :string, :pointer], :int
 
-    # --- stili ---
+    # --- styles ---
     attach_function :ncplane_styles, [:pointer], :uint16
     attach_function :ncplane_format, [:pointer, :int, :int, :uint, :uint, :uint16], :int
     attach_function :ncplane_set_styles, [:pointer, :uint], :void
     attach_function :ncplane_on_styles, [:pointer, :uint], :void
     attach_function :ncplane_off_styles, [:pointer, :uint], :void
 
-    # --- linee e box ---
+    # --- lines and boxes ---
     attach_function :ncplane_hline_interp, [:pointer, NcCell.by_ref, :uint, :uint64, :uint64], :int
     attach_function :ncplane_hline_interp_nogvl, :ncplane_hline_interp, [:pointer, NcCell.by_ref, :uint, :uint64, :uint64],
       :int, blocking: true
@@ -227,11 +230,12 @@ module Notcurses
     attach_function :ncplane_gradient2x1, [:pointer, :int, :int, :uint, :uint, :uint32, :uint32, :uint32, :uint32], :int
     attach_function :ncplane_stain, [:pointer, :int, :int, :uint, :uint, :uint64, :uint64, :uint64, :uint64], :int
 
-    # --- nccell (contenuto e stile) ---
+    # --- nccell (content and style) ---
     attach_function :nccell_load, [:pointer, NcCell.by_ref, :string], :int
-    # gemella con il testo come puntatore: chi divide un testo lungo in pezzi
-    # avanza nel buffer, senza copiare a ogni chiamata il resto del testo
-    # (ICH-683; ruby-ffi 1.17 rifiuta un FFI::Pointer per un parametro :string)
+    # twin with the text as a pointer: the code that splits a long text into
+    # pieces advances in the buffer, without copying the rest of the text at
+    # each call (ICH-683; ruby-ffi 1.17 rejects an FFI::Pointer for a :string
+    # parameter)
     attach_function :nccell_load_ptr, :nccell_load, [:pointer, NcCell.by_ref, :pointer], :int
     attach_function :nccell_duplicate, [:pointer, NcCell.by_ref, NcCell.by_ref], :int
     attach_function :nccell_release, [:pointer, NcCell.by_ref], :void
@@ -241,58 +245,58 @@ module Notcurses
     # Input
     # ═══════════════════════════════════════
 
-    # --- lettura ---
+    # --- reading ---
     attach_function :notcurses_get, [:pointer, Timespec.by_ref, NcInput.by_ref], :uint32
-    # ni: vettore di vcount NcInput (es. ::FFI::MemoryPointer.new(NcInput, vcount))
+    # ni: array of vcount NcInput (e.g. ::FFI::MemoryPointer.new(NcInput, vcount))
     attach_function :notcurses_getvec, [:pointer, Timespec.by_ref, :pointer, :int], :int
     attach_function :notcurses_inputready_fd, [:pointer], :int
 
-    # --- mouse e segnali ---
+    # --- mouse and signals ---
     attach_function :notcurses_mice_enable, [:pointer, :uint], :int
     attach_function :notcurses_linesigs_disable, [:pointer], :int
     attach_function :notcurses_linesigs_enable, [:pointer], :int
 
     # --- ucs32 ---
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (utilità UTF-8)
-    # ucs32: vettore di ucs32count uint32_t; resultbuf: buffer di buflen byte
+    # NOTE: might belong to Notcurses lifecycle (UTF-8 utilities)
+    # ucs32: array of ucs32count uint32_t; resultbuf: buffer of buflen bytes
     attach_function :notcurses_ucs32_to_utf8, [:pointer, :uint, :pointer, :size_t], :int
 
     # ═══════════════════════════════════════
     # Channels / Colors
     # ═══════════════════════════════════════
 
-    # --- colori del piano ---
-    # NOTE: potrebbe appartenere a NcPlane
+    # --- colors of the plane ---
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_channels, [:pointer], :uint64
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_channels, [:pointer, :uint64], :void
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bchannel, [:pointer, :uint32], :uint64
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fchannel, [:pointer, :uint32], :uint64
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_rgb8, [:pointer, :uint, :uint, :uint], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_rgb8, [:pointer, :uint, :uint, :uint], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_rgb8_clipped, [:pointer, :int, :int, :int], :void
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_rgb8_clipped, [:pointer, :int, :int, :int], :void
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_rgb, [:pointer, :uint32], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_rgb, [:pointer, :uint32], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_default, [:pointer], :void
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_default, [:pointer], :void
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_palindex, [:pointer, :uint], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_palindex, [:pointer, :uint], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_fg_alpha, [:pointer, :int], :int
-    # NOTE: potrebbe appartenere a NcPlane
+    # NOTE: might belong to NcPlane
     attach_function :ncplane_set_bg_alpha, [:pointer, :int], :int
 
     # --- palette ---
@@ -314,7 +318,7 @@ module Notcurses
     attach_function :ncvisual_from_rgb_packed, [:pointer, :int, :int, :int, :int], :pointer
     attach_function :ncvisual_from_rgb_loose, [:pointer, :int, :int, :int, :int], :pointer
     attach_function :ncvisual_from_bgra, [:pointer, :int, :int, :int], :pointer
-    # palette: vettore di almeno palsize canali uint32_t
+    # palette: array of at least palsize uint32_t channels
     attach_function :ncvisual_from_palidx, [:pointer, :int, :int, :int, :int, :int, :pointer], :pointer
     attach_function :ncvisual_from_plane, [:pointer, :ncblitter_e, :int, :int, :uint, :uint], :pointer
     attach_function :ncvisual_from_sixel, [:string, :uint, :uint], :pointer
@@ -371,12 +375,13 @@ module Notcurses
     attach_function :ncselector_previtem, [:pointer], :string
     attach_function :ncselector_nextitem, [:pointer], :string
     attach_function :ncselector_offer_input, [:pointer, NcInput.by_ref], :bool
-    # ALLOC: la stringa scritta in *item (char**) va liberata con free()
+    # ALLOC: the string written to *item (char**) must be freed with free()
     attach_function :ncselector_destroy, [:pointer, :pointer], :void
 
     # --- ncmultiselector ---
     attach_function :ncmultiselector_create, [:pointer, NcMultiselectorOptions.by_ref], :pointer
-    # selected: vettore di count bool (es. ::FFI::MemoryPointer.new(:bool, count))
+    # selected: array of count bool (e.g. ::FFI::MemoryPointer.new(:bool,
+    # count))
     attach_function :ncmultiselector_selected, [:pointer, :pointer, :uint], :int
     attach_function :ncmultiselector_plane, [:pointer], :pointer
     attach_function :ncmultiselector_offer_input, [:pointer, NcInput.by_ref], :bool
@@ -390,11 +395,11 @@ module Notcurses
     attach_function :nctree_focused, [:pointer], :pointer
     attach_function :nctree_next, [:pointer], :pointer
     attach_function :nctree_prev, [:pointer], :pointer
-    # spec: vettore di unsigned terminato da UINT_MAX (es. ::FFI::MemoryPointer.new(:uint, n + 1))
+    # spec: array of unsigned terminated by UINT_MAX (e.g. ::FFI::MemoryPointer.new(:uint, n + 1))
     attach_function :nctree_goto, [:pointer, :pointer, :pointer], :pointer
-    # spec: vettore di unsigned terminato da UINT_MAX (es. ::FFI::MemoryPointer.new(:uint, n + 1))
+    # spec: array of unsigned terminated by UINT_MAX (e.g. ::FFI::MemoryPointer.new(:uint, n + 1))
     attach_function :nctree_add, [:pointer, :pointer, NcTreeItem.by_ref], :int
-    # spec: vettore di unsigned terminato da UINT_MAX (es. ::FFI::MemoryPointer.new(:uint, n + 1))
+    # spec: array of unsigned terminated by UINT_MAX (e.g. ::FFI::MemoryPointer.new(:uint, n + 1))
     attach_function :nctree_del, [:pointer, :pointer], :int
     attach_function :nctree_destroy, [:pointer], :void
 
@@ -453,7 +458,7 @@ module Notcurses
     attach_function :nctabbed_set_hdrchan, [:pointer, :uint64], :void
     attach_function :nctabbed_set_selchan, [:pointer, :uint64], :void
     attach_function :nctabbed_set_sepchan, [:pointer, :uint64], :void
-    # callback (parametro newcb e ritorno): void (*tabcb)(struct nctab* t, struct ncplane* ncp, void* curry)
+    # callback (parameter newcb and return value): void (*tabcb)(struct nctab* t, struct ncplane* ncp, void* curry)
     attach_function :nctab_set_cb, [:pointer, :pointer], :pointer
     attach_function :nctab_set_name, [:pointer, :string], :int
     attach_function :nctab_set_userptr, [:pointer, :pointer], :pointer
@@ -483,40 +488,40 @@ module Notcurses
     attach_function :ncreader_move_up, [:pointer], :int
     attach_function :ncreader_move_down, [:pointer], :int
     attach_function :ncreader_write_egc, [:pointer, :string], :int
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncreader_contents, [:pointer], :pointer
-    # ALLOC: la stringa scritta in *contents (char**) va liberata con free()
+    # ALLOC: the string written to *contents (char**) must be freed with free()
     attach_function :ncreader_destroy, [:pointer, :pointer], :void
 
     # --- ncfdplane ---
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
     # callback: int(*ncfdplane_callback)(struct ncfdplane* n, const void* buf, size_t s, void* curry)
     # callback: int(*ncfdplane_done_cb)(struct ncfdplane* n, int fderrno, void* curry)
     attach_function :ncfdplane_create, [:pointer, NcFdplaneOptions.by_ref, :int, :pointer, :pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
     attach_function :ncfdplane_plane, [:pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
     attach_function :ncfdplane_destroy, [:pointer], :int
 
     # --- ncsubproc ---
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
-    # arg: vettore di char* terminato da NULL (es. ::FFI::MemoryPointer.new(:pointer, n + 1))
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
+    # arg: array of char* terminated by NULL (e.g. ::FFI::MemoryPointer.new(:pointer, n + 1))
     # callback: int(*ncfdplane_callback)(struct ncfdplane* n, const void* buf, size_t s, void* curry)
     # callback: int(*ncfdplane_done_cb)(struct ncfdplane* n, int fderrno, void* curry)
     attach_function :ncsubproc_createv, [:pointer, NcSubprocOptions.by_ref, :string, :pointer, :pointer, :pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
-    # arg: vettore di char* terminato da NULL (es. ::FFI::MemoryPointer.new(:pointer, n + 1))
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
+    # arg: array of char* terminated by NULL (e.g. ::FFI::MemoryPointer.new(:pointer, n + 1))
     # callback: int(*ncfdplane_callback)(struct ncfdplane* n, const void* buf, size_t s, void* curry)
     # callback: int(*ncfdplane_done_cb)(struct ncfdplane* n, int fderrno, void* curry)
     attach_function :ncsubproc_createvp, [:pointer, NcSubprocOptions.by_ref, :string, :pointer, :pointer, :pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
-    # arg, env: vettori di char* terminati da NULL (es. ::FFI::MemoryPointer.new(:pointer, n + 1))
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
+    # arg, env: arrays of char* terminated by NULL (e.g. ::FFI::MemoryPointer.new(:pointer, n + 1))
     # callback: int(*ncfdplane_callback)(struct ncfdplane* n, const void* buf, size_t s, void* curry)
     # callback: int(*ncfdplane_done_cb)(struct ncfdplane* n, int fderrno, void* curry)
     attach_function :ncsubproc_createvpe, [:pointer, NcSubprocOptions.by_ref, :string, :pointer, :pointer, :pointer, :pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
     attach_function :ncsubproc_plane, [:pointer], :pointer
-    # NOTE: potrebbe appartenere a Input (wrapper di I/O, non widget)
+    # NOTE: might belong to Input (I/O wrapper, not a widget)
     attach_function :ncsubproc_destroy, [:pointer], :int
 
     # ═══════════════════════════════════════
@@ -543,26 +548,26 @@ module Notcurses
     # ═══════════════════════════════════════
 
     # --- stats ---
-    # ALLOC: restituisce memoria da liberare con free() (st.to_ptr)
+    # ALLOC: returns memory that must be freed with free() (st.to_ptr)
     attach_function :notcurses_stats_alloc, [:pointer], NcStats.by_ref
     attach_function :notcurses_stats, [:pointer, NcStats.by_ref], :void
     attach_function :notcurses_stats_reset, [:pointer, NcStats.by_ref], :void
 
     # --- debug ---
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (informazioni di sistema)
-    # ALLOC: restituisce memoria da liberare con free()
+    # NOTE: might belong to Notcurses lifecycle (system information)
+    # ALLOC: returns memory that must be freed with free()
     attach_function :notcurses_accountname, [], :pointer
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (informazioni di sistema)
-    # ALLOC: restituisce memoria da liberare con free()
+    # NOTE: might belong to Notcurses lifecycle (system information)
+    # ALLOC: returns memory that must be freed with free()
     attach_function :notcurses_hostname, [], :pointer
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (informazioni di sistema)
-    # ALLOC: restituisce memoria da liberare con free()
+    # NOTE: might belong to Notcurses lifecycle (system information)
+    # ALLOC: returns memory that must be freed with free()
     attach_function :notcurses_osversion, [], :pointer
     attach_function :notcurses_debug, [:pointer, :pointer], :void
 
     # --- metric ---
-    # NOTE: potrebbe appartenere a Notcurses lifecycle (formattazione numerica)
-    # REVIEW: il C restituisce buf (memoria del chiamante) o NULL; :string ne dà una copia (nil se NULL)
+    # NOTE: might belong to Notcurses lifecycle (number formatting)
+    # REVIEW: the C function returns buf (memory of the caller) or NULL; :string gives a copy of it (nil if NULL)
     attach_function :ncnmetric, [:uintmax_t, :size_t, :uintmax_t, :pointer, :int, :uintmax_t, :int], :string
 
     # ═══════════════════════════════════════
@@ -574,7 +579,7 @@ module Notcurses
     attach_function :ncdirect_core_init, [:string, :pointer, :uint64], :pointer, blocking: true
     attach_function :ncdirect_stop, [:pointer], :int
 
-    # --- colori ---
+    # --- colors ---
     attach_function :ncdirect_set_fg_rgb, [:pointer, :uint], :int
     attach_function :ncdirect_set_bg_rgb, [:pointer, :uint], :int
     attach_function :ncdirect_set_fg_palindex, [:pointer, :int], :int
@@ -583,7 +588,7 @@ module Notcurses
     attach_function :ncdirect_set_fg_default, [:pointer], :int
     attach_function :ncdirect_set_bg_default, [:pointer], :int
 
-    # --- stili ---
+    # --- styles ---
     attach_function :ncdirect_supported_styles, [:pointer], :uint16
     attach_function :ncdirect_set_styles, [:pointer, :uint], :int
     attach_function :ncdirect_on_styles, [:pointer, :uint], :int
@@ -593,17 +598,18 @@ module Notcurses
     # --- output ---
     attach_function :ncdirect_putstr, [:pointer, :uint64, :string], :int
     attach_function :ncdirect_putegc, [:pointer, :uint64, :string, :pointer], :int
-    # varargs ruby-ffi: coppie tipo/valore dopo fmt (es. :int, 5, :string, 'x')
-    # NOTE: bug di 3.0.18 (src/lib/direct.c:818): scrive con puts() su stdout, non sul FILE* di ncdirect_init, e aggiunge "\n"; restituisce il valore di puts(), non le colonne
+    # ruby-ffi varargs: type/value pairs after fmt (e.g. :int, 5, :string, 'x')
+    # NOTE: 3.0.18 bug (src/lib/direct.c:818): it writes with puts() to stdout, not to the FILE* of ncdirect_init, and
+    # adds "\n"; it returns the value of puts(), not the columns
     attach_function :ncdirect_printf_aligned, [:pointer, :int, :ncalign_e, :string, :varargs], :int
     attach_function :ncdirect_flush, [:pointer], :int
 
-    # --- schermo ---
+    # --- screen ---
     attach_function :ncdirect_dim_x, [:pointer], :uint
     attach_function :ncdirect_dim_y, [:pointer], :uint
     attach_function :ncdirect_clear, [:pointer], :int
 
-    # --- cursore ---
+    # --- cursor ---
     attach_function :ncdirect_cursor_move_yx, [:pointer, :int, :int], :int, blocking: true
     attach_function :ncdirect_cursor_enable, [:pointer], :int
     attach_function :ncdirect_cursor_disable, [:pointer], :int
@@ -615,21 +621,21 @@ module Notcurses
     attach_function :ncdirect_cursor_push, [:pointer], :int
     attach_function :ncdirect_cursor_pop, [:pointer], :int
 
-    # --- linee e box ---
+    # --- lines and boxes ---
     attach_function :ncdirect_hline_interp, [:pointer, :string, :uint, :uint64, :uint64], :int
     attach_function :ncdirect_vline_interp, [:pointer, :string, :uint, :uint64, :uint64], :int
-    # wchars: const wchar_t*, vettore di 6 :wchar_t (UL, UR, LL, LR, HL, VL)
+    # wchars: const wchar_t*, array of 6 :wchar_t (UL, UR, LL, LR, HL, VL)
     attach_function :ncdirect_box, [:pointer, :uint64, :uint64, :uint64, :uint64, :pointer, :uint, :uint, :uint], :int
     attach_function :ncdirect_rounded_box, [:pointer, :uint64, :uint64, :uint64, :uint64, :uint, :uint, :uint], :int
     attach_function :ncdirect_double_box, [:pointer, :uint64, :uint64, :uint64, :uint64, :uint, :uint, :uint], :int
 
     # --- input ---
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncdirect_readline, [:pointer, :string], :pointer, blocking: true
     attach_function :ncdirect_get, [:pointer, Timespec.by_ref, NcInput.by_ref], :uint32
     attach_function :ncdirect_inputready_fd, [:pointer], :int
 
-    # --- immagini ---
+    # --- images ---
     attach_function :ncdirect_render_image, [:pointer, :string, :ncalign_e, :ncblitter_e, :ncscale_e], :int, blocking: true
     attach_function :ncdirect_render_frame, [:pointer, :string, :ncblitter_e, :ncscale_e, :int, :int], :pointer, blocking: true
     attach_function :ncdirect_raster_frame, [:pointer, :pointer, :ncalign_e], :int, blocking: true
@@ -642,7 +648,7 @@ module Notcurses
 
     # --- capabilities ---
     attach_function :ncdirect_capabilities, [:pointer], NcCapabilities.by_ref
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :ncdirect_detected_terminal, [:pointer], :pointer
     attach_function :ncdirect_canutf8, [:pointer], :bool
     attach_function :ncdirect_check_pixel_support, [:pointer], :int
@@ -651,25 +657,26 @@ module Notcurses
     # ═══════════════════════════════════════
     # libc
     # ═══════════════════════════════════════
-    # fopen/fclose servono per il FILE* di notcurses_init/ncdirect_init, free
-    # (legata a ncpalette_free, sotto) per la memoria ALLOC, tcgetattr/tcsetattr
-    # per il controllo di flusso (IXON), che notcurses non tocca, e per leggere
-    # ISIG, le altre per le reimplementazioni inline. fileno dà il fd del FILE*
-    # di ncdirect_init: una scrittura lunga di Direct fa fflush e poi scrive sul
-    # fd da Ruby, senza GVL, come fbuf_finalize (fbuf.h:317-329); una gemella
-    # _nogvl di ncdirect_putstr perderebbe testo, perché fputs non ripete la
-    # write dopo EINTR (ICH-612).
-    # fflush(NULL) svuota gli stream di output della libc prima che lo stop di
-    # Direct sposti il fd 1 su /dev/null: ncdirect_stop svuota lo stdout della
-    # libc a fd già spostato (fbuf.h:321), e il testo in quel buffer andrebbe
-    # perso (ICH-560).
-    # dup2 sposta il fd 1 su /dev/null durante lo stop di Direct e poi lo
-    # rimette: su Ruby 3.1-3.4 IO#reopen avvisa gli altri thread fermi sul
-    # fd 1, e la loro operazione solleva IOError; dup2 non passa da Ruby
+    # fopen/fclose are needed for the FILE* of notcurses_init/ncdirect_init,
+    # free (bound to ncpalette_free, below) for the ALLOC memory,
+    # tcgetattr/tcsetattr for flow control (IXON), which notcurses does not
+    # touch, and to read ISIG, the others for the inline reimplementations.
+    # fileno gives the fd of the FILE* of ncdirect_init: a long write of Direct
+    # calls fflush and then writes to the fd from Ruby, without the GVL, like
+    # fbuf_finalize (fbuf.h:317-329); a _nogvl twin of ncdirect_putstr would
+    # lose text, because fputs does not repeat the write after EINTR (ICH-612).
+    # fflush(NULL) flushes the output streams of libc before the stop of Direct
+    # moves fd 1 to /dev/null: ncdirect_stop flushes the stdout of libc when the
+    # fd has already been moved (fbuf.h:321), and the text in that buffer would
+    # be lost (ICH-560).
+    # dup2 moves fd 1 to /dev/null during the stop of Direct and then puts it
+    # back: on Ruby 3.1-3.4 IO#reopen notifies the other threads stopped on fd
+    # 1, and their operation raises IOError; dup2 does not go through Ruby
     # (ICH-630).
-    # towlower e wcwidth servono a Menu.new per sapere quale cella della barra
-    # ncmenu_create sottolinea per la scorciatoia di una sezione: il C cerca
-    # la lettera nel nome con le stesse funzioni (menu.c:43-61, ICH-684).
+    # Menu.new needs towlower and wcwidth to know which cell of the bar
+    # ncmenu_create underlines for the shortcut of a section: the C code looks
+    # for the letter in the name with the same functions (menu.c:43-61,
+    # ICH-684).
 
     # --- stdio ---
     attach_function :fopen, [:string, :string], :pointer
@@ -677,34 +684,36 @@ module Notcurses
     attach_function :fileno, [:pointer], :int
     attach_function :fflush, [:pointer], :int
 
-    # --- descrittori ---
+    # --- descriptors ---
     attach_function :dup2, [:int, :int], :int
 
-    # --- memoria ---
-    # free è ncpalette_free di libnotcurses-core, che esegue solo free(p)
-    # (notcurses.c:2594-2596): la chiamata passa dal linker dinamico e arriva
-    # all'allocatore del processo, anche a quello di LD_PRELOAD (jemalloc,
-    # tcmalloc, libc_malloc_debug), con cui hanno allocato strdup e notcurses.
-    # La free cercata con dlsym() nell'handle di libc sarebbe sempre quella di
-    # glibc, e con un altro allocatore terminerebbe il processo (ICH-449, ICH-483).
+    # --- memory ---
+    # free is ncpalette_free of libnotcurses-core, which only runs free(p)
+    # (notcurses.c:2594-2596): the call goes through the dynamic linker and
+    # reaches the allocator of the process, also the one of LD_PRELOAD
+    # (jemalloc, tcmalloc, libc_malloc_debug), with which strdup and notcurses
+    # have allocated. The free looked up with dlsym() in the handle of libc
+    # would always be the one of glibc, and with another allocator it would
+    # terminate the process (ICH-449, ICH-483).
     attach_function :free, :ncpalette_free, [:pointer], :void
-    # ALLOC: restituisce memoria da liberare con free()
+    # ALLOC: returns memory that must be freed with free()
     attach_function :strdup, [:string], :pointer
 
-    # --- stringhe e caratteri estesi ---
+    # --- strings and wide characters ---
     attach_function :snprintf, [:pointer, :size_t, :string, :varargs], :int
     attach_function :wcwidth, [:wchar_t], :int
-    # wint_t towlower(wint_t): wint_t è unsigned int su glibc e int su macOS,
-    # con gli stessi 32 bit; ncmenu_create le passa l'id uint32_t della
-    # scorciatoia così com'è (menu.c:54)
+    # wint_t towlower(wint_t): wint_t is unsigned int on glibc and int on macOS,
+    # with the same 32 bits; ncmenu_create passes it the uint32_t id of the
+    # shortcut as it is (menu.c:54)
     attach_function :towlower, [:uint32], :uint32
     attach_function :wcswidth, [:pointer, :size_t], :int
     attach_function :wcslen, [:pointer], :size_t
     attach_function :wcsrtombs, [:pointer, :pointer, :size_t, :pointer], :size_t
     attach_function :wcrtomb, [:pointer, :wchar_t, :pointer], :size_t
 
-    # --- terminale (<termios.h>) ---
-    # termios: struct Termios di structs.rb; IXON, ISIG e TCSANOW in constants.rb
+    # --- terminal (<termios.h>) ---
+    # termios: struct Termios of structs.rb; IXON, ISIG and TCSANOW in
+    # constants.rb
     attach_function :tcgetattr, [:int, :pointer], :int
     attach_function :tcsetattr, [:int, :int, :pointer], :int
   end
