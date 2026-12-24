@@ -30,7 +30,7 @@ module Notcurses
   # @param major [Integer] 0..255
   # @param minor [Integer] 0..255
   # @param patch [Integer] 0..255
-  # @return [Integer] +(major << 16) + (minor << 8) + patch+
+  # @return [Integer] <tt>(major << 16) + (minor << 8) + patch</tt>
   # @raise [TypeError] if an argument is not an Integer
   # @raise [ArgumentError] if an argument is outside 0..255
   def self.version_comparable(major, minor, patch)

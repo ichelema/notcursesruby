@@ -13,10 +13,11 @@ REPOSITORY = "https://github.com/ichelema/notcursesruby"
 
 ref = ARGV.fetch(0, "master")
 
-# The theme is here and not in .yardopts: that file is in the gem, and anyone
-# who generates the documentation without the plugin would get an error.
+# The theme and yard_markup.rb are here and not in .yardopts: that file is in
+# the gem, and anyone who generates the documentation without them would get an
+# error.
 system("yard", "doc", "--fail-on-warning", "--plugin", "galtzo", "--template-path", "site/templates",
-  exception: true)
+  "--load", "site/yard_markup.rb", exception: true)
 
 # The relative paths of the README are valid in the repository: the images are
 # copied to the site, and the links that do not lead to a file of the site go to

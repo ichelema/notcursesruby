@@ -152,7 +152,7 @@ module Notcurses
     # The thread is stopped even if it is waiting for data; if it is inside the
     # block, the block is interrupted at its first wait (sleep, IO, Queue, ...)
     # or finishes, and close waits for it: a block that computes without end
-    # does not stop, and an +IO#readpartial+/+sysread+ that the block starts
+    # does not stop, and an +IO#readpartial+ or +sysread+ that the block starts
     # after the close request waits for its data (limit of Ruby 4.0: use
     # +wait_readable+). During the wait the object is not closed yet: the block
     # in progress can use +plane+ until the end. When it is called from the
