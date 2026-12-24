@@ -411,7 +411,7 @@ module Notcurses
     #   Alt+key; a reply cut after the first or the second byte, with the rest
     #   more than 50 ms later, reaches notcurses in two pieces, with the effects
     #   described above; a child process started during the init inherits the
-    #   pty as stdin; with a failed init, or if notcurses does not run for more
+    #   pty as stdin; with a failed init, or if notcurses stays stuck for more
     #   than 5 seconds at the end of the init, the keys typed in the meantime
     #   can be lost; the raw functions that wait for the terminal and hold the
     #   GVL (for example +notcurses_get_blocking+ and +ncdirect_get_blocking+),

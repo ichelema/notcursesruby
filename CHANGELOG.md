@@ -260,7 +260,7 @@ All notable changes to notcursesruby. The format is based on
 - With `reassemble_replies: true` an Esc and another key typed within 50 ms during the start become Alt and that key. A
   reply cut after its first or second byte, with the rest more than 50 ms later, still reaches notcurses in two pieces,
   with the effects of before. A child process started in that time gets an internal terminal as its stdin. If notcurses
-  does not run for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
+  stays stuck for more than 5 s at the end of the start, the keys typed in the meantime can be lost. A direct call of a
   raw function that waits for the terminal and holds the GVL, for example `Notcurses::FFI.notcurses_get_blocking` or
   `ncdirect_get_blocking`, never returns before the first key (`Context#get` and `Direct#get` do).
 
