@@ -49,6 +49,21 @@ module Notcurses
   # fails (out of memory), the plane is left with one extra column and the
   # method raises PlaneError.
   #
+  # Resize callbacks set with {Notcurses::FFI}. The wrapper does not see a
+  # callback that +ncplane_set_resizecb+ sets directly on a child. When a
+  # method does more than one C resize (on a plane that has scrolled, and in
+  # {#resize_region} with keep_x > 0), it can take an applied resize for a
+  # failed one, if that callback resizes the plane, to its previous size or to
+  # another one, and that callback or the one of another child then fails. The
+  # method then stops and raises PlaneError, or the exception of the Ruby
+  # callback that has failed (for example of a grandchild): the plane keeps the
+  # size that the callback has given it, and {#resize_region} can leave it too
+  # high by the extra rows. This does not happen if a child of the plane has a
+  # callback set with resize: or {#set_resize_callback}, except :realign, which
+  # is a C function. During a rotation ({#rotate_cw}, {#rotate_ccw}) a callback
+  # set with {Notcurses::FFI} must not give the plane another size: the check of
+  # the wrapper does not stop it, and the C code can write past the framebuffer.
+  #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
   # resize of the stdplane when the terminal changes size, the resize of a child
@@ -628,6 +643,11 @@ module Notcurses
     # anything (keeping_base_cell): the callback can fill the egcpool (ICH-531).
     # The same list also holds the reset to zero of logrow for the planes that
     # the C code has just rewritten after a scroll (rewriting_rows, ICH-214).
+    # Each entry receives the address of the plane that the C code has resized:
+    # the parent, because it calls the callbacks of the children of that plane
+    # (notcurses.c:807-815). It receives nil for a root plane, which is its own
+    # parent: the C code calls its callback when the size of the pile changes,
+    # without a resize of the plane (render.c:110-114).
     # @api private
     # @return [::FFI::Function]
     def self.ruby_resize_function(context, callable)
@@ -635,7 +655,9 @@ module Notcurses
       ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
         Util.guard(box, -1) do
           context.callback_scope do
-            context.base_restores.each { |restore| restore.call(false) }
+            parent = FFI.ncplane_parent(plane_ptr)
+            resized = parent.address unless parent == plane_ptr
+            context.base_restores.each { |restore| restore.call(resized) }
             callable.call(context.plane_for(plane_ptr))
           end
           0
@@ -832,12 +854,15 @@ module Notcurses
     # plane that has scrolled the rows stay in the visible order, as in
     # {#resize} (two other resizes first, see "Rows after a scroll" in the
     # class). A callback that resizes the plane in the first step works on the
-    # intermediate plane: it can remove the kept rows from it instead of the
-    # extra empty ones, and the second step then fails (PlaneError). Cost of the
-    # two-step resize on a 50x200 plane (Ruby 4.0, medians): 0.25 ms without
-    # EGCs in the pool, 2.5 ms with a single long EGC, 3.3 ms with the plane
-    # full of 5-byte EGCs, the worst case measured (the framebuffer is read
-    # before each step, see below).
+    # intermediate plane, with the extra empty rows at the top: a smaller size
+    # can cut the kept rows. The second step starts from the plane as the
+    # callback leaves it, removes the extra rows from the top and reaches the
+    # requested size and position; the cut rows stay empty. A scroll done by the
+    # callback in the first step stays, as if it were done on the final plane.
+    # Cost of the two-step resize on a 50x200 plane (Ruby 4.0, medians): 0.25 ms
+    # without EGCs in the pool, 2.5 ms with a single long EGC, 3.3 ms with the
+    # plane full of 5-byte EGCs, the worst case measured (the framebuffer is
+    # read before each step, see below).
     #
     # 3.0.18 bug, worked around: a resize that keeps nothing (keep_rows 0)
     # empties the egcpool, and a base cell with an EGC of more than 4 bytes
@@ -875,6 +900,7 @@ module Notcurses
     # @raise [PlaneError] if the resize fails (stdplane, region outside the
     #   plane), if the plane is being rotated (see {#rotate_cw}) or if a native
     #   callback of a child fails
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [TypeError, ArgumentError] if an argument is not valid, or if the
     #   plane would have more than 2^31 - 1 cells, as in {#resize}: the
     #   intermediate plane of the two-step resize counts too (see above)
@@ -924,30 +950,45 @@ module Notcurses
         settle_cut_glyphs!(ptr)
         # the C function refuses the resize, without touching the plane, for the stdplane and for a region outside the
         # plane (notcurses.c:845-852, 1016), checked here, and for a failed malloc (notcurses.c:921), checked after the
-        # first step: in the other cases the first resize is applied and must be completed, even when it has returned
-        # the -1 of the callback of a child (which may also have moved the plane)
+        # first step (applied): in the other cases the first resize is applied and must be completed, even when it has
+        # returned the -1 of the callback of a child (which may also have moved or resized the plane)
         two_steps = extra.positive? && address != @context.stdplane.address && inside
         # without a region the C function empties the pool (notcurses.c:956-960); with a region equal to the whole plane
         # it does not lose cells. Current size: the callbacks of the children in the resizes of straighten_rows! can
         # change it
         whole = keep_y.zero? && keep_x.zero? && keep_rows == FFI.ncplane_dim_y(ptr) && keep_cols == FFI.ncplane_dim_x(ptr)
         lost = (keep_rows.zero? || whole) ? [] : pooled_before_resize(ptr)
-        # fb after the read of the framebuffer, right before the C call: a trap handler that resizes the plane during
-        # the read changes the address, and with fb read earlier a rejected first step would look successful
-        st = two_steps && internals(ptr)
-        fb = st && st[:fb].address
-        rc = keeping_base_cell(keep_rows.zero?) do
-          FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
-        end
-        st = two_steps && internals(ptr)
-        # after a failed malloc (notcurses.c:921) the first step has not touched the plane (same fb): no second step
-        if two_steps && !(fb && st && st[:fb].address == fb)
-          # the C function writes the new framebuffer in logical order but leaves logrow as it was (bug of ICH-214): on
-          # a plane that has already scrolled the second step would read the wrong rows and lose one of them
-          st[:logrow] = 0 if st
-          # the second step loses the extra rows, where a callback of the first step may have written
-          lost |= pooled_before_resize(ptr)
-          rc |= FFI.ncplane_resize(ptr, extra, 0, rows, cols, 0, 0, rows, cols)
+        if two_steps
+          # after the read of the framebuffer (pooled_before_resize), because rewriting_rows reads its address: a trap
+          # handler that resizes the plane during the read would make a rejected first step look successful
+          rc, applied = rewriting_rows(ptr, early: true) do
+            FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
+          end
+          if applied
+            # A callback of the first step can have changed the size (ICH-793): the second step starts from the current
+            # one, or the C code would reject the region. It removes the extra rows that are left at the top; the
+            # offset makes up for the missing ones in the position. skip is at least 1: the C code never ignores the
+            # resize (notcurses.c:870-873)
+            tall, wide = dims
+            # with a :maximize resize the C code can have cut a wide glyph on the edge that now goes inside the plane
+            settle_cut_glyphs!(ptr) if wide < cols
+            skip = [extra, tall].min
+            left = [rows, tall - skip].min
+            # the second step loses the extra rows, where a callback of the first step may have written
+            lost |= pooled_before_resize(ptr) unless left.zero?
+            rc |= keeping_base_cell(left.zero?) do
+              back, applied = rewriting_rows(ptr, early: true) do
+                FFI.ncplane_resize(ptr, skip, 0, left, left.zero? ? 0 : [cols, wide].min, extra - skip, 0, rows, cols)
+              end
+              # a resize that keeps nothing empties the pool (notcurses.c:956-960), but not if its malloc fails (921)
+              lost = [] if left.zero? && applied
+              back
+            end
+          end
+        else
+          rc = keeping_base_cell(keep_rows.zero?) do
+            FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off, x_off, rows, cols)
+          end
         end
         release_unused!(ptr, lost)
         clear_cut_glyphs!(ptr, force: true) # with keep_x > 0 the content moves even when the size does not change
@@ -971,6 +1012,7 @@ module Notcurses
     # @return [self]
     # @raise [PlaneError] if the resize fails, if the plane is being rotated
     #   (see {#rotate_cw}) or if a native callback of a child fails
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def resize_maximize
       Guard.run do
@@ -1698,6 +1740,8 @@ module Notcurses
     # @raise [TypeError] if child is not a Plane
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback (render of the
+    #   stdplane, growth with autogrow)
     # @raise [ClosedError] if one of the planes is closed
     def scrollup_child(child)
       Guard.run do
@@ -1761,12 +1805,13 @@ module Notcurses
     # @raise [PlaneError] if the rotation is not possible (also on the
     #   stdplane), if the plane is already being rotated, or if a resize
     #   callback touches it (the plane stays resized and empty)
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def rotate_cw
       Guard.run do
         ptr = to_ptr
         rc = @context.rotate_plane!(ptr.address, "Plane#rotate_cw") do
-          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_cw(ptr) } }
+          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_cw(ptr) }.first }
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_rotate_cw")
@@ -1781,12 +1826,13 @@ module Notcurses
     # @raise [PlaneError] if the rotation is not possible, if the plane is
     #   already being rotated or if a resize callback touches it (the plane
     #   stays resized and empty)
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def rotate_ccw
       Guard.run do
         ptr = to_ptr
         rc = @context.rotate_plane!(ptr.address, "Plane#rotate_ccw") do
-          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_ccw(ptr) } }
+          keeping_base_cell { rewriting_rows(ptr) { FFI.ncplane_rotate_ccw(ptr) }.first }
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_rotate_ccw")
@@ -3654,21 +3700,34 @@ module Notcurses
     # callback does not enter straighten_rows! again, and a scroll done by the callback stays (review of PR #57).
     # Without early (the rotation, which writes the cells after the callbacks of its resize) logrow goes to 0 only after
     # the call.
-    # @return [Integer] the return value of the block
+    #
+    # The second value says whether the C function has applied the resize. After the callbacks the address of the
+    # framebuffer proves nothing: a callback can put the plane back to its previous size, and glibc can give back the
+    # address just freed (ICH-793). A Ruby callback of a child of ptr that has started is the proof, because the C code
+    # calls the callbacks only after a successful resize. For the callback of another plane the address decides. It is
+    # different if the C code has resized ptr, for example before the callback of a grandchild, because the new
+    # framebuffer is allocated before the old one is freed (notcurses.c:919, 1008; no caller with early keeps the full
+    # width from row 0 with the same columns, so the C code never takes the realloc branch of notcurses.c:902-917). It
+    # is the same if a trap handler has resized the other plane before the C call. Without the private fields a failure
+    # cannot be told from the -1 of a native callback, and the resize counts as applied.
+    # Known limit: a callback set with Notcurses::FFI does not go through ruby_resize_function. If it resizes the plane,
+    # glibc gives the old address back and no Ruby callback of a child starts, only a return value of 0 shows that the
+    # resize is applied.
+    # @return [Array(Integer, Boolean)] the return value of the block and whether the C function has applied the resize
     def rewriting_rows(ptr, early: false)
       st = internals(ptr)
       fb = st && st[:fb].address
-      zeroed = false
-      zero = lambda do |_done|
-        next if zeroed
+      applied = false
+      zero = lambda do |resized|
+        next if applied || (resized != ptr.address && st && st[:fb].address == fb)
 
-        st[:logrow] = 0
-        zeroed = true
+        st[:logrow] = 0 if st
+        applied = true
       end
-      @context.base_restores << zero if early && st
+      @context.base_restores << zero if early
       rc = yield
-      st[:logrow] = 0 if st && !zeroed && (rc.zero? || st[:fb].address != fb)
-      rc
+      zero.call(rc.zero? ? ptr.address : nil)
+      [rc, applied]
     ensure
       @context.base_restores.delete(zero)
     end
@@ -3695,20 +3754,20 @@ module Notcurses
       rows, cols = dims
       wider = [rows, cols + 1]
       settle_cut_glyphs!(ptr)
-      fb = st[:fb].address
-      rc = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
-      Util.check!(rc, PlaneError, "ncplane_resize") if st[:fb].address == fb # malloc failed: the plane has not changed
+      rc, applied = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
+      unless applied # malloc failed: the plane has not changed
+        @context.raise_callback_errors!
+        Util.check!(rc, PlaneError, "ncplane_resize")
+      end
       if dims == wider
         cursor = [st[:y], st[:x]]
         # the resize that removes the extra column releases the EGCs of the lost cells only on row 0
         # (notcurses.c:998-1000: it starts from the index in the new framebuffer): those that a callback has written on
         # the other rows would stay in the egcpool. The C code releases them first, by clearing the column
         Util.check!(FFI.ncplane_erase_region(ptr, 0, cols, rows, 1), PlaneError, "ncplane_erase_region")
-        back = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
+        back, applied = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols) }
         rc |= back
-        # after a failed malloc the C function returns -1 and does not touch the plane. The width alone is not enough: a
-        # callback may have widened the plane again after a successful resize
-        if back != 0 && dims == wider
+        unless applied # malloc failed: the C function has not touched the plane
           @context.raise_callback_errors!
           raise PlaneError, "ncplane_resize failed: the plane, which has scrolled, is left with one extra column " \
                             "(#{wider.join("x")})"
@@ -3728,11 +3787,11 @@ module Notcurses
     # SIGSEGV (ICH-489). With an EGC of more than 4 bytes, which is in the pool, the base cell becomes a space character
     # during the call. The wrapper writes the space character in the private field without releasing the EGC: the C code
     # cannot use its room in the pool, and without room the base would never come back (ICH-531). If the C function has
-    # not done the resize (same framebuffer: rejected rotation, failed malloc), the base comes back with its own bytes;
-    # if it has, with ncplane_set_base in the emptied pool, before the first Ruby resize callback
-    # (ruby_resize_function), which can fill the pool, or after the call. A base changed in the meantime by a callback
-    # or by a trap wins. With active false (a resize that keeps cells, and so the pool) or without internals the block
-    # runs with nothing else around it.
+    # not done the resize (same framebuffer, with the EGC still in the pool: rejected rotation, failed malloc), the base
+    # comes back with its own bytes; if it has, with ncplane_set_base in the emptied pool, before the first Ruby resize
+    # callback (ruby_resize_function), which can fill the pool, or after the call. A base changed in the meantime by a
+    # callback or by a trap wins. With active false (a resize that keeps cells, and so the pool) or without internals
+    # the block runs with nothing else around it.
     def keeping_base_cell(active = true)
       Guard.run do
         ptr = to_ptr
@@ -3742,15 +3801,23 @@ module Notcurses
         cell = st[:basecell]
         saved = cell.to_ptr.read_bytes(CELL_BYTES)
         egc = FFI.nccell_extended_gcluster(ptr, cell)
+        offset = cell[:gcluster] & 0xffffff
         fb = st[:fb].address
         # gcluster " " (htole), width 1, same styles and channels; prepared beforehand: a single write
         temporary = space_bytes(saved)
         # only once: after the restore a callback can set a base equal to the temporary space character
         restored = false
-        restore = lambda do |done|
+        restore = lambda do |resized, done = false|
           next if restored || cell.to_ptr.read_bytes(CELL_BYTES) != temporary
 
-          if st[:fb].address != fb
+          # The address alone is not enough: a callback set with Notcurses::FFI does not run this restore, and can put
+          # the plane back to its previous size, where glibc can give the old address back (ICH-793). The callback of a
+          # child of ptr shows that the C code has emptied the pool. The pool itself counts only after the call: before
+          # it a trap handler can have erased the plane, and the C code empties the pool again
+          pool = st[:pool]
+          kept = !pool.null? && offset + egc.bytesize < st[:poolsize] &&
+            pool.get_bytes(offset, egc.bytesize + 1) == "#{egc}\0" # with the NUL: a longer EGC can start like egc
+          if resized == ptr.address || st[:fb].address != fb || (done && !kept)
             Util.check!(FFI.ncplane_set_base(ptr, egc, cell[:stylemask], cell[:channels]), PlaneError, "ncplane_set_base")
             restored = true
           elsif done
@@ -3763,7 +3830,7 @@ module Notcurses
           yield
         ensure
           @context.base_restores.delete(restore)
-          restore.call(true) unless closed?
+          restore.call(nil, true) unless closed?
         end
       end
     end
