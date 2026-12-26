@@ -1407,10 +1407,14 @@ RSpec.describe Notcurses::Plane do
       end
 
       # The wrapper does not see a callback set with the FFI layer. After it has put the plane back to its previous size
-      # the framebuffer can have its previous address, but the pool has been emptied (ICH-793). The script makes the
-      # wrapper read that address, whatever address the C library has given.
-      {0 => "succeeds", -1 => "fails"}.each do |rc, outcome|
-        it "a callback set with Notcurses::FFI that puts the size back and #{outcome}: the base stays (before: SIGSEGV)" do
+      # the framebuffer can have its previous address, but the pool has been emptied (ICH-793), and the callback can have
+      # filled it again. The script makes the wrapper read that address, whatever address the C library has given.
+      {
+        "leaves the pool empty" => [0, "", "SIGSEGV"],
+        "fails" => [-1, "", "SIGSEGV"],
+        "fills the pool" => [0, "Notcurses::FFI.ncplane_putstr_yx(pl.to_ptr, 0, 0, 'e\u0301\u0302' * 8)", "empty base"]
+      }.each do |title, (rc, write, before)|
+        it "a callback set with Notcurses::FFI that puts the size back and #{title}: the base stays (before: #{before})" do
           script = <<~RUBY
             require 'notcurses'
             Process.setrlimit(:CORE, 0)
@@ -1428,6 +1432,7 @@ RSpec.describe Notcurses::Plane do
               before = pl.send(:internals, pl.to_ptr)[:fb].address
               callback = FFI::Function.new(:int, [:pointer]) do |_|
                 Notcurses::FFI.ncplane_resize_simple(pl.to_ptr, 3, 8)
+                #{write}
                 ADDRESS.replace([before])
                 #{rc}
               end
