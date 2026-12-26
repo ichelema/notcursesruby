@@ -3683,7 +3683,7 @@ module Notcurses
       fb = st && st[:fb].address
       applied = false
       zero = lambda do |done|
-        next if applied || !(done || st.nil? || st[:fb].address != fb)
+        next if applied || (!done && st && st[:fb].address == fb)
 
         st[:logrow] = 0 if st
         applied = true
