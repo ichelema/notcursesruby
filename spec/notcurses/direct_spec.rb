@@ -877,6 +877,14 @@ RSpec.describe Notcurses::Direct do
         expect(written { expect(d.putegc("x\u0600hello")).to eq([1, 1]) }).to eq("x")
       end
 
+      # Review of PR #116: the first piece of notcurses can have more than one grapheme of Ruby, in artificial Hangul
+      # sequences and, on Ruby 3.1-3.4, with a mark that Ruby does not know (U+0897). A ZWJ in it joined the rest.
+      it "putegc stops after a ZWJ also when it is past the first grapheme of Ruby (ICH-795)" do
+        ["\uAC00\u11A8\u1161\u200D", "a\u0897\u200D"].each do |piece|
+          expect(written { expect(d.putegc("#{piece}abc")[1]).to eq(piece.bytesize) }).to eq(piece)
+        end
+      end
+
       it "print_aligned aligns the text on row y and returns the columns (on the output, not on stdout)" do
         expect(written { expect(d.print_aligned("ciao", y: 2, align: :right)).to eq(4) }).to eq("\e[3;77Hciao")
         expect(written { d.print_aligned("ciao", y: 2, align: :center) }).to eq("\e[3;39Hciao")

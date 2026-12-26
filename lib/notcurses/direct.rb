@@ -778,7 +778,8 @@ module Notcurses
     # as U+0600) or a leading Hangul jamo (U+1100-115F, U+A960-A97C) the C
     # function joins the rest of the text to the same EGC and writes it; if the
     # first grapheme cluster has one of these characters, the wrapper passes
-    # only that cluster to the C function.
+    # only that cluster to the C function, otherwise the text up to the first
+    # grapheme cluster with a ZWJ.
     #
     # @param text [String] UTF-8 text; "" writes nothing
     # @param channels [Channels, Integer] as in {#putstr}
@@ -792,9 +793,14 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         s = Util.string!(text, "text")
-        # only the first grapheme and not Util.joined_segments: a loop on the rest of a text would split it at each call
+        # not Util.joined_segments, which splits the whole text: a loop on the rest of a text would do it at each call
         first = s[/\A\X/]
-        s = first if first&.match?(Util::JOINS_REST)
+        if first&.match?(Util::JOINS_REST)
+          s = first
+        elsif s.include?("\u200D")
+          # the first piece of the C code can go past the first grapheme of Ruby, and a ZWJ in it joins the rest
+          s = s.each_grapheme_cluster.slice_after { |g| g.include?("\u200D") }.first.join
+        end
         chans = Args.channels(channels, "channels")
         sbytes = ::FFI::MemoryPointer.new(:int)
         sbytes.write_int(-1)
