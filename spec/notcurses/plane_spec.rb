@@ -2375,6 +2375,18 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
+        # not scrolled: the callback runs in the first of the two steps of resize_region, not in straighten_rows!
+        it "resize_region in two steps does its work and raises the exception of the callback" do
+          with_parent(rows: 3, cols: 8) do |p|
+            %w[abcdefgh ijklmnop qrstuvwx].each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+            p.create_child(rows: 1, cols: 1, resize: put_back(p))
+            expect { p.resize_region(rows: 3, cols: 6, keep_x: 2, keep_rows: 3, keep_cols: 6) }
+              .to raise_error(ArgumentError, "from the callback")
+            expect([p.dims, p.yx, rows_of(p)]).to eq([[3, 6], [3, 6], %w[cdefgh klmnop ......]])
+            expect(nc.callback_errors).to eq([])
+          end
+        end
+
         it "resize_marginalized does its work and raises the exception of the callback (before: a false PlaneError)" do
           with_parent(rows: 6, cols: 8) do |parent|
             p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
