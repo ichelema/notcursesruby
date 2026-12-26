@@ -946,7 +946,7 @@ module Notcurses
             # one, or the C code would reject the region. It removes the extra rows that are left at the top; the
             # offset makes up for the missing ones in the position. skip is at least 1: the C code never ignores the
             # resize (notcurses.c:870-873)
-            tall, wide = FFI.ncplane_dim_y(ptr), FFI.ncplane_dim_x(ptr)
+            tall, wide = dims
             skip = [extra, tall].min
             left = [rows, tall - skip].min
             # the second step loses the extra rows, where a callback of the first step may have written; if it keeps
@@ -960,7 +960,7 @@ module Notcurses
           end
         else
           rc = keeping_base_cell(keep_rows.zero?) do
-            FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off - extra, x_off, rows + extra, cols)
+            FFI.ncplane_resize(ptr, keep_y, keep_x, keep_rows, keep_cols, y_off, x_off, rows, cols)
           end
         end
         release_unused!(ptr, lost)
