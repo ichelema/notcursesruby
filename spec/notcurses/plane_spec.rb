@@ -2603,6 +2603,28 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
+        # No child of the plane has a Ruby callback: the wrapper takes the applied resize for a failed one (limit in the
+        # YARD of Plane), but the exception must not stay pending until a later call.
+        it "a callback set with Notcurses::FFI does it and the one of a grandchild raises: that exception comes out at once" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            child.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
+            address = framebuffer_address(p)
+            done = false
+            callback = ::FFI::Function.new(:int, [:pointer]) do |ptr|
+              next 0 if done
+
+              done = true
+              fix_framebuffer_address(address)
+              Notcurses::FFI.ncplane_resize_simple(p.to_ptr, 4, 6)
+              Notcurses::FFI.ncplane_resize_simple(ptr, 2, 2)
+            end
+            Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+            expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
+            expect([done, nc.callback_errors]).to eq([true, []])
+          end
+        end
+
         it "a callback that widens the plane again in the second resize and raises: the resize is applied (before: 4x7)" do
           scrolled do |p|
             sizes = []

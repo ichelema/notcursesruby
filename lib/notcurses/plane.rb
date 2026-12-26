@@ -55,13 +55,14 @@ module Notcurses
   # {#resize_region} with keep_x > 0), it can take an applied resize for a
   # failed one, if that callback resizes the plane, to its previous size or to
   # another one, and that callback or the one of another child then fails. The
-  # method then stops and raises PlaneError: the plane keeps the size that the
-  # callback has given it, and {#resize_region} can leave it too high by the
-  # extra rows. This does not happen if a child of the plane has a callback set
-  # with resize: or {#set_resize_callback}, except :realign, which is a C
-  # function. During a rotation ({#rotate_cw}, {#rotate_ccw}) a callback set
-  # with {Notcurses::FFI} must not give the plane another size: the check of the
-  # wrapper does not stop it, and the C code can write past the framebuffer.
+  # method then stops and raises PlaneError, or the exception of the Ruby
+  # callback that has failed (for example of a grandchild): the plane keeps the
+  # size that the callback has given it, and {#resize_region} can leave it too
+  # high by the extra rows. This does not happen if a child of the plane has a
+  # callback set with resize: or {#set_resize_callback}, except :realign, which
+  # is a C function. During a rotation ({#rotate_cw}, {#rotate_ccw}) a callback
+  # set with {Notcurses::FFI} must not give the plane another size: the check of
+  # the wrapper does not stop it, and the C code can write past the framebuffer.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
@@ -3754,7 +3755,10 @@ module Notcurses
       wider = [rows, cols + 1]
       settle_cut_glyphs!(ptr)
       rc, applied = rewriting_rows(ptr, early: true) { FFI.ncplane_resize(ptr, 0, 0, rows, cols, 0, 0, rows, cols + 1) }
-      Util.check!(rc, PlaneError, "ncplane_resize") unless applied # malloc failed: the plane has not changed
+      unless applied # malloc failed: the plane has not changed
+        @context.raise_callback_errors!
+        Util.check!(rc, PlaneError, "ncplane_resize")
+      end
       if dims == wider
         cursor = [st[:y], st[:x]]
         # the resize that removes the extra column releases the EGCs of the lost cells only on row 0
