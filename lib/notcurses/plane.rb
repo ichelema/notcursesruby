@@ -644,7 +644,9 @@ module Notcurses
     # the C code has just rewritten after a scroll (rewriting_rows, ICH-214).
     # Each entry receives the address of the plane that the C code has resized:
     # the parent, because it calls the callbacks of the children of that plane
-    # (notcurses.c:807-815).
+    # (notcurses.c:807-815). It receives nil for a root plane, which is its own
+    # parent: the C code calls its callback when the size of the pile changes,
+    # without a resize of the plane (render.c:110-114).
     # @api private
     # @return [::FFI::Function]
     def self.ruby_resize_function(context, callable)
@@ -652,7 +654,8 @@ module Notcurses
       ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
         Util.guard(box, -1) do
           context.callback_scope do
-            resized = FFI.ncplane_parent(plane_ptr).address
+            parent = FFI.ncplane_parent(plane_ptr)
+            resized = parent.address unless parent == plane_ptr
             context.base_restores.each { |restore| restore.call(resized) }
             callable.call(context.plane_for(plane_ptr))
           end

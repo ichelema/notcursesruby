@@ -295,7 +295,8 @@ module Notcurses
 
     # Restores of the base cell in progress (Plane#keeping_base_cell) and resets
     # of logrow to zero (Plane#rewriting_rows), to run before each Ruby resize
-    # callback, with the address of the plane that the C code has resized.
+    # callback, with the address of the plane that the C code has resized, or
+    # nil for the callback of a root plane.
     # @return [Array<Proc>]
     # @api private
     attr_reader :base_restores

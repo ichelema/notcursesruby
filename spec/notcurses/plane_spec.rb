@@ -1590,6 +1590,39 @@ RSpec.describe Notcurses::Plane do
         expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
       end
 
+      # The C code calls the callback of a root plane when the size of the pile changes, without a resize of the plane
+      # (render.c:110-114). With margins the first render of a pile changes its size (ICH-793).
+      ["resize_region(rows: 5, cols: 9)", "rotate_cw"].each do |call|
+        it "a trap handler that renders the pile of a root plane before the C call of #{call}: the base stays (no SIGSEGV)" do
+          script = <<~RUBY
+            require 'notcurses'
+            Process.setrlimit(:CORE, 0)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true, margins: [1, 1, 1, 1]) do |nc|
+              called = 0
+              root = nc.create_pile(rows: 3, cols: 8, resize: ->(_) { called += 1 })
+              root.set_base(egc: '👍🏽', styles: :bold)
+              want = root.base
+              trap('USR1') { root.render_pile(rasterize: false) }
+              # the provisional base is the first write_bytes
+              fired = false
+              trace = TracePoint.new(:c_return) do |tp|
+                next if fired || tp.method_id != :write_bytes
+
+                fired = true
+                Process.kill('USR1', Process.pid)
+              end
+              trace.enable { root.#{call} }
+              abort "callback: \#{called}" unless called == 1
+              abort "base: \#{root.base.inspect}" unless root.base == want
+              root.close
+            end
+            puts 'ok'
+          RUBY
+          expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+        end
+      end
+
       # ICH-531: the provisional base released the EGC of the base from the pool before the C call, which could use that
       # space; after the call set_base found no room (limit of 16 MiB) and the base was lost.
       %w[rotate_cw rotate_ccw].each do |name|
@@ -2603,6 +2636,34 @@ RSpec.describe Notcurses::Plane do
           expect([armed, called]).to eq([false, 1])
           expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
         end
+      end
+
+      # The C code calls the callback of a root plane without a resize of the plane (render.c:110-114, ICH-793).
+      it "a handler that renders the pile of a root plane before the first resize does not change the order of the rows" do
+        script = <<~'RUBY'
+          require 'notcurses'
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true, margins: [1, 1, 1, 1]) do |nc|
+            called = 0
+            root = nc.create_pile(rows: 4, cols: 6, vscroll: true, resize: ->(_) { called += 1 })
+            %w[aaaaaa bbbbbb cccccc dddddd].each_with_index { |line, y| root.putstr(line, y: y, x: 0) }
+            root.putstr("\neeeeee")
+            armed = true
+            trace = TracePoint.new(:c_call) do |tp|
+              next unless armed && tp.method_id == :ncplane_resize
+
+              armed = false
+              root.render_pile(rasterize: false)
+            end
+            trace.enable { root.resize(5, 6) }
+            abort "callback: #{called}" unless called == 1
+            rows = Array.new(4) { |y| root.contents(y: y, rows: 1) }
+            abort "rows: #{rows}" unless rows == %w[bbbbbb cccccc dddddd eeeeee]
+            root.close
+          end
+          puts 'ok'
+        RUBY
+        expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
       end
 
       # rule 23: a resize callback that changes the plane during the two resizes
