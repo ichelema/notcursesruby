@@ -49,6 +49,16 @@ module Notcurses
   # fails (out of memory), the plane is left with one extra column and the
   # method raises PlaneError.
   #
+  # Resize callbacks set with {Notcurses::FFI}. The wrapper does not see a
+  # callback that +ncplane_set_resizecb+ sets directly on a child. If that
+  # callback puts the plane back to its previous size and returns -1, the
+  # wrapper can take the first C resize for a failed one, when a method does
+  # more than one: on a plane that has scrolled and in {#resize_region} with
+  # keep_x > 0. The method then raises PlaneError and the plane keeps the
+  # previous size; {#resize_region} can also leave it too high by the extra
+  # rows. A callback set with resize: or {#set_resize_callback} does not have
+  # this limit.
+  #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
   # resize of the stdplane when the terminal changes size, the resize of a child
@@ -3681,6 +3691,8 @@ module Notcurses
     # width from row 0 with the same columns, so the C code never takes the realloc branch of notcurses.c:902-917): with
     # the same address the callback belongs to another plane, resized by a trap handler before the C call. Without the
     # private fields a failure cannot be told from the -1 of a native callback, and the resize counts as applied.
+    # Known limit: a callback set with Notcurses::FFI does not go through ruby_resize_function, so for that one only the
+    # address after the call counts.
     # @return [Array(Integer, Boolean)] the return value of the block and whether the C function has applied the resize
     def rewriting_rows(ptr, early: false)
       st = internals(ptr)
