@@ -885,6 +885,15 @@ RSpec.describe Notcurses::Direct do
         end
       end
 
+      # Targeted review of PR #116: each call split the text up to the ZWJ, and a loop on the rest was quadratic.
+      it "putegc does not split the text up to a ZWJ that the first piece cannot reach (ICH-795)" do
+        text = "#{"a" * 4_000}b\u200D"
+        d.putegc(text)
+        before = GC.stat(:total_allocated_objects)
+        expect(d.putegc(text)).to eq([1, 1])
+        expect(GC.stat(:total_allocated_objects) - before).to be < 1_000 # before the fix one or more per letter
+      end
+
       it "print_aligned aligns the text on row y and returns the columns (on the output, not on stdout)" do
         expect(written { expect(d.print_aligned("ciao", y: 2, align: :right)).to eq(4) }).to eq("\e[3;77Hciao")
         expect(written { d.print_aligned("ciao", y: 2, align: :center) }).to eq("\e[3;39Hciao")
