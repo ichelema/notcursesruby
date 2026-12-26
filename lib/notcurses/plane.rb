@@ -4843,7 +4843,9 @@ module Notcurses
       # a single grapheme, for example a 6 MB EGC: without copying it and without searching it (ICH-683)
       return [[graphemes.first, true]] if graphemes.size == 1
 
-      joins = str.match?(Util::JOINS_REST) # one search in place of one per grapheme for most of the texts
+      # one search in place of one per grapheme, but not on a long text, which can have a grapheme of megabytes: there
+      # only the graphemes of at most 4 bytes are searched, because a longer one is already a segment of its own
+      joins = str.bytesize >= SPARE_BYTES || str.match?(Util::JOINS_REST)
       segments = []
       seg = +""
       count = 0
@@ -4858,7 +4860,7 @@ module Notcurses
         seg << g
         count += 1
         prev_long = long
-        next unless joins && g.match?(Util::JOINS_REST)
+        next if long || !joins || !g.match?(Util::JOINS_REST)
 
         segments << [seg, count == 1]
         seg = +""

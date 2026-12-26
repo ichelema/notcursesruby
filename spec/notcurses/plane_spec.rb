@@ -3666,6 +3666,14 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Review of PR #116: a long text is not searched as a whole, only its short graphemes are.
+      it "putstr splits also a text of more than 8 KiB" do
+        with_parent(rows: 1, cols: 9_000) do |p|
+          expect(p.putstr("\u0600#{"a" * 9_000}", y: 0, x: 0)).to eq(9_000)
+          expect([p.at(y: 0, x: 0).egc, p.at(y: 0, x: 8_999).egc]).to eq(["\u0600a", "a"])
+        end
+      end
+
       it "puttext wraps where the write needs it" do
         nfd = "가나다라마바사".unicode_normalize(:nfd) # 7 syllables, 14 columns
         with_parent(rows: 3, cols: 10) do |p|
