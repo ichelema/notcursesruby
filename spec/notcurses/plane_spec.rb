@@ -3623,15 +3623,6 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
-      def egcs(plane, text)
-        x = 0
-        text.grapheme_clusters.map do |g|
-          egc = plane.at(y: 0, x: x).egc
-          x += Notcurses.strwidth(g)
-          egc
-        end
-      end
-
       it "putstr writes the text after a Prepend in cells of its own" do
         with_parent(rows: 2, cols: 14) do |p|
           expect(p.putstr("ab\u0600hello world", y: 0, x: 0)).to eq(13)
@@ -3666,7 +3657,11 @@ RSpec.describe Notcurses::Plane do
             expect(char).to match(Notcurses::Util::JOINS_REST), label
             text = "#{char}hello"
             expect([p.putstr(text, y: 0, x: 0), p.cursor[1]]).to eq([Notcurses.strwidth(text)] * 2), label
-            expect(egcs(p, text)).to eq(text.grapheme_clusters), label
+            x = 0
+            text.each_grapheme_cluster do |g|
+              expect(p.at(y: 0, x: x).egc).to eq(g), label
+              x += Notcurses.strwidth(g)
+            end
           end
         end
       end
