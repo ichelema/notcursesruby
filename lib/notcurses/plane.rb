@@ -3797,10 +3797,11 @@ module Notcurses
           next if restored || cell.to_ptr.read_bytes(CELL_BYTES) != temporary
 
           # The address alone is not enough: a callback set with Notcurses::FFI does not run this restore, and can put
-          # the plane back to its previous size, where glibc can give the old address back (ICH-793)
+          # the plane back to its previous size, where glibc can give the old address back (ICH-793). The pool counts
+          # only after the call: before it a trap handler can have erased the plane, and the C code empties the pool again
           pool = st[:pool]
           kept = !pool.null? && offset + egc.bytesize < st[:poolsize] && pool.get_bytes(offset, egc.bytesize) == egc
-          if st[:fb].address != fb || !kept
+          if st[:fb].address != fb || (done && !kept)
             Util.check!(FFI.ncplane_set_base(ptr, egc, cell[:stylemask], cell[:channels]), PlaneError, "ncplane_set_base")
             restored = true
           elsif done

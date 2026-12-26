@@ -1507,6 +1507,42 @@ RSpec.describe Notcurses::Plane do
         expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
       end
 
+      # Before the C call the erase empties the pool, and the callback of the other plane runs the restores of the base
+      # (ruby_resize_function): a base put back at that time goes into the pool that the C call empties (ICH-793).
+      it "a trap handler that erases the plane and resizes another one before the C call: the base stays (no SIGSEGV)" do
+        script = <<~RUBY
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 3, cols: 8)
+            pl.set_base(egc: '👍🏽', styles: :bold)
+            want = pl.base
+            other = nc.stdplane.create_child(rows: 2, cols: 2)
+            called = 0
+            other.create_child(rows: 1, cols: 1, resize: ->(_) { called += 1 })
+            trap('USR1') do
+              pl.erase
+              other.resize(3, 3)
+            end
+            # the provisional base is the first write_bytes
+            fired = false
+            trace = TracePoint.new(:c_return) do |tp|
+              next if fired || tp.method_id != :write_bytes
+
+              fired = true
+              Process.kill('USR1', Process.pid)
+            end
+            trace.enable { pl.resize_region(rows: 3, cols: 5) }
+            abort "callback: \#{called}" unless called == 1
+            abort "base: \#{pl.base.inspect}" unless pl.base == want
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+      end
+
       # ICH-531: the provisional base released the EGC of the base from the pool before the C call, which could use that
       # space; after the call set_base found no room (limit of 16 MiB) and the base was lost.
       %w[rotate_cw rotate_ccw].each do |name|
