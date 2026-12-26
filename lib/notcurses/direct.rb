@@ -85,6 +85,16 @@ module Notcurses
     # buffer of a terminal with glibc: a longer text does not stay in it anyway.
     LONG_WRITE = 1024
 
+    # A text with a ZWJ that the first piece of the C code can reach past the
+    # first grapheme cluster of Ruby: between the two there are only characters
+    # that the C code can join to the first one (egcpool.h:123), that is, marks,
+    # Hangul vowels and final consonants, and codepoints that Ruby does not know
+    # (libunistring can know them as marks). The search stops at the first other
+    # character.
+    REACHABLE_ZWJ = /\A\X (?> \p{Grapheme_Cluster_Break=Extend} | \p{Grapheme_Cluster_Break=SpacingMark}
+                            | \p{Grapheme_Cluster_Break=V} | \p{Grapheme_Cluster_Break=T} | \p{Cn} )* \u200D/x
+    private_constant :REACHABLE_ZWJ
+
     # Validation of the arguments shared by Direct, Image and Frame.
     # @api private
     module Args
@@ -774,9 +784,13 @@ module Notcurses
     # text with the colors of channels (+ncdirect_putegc+); the rest of text is
     # ignored.
     #
-    # 3.0.18 bug, worked around: after a ZWJ (U+200D) the C function joins all
-    # the rest of the text to the same EGC and writes it; the wrapper passes to
-    # the C function the text only up to the first grapheme cluster with a ZWJ.
+    # 3.0.18 bug, worked around: after a ZWJ (U+200D), a Prepend character (such
+    # as U+0600) or a leading Hangul jamo (U+1100-115F, U+A960-A97C) the C
+    # function joins the rest of the text to the same EGC and writes it; if the
+    # first grapheme cluster has one of these characters, the wrapper passes
+    # only that cluster to the C function. The first EGC of the C function can
+    # go past that cluster, and if it reaches a ZWJ the wrapper passes the text
+    # up to the cluster with the ZWJ.
     #
     # @param text [String] UTF-8 text; "" writes nothing
     # @param channels [Channels, Integer] as in {#putstr}
@@ -789,7 +803,14 @@ module Notcurses
     def putegc(text, channels: 0)
       Guard.run do
         ptr = to_ptr
-        s = Util.zwj_segments(Util.string!(text, "text")).first
+        s = Util.string!(text, "text")
+        # not Util.joined_segments, which splits the whole text: a loop on the rest of a text would do it at each call
+        first = s[/\A\X/]
+        if first&.match?(Util::JOINS_REST)
+          s = first
+        elsif s.match?(REACHABLE_ZWJ)
+          s = s.each_grapheme_cluster.slice_after { |g| g.include?("\u200D") }.first.join
+        end
         chans = Args.channels(channels, "channels")
         sbytes = ::FFI::MemoryPointer.new(:int)
         sbytes.write_int(-1)
@@ -816,8 +837,8 @@ module Notcurses
     # described in output: of {#initialize}.
     #
     # It measures text with {Notcurses.strwidth}, which works around the 3.0.18
-    # bug with the ZWJ (U+200D): +ncstrwidth+ would count 0 columns for all the
-    # text after a ZWJ.
+    # bug with the ZWJ (U+200D) and the Prepend characters: +ncstrwidth+ would
+    # count 0 columns for all the text after one of them.
     #
     # @param text [String] UTF-8 text without control characters (except newline
     #   and tab, counted as one column)

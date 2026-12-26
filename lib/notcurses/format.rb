@@ -179,14 +179,22 @@ module Notcurses
     # a width; "\t" and "\n" count as 1. The result depends on the locale
     # (LC_CTYPE): before a context is opened, it is that of the process.
     #
-    # 3.0.18 bug, worked around: after a ZWJ (U+200D) +ncstrwidth+ joins all the
-    # rest of the text to the same EGC and counts it as 0 columns. The wrapper
-    # measures the text split after each grapheme cluster with a ZWJ, as
-    # {Plane#putstr} writes it: "👩‍🚀abc" counts as 5 columns, not 2. The
+    # 3.0.18 bug, worked around: after a ZWJ (U+200D), a Prepend character (such
+    # as U+0600, the Arabic number sign) or a leading Hangul jamo (U+1100-115F,
+    # U+A960-A97C) +ncstrwidth+ joins the rest of the text to the same EGC and
+    # counts it as 0 columns. The wrapper measures the text split after each
+    # grapheme cluster with one of these characters, as {Plane#putstr} writes
+    # it: "👩‍🚀abc" counts as 5 columns, not 2, and "가나다" with decomposed
+    # syllables (the NFD form of the file names of macOS) as 6, not 2. The
     # grapheme clusters are those of Ruby (String#each_grapheme_cluster), which
     # follow the Unicode version of Ruby: for a ZWJ sequence that is not an
-    # emoji (for example a Devanagari conjunct) the result can change with the
+    # emoji (for example a Devanagari conjunct), or for a Prepend that Ruby does
+    # not know (for example U+0890 on Ruby 3.1), the result can change with the
     # Ruby version, like the write of {Plane#putstr}.
+    #
+    # A Prepend counts 1 column together with the character that follows it, as
+    # Kitty 0.51 draws it; Ghostty draws it in a column of its own (see
+    # {Plane#putstr}).
     #
     # An Indic conjunct ("क्ष") counts as 2 columns, as in Ghostty 1.4; Kitty
     # 0.51 draws it 1 column wide (see {break_conjuncts}).
@@ -199,7 +207,7 @@ module Notcurses
     def strwidth(text)
       str = Util.string!(text, "text")
       # the original text only for the message: Util.shown shows its bytes without calling its methods (ICH-789)
-      Util.segments_width(text, Util.zwj_segments(str))
+      Util.segments_width(text, Util.joined_segments(str))
     end
 
     # The text with U+200C (ZWNJ) after each virama that joins the next
