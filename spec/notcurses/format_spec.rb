@@ -342,23 +342,25 @@ RSpec.describe "Notcurses: formatting functions" do
     context "with a plane" do
       include_context "with a notcurses context"
 
+      # Value of a job of EventLoop#background, or its exception; :timeout after 5 seconds.
+      def background_result(job, arg)
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        result = :timeout
+        finish = lambda do |value|
+          result = value
+          ev.stop
+        end
+        ev.background(job, arg, on_error: finish, &finish)
+        ev.run
+        result
+      end
+
       # Review of PR #67: a constant that is not frozen cannot be read from a Ractor that is not the main one. The test
       # goes through EventLoop#background, the use case.
       it "works in a job of EventLoop#background (a Ractor that is not the main one), like Notcurses.strwidth" do
         texts = ["abc", [0x0915, 0x094D, 0x0937].pack("U*")]
-        ev = Notcurses::UI::EventLoop.new(nc)
-        ev.after(5) { ev.stop }
-        result = :timeout
-        on_error = lambda do |error|
-          result = error
-          ev.stop
-        end
-        ev.background(FormatSpecJobs::BreakConjuncts, texts, on_error: on_error) do |value|
-          result = value
-          ev.stop
-        end
-        ev.run
-        expect(result).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
+        expect(background_result(FormatSpecJobs::BreakConjuncts, texts)).to eq(texts.map { |text| Notcurses.break_conjuncts(text) })
       end
 
       # Review of PR #96, finding 1: the error message of Util.string! read the name of the class with Util.class_name,
@@ -369,15 +371,7 @@ RSpec.describe "Notcurses: formatting functions" do
       it "in a job of EventLoop#background a wrong argument gives the error of the contract" do
         {FormatSpecJobs::StrwidthOf => [42, TypeError, /must be String, not Integer/],
          FormatSpecJobs::BlitterNameOf => ["x", ArgumentError, /blitter = "x" is not valid/]}.each do |job, (arg, klass, text)|
-          ev = Notcurses::UI::EventLoop.new(nc)
-          ev.after(5) { ev.stop }
-          result = :timeout
-          on_error = lambda do |error|
-            result = error
-            ev.stop
-          end
-          ev.background(job, arg, on_error: on_error) { ev.stop }
-          ev.run
+          result = background_result(job, arg)
           expect(result).to be_a(klass)
           expect(result.message).to match(text)
         end
@@ -385,19 +379,7 @@ RSpec.describe "Notcurses: formatting functions" do
 
       # ICH-795: strwidth reads the list of the characters after which it splits the text, which must be shareable.
       it "in a job of EventLoop#background strwidth splits the text after a Prepend" do
-        ev = Notcurses::UI::EventLoop.new(nc)
-        ev.after(5) { ev.stop }
-        result = :timeout
-        on_error = lambda do |error|
-          result = error
-          ev.stop
-        end
-        ev.background(FormatSpecJobs::StrwidthOf, "\u0600hello", on_error: on_error) do |value|
-          result = value
-          ev.stop
-        end
-        ev.run
-        expect(result).to eq(5)
+        expect(background_result(FormatSpecJobs::StrwidthOf, "\u0600hello")).to eq(5)
       end
 
       # Review of PR #67 (rule 21): a virama that the Unicode version of Ruby does not know (U+113D0 since Unicode 16,
