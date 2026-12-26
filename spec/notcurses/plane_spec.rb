@@ -1412,10 +1412,12 @@ RSpec.describe Notcurses::Plane do
       # The script makes the wrapper read that address, whatever address the C library has given.
       {
         "leaves the pool empty" => [0, [], "SIGSEGV"],
+        "leaves the pool empty in rotate_cw" => [0, [], "SIGSEGV", "rotate_cw"],
+        "leaves the pool empty in rotate_ccw" => [0, [], "SIGSEGV", "rotate_ccw"],
         "fails" => [-1, [], "SIGSEGV"],
         "fills the pool" => [0, ["e\u0301\u0302"] * 8, "empty base"],
         "loads an EGC that starts like the base" => [0, ["👎🏽", "👍🏽\u0301"], "that EGC"]
-      }.each do |title, (rc, egcs, before)|
+      }.each do |title, (rc, egcs, before, call)|
         it "a callback set with Notcurses::FFI that puts the size back and #{title}: the base stays (before: #{before})" do
           script = <<~RUBY
             require 'notcurses'
@@ -1445,7 +1447,7 @@ RSpec.describe Notcurses::Plane do
               child = pl.create_child(rows: 1, cols: 1)
               Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
               begin
-                pl.resize_region(rows: 5, cols: 9)
+                pl.#{call || "resize_region(rows: 5, cols: 9)"}
                 abort 'no error' unless #{rc}.zero?
               rescue Notcurses::PlaneError
                 abort 'error' if #{rc}.zero?
