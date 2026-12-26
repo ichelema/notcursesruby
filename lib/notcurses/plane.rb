@@ -125,11 +125,11 @@ module Notcurses
     # (UAX #29). An EGC of more than 4 bytes, which notcurses copies into the
     # egcpool, has more than one codepoint and so contains at least one of them:
     # a text without these characters has no EGC to write separately (see
-    # {#with_glyph_kept}). {Util::JOINS_REST} adds the characters that join for
-    # notcurses and that the Unicode version of Ruby does not know (ICH-795).
-    GRAPHEME_JOINERS = /#{Util::JOINS_REST} | \p{Grapheme_Cluster_Break=Extend} | \p{Grapheme_Cluster_Break=ZWJ}
-                       | \p{Grapheme_Cluster_Break=SpacingMark} | \p{Grapheme_Cluster_Break=Prepend}
-                       | \p{Grapheme_Cluster_Break=Regional_Indicator} | \p{Grapheme_Cluster_Break=L}
+    # {#with_glyph_kept}). {Util::JOINS_REST} has the classes ZWJ, Prepend and
+    # L, also with the characters that the Unicode version of Ruby does not know
+    # (ICH-795).
+    GRAPHEME_JOINERS = /#{Util::JOINS_REST} | \p{Grapheme_Cluster_Break=Extend}
+                       | \p{Grapheme_Cluster_Break=SpacingMark} | \p{Grapheme_Cluster_Break=Regional_Indicator}
                        | \p{Grapheme_Cluster_Break=V} | \p{Grapheme_Cluster_Break=T}
                        | \p{Grapheme_Cluster_Break=LV} | \p{Grapheme_Cluster_Break=LVT}/x
     private_constant :GRAPHEME_JOINERS
