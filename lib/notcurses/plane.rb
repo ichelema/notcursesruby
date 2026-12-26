@@ -50,14 +50,16 @@ module Notcurses
   # method raises PlaneError.
   #
   # Resize callbacks set with {Notcurses::FFI}. The wrapper does not see a
-  # callback that +ncplane_set_resizecb+ sets directly on a child. If that
-  # callback puts the plane back to its previous size and returns -1, the
-  # wrapper can take the first C resize for a failed one, when a method does
-  # more than one: on a plane that has scrolled and in {#resize_region} with
-  # keep_x > 0. The method then raises PlaneError and the plane keeps the
-  # previous size; {#resize_region} can also leave it too high by the extra
-  # rows. A callback set with resize: or {#set_resize_callback} does not have
-  # this limit.
+  # callback that +ncplane_set_resizecb+ sets directly on a child. When a
+  # method does more than one C resize (on a plane that has scrolled, and in
+  # {#resize_region} with keep_x > 0), it can take an applied resize for a
+  # failed one, if that callback resizes the plane, to its previous size or to
+  # another one, and that callback or the one of another child then fails. The
+  # method raises PlaneError and stops: the plane keeps the size that the
+  # callback has given it, {#resize_region} can leave it too high by the extra
+  # rows, and the exception of a Ruby callback comes out of a later call. If
+  # the callbacks that resize the plane are set with resize: or
+  # {#set_resize_callback}, this does not happen.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
@@ -3697,8 +3699,9 @@ module Notcurses
     # width from row 0 with the same columns, so the C code never takes the realloc branch of notcurses.c:902-917): with
     # the same address the callback belongs to another plane, resized by a trap handler before the C call. Without the
     # private fields a failure cannot be told from the -1 of a native callback, and the resize counts as applied.
-    # Known limit: a callback set with Notcurses::FFI does not go through ruby_resize_function, so for that one only the
-    # address after the call counts.
+    # Known limit: a callback set with Notcurses::FFI does not go through ruby_resize_function. If it resizes the plane
+    # and glibc gives the old address back, only a return value of 0 shows that the resize is applied, even if a Ruby
+    # callback starts after it.
     # @return [Array(Integer, Boolean)] the return value of the block and whether the C function has applied the resize
     def rewriting_rows(ptr, early: false)
       st = internals(ptr)
