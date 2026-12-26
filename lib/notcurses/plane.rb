@@ -55,10 +55,13 @@ module Notcurses
   # {#resize_region} with keep_x > 0), it can take an applied resize for a
   # failed one, if that callback resizes the plane, to its previous size or to
   # another one, and that callback or the one of another child then fails. The
-  # method raises PlaneError and stops: the plane keeps the size that the
-  # callback has given it, {#resize_region} can leave it too high by the extra
-  # rows, and the exception of a Ruby callback comes out of a later call. If
-  # the callbacks that resize the plane are set with resize: or
+  # method then stops: the plane keeps the size that the callback has given it,
+  # and {#resize_region} can leave it too high by the extra rows. The method
+  # raises the exception of the Ruby callback that has failed, or PlaneError if
+  # there is none. The first of the two resizes that straighten the rows of a
+  # plane that has scrolled is different: the method always raises PlaneError,
+  # and the exception of the Ruby callback comes out of a later call. If the
+  # callbacks that resize the plane are set with resize: or
   # {#set_resize_callback}, this does not happen.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
