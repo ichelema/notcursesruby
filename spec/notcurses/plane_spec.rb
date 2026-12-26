@@ -1408,12 +1408,14 @@ RSpec.describe Notcurses::Plane do
 
       # The wrapper does not see a callback set with the FFI layer. After it has put the plane back to its previous size
       # the framebuffer can have its previous address, but the pool has been emptied (ICH-793), and the callback can have
-      # filled it again. The script makes the wrapper read that address, whatever address the C library has given.
+      # filled it again: also with a longer EGC that starts with the bytes of the base, at the offset of the base (9).
+      # The script makes the wrapper read that address, whatever address the C library has given.
       {
-        "leaves the pool empty" => [0, "", "SIGSEGV"],
-        "fails" => [-1, "", "SIGSEGV"],
-        "fills the pool" => [0, "Notcurses::FFI.ncplane_putstr_yx(pl.to_ptr, 0, 0, 'e\u0301\u0302' * 8)", "empty base"]
-      }.each do |title, (rc, write, before)|
+        "leaves the pool empty" => [0, [], "SIGSEGV"],
+        "fails" => [-1, [], "SIGSEGV"],
+        "fills the pool" => [0, ["e\u0301\u0302"] * 8, "empty base"],
+        "loads an EGC that starts like the base" => [0, ["👎🏽", "👍🏽\u0301"], "that EGC"]
+      }.each do |title, (rc, egcs, before)|
         it "a callback set with Notcurses::FFI that puts the size back and #{title}: the base stays (before: #{before})" do
           script = <<~RUBY
             require 'notcurses'
@@ -1429,10 +1431,14 @@ RSpec.describe Notcurses::Plane do
               pl = nc.stdplane.create_child(rows: 3, cols: 8)
               pl.set_base(egc: '👍🏽', styles: :bold)
               want = pl.base
-              before = pl.send(:internals, pl.to_ptr)[:fb].address
+              st = pl.send(:internals, pl.to_ptr)
+              abort "offset: \#{st[:basecell][:gcluster] & 0xffffff}" unless st[:basecell][:gcluster] & 0xffffff == 9
+              before = st[:fb].address
               callback = FFI::Function.new(:int, [:pointer]) do |_|
+                next #{rc} if ADDRESS.any?
+
                 Notcurses::FFI.ncplane_resize_simple(pl.to_ptr, 3, 8)
-                #{write}
+                #{egcs.inspect}.each { |egc| Notcurses::FFI.nccell_load(pl.to_ptr, Notcurses::FFI::NcCell.new, egc) }
                 ADDRESS.replace([before])
                 #{rc}
               end
