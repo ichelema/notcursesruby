@@ -31,6 +31,15 @@ RSpec.describe Notcurses::Plane do
     planes
   end
 
+  # From now on the wrapper reads address as the address of a framebuffer, whatever address glibc has given.
+  def fix_framebuffer_address(address)
+    allow_any_instance_of(described_class.const_get(:Internals)).to receive(:[]).and_wrap_original do |original, field|
+      original.call(field).tap { |value| allow(value).to receive(:address).and_return(address) if field == :fb }
+    end
+  end
+
+  def framebuffer_address(plane) = plane.send(:internals, plane.to_ptr)[:fb].address
+
   # Writes text at (y, x) with the raw function (the output of Plane is tested elsewhere).
   def raw_put(plane, y, x, text) = Notcurses::FFI.ncplane_putstr_yx(plane.to_ptr, y, x, text)
 
@@ -2383,20 +2392,19 @@ RSpec.describe Notcurses::Plane do
       # The wrapper took a framebuffer at the same address as before the first resize for a failed malloc. The callback of
       # a child can put the plane back to its previous size, and then glibc can give the freed address back (ICH-793).
       context "when a callback puts the plane back to its previous size (ICH-793)" do
-        # Callback that at the first call puts back the size of plane and raises. From then on the wrapper reads the
-        # address that the framebuffer had before the resize, whatever address glibc has given.
-        def put_back(plane)
-          address = plane.send(:internals, plane.to_ptr)[:fb].address
-          size = plane.dims
-          done = false
+        # Callback that in resize number nth puts back the size that plane had before that resize, and raises. From then
+        # on the wrapper reads the address that the framebuffer had before that resize.
+        def put_back(plane, nth: 1)
+          before = [framebuffer_address(plane), plane.dims]
+          calls = 0
           lambda do |_|
-            next if done
+            calls += 1
+            before = [framebuffer_address(plane), plane.dims] if calls < nth
+            next if calls != nth
 
-            done = true
+            address, size = before
             plane.resize(*size)
-            allow_any_instance_of(described_class.const_get(:Internals)).to receive(:[]).and_wrap_original do |original, field|
-              original.call(field).tap { |value| allow(value).to receive(:address).and_return(address) if field == :fb }
-            end
+            fix_framebuffer_address(address)
             raise ArgumentError, "from the callback"
           end
         end
@@ -2443,21 +2451,19 @@ RSpec.describe Notcurses::Plane do
             expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
           end
         end
-      end
 
-      it "a callback that widens the plane again in the second resize and raises: the resize is applied (before: 4x7)" do
-        scrolled do |p|
-          sizes = []
-          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
-            sizes << p.dims
-            next unless sizes.size == 2
-
-            p.resize(4, 7)
-            raise ArgumentError, "from the callback"
-          })
-          expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
-          expect(sizes.first(2)).to eq([[4, 7], [4, 6]])
-          expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+        it "a callback that widens the plane again in the second resize and raises: the resize is applied (before: 4x7)" do
+          scrolled do |p|
+            sizes = []
+            action = put_back(p, nth: 2)
+            p.create_child(rows: 1, cols: 1, resize: lambda { |child|
+              sizes << p.dims
+              action.call(child)
+            })
+            expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
+            expect(sizes.first(3)).to eq([[4, 7], [4, 6], [4, 7]])
+            expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+          end
         end
       end
 
