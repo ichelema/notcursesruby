@@ -510,6 +510,89 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # The callback of a child runs between the two steps of resize_region and can change the plane. The wrapper took a
+    # framebuffer at the same address as before for a failed first step: with the plane back to its previous size glibc can
+    # give that address back, and the second step did not run (ICH-793).
+    context "resize_region in two steps with a callback that changes the plane in the first step (ICH-793)" do
+      # Crops the first two columns of a 3x8 plane, with action(plane) in the first step only, or in both with always.
+      def cropped(action, always: false)
+        with_parent(rows: 3, cols: 8, vscroll: true) do |p|
+          %w[abcdefgh ijklmnop qrstuvwx].each_with_index { |row, y| p.putstr(row, y: y, x: 0) }
+          sizes = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            sizes << p.dims
+            raise "too many iterations" if sizes.size > 20
+
+            action.call(p) if always || sizes.size == 1
+          })
+          crop = -> { p.resize_region(rows: 3, cols: 6, keep_x: 2, keep_rows: 3, keep_cols: 6) }
+          yield p, crop
+          expect(sizes.first).to eq([4, 6]) # the callback has seen the intermediate plane
+        end
+      end
+
+      def rows_of(plane) = Array.new(plane.dims[0]) { |y| plane.contents(y: y, rows: 1) }
+
+      {
+        "puts back the previous size" => [[3, 8], ["cdefgh", "klmnop", ""]],
+        "widens the plane" => [[10, 12], %w[cdefgh klmnop stuvwx]],
+        "removes columns" => [[4, 4], %w[cdef klmn stuv]],
+        "leaves only the extra row" => [[1, 2], ["", "", ""]]
+      }.each do |title, (size, rows)|
+        it "a callback that #{title}: the plane has the requested size and position" do
+          cropped(->(p) { p.resize(*size) }) do |p, crop|
+            crop.call
+            expect([p.dims, p.yx, rows_of(p)]).to eq([[3, 6], [3, 6], rows])
+          end
+        end
+      end
+
+      it "a callback that keeps the plane at a fixed size wins in the second step, as in a resize with one step" do
+        cropped(->(p) { p.resize(3, 8) }, always: true) do |p, crop|
+          crop.call
+          expect([p.dims, p.yx, rows_of(p)]).to eq([[3, 8], [3, 6], ["cdefgh", "klmnop", ""]])
+        end
+      end
+
+      it "a callback that puts back the previous size and raises: the resize is complete and the exception comes out" do
+        action = lambda do |p|
+          p.resize(3, 8)
+          raise ArgumentError, "from the callback"
+        end
+        cropped(action) do |p, crop|
+          expect { crop.call }.to raise_error(ArgumentError, "from the callback")
+          expect([p.dims, p.yx, nc.callback_errors]).to eq([[3, 6], [3, 6], []])
+        end
+      end
+
+      # before: with one row the text of the callback was lost, with two rows the newest one was at the top
+      {1 => %w[klmnop stuvwx Z0], 2 => %w[stuvwx Z0 Z1]}.each do |lines, rows|
+        it "a callback that scrolls the plane by #{lines} in the first step: the rows stay in the visible order" do
+          scroll = ->(p) { lines.times { |i| p.putstr("\nZ#{i}", y: p.dims[0] - 1, x: 0) } }
+          cropped(scroll) do |p, crop|
+            crop.call
+            expect([p.dims, rows_of(p)]).to eq([[3, 6], rows])
+          end
+        end
+      end
+
+      # keep_x 5 with 3 columns needs two extra rows, and the callback leaves one: the second step keeps nothing, and the
+      # C code empties the pool (notcurses.c:956-960), where the EGC of the base cell is
+      it "a callback that leaves fewer rows than the extra ones: position and base cell are right" do
+        with_parent(rows: 3, cols: 8) do |p|
+          p.set_base(egc: "B\u0301\u0302")
+          sizes = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            sizes << p.dims
+            p.resize(1, 3) if sizes.size == 1
+          })
+          p.resize_region(rows: 3, cols: 3, keep_x: 5, keep_rows: 3, keep_cols: 3)
+          expect(sizes).to eq([[5, 3], [1, 3], [3, 3]])
+          expect([p.dims, p.yx, p.base.egc]).to eq([[3, 3], [3, 9], "B\u0301\u0302"])
+        end
+      end
+    end
+
     it "resize_maximize uses the size of the pile" do
       with_parent do |p|
         c = p.create_child(rows: 1, cols: 1)
@@ -2194,6 +2277,95 @@ RSpec.describe Notcurses::Plane do
           p.autogrow = true
           expect(p.resize(4, 8).dims).to eq([4, 8])
           expect(p.fade_context(&:iterations)).to be_between(1, 255) if nc.can_fade?
+        end
+      end
+
+      # The wrapper took a framebuffer at the same address as before the first resize for a failed malloc. The callback of
+      # a child can put the plane back to its previous size, and then glibc can give the freed address back (ICH-793).
+      context "when a callback puts the plane back to its previous size (ICH-793)" do
+        # Callback that at the first call puts back the size of plane and raises. From then on the wrapper reads the
+        # address that the framebuffer had before the resize, whatever address glibc has given.
+        def put_back(plane)
+          address = plane.send(:internals, plane.to_ptr)[:fb].address
+          size = plane.dims
+          done = false
+          lambda do |_|
+            next if done
+
+            done = true
+            plane.resize(*size)
+            allow_any_instance_of(described_class.const_get(:Internals)).to receive(:[]).and_wrap_original do |original, field|
+              original.call(field).tap { |value| allow(value).to receive(:address).and_return(address) if field == :fb }
+            end
+            raise ArgumentError, "from the callback"
+          end
+        end
+
+        # size nil: the size of the pile
+        {
+          "resize" => [->(p) { p.resize(5, 6) }, [5, 6]],
+          "resize_region" => [->(p) { p.resize_region(rows: 5, cols: 6, keep_rows: 4, keep_cols: 6) }, [5, 6]],
+          "resize_maximize" => [->(p) { p.resize_maximize }, nil],
+          "autogrow=" => [->(p) { p.autogrow = true }, [4, 6]]
+        }.each do |name, (call, size)|
+          it "#{name} does its work and raises the exception of the callback (before: a false PlaneError)" do
+            scrolled do |p|
+              p.create_child(rows: 1, cols: 1, resize: put_back(p))
+              expect { call.call(p) }.to raise_error(ArgumentError, "from the callback")
+              expect([p.dims, p.autogrow?]).to eq([size || nc.dims, name == "autogrow="])
+              expect(Array.new(4) { |y| p.contents(y: y, rows: 1) }).to eq(visible)
+              expect(nc.callback_errors).to eq([])
+            end
+          end
+        end
+
+        it "resize_marginalized does its work and raises the exception of the callback (before: a false PlaneError)" do
+          with_parent(rows: 6, cols: 8) do |parent|
+            p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
+            texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+            p.putstr("\n#{texts[4]}")
+            child = p.create_child(rows: 1, cols: 1)
+            parent.resize(7, 8)
+            child.set_resize_callback(callback: put_back(p))
+            expect { p.resize_marginalized }.to raise_error(ArgumentError, "from the callback")
+            expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
+          end
+        end
+      end
+
+      it "a callback that widens the plane again in the second resize and raises: the resize is applied (before: 4x7)" do
+        scrolled do |p|
+          sizes = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            sizes << p.dims
+            next unless sizes.size == 2
+
+            p.resize(4, 7)
+            raise ArgumentError, "from the callback"
+          })
+          expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
+          expect(sizes.first(2)).to eq([[4, 7], [4, 6]])
+          expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+        end
+      end
+
+      # A trap handler (here a TracePoint right before the first C resize) that resizes another plane runs the resize
+      # callback of a child of that plane: it says nothing about the resize that has not started yet.
+      it "a handler that resizes another plane before the first resize does not change the order of the rows" do
+        scrolled do |p|
+          other = p.create_child(rows: 2, cols: 2)
+          called = 0
+          other.create_child(rows: 1, cols: 1, resize: ->(_) { called += 1 })
+          armed = true
+          trace = TracePoint.new(:c_call) do |tp|
+            next unless armed && tp.method_id == :ncplane_resize
+
+            armed = false
+            other.resize(3, 3)
+          end
+          trace.enable { p.resize(5, 6) }
+          expect([armed, called]).to eq([false, 1])
+          expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
         end
       end
 

@@ -6,6 +6,22 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and `#autogrow=`, on a plane that has
+  scrolled, no longer raise a false `PlaneError` ("ncplane_resize failed (-1)") when the resize callback of a child puts
+  the plane back to its previous size and raises (ICH-793). The method did not do its work, and the exception of the
+  callback came out of the next call, for example `Context#render`; now the method completes the resize and raises that
+  exception. The resize is also complete if the callback widens the plane again by one column and raises: before, the
+  plane kept the extra column.
+- `Plane#resize_region`, when it works in two steps (with `keep_x` > 0, see its documentation), reaches the requested
+  size and position even if the resize callback of a child changes the size of the plane in the first step (ICH-793).
+  Before, with the plane back to its previous size the method could return without an error, with that size and with the
+  plane too high by the extra rows; with a smaller size it raised `PlaneError`. The rows that the callback cuts stay
+  empty.
+- `Plane#resize_region` in two steps keeps a scroll done by the resize callback of a child in the first step (ICH-793).
+  Before, a scroll of one row lost the text written by the callback, and a scroll of more rows left them out of order.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
