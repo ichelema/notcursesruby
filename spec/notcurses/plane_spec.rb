@@ -1513,6 +1513,45 @@ RSpec.describe Notcurses::Plane do
         expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
       end
 
+      # The C code calls the callback of the last child first. The address, made equal here to the previous one, does
+      # not say that the plane has been resized, but the Ruby callback belongs to one of its children (ICH-793).
+      it "a Ruby callback that runs after one set with Notcurses::FFI that puts the size back sees the base (not a space)" do
+        script = <<~RUBY
+          require 'notcurses'
+          Process.setrlimit(:CORE, 0)
+          ADDRESS = []
+          Notcurses::Plane.const_get(:Internals).prepend(Module.new do
+            def [](field)
+              super.tap { |value| (def value.address = ADDRESS.first) if field == :fb && ADDRESS.any? }
+            end
+          end)
+          Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                  drain_input: true) do |nc|
+            pl = nc.stdplane.create_child(rows: 3, cols: 8)
+            pl.set_base(egc: '👍🏽', styles: :bold)
+            want = pl.base
+            seen = []
+            pl.create_child(rows: 1, cols: 1, resize: ->(_) { seen << (pl.base == want) })
+            before = pl.send(:internals, pl.to_ptr)[:fb].address
+            callback = FFI::Function.new(:int, [:pointer]) do |_|
+              next 0 if ADDRESS.any?
+
+              ADDRESS.replace([before])
+              Notcurses::FFI.ncplane_resize_simple(pl.to_ptr, 3, 8)
+              0
+            end
+            child = pl.create_child(rows: 1, cols: 1)
+            Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+            pl.resize_region(rows: 5, cols: 9)
+            abort "seen: \#{seen}" unless seen == [true, true] # the resize done by the callback calls it too
+            abort "base: \#{pl.base.inspect}" unless pl.base == want
+            pl.close
+          end
+          puts 'ok'
+        RUBY
+        expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+      end
+
       # Before the C call the erase empties the pool, and the callback of the other plane runs the restores of the base
       # (ruby_resize_function): a base put back at that time goes into the pool that the C call empties (ICH-793).
       it "a trap handler that erases the plane and resizes another one before the C call: the base stays (no SIGSEGV)" do
@@ -2504,6 +2543,28 @@ RSpec.describe Notcurses::Plane do
             child.set_resize_callback(callback: put_back(p))
             expect { p.resize_marginalized }.to raise_error(ArgumentError, "from the callback")
             expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
+          end
+        end
+
+        # The wrapper does not see the first callback, set with the FFI layer. The Ruby callback of the other child,
+        # which runs after it, shows that the C function has applied the resize.
+        it "a callback set with Notcurses::FFI does it and a Ruby one raises: resize does its work and raises that exception" do
+          scrolled do |p|
+            p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
+            address = framebuffer_address(p)
+            done = false
+            callback = ::FFI::Function.new(:int, [:pointer]) do |_|
+              next 0 if done
+
+              done = true
+              fix_framebuffer_address(address)
+              Notcurses::FFI.ncplane_resize_simple(p.to_ptr, 4, 6)
+              0
+            end
+            child = p.create_child(rows: 1, cols: 1)
+            Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+            expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
+            expect([done, p.dims, nc.callback_errors]).to eq([true, [5, 6], []])
           end
         end
 
