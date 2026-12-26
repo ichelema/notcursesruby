@@ -8,7 +8,7 @@ module FormatSpecJobs
     def self.call(texts) = texts.map { |text| Notcurses.break_conjuncts(text) }
   end
 
-  # Job with a wrong argument: the error message names the class (ICH-780).
+  # Job with a text to split (ICH-795), or with a wrong argument: the error message names the class (ICH-780).
   module StrwidthOf
     def self.call(value) = Notcurses.strwidth(value)
   end
@@ -139,6 +139,17 @@ RSpec.describe "Notcurses: formatting functions" do
       expect(Notcurses.strwidth("#{astro}abc")).to eq(5)
       expect(Notcurses.strwidth("a#{astro}#{astro}b")).to eq(6)
       expect { Notcurses.strwidth("ab#{astro}cd\x01") }.to raise_error(ArgumentError, /from byte 15/) # 2 + 11 + 2
+    end
+
+    # ICH-795: ncstrwidth joined to the first character all the text after a Prepend or a leading Hangul jamo.
+    it "measures also the text after a Prepend and the decomposed Hangul syllables", :aggregate_failures do
+      expect(Notcurses.strwidth("\u0600hello world")).to eq(11)
+      expect(Notcurses.strwidth("ab\u0600h\u{110BD}hello")).to eq(8)
+      expect(Notcurses.strwidth("가나다".unicode_normalize(:nfd))).to eq(6)
+      expect(Notcurses.strwidth("나무.txt".unicode_normalize(:nfd))).to eq(8)
+      expect(Notcurses.strwidth("\uA960\uAC00\uAC01")).to eq(4)
+      expect(Notcurses.strwidth("\u0600")).to eq(1)
+      expect { Notcurses.strwidth("\u0600ab\x01") }.to raise_error(ArgumentError, /from byte 4/) # 2 + 1 + 1
     end
 
     it "rejects the texts that notcurses cannot measure" do
@@ -370,6 +381,23 @@ RSpec.describe "Notcurses: formatting functions" do
           expect(result).to be_a(klass)
           expect(result.message).to match(text)
         end
+      end
+
+      # ICH-795: strwidth reads the list of the characters after which it splits the text, which must be shareable.
+      it "in a job of EventLoop#background strwidth splits the text after a Prepend" do
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        result = :timeout
+        on_error = lambda do |error|
+          result = error
+          ev.stop
+        end
+        ev.background(FormatSpecJobs::StrwidthOf, "\u0600hello", on_error: on_error) do |value|
+          result = value
+          ev.stop
+        end
+        ev.run
+        expect(result).to eq(5)
       end
 
       # Review of PR #67 (rule 21): a virama that the Unicode version of Ruby does not know (U+113D0 since Unicode 16,

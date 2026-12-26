@@ -40,6 +40,14 @@ RSpec.describe Notcurses::UI::Label do
     expect(right.plane.at(y: 0, x: 9).egc).to eq("b")
   end
 
+  it "cuts and aligns the decomposed Hangul syllables and the text with a Prepend (ICH-795)" do
+    nfd = "가나다라".unicode_normalize(:nfd) # 4 graphemes of 2 columns
+    left = described_class.new(row(1), text: nfd, size: 5)
+    right = described_class.new(row(1), text: "\u0600abc", align: :right, size: 10)
+    expect(lines(left)).to eq(["가나".unicode_normalize(:nfd)])
+    expect((7..9).map { |x| right.plane.at(y: 0, x: x).egc }).to eq(["\u0600a", "b", "c"])
+  end
+
   it "writes with the given styles and colors; the empty background uses the same colors" do
     channels = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255)
     label = described_class.new(row(1), text: "x", styles: [:bold], channels: channels, size: 3)

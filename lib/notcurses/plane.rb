@@ -125,8 +125,9 @@ module Notcurses
     # (UAX #29). An EGC of more than 4 bytes, which notcurses copies into the
     # egcpool, has more than one codepoint and so contains at least one of them:
     # a text without these characters has no EGC to write separately (see
-    # {#with_glyph_kept}).
-    GRAPHEME_JOINERS = /\p{Grapheme_Cluster_Break=Extend} | \p{Grapheme_Cluster_Break=ZWJ}
+    # {#with_glyph_kept}). {Util::JOINS_REST} adds the characters that join for
+    # notcurses and that the Unicode version of Ruby does not know (ICH-795).
+    GRAPHEME_JOINERS = /#{Util::JOINS_REST} | \p{Grapheme_Cluster_Break=Extend} | \p{Grapheme_Cluster_Break=ZWJ}
                        | \p{Grapheme_Cluster_Break=SpacingMark} | \p{Grapheme_Cluster_Break=Prepend}
                        | \p{Grapheme_Cluster_Break=Regional_Indicator} | \p{Grapheme_Cluster_Break=L}
                        | \p{Grapheme_Cluster_Break=V} | \p{Grapheme_Cluster_Break=T}
@@ -2370,17 +2371,19 @@ module Notcurses
     #   outside the row (expand them first, for example with String#gsub);
     # - characters are rejected if notcurses writes them as a zero-width EGC
     #   (U+200B, an isolated combining mark, the keycap U+20E3 of "1️⃣",
-    #   separate Hangul vowels, the Hangul fillers U+3164 and U+FFA0): when it
-    #   writes them in the row, the C function puts them in a cell of their own,
-    #   which {Notcurses.strwidth} does not count; with the cursor at the end of
-    #   the row it rejects them after it has written the text before them;
-    #   U+2028 and U+2029 are rejected too (the C function truncates them to one
-    #   byte). The check makes the C code split the pieces that the write passes
-    #   to it, which follow the grapheme clusters of Ruby: a grapheme of more
-    #   than 4 bytes goes to C on its own. So the same text can have a different
-    #   outcome between versions of Ruby: "a\u0897\u0300" is written on Ruby
-    #   4.0, where it is a single grapheme, and is rejected on Ruby 3.1-3.4,
-    #   which do not know U+0897 and detach it from the "a";
+    #   separate Hangul vowels, the final consonant of a decomposed Hangul
+    #   syllable, which String#unicode_normalize(:nfc) composes, the Hangul
+    #   fillers U+3164 and U+FFA0): when it writes them in the row, the C
+    #   function puts them in a cell of their own, which {Notcurses.strwidth}
+    #   does not count; with the cursor at the end of the row it rejects them
+    #   after it has written the text before them; U+2028 and U+2029 are
+    #   rejected too (the C function truncates them to one byte). The check
+    #   makes the C code split the pieces that the write passes to it, which
+    #   follow the grapheme clusters of Ruby: a grapheme of more than 4 bytes
+    #   goes to C on its own. So the same text can have a different outcome
+    #   between versions of Ruby: "a\u0897\u0300" is written on Ruby 4.0, where
+    #   it is a single grapheme, and is rejected on Ruby 3.1-3.4, which do not
+    #   know U+0897 and detach it from the "a";
     # - a lone regional indicator is rejected: notcurses counts it as 1 column
     #   wide, Ghostty 1.4 and Kitty 0.51 draw it 2 columns wide, and the text
     #   after it shifts on the screen. A flag (two indicators) is written in two
@@ -2394,10 +2397,19 @@ module Notcurses
     # change the text: on Kitty, write the text returned by
     # {Notcurses.break_conjuncts}.
     #
+    # A Prepend character, such as U+0600 (the Arabic number sign), goes in the
+    # same cell as the character that follows it, 1 column wide, as Kitty 0.51
+    # draws it: "\u0600123" takes 3 columns. Ghostty draws the Prepend in a
+    # column of its own: there the text after it shifts one column to the right,
+    # and a later write leaves remnants. If the character that follows is 2
+    # columns wide ("\u0600漢") the text after it shifts on both terminals.
+    # Measured on 2026-12-26.
+    #
     # 3.0.18 bugs, worked around:
-    # - after a ZWJ (U+200D) the C function joins the whole rest of the text to
-    #   the same character; the wrapper splits the text after each grapheme
-    #   cluster that has a ZWJ;
+    # - after a ZWJ (U+200D), a Prepend character or a leading Hangul jamo
+    #   (U+1100-115F, U+A960-A97C) the C function joins the whole rest of the
+    #   text to the same character; the wrapper splits the text after each
+    #   grapheme cluster that has one of them;
     # - after a full row the cursor stays past the last column, and there the C
     #   function runs "\n" as two newlines (notcurses.c:1891 and 1906), which
     #   leaves an empty row; the wrapper first moves the cursor to the last
@@ -4503,8 +4515,8 @@ module Notcurses
     # Rejects seg, a String that the write passes to the C code
     # ({#text_segments}), if one of its pieces does not fit in the egcpool
     # (ICH-794). A piece of the C code can be much longer than a grapheme of
-    # Ruby, because after a Prepend character (U+0600) the C code joins all the
-    # rest (egcpool.h:123). An ASCII segment has only pieces of 1 byte. When the
+    # Ruby: libunistring can know combining marks that Ruby does not know (U+0897
+    # on Ruby 3.1-3.4). An ASCII segment has only pieces of 1 byte. When the
     # rest of the segment is within the limit, no piece can exceed it anymore.
     # @raise [ArgumentError] if a piece exceeds the limit (from {#nc_pieces})
     def long_pieces!(ptr, seg)
@@ -4779,7 +4791,9 @@ module Notcurses
         str.include?("\n") || total > state.cols - (align ? 0 : x || state.cursor[1])
       end
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
-        Notcurses.strwidth(graphemes ? graphemes.first : str[0])
+        # not Notcurses.strwidth, which searches the text with a regex: a wait, like those of narrow_plane_text!
+        first = graphemes ? graphemes.first : str[0]
+        Util.segments_width(first, [first])
       end
       written = 0
       last = segments.size - 1
@@ -4816,18 +4830,20 @@ module Notcurses
     end
 
     # Pieces into which putstr splits str for the C code: after each grapheme
-    # with a ZWJ (notcurses 3.0.18 joins all the rest to that character), before
-    # each "\n" and around each EGC of more than 4 bytes, which goes through the
-    # pool and is written separately (see {#with_glyph_kept}). Without graphemes
-    # (a text without characters that join) every codepoint is a grapheme
-    # cluster: the text is split only before "\n".
+    # with a character of {Util::JOINS_REST} (notcurses 3.0.18 joins all the
+    # rest to that character), before each "\n" and around each EGC of more than
+    # 4 bytes, which goes through the pool and is written separately (see
+    # {#with_glyph_kept}). Without graphemes (a text without characters that
+    # join) every codepoint is a grapheme cluster: the text is split only before
+    # "\n".
     # @return [Array<Array(String, Boolean)>] [piece, true if it is a single
     #   grapheme cluster]
     def text_segments(str, graphemes)
       return str.split(/(?=\n)/).map { |seg| [seg, false] } unless graphemes
-      # a single grapheme, for example a 6 MB EGC: without copying it and without searching it for the ZWJ (ICH-683)
+      # a single grapheme, for example a 6 MB EGC: without copying it and without searching it (ICH-683)
       return [[graphemes.first, true]] if graphemes.size == 1
 
+      joins = str.match?(Util::JOINS_REST) # one search in place of one per grapheme for most of the texts
       segments = []
       seg = +""
       count = 0
@@ -4842,7 +4858,7 @@ module Notcurses
         seg << g
         count += 1
         prev_long = long
-        next unless g.include?("\u200D")
+        next unless joins && g.match?(Util::JOINS_REST)
 
         segments << [seg, count == 1]
         seg = +""

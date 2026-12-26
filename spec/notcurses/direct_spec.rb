@@ -870,6 +870,13 @@ RSpec.describe Notcurses::Direct do
         expect(written { d.putegc("#{family}\x01x") }).to eq(family)
       end
 
+      it "putegc writes only the first EGC also with a Prepend or a decomposed Hangul syllable (ICH-795)" do
+        syllable = "가".unicode_normalize(:nfd)
+        expect(written { expect(d.putegc("\u0600hello")).to eq([1, 3]) }).to eq("\u0600h")
+        expect(written { expect(d.putegc("#{syllable}#{syllable}x")).to eq([2, 6]) }).to eq(syllable)
+        expect(written { expect(d.putegc("x\u0600hello")).to eq([1, 1]) }).to eq("x")
+      end
+
       it "print_aligned aligns the text on row y and returns the columns (on the output, not on stdout)" do
         expect(written { expect(d.print_aligned("ciao", y: 2, align: :right)).to eq(4) }).to eq("\e[3;77Hciao")
         expect(written { d.print_aligned("ciao", y: 2, align: :center) }).to eq("\e[3;39Hciao")
@@ -888,6 +895,12 @@ RSpec.describe Notcurses::Direct do
         expect(written { expect(d.print_aligned("abc #{dev}", y: 0, align: :right)).to eq(6) })
           .to eq("\e[1;75Habc #{dev}")
         expect { d.print_aligned("#{family}\x01x") }.to raise_error(ArgumentError, /control character/)
+      end
+
+      it "print_aligned measures the text after a Prepend and the decomposed Hangul syllables (ICH-795)" do
+        nfd = "가나다".unicode_normalize(:nfd)
+        expect(written { expect(d.print_aligned(nfd, y: 0, align: :right)).to eq(6) }).to eq("\e[1;75H#{nfd}")
+        expect(written { expect(d.print_aligned("\u0600abc", y: 0, align: :right)).to eq(3) }).to eq("\e[1;78H\u0600abc")
       end
 
       it "print_aligned validates the arguments" do

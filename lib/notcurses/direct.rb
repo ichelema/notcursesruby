@@ -774,9 +774,11 @@ module Notcurses
     # text with the colors of channels (+ncdirect_putegc+); the rest of text is
     # ignored.
     #
-    # 3.0.18 bug, worked around: after a ZWJ (U+200D) the C function joins all
-    # the rest of the text to the same EGC and writes it; the wrapper passes to
-    # the C function the text only up to the first grapheme cluster with a ZWJ.
+    # 3.0.18 bug, worked around: after a ZWJ (U+200D), a Prepend character (such
+    # as U+0600) or a leading Hangul jamo (U+1100-115F, U+A960-A97C) the C
+    # function joins the rest of the text to the same EGC and writes it; if the
+    # first grapheme cluster has one of these characters, the wrapper passes
+    # only that cluster to the C function.
     #
     # @param text [String] UTF-8 text; "" writes nothing
     # @param channels [Channels, Integer] as in {#putstr}
@@ -789,7 +791,10 @@ module Notcurses
     def putegc(text, channels: 0)
       Guard.run do
         ptr = to_ptr
-        s = Util.zwj_segments(Util.string!(text, "text")).first
+        s = Util.string!(text, "text")
+        # only the first grapheme and not Util.joined_segments: a loop on the rest of a text would split it at each call
+        first = s[/\A\X/]
+        s = first if first&.match?(Util::JOINS_REST)
         chans = Args.channels(channels, "channels")
         sbytes = ::FFI::MemoryPointer.new(:int)
         sbytes.write_int(-1)
@@ -816,8 +821,8 @@ module Notcurses
     # described in output: of {#initialize}.
     #
     # It measures text with {Notcurses.strwidth}, which works around the 3.0.18
-    # bug with the ZWJ (U+200D): +ncstrwidth+ would count 0 columns for all the
-    # text after a ZWJ.
+    # bug with the ZWJ (U+200D) and the Prepend characters: +ncstrwidth+ would
+    # count 0 columns for all the text after one of them.
     #
     # @param text [String] UTF-8 text without control characters (except newline
     #   and tab, counted as one column)
