@@ -888,6 +888,7 @@ module Notcurses
     # @raise [PlaneError] if the resize fails (stdplane, region outside the
     #   plane), if the plane is being rotated (see {#rotate_cw}) or if a native
     #   callback of a child fails
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [TypeError, ArgumentError] if an argument is not valid, or if the
     #   plane would have more than 2^31 - 1 cells, as in {#resize}: the
     #   intermediate plane of the two-step resize counts too (see above)
@@ -999,6 +1000,7 @@ module Notcurses
     # @return [self]
     # @raise [PlaneError] if the resize fails, if the plane is being rotated
     #   (see {#rotate_cw}) or if a native callback of a child fails
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def resize_maximize
       Guard.run do
@@ -1726,6 +1728,8 @@ module Notcurses
     # @raise [TypeError] if child is not a Plane
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
+    # @raise [Exception] the exception of a Ruby resize callback (render of the
+    #   stdplane, growth with autogrow)
     # @raise [ClosedError] if one of the planes is closed
     def scrollup_child(child)
       Guard.run do
@@ -1789,6 +1793,7 @@ module Notcurses
     # @raise [PlaneError] if the rotation is not possible (also on the
     #   stdplane), if the plane is already being rotated, or if a resize
     #   callback touches it (the plane stays resized and empty)
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def rotate_cw
       Guard.run do
@@ -1809,6 +1814,7 @@ module Notcurses
     # @raise [PlaneError] if the rotation is not possible, if the plane is
     #   already being rotated or if a resize callback touches it (the plane
     #   stays resized and empty)
+    # @raise [Exception] the exception of a Ruby resize callback of a child
     # @raise [ClosedError] if the plane is closed
     def rotate_ccw
       Guard.run do
