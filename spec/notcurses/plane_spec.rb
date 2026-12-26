@@ -961,19 +961,27 @@ RSpec.describe Notcurses::Plane do
       end
 
       # When it succeeds the pool is new: the EGCs loaded there for the cells of the user can have the offsets of lost ones
-      # (not the first: putstr leaves offset 0 free).
+      # (not the first: putstr leaves offset 0 free). The callback also puts back the size and the address that the
+      # framebuffer had before the second step: they do not say that the pool has been emptied.
       it "a second step that keeps nothing does not release the EGCs that a callback loads in the emptied pool" do
         with_parent(rows: 3, cols: 8) do |p|
           3.times { |y| p.putstr("a\u0301\u0302" * 8, y: y, x: 0) }
           loaded = Array.new(3) { Notcurses::FFI::NcCell.new }
+          address = nil
           seen = []
           p.create_child(rows: 1, cols: 1, resize: lambda { |_|
             seen << p.dims
-            p.resize(1, 3) if seen.size == 1
-            loaded.each { |cell| Notcurses::FFI.nccell_load(p.to_ptr, cell, "z\u0301\u0302") } if seen.size == 3
+            next unless [1, 3].include?(seen.size)
+
+            first = seen.size == 1
+            p.resize(1, 3)
+            next address = framebuffer_address(p) if first
+
+            fix_framebuffer_address(address)
+            loaded.each { |cell| Notcurses::FFI.nccell_load(p.to_ptr, cell, "z\u0301\u0302") }
           })
           p.resize_region(rows: 3, cols: 3, keep_x: 5, keep_rows: 3, keep_cols: 3)
-          expect(seen).to eq([[5, 3], [1, 3], [3, 3]])
+          expect(seen).to eq([[5, 3], [1, 3], [3, 3], [1, 3]])
           expect(loaded.map { |cell| Notcurses::FFI.nccell_extended_gcluster(p.to_ptr, cell) }).to eq(["z\u0301\u0302".b] * 3)
         end
       end
