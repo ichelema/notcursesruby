@@ -29,7 +29,8 @@ All notable changes to notcursesruby. The format is based on
   in cells of its own (ICH-795). Before, notcurses joined all of it in one cell: `putstr("\u0600hello world")` returned 1,
   now it returns 11. The Prepend and the character after it stay in one cell, 1 column wide; Ghostty draws the Prepend in
   a column of its own, and there the text after it shifts (see `Plane#putstr`). A zero-width character in the text after
-  a Prepend, which the single cell hid, now raises `ArgumentError`, as in any other text.
+  a Prepend, which the single cell hid, now raises `ArgumentError`, as in any other text. On Ruby 3.1-3.4 this also
+  happens after a leading Hangul jamo with a combining mark that Ruby does not know, for example `"\u1100\u0897"`.
 - `Notcurses.strwidth` counts all the columns of a text with a Prepend character or with decomposed Hangul syllables
   (ICH-795): "가나다" in the NFD form of the file names of macOS is 6 columns wide, not 2. `Plane#puttext` wraps such a text
   instead of raising `PlaneError`, and `Direct#print_aligned` and the components of `Notcurses::UI` align it in the right
