@@ -62,7 +62,10 @@ module Notcurses
   # plane that has scrolled is different: the method always raises PlaneError,
   # and the exception of the Ruby callback comes out of a later call. If the
   # callbacks that resize the plane are set with resize: or
-  # {#set_resize_callback}, this does not happen.
+  # {#set_resize_callback}, this does not happen. During a rotation
+  # ({#rotate_cw}, {#rotate_ccw}) a callback set with {Notcurses::FFI} must not
+  # give the plane another size: the check of the wrapper does not stop it, and
+  # the C code can write past the framebuffer.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
