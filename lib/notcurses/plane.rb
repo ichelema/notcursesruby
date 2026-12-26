@@ -947,6 +947,8 @@ module Notcurses
             # offset makes up for the missing ones in the position. skip is at least 1: the C code never ignores the
             # resize (notcurses.c:870-873)
             tall, wide = dims
+            # with a :maximize resize the C code can have cut a wide glyph on the edge that now goes inside the plane
+            settle_cut_glyphs!(ptr) if wide < cols
             skip = [extra, tall].min
             left = [rows, tall - skip].min
             # the second step loses the extra rows, where a callback of the first step may have written

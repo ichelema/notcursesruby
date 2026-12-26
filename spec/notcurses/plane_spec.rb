@@ -1171,6 +1171,24 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Between the two steps the callback resizes the parent, and the C code narrows the plane to the size of the pile.
+      # The second step widens it again: the cut edge ends up inside the plane, where the last check does not look.
+      it "a glyph cut by a :maximize resize between the two steps of resize_region does not come back (ICH-793)" do
+        rows, cols = std.dims
+        with_parent(rows: 5, cols: 20, y: 0, x: 0) do |parent|
+          p = parent.create_child(rows: 3, cols: cols + 10, y: 0, x: 0, resize: :maximize)
+          p.putstr("a漢b", y: 1, x: cols) # with keep_x 2 the glyph goes to columns cols - 1 and cols
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            seen << p.dims
+            parent.resize(6, 21) if seen.size == 1
+          })
+          p.resize_region(rows: 3, cols: cols + 8, keep_x: 2, keep_rows: 3, keep_cols: cols + 8)
+          expect(seen).to eq([[4, cols + 8], [rows, cols], [3, cols + 8]])
+          expect([cols - 2, cols - 1, cols].map { |x| p.at(y: 1, x: x).egc }).to eq(["a", "", ""])
+        end
+      end
+
       it "merge_down followed by resizes that bring back the checked size: the write leaves the row below intact" do
         with_parent(rows: 2, cols: 4) do |p|
           p.putstr("WXYZ", y: 1, x: 0) # first write: edges checked with the 2x4 plane
