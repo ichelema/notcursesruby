@@ -21,6 +21,9 @@ All notable changes to notcursesruby. The format is based on
   empty.
 - `Plane#resize_region` in two steps keeps a scroll done by the resize callback of a child in the first step (ICH-793).
   Before, a scroll of one row lost the text written by the callback, and a scroll of more rows left them out of order.
+- `Plane#resize_region` that keeps nothing no longer leaves a base cell with an EGC of more than 4 bytes on freed memory
+  when a resize callback set directly with `Notcurses::FFI.ncplane_set_resizecb` puts the plane back to its previous size
+  (ICH-793). Before, `Plane#base` could end the process with a SIGSEGV.
 
 ## [0.3.0] - 2026-12-24
 

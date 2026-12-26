@@ -1389,6 +1389,49 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # The wrapper does not see a callback set with the FFI layer. After it has put the plane back to its previous size
+      # the framebuffer can have its previous address, but the pool has been emptied (ICH-793). The script makes the
+      # wrapper read that address, whatever address the C library has given.
+      {0 => "succeeds", -1 => "fails"}.each do |rc, outcome|
+        it "a callback set with Notcurses::FFI that puts the size back and #{outcome}: the base stays (before: SIGSEGV)" do
+          script = <<~RUBY
+            require 'notcurses'
+            Process.setrlimit(:CORE, 0)
+            ADDRESS = []
+            Notcurses::Plane.const_get(:Internals).prepend(Module.new do
+              def [](field)
+                super.tap { |value| (def value.address = ADDRESS.first) if field == :fb && ADDRESS.any? }
+              end
+            end)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              pl = nc.stdplane.create_child(rows: 3, cols: 8)
+              pl.set_base(egc: '👍🏽', styles: :bold)
+              want = pl.base
+              before = pl.send(:internals, pl.to_ptr)[:fb].address
+              callback = FFI::Function.new(:int, [:pointer]) do |_|
+                Notcurses::FFI.ncplane_resize_simple(pl.to_ptr, 3, 8)
+                ADDRESS.replace([before])
+                #{rc}
+              end
+              child = pl.create_child(rows: 1, cols: 1)
+              Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+              begin
+                pl.resize_region(rows: 5, cols: 9)
+                abort 'no error' unless #{rc}.zero?
+              rescue Notcurses::PlaneError
+                abort 'error' if #{rc}.zero?
+              end
+              abort 'the callback has not run' if ADDRESS.empty?
+              abort "base: \#{pl.base.inspect}" unless pl.base == want
+              pl.close
+            end
+            puts 'ok'
+          RUBY
+          expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+        end
+      end
+
       # review: ncplane_base copies the EGC into the pool, and when the pool had no room for the copy it failed before
       # the resize
       it "resize_region with no room in the pool for a copy of the base keeps the base (before: PlaneError)" do

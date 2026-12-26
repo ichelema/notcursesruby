@@ -3770,11 +3770,11 @@ module Notcurses
     # SIGSEGV (ICH-489). With an EGC of more than 4 bytes, which is in the pool, the base cell becomes a space character
     # during the call. The wrapper writes the space character in the private field without releasing the EGC: the C code
     # cannot use its room in the pool, and without room the base would never come back (ICH-531). If the C function has
-    # not done the resize (same framebuffer: rejected rotation, failed malloc), the base comes back with its own bytes;
-    # if it has, with ncplane_set_base in the emptied pool, before the first Ruby resize callback
-    # (ruby_resize_function), which can fill the pool, or after the call. A base changed in the meantime by a callback
-    # or by a trap wins. With active false (a resize that keeps cells, and so the pool) or without internals the block
-    # runs with nothing else around it.
+    # not done the resize (same framebuffer, with the EGC still in the pool: rejected rotation, failed malloc), the base
+    # comes back with its own bytes; if it has, with ncplane_set_base in the emptied pool, before the first Ruby resize
+    # callback (ruby_resize_function), which can fill the pool, or after the call. A base changed in the meantime by a
+    # callback or by a trap wins. With active false (a resize that keeps cells, and so the pool) or without internals
+    # the block runs with nothing else around it.
     def keeping_base_cell(active = true)
       Guard.run do
         ptr = to_ptr
@@ -3784,6 +3784,7 @@ module Notcurses
         cell = st[:basecell]
         saved = cell.to_ptr.read_bytes(CELL_BYTES)
         egc = FFI.nccell_extended_gcluster(ptr, cell)
+        offset = cell[:gcluster] & 0xffffff
         fb = st[:fb].address
         # gcluster " " (htole), width 1, same styles and channels; prepared beforehand: a single write
         temporary = space_bytes(saved)
@@ -3792,7 +3793,11 @@ module Notcurses
         restore = lambda do |done|
           next if restored || cell.to_ptr.read_bytes(CELL_BYTES) != temporary
 
-          if st[:fb].address != fb
+          # The address alone is not enough: a callback set with Notcurses::FFI does not run this restore, and can put
+          # the plane back to its previous size, where glibc can give the old address back (ICH-793)
+          pool = st[:pool]
+          kept = !pool.null? && offset + egc.bytesize < st[:poolsize] && pool.get_bytes(offset, egc.bytesize) == egc
+          if st[:fb].address != fb || !kept
             Util.check!(FFI.ncplane_set_base(ptr, egc, cell[:stylemask], cell[:channels]), PlaneError, "ncplane_set_base")
             restored = true
           elsif done
