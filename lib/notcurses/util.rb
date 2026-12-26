@@ -428,26 +428,38 @@ module Notcurses
       Kernel.instance_method(:instance_variable_get).bind_call(plane, :@context)
     end
 
-    # The text split after each grapheme cluster with a ZWJ (U+200D): notcurses
-    # 3.0.18 joins everything that follows to the character with the ZWJ.
+    # Prepend characters (Grapheme_Cluster_Break=Prepend), such as U+0600, the Arabic number sign: they join the next
+    # character. The list is written by hand because the C code takes them from libunistring, while \p{...} changes with
+    # the version of Ruby: Ruby 3.1 does not know U+0890, U+0891, U+113D1 and U+11F02, Ruby 3.2-3.4 do not know U+113D1.
+    # U+11A3A is a Prepend only in the older versions of Unicode.
+    PREPENDS = "\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u0D4E\u{110BD}\u{110CD}\u{111C2}\u{111C3}\u{113D1}" \
+               "\u{1193F}\u{11941}\u{11A3A}\u{11A84}-\u{11A89}\u{11D46}\u{11F02}"
+    # Characters to which notcurses 3.0.18 joins all the text that follows, also past the end of the grapheme cluster: a
+    # ZWJ (egcpool.h:130-132) and, because utf8_egc_len compares each character with the first one of the piece and not
+    # with the previous one (egcpool.h:123), the Prepend characters and the leading Hangul jamo (U+1100-115F,
+    # U+A960-A97C), which join the syllables that follow (ICH-795).
+    JOINS_REST = /[\u200D#{PREPENDS}\u1100-\u115F\uA960-\uA97C]/
+
+    # The text split after each grapheme cluster with a character of
+    # {JOINS_REST}, to which notcurses would join everything that follows.
     # @param str [String] valid UTF-8 text
-    # @return [Array<String>] [str] if str does not contain a ZWJ
-    def zwj_segments(str)
-      return [str] unless str.include?("\u200D")
+    # @return [Array<String>] [str] if str has none of those characters
+    def joined_segments(str)
+      return [str] if str.ascii_only? || !str.match?(JOINS_REST)
 
       segments = [+""]
       str.each_grapheme_cluster do |g|
         segments.last << g
-        segments << +"" if g.include?("\u200D")
+        segments << +"" if g.match?(JOINS_REST)
       end
       segments.pop if segments.last.empty?
       segments
     end
 
-    # Columns of a text already split by {zwj_segments}: the sum of +ncstrwidth+
-    # over the pieces. {Notcurses.strwidth} uses it, and {Plane#putstr} calls it
-    # on the pieces that it has already split, without segmenting the text again
-    # (ICH-594).
+    # Columns of a text already split by {joined_segments}: the sum of
+    # +ncstrwidth+ over the pieces. {Notcurses.strwidth} uses it, and
+    # {Plane#putstr} calls it on the pieces that it has already split, without
+    # segmenting the text again (ICH-594).
     # @api private
     # @param text [String] whole text, for the error message
     # @param segments [Array<String>] the pieces of text

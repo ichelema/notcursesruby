@@ -3606,6 +3606,98 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # ICH-795: notcurses compares each character with the first one of the piece (egcpool.h:123). After a Prepend
+    # character, or after a leading Hangul jamo, it joined all the text that follows: putstr wrote it in one cell and
+    # returned 1.
+    describe "text after a character to which notcurses joins the rest (ICH-795)" do
+      # Codepoints after which the C code loads following, two graphemes for Ruby, in the same piece.
+      def joining_codepoints(ptr, following)
+        cell = Notcurses::FFI::NcCell.new
+        (0x80..0x1FFFF).select do |cp|
+          next if (0xD800..0xDFFF).cover?(cp) || cp == 0x200D
+
+          text = [cp].pack("U") + following
+          len = Notcurses::FFI.nccell_load(ptr, cell, text)
+          Notcurses::FFI.nccell_release(ptr, cell)
+          len == text.bytesize
+        end
+      end
+
+      it "putstr writes the text after a Prepend in cells of its own" do
+        with_parent(rows: 2, cols: 14) do |p|
+          expect(p.putstr("ab\u0600hello world", y: 0, x: 0)).to eq(13)
+          expect(p.cursor).to eq([0, 13])
+          expect((1..4).map { |x| p.at(y: 0, x: x).egc }).to eq(["b", "\u0600h", "e", "l"])
+          expect(p.putstr("\u0600\u0661\u0662 \u0600\u0663", y: 1, align: :right)).to eq(4)
+          expect((10..13).map { |x| p.at(y: 1, x: x).egc }).to eq(["\u0600\u0661", "\u0662", " ", "\u0600\u0663"])
+        end
+      end
+
+      it "putstr with stained: true, a newline and the wrap of a plane that scrolls" do
+        with_parent(rows: 3, cols: 4) do |p|
+          expect(p.putstr("\u0600abc", y: 0, x: 0, stained: true)).to eq(3)
+          expect { p.putstr("\u0600abcde", y: 0, x: 0, stained: true) }.to raise_error(Notcurses::PlaneError)
+          p.scrolling = true
+          expect(p.putstr("\u0600\n\u0600abcdef", y: 0, x: 0)).to eq(8)
+          expect((0..2).map { |y| p.contents(y: y, rows: 1) }).to eq(["\u0600bc", "\u0600abcd", "ef"])
+        end
+      end
+
+      # The list of the wrapper is written by hand: Ruby 3.1-3.4 do not know all the Prepend characters. A character
+      # that a new libunistring joins, and that the list does not have, makes this example fail.
+      it "the list has every character to which notcurses joins the rest, and putstr writes one cell per grapheme", :aggregate_failures do
+        with_parent(rows: 1, cols: 12) do |p|
+          prepend = joining_codepoints(p.to_ptr, "aa")
+          expect(prepend).to include(0x600, 0x6DD, 0x890, 0x110BD)
+          joining = joining_codepoints(p.to_ptr, "\uAC00\uAC00")
+          expect(joining).to include(0x1100, 0x115F, 0xA960, 0xA97C, *prepend)
+          joining.each do |cp|
+            char = [cp].pack("U")
+            label = format("U+%04X", cp)
+            expect(char).to match(Notcurses::Util::JOINS_REST), label
+            text = "#{char}hello"
+            expect([p.putstr(text, y: 0, x: 0), p.cursor[1]]).to eq([Notcurses.strwidth(text)] * 2), label
+            x = 0
+            text.each_grapheme_cluster do |g|
+              expect(p.at(y: 0, x: x).egc).to eq(g), label
+              x += Notcurses.strwidth(g)
+            end
+          end
+        end
+      end
+
+      it "puttext wraps where the write needs it" do
+        nfd = "가나다라마바사".unicode_normalize(:nfd) # 7 syllables, 14 columns
+        with_parent(rows: 3, cols: 10) do |p|
+          expect(p.puttext(nfd, y: 0)).to eq(14)
+          expect((0..2).map { |y| p.contents(y: y, rows: 1).unicode_normalize(:nfc) }).to eq(["가나다라마", "바사", ""])
+          p.erase
+          expect(p.puttext("\u0600abcdefghijkl mn", y: 0)).to eq(15)
+          expect((0..2).map { |y| p.contents(y: y, rows: 1) }).to eq(["\u0600abcdefghij", "kl mn", ""])
+        end
+      end
+
+      # "a\u3164" was already rejected; before the fix the piece of the Prepend hid U+3164.
+      it "a zero-width character after a Prepend is rejected and the plane does not change" do
+        with_parent(rows: 2, cols: 10) do |p|
+          NcHelpers.occupy_row(p, 0, cursor: [0, 0])
+          before = NcHelpers.plane_snapshot(p)
+          expect { p.putstr("\u0600ab\u3164", y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect { p.puttext("x\n\u0600ab\u3164", y: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect(NcHelpers.plane_snapshot(p)).to eq(before)
+        end
+      end
+
+      # The final consonant is 0 columns wide on its own. The remedy of the YARD docs is the composed form (rule 22).
+      it "a decomposed syllable with a final consonant is rejected, and its composed form is written" do
+        nfd = "한글".unicode_normalize(:nfd)
+        with_parent(rows: 1, cols: 10) do |p|
+          expect { p.putstr(nfd, y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect(p.putstr(nfd.unicode_normalize(:nfc), y: 0, x: 0)).to eq(4)
+        end
+      end
+    end
+
     it "putstr rejects a wide character that does not fit" do
       with_parent(rows: 2, cols: 4) do |p|
         p.scrolling = true
@@ -3777,7 +3869,7 @@ RSpec.describe Notcurses::Plane do
     # a few Unicode texts the two measurements do not match. Here the second line measures 5 columns for wrap_lines and
     # 7 for the write, on a plane of 6: the rejection comes before row 0, not after it.
     it "puttext rejects, without writing, a line that for the write is wider than the plane" do
-      text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
+      text = "Q\nabc\u{AC00}\u{34F}\u{1160}\u{1F3FD}\u{FE0F}"
       [false, true].each do |scroll|
         with_parent(rows: 4, cols: 6) do |p|
           p.scrolling = scroll
@@ -3794,7 +3886,7 @@ RSpec.describe Notcurses::Plane do
     # widen the plane during the write: the callback does not run. On master the callback brought the plane to 8 columns
     # and the line fit.
     it "puttext rejects the line wider than the plane even if a resize callback would widen the plane" do
-      text = "Q\n\u{1F3FD}\u{600}\u{1F1EE}\u{1F1F9}\u{1100}\u{2000}\u{A0}"
+      text = "Q\nabc\u{AC00}\u{34F}\u{1160}\u{1F3FD}\u{FE0F}"
       with_parent(rows: 1, cols: 6) do |p|
         p.scrolling = true
         p.autogrow = true

@@ -92,14 +92,14 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
       plane.family_destroy if plane && !plane.closed?
     end
 
-    # utf8_egc_len compares each character with the first one of the piece (egcpool.h:123): after U+0600 (Prepend) the C
-    # code joins all the letters into one piece, and for Ruby they are short graphemes in the same segment.
+    # U+0897 is a combining mark since Unicode 16: the C code joins the marks to the "a", and for Ruby 3.1-3.4 they are
+    # short graphemes in the same segment.
     it "putstr and check_text! find the long piece after other pieces, and the plane does not change (ICH-794)", :aggregate_failures do
       limit(16)
       with_plane do |p|
         NcHelpers.occupy_row(p, 0, cursor: [0, 0])
         before = NcHelpers.plane_snapshot(p)
-        ["漢字\u0600aaaaaaaaaaaaaaa", "漢字é#{"\u1100" * 6}"].each do |text|
+        ["漢字a#{"\u0897" * 8}", "漢字é#{"\u1100" * 6}"].each do |text|
           expect { p.putstr(text, y: 0, x: 0) }.to raise_error(ArgumentError, /egcpool.*16 MiB/)
           expect { p.check_text!(text, "t") }.to raise_error(ArgumentError, /egcpool/)
         end
@@ -113,6 +113,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
         expect(p.putstr("漢字漢字é#{"\u1100" * 5}", y: 0, x: 0)).to eq(11)
         expect(p.putstr("a" * 20, y: 1, x: 0)).to eq(20)
         expect(p.puttext("漢字漢字 漢字漢字é", y: 2)).to be_positive
+        expect(p.putstr("漢字\u0600aaaaaaaaaaaaaaa", y: 3, x: 0)).to eq(19) # before ICH-795 it had a piece of 17 bytes
       end
     end
 
@@ -120,7 +121,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
       limit(16)
       with_plane do |p|
         before = NcHelpers.plane_snapshot(p)
-        expect { p.puttext("uno\n漢字\u0600aaaaaaaaaaaaaaa\ndue", y: 0) }.to raise_error(ArgumentError, /egcpool.*16 MiB/)
+        expect { p.puttext("uno\n漢字a#{"\u0897" * 8}\ndue", y: 0) }.to raise_error(ArgumentError, /egcpool.*16 MiB/)
         expect(NcHelpers.plane_snapshot(p)).to eq(before)
       end
     end

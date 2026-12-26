@@ -25,6 +25,18 @@ All notable changes to notcursesruby. The format is based on
   more than 4 bytes on freed memory when a resize callback set directly with `Notcurses::FFI.ncplane_set_resizecb` puts
   the plane back to its previous size (ICH-793). Before, `Plane#base` could end the process with a SIGSEGV. During a
   rotation such a callback still must not give the plane another size: the C code can write past the framebuffer.
+- `Plane#putstr` and `#puttext` write the text that follows a Prepend character, such as U+0600 (the Arabic number sign),
+  in cells of its own (ICH-795). Before, notcurses joined all of it in one cell: `putstr("\u0600hello world")` returned 1,
+  now it returns 11. The Prepend and the character after it stay in one cell, 1 column wide; Ghostty draws the Prepend in
+  a column of its own, and there the text after it shifts (see `Plane#putstr`). A zero-width character in the text after
+  a Prepend, which the single cell hid, now raises `ArgumentError`, as in any other text.
+- `Notcurses.strwidth` counts all the columns of a text with a Prepend character or with decomposed Hangul syllables
+  (ICH-795): "가나다" in the NFD form of the file names of macOS is 6 columns wide, not 2. `Plane#puttext` wraps such a text
+  instead of raising `PlaneError`, and `Direct#print_aligned` and the components of `Notcurses::UI` align it in the right
+  column. A decomposed syllable with a final consonant is still rejected by the write methods of `Plane`: compose the
+  text first with `String#unicode_normalize(:nfc)`.
+- `Direct#putegc` writes only the first character also when it starts with a Prepend character or is a decomposed Hangul
+  syllable (ICH-795). Before, it wrote the text that follows too.
 
 ## [0.3.0] - 2026-12-24
 
