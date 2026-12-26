@@ -930,6 +930,44 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # keep_x 5 with 3 columns adds two rows, and the callback leaves one: the second step keeps nothing. When it fails
+      # the C code has not emptied the pool (notcurses.c:919-921, 956-960), and the EGCs lost in the first step are there.
+      it "a two-step resize_region that fails in the second step releases the EGCs of the first one (before: pool full)" do
+        with_parent(rows: 3, cols: 8) do |p|
+          fill_lost(p, [[1, 0], [2, 0]])
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            seen << p.dims
+            p.resize(1, 3) if seen.size == 1
+          })
+          calls = 0
+          allow(Notcurses::FFI).to receive(:ncplane_resize).and_wrap_original do |original, *args|
+            ((calls += 1) == 3) ? -1 : original.call(*args)
+          end
+          expect { p.resize_region(rows: 3, cols: 3, keep_x: 5, keep_rows: 3, keep_cols: 3) }
+            .to raise_error(Notcurses::PlaneError, /ncplane_resize failed/)
+          expect([seen, p.dims]).to eq([[[5, 3], [1, 3]], [1, 3]])
+          expect_pool_free(p, [[0, 0], [0, 1]])
+        end
+      end
+
+      # When it succeeds the pool is new: an EGC loaded there for a cell of the user can have the offset of a lost one.
+      it "a second step that keeps nothing does not release the EGC that a callback loads in the emptied pool" do
+        with_parent(rows: 3, cols: 8) do |p|
+          3.times { |y| p.putstr("a\u0301\u0302" * 8, y: y, x: 0) }
+          cell = Notcurses::FFI::NcCell.new
+          seen = []
+          p.create_child(rows: 1, cols: 1, resize: lambda { |_|
+            seen << p.dims
+            p.resize(1, 3) if seen.size == 1
+            Notcurses::FFI.nccell_load(p.to_ptr, cell, "z\u0301\u0302") if seen.size == 3
+          })
+          p.resize_region(rows: 3, cols: 3, keep_x: 5, keep_rows: 3, keep_cols: 3)
+          expect(seen).to eq([[5, 3], [1, 3], [3, 3]])
+          expect(Notcurses::FFI.nccell_extended_gcluster(p.to_ptr, cell)).to eq("z\u0301\u0302".b)
+        end
+      end
+
       it "releases the EGCs of the lost cells even if the callback of a child raises (before: pool full)" do
         with_parent(rows: 4, cols: 7) do |p|
           fill_lost(p, [[1, 6], [2, 6]])

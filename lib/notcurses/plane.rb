@@ -949,13 +949,15 @@ module Notcurses
             tall, wide = dims
             skip = [extra, tall].min
             left = [rows, tall - skip].min
-            # the second step loses the extra rows, where a callback of the first step may have written; if it keeps
-            # nothing the C code empties the pool (notcurses.c:956-960)
-            lost = left.zero? ? [] : lost | pooled_before_resize(ptr)
+            # the second step loses the extra rows, where a callback of the first step may have written
+            lost |= pooled_before_resize(ptr) unless left.zero?
             rc |= keeping_base_cell(left.zero?) do
-              rewriting_rows(ptr, early: true) do
+              back, applied = rewriting_rows(ptr, early: true) do
                 FFI.ncplane_resize(ptr, skip, 0, left, left.zero? ? 0 : [cols, wide].min, extra - skip, 0, rows, cols)
-              end.first
+              end
+              # a resize that keeps nothing empties the pool (notcurses.c:956-960), but not if its malloc fails (921)
+              lost = [] if left.zero? && applied
+              back
             end
           end
         else
