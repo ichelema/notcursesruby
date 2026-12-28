@@ -67,6 +67,16 @@ RSpec.describe Notcurses::Cell do
   describe "with a plane" do
     include_context "with a notcurses context"
 
+    # The writes that need an EGC 1 column wide, on a plane of at least 3 rows and 3 columns.
+    def narrow_writes(plane, egc)
+      cell = described_class.new(egc: egc)
+      {hline: -> { plane.hline(cell, 2, y: 0, x: 0) },
+       vline: -> { plane.vline(cell, 2, y: 0, x: 0) },
+       polyfill: -> { plane.polyfill(cell, y: 0, x: 0) },
+       box: -> { plane.box(3, 3, y: 0, x: 0, set: [cell] * 6) },
+       gradient: -> { plane.gradient(egc, 0, 0, 0, 0, rows: 1, cols: 2) }}
+    end
+
     it "a Cell written with putc comes back equal from Plane#at, also with an EGC of more than 4 bytes" do
       nc.stdplane.create_child(rows: 1, cols: 10) do |p|
         cell = described_class.new(egc: "\u{1F469}\u200D\u{1F680}", styles: :italic, channels: red)
@@ -144,15 +154,7 @@ RSpec.describe Notcurses::Cell do
       it "the lines, the fill, the box and the gradient raise CellError for the keycap (1 column wide)" do
         nc.stdplane.create_child(rows: 3, cols: 6) do |p|
           keycap = split[:keycap]
-          cell = described_class.new(egc: keycap)
-          writes = {
-            hline: -> { p.hline(cell, 2, y: 0, x: 0) },
-            vline: -> { p.vline(cell, 2, y: 0, x: 0) },
-            polyfill: -> { p.polyfill(cell, y: 0, x: 0) },
-            box: -> { p.box(3, 3, y: 0, x: 0, set: [cell] * 6) },
-            gradient: -> { p.gradient(keycap, 0, 0, 0, 0, rows: 1, cols: 2) }
-          }
-          writes.each do |name, write|
+          narrow_writes(p, keycap).each do |name, write|
             expect { write.call }.to raise_error(Notcurses::CellError, message_for(:keycap, keycap)), name.to_s
           end
           expect(p.contents).to eq("")
@@ -187,6 +189,130 @@ RSpec.describe Notcurses::Cell do
           composed = described_class.new(egc: split[:jamo].unicode_normalize(:nfc))
           expect(p.putc(composed, y: 0, x: 0)).to eq(2)
           expect(p.at(y: 0, x: 0)).to eq(composed)
+        end
+      end
+    end
+
+    # ICH-796: ncplane_putc_yx counts an EGC 0 columns wide as 1 column (nccell_cols, notcurses.h:885) and moves the
+    # cursor, but the terminal does not advance: the text after it shifts on the screen. With set_base the whole row
+    # shifts.
+    describe "graphemes 0 columns wide (ICH-796)" do
+      # U+3164 and U+FFA0 are letters (Lo) for Ruby, and Ruby 3.1-3.4 do not know U+0897: wcwidth gives 0 to all of them
+      let(:zero_width) do
+        ["\u3164", "\uFFA0", "\u200B", "\u200D", "\u0301", "\u0897", "\uFE0F", "\u1161", "\u0301" * 3]
+      end
+
+      it "Cell.new accepts them: a Cell is only a value" do
+        zero_width.each do |egc|
+          cell = described_class.new(egc: egc)
+          expect([cell.egc, cell.width, cell.empty?]).to eq([egc, 0, false]), egc.dump
+        end
+      end
+
+      it "putc rejects them and leaves the plane and its egcpool unchanged" do
+        nc.stdplane.create_child(rows: 2, cols: 6) do |p|
+          NcHelpers.occupy_row(p, 1)
+          pool = -> { p.send(:internals, p.to_ptr).then { |st| [st[:poolsize], st[:poolused], st[:poolwrite]] } }
+          before = [NcHelpers.plane_snapshot(p), pool.call]
+          zero_width.each do |egc|
+            cell = described_class.new(egc: egc)
+            expect { p.putc(cell) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect { p.putc(cell, y: 1, x: 2) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect([NcHelpers.plane_snapshot(p), pool.call]).to eq(before), egc.dump
+          end
+        end
+      end
+
+      it "set_base rejects them and leaves the base unchanged" do
+        nc.stdplane.create_child(rows: 2, cols: 6) do |p|
+          p.set_base(egc: ".", styles: :italic, channels: red)
+          NcHelpers.occupy_row(p, 1)
+          before = [p.base, NcHelpers.plane_snapshot(p)]
+          zero_width.each do |egc|
+            expect { p.set_base(egc: egc, styles: :bold) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect([p.base, NcHelpers.plane_snapshot(p)]).to eq(before), egc.dump
+          end
+        end
+      end
+
+      it "the lines, the fill, the box and the gradient reject them too" do
+        nc.stdplane.create_child(rows: 3, cols: 6) do |p|
+          zero_width.each do |egc|
+            narrow_writes(p, egc).each do |name, write|
+              expect { write.call }.to raise_error(ArgumentError, /1 column wide/), "#{name} #{egc.dump}"
+            end
+          end
+          expect(p.contents).to eq("")
+        end
+      end
+
+      it "putc reports the character before the position, like putegc" do
+        nc.stdplane.create_child(rows: 2, cols: 6) do |p|
+          cell = described_class.new(egc: "\u3164")
+          expect { p.putc(cell, y: 99, x: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect { p.putc(cell, y: 0, x: "a") }.to raise_error(ArgumentError, /zero-width/)
+          p.putstr("abcdef", y: 0, x: 0) # the cursor is past the last column
+          expect { p.putc(cell) }.to raise_error(ArgumentError, /zero-width/)
+        end
+      end
+
+      it "putc and set_base reject one that Plane#at and Plane#base have read" do
+        nc.stdplane.create_child(rows: 1, cols: 6) do |p|
+          # from column 1: with x and cols 0 the unsigned x + cols - 1 wraps around, and the write fails (notcurses.c:1886)
+          expect(Notcurses::FFI.ncplane_putegc_yx(p.to_ptr, 0, 1, "\u3164", nil)).to eq(0)
+          expect(Notcurses::FFI.ncplane_set_base(p.to_ptr, "\u200B", 0, 0)).to be_positive
+          at = p.at(y: 0, x: 1)
+          base = p.base
+          expect([at.egc, at.width, base.egc, base.width]).to eq(["\u3164", 0, "\u200B", 0])
+          [at, base].each do |cell|
+            expect { p.putc(cell, y: 0, x: 3) }.to raise_error(ArgumentError, /zero-width/), cell.egc.dump
+            expect { p.set_base(egc: cell.egc) }.to raise_error(ArgumentError, /zero-width/), cell.egc.dump
+          end
+        end
+      end
+
+      # The C code splits it after the variation selector (egcpool.h:127-129) into two pieces, both 0 columns wide.
+      it "one that notcurses also splits: putc raises ArgumentError like hline, set_base CellError" do
+        nc.stdplane.create_child(rows: 1, cols: 6) do |p|
+          egc = "\u0301\uFE0F\u0301"
+          expect { p.putc(described_class.new(egc: egc), y: 0, x: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect { p.set_base(egc: egc) }.to raise_error(Notcurses::CellError, /into 2 characters.*0 columns wide/)
+          expect([p.contents, p.base.egc]).to eq(["", ""])
+        end
+      end
+
+      # String#inspect prints them as they are: on the screen "\u200B" would look like the empty cell "", which is valid.
+      it "the message of putc and set_base shows the codepoints" do
+        nc.stdplane.create_child(rows: 1, cols: 6) do |p|
+          labels = zero_width.to_h { |egc| [egc, egc.dump] }
+          labels["\u{E0061}"] = "\"\\u{E0061}\""
+          labels["\u0301" * 20] = "#{("\u0301" * 3).dump}... (40 bytes)"
+          labels.each do |egc, label|
+            message = "a zero-width character cannot fill a cell: #{label}"
+            expect { p.putc(described_class.new(egc: egc)) }.to raise_error(ArgumentError, message)
+            expect { p.set_base(egc: egc) }.to raise_error(ArgumentError, message)
+          end
+        end
+      end
+
+      it "with a full egcpool putc and set_base raise ArgumentError, not the PlaneError of the egcpool" do
+        nc.stdplane.create_child(rows: 3, cols: 6) do |p|
+          NcHelpers.fill_egcpool(p)
+          egc = "\u0301" * 3_000_000
+          expect { p.putc(described_class.new(egc: egc), y: 2, x: 0) }.to raise_error(ArgumentError, /zero-width/)
+          expect { p.set_base(egc: egc) }.to raise_error(ArgumentError, /zero-width/)
+          expect(p.base).to be_empty
+        end
+      end
+
+      it "putc and set_base still accept the empty cell and the EGCs 1 and 2 columns wide" do
+        nc.stdplane.create_child(rows: 1, cols: 6) do |p|
+          {"" => 1, "e\u0301" => 1, "\u0301\u0903" => 1, "漢" => 2}.each do |egc, cols|
+            expect(p.putc(described_class.new(egc: egc), y: 0, x: 1)).to eq(cols), egc.dump
+            expect(p.at(y: 0, x: 1).egc).to eq(egc), egc.dump
+            expect(p.set_base(egc: egc).base.egc).to eq(egc), egc.dump
+            p.set_base(egc: "")
+          end
         end
       end
     end
