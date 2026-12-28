@@ -200,12 +200,10 @@ RSpec.describe Notcurses::Cell do
         ["\u3164", "\uFFA0", "\u200B", "\u200D", "\u0301", "\u0897", "\uFE0F", "\u1161", "\u0301" * 3]
       end
 
-      def codepoints(egc) = egc.codepoints.map { |cp| format("U+%04X", cp) }.join(" ")
-
       it "Cell.new accepts them: a Cell is only a value" do
         zero_width.each do |egc|
           cell = described_class.new(egc: egc)
-          expect([cell.egc, cell.width, cell.empty?]).to eq([egc, 0, false]), codepoints(egc)
+          expect([cell.egc, cell.width, cell.empty?]).to eq([egc, 0, false]), egc.dump
         end
       end
 
@@ -216,9 +214,9 @@ RSpec.describe Notcurses::Cell do
           before = [NcHelpers.plane_snapshot(p), pool.call]
           zero_width.each do |egc|
             cell = described_class.new(egc: egc)
-            expect { p.putc(cell) }.to raise_error(ArgumentError, /zero-width/), codepoints(egc)
-            expect { p.putc(cell, y: 1, x: 2) }.to raise_error(ArgumentError, /zero-width/), codepoints(egc)
-            expect([NcHelpers.plane_snapshot(p), pool.call]).to eq(before), codepoints(egc)
+            expect { p.putc(cell) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect { p.putc(cell, y: 1, x: 2) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect([NcHelpers.plane_snapshot(p), pool.call]).to eq(before), egc.dump
           end
         end
       end
@@ -229,8 +227,8 @@ RSpec.describe Notcurses::Cell do
           NcHelpers.occupy_row(p, 1)
           before = [p.base, NcHelpers.plane_snapshot(p)]
           zero_width.each do |egc|
-            expect { p.set_base(egc: egc, styles: :bold) }.to raise_error(ArgumentError, /zero-width/), codepoints(egc)
-            expect([p.base, NcHelpers.plane_snapshot(p)]).to eq(before), codepoints(egc)
+            expect { p.set_base(egc: egc, styles: :bold) }.to raise_error(ArgumentError, /zero-width/), egc.dump
+            expect([p.base, NcHelpers.plane_snapshot(p)]).to eq(before), egc.dump
           end
         end
       end
@@ -247,7 +245,7 @@ RSpec.describe Notcurses::Cell do
               gradient: -> { p.gradient(egc, 0, 0, 0, 0, rows: 1, cols: 2) }
             }
             writes.each do |name, write|
-              expect { write.call }.to raise_error(ArgumentError, /1 column wide/), "#{name} #{codepoints(egc)}"
+              expect { write.call }.to raise_error(ArgumentError, /1 column wide/), "#{name} #{egc.dump}"
             end
           end
           expect(p.contents).to eq("")
@@ -273,8 +271,8 @@ RSpec.describe Notcurses::Cell do
           base = p.base
           expect([at.egc, at.width, base.egc, base.width]).to eq(["\u3164", 0, "\u200B", 0])
           [at, base].each do |cell|
-            expect { p.putc(cell, y: 0, x: 3) }.to raise_error(ArgumentError, /zero-width/), codepoints(cell.egc)
-            expect { p.set_base(egc: cell.egc) }.to raise_error(ArgumentError, /zero-width/), codepoints(cell.egc)
+            expect { p.putc(cell, y: 0, x: 3) }.to raise_error(ArgumentError, /zero-width/), cell.egc.dump
+            expect { p.set_base(egc: cell.egc) }.to raise_error(ArgumentError, /zero-width/), cell.egc.dump
           end
         end
       end
@@ -302,9 +300,9 @@ RSpec.describe Notcurses::Cell do
       it "putc and set_base still accept the empty cell and the EGCs 1 and 2 columns wide" do
         nc.stdplane.create_child(rows: 1, cols: 6) do |p|
           {"" => 1, "e\u0301" => 1, "\u0301\u0903" => 1, "漢" => 2}.each do |egc, cols|
-            expect(p.putc(described_class.new(egc: egc), y: 0, x: 1)).to eq(cols), codepoints(egc)
-            expect(p.at(y: 0, x: 1).egc).to eq(egc), codepoints(egc)
-            expect(p.set_base(egc: egc).base.egc).to eq(egc), codepoints(egc)
+            expect(p.putc(described_class.new(egc: egc), y: 0, x: 1)).to eq(cols), egc.dump
+            expect(p.at(y: 0, x: 1).egc).to eq(egc), egc.dump
+            expect(p.set_base(egc: egc).base.egc).to eq(egc), egc.dump
             p.set_base(egc: "")
           end
         end
