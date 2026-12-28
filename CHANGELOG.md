@@ -38,6 +38,11 @@ All notable changes to notcursesruby. The format is based on
   text first with `String#unicode_normalize(:nfc)`.
 - `Direct#putegc` writes only the first character also when it starts with a Prepend character or is a decomposed Hangul
   syllable (ICH-795). Before, it wrote the text that follows too.
+- `Plane#putc` and `Plane#set_base` reject a character 0 columns wide, such as U+3164 (the Hangul filler), U+200B or a
+  combining mark on its own, with `ArgumentError`, like the other write methods of `Plane` (ICH-796). Before, `putc`
+  moved the cursor by one column but the terminal did not advance, and the text after the cell shifted on the screen;
+  with `set_base` the whole row could shift, until `Context#refresh`. The empty cell `""` is still valid. A zero-width
+  `Cell` read with `Plane#at` or `Plane#base` cannot be written back either.
 
 ## [0.3.0] - 2026-12-24
 

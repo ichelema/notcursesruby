@@ -2001,7 +2001,8 @@ module Notcurses
     # @raise [CellError] if notcurses splits the grapheme into more than one
     #   character (see {Cell}): the C function would keep only the first one
     # @raise [TypeError, ArgumentError] if an argument is not valid (more than
-    #   one grapheme cluster, control characters, 16 MiB or more, ...)
+    #   one grapheme cluster, control characters, a zero-width character such as
+    #   U+200B, 16 MiB or more, ...)
     # @raise [ClosedError] if the plane is closed
     def set_base(egc: " ", styles: 0, channels: 0)
       Guard.run do
@@ -2012,7 +2013,7 @@ module Notcurses
         ptr = to_ptr # the pointer after the conversion of the arguments (ICH-789)
         # ncplane_set_base keeps the first piece of a split grapheme, without an error (ICH-217); single_egc! splits
         # even with a full egcpool
-        single_egc!(ptr, text) unless text.ascii_only?
+        filled_cell!(text, single_egc!(ptr, text)) unless text.ascii_only?
         # with a full pool the C function has already written styles and channels and released the old EGC
         # (notcurses.h:754-756, internal.h:1449, 1464)
         rehearse!(ptr, text) { |copy| FFI.ncplane_set_base(copy, text, mask, chans) }
@@ -2535,7 +2536,10 @@ module Notcurses
     # @param x [Integer, nil] column; nil = column of the cursor
     # @return [Integer] columns taken (1 for an empty cell)
     # @raise [TypeError] if cell is not a Cell
-    # @raise [ArgumentError] if the coordinates are outside the plane
+    # @raise [ArgumentError] if the EGC of the cell is 0 columns wide and not ""
+    #   (a zero-width character, also in a Cell read with {#at}; this check comes
+    #   before those of the position), or if the coordinates are outside the
+    #   plane
     # @raise [CellError] if notcurses does not accept the EGC of the cell
     # @raise [PlaneError] if the cell does not fit in the plane, if the egcpool
     #   of the plane (16 MiB) has no room for the EGC (a write with a Cell also
@@ -2550,6 +2554,7 @@ module Notcurses
         to_ptr # a closed plane raises ClosedError before the errors about cell (ICH-789)
         # Cell === and not is_a?, and a user Cell becomes an exact core Cell before the pointer is read (ICH-789)
         cell = Cell.own!(cell)
+        filled_cell!(cell.egc, cell.width)
         ptr = to_ptr
 
         cols = [cell.width, 1].max
@@ -5065,6 +5070,17 @@ module Notcurses
       raise Cell.split_error(spare, text) || CellError.new("notcurses does not read #{Util.egc_label(text)} as a single character")
     ensure
       FFI.ncplane_destroy(spare) if spare
+    end
+
+    # Rejects an EGC 0 columns wide, other than "", in {#putc} and {#set_base}:
+    # the C code counts it as 1 column (nccell_cols, notcurses.h:885-887) and
+    # putc moves the cursor by one (notcurses.c:1957), but the terminal does not
+    # advance, and what follows shifts on the screen (ICH-796). cols are the
+    # columns of egc, which the caller already knows: no C call.
+    def filled_cell!(egc, cols)
+      return if cols.positive? || egc.empty?
+
+      raise ArgumentError, "a zero-width character cannot fill a cell: #{Util.egc_label(egc)}"
     end
 
     # Copies the Cells into temporary nccells of the plane, runs the block and

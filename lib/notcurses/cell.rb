@@ -43,6 +43,11 @@ module Notcurses
   # Composed Hangul syllables, emoji with ZWJ and combining marks ("é") are
   # written in one cell.
   #
+  # Cell.new also accepts a character 0 columns wide on its own (a combining
+  # mark, U+200B, the Hangul filler U+3164), but the write methods of {Plane}
+  # reject it with ArgumentError: the terminal would not advance, and the text
+  # after it would shift.
+  #
   # @example
   #   red = Notcurses::Channels.rgb(255, 0, 0, 0, 0, 0)
   #   plane.putc(Notcurses::Cell.new(egc: '★', styles: :bold, channels: red), y: 0, x: 0)
@@ -54,7 +59,7 @@ module Notcurses
     # @return [Channels] foreground and background colors
     attr_reader :channels
     # @return [Integer] columns taken by the EGC: 2 for a wide glyph, 0 for ""
-    #   and for zero-width characters
+    #   and for zero-width characters, which {Plane#putc} rejects
     attr_reader :width
 
     # @param egc [String, Integer] a grapheme cluster ("" = empty cell), or a
