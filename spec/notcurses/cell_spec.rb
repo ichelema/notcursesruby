@@ -281,6 +281,20 @@ RSpec.describe Notcurses::Cell do
         end
       end
 
+      # String#inspect prints them as they are: on the screen "\u200B" would look like the empty cell "", which is valid.
+      it "the message of putc and set_base shows the codepoints" do
+        nc.stdplane.create_child(rows: 1, cols: 6) do |p|
+          labels = zero_width.to_h { |egc| [egc, egc.dump] }
+          labels["\u{E0061}"] = "\"\\u{E0061}\""
+          labels["\u0301" * 20] = "#{("\u0301" * 3).dump}... (40 bytes)"
+          labels.each do |egc, label|
+            message = "a zero-width character cannot fill a cell: #{label}"
+            expect { p.putc(described_class.new(egc: egc)) }.to raise_error(ArgumentError, message)
+            expect { p.set_base(egc: egc) }.to raise_error(ArgumentError, message)
+          end
+        end
+      end
+
       it "with a full egcpool putc and set_base raise ArgumentError, not the PlaneError of the egcpool" do
         nc.stdplane.create_child(rows: 3, cols: 6) do |p|
           NcHelpers.fill_egcpool(p)

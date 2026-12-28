@@ -5076,11 +5076,13 @@ module Notcurses
     # the C code counts it as 1 column (nccell_cols, notcurses.h:885-887) and
     # putc moves the cursor by one (notcurses.c:1957), but the terminal does not
     # advance, and what follows shifts on the screen (ICH-796). cols are the
-    # columns of egc, which the caller already knows: no C call.
+    # columns of egc, which the caller already knows: no C call. The message shows
+    # the escapes: these characters do not show, and U+200B would look like "".
     def filled_cell!(egc, cols)
       return if cols.positive? || egc.empty?
 
-      raise ArgumentError, "a zero-width character cannot fill a cell: #{Util.egc_label(egc)}"
+      label = Util.egc_label(egc).gsub(/[^[:ascii:]]/) { |char| char.dump[1..-2] }
+      raise ArgumentError, "a zero-width character cannot fill a cell: #{label}"
     end
 
     # Copies the Cells into temporary nccells of the plane, runs the block and
