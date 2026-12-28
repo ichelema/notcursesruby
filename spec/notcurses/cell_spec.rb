@@ -67,6 +67,16 @@ RSpec.describe Notcurses::Cell do
   describe "with a plane" do
     include_context "with a notcurses context"
 
+    # The writes that need an EGC 1 column wide, on a plane of at least 3 rows and 3 columns.
+    def narrow_writes(plane, egc)
+      cell = described_class.new(egc: egc)
+      {hline: -> { plane.hline(cell, 2, y: 0, x: 0) },
+       vline: -> { plane.vline(cell, 2, y: 0, x: 0) },
+       polyfill: -> { plane.polyfill(cell, y: 0, x: 0) },
+       box: -> { plane.box(3, 3, y: 0, x: 0, set: [cell] * 6) },
+       gradient: -> { plane.gradient(egc, 0, 0, 0, 0, rows: 1, cols: 2) }}
+    end
+
     it "a Cell written with putc comes back equal from Plane#at, also with an EGC of more than 4 bytes" do
       nc.stdplane.create_child(rows: 1, cols: 10) do |p|
         cell = described_class.new(egc: "\u{1F469}\u200D\u{1F680}", styles: :italic, channels: red)
@@ -144,15 +154,7 @@ RSpec.describe Notcurses::Cell do
       it "the lines, the fill, the box and the gradient raise CellError for the keycap (1 column wide)" do
         nc.stdplane.create_child(rows: 3, cols: 6) do |p|
           keycap = split[:keycap]
-          cell = described_class.new(egc: keycap)
-          writes = {
-            hline: -> { p.hline(cell, 2, y: 0, x: 0) },
-            vline: -> { p.vline(cell, 2, y: 0, x: 0) },
-            polyfill: -> { p.polyfill(cell, y: 0, x: 0) },
-            box: -> { p.box(3, 3, y: 0, x: 0, set: [cell] * 6) },
-            gradient: -> { p.gradient(keycap, 0, 0, 0, 0, rows: 1, cols: 2) }
-          }
-          writes.each do |name, write|
+          narrow_writes(p, keycap).each do |name, write|
             expect { write.call }.to raise_error(Notcurses::CellError, message_for(:keycap, keycap)), name.to_s
           end
           expect(p.contents).to eq("")
@@ -236,15 +238,7 @@ RSpec.describe Notcurses::Cell do
       it "the lines, the fill, the box and the gradient reject them too" do
         nc.stdplane.create_child(rows: 3, cols: 6) do |p|
           zero_width.each do |egc|
-            cell = described_class.new(egc: egc)
-            writes = {
-              hline: -> { p.hline(cell, 2, y: 0, x: 0) },
-              vline: -> { p.vline(cell, 2, y: 0, x: 0) },
-              polyfill: -> { p.polyfill(cell, y: 0, x: 0) },
-              box: -> { p.box(3, 3, y: 0, x: 0, set: [cell] * 6) },
-              gradient: -> { p.gradient(egc, 0, 0, 0, 0, rows: 1, cols: 2) }
-            }
-            writes.each do |name, write|
+            narrow_writes(p, egc).each do |name, write|
               expect { write.call }.to raise_error(ArgumentError, /1 column wide/), "#{name} #{egc.dump}"
             end
           end
