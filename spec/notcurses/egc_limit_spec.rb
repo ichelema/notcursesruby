@@ -75,6 +75,209 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
     expect { Notcurses::Cell.new(egc: "a" * 16_777_216) }.to raise_error(ArgumentError, /egcpool/)
   end
 
+  # ICH-806: egcpool_grow doubles the pool until the added part alone contains the EGC (egcpool.h:55-60): from a pool of
+  # 8 MiB an EGC of 8 MiB or more asked for 32 MiB, over the limit, even with the room for it.
+  describe "with an EGC of 8 MiB or more (ICH-806)" do
+    before(:all) { @nc = NcHelpers.open_context }
+    after(:all) { @nc&.close }
+
+    let(:nc) { @nc }
+    let(:six) { NcHelpers.big_egc("a") }
+    let(:nine) { marked("b", 2_250_000) }
+
+    def marked(base, marks) = "#{base}#{"\u{1D167}" * marks}"
+
+    def with_plane(rows: 2, cols: 4)
+      plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
+      yield plane
+    ensure
+      plane.family_destroy if plane && !plane.closed?
+    end
+
+    # [size, bytes used] of the egcpool of plane.
+    def pool(plane) = plane.send(:internals, plane.to_ptr).then { |st| [st[:poolsize], st[:poolused]] }
+
+    # The writes that keep a single copy of the EGC in the pool, in cell (0, 0) or in the base.
+    def single_copy_writes(plane, egc)
+      {
+        putstr: -> { plane.putstr(egc, y: 0, x: 0) },
+        printf: -> { plane.printf("%s", egc, y: 0, x: 0) },
+        puttext: -> { plane.puttext(egc, y: 0) },
+        putegc: -> { plane.putegc(egc, y: 0, x: 0) },
+        gradient: -> { plane.gradient(egc, 0, 0, 0, 0, y: 0, x: 0, rows: 1, cols: 1) },
+        set_base: -> { plane.set_base(egc: egc) }
+      }
+    end
+
+    it "is written next to an EGC of 6 MB (before: PlaneError, no room)", :aggregate_failures do
+      %i[putstr printf puttext putegc gradient set_base].each do |name|
+        with_plane do |p|
+          p.putstr(six, y: 1, x: 0)
+          single_copy_writes(p, nine).fetch(name).call
+          written = (name == :set_base) ? p.base : p.at(y: 0, x: 0)
+          expect(written.egc == nine).to be(true), name.to_s # without the EGCs in the message
+          expect(p.at(y: 1, x: 0).egc == six).to be(true), name.to_s
+          expect(pool(p)).to eq([1 << 24, six.bytesize + nine.bytesize + 2]), name.to_s
+        end
+      end
+    end
+
+    it "is written in a pool of 8 MiB that has become empty (before: PlaneError)", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 0, x: 0)
+        p.putstr(" ", y: 0, x: 0)
+        expect(pool(p)).to eq([1 << 23, 0])
+        expect(p.putstr(nine, y: 1, x: 0)).to eq(1)
+        expect(pool(p)).to eq([1 << 24, nine.bytesize + 1])
+      end
+    end
+
+    # The wrapper reads the cells that the write changes: the copy of an EGC of 3 MB takes the pool from 4 to 8 MiB
+    # after the start of the write.
+    it "is written over an EGC of 3 MB, or next to it with gradient (before: PlaneError)", :aggregate_failures do
+      three = marked("c", 750_000)
+      {putstr: 0, putegc: 0, gradient: 1}.each do |name, x|
+        with_plane do |p|
+          p.putstr(three, y: 0, x: x)
+          expect(pool(p)[0]).to eq(1 << 22), name.to_s
+          single_copy_writes(p, nine).fetch(name).call
+          expect(p.at(y: 0, x: 0).egc == nine).to be(true), name.to_s
+        end
+      end
+    end
+
+    # With the NUL, 8 MiB is the longest EGC that the doubling from 8 to 16 MiB contains.
+    it "starts from 8 MiB without the NUL: a shorter EGC needs no help", :aggregate_failures do
+      {marked("a\u0301", 2_097_151) => 0, marked("é\u0301", 2_097_151) => 2}.each do |egc, loads|
+        with_plane do |p|
+          p.putstr(six, y: 1, x: 0)
+          count = 0
+          allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original { |load, *args| load.call(*args).tap { count += 1 } }
+          expect(p.putstr(egc, y: 0, x: 0)).to eq(1)
+          expect([egc.bytesize, count]).to eq([(1 << 23) - 1 + (loads / 2), loads])
+        end
+      end
+    end
+
+    it "loads nothing in a pool that is empty or already at 16 MiB, or for a short text", :aggregate_failures do
+      with_plane do |p|
+        expect(Notcurses::FFI).not_to receive(:nccell_load)
+        expect(p.putstr(nine, y: 0, x: 0)).to eq(1)
+        expect(p.putstr(marked("c", 2_250_000), y: 0, x: 0)).to eq(1)
+        expect(p.putstr("e\u0301abc👩\u200D🚀"[0, 5], y: 1, x: 0)).to eq(4)
+      end
+    end
+
+    it "the growth of the pool changes neither the cells, the cursor and the base nor the bytes used", :aggregate_failures do
+      [six, " "].each do |last|
+        with_plane do |p|
+          p.set_base(egc: "é\u0301\u0301", styles: :bold)
+          p.putstr(six, y: 1, x: 0)
+          p.putstr(last, y: 1, x: 0)
+          before = [NcHelpers.plane_snapshot(p), p.base, pool(p)[1]]
+          p.send(:grow_pool!, p.to_ptr, nine)
+          expect(pool(p)[0]).to eq(1 << 24)
+          expect([NcHelpers.plane_snapshot(p), p.base, pool(p)[1]] == before).to be(true)
+        end
+      end
+    end
+
+    it "without room in 16 MiB raises PlaneError, and the plane does not change", :aggregate_failures do
+      with_plane(rows: 3, cols: 8) do |p|
+        p.set_base(egc: ".", styles: :bold)
+        NcHelpers.fill_egcpool(p, ys: [1, 2])
+        NcHelpers.occupy_row(p, 0)
+        before = [NcHelpers.plane_snapshot(p), p.base]
+        writes = single_copy_writes(p, nine)
+        writes[:wide] = -> { p.putstr(marked("漢", 2_250_000), y: 0, x: 3) }
+        writes.each do |name, write|
+          expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool of the plane \(16 MiB\) has no room for/), name.to_s
+          expect([NcHelpers.plane_snapshot(p), p.base] == before).to be(true), name.to_s
+        end
+      end
+    end
+
+    # A write with a Cell keeps at least two copies of the EGC in the pool.
+    it "with a Cell raises PlaneError even on an empty plane, and the message speaks of the copies", :aggregate_failures do
+      cell = Notcurses::Cell.new(egc: nine)
+      {
+        putc: ->(p) { p.putc(cell, y: 0, x: 0) },
+        hline: ->(p) { p.hline(cell, 1, y: 0, x: 0) },
+        polyfill: ->(p) { p.polyfill(cell, y: 0, x: 0) },
+        gradient: ->(p) { p.gradient(nine, 0, 0, 0, 0, rows: 1, cols: 2) }
+      }.each do |name, write|
+        2.times do |long_cells|
+          with_plane do |p|
+            p.putstr(six, y: 1, x: 0) if long_cells == 1
+            before = NcHelpers.plane_snapshot(p)
+            expect { write.call(p) }.to raise_error(Notcurses::PlaneError, /egcpool .* has no room for every copy of "b/), name.to_s
+            expect(NcHelpers.plane_snapshot(p) == before).to be(true), name.to_s
+          end
+        end
+      end
+    end
+
+    it "without the private fields the write fails as before, and the plane does not change", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 1, x: 0)
+        before = NcHelpers.plane_snapshot(p)
+        allow(p).to receive(:internals).and_return(nil)
+        expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect(NcHelpers.plane_snapshot(p) == before).to be(true)
+      end
+    end
+
+    # The exception arrives when the C code returns, like that of a trap handler or of Timeout.
+    it "an exception during the growth leaves no temporary EGC in the pool", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 1, x: 0)
+        [1, 2].each do |at|
+          count = 0
+          allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original do |load, *args|
+            load.call(*args).tap { raise "boom" if (count += 1) == at }
+          end
+          p.erase
+          p.putstr(six, y: 1, x: 0) # again a pool of 8 MiB
+          expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(RuntimeError, "boom")
+          expect(pool(p)).to eq([1 << 24, six.bytesize + 1])
+        end
+      end
+    end
+
+    # In a child process, with the timeout (rule 11): with a direct release of the temporary EGCs the process ends with
+    # SIGABRT or SIGSEGV, because the handler has freed the pool.
+    it "a trap handler that erases the plane during the growth does not end the process", :aggregate_failures do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          mark = "\u{1D167}"
+          $at = $calls = 0
+          Notcurses::FFI.singleton_class.prepend(Module.new do
+            def nccell_load(*args)
+              super.tap { Process.kill('USR1', Process.pid) if ($calls += 1) == $at }
+            end
+          end)
+          [1, 2].each do |at|
+            plane = nc.stdplane.create_child(rows: 2, cols: 4)
+            plane.putstr("a#{mark * 1_500_000}", y: 1, x: 0)
+            erased = 0
+            trap('USR1') { erased += 1; plane.erase }
+            $calls = 0
+            $at = at
+            plane.putstr("b#{mark * 2_250_000}", y: 0, x: 0)
+            puts "#{at}: erased #{erased}, #{plane.at(y: 0, x: 0).egc.bytesize} bytes"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: {"TERM" => "xterm-256color"})
+      expect(timed_out).to be(false), out[0, 2000]
+      expect([status.termsig, status.exitstatus]).to eq([nil, 0]), out[0, 2000]
+      expect(out).to eq("1: erased 1, 9000001 bytes\n2: erased 1, 9000001 bytes\n")
+    end
+  end
+
   # With a small limit no piece reaches the egcpool beyond the real one: the specs cannot terminate the process. For the
   # pieces the limit is at least 15 bytes, the maximum length of the probe of Plane#piece_ends_at?.
   describe "with a simulated limit" do

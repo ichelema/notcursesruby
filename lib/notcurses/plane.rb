@@ -143,6 +143,10 @@ module Notcurses
     SPARE_BYTES = 8192
     private_constant :SPARE_BYTES
 
+    # Maximum size of an egcpool (POOL_MAXIMUM_BYTES, egcpool.h:36).
+    POOL_BYTES = 1 << 24
+    private_constant :POOL_BYTES
+
     # Characters that output_text! checks one by one: control characters (except
     # "\n"), U+2028, U+2029 and regional indicators. A single scan of the text
     # tells whether a closer check is needed. It searches for the UTF-8 bytes of
@@ -2414,7 +2418,11 @@ module Notcurses
     # - after a full row the cursor stays past the last column, and there the C
     #   function runs "\n" as two newlines (notcurses.c:1891 and 1906), which
     #   leaves an empty row; the wrapper first moves the cursor to the last
-    #   column, so that "\n" always goes to the next row.
+    #   column, so that "\n" always goes to the next row;
+    # - the egcpool of the plane, which has the EGCs of more than 4 bytes, does
+    #   not grow enough for an EGC of 8 MiB or more if it already has others;
+    #   the wrapper first takes it to the maximum of 16 MiB, where it stays
+    #   until {#erase} (only with notcurses 3.0.18).
     #
     # @param text [String] UTF-8 text without control characters, except "\n" on
     #   planes that scroll
@@ -2543,8 +2551,9 @@ module Notcurses
     # @raise [CellError] if notcurses does not accept the EGC of the cell
     # @raise [PlaneError] if the cell does not fit in the plane, if the egcpool
     #   of the plane (16 MiB) has no room for the EGC (a write with a Cell also
-    #   keeps a temporary copy of it in the pool; the plane stays as it was, the
-    #   message names the egcpool), or if notcurses rejects the write
+    #   keeps a temporary copy of it in the pool, so an EGC of 8 MiB or more
+    #   never fits; the plane stays as it was, the message names the egcpool),
+    #   or if notcurses rejects the write
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback
@@ -4889,6 +4898,7 @@ module Notcurses
     def with_glyph_kept(ptr, text, y, x, state, width:, single:)
       return yield unless single && text.bytesize > 4
 
+      grow_pool!(ptr, text)
       cy, cx = state.cursor
       ty = y.negative? ? cy : y
       tx = x.negative? ? cx : x
@@ -4962,6 +4972,32 @@ module Notcurses
       FFI.nccell_load(ptr, cell, stop).positive? ? "" : ": the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(stop)}"
     ensure
       FFI.nccell_release(ptr, cell) if cell
+    end
+
+    # Takes the egcpool of ptr to 16 MiB before the write of egc, if egc has 8
+    # MiB or more (ICH-806). egcpool_grow doubles the pool until the added part
+    # alone contains the EGC with its NUL (egcpool.h:47-73): from 8 MiB such an
+    # EGC would ask for 32 MiB, over the limit, and the write would fail even
+    # with enough room (egcpool.c:27-105). A shorter EGC always finds a doubling
+    # that contains it, and an empty pool grows by itself. The size of the pool
+    # is not compared with the EGC: the reads of the cells before the write copy
+    # EGCs into the pool and can make it grow from 4 to 8 MiB. Two temporary
+    # EGCs make the pool grow: one of 8 MiB with the NUL, and a short one, in
+    # case the first has filled a pool of 8 MiB that was empty. The pool stays
+    # at 16 MiB until an erase, even if the write then fails. A trap handler can
+    # run after each load, and erase the plane: release_unused! reads the pool
+    # again before each release. Without the private fields nothing happens.
+    def grow_pool!(ptr, egc)
+      return if egc.bytesize < POOL_BYTES / 2
+      return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == POOL_BYTES
+
+      cells = [FFI::NcCell.new, FFI::NcCell.new]
+      begin
+        FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
+        FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
+      ensure
+        release_unused!(ptr, cells.map { |cell| cell[:gcluster] }.select { |g| g >> 24 == 1 })
+      end
     end
 
     # Checks where to write a text of total columns and returns [y, x] for the C
@@ -5111,10 +5147,12 @@ module Notcurses
     end
 
     # A cell that does not load is split by notcurses (CellError, checked with
-    # the empty pool of {#nc_pieces}) or finds no room in the egcpool.
+    # the empty pool of {#nc_pieces}) or finds no room in the egcpool. "Every
+    # copy": the write of a Cell keeps the nccell and at least one cell in the
+    # pool, so an EGC of 8 MiB or more never fits, whatever the pool contains.
     def unloadable_cell!(ptr, cell)
       single_egc!(ptr, cell.egc)
-      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(cell.egc)}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for every copy of #{Util.egc_label(cell.egc)}"
     end
 
     # Rehearses the write of the block on a copy of the plane and raises
@@ -5144,6 +5182,7 @@ module Notcurses
       long = egcs.select { |egc| egc.bytesize > 4 }
       return if long.empty?
 
+      long.each { |egc| grow_pool!(ptr, egc) } # before the copy, which gets a pool of the same size
       state ||= WriteState.new(ptr)
       copy = Util.check_ptr!(FFI.ncplane_dup(ptr, ::FFI::Pointer::NULL), PlaneError, "ncplane_dup")
       begin
@@ -5159,7 +5198,7 @@ module Notcurses
       end
       return unless rc.negative?
 
-      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for every copy of #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
     # Rows of {#puttext} for a width of cols columns and, for each one, the
