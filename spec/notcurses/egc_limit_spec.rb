@@ -604,6 +604,20 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
     end
   end
 
+  it "over 16 MiB tries again when room comes back in two pieces, with the same cell lost", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr("c#{"\u{1D167}" * 750_000}", y: 0, x: 0) # 3 MB before the 9 MB, in the pool too
+      p.putstr(nine, y: 1, x: 0)
+      third = nc.stdplane.create_child(rows: 1, cols: 1, y: 3, x: 0)
+      third.putstr(six, y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(3, 0).egc]).to eq([true, ""])
+      p.putstr(" ", y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(3, 0).egc == six]).to eq([true, true])
+    end
+  end
+
   # postpaint_cell empties the cell after a wide glyph and leaves its width, also if it is not a right half
   # (render.c:471-485): with a wide base every other cell looked lost.
   it "does not take for a loss the cell after a wide glyph that is not its right half", :aggregate_failures do
