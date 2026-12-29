@@ -250,6 +250,10 @@ module Notcurses
     # at most BUFSIZ events (8192 with glibc, in.c:1961).
     GETVEC_MAX = 8192
     private_constant :GETVEC_MAX
+    # Seconds that a terminal with 0 rows or 0 columns has to get its size,
+    # before the init.
+    SIZE_WAIT = 0.5
+    private_constant :SIZE_WAIT
 
     # Private fields of +struct notcurses+ up to lfdimy (notcurses 3.0.18,
     # src/lib/internal.h:332-351): the public API does not give the area of the
@@ -338,8 +342,7 @@ module Notcurses
     #   the format of +notcurses_lex_margins+ ("1" or "top,right,bottom,left");
     #   alternative to margin_*. With margins, if the terminal becomes smaller
     #   than their sum, the operations that draw raise {TerminalTooSmallError}.
-    #   With a margin above 2**31 - 1 they always raise it, even if the init
-    #   succeeds
+    #   The init needs at least one row and one column more than their sum
     # @param margin_t [Integer] top margin (rows), >= 0
     # @param margin_r [Integer] right margin (columns), >= 0
     # @param margin_b [Integer] bottom margin (rows), >= 0
@@ -451,10 +454,25 @@ module Notcurses
     # context is already registered: +Process.daemon+ from another thread raises
     # ContextError, as with an open context.
     #
+    # The size of the terminal is checked before notcurses starts: after the
+    # InitError of a terminal that is too small nothing stays behind, and new
+    # can be called again when the terminal is larger. A terminal with 0 rows or
+    # 0 columns has half a second to get its size (a container can set it after
+    # the start of the program). A few errors come later, when the input thread
+    # of notcurses 3.0.18 already runs, and notcurses does not stop it: during
+    # the init the terminal stops being larger than the margins or, also without
+    # margins, loses its size; a write to it fails; or there is no terminal and
+    # the margins leave no space in LINES x COLUMNS (or in the size of
+    # terminfo). After such an InitError the thread and its fds stay until the
+    # end of the process, fd 0 can stay in O_NONBLOCK, and the thread can take
+    # the keys typed afterwards. A new context opens, but where the wrapper does
+    # not reassemble the replies (see reassemble_replies:) its init can wait
+    # forever, and Timeout does not interrupt it.
+    #
     # @raise [InitError] if another context is active, if the output cannot be
-    #   opened, or if +notcurses_init+ returns NULL (for example terminfo not
-    #   found for TERM or termtype, a locale that is neither UTF-8 nor ASCII,
-    #   margins that leave no space)
+    #   opened, if the terminal is not larger than the margins or has no size,
+    #   or if +notcurses_init+ returns NULL (for example terminfo not found for
+    #   TERM or termtype, a locale that is neither UTF-8 nor ASCII)
     # @raise [TypeError, ArgumentError] if an option is not valid
     def initialize(termtype: nil, output: nil, core: false, loglevel: :panic, margins: nil,
       margin_t: 0, margin_r: 0, margin_b: 0, margin_l: 0,
@@ -470,7 +488,8 @@ module Notcurses
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
       opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
-      @min_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]].map { |n| [n, 1].max }
+      margin_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]]
+      @min_dims = margin_dims.map { |n| [n, 1].max }
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
         Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
@@ -514,7 +533,12 @@ module Notcurses
         # deferred: they arrive when the FILE* is already assigned, and undo closes it
         Thread.handle_interrupt(Object => :never) do
           fp, @own_fp = open_output(output)
-          @tty = size_tty(fp) unless @min_dims == [1, 1] # every terminal has at least this size: nothing to check
+          @tty = size_tty(fp)
+        end
+        check_init_size!(*margin_dims.map(&:succ))
+        if @min_dims == [1, 1] # every terminal has at least this size: check_margins! has nothing to check
+          @tty&.close
+          @tty = nil
         end
         # copy made by the core: save_init_tty does not call nil? or is_a? of the user output (ICH-789)
         output = Util.string!(output, "output") if String === output
@@ -2156,6 +2180,31 @@ module Notcurses
         [fp, true]
       else raise TypeError, "output must be nil, String or ::FFI::Pointer (FILE*), not #{Util.class_name(output)}"
       end
+    end
+
+    # Checks, before the init, that the terminal leaves at least one cell inside
+    # the margins. notcurses_core_init finds it out in create_initial_ncplane,
+    # when its input thread already runs, and its error path does not stop the
+    # thread (notcurses.c:1328-1411). A size of 0 is an error for the C code too
+    # (termdesc.c:1609), but it reads the size only after the replies of the
+    # terminal: a size that arrives late has {SIZE_WAIT} seconds. Without a
+    # terminal, or if its size cannot be read, the C code decides.
+    # @param min_rows [Integer] the margins and one row
+    # @param min_cols [Integer] the margins and one column
+    # @return [nil]
+    # @raise [InitError] if the terminal is too small
+    def check_init_size!(min_rows, min_cols)
+      return unless @tty
+
+      limit = Util.monotonic + SIZE_WAIT
+      sleep 0.01 while (size = @tty.winsize).include?(0) && Util.monotonic < limit
+      rows, cols = size
+      return if rows >= min_rows && cols >= min_cols
+
+      raise InitError, "the terminal is #{rows}x#{cols}, but the context needs at least #{min_rows}x#{min_cols} " \
+                       "(rows x columns, margins included)"
+    rescue SystemCallError
+      nil
     end
 
     # The terminal from which the C code reads the size (+get_tty_fd+,

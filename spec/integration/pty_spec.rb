@@ -3899,4 +3899,135 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       RUBY
     end
   end
+
+  # notcurses_core_init creates the stdplane when its input thread already runs, and its error path does not stop that
+  # thread (notcurses.c:1396-1411): the thread and its fds stayed, and without InitRelay the next init never returned.
+  describe "init with a terminal that is too small (ICH-821)" do
+    # Start of the script: a pty in place of stdin, state (what a failed init must leave as it was) and refused, which
+    # tries an init with a size of the terminal.
+    def init_script(body) = <<~'RUBY' + body + "puts 'fine'\n"
+      require 'notcurses'
+      require 'fcntl'
+      require 'io/console'
+      require 'pty'
+      $stdout.sync = true
+      GC.disable # a forgotten IO stays open
+      master, slave = PTY.open
+      slave.winsize = [24, 80]
+      STDIN.reopen(slave)
+      screen = String.new(encoding: Encoding::BINARY)
+      late = [] # what the terminal does before it answers, when the init of the C code already waits
+      Thread.new do
+        loop do
+          data = master.readpartial(65_536)
+          screen << data
+          late.shift&.call if data.include?("\e[c")
+          data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
+        end
+      rescue IOError, Errno::EIO
+      end
+      OPTS = { output: slave.path, termtype: 'xterm-256color', suppress_banners: true, loglevel: :silent,
+               reassemble_replies: RELAY }.freeze
+      count = ->(dir) { Dir.children("/proc/self/#{dir}").size }
+      start = { fd: count.call(:fd), task: count.call(:task) }
+      extra = lambda do |dir| # the thread of an init closes its fds shortly after the return of new
+        250.times { count.call(dir) == start[dir] ? break : sleep(0.02) }
+        count.call(dir) - start[dir]
+      end
+      state = lambda do
+        { fds: extra.call(:fd), nonblock: STDIN.fcntl(Fcntl::F_GETFL) & File::NONBLOCK, term: ENV.fetch('TERM'),
+          active: Notcurses.active_context }
+      end
+      written = lambda do # bytes that reached the terminal since the last call
+        slave.syswrite('<end>')
+        sleep 0.001 until screen.end_with?('<end>')
+        size = screen.bytesize - 5
+        screen.clear
+        size
+      end
+      refused = lambda do |size, **opts|
+        slave.winsize = size
+        ENV['TERM'] = 'before' # a successful init changes it
+        written.call
+        before = { **state.call, bytes: 0 }
+        message = begin
+          Notcurses::Context.new(**OPTS, **opts).close
+          'opened'
+        rescue Notcurses::InitError => e
+          e.message
+        end
+        left = { **state.call, bytes: written.call }.reject { |name, value| value == before[name] }
+        puts "#{message}#{", left: #{left}" unless left.empty?}"
+        slave.winsize = [24, 80]
+        Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
+      end
+    RUBY
+
+    def expect_init(body, *lines, relay: true)
+      skip "/proc: Linux only" unless RUBY_PLATFORM.include?("linux")
+
+      out, status, timed_out = run_child("RELAY = #{relay}\n#{init_script(body)}", timeout: 40)
+      expect(timed_out).to be(false), out
+      expect(out.lines(chomp: true)).to eq([*lines, "fine"])
+      expect(status.exitstatus).to eq(0), out
+    end
+
+    [true, false].each do |relay|
+      it "raises InitError, leaves nothing behind, and the next context opens, with reassemble_replies: #{relay}" do
+        small = [[3, 5], [4, 6], [4, 80], [24, 6], [0, 0]]
+        no_size = [[0, 0], [0, 80], [24, 0]]
+        lines = lambda do |size, needs|
+          ["the terminal is #{size.join("x")}, but the context needs at least #{needs} (rows x columns, margins included)",
+            "then 24x80"]
+        end
+        expect_init(<<~RUBY,
+          #{small}.each { |size| refused.call(size, margins: [1, 2, 3, 4]) }
+          #{no_size}.each { |size| refused.call(size) }
+          # only once: Ruby 3.1 keeps the native thread of a finished Thread for about 3 seconds
+          puts "threads: \#{extra.call(:task)}"
+        RUBY
+          *small.flat_map { |size| lines.call(size, "5x7") }, *no_size.flat_map { |size| lines.call(size, "1x1") },
+          "threads: 0", relay:)
+      end
+    end
+
+    it "opens on a terminal with one row and one column more than the margins, and on a 1x1 terminal without margins" do
+      expect_init(<<~RUBY, "1x1", "1x1")
+        slave.winsize = [5, 7]
+        Notcurses::Context.open(**OPTS, margins: [1, 2, 3, 4]) { |nc| puts nc.render.dims.join('x') }
+        slave.winsize = [1, 1]
+        Notcurses::Context.open(**OPTS) { |nc| puts nc.render.dims.join('x') }
+      RUBY
+    end
+
+    # The limit in the YARD of Context#initialize
+    it "a terminal that becomes too small after the check leaves the input thread, and the next context opens" do
+      expect_init(<<~'RUBY', *["notcurses_init returned NULL, fds left: true, stdin O_NONBLOCK: true", "then 24x80"] * 2)
+        [[[4, 6], { margins: [1, 2, 3, 4] }], [[0, 0], {}]].each do |size, opts|
+          before = count.call(:fd)
+          late << -> { slave.winsize = size }
+          begin
+            Notcurses::Context.new(**OPTS, **opts)
+          rescue Notcurses::InitError => e
+            puts "#{e.message[/\A\w+ returned NULL/]}, fds left: #{count.call(:fd) > before}, " \
+                 "stdin O_NONBLOCK: #{STDIN.fcntl(Fcntl::F_GETFL).anybits?(File::NONBLOCK)}"
+          end
+          slave.winsize = [24, 80]
+          Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
+        end
+      RUBY
+    end
+
+    # A container can give the terminal its size after the start of the program
+    it "waits for the size of a terminal that starts as 0x0" do
+      expect_init(<<~RUBY, "24x80")
+        slave.winsize = [0, 0]
+        Thread.new do # as soon as new waits: with a fixed delay a slow machine could exceed the limit
+          sleep 0.001 until Notcurses.active_context && Thread.main.status == 'sleep'
+          slave.winsize = [24, 80]
+        end
+        Notcurses::Context.open(**OPTS) { |nc| puts nc.render.dims.join('x') }
+      RUBY
+    end
+  end
 end
