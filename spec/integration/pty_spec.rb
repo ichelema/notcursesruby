@@ -3901,7 +3901,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
   end
 
   # notcurses_core_init creates the stdplane when its input thread already runs, and its error path does not stop that
-  # thread (notcurses.c:1396-1411): 5 fds and a thread stayed, and without InitRelay the next init never returned.
+  # thread (notcurses.c:1396-1411): the thread and its fds stayed, and without InitRelay the next init never returned.
   describe "init with a terminal that is too small (ICH-821)" do
     # Start of the script: a pty in place of stdin, state (what a failed init must leave as it was) and refused, which
     # tries an init with a size of the terminal.
@@ -3916,10 +3916,12 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       slave.winsize = [24, 80]
       STDIN.reopen(slave)
       screen = String.new(encoding: Encoding::BINARY)
+      late = [] # what the terminal does before it answers, when the init of the C code already waits
       Thread.new do
         loop do
           data = master.readpartial(65_536)
           screen << data
+          late.shift&.call if data.include?("\e[c")
           data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c") }
         end
       rescue IOError, Errno::EIO
@@ -3995,6 +3997,24 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
         Notcurses::Context.open(**OPTS, margins: [1, 2, 3, 4]) { |nc| puts nc.render.dims.join('x') }
         slave.winsize = [1, 1]
         Notcurses::Context.open(**OPTS) { |nc| puts nc.render.dims.join('x') }
+      RUBY
+    end
+
+    # The limit in the YARD of Context#initialize
+    it "a terminal that becomes too small after the check leaves the input thread, and the next context opens" do
+      expect_init(<<~'RUBY', *["notcurses_init returned NULL, fds left: true, stdin O_NONBLOCK: true", "then 24x80"] * 2)
+        [[[4, 6], { margins: [1, 2, 3, 4] }], [[0, 0], {}]].each do |size, opts|
+          before = count.call(:fd)
+          late << -> { slave.winsize = size }
+          begin
+            Notcurses::Context.new(**OPTS, **opts)
+          rescue Notcurses::InitError => e
+            puts "#{e.message[/\A\w+ returned NULL/]}, fds left: #{count.call(:fd) > before}, " \
+                 "stdin O_NONBLOCK: #{STDIN.fcntl(Fcntl::F_GETFL).anybits?(File::NONBLOCK)}"
+          end
+          slave.winsize = [24, 80]
+          Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
+        end
       RUBY
     end
 

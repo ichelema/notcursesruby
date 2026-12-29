@@ -64,12 +64,12 @@ All notable changes to notcursesruby. The format is based on
   with a `Cell` keeps at least two copies, so a character of 8 MiB or more never fits, even on an empty plane.
 - `Context.new` on a terminal that is not larger than the margins raises `InitError` before notcurses starts, with the
   size of the terminal and the size that it needs (ICH-821). Before, the error came from notcurses, which left its input
-  thread and 5 file descriptors in the process: with `reassemble_replies: false`, or on macOS, the next `Context.new`
-  could wait forever. Now nothing stays behind, and `Context.new` can be called again when the terminal is larger. The
-  same holds, also without margins, for a terminal with 0 rows or 0 columns, which first has half a second to get its
-  size. Margins whose sum is close to 2**32 are refused too: the init succeeded, and then every render raised
-  `TerminalTooSmallError`. Without a terminal, or if the terminal shrinks during the init, the error can still come from
-  notcurses: the documentation of `Context#initialize` says what stays.
+  thread and the file descriptors of the thread in the process: with `reassemble_replies: false`, or on macOS, the next
+  `Context.new` could wait forever. Now nothing stays behind, and `Context.new` can be called again when the terminal is
+  larger. The same holds, also without margins, for a terminal with 0 rows or 0 columns, which first has half a second
+  to get its size. Margins whose sum is close to 2**32 are refused too: the init succeeded, and then every render raised
+  `TerminalTooSmallError`. Without a terminal, or if during the init the terminal stops being larger than the margins or
+  loses its size, the error still comes from notcurses: the documentation of `Context#initialize` says what stays.
 
 ## [0.3.0] - 2026-12-24
 

@@ -459,15 +459,15 @@ module Notcurses
     # can be called again when the terminal is larger. A terminal with 0 rows or
     # 0 columns has half a second to get its size (a container can set it after
     # the start of the program). A few errors come later, when the input thread
-    # of notcurses 3.0.18 already runs, and notcurses does not stop it: the
-    # terminal shrinks below the margins during the init, a write to it fails,
-    # or there is no terminal and the margins leave no space in LINES x COLUMNS
-    # (or in the size of terminfo). After such an InitError the thread and up to
-    # 5 fds stay until the end of the process, fd 0 can stay in O_NONBLOCK, and
-    # the thread can take the keys typed afterwards. A new context opens, but
-    # where the wrapper does not reassemble the replies (see
-    # reassemble_replies:) its init can wait forever, and Timeout does not
-    # interrupt it.
+    # of notcurses 3.0.18 already runs, and notcurses does not stop it: during
+    # the init the terminal stops being larger than the margins or, also without
+    # margins, loses its size; a write to it fails; or there is no terminal and
+    # the margins leave no space in LINES x COLUMNS (or in the size of
+    # terminfo). After such an InitError the thread and its fds stay until the
+    # end of the process, fd 0 can stay in O_NONBLOCK, and the thread can take
+    # the keys typed afterwards. A new context opens, but where the wrapper does
+    # not reassemble the replies (see reassemble_replies:) its init can wait
+    # forever, and Timeout does not interrupt it.
     #
     # @raise [InitError] if another context is active, if the output cannot be
     #   opened, if the terminal is not larger than the margins or has no size,
