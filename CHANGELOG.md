@@ -52,8 +52,9 @@ All notable changes to notcursesruby. The format is based on
   finds no room; a `putstr` of 9 MB on an empty plane takes about 310 ms, as before.
 - A character of 8 MiB or more appears on the screen also below other long characters (ICH-806). Before, with a character
   of 6 MB in a row above, `Context#render` left its cell empty, without an error. The first write of such a character in
-  a context takes about 60 ms more, and the context then keeps 16 MiB for its frames until it closes. If the long
-  characters on the screen take more than 16 MiB together, some of them still stay empty.
+  a context takes about 60 ms more, and the context then keeps 16 MiB for its frames until it closes. The cell of a long
+  character can still stay empty, without an error, if the long characters on the screen take more than 16 MiB together,
+  or if the earlier frames have left the free room in pieces that are too short.
 - The `PlaneError` of a write with a `Cell` (`Plane#putc`, `#hline`, `#vline`, `#polyfill` and the boxes), of `#set_base`
   and of `#gradient`, when the egcpool has no room, says "no room for every copy of" the character (ICH-806): a write
   with a `Cell` keeps at least two copies, so a character of 8 MiB or more never fits, even on an empty plane.
