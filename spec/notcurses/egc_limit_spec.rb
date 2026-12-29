@@ -465,6 +465,14 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
   let(:six) { NcHelpers.big_egc("a") }
   let(:nine) { "b#{"\u{1D167}" * 2_250_000}" }
 
+  let(:wide) { "漢#{"\u{1D167}" * 2_250_000}" }
+
+  # The text that the last draw of wide has written after it in the output file, without the escape sequences.
+  def after_wide(file)
+    out = File.binread(file.path).force_encoding(Encoding::UTF_8)
+    out.rpartition("漢").last.gsub(/\e\[[\d;:]*[A-Za-z]/, "").delete("\u{1D167}")
+  end
+
   # [size, bytes used] of the egcpool of the last frame.
   def frame_pool(nc) = nc.frame_pool.then { |pool| [pool[:poolsize], pool[:poolused]] }
 
@@ -563,11 +571,6 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
   # For a lost cell the C code writes one space and counts the columns of the EGC (render.c:620, 1237): after an EGC of 2
   # columns the rest of the row was one column to the left, and the second draw wrote the EGC over the next letter.
   it "draws again the whole row of a lost EGC of 2 columns, with the blank cells", :aggregate_failures do
-    wide = "漢#{"\u{1D167}" * 2_250_000}"
-    # The text that the last draw has written after the EGC, without the escape sequences.
-    after_wide = lambda do |path|
-      File.binread(path).force_encoding(Encoding::UTF_8).rpartition("漢").last.gsub(/\e\[[\d;:]*[A-Za-z]/, "").delete("\u{1D167}")
-    end
     Tempfile.create("frames") do |file|
       NcHelpers.open_context(output: file.path) do |nc|
         cols = nc.dims[1]
@@ -585,7 +588,7 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
         p.putstr("#{wide}two", y: 0, x: 0)
         nc.render
         expect(nc.at(1, 0).egc == wide).to be(true)
-        expect(after_wide.call(file.path)).to start_with("two#{" " * (cols - 5)}")
+        expect(after_wide(file)).to start_with("two#{" " * (cols - 5)}")
 
         # over 16 MiB the cell stays empty; the room that comes back later brings the EGC without a loss in that draw
         p.erase
@@ -598,7 +601,26 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
         r.erase
         nc.render
         expect(nc.at(1, 0).egc == wide).to be(true)
-        expect(after_wide.call(file.path)).to start_with("end#{" " * (cols - 5)}")
+        expect(after_wide(file)).to start_with("end#{" " * (cols - 5)}")
+      end
+    end
+  end
+
+  # Without a block the wrapper renders each frame of the stream: the first one lost the EGC, the next one found room for
+  # it, and the render after the stream saw no loss.
+  it "draws again the row of an EGC lost in a frame of Visual#stream without a block", :aggregate_failures do
+    Tempfile.create("frames") do |file|
+      NcHelpers.open_context(output: file.path) do |nc|
+        p = nc.stdplane.create_child(rows: 1, cols: 8, y: 1, x: 0)
+        p.putstr("#{wide}two", y: 0, x: 0)
+        nc.render
+        p.move(0, 0)
+        frame = nc.stdplane.create_child(rows: 2, cols: 4, y: 3, x: 0)
+        Notcurses::Visual.open(File.expand_path("../fixtures/visual/frames.mkv", __dir__)) do |v|
+          expect(v.stream(plane: frame, blitter: :ascii, timescale: 0.01)).to be(true)
+        end
+        expect(nc.at(0, 0).egc == wide).to be(true)
+        expect(after_wide(file)).to start_with("two")
       end
     end
   end
