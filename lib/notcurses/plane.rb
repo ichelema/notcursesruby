@@ -2422,7 +2422,8 @@ module Notcurses
     # - the egcpool of the plane, which has the EGCs of more than 4 bytes, does
     #   not grow enough for an EGC of 8 MiB or more if it already has others;
     #   the wrapper first takes it to the maximum of 16 MiB, where it stays
-    #   until {#erase} (only with notcurses 3.0.18).
+    #   until {#erase}, and the pool of the frames on the screen too, until the
+    #   context closes (only with notcurses 3.0.18).
     #
     # @param text [String] UTF-8 text without control characters, except "\n" on
     #   planes that scroll
@@ -4989,13 +4990,48 @@ module Notcurses
     # again before each release. Without the private fields nothing happens.
     def grow_pool!(ptr, egc)
       return if egc.bytesize < POOL_BYTES / 2
+
+      grow_frame_pool!
       return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == POOL_BYTES
 
       cells = [FFI::NcCell.new, FFI::NcCell.new]
-      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
-      FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
+      load_fillers(ptr, cells)
     ensure
       release_unused!(ptr, cells.map { |cell| cell[:gcluster] }.select { |g| g >> 24 == 1 }) if cells
+    end
+
+    # Takes to 16 MiB also the egcpool of the last frame, once for each context:
+    # the render copies the EGCs of the cells there, row by row, and an EGC of 8
+    # MiB or more after a shorter one stayed an empty cell on the screen,
+    # without an error (cell_duplicate_far, internal.h:909-925). nccell_load and
+    # nccell_release use only the field pool of the plane (notcurses.c:128-130,
+    # 1839-1843): they receive the address where a plane with that pool would
+    # start. No method frees this pool before the context closes: the direct
+    # release is enough. The search for room starts from poolwrite, which the
+    # temporary EGCs move to the middle of the pool: it goes back to where it
+    # was, or the next EGC would divide the free room (egcpool.c:56-97).
+    def grow_frame_pool!
+      Guard.run do
+        pool = @context.frame_pool
+        next if pool.nil? || pool[:poolsize] == POOL_BYTES
+
+        ptr = ::FFI::Pointer.new(pool.to_ptr.address - Internals.offset_of(:pool))
+        write = pool[:poolwrite]
+        cells = [FFI::NcCell.new, FFI::NcCell.new]
+        load_fillers(ptr, cells)
+      ensure
+        if cells
+          cells.each { |cell| FFI.nccell_release(ptr, cell) }
+          pool[:poolwrite] = write
+        end
+      end
+    end
+
+    # Loads the two temporary EGCs of {#grow_pool!} into cells. The caller
+    # creates the cells, and so it can release them after an exception.
+    def load_fillers(ptr, cells)
+      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
+      FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
     end
 
     # Checks where to write a text of total columns and returns [y, x] for the C

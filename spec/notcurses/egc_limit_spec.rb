@@ -90,6 +90,9 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
   # ICH-806: egcpool_grow doubles the pool until the added part alone contains the EGC (egcpool.h:55-60): from a pool of
   # 8 MiB an EGC of 8 MiB or more asked for 32 MiB, over the limit, even with the room for it.
   describe "with an EGC of 8 MiB or more (ICH-806)" do
+    # The first such write also makes the pool of the frame grow: these examples count the loads after it.
+    before(:all) { @nc.stdplane.create_child(rows: 1, cols: 1).tap { |p| p.putstr("b#{"\u{1D167}" * 2_250_000}") }.close }
+
     let(:six) { NcHelpers.big_egc("a") }
     let(:nine) { marked("b", 2_250_000) }
 
@@ -256,6 +259,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
                                 drain_input: true) do |nc|
           mark = "\u{1D167}"
           $at = $calls = 0
+          nc.stdplane.putstr("b#{mark * 2_250_000}", y: 0, x: 0) # the pool of the frame grows here
           Notcurses::FFI.singleton_class.prepend(Module.new do
             def nccell_load(*args)
               super.tap { Process.kill('USR1', Process.pid) if ($calls += 1) == $at }
@@ -449,6 +453,72 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
           Notcurses::Plot.open(p, title: fits, label_ticks: true) { |plot| expect { plot.add_sample(0, 1) }.not_to raise_error }
         end
       end
+    end
+  end
+end
+
+# ICH-806, verify of PR #118: the render copies the EGCs of the frame into a pool of the context (render.c:1525), which
+# grows in the same way: the write of 9 MB succeeded and the screen lost the character, without an error. A new context
+# for each example: that pool lives as long as the context.
+RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
+  let(:six) { NcHelpers.big_egc("a") }
+  let(:nine) { "b#{"\u{1D167}" * 2_250_000}" }
+
+  # [size, bytes used] of the egcpool of the last frame.
+  def frame_pool(nc) = nc.frame_pool.then { |pool| [pool[:poolsize], pool[:poolused]] }
+
+  # A plane of 2 rows at (1, 1) of a new context.
+  def with_plane
+    NcHelpers.open_context { |nc| yield nc, nc.stdplane.create_child(rows: 2, cols: 4, y: 1, x: 1) }
+  end
+
+  it "shows it below an EGC of 6 MB, in the same frame or in the next one (before: an empty cell)", :aggregate_failures do
+    2.times do |renders|
+      with_plane do |nc, p|
+        p.putstr(six, y: 0, x: 0)
+        renders.times { nc.render }
+        p.putstr(nine, y: 1, x: 0)
+        nc.render
+        expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine]).to eq([true, true]), "#{renders} renders before"
+      end
+    end
+  end
+
+  it "shows it also if it was written first, or as the base of a plane (before: an empty cell)", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 1, x: 0)
+      p.putstr(six, y: 0, x: 0)
+      nc.render
+      expect(nc.at(2, 1).egc == nine).to be(true)
+      p.erase
+      p.putstr(six, y: 0, x: 0)
+      nc.stdplane.create_child(rows: 1, cols: 1, y: 2, x: 1).set_base(egc: nine)
+      nc.render
+      expect(nc.at(2, 1).egc == nine).to be(true)
+    end
+  end
+
+  it "the pool of the frame grows once, only for such an EGC, and keeps no temporary EGC", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(six, y: 0, x: 0)
+      expect(frame_pool(nc)).to eq([0, 0])
+      p.putstr(nine, y: 1, x: 0)
+      expect(frame_pool(nc)).to eq([1 << 24, 0])
+      expect(Notcurses::FFI).not_to receive(:nccell_load)
+      p.putstr(nine, y: 1, x: 0)
+    end
+  end
+
+  it "an exception during the growth leaves no temporary EGC in the pool of the frame", :aggregate_failures do
+    with_plane do |nc, p|
+      count = 0
+      allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original do |load, *args|
+        load.call(*args).tap { raise "boom" if (count += 1) == 1 }
+      end
+      expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(RuntimeError, "boom")
+      expect(frame_pool(nc)).to eq([1 << 23, 0])
+      p.putstr(nine, y: 0, x: 0)
+      expect(frame_pool(nc)).to eq([1 << 24, 0])
     end
   end
 end

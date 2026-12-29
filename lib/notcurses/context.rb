@@ -253,8 +253,8 @@ module Notcurses
 
     # Private fields of +struct notcurses+ up to lfdimy (notcurses 3.0.18,
     # src/lib/internal.h:332-351): the public API does not give the area of the
-    # last frame. Only {#area_dims}, which checks the version of the library,
-    # reads them. rasterstate and egcpool are nested structs: FFI computes their
+    # last frame and its egcpool. Only {#area_dims} and {#frame_pool}, which
+    # check the version of the library, read them. rasterstate and egcpool are nested structs: FFI computes their
     # trailing padding.
     #
     # @api private
@@ -819,6 +819,17 @@ module Notcurses
         area = [st[:lfdimy], st[:lfdimx]]
         area.include?(0) ? dims : area
       end
+    end
+
+    # Egcpool of the last frame, where the render copies the EGCs of the cells
+    # (postpaint, render.c:1525). The C code frees it only in notcurses_stop
+    # (notcurses.c:1475).
+    #
+    # @api private
+    # @return [Internals::EgcPool, nil] nil with a library other than 3.0.18
+    # @raise [ClosedError] if the context is closed
+    def frame_pool
+      Guard.run { Internals.new(to_ptr)[:pool] if Util.private_layouts? }
     end
 
     # Checks, right before a C call that draws, that the terminal contains the
