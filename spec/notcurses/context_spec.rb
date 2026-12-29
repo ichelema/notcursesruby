@@ -801,4 +801,36 @@ RSpec.describe Notcurses::Context do
       found&.close
     end
   end
+
+  # The real cases are in spec/integration/pty_spec.rb: here the terminal is a pty that the C code does not read.
+  describe "the size of the terminal before the init (ICH-821)" do
+    let(:pty) { PTY.open }
+    let(:tty) { pty.last }
+
+    before { allow_any_instance_of(described_class).to receive(:size_tty).and_return(tty) }
+
+    after { pty.each(&:close) }
+
+    it "a sum of margins that wraps around in the C code is refused" do
+      tty.winsize = [24, 80]
+      expect { NcHelpers.open_context(margin_t: (2**32) - 1, margin_b: 2, &:dims) }.to raise_error(Notcurses::InitError,
+        "the terminal is 24x80, but the context needs at least 4294967298x1 (rows x columns, margins included)")
+      expect(tty).to be_closed
+      expect(Notcurses.active_context).to be_nil
+    end
+
+    it "keeps the terminal open only with margins" do
+      tty.winsize = [24, 80]
+      NcHelpers.open_context(margins: [1, 2, 3, 4]) { expect(tty).not_to be_closed }
+      expect(tty).to be_closed
+    end
+
+    it "without margins closes the terminal before the end of new, even if its size cannot be read" do
+      pty.first.close # the other side of the terminal: the ioctl fails with EIO
+      NcHelpers.open_context do |nc|
+        expect(tty).to be_closed
+        expect(nc.instance_variable_get(:@tty)).to be_nil
+      end
+    end
+  end
 end
