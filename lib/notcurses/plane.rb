@@ -4993,7 +4993,7 @@ module Notcurses
     # MiB or more (ICH-806). egcpool_grow doubles the pool until the added part
     # alone contains the EGC with its NUL (egcpool.h:47-73): from 8 MiB such an
     # EGC would ask for 32 MiB, over the limit, and the write would fail even
-    # with enough room (egcpool.c:27-105). A shorter EGC always finds a doubling
+    # with enough room (egcpool.c:27-98). A shorter EGC always finds a doubling
     # that contains it, and an empty pool grows by itself. The size of the pool
     # is not compared with the EGC: the reads of the cells before the write copy
     # EGCs into the pool and can make it grow from 4 to 8 MiB. Two temporary

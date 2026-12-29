@@ -836,7 +836,7 @@ module Notcurses
     # Calls the block, which draws the frame again, if the frame just drawn has
     # lost an EGC: without room in the egcpool of the frame, the render leaves
     # the cell empty and ignores the error (cell_duplicate_far,
-    # internal.h:909-925, called at internal.h:1523). There are 16 MiB, but the
+    # internal.h:909-925, called at internal.h:1521). There are 16 MiB, but the
     # free room can be in pieces that are too short: the search starts from the
     # end of the last EGC written (egcpool.c:56-97), and the EGCs of the frame
     # before leave the pool one cell at a time.
@@ -1942,7 +1942,7 @@ module Notcurses
     # back to the start. The next render finds those cells empty and writes them
     # again. It also writes again every cell in the rows of the lost ones, even a
     # blank one: their styles, inverted, are different from those of any cell,
-    # and the render replaces them (cellcmp_and_dupfar, internal.h:1510-1525). A
+    # and the render replaces them (cellcmp_and_dupfar, internal.h:1510-1523). A
     # trap handler can render, or close the context, between two cells: each one
     # reads the frame again, and nccell_release does nothing on a cell without an
     # EGC in the pool (internal.h:893-899).

@@ -55,8 +55,10 @@ All notable changes to notcursesruby. The format is based on
   character in a context takes about 60 ms more, and the context then keeps 16 MiB for its frames until it closes. From
   then on `Context#render`, `Plane#render_pile` and `Visual#stream` without a block look for the characters that found
   no room, because the earlier frames have left it in pieces, and draw such a frame a second time: about 1.6 ms more for
-  each frame of 60x200 cells, and 10 to 25 ms more for a frame drawn twice. If the long characters on the screen take
-  more than 16 MiB together, the cells of some of them still stay empty, without an error.
+  each frame of 60x200 cells, and 10 to 25 ms more for a frame drawn twice, both with the output on `/dev/null`. A
+  terminal also reads the long characters of such a frame again: up to 160 ms more on a pty, with characters of 6 and 9
+  MB. If the long characters on the screen take more than 16 MiB together, the cells of some of them still stay empty,
+  without an error.
 - The `PlaneError` of a write with a `Cell` (`Plane#putc`, `#hline`, `#vline`, `#polyfill` and the boxes), of `#set_base`
   and of `#gradient`, when the egcpool has no room, says "no room for every copy of" the character (ICH-806): a write
   with a `Cell` keeps at least two copies, so a character of 8 MiB or more never fits, even on an empty plane.
