@@ -604,6 +604,20 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
     end
   end
 
+  # postpaint_cell empties the cell after a wide glyph and leaves its width, also if it is not a right half
+  # (render.c:471-485): with a wide base every other cell looked lost.
+  it "does not take for a loss the cell after a wide glyph that is not its right half", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 0, x: 0)
+      p.erase
+      count = count_renders
+      nc.stdplane.create_child(rows: 1, cols: 6, y: 4, x: 1).set_base(egc: "漢")
+      3.times { nc.render }
+      expect(count.call).to eq(3)
+      expect(nc.at(4, 1).egc).to eq("漢")
+    end
+  end
+
   # For a lost cell the C code writes one space and counts the columns of the EGC (render.c:620, 1237): after an EGC of 2
   # columns the rest of the row was one column to the left, and the second draw wrote the EGC over the next letter.
   it "draws again the whole row of a lost EGC of 2 columns, with the blank cells", :aggregate_failures do

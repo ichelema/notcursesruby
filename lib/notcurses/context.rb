@@ -1907,26 +1907,35 @@ module Notcurses
       Util.check!(rc, RenderError, "notcurses_render")
     end
 
-    # First 8 bytes of each cell of the last frame: gcluster in the low 32 bits,
-    # width in bits 40-47 (FFI::NcCell).
+    # First 8 bytes of each cell of the last frame, gcluster in the low 32 bits
+    # and width in bits 40-47 (FFI::NcCell), and the columns of the frame.
     def frame_words
       Guard.run do
         st = Internals.new(to_ptr)
-        words = st[:lastframe].get_bytes(0, st[:lfdimy] * st[:lfdimx] * FFI::NcCell.size).unpack("Q*")
-        Array.new(words.size / 2) { |i| words[2 * i] }
+        cols = st[:lfdimx]
+        words = st[:lastframe].get_bytes(0, st[:lfdimy] * cols * FFI::NcCell.size).unpack("Q*")
+        [Array.new(words.size / 2) { |i| words[2 * i] }, cols]
       end
     end
 
     # Cells of the last frame whose EGC found no room, with the bytes used in the
-    # pool and the position of the search; nil if there are none. Such a cell has a width and no EGC: in every
-    # other cell without an EGC, even the right half of a wide one, the render
-    # leaves width at 0 (paint, render.c:389-428; internal.h:909-925).
+    # pool and the position of the search; nil if there are none. Such a cell has
+    # a width and no EGC (cell_duplicate_far, internal.h:909-925), and so has the
+    # cell after a wide glyph, if it is not a right half: postpaint_cell empties
+    # it and leaves its width (render.c:471-485), and it is not a loss. The other
+    # cells without an EGC have width 0 (paint, render.c:366-396).
     def lost_cells
       pool = frame_pool
       return if pool.nil? || pool[:poolsize] < Util::POOL_BYTES
 
-      lost = frame_words.each_with_index.select { |word, _| word & 0xFFFF_FFFF == 0 && word & 0xFF00_0000_0000 != 0 }
-      [lost.map(&:last), pool[:poolused], pool[:poolwrite]] if lost.any?
+      words, cols = frame_words
+      lost = words.each_index.select do |i|
+        next unless words[i] & 0xFFFF_FFFF == 0 && words[i] & 0xFF00_0000_0000 != 0
+
+        left = (i % cols).zero? ? 0 : words[i - 1]
+        left & 0xFFFF_FFFF == 0 || left & 0xFF00_0000_0000 < 0x0200_0000_0000
+      end
+      [lost, pool[:poolused], pool[:poolwrite]] if lost.any?
     end
 
     # Takes the EGCs of the last frame out of its pool and brings the search
@@ -1941,9 +1950,9 @@ module Notcurses
     # @param lost [Array<Integer>] indexes of the lost cells
     def release_frame_cells!(lost)
       Guard.run do
-        cols = Internals.new(to_ptr)[:lfdimx]
+        words, cols = frame_words
         rows = lost.map { |i| i / cols }
-        frame_words.each_with_index do |word, i|
+        words.each_with_index do |word, i|
           long = (word & 0xFF00_0000) == 0x0100_0000
           again = rows.include?(i / cols)
           next unless long || again
