@@ -3926,7 +3926,6 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       end
       OPTS = { output: slave.path, termtype: 'xterm-256color', suppress_banners: true, loglevel: :silent,
                reassemble_replies: RELAY }.freeze
-      ENV['TERM'] = 'before'
       count = ->(dir) { Dir.children("/proc/self/#{dir}").size }
       start = { fd: count.call(:fd), task: count.call(:task) }
       extra = lambda do |dir| # the thread of an init closes its fds shortly after the return of new
@@ -3946,6 +3945,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       end
       refused = lambda do |size, **opts|
         slave.winsize = size
+        ENV['TERM'] = 'before' # a successful init changes it
         written.call
         before = { **state.call, bytes: 0 }
         message = begin
@@ -3957,9 +3957,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
         left = { **state.call, bytes: written.call }.reject { |name, value| value == before[name] }
         puts "#{message}#{", left: #{left}" unless left.empty?}"
         slave.winsize = [24, 80]
-        ENV['TERM'] = 'before'
         Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
-        ENV['TERM'] = 'before'
       end
     RUBY
 
@@ -3974,18 +3972,19 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
 
     [true, false].each do |relay|
       it "raises InitError, leaves nothing behind, and the next context opens, with reassemble_replies: #{relay}" do
-        needs = "but the context needs at least %s (rows x columns, margins included)"
-        small = %w[3x5 4x6 4x80 24x6 0x0]
-        no_size = %w[0x0 0x80 24x0]
+        small = [[3, 5], [4, 6], [4, 80], [24, 6], [0, 0]]
+        no_size = [[0, 0], [0, 80], [24, 0]]
+        lines = lambda do |size, needs|
+          ["the terminal is #{size.join("x")}, but the context needs at least #{needs} (rows x columns, margins included)",
+            "then 24x80"]
+        end
         expect_init(<<~RUBY,
-          margins = [1, 2, 3, 4]
-          [[3, 5], [4, 6], [4, 80], [24, 6], [0, 0]].each { |size| refused.call(size, margins: margins) }
-          [[0, 0], [0, 80], [24, 0]].each { |size| refused.call(size) }
+          #{small}.each { |size| refused.call(size, margins: [1, 2, 3, 4]) }
+          #{no_size}.each { |size| refused.call(size) }
           # only once: Ruby 3.1 keeps the native thread of a finished Thread for about 3 seconds
           puts "threads: \#{extra.call(:task)}"
         RUBY
-          *small.flat_map { |size| ["the terminal is #{size}, #{format(needs, "5x7")}", "then 24x80"] },
-          *no_size.flat_map { |size| ["the terminal is #{size}, #{format(needs, "1x1")}", "then 24x80"] },
+          *small.flat_map { |size| lines.call(size, "5x7") }, *no_size.flat_map { |size| lines.call(size, "1x1") },
           "threads: 0", relay:)
       end
     end
