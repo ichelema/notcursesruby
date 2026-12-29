@@ -7,6 +7,18 @@ require_relative "../support/nc_helpers"
 # with the pool empty egcpool_stash reads pool->pool NULL (egcpool.c:50-66):
 # SIGSEGV. The wrapper rejects it with ArgumentError before the C call.
 RSpec.describe "limit of the egcpool (16 MiB)" do
+  before(:all) { @nc = NcHelpers.open_context }
+  after(:all) { @nc&.close }
+
+  let(:nc) { @nc }
+
+  def with_plane(rows: 4, cols: 20)
+    plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
+    yield plane
+  ensure
+    plane.family_destroy if plane && !plane.closed?
+  end
+
   # In a child process, with the timeout (rule 11): before the fix the first case terminates the process.
   it "no text over the limit terminates the process: ArgumentError from every method (ICH-794)", :aggregate_failures do
     script = <<~'RUBY'
@@ -78,42 +90,31 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
   # ICH-806: egcpool_grow doubles the pool until the added part alone contains the EGC (egcpool.h:55-60): from a pool of
   # 8 MiB an EGC of 8 MiB or more asked for 32 MiB, over the limit, even with the room for it.
   describe "with an EGC of 8 MiB or more (ICH-806)" do
-    before(:all) { @nc = NcHelpers.open_context }
-    after(:all) { @nc&.close }
-
-    let(:nc) { @nc }
     let(:six) { NcHelpers.big_egc("a") }
     let(:nine) { marked("b", 2_250_000) }
 
     def marked(base, marks) = "#{base}#{"\u{1D167}" * marks}"
 
-    def with_plane(rows: 2, cols: 4)
-      plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
-      yield plane
-    ensure
-      plane.family_destroy if plane && !plane.closed?
-    end
-
     # [size, bytes used] of the egcpool of plane.
     def pool(plane) = plane.send(:internals, plane.to_ptr).then { |st| [st[:poolsize], st[:poolused]] }
 
     # The writes that keep a single copy of the EGC in the pool, in cell (0, 0) or in the base.
-    def single_copy_writes(plane, egc)
+    def single_copy_writes(egc)
       {
-        putstr: -> { plane.putstr(egc, y: 0, x: 0) },
-        printf: -> { plane.printf("%s", egc, y: 0, x: 0) },
-        puttext: -> { plane.puttext(egc, y: 0) },
-        putegc: -> { plane.putegc(egc, y: 0, x: 0) },
-        gradient: -> { plane.gradient(egc, 0, 0, 0, 0, y: 0, x: 0, rows: 1, cols: 1) },
-        set_base: -> { plane.set_base(egc: egc) }
+        putstr: ->(p) { p.putstr(egc, y: 0, x: 0) },
+        printf: ->(p) { p.printf("%s", egc, y: 0, x: 0) },
+        puttext: ->(p) { p.puttext(egc, y: 0) },
+        putegc: ->(p) { p.putegc(egc, y: 0, x: 0) },
+        gradient: ->(p) { p.gradient(egc, 0, 0, 0, 0, y: 0, x: 0, rows: 1, cols: 1) },
+        set_base: ->(p) { p.set_base(egc: egc) }
       }
     end
 
     it "is written next to an EGC of 6 MB (before: PlaneError, no room)", :aggregate_failures do
-      %i[putstr printf puttext putegc gradient set_base].each do |name|
+      single_copy_writes(nine).each do |name, write|
         with_plane do |p|
           p.putstr(six, y: 1, x: 0)
-          single_copy_writes(p, nine).fetch(name).call
+          write.call(p)
           written = (name == :set_base) ? p.base : p.at(y: 0, x: 0)
           expect(written.egc == nine).to be(true), name.to_s # without the EGCs in the message
           expect(p.at(y: 1, x: 0).egc == six).to be(true), name.to_s
@@ -140,7 +141,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
         with_plane do |p|
           p.putstr(three, y: 0, x: x)
           expect(pool(p)[0]).to eq(1 << 22), name.to_s
-          single_copy_writes(p, nine).fetch(name).call
+          single_copy_writes(nine).fetch(name).call(p)
           expect(p.at(y: 0, x: 0).egc == nine).to be(true), name.to_s
         end
       end
@@ -148,13 +149,14 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
 
     # With the NUL, 8 MiB is the longest EGC that the doubling from 8 to 16 MiB contains.
     it "starts from 8 MiB without the NUL: a shorter EGC needs no help", :aggregate_failures do
-      {marked("a\u0301", 2_097_151) => 0, marked("é\u0301", 2_097_151) => 2}.each do |egc, loads|
+      [["a\u0301", 8_388_607, 0], ["é\u0301", 8_388_608, 2]].each do |base, bytes, loads|
+        egc = marked(base, 2_097_151)
         with_plane do |p|
           p.putstr(six, y: 1, x: 0)
           count = 0
           allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original { |load, *args| load.call(*args).tap { count += 1 } }
           expect(p.putstr(egc, y: 0, x: 0)).to eq(1)
-          expect([egc.bytesize, count]).to eq([(1 << 23) - 1 + (loads / 2), loads])
+          expect([egc.bytesize, count]).to eq([bytes, loads])
         end
       end
     end
@@ -164,7 +166,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
         expect(Notcurses::FFI).not_to receive(:nccell_load)
         expect(p.putstr(nine, y: 0, x: 0)).to eq(1)
         expect(p.putstr(marked("c", 2_250_000), y: 0, x: 0)).to eq(1)
-        expect(p.putstr("e\u0301abc👩\u200D🚀"[0, 5], y: 1, x: 0)).to eq(4)
+        expect(p.putstr("e\u0301abc", y: 1, x: 0)).to eq(4)
       end
     end
 
@@ -188,10 +190,10 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
         NcHelpers.fill_egcpool(p, ys: [1, 2])
         NcHelpers.occupy_row(p, 0)
         before = [NcHelpers.plane_snapshot(p), p.base]
-        writes = single_copy_writes(p, nine)
-        writes[:wide] = -> { p.putstr(marked("漢", 2_250_000), y: 0, x: 3) }
+        writes = single_copy_writes(nine)
+        writes[:wide] = ->(plane) { plane.putstr(marked("漢", 2_250_000), y: 0, x: 3) }
         writes.each do |name, write|
-          expect { write.call }.to raise_error(Notcurses::PlaneError, /egcpool of the plane \(16 MiB\) has no room for/), name.to_s
+          expect { write.call(p) }.to raise_error(Notcurses::PlaneError, /egcpool of the plane \(16 MiB\) has no room for/), name.to_s
           expect([NcHelpers.plane_snapshot(p), p.base] == before).to be(true), name.to_s
         end
       end
@@ -206,9 +208,9 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
         polyfill: ->(p) { p.polyfill(cell, y: 0, x: 0) },
         gradient: ->(p) { p.gradient(nine, 0, 0, 0, 0, rows: 1, cols: 2) }
       }.each do |name, write|
-        2.times do |long_cells|
+        [nil, six].each do |other|
           with_plane do |p|
-            p.putstr(six, y: 1, x: 0) if long_cells == 1
+            p.putstr(other, y: 1, x: 0) if other
             before = NcHelpers.plane_snapshot(p)
             expect { write.call(p) }.to raise_error(Notcurses::PlaneError, /egcpool .* has no room for every copy of "b/), name.to_s
             expect(NcHelpers.plane_snapshot(p) == before).to be(true), name.to_s
@@ -281,19 +283,7 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
   # With a small limit no piece reaches the egcpool beyond the real one: the specs cannot terminate the process. For the
   # pieces the limit is at least 15 bytes, the maximum length of the probe of Plane#piece_ends_at?.
   describe "with a simulated limit" do
-    before(:all) { @nc = NcHelpers.open_context }
-    after(:all) { @nc&.close }
-
-    let(:nc) { @nc }
-
     def limit(bytes) = stub_const("Notcurses::Util::MAX_EGC_BYTES", bytes)
-
-    def with_plane(rows: 4, cols: 20)
-      plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
-      yield plane
-    ensure
-      plane.family_destroy if plane && !plane.closed?
-    end
 
     # U+0897 is a combining mark since Unicode 16: the C code joins the marks to the "a", and for Ruby 3.1-3.4 they are
     # short graphemes in the same segment.
