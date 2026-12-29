@@ -4992,12 +4992,10 @@ module Notcurses
       return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == POOL_BYTES
 
       cells = [FFI::NcCell.new, FFI::NcCell.new]
-      begin
-        FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
-        FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
-      ensure
-        release_unused!(ptr, cells.map { |cell| cell[:gcluster] }.select { |g| g >> 24 == 1 })
-      end
+      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
+      FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
+    ensure
+      release_unused!(ptr, cells.map { |cell| cell[:gcluster] }.select { |g| g >> 24 == 1 }) if cells
     end
 
     # Checks where to write a text of total columns and returns [y, x] for the C
