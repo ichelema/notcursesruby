@@ -856,9 +856,12 @@ module Notcurses
     # Only with the pool at 16 MiB: a smaller one grows when it is full, and
     # Plane#grow_pool! takes it there before an EGC that needs it (ICH-806).
     #
+    # The frame is already on the terminal: if a trap handler has closed the
+    # context since the draw, the method does nothing more, and the operation
+    # returns as {#close} says.
+    #
     # @api private
     # @return [nil]
-    # @raise [ClosedError] if the context is closed
     def complete_frame!
       lost = lost_cells
       if lost != @lost_cells
@@ -868,6 +871,8 @@ module Notcurses
       end
       @lost_cells = lost
       nil
+    rescue ClosedError
+      raise unless closed?
     end
 
     # Checks, right before a C call that draws, that the terminal contains the

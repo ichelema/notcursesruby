@@ -1341,7 +1341,7 @@ module Notcurses
         Util.bool!(rasterize, "rasterize")
         if rasterize
           draw_pile!(ptr)
-          @context.complete_frame! { draw_pile!(to_ptr) }
+          @context.complete_frame! { draw_pile!(to_ptr) unless closed? }
         else
           pile_render!(ptr)
         end
