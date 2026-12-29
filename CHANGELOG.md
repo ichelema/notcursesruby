@@ -44,6 +44,24 @@ All notable changes to notcursesruby. The format is based on
   with `set_base` the whole row could shift, also after `Context#refresh`, and with a normal base again it was right
   only after another refresh. The empty cell `""` is still valid. A zero-width `Cell` read with `Plane#at` or
   `Plane#base` cannot be written back either.
+- `Plane#putstr`, `#printf`, `#puttext`, `#putegc`, `#set_base` and `#gradient` write a character of 8 MiB or more (a base
+  with millions of combining marks) also on a plane that already has other long characters, if there is room for it
+  (ICH-806). Before, with a character of 6 MB in the plane, one of 9 MB raised `PlaneError` ("the egcpool of the plane
+  (16 MiB) has no room"), and so it did after the first one had been overwritten; in the opposite order both fitted. The
+  pool of the plane then stays at 16 MiB until `Plane#erase`. The growth takes about 45 ms, once, also if the write then
+  finds no room; a `putstr` of 9 MB on an empty plane takes about 310 ms, as before.
+- A character of 8 MiB or more appears on the screen also below other long characters (ICH-806). Before, with a
+  character of 6 MB in a row above, `Context#render` left its cell empty, without an error. The first write of such a
+  character in a context takes about 60 ms more, and the context then keeps 16 MiB for its frames until it closes. From
+  then on `Context#render`, `Plane#render_pile` and `Visual#stream` without a block look for the characters that found
+  no room, because the earlier frames have left it in pieces, and draw such a frame a second time: about 1.6 ms more for
+  each frame of 60x200 cells, and 10 to 25 ms more for a frame drawn twice, both with the output on `/dev/null`. A
+  terminal also reads the long characters of such a frame again: up to 160 ms more on a pty, with characters of 6 and 9
+  MB. If the long characters on the screen take more than 16 MiB together, the cells of some of them still stay empty,
+  without an error.
+- The `PlaneError` of a write with a `Cell` (`Plane#putc`, `#hline`, `#vline`, `#polyfill` and the boxes), of `#set_base`
+  and of `#gradient`, when the egcpool has no room, says "no room for every copy of" the character (ICH-806): a write
+  with a `Cell` keeps at least two copies, so a character of 8 MiB or more never fits, even on an empty plane.
 
 ## [0.3.0] - 2026-12-24
 

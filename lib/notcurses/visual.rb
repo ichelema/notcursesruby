@@ -1848,14 +1848,19 @@ module Notcurses
 
     # The work of ncvisual_simple_streamer (visual.c:1244-1263) without
     # subtitles: render of the context, then wait until the instant of the frame
-    # (seconds of CLOCK_MONOTONIC), without the GVL.
+    # (seconds of CLOCK_MONOTONIC), without the GVL. Like Context#render, it
+    # draws again a frame that has lost a long EGC (ICH-806).
     # @return [Integer] 0, or -1 if the render fails
     def default_stream_frame(ctx, at)
       Guard.run do
-        ptr = ctx.to_ptr
-        ctx.check_margins!
-        return -1 unless FFI.notcurses_render(ptr).zero?
+        draw = lambda do
+          ptr = ctx.to_ptr
+          ctx.check_margins!
+          FFI.notcurses_render(ptr).zero?
+        end
+        return -1 unless draw.call
 
+        ctx.complete_frame! { return -1 unless draw.call }
         pause = at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         sleep(pause) if pause.positive?
         0

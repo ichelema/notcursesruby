@@ -145,6 +145,59 @@ RSpec.describe "Close during an operation in progress (integration)" do
       RUBY
     end
 
+    # The render looks for lost EGCs after the draw, and can draw a second time (ICH-806): a close that arrives from the
+    # first draw on lets the call return, like the close of any other interrupted operation (YARD of Context#close).
+    it "Context#render and Plane#render_pile return, and the next call raises ClosedError (ICH-806)" do
+      expect_exit(<<~'RUBY', timeout: 90)
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        $armed = nil
+        def fire(where)
+          return unless $armed == where
+
+          $armed = nil
+          Process.kill('USR1', Process.pid) # the handler runs before kill returns
+        end
+        Notcurses::FFI.singleton_class.prepend(Module.new do
+          def ncpile_render(n) = super.tap { $draws += 1; fire(:second) if $draws == 2 }
+          def ncpile_rasterize(n) = super.tap { fire(:first) }
+          def ncpile_rasterize_nogvl(n) = super.tap { fire(:first) }
+          def nccell_release(*) = super.tap { fire(:release) }
+        end)
+        nine = "b#{"\u{1D167}" * 2_250_000}"
+        bad = []
+        %i[first release second].product(%i[render render_pile]).each do |where, name|
+          $draws = 0
+          nc = Notcurses::Context.new(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true, drain_input: true)
+          plane = nc.stdplane.create_child(rows: 1, cols: 4, y: 1, x: 0)
+          plane.putstr(where == :first ? 'x' : "#{nine}e\u0301\u0301", y: 0, x: 0) # the short EGC is there to be released
+          nc.render
+          plane.move(0, 0) # the 9 MB are still in the frame: the first draw loses the new ones
+          trap('USR1') { nc.close }
+          $draws = 0
+          $armed = where
+          drawn = name == :render ? nc : plane
+          begin
+            bad << [where, name, :other] unless drawn.public_send(name).equal?(drawn)
+          rescue Notcurses::ClosedError
+            bad << [where, name, :raised]
+          end
+          if $armed || !nc.closed?
+            bad << [where, name, :not_fired]
+            nc.close
+          end
+          begin
+            drawn.public_send(name)
+            bad << [where, name, :next_did_not_raise]
+          rescue Notcurses::ClosedError
+            nil
+          end
+        end
+        warn bad.inspect
+        exit(bad.empty? ? 0 : 4)
+      RUBY
+    end
+
     it "Direct#putstr: a close between to_ptr and the C call defers the stop" do
       expect_exit(<<~RUBY)
         #{prelude}

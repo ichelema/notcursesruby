@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "tempfile"
 require_relative "../support/nc_helpers"
 
 # ICH-794: a piece of 16 MiB or more (with the final NUL, more than
@@ -7,6 +8,18 @@ require_relative "../support/nc_helpers"
 # with the pool empty egcpool_stash reads pool->pool NULL (egcpool.c:50-66):
 # SIGSEGV. The wrapper rejects it with ArgumentError before the C call.
 RSpec.describe "limit of the egcpool (16 MiB)" do
+  before(:all) { @nc = NcHelpers.open_context }
+  after(:all) { @nc&.close }
+
+  let(:nc) { @nc }
+
+  def with_plane(rows: 4, cols: 20)
+    plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
+    yield plane
+  ensure
+    plane.family_destroy if plane && !plane.closed?
+  end
+
   # In a child process, with the timeout (rule 11): before the fix the first case terminates the process.
   it "no text over the limit terminates the process: ArgumentError from every method (ICH-794)", :aggregate_failures do
     script = <<~'RUBY'
@@ -75,22 +88,207 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
     expect { Notcurses::Cell.new(egc: "a" * 16_777_216) }.to raise_error(ArgumentError, /egcpool/)
   end
 
+  # ICH-806: egcpool_grow doubles the pool until the added part alone contains the EGC (egcpool.h:55-60): from a pool of
+  # 8 MiB an EGC of 8 MiB or more asked for 32 MiB, over the limit, even with the room for it.
+  describe "with an EGC of 8 MiB or more (ICH-806)" do
+    # The first such write also makes the pool of the frame grow: these examples count the loads after it.
+    before(:all) { @nc.stdplane.create_child(rows: 1, cols: 1).tap { |p| p.putstr("b#{"\u{1D167}" * 2_250_000}") }.close }
+
+    let(:six) { NcHelpers.big_egc("a") }
+    let(:nine) { marked("b", 2_250_000) }
+
+    def marked(base, marks) = "#{base}#{"\u{1D167}" * marks}"
+
+    # [size, bytes used] of the egcpool of plane.
+    def pool(plane) = plane.send(:internals, plane.to_ptr).then { |st| [st[:poolsize], st[:poolused]] }
+
+    # The writes that keep a single copy of the EGC in the pool, in cell (0, 0) or in the base.
+    def single_copy_writes(egc)
+      {
+        putstr: ->(p) { p.putstr(egc, y: 0, x: 0) },
+        printf: ->(p) { p.printf("%s", egc, y: 0, x: 0) },
+        puttext: ->(p) { p.puttext(egc, y: 0) },
+        putegc: ->(p) { p.putegc(egc, y: 0, x: 0) },
+        gradient: ->(p) { p.gradient(egc, 0, 0, 0, 0, y: 0, x: 0, rows: 1, cols: 1) },
+        set_base: ->(p) { p.set_base(egc: egc) }
+      }
+    end
+
+    it "is written next to an EGC of 6 MB (before: PlaneError, no room)", :aggregate_failures do
+      single_copy_writes(nine).each do |name, write|
+        with_plane do |p|
+          p.putstr(six, y: 1, x: 0)
+          write.call(p)
+          written = (name == :set_base) ? p.base : p.at(y: 0, x: 0)
+          expect(written.egc == nine).to be(true), name.to_s # without the EGCs in the message
+          expect(p.at(y: 1, x: 0).egc == six).to be(true), name.to_s
+          expect(pool(p)).to eq([1 << 24, six.bytesize + nine.bytesize + 2]), name.to_s
+        end
+      end
+    end
+
+    it "is written in a pool of 8 MiB that has become empty (before: PlaneError)", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 0, x: 0)
+        p.putstr(" ", y: 0, x: 0)
+        expect(pool(p)).to eq([1 << 23, 0])
+        expect(p.putstr(nine, y: 1, x: 0)).to eq(1)
+        expect(pool(p)).to eq([1 << 24, nine.bytesize + 1])
+      end
+    end
+
+    # The wrapper reads the cells that the write changes: the copy of an EGC of 3 MB takes the pool from 4 to 8 MiB
+    # after the start of the write.
+    it "is written over an EGC of 3 MB, or next to it with gradient (before: PlaneError)", :aggregate_failures do
+      three = marked("c", 750_000)
+      {putstr: 0, putegc: 0, gradient: 1}.each do |name, x|
+        with_plane do |p|
+          p.putstr(three, y: 0, x: x)
+          expect(pool(p)[0]).to eq(1 << 22), name.to_s
+          single_copy_writes(nine).fetch(name).call(p)
+          expect(p.at(y: 0, x: 0).egc == nine).to be(true), name.to_s
+        end
+      end
+    end
+
+    # With the NUL, 8 MiB is the longest EGC that the doubling from 8 to 16 MiB contains.
+    it "starts from 8 MiB without the NUL: a shorter EGC needs no help", :aggregate_failures do
+      [["a\u0301", 8_388_607, 0], ["é\u0301", 8_388_608, 2]].each do |base, bytes, loads|
+        egc = marked(base, 2_097_151)
+        with_plane do |p|
+          p.putstr(six, y: 1, x: 0)
+          count = 0
+          allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original { |load, *args| load.call(*args).tap { count += 1 } }
+          expect(p.putstr(egc, y: 0, x: 0)).to eq(1)
+          expect([egc.bytesize, count]).to eq([bytes, loads])
+        end
+      end
+    end
+
+    it "loads nothing in a pool that is empty or already at 16 MiB, or for a short text", :aggregate_failures do
+      with_plane do |p|
+        expect(Notcurses::FFI).not_to receive(:nccell_load)
+        expect(p.putstr(nine, y: 0, x: 0)).to eq(1)
+        expect(p.putstr(marked("c", 2_250_000), y: 0, x: 0)).to eq(1)
+        expect(p.putstr("e\u0301abc", y: 1, x: 0)).to eq(4)
+      end
+    end
+
+    it "the growth of the pool changes neither the cells, the cursor and the base nor the bytes used", :aggregate_failures do
+      [six, " "].each do |last|
+        with_plane do |p|
+          p.set_base(egc: "é\u0301\u0301", styles: :bold)
+          p.putstr(six, y: 1, x: 0)
+          p.putstr(last, y: 1, x: 0)
+          before = [NcHelpers.plane_snapshot(p), p.base, pool(p)[1]]
+          p.send(:grow_pool!, p.to_ptr, nine)
+          expect(pool(p)[0]).to eq(1 << 24)
+          expect([NcHelpers.plane_snapshot(p), p.base, pool(p)[1]] == before).to be(true)
+        end
+      end
+    end
+
+    it "without room in 16 MiB raises PlaneError, and the plane does not change", :aggregate_failures do
+      with_plane(rows: 3, cols: 8) do |p|
+        p.set_base(egc: ".", styles: :bold)
+        NcHelpers.fill_egcpool(p, ys: [1, 2])
+        NcHelpers.occupy_row(p, 0)
+        before = [NcHelpers.plane_snapshot(p), p.base]
+        writes = single_copy_writes(nine)
+        writes[:wide] = ->(plane) { plane.putstr(marked("漢", 2_250_000), y: 0, x: 3) }
+        writes.each do |name, write|
+          expect { write.call(p) }.to raise_error(Notcurses::PlaneError, /egcpool of the plane \(16 MiB\) has no room for/), name.to_s
+          expect([NcHelpers.plane_snapshot(p), p.base] == before).to be(true), name.to_s
+        end
+      end
+    end
+
+    # A write with a Cell keeps at least two copies of the EGC in the pool.
+    it "with a Cell raises PlaneError even on an empty plane, and the message speaks of the copies", :aggregate_failures do
+      cell = Notcurses::Cell.new(egc: nine)
+      {
+        putc: ->(p) { p.putc(cell, y: 0, x: 0) },
+        hline: ->(p) { p.hline(cell, 1, y: 0, x: 0) },
+        polyfill: ->(p) { p.polyfill(cell, y: 0, x: 0) },
+        gradient: ->(p) { p.gradient(nine, 0, 0, 0, 0, rows: 1, cols: 2) }
+      }.each do |name, write|
+        [nil, six].each do |other|
+          with_plane do |p|
+            p.putstr(other, y: 1, x: 0) if other
+            before = NcHelpers.plane_snapshot(p)
+            expect { write.call(p) }.to raise_error(Notcurses::PlaneError, /egcpool .* has no room for every copy of "b/), name.to_s
+            expect(NcHelpers.plane_snapshot(p) == before).to be(true), name.to_s
+          end
+        end
+      end
+    end
+
+    it "without the private fields the write fails as before, and the plane does not change", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 1, x: 0)
+        before = NcHelpers.plane_snapshot(p)
+        allow(p).to receive(:internals).and_return(nil)
+        expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(Notcurses::PlaneError, /egcpool/)
+        expect(NcHelpers.plane_snapshot(p) == before).to be(true)
+      end
+    end
+
+    # The exception arrives when the C code returns, like that of a trap handler or of Timeout.
+    it "an exception during the growth leaves no temporary EGC in the pool", :aggregate_failures do
+      with_plane do |p|
+        p.putstr(six, y: 1, x: 0)
+        [1, 2].each do |at|
+          count = 0
+          allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original do |load, *args|
+            load.call(*args).tap { raise "boom" if (count += 1) == at }
+          end
+          p.erase
+          p.putstr(six, y: 1, x: 0) # again a pool of 8 MiB
+          expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(RuntimeError, "boom")
+          expect(pool(p)).to eq([1 << 24, six.bytesize + 1])
+        end
+      end
+    end
+
+    # In a child process, with the timeout (rule 11): with a direct release of the temporary EGCs the process ends with
+    # SIGABRT or SIGSEGV, because the handler has freed the pool.
+    it "a trap handler that erases the plane during the growth does not end the process", :aggregate_failures do
+      script = <<~'RUBY'
+        require 'notcurses'
+        Process.setrlimit(:CORE, 0)
+        Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                drain_input: true) do |nc|
+          mark = "\u{1D167}"
+          $at = $calls = 0
+          nc.stdplane.putstr("b#{mark * 2_250_000}", y: 0, x: 0) # the pool of the frame grows here
+          Notcurses::FFI.singleton_class.prepend(Module.new do
+            def nccell_load(*args)
+              super.tap { Process.kill('USR1', Process.pid) if ($calls += 1) == $at }
+            end
+          end)
+          [1, 2].each do |at|
+            plane = nc.stdplane.create_child(rows: 2, cols: 4)
+            plane.putstr("a#{mark * 1_500_000}", y: 1, x: 0)
+            erased = 0
+            trap('USR1') { erased += 1; plane.erase }
+            $calls = 0
+            $at = at
+            plane.putstr("b#{mark * 2_250_000}", y: 0, x: 0)
+            puts "#{at}: erased #{erased}, #{plane.at(y: 0, x: 0).egc.bytesize} bytes"
+          end
+        end
+      RUBY
+      out, status, timed_out = NcHelpers.run_child(script, timeout: 60, env: {"TERM" => "xterm-256color"})
+      expect(timed_out).to be(false), out[0, 2000]
+      expect([status.termsig, status.exitstatus]).to eq([nil, 0]), out[0, 2000]
+      expect(out).to eq("1: erased 1, 9000001 bytes\n2: erased 1, 9000001 bytes\n")
+    end
+  end
+
   # With a small limit no piece reaches the egcpool beyond the real one: the specs cannot terminate the process. For the
   # pieces the limit is at least 15 bytes, the maximum length of the probe of Plane#piece_ends_at?.
   describe "with a simulated limit" do
-    before(:all) { @nc = NcHelpers.open_context }
-    after(:all) { @nc&.close }
-
-    let(:nc) { @nc }
-
     def limit(bytes) = stub_const("Notcurses::Util::MAX_EGC_BYTES", bytes)
-
-    def with_plane(rows: 4, cols: 20)
-      plane = nc.stdplane.create_child(rows: rows, cols: cols, y: 1, x: 1)
-      yield plane
-    ensure
-      plane.family_destroy if plane && !plane.closed?
-    end
 
     # U+0897 is a combining mark since Unicode 16: the C code joins the marks to the "a", and for Ruby 3.1-3.4 they are
     # short graphemes in the same segment.
@@ -256,6 +454,262 @@ RSpec.describe "limit of the egcpool (16 MiB)" do
           Notcurses::Plot.open(p, title: fits, label_ticks: true) { |plot| expect { plot.add_sample(0, 1) }.not_to raise_error }
         end
       end
+    end
+  end
+end
+
+# ICH-806, verify of PR #118: the render copies the EGCs of the frame into a pool of the context (render.c:1525), which
+# grows in the same way: the write of 9 MB succeeded and the screen lost the character, without an error. A new context
+# for each example: that pool lives as long as the context.
+RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
+  let(:six) { NcHelpers.big_egc("a") }
+  let(:nine) { "b#{"\u{1D167}" * 2_250_000}" }
+
+  let(:wide) { "漢#{"\u{1D167}" * 2_250_000}" }
+
+  # The text that the last draw of wide has written after it in the output file, without the escape sequences.
+  def after_wide(file)
+    out = File.binread(file.path).force_encoding(Encoding::UTF_8)
+    out.rpartition("漢").last.gsub(/\e\[[\d;:]*[A-Za-z]/, "").delete("\u{1D167}")
+  end
+
+  # [size, bytes used] of the egcpool of the last frame.
+  def frame_pool(nc) = nc.frame_pool.then { |pool| [pool[:poolsize], pool[:poolused]] }
+
+  # A lambda that returns the calls of ncpile_render since its last call.
+  def count_renders
+    renders = 0
+    allow(Notcurses::FFI).to receive(:ncpile_render).and_wrap_original { |render, *args| render.call(*args).tap { renders += 1 } }
+    -> { renders.tap { renders = 0 } }
+  end
+
+  # A plane of 2 rows at (1, 1) of a new context.
+  def with_plane
+    NcHelpers.open_context { |nc| yield nc, nc.stdplane.create_child(rows: 2, cols: 4, y: 1, x: 1) }
+  end
+
+  it "shows it below an EGC of 6 MB, in the same frame or in the next one (before: an empty cell)", :aggregate_failures do
+    2.times do |renders|
+      with_plane do |nc, p|
+        p.putstr(six, y: 0, x: 0)
+        renders.times { nc.render }
+        p.putstr(nine, y: 1, x: 0)
+        nc.render
+        expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine]).to eq([true, true]), "#{renders} renders before"
+      end
+    end
+  end
+
+  it "shows it also if it was written first, or as the base of a plane (before: an empty cell)", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 1, x: 0)
+      p.putstr(six, y: 0, x: 0)
+      nc.render
+      expect(nc.at(2, 1).egc == nine).to be(true)
+      p.erase
+      p.putstr(six, y: 0, x: 0)
+      nc.stdplane.create_child(rows: 1, cols: 1, y: 2, x: 1).set_base(egc: nine)
+      nc.render
+      expect(nc.at(2, 1).egc == nine).to be(true)
+    end
+  end
+
+  # The search for room starts from the end of the last EGC written (egcpool.c:56-97): the 6 MB went to the middle of the
+  # pool, between two free pieces of less than 9 MB.
+  it "shows it after a frame that has left the free room in two pieces (before: an empty cell)", :aggregate_failures do
+    [500_000, 750_000, 1_250_000].each do |marks|
+      with_plane do |nc, p|
+        p.putstr(nine, y: 1, x: 0)
+        p.erase
+        p.putstr("c#{"\u{1D167}" * marks}", y: 0, x: 0)
+        nc.render
+        p.erase
+        nc.render
+        p.putstr(six, y: 0, x: 0)
+        p.putstr(nine, y: 1, x: 0)
+        nc.render
+        expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine]).to eq([true, true]), "#{marks} marks before"
+      end
+    end
+  end
+
+  # The render copies the new EGC before it releases the old one, if the old one is in a row below or is another long EGC
+  # of the frame.
+  it "shows it if the frame before had another one, in Context#render and in Plane#render_pile", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 1, x: 0)
+      nc.render
+      p.move(0, 1)
+      nc.render
+      expect(nc.at(1, 1).egc == nine).to be(true)
+      nc.create_pile(rows: 2, cols: 4) do |root|
+        root.putstr("漢#{"\u{1D167}" * 2_250_000}", y: 0, x: 0)
+        root.putstr("e\u0301\u0301", y: 1, x: 0)
+        root.render_pile
+        expect(nc.at(0, 0).egc == root.at(y: 0, x: 0).egc).to be(true)
+        expect(nc.at(1, 0).egc).to eq("e\u0301\u0301")
+      end
+    end
+  end
+
+  it "draws a second time only if a cell is lost, and not again while the same cell finds no room", :aggregate_failures do
+    with_plane do |nc, p|
+      count = count_renders
+      p.putstr(six, y: 0, x: 0)
+      p.putstr(nine, y: 1, x: 0)
+      p.putstr("漢", y: 0, x: 1)
+      nc.render
+      expect(count.call).to eq(1)
+      third = nc.stdplane.create_child(rows: 1, cols: 1, y: 4, x: 0).putstr(six, y: 0, x: 0) # 21 MB on the screen
+      expect(third).to eq(1)
+      nc.render
+      expect(count.call).to eq(2)
+      2.times { nc.render }
+      expect(count.call).to eq(2)
+      expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine, nc.at(4, 0).egc]).to eq([true, true, ""])
+      p.putstr(" ", y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(4, 0).egc == six]).to eq([true, true])
+    end
+  end
+
+  # Every EGC of more than 4 bytes changes the bytes used and moves the search for room (egcpool.c:20-22), and with that
+  # the same loss looked like a new one: 15 MB written again for each frame of an animation.
+  it "over 16 MiB does not draw twice a frame that changes another EGC, and still finds the room that comes back", :aggregate_failures do
+    with_plane do |nc, p|
+      count = count_renders
+      p.putstr(six, y: 0, x: 0)
+      p.putstr(nine, y: 1, x: 0)
+      third, spin = [3, 5].map { |y| nc.stdplane.create_child(rows: 1, cols: 2, y: y, x: 0) }
+      third.putstr(six, y: 0, x: 0) # 21 MB on the screen
+      nc.render
+      count.call
+      8.times do |i|
+        spin.putstr("#{(100 + i).chr}#{"\u{1D167}" * 25_000}", y: 0, x: 0) # 100 KB: 8 of them would divide the free room
+        nc.render
+      end
+      spin.putstr("e\u0301\u0301", y: 0, x: 0)
+      nc.render
+      expect(count.call).to be <= 10 # 9 frames; the shorter EGC leaves more room: one more draw
+      4.times do |i|
+        spin.putstr(i.even? ? " " : "e\u0301\u0301", y: 0, x: 0)
+        nc.render
+      end
+      expect(count.call).to be <= 5
+      fits = "c#{"\u{1D167}" * 400_000}" # 1.6 MB: 16.6 MB together
+      third.erase
+      third.putstr(fits, y: 0, x: 0)
+      nc.render
+      expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine, nc.at(3, 0).egc == fits]).to eq([true, true, true])
+    end
+  end
+
+  it "over 16 MiB tries again when room comes back in two pieces, with the same cell lost", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr("c#{"\u{1D167}" * 750_000}", y: 0, x: 0) # 3 MB before the 9 MB, in the pool too
+      p.putstr(nine, y: 1, x: 0)
+      third = nc.stdplane.create_child(rows: 1, cols: 1, y: 3, x: 0)
+      third.putstr(six, y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(3, 0).egc]).to eq([true, ""])
+      p.putstr(" ", y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(3, 0).egc == six]).to eq([true, true])
+    end
+  end
+
+  # postpaint_cell empties the cell after a wide glyph and leaves its width, also if it is not a right half
+  # (render.c:471-485): with a wide base every other cell looked lost.
+  it "does not take for a loss the cell after a wide glyph that is not its right half", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 0, x: 0)
+      p.erase
+      count = count_renders
+      nc.stdplane.create_child(rows: 1, cols: 6, y: 4, x: 1).set_base(egc: "漢")
+      3.times { nc.render }
+      expect(count.call).to eq(3)
+      expect(nc.at(4, 1).egc).to eq("漢")
+    end
+  end
+
+  # For a lost cell the C code writes one space and counts the columns of the EGC (render.c:620, 1237): after an EGC of 2
+  # columns the rest of the row was one column to the left, and the second draw wrote the EGC over the next letter.
+  it "draws again the whole row of a lost EGC of 2 columns, with the blank cells", :aggregate_failures do
+    Tempfile.create("frames") do |file|
+      NcHelpers.open_context(output: file.path) do |nc|
+        cols = nc.dims[1]
+        p = nc.stdplane.create_child(rows: 1, cols: cols, y: 1, x: 0)
+        q = nc.stdplane.create_child(rows: 1, cols: 1, y: 0, x: 0)
+        p.putstr(wide, y: 0, x: 0)
+        p.erase
+        q.putstr("c#{"\u{1D167}" * 750_000}", y: 0, x: 0)
+        nc.render
+        q.erase
+        nc.render
+        p.set_bg_rgb24(0x203040)
+        p.set_base(egc: "", channels: p.channels)
+        q.putstr(six, y: 0, x: 0)
+        p.putstr("#{wide}two", y: 0, x: 0)
+        nc.render
+        expect(nc.at(1, 0).egc == wide).to be(true)
+        expect(after_wide(file)).to start_with("two#{" " * (cols - 5)}")
+
+        # over 16 MiB the cell stays empty; the room that comes back later brings the EGC without a loss in that draw
+        p.erase
+        q.erase
+        r = nc.stdplane.create_child(rows: 1, cols: 1, y: 0, x: 1)
+        [q, r].each { |plane| plane.putstr(six, y: 0, x: 0) }
+        p.putstr("#{wide}end", y: 0, x: 0)
+        nc.render
+        expect(nc.at(1, 0)&.egc == wide).to be(false)
+        r.erase
+        nc.render
+        expect(nc.at(1, 0).egc == wide).to be(true)
+        expect(after_wide(file)).to start_with("end#{" " * (cols - 5)}")
+      end
+    end
+  end
+
+  # Without a block the wrapper renders each frame of the stream: the first one lost the EGC, the next one found room for
+  # it, and the render after the stream saw no loss.
+  it "draws again the row of an EGC lost in a frame of Visual#stream without a block", :aggregate_failures do
+    Tempfile.create("frames") do |file|
+      NcHelpers.open_context(output: file.path) do |nc|
+        p = nc.stdplane.create_child(rows: 1, cols: 8, y: 1, x: 0)
+        p.putstr("#{wide}two", y: 0, x: 0)
+        nc.render
+        p.move(0, 0)
+        frame = nc.stdplane.create_child(rows: 2, cols: 4, y: 3, x: 0)
+        Notcurses::Visual.open(File.expand_path("../fixtures/visual/frames.mkv", __dir__)) do |v|
+          expect(v.stream(plane: frame, blitter: :ascii, timescale: 0.01)).to be(true)
+        end
+        expect(nc.at(0, 0).egc == wide).to be(true)
+        expect(after_wide(file)).to start_with("two")
+      end
+    end
+  end
+
+  it "the pool of the frame grows once, only for such an EGC, and keeps no temporary EGC", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(six, y: 0, x: 0)
+      expect(frame_pool(nc)).to eq([0, 0])
+      p.putstr(nine, y: 1, x: 0)
+      expect(frame_pool(nc)).to eq([1 << 24, 0])
+      expect(Notcurses::FFI).not_to receive(:nccell_load)
+      p.putstr(nine, y: 1, x: 0)
+    end
+  end
+
+  it "an exception during the growth leaves no temporary EGC in the pool of the frame", :aggregate_failures do
+    with_plane do |nc, p|
+      count = 0
+      allow(Notcurses::FFI).to receive(:nccell_load).and_wrap_original do |load, *args|
+        load.call(*args).tap { raise "boom" if (count += 1) == 1 }
+      end
+      expect { p.putstr(nine, y: 0, x: 0) }.to raise_error(RuntimeError, "boom")
+      expect(frame_pool(nc)).to eq([1 << 23, 0])
+      p.putstr(nine, y: 0, x: 0)
+      expect(frame_pool(nc)).to eq([1 << 24, 0])
     end
   end
 end

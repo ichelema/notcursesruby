@@ -544,6 +544,14 @@ module Notcurses
       raise ArgumentError, "#{rows}x#{cols} cells: too many for #{target} (at most #{Util::INT32.max})"
     end
 
+    # Address where a plane with that egcpool would start: nccell_load and
+    # nccell_release use only the field pool of the plane they receive
+    # (notcurses.c:1839-1843, render.c:128-130).
+    # @api private
+    # @param pool [::FFI::Struct] egcpool of the last frame (Context#frame_pool)
+    # @return [::FFI::Pointer]
+    def self.pointer_for_pool(pool) = ::FFI::Pointer.new(pool.pointer.address - Internals.offset_of(:pool))
+
     # Validated margins, frozen.
     # @api private
     # @return [Array(Integer, Integer, Integer, Integer)]
@@ -1313,7 +1321,8 @@ module Notcurses
     # writes it to the terminal (+ncpile_rasterize+). It is for the piles that
     # {Context#render} does not draw, that is, those other than the pile of the
     # stdplane. The terminal shows one pile at a time. The write releases the
-    # GVL like {Context#render} (release_gvl: of {Context#initialize}).
+    # GVL like {Context#render} (release_gvl: of {Context#initialize}), and has
+    # the same limit for the long characters.
     #
     # The wrapper does not offer rasterize alone: in 3.0.18 +ncpile_rasterize+
     # on a pile that has never been rendered crashes (SIGSEGV).
@@ -1330,15 +1339,12 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
-        # like Context#render: ncpile_render (resize callbacks) outside the gate, only the rasterize goes through it
-        pile_render!(ptr)
-        return self unless rasterize
-
-        rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
-          free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+        if rasterize
+          draw_pile!(ptr)
+          @context.complete_frame! { draw_pile!(to_ptr) unless closed? }
+        else
+          pile_render!(ptr)
         end
-        @context.raise_callback_errors!
-        Util.check!(rc, RenderError, "ncpile_rasterize")
         self
       end
     end
@@ -2414,7 +2420,12 @@ module Notcurses
     # - after a full row the cursor stays past the last column, and there the C
     #   function runs "\n" as two newlines (notcurses.c:1891 and 1906), which
     #   leaves an empty row; the wrapper first moves the cursor to the last
-    #   column, so that "\n" always goes to the next row.
+    #   column, so that "\n" always goes to the next row;
+    # - the egcpool of the plane, which has the EGCs of more than 4 bytes, does
+    #   not grow enough for an EGC of 8 MiB or more if it already has others;
+    #   the wrapper first takes it to the maximum of 16 MiB, where it stays
+    #   until {#erase}, and the pool of the frames on the screen too, until the
+    #   context closes (only with notcurses 3.0.18).
     #
     # @param text [String] UTF-8 text without control characters, except "\n" on
     #   planes that scroll
@@ -2543,8 +2554,9 @@ module Notcurses
     # @raise [CellError] if notcurses does not accept the EGC of the cell
     # @raise [PlaneError] if the cell does not fit in the plane, if the egcpool
     #   of the plane (16 MiB) has no room for the EGC (a write with a Cell also
-    #   keeps a temporary copy of it in the pool; the plane stays as it was, the
-    #   message names the egcpool), or if notcurses rejects the write
+    #   keeps a temporary copy of it in the pool, so an EGC of 8 MiB or more
+    #   never fits; the plane stays as it was, the message names the egcpool),
+    #   or if notcurses rejects the write
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback
@@ -4332,6 +4344,18 @@ module Notcurses
       Util.check!(rc, RenderError, "ncpile_render")
     end
 
+    # Draws the pile of ptr and writes it to the terminal. Like Context#render:
+    # ncpile_render (resize callbacks) outside the gate, only the rasterize goes
+    # through it.
+    def draw_pile!(ptr)
+      pile_render!(ptr)
+      rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
+        free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+      end
+      @context.raise_callback_errors!
+      Util.check!(rc, RenderError, "ncpile_rasterize")
+    end
+
     # true on a scrolling stdplane: every newline, even an automatic one and
     # even away from the last row, calls notcurses_render inside ncplane_put
     # (notcurses.c:1981-1984), that is, it writes a frame to the terminal.
@@ -4889,6 +4913,7 @@ module Notcurses
     def with_glyph_kept(ptr, text, y, x, state, width:, single:)
       return yield unless single && text.bytesize > 4
 
+      grow_pool!(ptr, text)
       cy, cx = state.cursor
       ty = y.negative? ? cy : y
       tx = x.negative? ? cx : x
@@ -4962,6 +4987,64 @@ module Notcurses
       FFI.nccell_load(ptr, cell, stop).positive? ? "" : ": the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(stop)}"
     ensure
       FFI.nccell_release(ptr, cell) if cell
+    end
+
+    # Takes the egcpool of ptr to 16 MiB before the write of egc, if egc has 8
+    # MiB or more (ICH-806). egcpool_grow doubles the pool until the added part
+    # alone contains the EGC with its NUL (egcpool.h:47-73): from 8 MiB such an
+    # EGC would ask for 32 MiB, over the limit, and the write would fail even
+    # with enough room (egcpool.c:27-98). A shorter EGC always finds a doubling
+    # that contains it, and an empty pool grows by itself. The size of the pool
+    # is not compared with the EGC: the reads of the cells before the write copy
+    # EGCs into the pool and can make it grow from 4 to 8 MiB. Two temporary
+    # EGCs make the pool grow: one of 8 MiB with the NUL, and a short one, in
+    # case the first has filled a pool of 8 MiB that was empty. The pool stays
+    # at 16 MiB until an erase, even if the write then fails. A trap handler can
+    # run after each load, and erase the plane: release_unused! reads the pool
+    # again before each release. Without the private fields nothing happens.
+    def grow_pool!(ptr, egc)
+      return if egc.bytesize < Util::POOL_BYTES / 2
+
+      grow_frame_pool!
+      return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == Util::POOL_BYTES
+
+      cells = [FFI::NcCell.new, FFI::NcCell.new]
+      load_fillers(ptr, cells)
+    ensure
+      release_unused!(ptr, cells.map { |cell| cell[:gcluster] }.select { |g| g >> 24 == 1 }) if cells
+    end
+
+    # Takes to 16 MiB also the egcpool of the last frame, once for each context:
+    # the render copies the EGCs of the cells there, row by row, and an EGC of 8
+    # MiB or more after a shorter one stayed an empty cell on the screen,
+    # without an error (cell_duplicate_far, internal.h:909-925). No method frees
+    # this pool before the context closes: the direct release is enough. The
+    # search for room starts from poolwrite, which the temporary EGCs move to the
+    # middle of the pool: it goes back to where it was, or the next EGC would
+    # divide the free room (egcpool.c:56-97) and the frame would be drawn twice
+    # ({Context#complete_frame!}).
+    def grow_frame_pool!
+      Guard.run do
+        pool = @context.frame_pool
+        next if pool.nil? || pool[:poolsize] == Util::POOL_BYTES
+
+        ptr = Plane.pointer_for_pool(pool)
+        write = pool[:poolwrite]
+        cells = [FFI::NcCell.new, FFI::NcCell.new]
+        load_fillers(ptr, cells)
+      ensure
+        if cells
+          cells.each { |cell| FFI.nccell_release(ptr, cell) }
+          pool[:poolwrite] = write
+        end
+      end
+    end
+
+    # Loads the two temporary EGCs of {#grow_pool!} into cells. The caller
+    # creates the cells, and so it can release them after an exception.
+    def load_fillers(ptr, cells)
+      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((Util::POOL_BYTES / 8) - 1)}")
+      FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
     end
 
     # Checks where to write a text of total columns and returns [y, x] for the C
@@ -5111,10 +5194,12 @@ module Notcurses
     end
 
     # A cell that does not load is split by notcurses (CellError, checked with
-    # the empty pool of {#nc_pieces}) or finds no room in the egcpool.
+    # the empty pool of {#nc_pieces}) or finds no room in the egcpool. "Every
+    # copy": the write of a Cell keeps the nccell and at least one cell in the
+    # pool, so an EGC of 8 MiB or more never fits, whatever the pool contains.
     def unloadable_cell!(ptr, cell)
       single_egc!(ptr, cell.egc)
-      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{Util.egc_label(cell.egc)}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for every copy of #{Util.egc_label(cell.egc)}"
     end
 
     # Rehearses the write of the block on a copy of the plane and raises
@@ -5144,6 +5229,7 @@ module Notcurses
       long = egcs.select { |egc| egc.bytesize > 4 }
       return if long.empty?
 
+      long.each { |egc| grow_pool!(ptr, egc) } # before the copy, which gets a pool of the same size
       state ||= WriteState.new(ptr)
       copy = Util.check_ptr!(FFI.ncplane_dup(ptr, ::FFI::Pointer::NULL), PlaneError, "ncplane_dup")
       begin
@@ -5159,7 +5245,7 @@ module Notcurses
       end
       return unless rc.negative?
 
-      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
+      raise PlaneError, "the egcpool of the plane (16 MiB) has no room for every copy of #{long.map { |egc| Util.egc_label(egc) }.join(", ")}"
     end
 
     # Rows of {#puttext} for a width of cols columns and, for each one, the
