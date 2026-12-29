@@ -498,6 +498,67 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
     end
   end
 
+  # The search for room starts from the end of the last EGC written (egcpool.c:56-97): the 6 MB went to the middle of the
+  # pool, between two free pieces of less than 9 MB.
+  it "shows it after a frame that has left the free room in two pieces (before: an empty cell)", :aggregate_failures do
+    [500_000, 750_000, 1_250_000].each do |marks|
+      with_plane do |nc, p|
+        p.putstr(nine, y: 1, x: 0)
+        p.erase
+        p.putstr("c#{"\u{1D167}" * marks}", y: 0, x: 0)
+        nc.render
+        p.erase
+        nc.render
+        p.putstr(six, y: 0, x: 0)
+        p.putstr(nine, y: 1, x: 0)
+        nc.render
+        expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine]).to eq([true, true]), "#{marks} marks before"
+      end
+    end
+  end
+
+  # The render copies the new EGC before it releases the old one, if the old one is in a row below or is another long EGC
+  # of the frame.
+  it "shows it if the frame before had another one, in Context#render and in Plane#render_pile", :aggregate_failures do
+    with_plane do |nc, p|
+      p.putstr(nine, y: 1, x: 0)
+      nc.render
+      p.move(0, 1)
+      nc.render
+      expect(nc.at(1, 1).egc == nine).to be(true)
+      nc.create_pile(rows: 2, cols: 4) do |root|
+        root.putstr("漢#{"\u{1D167}" * 2_250_000}", y: 0, x: 0)
+        root.putstr("e\u0301\u0301", y: 1, x: 0)
+        root.render_pile
+        expect(nc.at(0, 0).egc == root.at(y: 0, x: 0).egc).to be(true)
+        expect(nc.at(1, 0).egc).to eq("e\u0301\u0301")
+      end
+    end
+  end
+
+  it "draws a second time only if a cell is lost, and not again while the same cell finds no room", :aggregate_failures do
+    with_plane do |nc, p|
+      renders = 0
+      allow(Notcurses::FFI).to receive(:ncpile_render).and_wrap_original { |render, *args| render.call(*args).tap { renders += 1 } }
+      count = -> { renders.tap { renders = 0 } }
+      p.putstr(six, y: 0, x: 0)
+      p.putstr(nine, y: 1, x: 0)
+      p.putstr("漢", y: 0, x: 1)
+      nc.render
+      expect(count.call).to eq(1)
+      third = nc.stdplane.create_child(rows: 1, cols: 1, y: 4, x: 0).putstr(six, y: 0, x: 0) # 21 MB on the screen
+      expect(third).to eq(1)
+      nc.render
+      expect(count.call).to eq(2)
+      2.times { nc.render }
+      expect(count.call).to eq(2)
+      expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine, nc.at(4, 0).egc]).to eq([true, true, ""])
+      p.putstr(" ", y: 0, x: 0)
+      nc.render
+      expect([nc.at(2, 1).egc == nine, nc.at(4, 0).egc == six]).to eq([true, true])
+    end
+  end
+
   it "the pool of the frame grows once, only for such an EGC, and keeps no temporary EGC", :aggregate_failures do
     with_plane do |nc, p|
       p.putstr(six, y: 0, x: 0)

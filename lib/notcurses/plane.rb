@@ -143,10 +143,6 @@ module Notcurses
     SPARE_BYTES = 8192
     private_constant :SPARE_BYTES
 
-    # Maximum size of an egcpool (POOL_MAXIMUM_BYTES, egcpool.h:36).
-    POOL_BYTES = 1 << 24
-    private_constant :POOL_BYTES
-
     # Characters that output_text! checks one by one: control characters (except
     # "\n"), U+2028, U+2029 and regional indicators. A single scan of the text
     # tells whether a closer check is needed. It searches for the UTF-8 bytes of
@@ -547,6 +543,14 @@ module Notcurses
 
       raise ArgumentError, "#{rows}x#{cols} cells: too many for #{target} (at most #{Util::INT32.max})"
     end
+
+    # Address where a plane with that egcpool would start: nccell_load and
+    # nccell_release use only the field pool of the plane they receive
+    # (notcurses.c:1839-1843, render.c:128-130).
+    # @api private
+    # @param pool [::FFI::Struct] egcpool of the last frame (Context#frame_pool)
+    # @return [::FFI::Pointer]
+    def self.pointer_for_pool(pool) = ::FFI::Pointer.new(pool.pointer.address - Internals.offset_of(:pool))
 
     # Validated margins, frozen.
     # @api private
@@ -1317,7 +1321,8 @@ module Notcurses
     # writes it to the terminal (+ncpile_rasterize+). It is for the piles that
     # {Context#render} does not draw, that is, those other than the pile of the
     # stdplane. The terminal shows one pile at a time. The write releases the
-    # GVL like {Context#render} (release_gvl: of {Context#initialize}).
+    # GVL like {Context#render} (release_gvl: of {Context#initialize}), and has
+    # the same limit for the long characters.
     #
     # The wrapper does not offer rasterize alone: in 3.0.18 +ncpile_rasterize+
     # on a pile that has never been rendered crashes (SIGSEGV).
@@ -1334,15 +1339,12 @@ module Notcurses
       Guard.run do
         ptr = to_ptr
         Util.bool!(rasterize, "rasterize")
-        # like Context#render: ncpile_render (resize callbacks) outside the gate, only the rasterize goes through it
-        pile_render!(ptr)
-        return self unless rasterize
-
-        rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
-          free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+        if rasterize
+          draw_pile!(ptr)
+          @context.complete_frame! { draw_pile!(to_ptr) }
+        else
+          pile_render!(ptr)
         end
-        @context.raise_callback_errors!
-        Util.check!(rc, RenderError, "ncpile_rasterize")
         self
       end
     end
@@ -4342,6 +4344,18 @@ module Notcurses
       Util.check!(rc, RenderError, "ncpile_render")
     end
 
+    # Draws the pile of ptr and writes it to the terminal. Like Context#render:
+    # ncpile_render (resize callbacks) outside the gate, only the rasterize goes
+    # through it.
+    def draw_pile!(ptr)
+      pile_render!(ptr)
+      rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
+        free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+      end
+      @context.raise_callback_errors!
+      Util.check!(rc, RenderError, "ncpile_rasterize")
+    end
+
     # true on a scrolling stdplane: every newline, even an automatic one and
     # even away from the last row, calls notcurses_render inside ncplane_put
     # (notcurses.c:1981-1984), that is, it writes a frame to the terminal.
@@ -4989,10 +5003,10 @@ module Notcurses
     # run after each load, and erase the plane: release_unused! reads the pool
     # again before each release. Without the private fields nothing happens.
     def grow_pool!(ptr, egc)
-      return if egc.bytesize < POOL_BYTES / 2
+      return if egc.bytesize < Util::POOL_BYTES / 2
 
       grow_frame_pool!
-      return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == POOL_BYTES
+      return if (st = internals(ptr)).nil? || st[:poolsize].zero? || st[:poolsize] == Util::POOL_BYTES
 
       cells = [FFI::NcCell.new, FFI::NcCell.new]
       load_fillers(ptr, cells)
@@ -5003,19 +5017,18 @@ module Notcurses
     # Takes to 16 MiB also the egcpool of the last frame, once for each context:
     # the render copies the EGCs of the cells there, row by row, and an EGC of 8
     # MiB or more after a shorter one stayed an empty cell on the screen,
-    # without an error (cell_duplicate_far, internal.h:909-925). nccell_load and
-    # nccell_release use only the field pool of the plane (notcurses.c:128-130,
-    # 1839-1843): they receive the address where a plane with that pool would
-    # start. No method frees this pool before the context closes: the direct
-    # release is enough. The search for room starts from poolwrite, which the
-    # temporary EGCs move to the middle of the pool: it goes back to where it
-    # was, or the next EGC would divide the free room (egcpool.c:56-97).
+    # without an error (cell_duplicate_far, internal.h:909-925). No method frees
+    # this pool before the context closes: the direct release is enough. The
+    # search for room starts from poolwrite, which the temporary EGCs move to the
+    # middle of the pool: it goes back to where it was, or the next EGC would
+    # divide the free room (egcpool.c:56-97) and the frame would be drawn twice
+    # ({Context#complete_frame!}).
     def grow_frame_pool!
       Guard.run do
         pool = @context.frame_pool
-        next if pool.nil? || pool[:poolsize] == POOL_BYTES
+        next if pool.nil? || pool[:poolsize] == Util::POOL_BYTES
 
-        ptr = ::FFI::Pointer.new(pool.to_ptr.address - Internals.offset_of(:pool))
+        ptr = Plane.pointer_for_pool(pool)
         write = pool[:poolwrite]
         cells = [FFI::NcCell.new, FFI::NcCell.new]
         load_fillers(ptr, cells)
@@ -5030,7 +5043,7 @@ module Notcurses
     # Loads the two temporary EGCs of {#grow_pool!} into cells. The caller
     # creates the cells, and so it can release them after an exception.
     def load_fillers(ptr, cells)
-      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((POOL_BYTES / 8) - 1)}")
+      FFI.nccell_load(ptr, cells[0], "a\u0301#{"\u{1D167}" * ((Util::POOL_BYTES / 8) - 1)}")
       FFI.nccell_load(ptr, cells[1], "a\u{1D167}")
     end
 

@@ -494,6 +494,10 @@ module Notcurses
     # @api private
     MAX_EGC_BYTES = (1 << 24) - 1
 
+    # Maximum size of an egcpool (POOL_MAXIMUM_BYTES, egcpool.h:36).
+    # @api private
+    POOL_BYTES = 1 << 24
+
     # Rejects a text longer than a character of the egcpool. margin is the
     # number of bytes that the C code can join to the text in the same
     # character.

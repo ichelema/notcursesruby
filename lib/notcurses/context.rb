@@ -253,9 +253,10 @@ module Notcurses
 
     # Private fields of +struct notcurses+ up to lfdimy (notcurses 3.0.18,
     # src/lib/internal.h:332-351): the public API does not give the area of the
-    # last frame and its egcpool. Only {#area_dims} and {#frame_pool}, which
-    # check the version of the library, read them. rasterstate and egcpool are nested structs: FFI computes their
-    # trailing padding.
+    # last frame, its cells and its egcpool. Only {#area_dims}, {#frame_pool}
+    # and {#complete_frame!}, which check the version of the library, read them.
+    # rasterstate and egcpool are nested structs: FFI computes their trailing
+    # padding.
     #
     # @api private
     class Internals < ::FFI::Struct
@@ -832,6 +833,37 @@ module Notcurses
       Guard.run { Internals.new(to_ptr)[:pool] if Util.private_layouts? }
     end
 
+    # Calls the block, which draws the frame again, if the frame just drawn has
+    # lost an EGC: without room in the egcpool of the frame, the render leaves
+    # the cell empty and ignores the error (cell_duplicate_far,
+    # internal.h:909-925, called at internal.h:1523). There are 16 MiB, but the
+    # free room can be in pieces that are too short: the search starts from the
+    # end of the last EGC written (egcpool.c:56-97), and the EGCs of the frame
+    # before leave the pool one cell at a time.
+    #
+    # Before the second time it takes all the EGCs of the frame out of the pool,
+    # with the C function, and the search starts again from the beginning: the
+    # render puts them one after the other, and they fit if together they take
+    # up to 16 MiB. If they take more, a cell stays empty; the same loss does not
+    # draw the next frames twice.
+    #
+    # Only with the pool at 16 MiB: a smaller one grows when it is full, and
+    # Plane#grow_pool! takes it there before an EGC that needs it (ICH-806).
+    #
+    # @api private
+    # @return [nil]
+    # @raise [ClosedError] if the context is closed
+    def complete_frame!
+      lost = lost_cells
+      if lost && lost != @lost_cells
+        release_frame_cells!
+        yield
+        lost = lost_cells
+      end
+      @lost_cells = lost
+      nil
+    end
+
     # Checks, right before a C call that draws, that the terminal contains the
     # margins of the context. notcurses_resize_internal subtracts them from
     # unsigned sizes and checks for zero only afterwards (render.c:84-91): a
@@ -899,6 +931,13 @@ module Notcurses
     # releases the GVL if no other thread is inside the wrapper (see
     # {#initialize}).
     #
+    # After the first write of a character of 8 MiB or more, if a long character
+    # has found no room in the 16 MiB that notcurses keeps for a frame, the
+    # method draws the frame a second time, with the long characters in order
+    # (only with notcurses 3.0.18). If the long characters on the screen take
+    # more than 16 MiB together, the cells of some of them stay empty, without
+    # an error.
+    #
     # @return [self]
     # @raise [TerminalTooSmallError] if the terminal is smaller than the margins
     #   of the context
@@ -908,20 +947,8 @@ module Notcurses
     # @raise [ClosedError] if the context is closed
     def render
       Guard.run do
-        stdn = FFI.notcurses_stdplane(to_ptr)
-        # the two halves of notcurses_render (inline_reimpl.rb). ncpile_render calls the resize callbacks, including the
-        # user ones, and runs outside the gate, as before ICH-609; only the write of the frame goes through the gate
-        check_margins!
-        rc = FFI.ncpile_render(stdn)
-        rendered = rc.zero?
-        if rendered
-          rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
-            free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
-          end
-        end
-        raise_callback_errors!
-        margins_crossed!("notcurses_render") unless rendered
-        Util.check!(rc, RenderError, "notcurses_render")
+        draw_stdplane!(to_ptr)
+        complete_frame! { draw_stdplane!(to_ptr) }
         self
       end
     end
@@ -1843,6 +1870,68 @@ module Notcurses
     end
 
     private
+
+    # The two halves of notcurses_render (inline_reimpl.rb). ncpile_render calls
+    # the resize callbacks, including the user ones, and runs outside the gate,
+    # as before ICH-609; only the write of the frame goes through the gate. The
+    # caller is inside the only Guard.run: with a nested one the write would hold
+    # the GVL (Guard.exclusive).
+    def draw_stdplane!(ptr)
+      stdn = FFI.notcurses_stdplane(ptr)
+      check_margins!
+      rc = FFI.ncpile_render(stdn)
+      rendered = rc.zero?
+      if rendered
+        rc = Guard.exclusive(@release_gvl, veto: @raster_veto) do |free|
+          free ? FFI.ncpile_rasterize_nogvl(stdn) : FFI.ncpile_rasterize(stdn)
+        end
+      end
+      raise_callback_errors!
+      margins_crossed!("notcurses_render") unless rendered
+      Util.check!(rc, RenderError, "notcurses_render")
+    end
+
+    # First 8 bytes of each cell of the last frame: gcluster in the low 32 bits,
+    # width in bits 40-47 (FFI::NcCell).
+    def frame_words
+      Guard.run do
+        st = Internals.new(to_ptr)
+        words = st[:lastframe].get_bytes(0, st[:lfdimy] * st[:lfdimx] * FFI::NcCell.size).unpack("Q*")
+        Array.new(words.size / 2) { |i| words[2 * i] }
+      end
+    end
+
+    # Cells of the last frame whose EGC found no room, after the bytes used in
+    # the pool and the position of the search, which tell a loss from the next
+    # one; nil if there are none. Such a cell has a width and no EGC: in every
+    # other cell without an EGC, even the right half of a wide one, the render
+    # leaves width at 0 (paint, render.c:389-428; internal.h:909-925).
+    def lost_cells
+      pool = frame_pool
+      return if pool.nil? || pool[:poolsize] < Util::POOL_BYTES
+
+      lost = frame_words.each_with_index.select { |word, _| word & 0xFFFF_FFFF == 0 && word & 0xFF00_0000_0000 != 0 }
+      [pool[:poolused], pool[:poolwrite], *lost.map(&:last)] if lost.any?
+    end
+
+    # Takes the EGCs of the last frame out of its pool and brings the search
+    # back to the start. The next render finds those cells empty and writes them
+    # again. A trap handler can render, or close the context, between two
+    # releases: each one reads the frame again, and nccell_release does nothing
+    # on a cell without an EGC in the pool (internal.h:893-899).
+    def release_frame_cells!
+      Guard.run do
+        frame_words.each_with_index do |word, i|
+          next unless (word & 0xFF00_0000) == 0x0100_0000
+
+          st = Internals.new(to_ptr)
+          next if i >= st[:lfdimy] * st[:lfdimx]
+
+          FFI.nccell_release(Plane.pointer_for_pool(st[:pool]), FFI::NcCell.new(st[:lastframe] + (i * FFI::NcCell.size)))
+        end
+        frame_pool[:poolwrite] = 0
+      end
+    end
 
     # true for the temporary plane of a rotation in progress: rotate_plane
     # creates it as a child of the plane being rotated, with the name "copy"
