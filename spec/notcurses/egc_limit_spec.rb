@@ -476,6 +476,13 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
   # [size, bytes used] of the egcpool of the last frame.
   def frame_pool(nc) = nc.frame_pool.then { |pool| [pool[:poolsize], pool[:poolused]] }
 
+  # A lambda that returns the calls of ncpile_render since its last call.
+  def count_renders
+    renders = 0
+    allow(Notcurses::FFI).to receive(:ncpile_render).and_wrap_original { |render, *args| render.call(*args).tap { renders += 1 } }
+    -> { renders.tap { renders = 0 } }
+  end
+
   # A plane of 2 rows at (1, 1) of a new context.
   def with_plane
     NcHelpers.open_context { |nc| yield nc, nc.stdplane.create_child(rows: 2, cols: 4, y: 1, x: 1) }
@@ -547,9 +554,7 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
 
   it "draws a second time only if a cell is lost, and not again while the same cell finds no room", :aggregate_failures do
     with_plane do |nc, p|
-      renders = 0
-      allow(Notcurses::FFI).to receive(:ncpile_render).and_wrap_original { |render, *args| render.call(*args).tap { renders += 1 } }
-      count = -> { renders.tap { renders = 0 } }
+      count = count_renders
       p.putstr(six, y: 0, x: 0)
       p.putstr(nine, y: 1, x: 0)
       p.putstr("漢", y: 0, x: 1)
@@ -565,6 +570,37 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
       p.putstr(" ", y: 0, x: 0)
       nc.render
       expect([nc.at(2, 1).egc == nine, nc.at(4, 0).egc == six]).to eq([true, true])
+    end
+  end
+
+  # Every EGC of more than 4 bytes changes the bytes used and moves the search for room (egcpool.c:20-22), and with that
+  # the same loss looked like a new one: 15 MB written again for each frame of an animation.
+  it "over 16 MiB does not draw twice a frame that changes another EGC, and still finds the room that comes back", :aggregate_failures do
+    with_plane do |nc, p|
+      count = count_renders
+      p.putstr(six, y: 0, x: 0)
+      p.putstr(nine, y: 1, x: 0)
+      third, spin = [3, 5].map { |y| nc.stdplane.create_child(rows: 1, cols: 2, y: y, x: 0) }
+      third.putstr(six, y: 0, x: 0) # 21 MB on the screen
+      nc.render
+      count.call
+      8.times do |i|
+        spin.putstr("#{(100 + i).chr}#{"\u{1D167}" * 25_000}", y: 0, x: 0) # 100 KB: 8 of them would divide the free room
+        nc.render
+      end
+      spin.putstr("e\u0301\u0301", y: 0, x: 0)
+      nc.render
+      expect(count.call).to be <= 10 # 9 frames; the shorter EGC leaves more room: one more draw
+      4.times do |i|
+        spin.putstr(i.even? ? " " : "e\u0301\u0301", y: 0, x: 0)
+        nc.render
+      end
+      expect(count.call).to be <= 5
+      fits = "c#{"\u{1D167}" * 400_000}" # 1.6 MB: 16.6 MB together
+      third.erase
+      third.putstr(fits, y: 0, x: 0)
+      nc.render
+      expect([nc.at(1, 1).egc == six, nc.at(2, 1).egc == nine, nc.at(3, 0).egc == fits]).to eq([true, true, true])
     end
   end
 

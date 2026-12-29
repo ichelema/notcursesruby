@@ -844,8 +844,11 @@ module Notcurses
     # Before the second time it takes all the EGCs of the frame out of the pool,
     # with the C function, and the search starts again from the beginning: the
     # render puts them one after the other, and they fit if together they take
-    # up to 16 MiB. If they take more, a cell stays empty; the same loss does not
-    # draw the next frames twice.
+    # up to 16 MiB. If they take more, a cell stays empty: the next frames are
+    # drawn twice only if the lost cells change or if fewer bytes are used than
+    # after that attempt. Otherwise the search only goes back to the end of the
+    # EGCs of that attempt, or the EGCs that change in each frame would divide
+    # the free room, and a lost cell that gets a shorter EGC would not find it.
     #
     # The rows of the lost cells are drawn again as a whole. For a lost cell the
     # C code writes one space but counts the columns of the EGC (term_putc,
@@ -863,13 +866,15 @@ module Notcurses
     # @api private
     # @return [nil]
     def complete_frame!
-      lost = lost_cells
-      if lost != @lost_cells
-        release_frame_cells!([lost, @lost_cells].compact.flat_map { |_, _, *cells| cells })
+      last = @lost_cells
+      cells, used, = lost = lost_cells
+      if lost && last && cells == last[0] && used >= last[1]
+        frame_pool[:poolwrite] = last[2]
+      elsif lost || last
+        release_frame_cells!([lost, last].compact.flat_map(&:first))
         yield
-        lost = lost_cells
+        @lost_cells = lost_cells
       end
-      @lost_cells = lost
       nil
     rescue ClosedError
       raise unless closed?
@@ -1912,9 +1917,8 @@ module Notcurses
       end
     end
 
-    # Cells of the last frame whose EGC found no room, after the bytes used in
-    # the pool and the position of the search, which tell a loss from the next
-    # one; nil if there are none. Such a cell has a width and no EGC: in every
+    # Cells of the last frame whose EGC found no room, with the bytes used in the
+    # pool and the position of the search; nil if there are none. Such a cell has a width and no EGC: in every
     # other cell without an EGC, even the right half of a wide one, the render
     # leaves width at 0 (paint, render.c:389-428; internal.h:909-925).
     def lost_cells
@@ -1922,7 +1926,7 @@ module Notcurses
       return if pool.nil? || pool[:poolsize] < Util::POOL_BYTES
 
       lost = frame_words.each_with_index.select { |word, _| word & 0xFFFF_FFFF == 0 && word & 0xFF00_0000_0000 != 0 }
-      [pool[:poolused], pool[:poolwrite], *lost.map(&:last)] if lost.any?
+      [lost.map(&:last), pool[:poolused], pool[:poolwrite]] if lost.any?
     end
 
     # Takes the EGCs of the last frame out of its pool and brings the search
