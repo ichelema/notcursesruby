@@ -488,7 +488,8 @@ module Notcurses
       opts[:termtype] = @termtype || ::FFI::Pointer::NULL
       opts[:loglevel] = Util.enum_value(Util::LOGLEVELS, loglevel, "loglevel")
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
-      @min_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]].map { |n| [n, 1].max }
+      margin_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]]
+      @min_dims = margin_dims.map { |n| [n, 1].max }
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
         Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
@@ -534,7 +535,7 @@ module Notcurses
           fp, @own_fp = open_output(output)
           @tty = size_tty(fp)
         end
-        check_init_size!(opts)
+        check_init_size!(*margin_dims.map(&:succ))
         if @min_dims == [1, 1] # every terminal has at least this size: check_margins! has nothing to check
           @tty&.close
           @tty = nil
@@ -2188,20 +2189,16 @@ module Notcurses
     # (termdesc.c:1609), but it reads the size only after the replies of the
     # terminal: a size that arrives late has {SIZE_WAIT} seconds. Without a
     # terminal, or if its size cannot be read, the C code decides.
-    # @param opts [FFI::NotcursesOptions] the options, with the margins
+    # @param min_rows [Integer] the margins and one row
+    # @param min_cols [Integer] the margins and one column
     # @return [nil]
     # @raise [InitError] if the terminal is too small
-    def check_init_size!(opts)
+    def check_init_size!(min_rows, min_cols)
       return unless @tty
 
-      min_rows = opts[:margin_t] + opts[:margin_b] + 1
-      min_cols = opts[:margin_l] + opts[:margin_r] + 1
       limit = Util.monotonic + SIZE_WAIT
-      rows, cols = @tty.winsize
-      while (rows.zero? || cols.zero?) && Util.monotonic < limit
-        sleep 0.01
-        rows, cols = @tty.winsize
-      end
+      sleep 0.01 while (size = @tty.winsize).include?(0) && Util.monotonic < limit
+      rows, cols = size
       return if rows >= min_rows && cols >= min_cols
 
       raise InitError, "the terminal is #{rows}x#{cols}, but the context needs at least #{min_rows}x#{min_cols} " \
