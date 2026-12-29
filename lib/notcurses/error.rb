@@ -6,8 +6,10 @@ module Notcurses
   # any C call.
   class Error < StandardError; end
 
-  # +notcurses_init+ or +ncdirect_init+ return NULL, or another context is
-  # already active in the process (notcurses allows only one).
+  # The context cannot start: +notcurses_init+ or +ncdirect_init+ return NULL,
+  # another context is already active in the process (notcurses allows only one),
+  # the output cannot be opened or, for a {Context}, the terminal is not larger
+  # than the margins or has no size.
   class InitError < Error; end
 
   # Use of an object after +close+ or +destroy+, or after its owner has been
