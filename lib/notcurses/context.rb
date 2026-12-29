@@ -1951,7 +1951,7 @@ module Notcurses
     def release_frame_cells!(lost)
       Guard.run do
         words, cols = frame_words
-        rows = lost.map { |i| i / cols }
+        rows = lost.map { |i| i / cols }.uniq
         words.each_with_index do |word, i|
           long = (word & 0xFF00_0000) == 0x0100_0000
           again = rows.include?(i / cols)
