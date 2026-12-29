@@ -847,6 +847,12 @@ module Notcurses
     # up to 16 MiB. If they take more, a cell stays empty; the same loss does not
     # draw the next frames twice.
     #
+    # The rows of the lost cells are drawn again as a whole. For a lost cell the
+    # C code writes one space but counts the columns of the EGC (term_putc,
+    # render.c:620 and 1237): after an EGC of 2 columns the rest of the row is
+    # one column to the left on the terminal. For the same reason the frame is
+    # drawn again when a cell lost in an earlier frame has found room.
+    #
     # Only with the pool at 16 MiB: a smaller one grows when it is full, and
     # Plane#grow_pool! takes it there before an EGC that needs it (ICH-806).
     #
@@ -855,8 +861,8 @@ module Notcurses
     # @raise [ClosedError] if the context is closed
     def complete_frame!
       lost = lost_cells
-      if lost && lost != @lost_cells
-        release_frame_cells!
+      if lost != @lost_cells
+        release_frame_cells!([lost, @lost_cells].compact.flat_map { |_, _, *cells| cells })
         yield
         lost = lost_cells
       end
@@ -1916,18 +1922,29 @@ module Notcurses
 
     # Takes the EGCs of the last frame out of its pool and brings the search
     # back to the start. The next render finds those cells empty and writes them
-    # again. A trap handler can render, or close the context, between two
-    # releases: each one reads the frame again, and nccell_release does nothing
-    # on a cell without an EGC in the pool (internal.h:893-899).
-    def release_frame_cells!
+    # again. It also writes again every cell in the rows of the lost ones, even a
+    # blank one: their styles, inverted, are different from those of any cell,
+    # and the render replaces them (cellcmp_and_dupfar, internal.h:1510-1525). A
+    # trap handler can render, or close the context, between two cells: each one
+    # reads the frame again, and nccell_release does nothing on a cell without an
+    # EGC in the pool (internal.h:893-899).
+    #
+    # @param lost [Array<Integer>] indexes of the lost cells
+    def release_frame_cells!(lost)
       Guard.run do
+        cols = Internals.new(to_ptr)[:lfdimx]
+        rows = lost.map { |i| i / cols }
         frame_words.each_with_index do |word, i|
-          next unless (word & 0xFF00_0000) == 0x0100_0000
+          long = (word & 0xFF00_0000) == 0x0100_0000
+          again = rows.include?(i / cols)
+          next unless long || again
 
           st = Internals.new(to_ptr)
           next if i >= st[:lfdimy] * st[:lfdimx]
 
-          FFI.nccell_release(Plane.pointer_for_pool(st[:pool]), FFI::NcCell.new(st[:lastframe] + (i * FFI::NcCell.size)))
+          cell = FFI::NcCell.new(st[:lastframe] + (i * FFI::NcCell.size))
+          FFI.nccell_release(Plane.pointer_for_pool(st[:pool]), cell) if long
+          cell[:stylemask] ^= 0xFFFF if again
         end
         frame_pool[:poolwrite] = 0
       end

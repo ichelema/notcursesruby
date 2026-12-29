@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "tempfile"
 require_relative "../support/nc_helpers"
 
 # ICH-794: a piece of 16 MiB or more (with the final NUL, more than
@@ -556,6 +557,49 @@ RSpec.describe "a frame with an EGC of 8 MiB or more (ICH-806)" do
       p.putstr(" ", y: 0, x: 0)
       nc.render
       expect([nc.at(2, 1).egc == nine, nc.at(4, 0).egc == six]).to eq([true, true])
+    end
+  end
+
+  # For a lost cell the C code writes one space and counts the columns of the EGC (render.c:620, 1237): after an EGC of 2
+  # columns the rest of the row was one column to the left, and the second draw wrote the EGC over the next letter.
+  it "draws again the whole row of a lost EGC of 2 columns, with the blank cells", :aggregate_failures do
+    wide = "漢#{"\u{1D167}" * 2_250_000}"
+    # The text that the last draw has written after the EGC, without the escape sequences.
+    after_wide = lambda do |path|
+      File.binread(path).force_encoding(Encoding::UTF_8).rpartition("漢").last.gsub(/\e\[[\d;:]*[A-Za-z]/, "").delete("\u{1D167}")
+    end
+    Tempfile.create("frames") do |file|
+      NcHelpers.open_context(output: file.path) do |nc|
+        cols = nc.dims[1]
+        p = nc.stdplane.create_child(rows: 1, cols: cols, y: 1, x: 0)
+        q = nc.stdplane.create_child(rows: 1, cols: 1, y: 0, x: 0)
+        p.putstr(wide, y: 0, x: 0)
+        p.erase
+        q.putstr("c#{"\u{1D167}" * 750_000}", y: 0, x: 0)
+        nc.render
+        q.erase
+        nc.render
+        p.set_bg_rgb24(0x203040)
+        p.set_base(egc: "", channels: p.channels)
+        q.putstr(six, y: 0, x: 0)
+        p.putstr("#{wide}two", y: 0, x: 0)
+        nc.render
+        expect(nc.at(1, 0).egc == wide).to be(true)
+        expect(after_wide.call(file.path)).to start_with("two#{" " * (cols - 5)}")
+
+        # over 16 MiB the cell stays empty; the room that comes back later brings the EGC without a loss in that draw
+        p.erase
+        q.erase
+        r = nc.stdplane.create_child(rows: 1, cols: 1, y: 0, x: 1)
+        [q, r].each { |plane| plane.putstr(six, y: 0, x: 0) }
+        p.putstr("#{wide}end", y: 0, x: 0)
+        nc.render
+        expect(nc.at(1, 0)&.egc == wide).to be(false)
+        r.erase
+        nc.render
+        expect(nc.at(1, 0).egc == wide).to be(true)
+        expect(after_wide.call(file.path)).to start_with("end#{" " * (cols - 5)}")
+      end
     end
   end
 
