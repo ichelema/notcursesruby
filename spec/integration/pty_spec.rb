@@ -4022,7 +4022,10 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     it "waits for the size of a terminal that starts as 0x0" do
       expect_init(<<~RUBY, "24x80")
         slave.winsize = [0, 0]
-        Thread.new { sleep 0.1; slave.winsize = [24, 80] }
+        Thread.new do # as soon as new waits: with a fixed delay a slow machine could exceed the limit
+          sleep 0.001 until Notcurses.active_context && Thread.main.status == 'sleep'
+          slave.winsize = [24, 80]
+        end
         Notcurses::Context.open(**OPTS) { |nc| puts nc.render.dims.join('x') }
       RUBY
     end
