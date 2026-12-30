@@ -342,7 +342,10 @@ module Notcurses
     #   the format of +notcurses_lex_margins+ ("1" or "top,right,bottom,left");
     #   alternative to margin_*. With margins, if the terminal becomes smaller
     #   than their sum, the operations that draw raise {TerminalTooSmallError}.
-    #   The init needs at least one row and one column more than their sum
+    #   The init needs at least one row and one column more than their sum. With
+    #   a top or bottom margin a scroll of the stdplane never scrolls the
+    #   terminal: with cli_mode: the rows do not enter the scrollback (see
+    #   {Plane#scrolling=})
     # @param margin_t [Integer] top margin (rows), >= 0
     # @param margin_r [Integer] right margin (columns), >= 0
     # @param margin_b [Integer] bottom margin (rows), >= 0
@@ -490,6 +493,7 @@ module Notcurses
       set_margins(opts, margins, margin_t, margin_r, margin_b, margin_l)
       margin_dims = [opts[:margin_t] + opts[:margin_b], opts[:margin_l] + opts[:margin_r]]
       @min_dims = margin_dims.map { |n| [n, 1].max }
+      @rows_margin = margin_dims.first.positive?
       opts[:flags] = Util.flag(inhibit_setlocale, FFI::NCOPTION_INHIBIT_SETLOCALE, "inhibit_setlocale") |
         Util.flag(no_clear_bitmaps, FFI::NCOPTION_NO_CLEAR_BITMAPS, "no_clear_bitmaps") |
         Util.flag(no_winch_sighandler, FFI::NCOPTION_NO_WINCH_SIGHANDLER, "no_winch_sighandler") |
@@ -945,6 +949,29 @@ module Notcurses
 
       raise TerminalTooSmallError, "#{name}: the terminal became smaller than the margins of the context during the call, " \
                                    "at least #{@min_dims.join("x")} is required (rows x columns)"
+    end
+
+    # What the terminal does when the stdplane scrolls (ICH-823). With a top or
+    # bottom margin the C code alone does not reach the last row of the terminal
+    # (render.c:1009), or scrolls the margins too.
+    # - :cells: the terminal does not scroll, the render writes the cells that
+    #   change. With a top or bottom margin;
+    # - nil: the C code alone. Without those margins, with a library other than
+    #   3.0.18, and on the Linux console with a framebuffer, where a render from
+    #   a +trap+ handler in the middle of the call could scroll the framebuffer
+    #   by a negative number of rows (fbcon_scroll, linux.c:203-215).
+    #
+    # {Plane} asks for it at every scroll.
+    #
+    # @api private
+    # @return [Symbol, nil]
+    # @raise [ClosedError] if the context is closed
+    def scroll_mode
+      Guard.run do
+        next unless @rows_margin && Util.private_layouts?
+
+        :cells unless FFI.notcurses_check_pixel_support(to_ptr) == FFI::NCPIXEL_LINUXFB
+      end
     end
 
     # Size of the stdplane (+notcurses_stddim_yx+): the same as {#dims}.

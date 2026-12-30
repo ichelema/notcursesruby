@@ -8,6 +8,11 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- With `margins:` the screen shows the rows of the stdplane after a scroll (ICH-823). Before, with a top and bottom margin
+  of at least 2 rows together the terminal did not scroll, and `Context#render` left the old rows on the screen until
+  `Context#refresh`; with 1 row of margin the rows entered the margin. Now, with a top or bottom margin, the terminal does
+  not scroll and the render writes the cells that change. With `cli_mode: true` and such a margin the rows that scroll
+  out do not enter the scrollback.
 - `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and `#autogrow=`, on a plane that has
   scrolled, no longer raise a false `PlaneError` ("ncplane_resize failed (-1)") when the resize callback of a child puts
   the plane back to its previous size and raises (ICH-793). The method did not do its work, and the exception of the
