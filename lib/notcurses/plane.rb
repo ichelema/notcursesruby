@@ -3161,7 +3161,7 @@ module Notcurses
               Util.check!(scroll_rows!(ptr, up, free), PlaneError, "ncplane_scrollup") if up.positive?
               top -= up
               start.call(ptr)
-              put_breaking_line(ptr, nc, len, c1 || nc[:channels], c2 || nc[:channels], free)
+              put_breaking_hline(ptr, nc, len, c1 || nc[:channels], c2 || nc[:channels], free)
             rescue Error
               @context.raise_callback_errors! # the error of a callback of an earlier render comes first
               raise
@@ -4763,7 +4763,7 @@ module Notcurses
     # before each piece of a row. Runs inside {#line_break_call}: with free only
     # the cells that wrap, which render, release the GVL.
     # @return [Integer] len; negative if the C function fails
-    def put_breaking_line(ptr, nc, len, c1, c2, free)
+    def put_breaking_hline(ptr, nc, len, c1, c2, free)
       drawn = 0
       while drawn < len
         state = WriteState.new(ptr)
@@ -4774,7 +4774,7 @@ module Notcurses
         stop = wraps ? drawn + 1 : [drawn + room, len].min
         while drawn < stop
           count = (c1 == c2) ? stop - drawn : 1
-          color = (c1 == c2) ? c1 : interp_color(c1, c2, drawn, len)
+          color = interp_color(c1, c2, drawn, len)
           rc = if wraps && free then FFI.ncplane_hline_interp_nogvl(ptr, nc, count, color, color)
           else FFI.ncplane_hline_interp(ptr, nc, count, color, color)
           end
