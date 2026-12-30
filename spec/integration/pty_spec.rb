@@ -1225,8 +1225,8 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
   RUBY
 
   def expect_late(size, body, *lines, heap: false)
-    skip "needs libc_malloc_debug from glibc" if heap && !File.exist?("/usr/lib/libc_malloc_debug.so.0")
-    env = heap ? {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"} : {}
+    skip "needs libc_malloc_debug from glibc" if heap && !File.exist?(NcHelpers::MALLOC_DEBUG)
+    env = heap ? {"LD_PRELOAD" => NcHelpers::MALLOC_DEBUG, "MALLOC_CHECK_" => "3"} : {}
     out, status, timed_out = run_child(late_resize_script(size, body), timeout: 30, env: env)
     expect(timed_out).to be(false), out
     expect(out.force_encoding(Encoding::UTF_8).lines(chomp: true)).to eq([*lines, "fine"])
