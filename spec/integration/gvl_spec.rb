@@ -253,6 +253,41 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
     expect(calls).to eq([5, 1])
   end
 
+  # On the primary screen the terminal scrolls one row at a time before the line (ICH-823), and each row is three calls:
+  # each row asks again too. The thread starts at the end of the first row, and the line waits until it computes.
+  it "a thread that starts to compute during the scroll before a line of hline: the rows after that hold the GVL" do
+    calls = run_gvl(<<~RUBY).first.fetch("calls")
+      nc = open_context(scrolling: true, no_alternate_screen: true)
+      raise "the terminal does not scroll" unless nc.scroll_mode == :terminal
+      watch_nogvl!
+      AFTER_ROW = []
+      Notcurses::FFI.singleton_class.prepend(Module.new do
+        def ncplane_scrollup_nogvl(*args) = super.tap { AFTER_ROW.shift&.call }
+      end)
+      std = nc.stdplane
+      rows, cols = std.dims
+      counts = [false, true].map do |computing|
+        count = 0
+        done = false
+        thread = nil
+        AFTER_ROW << lambda do
+          next unless computing
+
+          thread = Thread.new { count += 1 until done }
+          sleep 0.0002 until count.positive?
+        end
+        NOGVL.clear
+        std.hline("z", 4 * cols, y: rows - 1, x: 0)
+        done = true
+        thread&.join
+        NOGVL.size
+      end
+      nc.close
+      report "calls", counts
+    RUBY
+    expect(calls).to eq([12, 3])
+  end
+
   # Criterion 2: the block of an FdPlane, which a thread feeds every ms, waits
   # at the entry of the wrapper while the render writes without the GVL. The
   # probe (prepend on the singleton class of Notcurses::FFI, only in the child)

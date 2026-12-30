@@ -3160,8 +3160,14 @@ module Notcurses
           # arrives after both
           Thread.handle_interrupt(Object => :never) do
             line_break_call do |free|
-              Util.check!(scroll_rows!(ptr, up, free), PlaneError, "ncplane_scrollup") if up.positive?
               top -= up
+              while up.positive?
+                # the terminal scrolls one row at a time, and each row asks again whether another thread is computing, like
+                # a wrap of the line
+                count = (@context.scroll_mode == :terminal) ? 1 : up
+                Util.check!(scroll_rows!(ptr, count, free && !Plane.computing_elsewhere?), PlaneError, "ncplane_scrollup")
+                up -= count
+              end
               start.call(ptr)
               put_breaking_hline(ptr, nc, len, c1 || nc[:channels], c2 || nc[:channels], free)
             rescue Error
