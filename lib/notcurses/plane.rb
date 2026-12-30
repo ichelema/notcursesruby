@@ -4460,9 +4460,8 @@ module Notcurses
     def sync_scrolling_stdplane!(ptr, state)
       return unless scrolling_stdplane?(state) && yield
 
-      pile_render!(ptr)
+      render_before_wrap!(ptr)
       state.forget!
-      clear_cut_glyphs!(ptr, size: state.dims)
     end
 
     # +ncpile_render+ of the pile of ptr: first the check of the margins of the
