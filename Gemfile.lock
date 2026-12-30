@@ -108,7 +108,6 @@ PLATFORMS
 
 DEPENDENCIES
   ffi (~> 1.16)
-  parallel (< 2)
   rspec (~> 3.12)
   rubocop (~> 1.91.0)
   rubocop-performance (~> 1.26.1)
