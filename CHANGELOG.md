@@ -19,6 +19,12 @@ All notable changes to notcursesruby. The format is based on
   Now the cursor stays past the end of the row and the text goes to the next one. There `Plane#hline`, `#vline`, `#box` and
   the other methods that start from the cursor raise `PlaneError` without `y:` and `x:`, as they already did after a full
   row; before, they started from the last column. Only with notcurses 3.0.18.
+- `Plane#hline` that wraps on the scrolling stdplane no longer writes past the end of the row when the terminal becomes
+  narrower during the line, or during the scroll before it, and cuts wide characters on the edge (ICH-875). Before, the
+  process could end with "free(): invalid pointer". The line is now drawn with a call for each wrap, and each one checks the
+  margins of the context: `TerminalTooSmallError` can come with the line partly drawn. A gradient (`from:` and `to:`) that
+  wraps there costs about 2 µs more per cell: on a 50x200 terminal that reads at once, from 0.36 to 1.2 ms with 400 cells
+  and from 11 to 34 ms with 10,000. Without a gradient the time is the same.
 - With `margins:` the screen shows the rows of the stdplane after a scroll (ICH-823). Before, with a top and bottom margin
   of at least 2 rows together the terminal did not scroll, and `Context#render` left the old rows on the screen until
   `Context#refresh`; with 1 row of margin the rows entered the margin. Now, with a top or bottom margin, the terminal does

@@ -3991,6 +3991,32 @@ RSpec.describe Notcurses::Plane do
       end
     end
 
+    # On the scrolling stdplane the wrapper draws a line that wraps in more than one C call, and computes the colors of the
+    # gradient (ICH-875); on another plane that scrolls the C function draws it alone.
+    it "hline that wraps on the scrolling stdplane gives the cells, the colors and the cursor of the C function" do
+      rgb = Notcurses::Channels.rgb(200, 7, 0, 10, 255, 3)
+      to = Notcurses::Channels.rgb(0, 131, 255, 250, 0, 90)
+      default = Notcurses::Channels.new
+      palette = Notcurses::Channels.new.with_fg_palindex(9).with_bg_palindex(200)
+      cells = [Notcurses::Cell.new(egc: "=", styles: :bold, channels: rgb), Notcurses::Cell.new(egc: "e\u0301\u0302", channels: default)]
+      gradients = [[nil, nil], [rgb, to], [to, rgb], [default, default], [default, to], [rgb, default], [palette, to], [rgb, rgb]]
+      rows, cols = std.dims
+      other = nc.create_pile(rows: rows, cols: cols)
+      planes = [std, other].each { |p| p.scrolling = true }
+      cells.product(gradients, [[(cols * 2) + 3, 1, 5], [cols + 1, rows - 2, 0], [cols, 0, 1]]) do |cell, (from, last), (len, y, x)|
+        lines = planes.map do |p|
+          p.erase
+          p.hline(cell, len, y: y, x: x, from: from, to: last)
+          [p.cursor, p.contents, (y...[y + 3, rows].min).map { |r| Array.new(cols) { |c| p.at(y: r, x: c) } }]
+        end
+        expect(lines[0] == lines[1]).to be(true), "#{cell.inspect} from #{from.inspect} to #{last.inspect}, #{len} cells from (#{y}, #{x})"
+      end
+    ensure
+      other&.destroy
+      std.scrolling = false
+      std.erase
+    end
+
     it "vline draws downward and does not scroll" do
       with_parent(rows: 4, cols: 3) do |p|
         p.scrolling = true

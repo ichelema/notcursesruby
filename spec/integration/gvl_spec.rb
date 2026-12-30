@@ -192,6 +192,7 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
       when "putegc" then std.putegc("z")
       when "putc" then std.putc(Notcurses::Cell.new(egc: "z"))
       when "hline" then std.hline("z", 4, y: rows - 1, x: cols - 2)
+      when "hline of 3 rows" then std.hline("z", 2 + (2 * cols), y: rows - 1, x: cols - 2)
       when "puttext" then std.puttext("zz\\nzz", y: rows - 1)
       end
       t1 = now
@@ -207,8 +208,8 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
     [median(reps.map { |r| r["ms"] }), median(reps.map { |r| r["pause"] }), reps]
   end
 
-  # hline scrolls the stdplane first, then draws the line: two calls (ICH-603).
-  {"putstr" => 1, "putegc" => 1, "putc" => 1, "hline" => 2, "puttext" => 1}.each do |op, count|
+  # hline scrolls the stdplane first (ICH-603), then draws the line with a call for each wrap (ICH-875).
+  {"putstr" => 1, "putegc" => 1, "putc" => 1, "hline" => 2, "hline of 3 rows" => 3, "puttext" => 1}.each do |op, count|
     it "Plane##{op} that scrolls the stdplane lets another thread run while the slow terminal reads " \
        "the frame, with #{(count == 1) ? "only one call" : "#{count} calls"} without the GVL; with release_gvl: false it keeps the thread stopped" do
       duration, pause, reps = line_medians(op)

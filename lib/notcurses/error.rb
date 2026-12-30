@@ -41,11 +41,8 @@ module Notcurses
   # requests: if the system grants them, the C code starts to fill them. If both
   # sizes drop below, the process can still abort: this takes a resize that
   # brings both below the margins at once, at that very moment. The time is
-  # longer in two cases:
-  # - with no_winch_sighandler: false, because after a resize the C code reads
-  #   the size again at the end of the frame (render.c:1538-1541);
-  # - with a {Plane#hline} that wraps more than once on the scrolling stdplane,
-  #   because the C code renders at each newline.
+  # longer with no_winch_sighandler: false, because after a resize the C code
+  # reads the size again at the end of the frame (render.c:1538-1541).
   #
   # A write interrupted between two newlines leaves the text already written,
   # and a fade leaves the colors of the step already applied.

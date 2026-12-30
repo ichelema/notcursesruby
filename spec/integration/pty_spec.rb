@@ -1355,6 +1355,63 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     RUBY
   end
 
+  it "a terminal that shrinks in the middle of a line that wraps leaves no orphaned half, and the row below stays" do
+    # 12 "-" in row 1, one that wraps and cuts the glyphs, 10 more in row 2: the last one falls on the half at (2, 10)
+    expect_late([4, 12], <<~RUBY, *%w[line gradient].map { |name| "#{name}: 4x11 |-----------|-----------|WXYZ halves []" })
+      colors = { from: Notcurses::Channels.rgb(0, 0, 0, 0, 0, 0), to: Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255) }
+      { 'line' => {}, 'gradient' => colors }.each do |name, opts|
+        SLAVE.winsize = SIZE
+        open_std do |_, std|
+          [0, 2].each { |y| std.putstr('漢', y: y, x: 10) }
+          std.putstr('WXYZ', y: 3, x: 0)
+          LATE << ['ncplane_hline_interp', nil, [4, 11]]
+          std.hline('-', 23, y: 1, x: 0, **opts)
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that shrinks during a line on the last rows, or during its scroll, does not corrupt the heap (before: glibc abort)" do
+    expect_late([4, 12], <<~'RUBY', "line: 4x11 ||-----------|----------- halves []", "scroll: 3x11 halves false", heap: true)
+      open_std do |_, std|
+        std.putstr('漢', y: 3, x: 10)
+        LATE << ['ncplane_hline_interp', nil, [4, 11]]
+        std.hline('-', 23, y: 2, x: 0)
+        show('line', std)
+      end
+      SLAVE.winsize = SIZE
+      open_std do |_, std|
+        4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+        LATE << ['ncplane_scrollup', nil, [3, 11]]
+        std.hline('-', 36, y: 2, x: 0)
+        puts "scroll: #{std.dims.join('x')} halves #{(0...3).any? { |y| std.send(:half_at, std.to_ptr, y, 10) == :left }}"
+      end
+    RUBY
+  end
+
+  # A line that wraps is more than one C call: what comes between them.
+  it "an error in the middle of a line that wraps: the callback raises after the whole line, a terminal below the margins stops it" do
+    script = <<~'RUBY'
+      small = ->(*) { SLAVE.winsize = [3, 5] }
+      { 'callback' => ->(*) { raise Notcurses::Error, 'from the callback' }, 'margins' => small,
+        'both' => ->(*) { small.call && raise(Notcurses::Error, 'from the callback') } }.each do |name, change|
+        SLAVE.winsize = [10, 18]
+        open_std(margins: [1, 3, 1, 3]) do |nc, std|
+          std.create_child(rows: 1, cols: 1).set_resize_callback(&change)
+          LATE << ['ncplane_hline_interp', nil, [10, 17]]
+          line = try { std.hline('-', 30, y: 0, x: 0) }
+          SLAVE.winsize = [10, 17]
+          puts "#{name}: #{line[/\A\w+(?:: from the callback)?/]}, then #{try { nc.render }}, #{std.contents.count('-')} cells"
+        end
+      end
+    RUBY
+    # the first wrap, after 12 cells, resizes the stdplane from 12 to 11 columns and calls the callback; the second one,
+    # after 11 cells in row 1, finds the terminal below the margins. The cut column had one cell
+    expect_late([10, 18], script, "callback: Error: from the callback, then ok, 29 cells",
+      "margins: TerminalTooSmallError, then ok, 22 cells", "both: Error: from the callback, then ok, 22 cells")
+  end
+
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
   # the edges at 3x12, B (borrowed) writes the wide glyph at 3x13, then the
   # terminal goes back to 12 columns and cuts the glyph. Before the fix the
