@@ -4,8 +4,9 @@ require "json"
 require_relative "../support/nc_helpers"
 require_relative "../support/screen_terminal"
 
-# ICH-823: after a scroll of the stdplane the terminal shows what the plane
-# contains. With margins the C code alone does not scroll the terminal
+# ICH-603, ICH-823: after a scroll of the stdplane the terminal shows what the
+# plane contains. The C code alone writes the changed cells before it scrolls
+# the terminal (render.c:1290, 1303), and with margins it does not scroll it
 # (render.c:1009). Each example runs a child process on the pty of a
 # {ScreenTerminal}, which keeps the text of the screen and the scrollback.
 #
@@ -190,6 +191,219 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
           expect(shots.values.flat_map(&:scrollback)).to eq([])
         end
       end
+    end
+  end
+
+  describe "without margins (ICH-603)" do
+    # The script of the issue: the row above the last one was empty and "b" was one row too high.
+    it 'a "\n" in the last row leaves the text of the row above in its place' do
+      body = <<~'RUBY'
+        open_context(scrolling: true) do |nc|
+          std = nc.stdplane
+          last = std.dim_y - 1
+          std.move_cursor(last, 0)
+          std.putstr("b\nc")
+          compare(nc, "newline")
+          std.erase
+          std.putstr("a\nb\nc", y: last - 1, x: 0)
+          compare(nc, "three rows")
+        end
+      RUBY
+      shots, = run_screen(body, labels: ["newline render", "newline refresh", "three rows render", "three rows refresh"])
+      expect(shots["newline render"].rows).to eq(([""] * 7) + %w[b c])
+      expect(shots["three rows render"].rows).to eq(([""] * 6) + %w[a b c])
+      expect_same_screens(shots)
+    end
+
+    it "random writes, lines and scrolls give the screen of a refresh" do
+      shots = expect_random_screens({scrolling: true})
+      expect(shots.values.map(&:alternate)).to all(be(true))
+    end
+
+    # An automatic wrap scrolls from the row of the cursor, before the move to y: (notcurses.c:1876-1908).
+    it "putegc and putc with y: and the cursor past the end of the last row scroll the screen by one row" do
+      body = <<~RUBY
+        open_context(scrolling: true) do |nc|
+          std = nc.stdplane
+          rows, cols = std.dims
+          {"putegc" => -> { std.putegc("Z", y: 1) }, "putc" => -> { std.putc(Notcurses::Cell.new(egc: "Z"), y: 1) },
+           "putstr" => -> { std.putstr("ZZ", y: 1) }}.each do |name, write|
+            rows.times { |y| std.putstr(y.to_s * cols, y: y, x: 0) }
+            nc.render
+            write.call
+            compare(nc, name)
+            report(name, text(std))
+          end
+        end
+      RUBY
+      names = %w[putegc putc putstr]
+      shots, results = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      names.each { |name| expect(shots["#{name} render"].rows).to eq(results.fetch(name)), name }
+      expect(results.fetch("putegc")[0, 3]).to eq(["1" * 24, "Z#{"2" * 23}", "3" * 24])
+    end
+
+    it "a line that scrolls by several rows and scrollup of more rows than the plane give the screen of a refresh" do
+      body = <<~'RUBY'
+        open_context(scrolling: true) do |nc|
+          std = nc.stdplane
+          rows, cols = std.dims
+          child = std.create_child(rows: 2, cols: 4, y: rows - 1, x: cols - 6)
+          child.putstr("up")
+          {
+            "line" => -> { std.hline("=", cols * 3, y: rows - 2, x: 4) },
+            "gradient" => -> { std.hline("-", cols * 4, y: rows - 3, x: 0, from: Notcurses::Channels.rgb(0, 0, 0, 9, 9, 9), to: Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255)) },
+            "tall line" => -> { std.hline("+", cols * (rows - 1), y: rows - 1, x: 4) },
+            "one row" => -> { std.hline("=", cols - 4, y: rows - 1, x: 4) },
+            "child" => -> { child.move(rows - 1, 0); std.scrollup_child(child) },
+            "three" => -> { std.scrollup(lines: 3) },
+            "all" => -> { std.scrollup(lines: rows + 5) }
+          }.each do |name, scroll|
+            rows.times { |y| std.putstr("row #{y}", y: y, x: 0) }
+            nc.render
+            std.putstr("+pending", y: rows - 1, x: 6)
+            scroll.call
+            compare(nc, name)
+          end
+        end
+      RUBY
+      names = ["line", "gradient", "tall line", "one row", "child", "three", "all"]
+      shots, = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      aggregate_failures { expect_same_screens(shots) }
+      expect(shots["line render"].rows).to eq(["row 2", "row 3", "row 4", "row 5", "row 6", "row #{"=" * 20}",
+        "#{"=" * 18}up====", "=" * 24, "===="])
+    end
+  end
+
+  describe "on the primary screen (cli_mode, ICH-603)" do
+    # The same operations on a plane that grows instead of scrolling: its rows are the whole text, in order.
+    def history_script(opts, seeds, extra: nil) = <<~RUBY
+      open_context(**#{opts.inspect}) do |nc|
+        std = nc.stdplane
+        #{extra}
+        rows, cols = std.dims
+        all = nc.create_pile(rows: rows, cols: cols, autogrow: true)
+        all.scrolling = true
+        all.move_cursor(*std.cursor)
+        #{seeds.inspect}.each do |seed|
+          rng = Random.new(seed)
+          25.times do
+            random_step(rng, [std, all])
+            nc.render if rng.rand(3).zero?
+          end
+        end
+        nc.render
+        mark("render")
+        report("all", text(all))
+        nc.refresh
+        mark("refresh")
+      end
+    RUBY
+
+    # Shell text, scrollback and screen against the whole text; the rows that
+    # the shell has written before the child stay above it.
+    def expect_history(opts, extra: nil, left: 0, hide: nil)
+      shell = ["$ ls", "one  two", "$ ruby app.rb"]
+      shots, results = run_screen(history_script(opts, [3, 4], extra: extra), labels: %w[render refresh],
+        text: shell.map { |row| "#{row}\r\n" }.join)
+      expected = framed(results.fetch("all"), [0, 0, 0, left])
+      expected[0, shell.size] = shell
+      shown = shots["render"].scrollback + shots["render"].rows
+      if hide # row of the screen covered by a fixed child
+        [shown, expected].each { |rows| rows[hide - 9] = "child" }
+      end
+      wrong = shown.zip(expected).each_with_index.filter_map { |(got, row), i| "row #{i}: #{got.inspect}, not #{row.inspect}" if got != row }
+      expect([wrong, shown.size]).to eq([[], expected.size])
+      expect(shots["render"].scrollback.size).to be > 40
+      expect(shots["render"].alternate).to be(false)
+      expect(shots["refresh"].rows).to eq(shots["render"].rows)
+    end
+
+    it "every row that leaves the screen enters the scrollback once, in order, after the text of the shell" do
+      expect_history({cli_mode: true})
+    end
+
+    it "the left and right margins do not change that" do
+      expect_history({cli_mode: true, margins: [0, 2, 0, 4]}, left: 4)
+    end
+
+    it "a fixed child stays in its row and does not enter the scrollback" do
+      expect_history({cli_mode: true}, hide: 5,
+        extra: 'std.create_child(rows: 1, cols: std.dim_x, y: 5, fixed: true).putstr("child")')
+    end
+
+    it "no_alternate_screen: true with a scrolling stdplane does the same" do
+      expect_history({no_alternate_screen: true, preserve_cursor: true, scrolling: true})
+    end
+
+    it "scrollup of more rows than the plane sends the text to the scrollback, then only clears the screen" do
+      body = <<~'RUBY'
+        open_context(cli_mode: true) do |nc|
+          std = nc.stdplane
+          rows = std.dim_y
+          std.home
+          rows.times { |y| std.putstr("row #{y}", y: y, x: 0) }
+          std.scrollup(lines: rows + 5)
+          std.putstr("end")
+          compare(nc, "scrollup")
+        end
+      RUBY
+      shots, = run_screen(body, labels: ["scrollup render", "scrollup refresh"])
+      expect(shots["scrollup render"].scrollback).to eq(Array.new(9) { |y| "row #{y}" })
+      expect(shots["scrollup render"].rows).to eq(([""] * 8) + ["end"])
+      expect_same_screens(shots)
+    end
+
+    # The render before the scroll brings the stdplane to the new size and, with fewer or the same columns, takes back to
+    # the last column a cursor that was past it (notcurses.c:942-944): the character must not cover that cell.
+    {[9, 24] => [*0..6, "z", ""], [7, 20] => [*1..6, "z"]}.each do |size, expected|
+      it "on a terminal that has become #{size.join("x")} since the last render putegc after a full row goes to the next one" do
+        body = <<~RUBY
+          require "io/console"
+          TTY.winsize = [7, 24]
+          open_context(cli_mode: true) do |nc|
+            std = nc.stdplane
+            std.dim_y.times { |y| std.putstr(y.to_s * std.dim_x, y: y, x: 0) }
+            nc.render
+            TTY.winsize = #{size}
+            std.putegc("z")
+            report("plane", text(std))
+            nc.refresh
+            mark("refresh")
+          end
+        RUBY
+        shots, results = run_screen(body, labels: ["refresh"])
+        rows = expected.map { |row| row.is_a?(Integer) ? row.to_s * size.last : row }
+        expect(results.fetch("plane")).to eq(rows)
+        expect(shots["refresh"].rows.first(rows.size)).to eq(rows)
+        expect(shots["refresh"].scrollback).to eq([]) # the fake terminal keeps its 9 rows: the last one is never reached
+      end
+    end
+
+    it "leave_alternate_screen turns the scrollback on, enter_alternate_screen turns it off" do
+      body = <<~'RUBY'
+        write = lambda do |nc, name|
+          std = nc.stdplane
+          std.scrolling = true
+          std.erase
+          nc.refresh
+          std.home
+          (std.dim_y + 2).times { |i| std.putstr("#{"\n" if i.positive?}#{name} #{i}") }
+          compare(nc, name)
+        end
+        open_context(scrolling: true) do |nc|
+          write.call(nc, "first")
+          nc.leave_alternate_screen
+          write.call(nc, "primary")
+          nc.enter_alternate_screen
+          write.call(nc, "alternate")
+        end
+      RUBY
+      names = %w[first primary alternate]
+      shots, = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      expect_same_screens(shots)
+      expect(names.map { |name| shots["#{name} render"].alternate }).to eq([true, false, true])
+      expect(names.map { |name| shots["#{name} render"].scrollback }).to eq([[], ["primary 0", "primary 1"], ["primary 0", "primary 1"]])
+      names.each { |name| expect(shots["#{name} render"].rows).to eq(Array.new(9) { |i| "#{name} #{i + 2}" }) }
     end
   end
 end

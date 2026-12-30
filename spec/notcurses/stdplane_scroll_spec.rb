@@ -2,7 +2,7 @@
 
 require_relative "../support/nc_helpers"
 
-# ICH-823: how the wrapper runs the C calls that scroll the stdplane.
+# ICH-603, ICH-823: how the wrapper runs the C calls that scroll the stdplane.
 # What the terminal shows is in spec/integration/scroll_screen_spec.rb. One
 # context per example: the options of the context choose the scroll mode.
 RSpec.describe "Scroll of the stdplane" do
@@ -10,17 +10,33 @@ RSpec.describe "Scroll of the stdplane" do
 
   # A stdplane 20 columns wide: the snapshots read every cell.
   def open_scrolling(**opts, &)
-    NcHelpers.open_context(margin_t: 1, margin_r: 60, scrolling: true, **opts, &)
+    NcHelpers.open_context(margin_r: 60, scrolling: true, **opts, &)
   end
 
   def pile(nc) = nc.stdplane.send(:pile_internals, nc.stdplane.to_ptr)
 
   describe "Context#scroll_mode" do
-    it "is :cells with a top or bottom margin, nil without" do
+    it "is :cells on the alternate screen, :terminal on the primary one without a top or bottom margin" do
       {
-        {} => nil, {margins: [0, 2, 0, 3]} => nil, {cli_mode: true} => nil, {margin_t: 1} => :cells,
-        {margin_b: 1} => :cells, {cli_mode: true, margin_t: 1} => :cells
+        {} => :cells, {margin_t: 1} => :cells, {cli_mode: true} => :terminal, {no_alternate_screen: true} => :terminal,
+        {cli_mode: true, margins: [0, 2, 0, 3]} => :terminal, {cli_mode: true, margin_t: 1} => :cells,
+        {cli_mode: true, margin_b: 1} => :cells
       }.each { |opts, mode| NcHelpers.open_context(**opts) { |nc| expect(nc.scroll_mode).to eq(mode), opts.inspect } }
+    end
+
+    it "follows leave_alternate_screen and enter_alternate_screen, but not when they fail" do
+      NcHelpers.open_context do |nc|
+        allow(ffi).to receive_messages(notcurses_leave_alternate_screen: 0, notcurses_enter_alternate_screen: 0)
+        expect(nc.leave_alternate_screen.scroll_mode).to eq(:terminal)
+        allow(ffi).to receive(:notcurses_enter_alternate_screen).and_return(-1)
+        expect { nc.enter_alternate_screen }.to raise_error(Notcurses::ContextError)
+        expect(nc.scroll_mode).to eq(:terminal)
+        allow(ffi).to receive(:notcurses_enter_alternate_screen).and_return(0)
+        expect(nc.enter_alternate_screen.scroll_mode).to eq(:cells)
+        allow(ffi).to receive(:notcurses_leave_alternate_screen).and_return(-1)
+        expect { nc.leave_alternate_screen }.to raise_error(Notcurses::ContextError)
+        expect(nc.scroll_mode).to eq(:cells)
+      end
     end
 
     it "is nil with another library and on the Linux console with a framebuffer: the C code runs alone" do
@@ -145,6 +161,62 @@ RSpec.describe "Scroll of the stdplane" do
           expect { std.putstr("\n") }.to raise_error(RuntimeError, "callback")
           expect(fields[:scrolls]).to eq(0)
         end
+      end
+    end
+  end
+
+  describe "on the primary screen" do
+    # The first render and rasterize write what is pending, the rasterize with 1 scrolls the terminal, the render with 1
+    # moves up the last frame; the C call renders and rasterizes by itself.
+    let(:drawing_calls) { scrolling_calls + %i[ncpile_render ncpile_rasterize] }
+    let(:step) { [[:ncpile_render, 0], [:ncpile_rasterize, 0], [:ncpile_rasterize, 1], [:ncpile_render, 1]] }
+
+    it "the terminal scrolls by one row before each row of the plane, for at most the height of the plane" do
+      open_scrolling(cli_mode: true) do |nc|
+        std = nc.stdplane
+        rows = std.dim_y
+        child = std.create_child(rows: 3, cols: 4, y: rows - 1)
+        scrolled = step + [[:ncplane_scrollup, -1]]
+        expect(calls_seen(nc, drawing_calls) { std.scrollup }).to eq(scrolled)
+        expect(calls_seen(nc, drawing_calls) { std.scrollup_child(child.move(rows - 1, 0)) }).to eq(scrolled * 2)
+        expect(calls_seen(nc, drawing_calls) { std.scrollup(lines: rows) }).to eq(scrolled * rows)
+        expect(calls_seen(nc, drawing_calls) { std.scrollup(lines: rows + 5) }).to eq((scrolled * rows) + [[:ncplane_scrollup, -5]])
+        std.move_cursor(rows - 1, 0)
+        # the render before is that of sync_scrolling_stdplane!
+        expect(calls_seen(nc, drawing_calls) { std.putstr("\n") }).to eq([[:ncpile_render, 0], *step, [:ncplane_putegc_yx, -1]])
+        std.move_cursor(0, 0)
+        expect(calls_seen(nc, drawing_calls) { std.putstr("\n") }).to eq([[:ncpile_render, 0], [:ncplane_putegc_yx, 0]])
+      end
+    end
+
+    it "a failed render before the scroll raises RenderError and does not change the plane" do
+      open_scrolling(cli_mode: true) do |nc|
+        std = nc.stdplane
+        std.putstr("a" * std.dim_x, y: std.dim_y - 1, x: 0)
+        before = NcHelpers.plane_snapshot(std)
+        fields = pile(nc)
+        allow(ffi).to receive(:ncpile_render).and_return(-1)
+        expect { std.putegc("z") }.to raise_error(Notcurses::RenderError, /ncpile_render/)
+        expect(NcHelpers.plane_snapshot(std)).to eq(before)
+        expect(fields[:scrolls]).to eq(0)
+      end
+    end
+
+    # The scroll of the terminal and that of the last frame go together, or the next render would write the rows one row
+    # away from their place.
+    it "an asynchronous exception between the scroll of the terminal and that of the frame arrives after both" do
+      open_scrolling(cli_mode: true, release_gvl: false) do |nc|
+        std = nc.stdplane
+        fields = pile(nc)
+        seen = calls_seen(nc, drawing_calls) do
+          allow(ffi).to receive(:ncpile_rasterize).and_wrap_original do |original, *args|
+            Thread.current.raise(Interrupt) if fields[:scrolls] == 1
+            original.call(*args)
+          end
+          expect { std.scrollup }.to raise_error(Interrupt)
+        end
+        expect(seen).to eq([[:ncpile_render, 0], [:ncpile_render, 1]])
+        expect(fields[:scrolls]).to eq(0)
       end
     end
   end

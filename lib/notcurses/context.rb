@@ -371,7 +371,9 @@ module Notcurses
     #   {#get} raises InputError)
     # @param scrolling [Boolean] NCOPTION_SCROLLING (scrolling stdplane)
     # @param cli_mode [Boolean] NCOPTION_CLI_MODE (no_alternate_screen,
-    #   no_clear_bitmaps, preserve_cursor and scrolling together)
+    #   no_clear_bitmaps, preserve_cursor and scrolling together). The rows that
+    #   the stdplane scrolls out enter the scrollback of the terminal, without a
+    #   top or bottom margin (see {Plane#scrolling=})
     # @param release_gvl [Boolean] true (default) = the write of the frame
     #   ({#render}, {#refresh}, {Plane#render_pile}, and {Plane#scrollup} and
     #   {Plane#scrollup_child} on the stdplane) releases the GVL while it waits
@@ -505,6 +507,7 @@ module Notcurses
         Util.flag(drain_input, FFI::NCOPTION_DRAIN_INPUT, "drain_input") |
         Util.flag(scrolling, FFI::NCOPTION_SCROLLING, "scrolling") |
         Util.flag(cli_mode, FFI::NCOPTION_CLI_MODE, "cli_mode")
+      @primary_screen = opts[:flags].anybits?(FFI::NCOPTION_NO_ALTERNATE_SCREEN)
       @closed = true # until the end of the init: close and at_exit ignore the object
       @rotating = {} # address => name of the method; see #rotate_plane! (ICH-637)
       @pid = Process.pid # already during the init: the guard of Process.daemon recognizes the context of this process
@@ -951,15 +954,20 @@ module Notcurses
                                    "at least #{@min_dims.join("x")} is required (rows x columns)"
     end
 
-    # What the terminal does when the stdplane scrolls (ICH-823). With a top or
-    # bottom margin the C code alone does not reach the last row of the terminal
-    # (render.c:1009), or scrolls the margins too.
+    # What the terminal does when the stdplane scrolls (ICH-603, ICH-823). The
+    # C code alone writes the changed cells before it scrolls the terminal
+    # (render.c:1290, 1303): they end up one row too high. With a top or bottom
+    # margin it does not reach the last row of the terminal (render.c:1009), or
+    # scrolls the margins too.
     # - :cells: the terminal does not scroll, the render writes the cells that
-    #   change. With a top or bottom margin;
-    # - nil: the C code alone. Without those margins, with a library other than
-    #   3.0.18, and on the Linux console with a framebuffer, where a render from
-    #   a +trap+ handler in the middle of the call could scroll the framebuffer
-    #   by a negative number of rows (fbcon_scroll, linux.c:203-215).
+    #   change. On the alternate screen, which has no scrollback, and with a top
+    #   or bottom margin;
+    # - :terminal: the terminal scrolls before the new text is written, and the
+    #   rows that leave the screen enter its scrollback. On the primary screen;
+    # - nil: the C code alone. With a library other than 3.0.18, and on the Linux
+    #   console with a framebuffer, where a render from a +trap+ handler in the
+    #   middle of the call could scroll the framebuffer by a negative number of
+    #   rows (fbcon_scroll, linux.c:203-215).
     #
     # {Plane} asks for it at every scroll.
     #
@@ -968,9 +976,10 @@ module Notcurses
     # @raise [ClosedError] if the context is closed
     def scroll_mode
       Guard.run do
-        next unless @rows_margin && Util.private_layouts?
+        next unless Util.private_layouts?
+        next if FFI.notcurses_check_pixel_support(to_ptr) == FFI::NCPIXEL_LINUXFB
 
-        :cells unless FFI.notcurses_check_pixel_support(to_ptr) == FFI::NCPIXEL_LINUXFB
+        (@primary_screen && !@rows_margin) ? :terminal : :cells
       end
     end
 
@@ -1286,7 +1295,8 @@ module Notcurses
     # --- screen ---
 
     # Switches to the alternate screen (+notcurses_enter_alternate_screen+). It
-    # turns off the scrolling of the stdplane.
+    # turns off the scrolling of the stdplane. If it is turned on again, the rows
+    # that scroll out do not enter the scrollback (see {Plane#scrolling=}).
     #
     # @return [self]
     # @raise [ContextError] without a tty, if the terminal has no alternate
@@ -1295,11 +1305,14 @@ module Notcurses
     def enter_alternate_screen
       Guard.run do
         Util.check!(FFI.notcurses_enter_alternate_screen(to_ptr), ContextError, "notcurses_enter_alternate_screen")
+        @primary_screen = false
         self
       end
     end
 
-    # Leaves the alternate screen (+notcurses_leave_alternate_screen+).
+    # Leaves the alternate screen (+notcurses_leave_alternate_screen+). From then
+    # on the rows that the stdplane scrolls out enter the scrollback of the
+    # terminal (see {Plane#scrolling=}).
     #
     # @return [self]
     # @raise [ContextError] without a tty or if leaving the screen fails
@@ -1307,6 +1320,7 @@ module Notcurses
     def leave_alternate_screen
       Guard.run do
         Util.check!(FFI.notcurses_leave_alternate_screen(to_ptr), ContextError, "notcurses_leave_alternate_screen")
+        @primary_screen = true
         self
       end
     end
