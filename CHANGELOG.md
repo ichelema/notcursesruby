@@ -8,6 +8,25 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- `Plane#putstr`, `#printf` and `#puttext` on the scrolling stdplane no longer write past the end of the row when the
+  terminal becomes narrower in the middle of the text and cuts wide characters on the edge (ICH-875). Before, the first
+  cell of the row below was lost, and on the last row the process could end with "free(): invalid pointer". On a terminal
+  that shrinks to 1 column before or during the text a character 2 columns wide raises `PlaneError`, also with `#putegc`
+  and `#putc`; the text before it can be already written. On the primary screen with `no_winch_sighandler: false` a resize
+  in the middle of a scroll no longer corrupts the memory or ends the process with a SIGSEGV.
+- A text written on the scrolling stdplane after a resize of the terminal no longer covers the last character of the row
+  above (ICH-875). It happened when the row was full, or longer than the new width: after `Context#render`,
+  `Context#refresh`, `Plane#render_pile`, a fade or a frame of `Visual#stream` without a block, and with a text that wraps.
+  Now the cursor stays past the end of the row and the text goes to the next one. There `Plane#hline`, `#vline`, `#box` and
+  the other methods that start from the cursor raise `PlaneError` without `y:` and `x:`, as they already did after a full
+  row; before, they started from the last column. A resize callback sees the cursor past the end of the row too. Only with
+  notcurses 3.0.18.
+- `Plane#hline` that wraps on the scrolling stdplane no longer writes past the end of the row when the terminal becomes
+  narrower during the line, or during the scroll before it, and cuts wide characters on the edge (ICH-875). Before, the
+  process could end with "free(): invalid pointer". The line is now drawn with a call for each wrap, and each one checks the
+  margins of the context: `TerminalTooSmallError` can come with the line partly drawn. A gradient (`from:` and `to:`) that
+  wraps there costs about 2 µs more per cell: on a 50x200 terminal that reads at once, from 0.36 to 1.2 ms with 400 cells
+  and from 11 to 34 ms with 10,000. Without a gradient the time is the same.
 - With `margins:` the screen shows the rows of the stdplane after a scroll (ICH-823). Before, with a top and bottom margin
   of at least 2 rows together the terminal did not scroll, and `Context#render` left the old rows on the screen until
   `Context#refresh`; with 1 row of margin the rows entered the margin. Now, with a top or bottom margin, the terminal does

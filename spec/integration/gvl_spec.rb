@@ -192,6 +192,7 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
       when "putegc" then std.putegc("z")
       when "putc" then std.putc(Notcurses::Cell.new(egc: "z"))
       when "hline" then std.hline("z", 4, y: rows - 1, x: cols - 2)
+      when "hline of 3 rows" then std.hline("z", 2 + (2 * cols), y: rows - 1, x: cols - 2)
       when "puttext" then std.puttext("zz\\nzz", y: rows - 1)
       end
       t1 = now
@@ -207,8 +208,8 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
     [median(reps.map { |r| r["ms"] }), median(reps.map { |r| r["pause"] }), reps]
   end
 
-  # hline scrolls the stdplane first, then draws the line: two calls (ICH-603).
-  {"putstr" => 1, "putegc" => 1, "putc" => 1, "hline" => 2, "puttext" => 1}.each do |op, count|
+  # hline scrolls the stdplane first (ICH-603), then draws the line with a call for each wrap (ICH-875).
+  {"putstr" => 1, "putegc" => 1, "putc" => 1, "hline" => 2, "hline of 3 rows" => 3, "puttext" => 1}.each do |op, count|
     it "Plane##{op} that scrolls the stdplane lets another thread run while the slow terminal reads " \
        "the frame, with #{(count == 1) ? "only one call" : "#{count} calls"} without the GVL; with release_gvl: false it keeps the thread stopped" do
       duration, pause, reps = line_medians(op)
@@ -220,6 +221,71 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
       expect(pause).to be >= duration * 0.75, reps.to_s
       expect(reps.map { |r| r["nogvl"] }.uniq).to eq([0]), reps.to_s
     end
+  end
+
+  # A line of hline is a call for each wrap (ICH-875): each one asks again whether another thread is computing, as the
+  # wraps of putstr do. The thread starts during the first call, the scroll, which waits for the slow terminal.
+  it "a thread that starts to compute during a line of hline: the wraps after that hold the GVL" do
+    calls = run_gvl(<<~RUBY).first.fetch("calls")
+      nc = open_context(scrolling: true)
+      watch_nogvl!
+      std = nc.stdplane
+      rows, cols = std.dims
+      counts = [false, true].map do |computing|
+        fill(nc, computing ? "k" : "m")
+        go = done = false
+        thread = Thread.new do
+          sleep 0.0002 until go
+          sleep 0.005
+          nil until done || !computing
+        end
+        sleep 0.01 # the thread has already had its first turn: it sleeps
+        NOGVL.clear
+        go = true
+        std.hline("z", 2 + (4 * cols), y: rows - 1, x: cols - 2)
+        done = true
+        thread.join
+        NOGVL.size
+      end
+      nc.close
+      report "calls", counts
+    RUBY
+    expect(calls).to eq([5, 1])
+  end
+
+  # On the primary screen the terminal scrolls one row at a time before the line (ICH-823), and each row is three calls:
+  # each row asks again too. The thread starts at the end of the first row, and the line waits until it computes.
+  it "a thread that starts to compute during the scroll before a line of hline: the rows after that hold the GVL" do
+    calls = run_gvl(<<~RUBY).first.fetch("calls")
+      nc = open_context(scrolling: true, no_alternate_screen: true)
+      raise "the terminal does not scroll" unless nc.scroll_mode == :terminal
+      watch_nogvl!
+      AFTER_ROW = []
+      Notcurses::FFI.singleton_class.prepend(Module.new do
+        def ncplane_scrollup_nogvl(*args) = super.tap { AFTER_ROW.shift&.call }
+      end)
+      std = nc.stdplane
+      rows, cols = std.dims
+      counts = [false, true].map do |computing|
+        count = 0
+        done = false
+        thread = nil
+        AFTER_ROW << lambda do
+          next unless computing
+
+          thread = Thread.new { count += 1 until done }
+          sleep 0.0002 until count.positive?
+        end
+        NOGVL.clear
+        std.hline("z", 4 * cols, y: rows - 1, x: 0)
+        done = true
+        thread&.join
+        NOGVL.size
+      end
+      nc.close
+      report "calls", counts
+    RUBY
+    expect(calls).to eq([12, 3])
   end
 
   # Criterion 2: the block of an FdPlane, which a thread feeds every ms, waits

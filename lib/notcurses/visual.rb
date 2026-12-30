@@ -1856,7 +1856,7 @@ module Notcurses
         draw = lambda do
           ptr = ctx.to_ptr
           ctx.check_margins!
-          FFI.notcurses_render(ptr).zero?
+          ctx.stdplane.keeping_row_end { FFI.notcurses_render(ptr) }.zero?
         end
         return -1 unless draw.call
 

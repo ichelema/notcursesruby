@@ -113,8 +113,9 @@ RSpec.describe "Scroll of the stdplane" do
           [0, -1] => -> { std.putstr("\n\n", y: rows - 2, x: 0) },
           [-4] => -> { std.scrollup(lines: 4) },
           [-2] => -> { std.scrollup_child(child.move(rows - 1, 0)) },
-          [-1, 0] => -> { std.hline("-", cols + 1, y: rows - 1, x: 0) }, # scrollup first, then the line without scrolls
-          [0] => -> { std.hline("-", cols + 1, y: 0, x: 0) }
+          # scrollup first, then the line without scrolls: the cells of the row, and the one that wraps
+          [-1, 0, 0] => -> { std.hline("-", cols + 1, y: rows - 1, x: 0) },
+          [0, 0] => -> { std.hline("-", cols + 1, y: 0, x: 0) }
         }.each do |expected, call|
           expect(scrolls_seen(nc, fields, &call)).to eq(expected)
           expect(fields[:scrolls]).to eq(0)

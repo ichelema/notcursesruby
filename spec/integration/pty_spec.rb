@@ -1168,6 +1168,332 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-875. The terminal changes size right before or in the middle of a write
+  # on the scrolling stdplane. LATE has the resizes in the middle: [C function,
+  # start of its text or nil, new size], each one at the entry of the first
+  # call that matches, so the render inside that call resizes the stdplane.
+  def late_resize_script(size, body) = "SIZE = #{size}\n" + <<~'RUBY' + body + "puts 'fine'\n"
+    require 'notcurses'
+    require 'io/console'
+    require 'pty'
+    $stdout.sync = true
+    master, slave = PTY.open
+    SLAVE = slave
+    SLAVE.winsize = SIZE
+    STDIN.reopen(slave)
+    Thread.new do
+      loop do
+        data = master.readpartial(65_536)
+        data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+      end
+    rescue IOError, Errno::EIO
+    end
+    LATE = []
+    module LateResize
+      names = %w[ncplane_putegc_yx ncplane_hline_interp ncplane_scrollup ncpile_rasterize].flat_map { |name| [name, "#{name}_nogvl"] }
+      names.each { |name| module_eval("def #{name}(*args) = (late!('#{name}', args); super)") }
+
+      def late!(name, args)
+        function, start, size = LATE.first
+        return unless function && name.start_with?(function) && (start.nil? || args[3].b.start_with?(start))
+
+        LATE.shift
+        SLAVE.winsize = size
+        Process.kill(:WINCH, Process.pid) if function == 'ncpile_rasterize' # with no_winch_sighandler: false
+      end
+    end
+    Notcurses::FFI.singleton_class.prepend(LateResize)
+
+    def open_std(**opts)
+      Notcurses::Context.open(output: SLAVE.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+        nc.stdplane.scrolling = true
+        yield nc, nc.stdplane
+      end
+    end
+
+    def try
+      yield
+      'ok'
+    rescue Notcurses::Error => e
+      "#{e.class.name.split('::').last}: #{e.message}"
+    end
+
+    # The rows of the stdplane, and the rows with half a wide glyph in the last column.
+    def show(name, std)
+      halves = (0...std.dim_y).select { |y| std.send(:half_at, std.to_ptr, y, std.dim_x - 1) == :left }
+      puts "#{name}: #{std.dims.join('x')} #{(0...std.dim_y).map { |y| std.contents(y: y, rows: 1) }.join('|')} halves #{halves}"
+    end
+  RUBY
+
+  def expect_late(size, body, *lines, heap: false)
+    skip "needs libc_malloc_debug from glibc" if heap && !File.exist?(NcHelpers::MALLOC_DEBUG)
+    env = heap ? {"LD_PRELOAD" => NcHelpers::MALLOC_DEBUG, "MALLOC_CHECK_" => "3"} : {}
+    out, status, timed_out = run_child(late_resize_script(size, body), timeout: 30, env: env)
+    expect(timed_out).to be(false), out
+    expect(out.force_encoding(Encoding::UTF_8).lines(chomp: true)).to eq([*lines, "fine"])
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it "a terminal that shrinks in the middle of a putstr leaves no orphaned half, and the row below stays" do
+    # "0" wraps to row 2, and its render cuts the glyphs at 11 columns. Before the fix the "X" on the half at (2, 10)
+    # emptied the first cell of row 3, and the half of row 0 stayed
+    expect_late([4, 12], <<~'RUBY', "putstr: 4x11 |bbbbbbbbbbb|0123456789X|WXYZ halves []", "last: 4x11 |bbbbbbbbbbb|0| halves []")
+      { 'putstr' => "0123456789X", 'last' => '0' }.each do |name, text|
+        SLAVE.winsize = SIZE
+        open_std do |_, std|
+          [0, 2].each { |y| std.putstr('漢', y: y, x: 10) }
+          std.putstr('WXYZ', y: 3, x: 0) if name == 'putstr'
+          LATE << ['ncplane_putegc_yx', '0', [4, 11]]
+          std.move_cursor(1, 0)
+          std.putstr("#{'b' * 12}#{text}")
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that shrinks in the middle of a putstr on the last row does not corrupt the heap (before: glibc abort)" do
+    expect_late([4, 12], <<~'RUBY', "putstr: 4x11 ||bbbbbbbbbbb|0123456789X halves []", heap: true)
+      open_std do |_, std|
+        std.putstr('漢', y: 3, x: 10)
+        LATE << ['ncplane_putegc_yx', '0', [4, 11]]
+        std.move_cursor(2, 0)
+        std.putstr("#{'b' * 12}0123456789X")
+        show('putstr', std)
+      end
+    RUBY
+  end
+
+  # On a plane 1 column wide ncplane_put writes the right half of a wide glyph past the end of the row
+  # (notcurses.c:1957-1976). The check of the text came before the render that brings the stdplane to 1 column.
+  it "on a terminal that shrinks to 1 column a wide glyph raises PlaneError, without corrupting the heap (before: glibc abort)" do
+    narrow = "PlaneError: a character of width 2 does not fit in a plane of width 1"
+    expect_late([4, 12], <<~'RUBY', "before: #{narrow}", "middle: #{narrow}", "putegc: #{narrow}", "putc: #{narrow}", heap: true)
+      { 'before' => ->(std) { std.putstr('ab漢c漢d漢e漢') }, 'middle' => ->(std) { std.putstr("#{'b' * 12}0漢漢漢漢漢漢") },
+        'putegc' => ->(std) { std.putegc('漢') }, 'putc' => ->(std) { std.putc(Notcurses::Cell.new(egc: '漢')) } }.each do |name, write|
+        SLAVE.winsize = SIZE
+        # on the primary screen the terminal scrolls first, with a render between the checks and the write
+        open_std(no_alternate_screen: true) do |_, std|
+          4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+          if name == 'middle' then LATE << ['ncplane_putegc_yx', '0', [4, 1]]
+          else SLAVE.winsize = [4, 1]
+          end
+          puts "#{name}: #{try { write.call(std) }}"
+        end
+      end
+    RUBY
+  end
+
+  # The resize puts back in the last column a cursor that no longer fits in the row (notcurses.c:942-944), and the text
+  # that follows covered the last character. The sizes: the same columns, fewer columns with a row that is full, cut or
+  # exactly as wide as the new plane, more columns (the text goes on in the row).
+  it "a text after a resize of the scrolling stdplane does not cover the last character, whatever render has done the resize" do
+    mkv = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+    renders = ["putstr", "render", "refresh", "render_pile", "pile of another plane", "stream"]
+    wrapped = "7x20 |||||abcdefghijklmnopqrst|zzzzz halves []"
+    results = {"24 characters, 9x24" => "9x24 ||||||abcdefghijklmnopqrstuvwx|zzzzz| halves []", "24 characters, 7x20" => wrapped,
+               "22 characters, 7x20" => wrapped, "20 characters, 7x20" => wrapped,
+               "24 characters, 7x30" => "7x30 ||||||abcdefghijklmnopqrstuvwxzzzzz halves []"}
+    lines = renders.product(results.to_a).map { |render, (name, result)| "#{render}, #{name}: #{result}" }
+    expect_late([7, 24], "MKV = #{mkv.inspect}\n#{<<~'RUBY'}", *lines)
+      renders = {
+        'putstr' => ->(*) {}, 'render' => ->(nc, _) { nc.render }, 'refresh' => ->(nc, _) { nc.refresh },
+        'render_pile' => ->(_, std) { std.render_pile },
+        # the refresh inside the rasterize resizes the stdplane (render.c:1538-1541)
+        'pile of another plane' => ->(nc, _) { nc.create_pile(rows: 1, cols: 1).tap { Process.kill(:WINCH, Process.pid) }.render_pile },
+        'stream' => lambda { |nc, _|
+          film = nc.create_pile(rows: 2, cols: 4)
+          Notcurses::Visual.from_file(MKV) { |v| v.stream(plane: film, blitter: :ascii, timescale: 0.01) }
+        }
+      }
+      renders.each do |render, draw|
+        [[24, [9, 24]], [24, [7, 20]], [22, [7, 20]], [20, [7, 20]], [24, [7, 30]]].each do |count, size|
+          SLAVE.winsize = SIZE
+          open_std(no_winch_sighandler: false) do |nc, std|
+            std.putstr(('a'..'x').first(count).join, y: 6, x: 0)
+            SLAVE.winsize = size
+            draw.call(nc, std)
+            std.putstr('zzzzz')
+            show("#{render}, #{count} characters, #{size.join('x')}", std)
+          end
+        end
+      end
+    RUBY
+  end
+
+  it "a render that resizes the stdplane keeps the cursor past the end of the row only if it was there and the plane scrolls" do
+    expect_late([7, 24], <<~'RUBY',
+      { 'scrolls' => ->(*) {}, 'does not scroll' => ->(std, _) { std.scrolling = false },
+        'inside the row' => ->(std, _) { std.move_cursor(6, 19) }, 'last row lost' => ->(*) { SLAVE.winsize = [5, 20] },
+        'a callback moves it' => ->(std, child) { child.set_resize_callback { std.move_cursor(0, 19) } },
+        'a callback moves it to the last cell' => ->(std, child) { child.set_resize_callback { std.move_cursor(6, 19) } },
+        'a callback writes' => ->(std, child) { child.set_resize_callback { std.putstr('z') } },
+        'a callback raises' => ->(_, child) { child.set_resize_callback { raise Notcurses::Error, 'from the callback' } } }.each do |name, change|
+        SLAVE.winsize = SIZE
+        open_std do |nc, std|
+          std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+          SLAVE.winsize = [7, 20]
+          change.call(std, std.create_child(rows: 1, cols: 1))
+          puts "#{name}: #{try { nc.render }}, #{std.cursor}"
+          puts try { std.hline('-', 3) } if name == 'scrolls'
+        end
+      end
+    RUBY
+      "scrolls: ok, [6, 20]", "PlaneError: the cursor (6, 20) is past the edge of the plane", "does not scroll: ok, [6, 19]",
+      "inside the row: ok, [6, 19]", "last row lost: ok, [4, 20]", "a callback moves it: ok, [0, 19]",
+      "a callback moves it to the last cell: ok, [6, 19]", "a callback writes: ok, [6, 1]",
+      "a callback raises: Error: from the callback, [6, 20]")
+  end
+
+  it "a second resize in the rasterize of the same frame starts from the cursor of the first one" do
+    expect_late([7, 24], <<~'RUBY', "7x21 cursor [6, 20]", "7x18 cursor [6, 18]")
+      [[7, 21], [7, 18]].each do |size|
+        SLAVE.winsize = SIZE
+        open_std(no_winch_sighandler: false) do |nc, std|
+          std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+          std.create_child(rows: 1, cols: 1).set_resize_callback {}
+          SLAVE.winsize = [7, 20]
+          LATE << ['ncpile_rasterize', nil, size]
+          nc.render
+          puts "#{std.dims.join('x')} cursor #{std.cursor}"
+        end
+      end
+    RUBY
+  end
+
+  it "without the private fields a text after a resize is written as notcurses leaves the cursor" do
+    expect_late([7, 24], <<~RUBY, "other library: 7x20 |||||abcdefghijklmnopqrsz|zzzz halves []")
+      open_std do |_, std|
+        class << Notcurses::Util
+          def private_layouts? = false
+        end
+        std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+        SLAVE.winsize = [7, 20]
+        std.putstr('zzzzz')
+        show('other library', std)
+      end
+    RUBY
+  end
+
+  it "a terminal that shrinks in the middle of a line that wraps leaves no orphaned half, and the row below stays" do
+    # 12 "-" in row 1, one that wraps and cuts the glyphs, 10 more in row 2: the last one falls on the half at (2, 10)
+    expect_late([4, 12], <<~RUBY, *%w[line gradient].map { |name| "#{name}: 4x11 |-----------|-----------|WXYZ halves []" })
+      colors = { from: Notcurses::Channels.rgb(0, 0, 0, 0, 0, 0), to: Notcurses::Channels.rgb(255, 0, 0, 0, 0, 255) }
+      { 'line' => {}, 'gradient' => colors }.each do |name, opts|
+        SLAVE.winsize = SIZE
+        open_std do |_, std|
+          [0, 2].each { |y| std.putstr('漢', y: y, x: 10) }
+          std.putstr('WXYZ', y: 3, x: 0)
+          LATE << ['ncplane_hline_interp', nil, [4, 11]]
+          std.hline('-', 23, y: 1, x: 0, **opts)
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that shrinks during a line on the last rows, or during its scroll, does not corrupt the heap (before: glibc abort)" do
+    expect_late([4, 12], <<~'RUBY', "line: 4x11 ||-----------|----------- halves []", "scroll: 3x11 halves false", heap: true)
+      open_std do |_, std|
+        std.putstr('漢', y: 3, x: 10)
+        LATE << ['ncplane_hline_interp', nil, [4, 11]]
+        std.hline('-', 23, y: 2, x: 0)
+        show('line', std)
+      end
+      SLAVE.winsize = SIZE
+      open_std do |_, std|
+        4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+        LATE << ['ncplane_scrollup', nil, [3, 11]]
+        std.hline('-', 36, y: 2, x: 0)
+        puts "scroll: #{std.dims.join('x')} halves #{(0...3).any? { |y| std.send(:half_at, std.to_ptr, y, 10) == :left }}"
+      end
+    RUBY
+  end
+
+  # A line that wraps is more than one C call: what comes between them.
+  it "an error in the middle of a line that wraps: the callback raises after the whole line, a terminal below the margins stops it" do
+    script = <<~'RUBY'
+      small = ->(*) { SLAVE.winsize = [3, 5] }
+      { 'callback' => ->(*) { raise Notcurses::Error, 'from the callback' }, 'margins' => small,
+        'both' => ->(*) { small.call && raise(Notcurses::Error, 'from the callback') } }.each do |name, change|
+        SLAVE.winsize = [10, 18]
+        open_std(margins: [1, 3, 1, 3]) do |nc, std|
+          std.create_child(rows: 1, cols: 1).set_resize_callback(&change)
+          LATE << ['ncplane_hline_interp', nil, [10, 17]]
+          line = try { std.hline('-', 30, y: 0, x: 0) }
+          SLAVE.winsize = [10, 17]
+          puts "#{name}: #{line[/\A\w+(?:: from the callback)?/]}, then #{try { nc.render }}, #{std.contents.count('-')} cells"
+        end
+      end
+    RUBY
+    # the first wrap, after 12 cells, resizes the stdplane from 12 to 11 columns and calls the callback; the second one,
+    # after 11 cells in row 1, finds the terminal below the margins. The cut column had one cell
+    expect_late([10, 18], script, "callback: Error: from the callback, then ok, 29 cells",
+      "margins: TerminalTooSmallError, then ok, 22 cells", "both: Error: from the callback, then ok, 22 cells")
+  end
+
+  # The scroll of the primary screen rasterizes before the text. After a SIGWINCH that rasterize refreshes, and resizes
+  # the stdplane without a render (render.c:1538-1541).
+  it "a terminal that shrinks in the rasterize before a scroll: the text goes to the next row, away from the cut glyph (before: glibc abort)" do
+    expect_late([4, 12], <<~RUBY, *%w[putstr putegc putc].map { |name| "#{name}: 4x11 WXYZ|WXYZ|漢漢漢漢漢|a halves []" }, heap: true)
+      { 'putstr' => ->(std) { std.putstr('a') }, 'putegc' => ->(std) { std.putegc('a') },
+        'putc' => ->(std) { std.putc(Notcurses::Cell.new(egc: 'a')) } }.each do |name, write|
+        SLAVE.winsize = SIZE
+        open_std(no_alternate_screen: true, no_winch_sighandler: false) do |nc, std|
+          3.times { |y| std.putstr('WXYZ', y: y, x: 0) }
+          std.putstr('漢' * 6, y: 3, x: 0)
+          nc.render
+          LATE << ['ncpile_rasterize', nil, [4, 11]]
+          write.call(std)
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that grows in the rasterize before a scroll does not crash the next rasterize (before: SIGSEGV)" do
+    expect_late([4, 12], <<~'RUBY', "scrollup: ok 9x23", "newline: ok 4x23", "wrap: ok 9x23", "line: ok 4x23")
+      { 'scrollup' => [->(std) { std.scrollup }, [9, 23]], 'newline' => [->(std) { std.putstr("\n") }, [4, 23]],
+        'wrap' => [->(std) { std.putstr('漢') }, [9, 23]],
+        'line' => [->(std) { std.hline('-', 30, y: 3, x: 0) }, [4, 23]] }.each do |name, (write, size)|
+        SLAVE.winsize = SIZE
+        open_std(no_alternate_screen: true, no_winch_sighandler: false) do |nc, std|
+          result = Array.new(20) do
+            SLAVE.winsize = SIZE
+            nc.render
+            4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+            nc.render
+            LATE << ['ncpile_rasterize', nil, size]
+            try { write.call(std) }
+          end
+          puts "#{name}: #{result.uniq.join(' ')} #{std.dims.join('x')}"
+        end
+      end
+    RUBY
+  end
+
+  # With the cursor past the end of the row the C code runs "\n" as two newlines (notcurses.c:1891 and 1906), and the
+  # renders before the scroll can leave it there. "signal" also resizes in the rasterize, "quiet" in the next render.
+  it "a terminal that shrinks to the column of the cursor in the scroll of a newline: the text goes down one row (before: two)" do
+    rows = {"half" => "4x4 WXYZ|WXYZ|abcd|q", "full" => "4x11 WXYZ|WXYZ|abcdefghijk|q"}
+    lines = %w[quiet signal].flat_map { |mode| rows.map { |row, seen| "#{mode} #{row}: #{seen} halves []" } }
+    expect_late([4, 12], <<~'RUBY', *lines)
+      { 'quiet' => {}, 'signal' => { no_winch_sighandler: false } }.each do |mode, opts|
+        { 'half' => ['abcde', [4, 4]], 'full' => ['abcdefghijkl', [4, 11]] }.each do |row, (text, size)|
+          SLAVE.winsize = SIZE
+          open_std(no_alternate_screen: true, **opts) do |nc, std|
+            3.times { |y| std.putstr('WXYZ', y: y, x: 0) }
+            std.putstr(text, y: 3, x: 0)
+            nc.render
+            LATE << ['ncpile_rasterize', nil, size]
+            std.putstr("\nq")
+            show("#{mode} #{row}", std)
+          end
+        end
+      end
+    RUBY
+  end
+
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
   # the edges at 3x12, B (borrowed) writes the wide glyph at 3x13, then the
   # terminal goes back to 12 columns and cuts the glyph. Before the fix the
