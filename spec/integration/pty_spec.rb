@@ -1283,6 +1283,78 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     RUBY
   end
 
+  # The resize puts back in the last column a cursor that no longer fits in the row (notcurses.c:942-944), and the text
+  # that follows covered the last character. The sizes: the same columns, fewer columns with a row that is full, cut or
+  # exactly as wide as the new plane, more columns (the text goes on in the row).
+  it "a text after a resize of the scrolling stdplane does not cover the last character, whatever render has done the resize" do
+    mkv = File.expand_path("../fixtures/visual/frames.mkv", __dir__)
+    renders = ["putstr", "render", "refresh", "render_pile", "pile of another plane", "stream"]
+    wrapped = "7x20 |||||abcdefghijklmnopqrst|zzzzz halves []"
+    results = {"24 characters, 9x24" => "9x24 ||||||abcdefghijklmnopqrstuvwx|zzzzz| halves []", "24 characters, 7x20" => wrapped,
+               "22 characters, 7x20" => wrapped, "20 characters, 7x20" => wrapped,
+               "24 characters, 7x30" => "7x30 ||||||abcdefghijklmnopqrstuvwxzzzzz halves []"}
+    lines = renders.product(results.to_a).map { |render, (name, result)| "#{render}, #{name}: #{result}" }
+    expect_late([7, 24], "MKV = #{mkv.inspect}\n#{<<~'RUBY'}", *lines)
+      renders = {
+        'putstr' => ->(*) {}, 'render' => ->(nc, _) { nc.render }, 'refresh' => ->(nc, _) { nc.refresh },
+        'render_pile' => ->(_, std) { std.render_pile },
+        # the refresh inside the rasterize resizes the stdplane (render.c:1538-1541)
+        'pile of another plane' => ->(nc, _) { nc.create_pile(rows: 1, cols: 1).tap { Process.kill(:WINCH, Process.pid) }.render_pile },
+        'stream' => lambda { |nc, _|
+          film = nc.create_pile(rows: 2, cols: 4)
+          Notcurses::Visual.from_file(MKV) { |v| v.stream(plane: film, blitter: :ascii, timescale: 0.01) }
+        }
+      }
+      renders.each do |render, draw|
+        [[24, [9, 24]], [24, [7, 20]], [22, [7, 20]], [20, [7, 20]], [24, [7, 30]]].each do |count, size|
+          SLAVE.winsize = SIZE
+          open_std(no_winch_sighandler: false) do |nc, std|
+            std.putstr(('a'..'x').first(count).join, y: 6, x: 0)
+            SLAVE.winsize = size
+            draw.call(nc, std)
+            std.putstr('zzzzz')
+            show("#{render}, #{count} characters, #{size.join('x')}", std)
+          end
+        end
+      end
+    RUBY
+  end
+
+  it "a render that resizes the stdplane keeps the cursor past the end of the row only if it was there and the plane scrolls" do
+    expect_late([7, 24], <<~'RUBY',
+      { 'scrolls' => ->(*) {}, 'does not scroll' => ->(std, _) { std.scrolling = false },
+        'inside the row' => ->(std, _) { std.move_cursor(6, 19) }, 'last row lost' => ->(*) { SLAVE.winsize = [5, 20] },
+        'a callback moves it' => ->(std, child) { child.set_resize_callback { std.move_cursor(0, 19) } },
+        'a callback raises' => ->(_, child) { child.set_resize_callback { raise Notcurses::Error, 'from the callback' } } }.each do |name, change|
+        SLAVE.winsize = SIZE
+        open_std do |nc, std|
+          std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+          SLAVE.winsize = [7, 20]
+          change.call(std, std.create_child(rows: 1, cols: 1))
+          puts "#{name}: #{try { nc.render }}, #{std.cursor}"
+          puts try { std.hline('-', 3) } if name == 'scrolls'
+        end
+      end
+    RUBY
+      "scrolls: ok, [6, 20]", "PlaneError: the cursor (6, 20) is past the edge of the plane", "does not scroll: ok, [6, 19]",
+      "inside the row: ok, [6, 19]", "last row lost: ok, [4, 20]", "a callback moves it: ok, [0, 19]",
+      "a callback raises: Error: from the callback, [6, 20]")
+  end
+
+  it "without the private fields a text after a resize is written as notcurses leaves the cursor" do
+    expect_late([7, 24], <<~RUBY, "other library: 7x20 |||||abcdefghijklmnopqrsz|zzzz halves []")
+      open_std do |_, std|
+        class << Notcurses::Util
+          def private_layouts? = false
+        end
+        std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+        SLAVE.winsize = [7, 20]
+        std.putstr('zzzzz')
+        show('other library', std)
+      end
+    RUBY
+  end
+
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
   # the edges at 3x12, B (borrowed) writes the wide glyph at 3x13, then the
   # terminal goes back to 12 columns and cuts the glyph. Before the fix the

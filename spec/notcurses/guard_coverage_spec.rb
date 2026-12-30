@@ -35,6 +35,7 @@ RSpec.describe "Notcurses::Guard in the methods of the wrapper" do
     "visual.rb:self.from_file" => "C variant: the read does not use the context; the guard covers the adoption",
     "visual.rb:reshape_free!" => "to_ptr only as a close check, inside the guard of the method that calls it",
     "plane.rb:keep_glyphs_whole" => "ptr_of only as a second read in the ensure, inside the guard of the method that calls it",
+    "plane.rb:keeping_row_end" => "inside the guard of the method that calls it: a nested one would hold the GVL",
     "plane.rb:address" => "reads the address, does not dereference the pointer",
     "plane.rb:address_ptr" => "returns the raw pointer (@api private), does not call the C code"
   }

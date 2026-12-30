@@ -2486,6 +2486,13 @@ module Notcurses
     #   function runs "\n" as two newlines (notcurses.c:1891 and 1906), which
     #   leaves an empty row; the wrapper first moves the cursor to the last
     #   column, so that "\n" always goes to the next row;
+    # - when the terminal gets narrower, or only changes its rows after a full
+    #   row, the resize of the stdplane moves to the last column a cursor that is
+    #   no longer in the row, and the text would cover the last character. On a
+    #   scrolling stdplane every render leaves that cursor past the end of the
+    #   row, and the text goes to the next row (only with notcurses 3.0.18). The
+    #   methods that need a cell at the cursor, such as {#hline} without x:, then
+    #   raise PlaneError, as after a full row;
     # - the egcpool of the plane, which has the EGCs of more than 4 bytes, does
     #   not grow enough for an EGC of 8 MiB or more if it already has others;
     #   the wrapper first takes it to the maximum of 16 MiB, where it stays
@@ -3543,6 +3550,36 @@ module Notcurses
     # @api private
     def address_ptr = @ptr
 
+    # Runs the block, a C call that can render, on the stdplane: every render
+    # brings it to the size of the terminal, and the resize moves to the last
+    # column a cursor that is no longer in the row (notcurses.c:942-944). On a
+    # plane that scrolls the text after it would cover the last character
+    # instead of going to the next row (ICH-875). If the C code has moved the
+    # cursor, and not a resize callback, the wrapper writes the private field:
+    # +ncplane_cursor_move_yx+ rejects x == columns (notcurses.c:732). Without
+    # the private fields the cursor stays in the last column.
+    #
+    # It has no Guard.run, which around Guard.exclusive would hold the GVL: the
+    # caller is already inside an operation on the open context.
+    #
+    # @api private
+    # @return [Object] the value of the block
+    def keeping_row_end
+      before = WriteState.new(@ptr)
+      return yield unless before.scrolling?
+
+      row, column = before.cursor
+      begin
+        yield
+      ensure
+        after = WriteState.new(@ptr)
+        rows, cols = after.dims
+        moved = column >= cols && after.cursor == [[row, rows - 1].min, cols - 1]
+        st = internals(@ptr) if moved
+        st[:x] = cols if st
+      end
+    end
+
     # Marks the plane as destroyed by the C code (without calling the
     # destructor).
     # @api private
@@ -4430,7 +4467,7 @@ module Notcurses
     # function.
     def pile_render!(ptr)
       @context.check_margins!
-      rc = FFI.ncpile_render(ptr)
+      rc = @context.stdplane.keeping_row_end { FFI.ncpile_render(ptr) }
       @context.raise_callback_errors!
       @context.margins_crossed!("ncpile_render") if rc.negative?
       Util.check!(rc, RenderError, "ncpile_render")
@@ -4438,11 +4475,14 @@ module Notcurses
 
     # Draws the pile of ptr and writes it to the terminal. Like Context#render:
     # ncpile_render (resize callbacks) outside the gate, only the rasterize goes
-    # through it.
+    # through it. After a signal the rasterize resizes the stdplane too, also
+    # from another pile (render.c:1538-1541).
     def draw_pile!(ptr)
-      pile_render!(ptr)
-      rc = Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
-        free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+      rc = @context.stdplane.keeping_row_end do
+        pile_render!(ptr)
+        Guard.exclusive(@context.release_gvl?, veto: @context.raster_veto) do |free|
+          free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr)
+        end
       end
       @context.raise_callback_errors!
       Util.check!(rc, RenderError, "ncpile_rasterize")
@@ -4556,21 +4596,11 @@ module Notcurses
       end
     end
 
-    # {#pile_render!} right before a C call that can wrap. If the terminal has
-    # changed size, the render resizes the stdplane, and moves to the last
-    # column a cursor past the end of the row (notcurses.c:942-944): the EGC
-    # would cover the last character instead of going to the next row. The
-    # wrapper writes the private field, as {#straighten_rows!} does. In a wider
-    # row the cursor is already on an empty cell.
+    # {#pile_render!} right before a C call that can wrap: if the terminal has
+    # changed size, the render resizes the stdplane.
     def render_before_wrap!(ptr)
-      before = WriteState.new(ptr)
-      past = before.cursor[1] == before.cols
       pile_render!(ptr)
       clear_cut_glyphs!(ptr)
-      after = WriteState.new(ptr)
-      return unless past && after.cols <= before.cols && after.cursor[1] == after.cols - 1
-
-      internals(ptr)[:x] = after.cols
     end
 
     # Private fields of the pile of ptr; nil without internals, or if they do
