@@ -3135,8 +3135,7 @@ module Notcurses
           # the scrolls of the line come first: the C code renders at each of them, inside the same call (notcurses.c:2210),
           # and scroll_in_step! needs a render after all of them. A line longer than the rows from the top of the plane
           # to its end would lose its start: the C code scrolls
-          rows, cols = state.dims
-          up = ((left + len - 1) / cols) + top - rows + 1
+          up = ((left + len - 1) / state.cols) + top - state.rows + 1
           if breaks && up.between?(1, top) && @context.scroll_mode
             scroll_lines!(ptr, up, line_release?)
             top -= up
@@ -4482,7 +4481,7 @@ module Notcurses
 
       if @context.scroll_mode == :terminal
         [lines, dim_y].min.times do
-          rc = scroll_in_step!(ptr, free, -> { scroll.call(1) }, terminal: true) { 1 }
+          rc = scroll_in_step!(ptr, free, -> { scroll.call(1) }) { 1 }
           lines -= 1
           return rc if rc.negative? || lines.zero?
         end
@@ -4495,8 +4494,9 @@ module Notcurses
     # (ICH-603, ICH-823; see {Context#scroll_mode}). scroll_down adds 1 to the
     # scrolls of the pile for each row (notcurses.c:1774), and the render scrolls
     # the terminal by that number: from -rows it gets to 0, and the render only
-    # writes the cells that change. With terminal the terminal scrolls first.
-    # Without rows, and without a scroll_mode, only call runs.
+    # writes the cells that change. With the mode :terminal the terminal scrolls
+    # first, unless terminal is false. Without rows, and without a mode, only
+    # call runs.
     #
     # The number of rows must be the exact one: a render with scrolls below 0
     # forgets the last frame (scroll_lastframe, render.c:950-957) and leaves on
@@ -4507,12 +4507,13 @@ module Notcurses
     # the first write of scrolls and the end of call leaves a wrong row on the
     # screen until {Context#refresh} (accepted window).
     # @return [Integer] the return value of call
-    def scroll_in_step!(ptr, free, call, terminal: @context.scroll_mode == :terminal)
-      pile = pile_internals(ptr) if yield.positive?
+    def scroll_in_step!(ptr, free, call, terminal: true)
+      mode = @context.scroll_mode if yield.positive?
+      pile = pile_internals(ptr) if mode
       return call.call unless pile
 
       begin
-        scroll_terminal!(ptr, pile, free) { yield } if terminal
+        scroll_terminal!(ptr, pile, free) { yield } if terminal && mode == :terminal
         pile[:scrolls] = -yield
         call.call
       ensure
@@ -4558,11 +4559,11 @@ module Notcurses
       internals(ptr)[:x] = after.cols
     end
 
-    # Private fields of the pile of ptr; nil if {Context#scroll_mode} gives no
-    # workaround, or if the fields do not match the pointer of the context.
+    # Private fields of the pile of ptr; nil without internals, or if they do
+    # not match the pointer of the context.
     def pile_internals(ptr)
       Guard.run do
-        next unless @context.scroll_mode && (st = internals(ptr))
+        next unless (st = internals(ptr))
 
         pile = PileInternals.new(st[:pile])
         pile if pile[:nc] == @context.to_ptr
