@@ -39,8 +39,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # exact versions: precompiled binaries of jdx/ruby for 3.2-4.0, 3.1.7 compiled
-        ruby: ['3.1.7', '3.2.11', '3.3.13', '3.4.12', '4.0.9']
+        # exact versions: precompiled binaries of jdx/ruby for 3.3-4.0, 3.1.7 compiled. Not 3.2: it is past its
+        # end of life, and 3.1 and 3.3 cover its behavior
+        ruby: ['3.1.7', '3.3.13', '3.4.12', '4.0.9']
         # the two suites in separate, parallel jobs: a run lasts as long as the slowest job with a single suite (about 6
         # minutes instead of 10, with twice the runner minutes)
         suite: [normal, random]
