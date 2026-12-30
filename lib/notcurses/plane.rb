@@ -3569,9 +3569,12 @@ module Notcurses
     # field: +ncplane_cursor_move_yx+ rejects x == columns (notcurses.c:732).
     # Without the private fields the cursor stays in the last column.
     #
-    # It does so after each resize and before the first Ruby resize callback
-    # ({Plane.ruby_resize_function}): a callback sees the cursor past the end of
-    # the row, and where it leaves the cursor counts.
+    # It does so before the first Ruby resize callback
+    # ({Plane.ruby_resize_function}) and at the end of the block: a callback sees
+    # the cursor past the end of the row, and where it leaves the cursor counts.
+    # Accepted limit: with two resizes in the same block and no Ruby resize
+    # callback, the cursor can stay in the last column, and the text after it
+    # covers the last character.
     #
     # It has no Guard.run, which around Guard.exclusive would hold the GVL: the
     # caller is already inside an operation on the open context.
