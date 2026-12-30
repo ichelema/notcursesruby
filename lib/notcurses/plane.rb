@@ -3082,7 +3082,8 @@ module Notcurses
     # by all the rows that the line needs before the line is drawn. If the first
     # row of the line would leave the plane, the C function scrolls during the
     # line, and the screen can be wrong until {Context#refresh}: see
-    # {#scrolling=}.
+    # {#scrolling=}. On Ruby 3.1-3.3 a Ctrl+C during the scroll, on a slow
+    # terminal, can arrive before the line is drawn: the new rows stay empty.
     #
     # With from: and to: the colors start at from and move toward to (to is
     # never reached: the last cell is from + (to - from) * (len - 1) / len).

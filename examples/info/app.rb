@@ -120,8 +120,8 @@ end
 
 abort "usage: #{$PROGRAM_NAME} [-v]" unless [[], ["-v"]].include?(ARGV)
 
-# Make room first: when the output scrolls the screen, notcurses can leave a
-# wrong row on it.
+# Make room first: an output that scrolls the screen needs more renders, at
+# least one for each row.
 ROOM = 22
 print "\n" * ROOM, "\e[#{ROOM}A"
 $stdout.flush
