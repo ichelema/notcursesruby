@@ -1472,6 +1472,28 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     RUBY
   end
 
+  # With the cursor past the end of the row the C code runs "\n" as two newlines (notcurses.c:1891 and 1906), and the
+  # renders before the scroll can leave it there. "signal" also resizes in the rasterize, "quiet" in the next render.
+  it "a terminal that shrinks to the column of the cursor in the scroll of a newline: the text goes down one row (before: two)" do
+    rows = {"half" => "4x4 WXYZ|WXYZ|abcd|q", "full" => "4x11 WXYZ|WXYZ|abcdefghijk|q"}
+    lines = %w[quiet signal].flat_map { |mode| rows.map { |row, seen| "#{mode} #{row}: #{seen} halves []" } }
+    expect_late([4, 12], <<~'RUBY', *lines)
+      { 'quiet' => {}, 'signal' => { no_winch_sighandler: false } }.each do |mode, opts|
+        { 'half' => ['abcde', [4, 4]], 'full' => ['abcdefghijkl', [4, 11]] }.each do |row, (text, size)|
+          SLAVE.winsize = SIZE
+          open_std(no_alternate_screen: true, **opts) do |nc, std|
+            3.times { |y| std.putstr('WXYZ', y: y, x: 0) }
+            std.putstr(text, y: 3, x: 0)
+            nc.render
+            LATE << ['ncpile_rasterize', nil, size]
+            std.putstr("\nq")
+            show("#{mode} #{row}", std)
+          end
+        end
+      end
+    RUBY
+  end
+
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
   # the edges at 3x12, B (borrowed) writes the wide glyph at 3x13, then the
   # terminal goes back to 12 columns and cuts the glyph. Before the fix the

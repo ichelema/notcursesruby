@@ -4701,18 +4701,31 @@ module Notcurses
     def egc_break_call(ptr, text, y, x, width: nil)
       line_break_call do |free|
         call = lambda do
-          # the last render before the call can leave a single column, where ncplane_put would write the right half of a
-          # wide glyph past the end of the row (notcurses.c:1957-1976)
-          wide_in_one_column! if !text.start_with?("\n") && line_break?(text, 0, FFI.ncplane_dim_x(ptr), width: width)
+          # the last render before the call can leave the cursor past the last column ({#keeping_row_end}), or a single
+          # column, where ncplane_put would write the right half of a wide glyph past the end of the row
+          # (notcurses.c:1957-1976)
+          if text.start_with?("\n") then one_newline!(ptr, y, x, WriteState.new(ptr))
+          elsif line_break?(text, 0, FFI.ncplane_dim_x(ptr), width: width) then wide_in_one_column!
+          end
           yield free
         end
         scroll_in_step!(ptr, free, call) { egc_scrolls(ptr, text, y, x, width) }
       end
     end
 
+    # Before a "\n" written at (y, x) (-1 = cursor): with the cursor past the
+    # last column the C code runs it as two newlines (notcurses.c:1891 and 1906,
+    # see {#putstr}), so the cursor goes to the last column.
+    def one_newline!(ptr, y, x, state)
+      return unless x == -1 && state.cursor[1] == state.cols
+
+      Util.check!(FFI.ncplane_cursor_move_yx(ptr, y, state.cols - 1), PlaneError, "ncplane_cursor_move_yx")
+      state.forget_cursor!
+    end
+
     # Rows by which ncplane_put scrolls the stdplane for that EGC, 0 or 1
     # (notcurses.c:1876-1908): an automatic wrap goes down from the row of the
-    # cursor, before the move to y; "\n" goes down from y. {#write_text!} never
+    # cursor, before the move to y; "\n" goes down from y. {#one_newline!} never
     # leaves both to the same call.
     def egc_scrolls(ptr, text, y, x, width)
       state = WriteState.new(ptr)
@@ -5167,11 +5180,7 @@ module Notcurses
         clear_cut_glyphs!(ptr, size: state.dims) if i.positive? && !state.fixed?
         sy = i.zero? ? ty : -1
         sx = i.zero? ? tx : -1
-        # "\n" with the cursor past the last column: two newlines in C (see the YARD docs)
-        if seg.start_with?("\n") && (i.positive? || tx == -1) && state.cursor[1] == state.cols
-          Util.check!(FFI.ncplane_cursor_move_yx(ptr, sy, state.cols - 1), PlaneError, "ncplane_cursor_move_yx")
-          state.forget_cursor!
-        end
+        one_newline!(ptr, sy, sx, state) if seg.start_with?("\n")
         rc = with_glyph_kept(ptr, seg, sy, sx, state, width: widths[i], single: single) do
           if stained then FFI.ncplane_putstr_stained(ptr, seg)
           elsif breaking then put_breaking_lines(ptr, sy, sx, seg, state, widths[i])
