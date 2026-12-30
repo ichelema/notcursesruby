@@ -3132,19 +3132,25 @@ module Notcurses
             end
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
+          next draw.call(ptr) unless breaks
+
           # the scrolls of the line come first: the C code renders at each of them, inside the same call (notcurses.c:2210),
           # and scroll_in_step! needs a render after all of them. A line longer than the rows from the top of the plane
           # to its end would lose its start: the C code scrolls
           up = ((left + len - 1) / state.cols) + top - state.rows + 1
           # after a render that shrinks the stdplane the line can start outside it: draw raises, and nothing scrolls
           inside = top < state.rows && left < state.cols
-          if breaks && inside && up.between?(1, top) && @context.scroll_mode
-            scroll_lines!(ptr, up, line_release?)
-            top -= up
-          end
+          up = 0 unless inside && up.between?(1, top) && @context.scroll_mode
           # a line that wraps: the render is inside the ncplane_putc loop of ncplane_hline_interp (notcurses.c:2210), a
-          # single C call for the whole line (ICH-611)
-          breaks ? line_break_call { |free| draw.call(ptr, free) } : draw.call(ptr)
+          # single C call for the whole line (ICH-611). The scrolls and the line are one step, as in that call: an
+          # asynchronous exception arrives after both
+          Thread.handle_interrupt(Object => :never) do
+            line_break_call do |free|
+              Util.check!(scroll_rows!(ptr, up, free), PlaneError, "ncplane_scrollup") if up.positive?
+              top -= up
+              draw.call(ptr, free)
+            end
+          end
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_hline_interp")

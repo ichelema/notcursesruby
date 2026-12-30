@@ -221,6 +221,24 @@ RSpec.describe "Scroll of the stdplane" do
     end
   end
 
+  # The C function alone scrolls and draws in a single call, which nothing interrupts.
+  it "an asynchronous exception during the scroll of a line arrives after the line" do
+    [{}, {cli_mode: true}].product([true, false]) do |opts, release|
+      open_scrolling(**opts, release_gvl: release) do |nc|
+        std = nc.stdplane
+        rows, cols = std.dims
+        %i[ncplane_scrollup ncplane_scrollup_nogvl].each do |name|
+          allow(ffi).to receive(name).and_wrap_original do |original, *args|
+            Thread.current.raise(Interrupt)
+            original.call(*args)
+          end
+        end
+        expect { std.hline("-", cols + 1, y: rows - 1, x: 0) }.to raise_error(Interrupt)
+        expect([std.contents(y: rows - 2, rows: 1), std.contents(y: rows - 1, rows: 1)]).to eq(["-" * cols, "-"]), "#{opts} #{release}"
+      end
+    end
+  end
+
   # The workaround changes what the terminal shows, not the plane: content, cursor, children, values and errors are those
   # of the C functions alone (scroll_mode nil).
   describe "the plane" do
