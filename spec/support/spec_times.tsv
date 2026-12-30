@@ -9,6 +9,7 @@
 9.38	spec/pspec_spec.rb
 9.33	spec/notcurses/egc_limit_spec.rb
 7.92	spec/notcurses/ui/background_spec.rb
+7.10	spec/integration/scroll_screen_spec.rb
 6.54	spec/notcurses/visual_spec.rb
 6.10	spec/inline_reimpl_spec.rb
 5.22	spec/notcurses/direct_spec.rb
@@ -28,6 +29,7 @@
 1.24	spec/notcurses/reel_spec.rb
 1.11	spec/notcurses/ui/app_spec.rb
 1.04	spec/notcurses/input_reader_spec.rb
+1.00	spec/notcurses/stdplane_scroll_spec.rb
 0.97	spec/notcurses/ui/dialog_spec.rb
 0.90	spec/notcurses/progbar_spec.rb
 0.79	spec/notcurses/guard_spec.rb

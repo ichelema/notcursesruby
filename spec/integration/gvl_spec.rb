@@ -170,8 +170,8 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
   # ICH-611, criteria 2 and 3: on a scrolling stdplane the newline of a write
   # renders inside ncplane_put (notcurses.c:1981-1984). fill leaves the cursor
   # at x == cols in the last row, so the first EGC wraps and the render rewrites
-  # the whole screen (about 12 KB). Only that C call uses a twin function: NOGVL
-  # counts one per repetition. In the child there is only the ticker, which
+  # the whole screen (about 12 KB). Only the calls that scroll or wrap use a twin
+  # function: NOGVL counts them. In the child there is only the ticker, which
   # sleeps: no thread is computing.
   def line_script = <<~RUBY
     op = ENV.fetch("NC_OP")
@@ -207,13 +207,14 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
     [median(reps.map { |r| r["ms"] }), median(reps.map { |r| r["pause"] }), reps]
   end
 
-  %w[putstr putegc putc hline puttext].each do |op|
+  # hline scrolls the stdplane first, then draws the line: two calls (ICH-603).
+  {"putstr" => 1, "putegc" => 1, "putc" => 1, "hline" => 2, "puttext" => 1}.each do |op, count|
     it "Plane##{op} that scrolls the stdplane lets another thread run while the slow terminal reads " \
-       "the frame, with only one call without the GVL; with release_gvl: false it keeps the thread stopped" do
+       "the frame, with #{(count == 1) ? "only one call" : "#{count} calls"} without the GVL; with release_gvl: false it keeps the thread stopped" do
       duration, pause, reps = line_medians(op)
       expect(duration).to be >= 50, reps.to_s
       expect(pause).to be < duration * 0.25, reps.to_s
-      expect(reps.map { |r| r["nogvl"] }.uniq).to eq([1]), reps.to_s
+      expect(reps.map { |r| r["nogvl"] }.uniq).to eq([count]), reps.to_s
       duration, pause, reps = line_medians(op, "NC_HOLD" => "1")
       expect(duration).to be >= 50, reps.to_s
       expect(pause).to be >= duration * 0.75, reps.to_s

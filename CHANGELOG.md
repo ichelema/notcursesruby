@@ -8,6 +8,21 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- With `margins:` the screen shows the rows of the stdplane after a scroll (ICH-823). Before, with a top and bottom margin
+  of at least 2 rows together the terminal did not scroll, and `Context#render` left the old rows on the screen until
+  `Context#refresh`; with 1 row of margin the rows entered the margin. Now, with a top or bottom margin, the terminal does
+  not scroll and the render writes the cells that change. With `cli_mode: true` and such a margin the rows that scroll
+  out do not enter the scrollback.
+- After a scroll of the stdplane the screen no longer has an empty row above the last one, with the text above it one row
+  too high (ICH-603). It happened with `Plane#putstr`, `#printf`, `#puttext`, `#putegc`, `#putc`, `#hline`, `#scrollup` and
+  `#scrollup_child`, until `Context#refresh`; a fixed child could disappear, and its bitmap moved up. On the alternate
+  screen the terminal no longer scrolls: the render writes the cells that change. On the primary screen (`cli_mode: true`,
+  `no_alternate_screen: true`, `Context#leave_alternate_screen`) the terminal scrolls one row at a time, and the rows enter
+  the scrollback once and in order. The limits are in `Plane#scrolling=`. Each scrolled row costs more: on a 50x200
+  terminal that reads at once, from 0.38 to 0.42 ms with short rows and from 0.54 to 0.71 ms with full rows (from 230
+  bytes to 10 KB) on the alternate screen, from 0.38 to 0.85 ms and from 0.52 to 1.04 ms on the primary one, with 6 bytes
+  more. On the primary screen `#scrollup` and `#scrollup_child` of n rows cost n scrolls, and send n times a sixel bitmap
+  that moves with the text: with a 320x320 image `scrollup(lines: 10)` goes from 5.6 to 62 ms and from 0.58 to 5.8 MB.
 - `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and `#autogrow=`, on a plane that has
   scrolled, no longer raise a false `PlaneError` ("ncplane_resize failed (-1)") when the resize callback of a child puts
   the plane back to its previous size and raises (ICH-793). The method did not do its work, and the exception of the

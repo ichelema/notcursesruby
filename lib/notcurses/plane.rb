@@ -86,7 +86,8 @@ module Notcurses
   # fields of the C plane: they do it only with library version 3.0.18, and only
   # if those fields match the values of the public API; otherwise they do
   # nothing and the bug remains. {#resize_marginalized} of a root reads a
-  # private field of the C context, with the same library.
+  # private field of the C context, with the same library. The scroll of the
+  # stdplane writes a private field of its pile ({#scrolling=}).
   class Plane
     include Resource
 
@@ -270,6 +271,20 @@ module Notcurses
         :scrolling, :bool, :fixedbound, :bool, :autogrow, :bool
     end
     private_constant :Internals
+
+    # Private fields of +struct ncpile+ up to scrolls (notcurses 3.0.18,
+    # src/lib/internal.h:317-329): scrolls is the number of rows by which the
+    # next render and rasterize of the pile scroll the terminal, and the public
+    # API gives no way to write it. {#scroll_in_step!} uses it through
+    # pile_internals.
+    #
+    # @api private
+    class PileInternals < ::FFI::Struct
+      layout :top, :pointer, :bottom, :pointer, :roots, :pointer, :crender, :pointer, :nc, :pointer,
+        :prev, :pointer, :next, :pointer, :crenderlen, :size_t, :dimy, :uint, :dimx, :uint,
+        :cellpxx, :uint, :cellpxy, :uint, :scrolls, :int
+    end
+    private_constant :PileInternals
 
     # Bytes of a cell (sizeof(nccell)).
     CELL_BYTES = FFI::NcCell.size
@@ -1656,6 +1671,45 @@ module Notcurses
 
     # Enables or disables scrolling (+ncplane_set_scrolling+).
     #
+    # Each scroll of the stdplane also draws a frame. On the alternate screen
+    # (the default) the terminal does not scroll: the render writes the cells
+    # that change. On the primary screen (cli_mode: or no_alternate_screen: of
+    # {Context#initialize}, or after {Context#leave_alternate_screen}) without a
+    # top or bottom margin the terminal scrolls too, one row at a time, and the
+    # rows that leave the screen enter its scrollback, in order. The C functions
+    # of 3.0.18 alone write the new text before they scroll the terminal
+    # (render.c:1290, 1303) and, with margins, do not scroll it or scroll the
+    # margins too (render.c:1004): the screen had rows in the wrong place until
+    # {Context#refresh} (ICH-603, ICH-823).
+    #
+    # Limits:
+    # - a render from a +trap+ handler or from another thread, or a terminal
+    #   that changes size, in the middle of a scroll can leave wrong rows on the
+    #   screen until {Context#refresh}; on the primary screen a row can enter
+    #   the scrollback twice, also if an asynchronous exception stops the write;
+    # - on the primary screen with a top or bottom margin nothing enters the
+    #   scrollback, and the text that the shell has left under the empty cells of
+    #   the plane stays there until {Context#refresh};
+    # - on the primary screen a bitmap on a fixed child goes up with the text,
+    #   and a plane that covers the first row enters the scrollback in place of
+    #   the text below it;
+    # - on a terminal without an alternate screen nothing enters the scrollback,
+    #   unless the context has cli_mode: or no_alternate_screen:;
+    # - {#hline} with a line so long that its first row would leave the stdplane,
+    #   a library other than 3.0.18 and the Linux console with a framebuffer have
+    #   only the C functions, with their defect.
+    #
+    # Cost of a putstr of "\n" and one row on a 50x200 stdplane, with a terminal
+    # that reads at once: on the alternate screen 0.42 ms and 0.4 KB with short
+    # rows, 0.71 ms and 10 KB with full rows, which are all written again; on the
+    # primary screen 0.85 ms and 44 bytes, 1.04 ms and 236 bytes. The C function
+    # alone took 0.38 ms and 38 bytes, 0.54 ms and 230 bytes. On the primary
+    # screen {#scrollup} and {#scrollup_child} of n rows cost n scrolls, and each
+    # of them sends again a sixel bitmap that moves with the text (Kitty only
+    # gets its new position): with a 320x320 image scrollup(lines: 10) takes 62
+    # ms and 5.8 MB, on the alternate screen 6.2 ms and 0.58 MB. The C function
+    # alone took 5.6 ms and 0.58 MB.
+    #
     # @param enabled [Boolean]
     # @raise [TypeError] if enabled is not true or false
     # @raise [ClosedError] if the plane is closed
@@ -1708,7 +1762,8 @@ module Notcurses
     # and intersect the plane move up with the content. With autogrow the plane
     # grows instead of scrolling. The cursor ends up at the start of the last
     # row. On the stdplane notcurses also runs a render, which releases the GVL
-    # like {Context#render}.
+    # like {Context#render}; on the primary screen (see {#scrolling=}) one for
+    # each row, for at most the rows of the plane.
     #
     # The C function of 3.0.18 treats each row as a "newline" from the cursor
     # (with the cursor above the last row it only moves the cursor): the wrapper
@@ -1717,6 +1772,8 @@ module Notcurses
     # @param lines [Integer] rows, >= 1
     # @return [self]
     # @raise [PlaneError] if scrolling is not enabled on the plane
+    # @raise [RenderError] on a stdplane that scrolls the terminal too (see
+    #   {#scrolling=}), if the render before the scroll fails
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback (render of the
@@ -1745,6 +1802,8 @@ module Notcurses
     # @raise [PlaneError] if child is not a descendant, if it is fixed or if
     #   scrolling is not enabled on the plane
     # @raise [TypeError] if child is not a Plane
+    # @raise [RenderError] on a stdplane that scrolls the terminal too (see
+    #   {#scrolling=}), if the render before the scroll fails
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback (render of the
@@ -1756,8 +1815,14 @@ module Notcurses
         cptr = same_context_plane!(child, "child")
         # on the stdplane the C code calls notcurses_render inside ncplane_scrollup (notcurses.c:1835)
         rc = Guard.exclusive(@context.release_gvl? && stdplane?, veto: @context.resize_veto) do |free|
-          @context.check_margins! if scrollup_child_renders?(ptr, cptr)
-          r = free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr)
+          rows = scrollup_child_rows(ptr, cptr)
+          @context.check_margins! if rows.positive?
+          r = if rows.positive? && @context.scroll_mode == :terminal
+            scroll_rows!(ptr, rows, free) # what the C function does (notcurses.c:1833-1835), one row at a time
+          else
+            call = -> { free ? FFI.ncplane_scrollup_child_nogvl(ptr, cptr) : FFI.ncplane_scrollup_child(ptr, cptr) }
+            scroll_in_step!(ptr, free, call) { rows }
+          end
           @context.raise_callback_errors!
           r
         end
@@ -2355,8 +2420,8 @@ module Notcurses
     # +ncplane_putstr_stained+). The cursor moves past the text. On planes that
     # scroll the text wraps and "\n" goes to the next row (on the stdplane each
     # wrap or newline also runs a render, which releases the GVL if no other
-    # Ruby thread is computing: see release_gvl: of {Context#initialize}); with
-    # autogrow the plane grows.
+    # Ruby thread is computing: see release_gvl: of {Context#initialize}; for
+    # what the terminal shows, see {#scrolling=}); with autogrow the plane grows.
     #
     # Asynchronous exceptions (Thread#raise, Thread#kill, Timeout, Ctrl-C): the
     # C code writes one EGC per call, and the exception can arrive between two
@@ -2509,6 +2574,8 @@ module Notcurses
     # @raise [PlaneError] if the character does not fit in the plane, if the
     #   egcpool of the plane (16 MiB) has no room for the EGC (the plane does
     #   not change), or if notcurses rejects the write
+    # @raise [RenderError] on a stdplane that scrolls the terminal too (see
+    #   {#scrolling=}), if the render before the scroll fails
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback
@@ -2523,7 +2590,7 @@ module Notcurses
           if stained then FFI.ncplane_putegc_stained(ptr, text, nil)
           elsif egc_line_break?(text, tx, state, cols)
             # without the GVL another thread can change the user String: the C code reads a copy of it
-            line_break_call do |free|
+            egc_break_call(ptr, text, ty, tx, width: cols) do |free|
               free ? FFI.ncplane_putegc_yx_nogvl(ptr, ty, tx, text.dup, nil) : FFI.ncplane_putegc_yx(ptr, ty, tx, text, nil)
             end
           else
@@ -2557,6 +2624,8 @@ module Notcurses
     #   keeps a temporary copy of it in the pool, so an EGC of 8 MiB or more
     #   never fits; the plane stays as it was, the message names the egcpool),
     #   or if notcurses rejects the write
+    # @raise [RenderError] on a stdplane that scrolls the terminal too (see
+    #   {#scrolling=}), if the render before the scroll fails
     # @raise [TerminalTooSmallError] on a scrolling stdplane, if the terminal is
     #   smaller than the margins of the context
     # @raise [Exception] the exception of a Ruby resize callback
@@ -2575,7 +2644,9 @@ module Notcurses
         rc = with_nccell(ptr, cell) do |nc|
           rehearse!(ptr, cell.egc, state: state) { |copy| FFI.ncplane_putc_yx(copy, ty, tx, nc) } if cell.egc.bytesize > 4
           if egc_line_break?(cell.egc, tx, state, cols)
-            line_break_call { |free| free ? FFI.ncplane_putc_yx_nogvl(ptr, ty, tx, nc) : FFI.ncplane_putc_yx(ptr, ty, tx, nc) }
+            egc_break_call(ptr, cell.egc, ty, tx, width: cols) do |free|
+              free ? FFI.ncplane_putc_yx_nogvl(ptr, ty, tx, nc) : FFI.ncplane_putc_yx(ptr, ty, tx, nc)
+            end
           else
             FFI.ncplane_putc_yx(ptr, ty, tx, nc)
           end
@@ -3007,7 +3078,11 @@ module Notcurses
     # Horizontal line of len characters from the cursor, or from (y, x)
     # (+ncplane_hline+, +ncplane_hline_interp+). The cursor ends up after the
     # line. On planes that scroll the line wraps; on the stdplane a line that
-    # wraps releases the GVL like the newline of {#putstr}.
+    # wraps releases the GVL like the newline of {#putstr}, and the plane scrolls
+    # by all the rows that the line needs before the line is drawn. If the first
+    # row of the line would leave the plane, the C function scrolls during the
+    # line, and the screen can be wrong until {Context#refresh}: see
+    # {#scrolling=}.
     #
     # With from: and to: the colors start at from and move toward to (to is
     # never reached: the last cell is from + (to - from) * (len - 1) / len).
@@ -3062,9 +3137,25 @@ module Notcurses
             end
           end
           rehearse!(ptr, line.egc, state: state, &draw) if line.egc.bytesize > 4
+          next draw.call(ptr) unless breaks
+
+          # the scrolls of the line come first: the C code renders at each of them, inside the same call (notcurses.c:2210),
+          # and scroll_in_step! needs a render after all of them. A line longer than the rows from the top of the plane
+          # to its end would lose its start: the C code scrolls
+          up = ((left + len - 1) / state.cols) + top - state.rows + 1
+          # after a render that shrinks the stdplane the line can start outside it: draw raises, and nothing scrolls
+          inside = top < state.rows && left < state.cols
+          up = 0 unless inside && up.between?(1, top) && @context.scroll_mode
           # a line that wraps: the render is inside the ncplane_putc loop of ncplane_hline_interp (notcurses.c:2210), a
-          # single C call for the whole line (ICH-611)
-          breaks ? line_break_call { |free| draw.call(ptr, free) } : draw.call(ptr)
+          # single C call for the whole line (ICH-611). The scrolls and the line are one step, as in that call: an
+          # asynchronous exception arrives after both
+          Thread.handle_interrupt(Object => :never) do
+            line_break_call do |free|
+              Util.check!(scroll_rows!(ptr, up, free), PlaneError, "ncplane_scrollup") if up.positive?
+              top -= up
+              draw.call(ptr, free)
+            end
+          end
         end
         @context.raise_callback_errors!
         Util.check!(rc, PlaneError, "ncplane_hline_interp")
@@ -4379,22 +4470,129 @@ module Notcurses
     def scroll_lines!(ptr, lines, release)
       rc = Guard.exclusive(release, veto: @context.resize_veto) do |free|
         @context.check_margins! if on_stdplane? # before the cursor, which without the scroll stays where it was
-        FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
-        r = free ? FFI.ncplane_scrollup_nogvl(ptr, lines) : FFI.ncplane_scrollup(ptr, lines)
+        r = scroll_rows!(ptr, lines, free)
         @context.raise_callback_errors!
         r
       end
       Util.check!(rc, PlaneError, "ncplane_scrollup")
     end
 
-    # true if +ncplane_scrollup_child+ reaches the render of the stdplane. The C
-    # function returns earlier with a child that is not a descendant or is
-    # fixed, with a child that does not go past the edge and without scrolling
-    # (notcurses.c:1798-1837). fixedbound is a private field: with another
-    # library a fixed child counts like the others.
-    def scrollup_child_renders?(ptr, cptr)
-      on_stdplane? && FFI.ncplane_scrolling_p(ptr) && FFI.ncplane_descendant_p(cptr, ptr) != 0 &&
-        !internals(cptr)&.[](:fixedbound) && FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) > dim_y
+    # Scrolls the plane by lines rows from its last row, inside Guard.exclusive.
+    # When the terminal scrolls too, the rows go one at a time, for at most the
+    # height of the plane: with more rows in one call the second rasterize of
+    # {#scroll_terminal!} would draw the plane, still in its place, on the rows
+    # that have moved, and emit_scrolls_track counts a cursor move that indn
+    # does not do (internal.h:1874). After that the plane is empty, and the
+    # other rows only move its children.
+    # @return [Integer] the return value of the C function
+    def scroll_rows!(ptr, lines, free)
+      scroll = lambda do |n|
+        FFI.ncplane_cursor_move_yx(ptr, dim_y - 1, 0)
+        free ? FFI.ncplane_scrollup_nogvl(ptr, n) : FFI.ncplane_scrollup(ptr, n)
+      end
+      return scroll.call(lines) unless on_stdplane?
+
+      if @context.scroll_mode == :terminal
+        [lines, dim_y].min.times do
+          rc = scroll_in_step!(ptr, free, -> { scroll.call(1) }) { 1 }
+          lines -= 1
+          return rc if rc.negative? || lines.zero?
+        end
+      end
+      scroll_in_step!(ptr, free, -> { scroll.call(lines) }, terminal: false) { lines }
+    end
+
+    # Runs call, a C call that scrolls the stdplane by the rows that the block
+    # gives and then renders it, so that the terminal shows the plane afterwards
+    # (ICH-603, ICH-823; see {Context#scroll_mode}). scroll_down adds 1 to the
+    # scrolls of the pile for each row (notcurses.c:1778), and the render scrolls
+    # the terminal by that number: from -rows it gets to 0, and the render only
+    # writes the cells that change. With the mode :terminal the terminal scrolls
+    # first, unless terminal is false. Without rows, and without a mode, only
+    # call runs.
+    #
+    # The number of rows must be the exact one: a render with scrolls below 0
+    # forgets the last frame (scroll_lastframe, render.c:950-957) and leaves on
+    # the screen the cells that the plane no longer has. The block reads the
+    # plane again after each render, which can resize it.
+    #
+    # A +trap+ handler that renders, or a terminal that changes size, between
+    # the first write of scrolls and the end of call leaves a wrong row on the
+    # screen until {Context#refresh} (accepted window).
+    # @return [Integer] the return value of call
+    def scroll_in_step!(ptr, free, call, terminal: true)
+      mode = @context.scroll_mode if yield.positive?
+      pile = pile_internals(ptr) if mode
+      return call.call unless pile
+
+      begin
+        scroll_terminal!(ptr, pile, free) { yield } if terminal && mode == :terminal
+        pile[:scrolls] = -yield
+        call.call
+      ensure
+        pile[:scrolls] = 0
+      end
+    end
+
+    # Scrolls the terminal by one row, before the stdplane scrolls, with the C
+    # code: the first render and rasterize leave nothing to write, so the
+    # rasterize with scrolls 1 only scrolls the terminal, and the render with
+    # scrolls 1 moves up the last frame of notcurses (render.c:1572). These two
+    # go together: an asynchronous exception arrives after both. The errors of
+    # the rasterize do not count, as in the render inside ncplane_put. The block
+    # gives the rows of the call, as in {#scroll_in_step!}.
+    def scroll_terminal!(ptr, pile, free)
+      raster = -> { free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr) }
+      render_before_wrap!(ptr)
+      raster.call
+      return if yield.zero? # the terminal has grown: the cursor is no longer in the last row
+
+      Thread.handle_interrupt(Object => :never) do
+        pile[:scrolls] = 1
+        raster.call
+        pile[:scrolls] = 1
+        render_before_wrap!(ptr)
+      end
+    end
+
+    # {#pile_render!} right before a C call that can wrap. If the terminal has
+    # changed size, the render resizes the stdplane, and moves to the last
+    # column a cursor past the end of the row (notcurses.c:942-944): the EGC
+    # would cover the last character instead of going to the next row. The
+    # wrapper writes the private field, as {#straighten_rows!} does. In a wider
+    # row the cursor is already on an empty cell.
+    def render_before_wrap!(ptr)
+      before = WriteState.new(ptr)
+      past = before.cursor[1] == before.cols
+      pile_render!(ptr)
+      clear_cut_glyphs!(ptr)
+      after = WriteState.new(ptr)
+      return unless past && after.cols <= before.cols && after.cursor[1] == after.cols - 1
+
+      internals(ptr)[:x] = after.cols
+    end
+
+    # Private fields of the pile of ptr; nil without internals, or if they do
+    # not match the pointer of the context.
+    def pile_internals(ptr)
+      Guard.run do
+        next unless (st = internals(ptr))
+
+        pile = PileInternals.new(st[:pile])
+        pile if pile[:nc] == @context.to_ptr
+      end
+    end
+
+    # Rows by which +ncplane_scrollup_child+ scrolls the stdplane, and then
+    # renders it; 0 if it does not. The C function returns earlier with a child
+    # that is not a descendant or is fixed, with a child that does not go past
+    # the edge and without scrolling (notcurses.c:1798-1837). fixedbound is a
+    # private field: with another library a fixed child counts like the others.
+    def scrollup_child_rows(ptr, cptr)
+      return 0 unless on_stdplane? && FFI.ncplane_scrolling_p(ptr) && FFI.ncplane_descendant_p(cptr, ptr) != 0 &&
+        !internals(cptr)&.[](:fixedbound)
+
+      [FFI.ncplane_abs_y(cptr) + FFI.ncplane_dim_y(cptr) - dim_y, 0].max
     end
 
     # true if the newline of a write on the scrolling stdplane can release the
@@ -4408,8 +4606,8 @@ module Notcurses
     # row (ncplane_put, notcurses.c:1876-1908). width is the width of the EGC;
     # if it is not given, it is needed only in the last column, and like the C
     # code the method takes it from the first codepoint (utf8_egc_len,
-    # egcpool.h:148-150). A wrong prediction costs only time: the twin is the
-    # same C function.
+    # egcpool.h:148-150). A wrong prediction costs time, because the twin is the
+    # same C function, or leaves the terminal to the C code ({#egc_scrolls}).
     def line_break?(text, col, cols, width: nil)
       return true if text.start_with?("\n") || col >= cols
       return false if col < cols - 1
@@ -4440,13 +4638,34 @@ module Notcurses
       end
     end
 
+    # {#line_break_call} for the C write of the EGC at the start of text, width
+    # columns wide, at (y, x) (-1 = cursor): with {#scroll_in_step!}, because
+    # from the last row the stdplane scrolls.
+    def egc_break_call(ptr, text, y, x, width: nil)
+      line_break_call do |free|
+        scroll_in_step!(ptr, free, -> { yield free }) { egc_scrolls(ptr, text, y, x, width) }
+      end
+    end
+
+    # Rows by which ncplane_put scrolls the stdplane for that EGC, 0 or 1
+    # (notcurses.c:1876-1908): an automatic wrap goes down from the row of the
+    # cursor, before the move to y; "\n" goes down from y. {#write_text!} never
+    # leaves both to the same call.
+    def egc_scrolls(ptr, text, y, x, width)
+      state = WriteState.new(ptr)
+      row, col = state.cursor
+      row = y if text.start_with?("\n") && !y.negative?
+      col = x unless x.negative?
+      (row == state.rows - 1 && line_break?(text, col, state.cols, width: width)) ? 1 : 0
+    end
+
     # Writes str from the point (y, x) (-1 = cursor) on the scrolling stdplane,
     # like FFI.ncplane_putstr_yx (inline_reimpl.rb): one ncplane_putegc_yx per
     # EGC, with the rest of the string, moving forward by the bytes that the C
     # function has consumed, so that the string is never split (the
     # segmentations of Ruby and of the C code differ). The wrapper keeps track
     # of the column: the EGC that goes to the next row ({#line_break?}) goes
-    # through {#line_break_call}, the others hold the GVL. After a newline it
+    # through {#egc_break_call}, the others hold the GVL. After a newline it
     # reads the cursor and the size again: the render can shrink the stdplane.
     # width is the number of columns of str, measured by the caller: when the
     # rest fits in the row, it writes it all at once.
@@ -4469,7 +4688,7 @@ module Notcurses
           return rc.negative? ? rc - ret : ret + rc
         end
         rc = if breaks
-          line_break_call do |free|
+          egc_break_call(ptr, rest, y, x) do |free|
             free ? FFI.ncplane_putegc_yx_nogvl(ptr, y, x, rest, used) : FFI.ncplane_putegc_yx(ptr, y, x, rest, used)
           end
         else
