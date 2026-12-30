@@ -21,7 +21,6 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
     TTY = File.open(ENV.fetch("NC_TTY"), "r+")
     TTY.sync = true
     $stdin.reopen(TTY)
-    F = Notcurses::FFI
 
     def report(name, value) = puts("result #{name} #{JSON.generate(value)}")
     def mark(label) = TTY.write("\e]7777;#{label}\a")
@@ -97,6 +96,9 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
     terminal&.close
   end
 
+  # The labels of the snapshots that compare takes for each name.
+  def both(*names) = names.flat_map { |name| ["#{name} render", "#{name} refresh"] }
+
   # Rows of the whole terminal with the rows of the plane inside the margins
   # [top, right, bottom, left].
   def framed(rows, margins)
@@ -139,13 +141,9 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
     end
   RUBY
 
-  def random_cases
-    %w[none top bottom float].product([1, 2]).map { |extra, seed| ["#{extra} #{seed}", extra, seed] }
-  end
-
   def expect_random_screens(opts)
-    cases = random_cases
-    shots, = run_screen(random_script(opts, cases), labels: cases.flat_map { |name,| ["#{name} render", "#{name} refresh"] })
+    cases = %w[none top bottom float].product([1, 2]).map { |extra, seed| ["#{extra} #{seed}", extra, seed] }
+    shots, = run_screen(random_script(opts, cases), labels: both(*cases.map(&:first)))
     aggregate_failures { expect_same_screens(shots) }
     shots
   end
@@ -169,7 +167,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
             report("plane", text(std))
           end
         RUBY
-        shots, results = run_screen(body, labels: ["issue render", "issue refresh"], rows: 16, cols: 60)
+        shots, results = run_screen(body, labels: both("issue"), rows: 16, cols: 60)
         expected = framed(results.fetch("plane"), margins)
         expect(expected).to include(end_with("row 7")) # the plane has scrolled
         expect(shots["issue render"].rows).to eq(expected)
@@ -209,7 +207,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
           compare(nc, "three rows")
         end
       RUBY
-      shots, = run_screen(body, labels: ["newline render", "newline refresh", "three rows render", "three rows refresh"])
+      shots, = run_screen(body, labels: both("newline", "three rows"))
       expect(shots["newline render"].rows).to eq(([""] * 7) + %w[b c])
       expect(shots["three rows render"].rows).to eq(([""] * 6) + %w[a b c])
       expect_same_screens(shots)
@@ -237,7 +235,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
         end
       RUBY
       names = %w[putegc putc putstr]
-      shots, results = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      shots, results = run_screen(body, labels: both(*names))
       names.each { |name| expect(shots["#{name} render"].rows).to eq(results.fetch(name)), name }
       expect(results.fetch("putegc")[0, 3]).to eq(["1" * 24, "Z#{"2" * 23}", "3" * 24])
     end
@@ -267,7 +265,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
         end
       RUBY
       names = ["line", "gradient", "tall line", "one row", "child", "three", "all"]
-      shots, = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      shots, = run_screen(body, labels: both(*names))
       aggregate_failures { expect_same_screens(shots) }
       expect(shots["line render"].rows).to eq(["row 2", "row 3", "row 4", "row 5", "row 6", "row #{"=" * 20}",
         "#{"=" * 18}up====", "=" * 24, "===="])
@@ -275,16 +273,17 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
   end
 
   describe "on the primary screen (cli_mode, ICH-603)" do
-    # The same operations on a plane that grows instead of scrolling: its rows are the whole text, in order.
-    def history_script(opts, seeds, extra: nil) = <<~RUBY
+    # The same operations on a plane that grows instead of scrolling: its rows are the whole text, in order. fixed is the
+    # row of a fixed child as wide as the stdplane.
+    def history_script(opts, fixed) = <<~RUBY
       open_context(**#{opts.inspect}) do |nc|
         std = nc.stdplane
-        #{extra}
         rows, cols = std.dims
+        #{"std.create_child(rows: 1, cols: cols, y: #{fixed}, fixed: true).putstr(\"child\")" if fixed}
         all = nc.create_pile(rows: rows, cols: cols, autogrow: true)
         all.scrolling = true
         all.move_cursor(*std.cursor)
-        #{seeds.inspect}.each do |seed|
+        [3, 4].each do |seed|
           rng = Random.new(seed)
           25.times do
             random_step(rng, [std, all])
@@ -301,16 +300,14 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
 
     # Shell text, scrollback and screen against the whole text; the rows that
     # the shell has written before the child stay above it.
-    def expect_history(opts, extra: nil, left: 0, hide: nil)
+    def expect_history(opts, left: 0, fixed: nil)
       shell = ["$ ls", "one  two", "$ ruby app.rb"]
-      shots, results = run_screen(history_script(opts, [3, 4], extra: extra), labels: %w[render refresh],
+      shots, results = run_screen(history_script(opts, fixed), labels: %w[render refresh],
         text: shell.map { |row| "#{row}\r\n" }.join)
       expected = framed(results.fetch("all"), [0, 0, 0, left])
       expected[0, shell.size] = shell
       shown = shots["render"].scrollback + shots["render"].rows
-      if hide # row of the screen covered by a fixed child
-        [shown, expected].each { |rows| rows[hide - 9] = "child" }
-      end
+      [shown, expected].each { |rows| rows[fixed - 9] = "child" } if fixed # it covers a row of the screen, 9 rows high
       wrong = shown.zip(expected).each_with_index.filter_map { |(got, row), i| "row #{i}: #{got.inspect}, not #{row.inspect}" if got != row }
       expect([wrong, shown.size]).to eq([[], expected.size])
       expect(shots["render"].scrollback.size).to be > 40
@@ -327,8 +324,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
     end
 
     it "a fixed child stays in its row and does not enter the scrollback" do
-      expect_history({cli_mode: true}, hide: 5,
-        extra: 'std.create_child(rows: 1, cols: std.dim_x, y: 5, fixed: true).putstr("child")')
+      expect_history({cli_mode: true}, fixed: 5)
     end
 
     it "no_alternate_screen: true with a scrolling stdplane does the same" do
@@ -347,7 +343,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
           compare(nc, "scrollup")
         end
       RUBY
-      shots, = run_screen(body, labels: ["scrollup render", "scrollup refresh"])
+      shots, = run_screen(body, labels: both("scrollup"))
       expect(shots["scrollup render"].scrollback).to eq(Array.new(9) { |y| "row #{y}" })
       expect(shots["scrollup render"].rows).to eq(([""] * 8) + ["end"])
       expect_same_screens(shots)
@@ -399,7 +395,7 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
         end
       RUBY
       names = %w[first primary alternate]
-      shots, = run_screen(body, labels: names.flat_map { |name| ["#{name} render", "#{name} refresh"] })
+      shots, = run_screen(body, labels: both(*names))
       expect_same_screens(shots)
       expect(names.map { |name| shots["#{name} render"].alternate }).to eq([true, false, true])
       expect(names.map { |name| shots["#{name} render"].scrollback }).to eq([[], ["primary 0", "primary 1"], ["primary 0", "primary 1"]])

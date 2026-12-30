@@ -4,10 +4,11 @@ require "pty"
 require "io/console"
 
 # Fake terminal that keeps the text of its screen and its scrollback, for
-# spec/integration/scroll_spec.rb: it follows the sequences that notcurses
-# writes with the xterm-256color terminfo entry (cursor moves, line feed,
-# scroll, erase, alternate screen) and ignores styles and colors. It answers the
-# queries of the init.
+# spec/integration/scroll_screen_spec.rb: it follows the sequences that
+# notcurses writes with the xterm-256color terminfo entry (cursor moves, line
+# feed, scroll, clear, alternate screen), ignores styles and colors, and answers
+# the queries of the init. Any other CSI sequence raises an error: the reader
+# stops, and the snapshots are missing.
 #
 # The child process asks for a snapshot with an OSC of its own, written on the
 # same pty after a frame ({MARK}): it arrives in order with the frames, so the
@@ -92,43 +93,31 @@ class ScreenTerminal
     elsif token.start_with?("\e[") then csi(token)
     elsif token == "\n" then line_feed
     elsif token == "\r" then @x = 0
-    elsif token == "\b" then @x = [@x - 1, 0].max
-    elsif token == "\e7" then @saved = [@y, @x]
-    elsif token == "\e8" then @y, @x = @saved || [0, 0]
     elsif !token.start_with?("\e") && token.ord >= 0x20 then print_char(token.force_encoding(Encoding::UTF_8))
     end
   end
 
   def shot = Snapshot.new(screen.map { |row| row.join.rstrip }, @scrollback.map { |row| row.join.rstrip }, @current == :alternate)
 
-  # A missing parameter, or 0, counts as 1 for the moves. Of the private
-  # sequences only the alternate screen counts: "\e[?1;1;0S" asks for the sixel
-  # colors, it does not scroll.
+  # A missing parameter, or 0, counts as 1. Of the private sequences only the
+  # alternate screen counts: "\e[?1;1;0S" asks for the sixel colors, it does not
+  # scroll.
   def csi(token)
-    params = token[2..-2]
-    final = token[-1]
-    if params.match?(/\A[<=>?]/)
-      alternate(final == "h") if params == "?1049" && "hl".include?(final)
-      return
-    end
-    first, second = params.split(";").map(&:to_i)
+    first, second = token[2..-2].split(";").map(&:to_i)
     count = [first.to_i, 1].max
-    case final
-    when "A" then @y = [@y - count, 0].max
-    when "B" then @y = [@y + count, @rows - 1].min
-    when "C" then @x = [@x + count, @cols - 1].min
-    when "D" then @x = [@x - count, 0].max
-    when "G" then @x = [count, @cols].min - 1
-    when "d" then @y = [count, @rows].min - 1
-    when "H"
+    case token
+    when "\e[?1049h" then alternate(true)
+    when "\e[?1049l" then alternate(false)
+    when "\e[2J" then @screens[@current] = blank
+    when "\e[c" then @master.write("\e[?62;22c")
+    when "\e[6n" then @master.write("\e[#{@y + 1};#{[@x, @cols - 1].min + 1}R")
+    when /\A\e\[[=>?]/, /[mt]\z/ then nil # queries, styles, size and title of the window
+    when /G\z/ then @x = [count, @cols].min - 1
+    when /H\z/
       @y = [count, @rows].min - 1
       @x = second.to_i.clamp(1, @cols) - 1
-    when "S" then count.times { scroll }
-    when "J" then erase_display(first.to_i)
-    when "K" then erase_line(first.to_i)
-    when "X" then blank_cells(@x...[@x + count, @cols].min)
-    when "c" then @master.write("\e[?62;22c") if params.empty?
-    when "n" then @master.write("\e[#{@y + 1};#{[@x, @cols - 1].min + 1}R") if params == "6"
+    when /S\z/ then count.times { scroll }
+    else raise ArgumentError, "unknown sequence: #{token.inspect}"
     end
   end
 
@@ -137,17 +126,6 @@ class ScreenTerminal
   def alternate(on)
     @screens[:alternate] = blank if on
     @current = on ? :alternate : :primary
-  end
-
-  def erase_display(mode)
-    first, last = {0 => [@y + 1, @rows], 1 => [0, @y], 2 => [0, @rows]}.fetch(mode, [0, 0])
-    (first...last).each { |y| screen[y] = blank_row }
-    erase_line(mode) if mode < 2
-  end
-
-  def erase_line(mode)
-    from, to = {0 => [@x, @cols], 1 => [0, @x + 1], 2 => [0, @cols]}.fetch(mode)
-    blank_cells(from...to)
   end
 
   # Clears the columns, and the other half of a wide character that they cut.
