@@ -7,7 +7,7 @@ require_relative "../support/screen_terminal"
 # ICH-603, ICH-823: after a scroll of the stdplane the terminal shows what the
 # plane contains. The C code alone writes the changed cells before it scrolls
 # the terminal (render.c:1290, 1303), and with margins it does not scroll it
-# (render.c:1009). Each example runs a child process on the pty of a
+# (render.c:1004). Each example runs a child process on the pty of a
 # {ScreenTerminal}, which keeps the text of the screen and the scrollback.
 #
 # The reference is the screen after Context#refresh, which clears the terminal

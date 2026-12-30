@@ -1679,7 +1679,7 @@ module Notcurses
     # rows that leave the screen enter its scrollback, in order. The C functions
     # of 3.0.18 alone write the new text before they scroll the terminal
     # (render.c:1290, 1303) and, with margins, do not scroll it or scroll the
-    # margins too (render.c:1009): the screen had rows in the wrong place until
+    # margins too (render.c:1004): the screen had rows in the wrong place until
     # {Context#refresh} (ICH-603, ICH-823).
     #
     # Limits:
@@ -4500,7 +4500,7 @@ module Notcurses
     # Runs call, a C call that scrolls the stdplane by the rows that the block
     # gives and then renders it, so that the terminal shows the plane afterwards
     # (ICH-603, ICH-823; see {Context#scroll_mode}). scroll_down adds 1 to the
-    # scrolls of the pile for each row (notcurses.c:1774), and the render scrolls
+    # scrolls of the pile for each row (notcurses.c:1778), and the render scrolls
     # the terminal by that number: from -rows it gets to 0, and the render only
     # writes the cells that change. With the mode :terminal the terminal scrolls
     # first, unless terminal is false. Without rows, and without a mode, only

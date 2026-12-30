@@ -957,7 +957,7 @@ module Notcurses
     # What the terminal does when the stdplane scrolls (ICH-603, ICH-823). The
     # C code alone writes the changed cells before it scrolls the terminal
     # (render.c:1290, 1303): they end up one row too high. With a top or bottom
-    # margin it does not reach the last row of the terminal (render.c:1009), or
+    # margin it does not reach the last row of the terminal (render.c:1004), or
     # scrolls the margins too.
     # - :cells: the terminal does not scroll, the render writes the cells that
     #   change. On the alternate screen, which has no scrollback, and with a top
