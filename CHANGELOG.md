@@ -12,7 +12,8 @@ All notable changes to notcursesruby. The format is based on
   terminal becomes narrower in the middle of the text and cuts wide characters on the edge (ICH-875). Before, the first
   cell of the row below was lost, and on the last row the process could end with "free(): invalid pointer". On a terminal
   that shrinks to 1 column before or during the text a character 2 columns wide raises `PlaneError`, also with `#putegc`
-  and `#putc`; the text before it can be already written.
+  and `#putc`; the text before it can be already written. On the primary screen with `no_winch_sighandler: false` a resize
+  in the middle of a scroll no longer corrupts the memory or ends the process with a SIGSEGV.
 - A text written on the scrolling stdplane after a resize of the terminal no longer covers the last character of the row
   above (ICH-875). It happened when the row was full, or longer than the new width: after `Context#render`,
   `Context#refresh`, `Plane#render_pile`, a fade or a frame of `Visual#stream` without a block, and with a text that wraps.

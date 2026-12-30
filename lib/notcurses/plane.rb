@@ -4584,10 +4584,20 @@ module Notcurses
     # go together: an asynchronous exception arrives after both. The errors of
     # the rasterize do not count, as in the render inside ncplane_put. The block
     # gives the rows of the call, as in {#scroll_in_step!}.
+    #
+    # After a signal the rasterize refreshes, and can resize the pile
+    # (render.c:1538-1541): the next rasterize would read the cells of the last
+    # render with the new size (SIGSEGV), and the text would fall on the wide
+    # glyphs cut on the edge. The first two start again until the size stays.
     def scroll_terminal!(ptr, pile, free)
-      raster = -> { free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr) }
-      render_before_wrap!(ptr)
-      raster.call
+      raster = -> { @context.stdplane.keeping_row_end { free ? FFI.ncpile_rasterize_nogvl(ptr) : FFI.ncpile_rasterize(ptr) } }
+      size = -> { [pile[:dimy], pile[:dimx]] }
+      loop do
+        render_before_wrap!(ptr)
+        rendered = size.call
+        raster.call
+        break if size.call == rendered
+      end
       return if yield.zero? # the terminal has grown: the cursor is no longer in the last row
 
       Thread.handle_interrupt(Object => :never) do

@@ -1190,7 +1190,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     end
     LATE = []
     module LateResize
-      names = %w[ncplane_putegc_yx ncplane_hline_interp ncplane_scrollup].flat_map { |name| [name, "#{name}_nogvl"] }
+      names = %w[ncplane_putegc_yx ncplane_hline_interp ncplane_scrollup ncpile_rasterize].flat_map { |name| [name, "#{name}_nogvl"] }
       names.each { |name| module_eval("def #{name}(*args) = (late!('#{name}', args); super)") }
 
       def late!(name, args)
@@ -1199,6 +1199,7 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
 
         LATE.shift
         SLAVE.winsize = size
+        Process.kill(:WINCH, Process.pid) if function == 'ncpile_rasterize' # with no_winch_sighandler: false
       end
     end
     Notcurses::FFI.singleton_class.prepend(LateResize)
@@ -1410,6 +1411,46 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     # after 11 cells in row 1, finds the terminal below the margins. The cut column had one cell
     expect_late([10, 18], script, "callback: Error: from the callback, then ok, 29 cells",
       "margins: TerminalTooSmallError, then ok, 22 cells", "both: Error: from the callback, then ok, 22 cells")
+  end
+
+  # The scroll of the primary screen rasterizes before the text. After a SIGWINCH that rasterize refreshes, and resizes
+  # the stdplane without a render (render.c:1538-1541).
+  it "a terminal that shrinks in the rasterize before a scroll: the text goes to the next row, away from the cut glyph (before: glibc abort)" do
+    expect_late([4, 12], <<~RUBY, *%w[putstr putegc putc].map { |name| "#{name}: 4x11 WXYZ|WXYZ|漢漢漢漢漢|a halves []" }, heap: true)
+      { 'putstr' => ->(std) { std.putstr('a') }, 'putegc' => ->(std) { std.putegc('a') },
+        'putc' => ->(std) { std.putc(Notcurses::Cell.new(egc: 'a')) } }.each do |name, write|
+        SLAVE.winsize = SIZE
+        open_std(no_alternate_screen: true, no_winch_sighandler: false) do |nc, std|
+          3.times { |y| std.putstr('WXYZ', y: y, x: 0) }
+          std.putstr('漢' * 6, y: 3, x: 0)
+          nc.render
+          LATE << ['ncpile_rasterize', nil, [4, 11]]
+          write.call(std)
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that grows in the rasterize before a scroll does not crash the next rasterize (before: SIGSEGV)" do
+    expect_late([4, 12], <<~'RUBY', "scrollup: ok 9x23", "newline: ok 4x23", "wrap: ok 9x23", "line: ok 4x23")
+      { 'scrollup' => [->(std) { std.scrollup }, [9, 23]], 'newline' => [->(std) { std.putstr("\n") }, [4, 23]],
+        'wrap' => [->(std) { std.putstr('漢') }, [9, 23]],
+        'line' => [->(std) { std.hline('-', 30, y: 3, x: 0) }, [4, 23]] }.each do |name, (write, size)|
+        SLAVE.winsize = SIZE
+        open_std(no_alternate_screen: true, no_winch_sighandler: false) do |nc, std|
+          result = Array.new(20) do
+            SLAVE.winsize = SIZE
+            nc.render
+            4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+            nc.render
+            LATE << ['ncpile_rasterize', nil, size]
+            try { write.call(std) }
+          end
+          puts "#{name}: #{result.uniq.join(' ')} #{std.dims.join('x')}"
+        end
+      end
+    RUBY
   end
 
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
