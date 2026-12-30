@@ -1703,7 +1703,12 @@ module Notcurses
     # that reads at once: on the alternate screen 0.42 ms and 0.4 KB with short
     # rows, 0.71 ms and 10 KB with full rows, which are all written again; on the
     # primary screen 0.85 ms and 44 bytes, 1.04 ms and 236 bytes. The C function
-    # alone took 0.38 ms and 38 bytes, 0.54 ms and 230 bytes.
+    # alone took 0.38 ms and 38 bytes, 0.54 ms and 230 bytes. On the primary
+    # screen {#scrollup} and {#scrollup_child} of n rows cost n scrolls, and each
+    # of them sends again a sixel bitmap that moves with the text (Kitty only
+    # gets its new position): with a 320x320 image scrollup(lines: 10) takes 62
+    # ms and 5.8 MB, on the alternate screen 6.2 ms and 0.58 MB. The C function
+    # alone took 5.6 ms and 0.58 MB.
     #
     # @param enabled [Boolean]
     # @raise [TypeError] if enabled is not true or false

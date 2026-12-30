@@ -21,7 +21,8 @@ All notable changes to notcursesruby. The format is based on
   the scrollback once and in order. The limits are in `Plane#scrolling=`. Each scrolled row costs more: on a 50x200
   terminal that reads at once, from 0.38 to 0.42 ms with short rows and from 0.54 to 0.71 ms with full rows (from 230
   bytes to 10 KB) on the alternate screen, from 0.38 to 0.85 ms and from 0.52 to 1.04 ms on the primary one, with 6 bytes
-  more.
+  more. On the primary screen `#scrollup` and `#scrollup_child` of n rows cost n scrolls, and send n times a sixel bitmap
+  that moves with the text: with a 320x320 image `scrollup(lines: 10)` goes from 5.6 to 62 ms and from 0.58 to 5.8 MB.
 - `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and `#autogrow=`, on a plane that has
   scrolled, no longer raise a false `PlaneError` ("ncplane_resize failed (-1)") when the resize callback of a child puts
   the plane back to its previous size and raises (ICH-793). The method did not do its work, and the exception of the

@@ -1526,6 +1526,45 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-603. The stdplane scrolls with a bitmap on a child that moves with the text: on the alternate screen a single
+  # render draws it in its new place, on the primary one the rows go one at a time, and each render sends it again (cost
+  # in the YARD docs of Plane#scrolling=).
+  def stdplane_bitmap_script
+    capture = pixel_terminal_script(kitty: false).sub("data = master.readpartial(65_536)\n", "\\0      seen << data\n")
+    "seen = String.new(encoding: Encoding::BINARY)\n" + capture + <<~'RUBY'
+      wait = lambda do |mark|
+        slave.write(mark)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+        until seen.include?(mark)
+          abort "marker #{mark} not received" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          sleep 0.01
+        end
+        seen.index(mark)
+      end
+      {alternate: {scrolling: true}, primary: {cli_mode: true}}.each do |name, opts|
+        Notcurses::Context.open(output: slave.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+          host = nc.stdplane.create_child(rows: 4, cols: 8, y: 10, x: 20)
+          bitmap = Notcurses::Visual.from_rgba("\xff".b * (32 * 32 * 4), rows: 32, cols: 32) do |v|
+            v.blit(plane: host, blitter: :pixel, child: true)
+          end
+          nc.render
+          from = wait.call("<#{name} 1>")
+          nc.stdplane.scrollup(lines: 3)
+          to = wait.call("<#{name} 2>")
+          puts "#{name}: row #{bitmap.abs_y}, sent #{seen.byteslice(from...to).scan(/\eP[\d;]*q/n).size}"
+        end
+      end
+      puts 'fine'
+    RUBY
+  end
+
+  it "a scroll of the stdplane by 3 rows sends a sixel bitmap once on the alternate screen, once per row on the primary one" do
+    out, status, timed_out = run_child(stdplane_bitmap_script, timeout: 30)
+    expect(timed_out).to be(false), out
+    expect(out).to include("alternate: row 7, sent 1", "primary: row 7, sent 3", "fine")
+    expect(status.exitstatus).to eq(0), out
+  end
+
   # ICH-550. A :pixel blit on an existing plane does not write cells, and after the blit ncplane_at_yx_cell fails on
   # every cell (notcurses.c:274-277): the check of the wide glyphs of ICH-486 took them as half covered and cleared only
   # the left half. The resize and the two renders remove the bitmap: the cells can be read again.
