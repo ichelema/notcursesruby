@@ -4781,11 +4781,12 @@ module Notcurses
         room = state.cols - state.cursor[1]
         wraps = room < 1
         @context.check_margins! if wraps
+        release = wraps && free && !Plane.computing_elsewhere? # asked at each wrap, like {#line_release?}
         stop = wraps ? drawn + 1 : [drawn + room, len].min
         while drawn < stop
           count = (c1 == c2) ? stop - drawn : 1
           color = interp_color(c1, c2, drawn, len)
-          rc = if wraps && free then FFI.ncplane_hline_interp_nogvl(ptr, nc, count, color, color)
+          rc = if release then FFI.ncplane_hline_interp_nogvl(ptr, nc, count, color, color)
           else FFI.ncplane_hline_interp(ptr, nc, count, color, color)
           end
           return rc if rc.negative?

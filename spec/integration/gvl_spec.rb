@@ -223,6 +223,36 @@ RSpec.describe "Release of the GVL in the write of the frame (integration, slow 
     end
   end
 
+  # A line of hline is a call for each wrap (ICH-875): each one asks again whether another thread is computing, as the
+  # wraps of putstr do. The thread starts during the first call, the scroll, which waits for the slow terminal.
+  it "a thread that starts to compute during a line of hline: the wraps after that hold the GVL" do
+    calls = run_gvl(<<~RUBY).first.fetch("calls")
+      nc = open_context(scrolling: true)
+      watch_nogvl!
+      std = nc.stdplane
+      rows, cols = std.dims
+      counts = [false, true].map do |computing|
+        fill(nc, computing ? "k" : "m")
+        go = done = false
+        thread = Thread.new do
+          sleep 0.0002 until go
+          sleep 0.005
+          nil until done || !computing
+        end
+        sleep 0.01 # the thread has already had its first turn: it sleeps
+        NOGVL.clear
+        go = true
+        std.hline("z", 2 + (4 * cols), y: rows - 1, x: cols - 2)
+        done = true
+        thread.join
+        NOGVL.size
+      end
+      nc.close
+      report "calls", counts
+    RUBY
+    expect(calls).to eq([5, 1])
+  end
+
   # Criterion 2: the block of an FdPlane, which a thread feeds every ms, waits
   # at the entry of the wrapper while the render writes without the GVL. The
   # probe (prepend on the singleton class of Notcurses::FFI, only in the child)
