@@ -666,7 +666,9 @@ module Notcurses
     # cell of the planes that the C code has just resized without keeping
     # anything (keeping_base_cell): the callback can fill the egcpool (ICH-531).
     # The same list also holds the reset to zero of logrow for the planes that
-    # the C code has just rewritten after a scroll (rewriting_rows, ICH-214).
+    # the C code has just rewritten after a scroll (rewriting_rows, ICH-214)
+    # and the cursor of the stdplane past the end of its row (keeping_row_end,
+    # ICH-875).
     # Each entry receives the address of the plane that the C code has resized:
     # the parent, because it calls the callbacks of the children of that plane
     # (notcurses.c:807-815). It receives nil for a root plane, which is its own
@@ -3557,10 +3559,13 @@ module Notcurses
     # brings it to the size of the terminal, and the resize moves to the last
     # column a cursor that is no longer in the row (notcurses.c:942-944). On a
     # plane that scrolls the text after it would cover the last character
-    # instead of going to the next row (ICH-875). If the C code has moved the
-    # cursor, and not a resize callback, the wrapper writes the private field:
-    # +ncplane_cursor_move_yx+ rejects x == columns (notcurses.c:732). Without
-    # the private fields the cursor stays in the last column.
+    # instead of going to the next row (ICH-875). The wrapper writes the private
+    # field: +ncplane_cursor_move_yx+ rejects x == columns (notcurses.c:732).
+    # Without the private fields the cursor stays in the last column.
+    #
+    # It does so after each resize and before the first Ruby resize callback
+    # ({Plane.ruby_resize_function}): a callback sees the cursor past the end of
+    # the row, and where it leaves the cursor counts.
     #
     # It has no Guard.run, which around Guard.exclusive would hold the GVL: the
     # caller is already inside an operation on the open context.
@@ -3568,18 +3573,27 @@ module Notcurses
     # @api private
     # @return [Object] the value of the block
     def keeping_row_end
-      before = WriteState.new(@ptr)
-      return yield unless before.scrolling?
+      state = WriteState.new(@ptr)
+      return yield unless state.scrolling?
 
-      row, column = before.cursor
-      begin
-        yield
-      ensure
+      row, column = state.cursor
+      size = state.dims
+      restore = lambda do |*|
         after = WriteState.new(@ptr)
-        rows, cols = after.dims
+        next if after.dims == size
+
+        rows, cols = size = after.dims
         moved = column >= cols && after.cursor == [[row, rows - 1].min, cols - 1]
         st = internals(@ptr) if moved
         st[:x] = cols if st
+        row, column = WriteState.new(@ptr).cursor # the block can resize it again
+      end
+      begin
+        @context.base_restores << restore
+        yield
+      ensure
+        @context.base_restores.delete(restore)
+        restore.call
       end
     end
 

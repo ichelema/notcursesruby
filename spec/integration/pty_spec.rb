@@ -1326,6 +1326,8 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       { 'scrolls' => ->(*) {}, 'does not scroll' => ->(std, _) { std.scrolling = false },
         'inside the row' => ->(std, _) { std.move_cursor(6, 19) }, 'last row lost' => ->(*) { SLAVE.winsize = [5, 20] },
         'a callback moves it' => ->(std, child) { child.set_resize_callback { std.move_cursor(0, 19) } },
+        'a callback moves it to the last cell' => ->(std, child) { child.set_resize_callback { std.move_cursor(6, 19) } },
+        'a callback writes' => ->(std, child) { child.set_resize_callback { std.putstr('z') } },
         'a callback raises' => ->(_, child) { child.set_resize_callback { raise Notcurses::Error, 'from the callback' } } }.each do |name, change|
         SLAVE.winsize = SIZE
         open_std do |nc, std|
@@ -1339,7 +1341,24 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     RUBY
       "scrolls: ok, [6, 20]", "PlaneError: the cursor (6, 20) is past the edge of the plane", "does not scroll: ok, [6, 19]",
       "inside the row: ok, [6, 19]", "last row lost: ok, [4, 20]", "a callback moves it: ok, [0, 19]",
+      "a callback moves it to the last cell: ok, [6, 19]", "a callback writes: ok, [6, 1]",
       "a callback raises: Error: from the callback, [6, 20]")
+  end
+
+  it "a second resize in the rasterize of the same frame starts from the cursor of the first one" do
+    expect_late([7, 24], <<~'RUBY', "7x21 cursor [6, 20]", "7x18 cursor [6, 18]")
+      [[7, 21], [7, 18]].each do |size|
+        SLAVE.winsize = SIZE
+        open_std(no_winch_sighandler: false) do |nc, std|
+          std.putstr(('a'..'x').to_a.join, y: 6, x: 0)
+          std.create_child(rows: 1, cols: 1).set_resize_callback {}
+          SLAVE.winsize = [7, 20]
+          LATE << ['ncpile_rasterize', nil, size]
+          nc.render
+          puts "#{std.dims.join('x')} cursor #{std.cursor}"
+        end
+      end
+    RUBY
   end
 
   it "without the private fields a text after a resize is written as notcurses leaves the cursor" do

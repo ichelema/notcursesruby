@@ -19,7 +19,8 @@ All notable changes to notcursesruby. The format is based on
   `Context#refresh`, `Plane#render_pile`, a fade or a frame of `Visual#stream` without a block, and with a text that wraps.
   Now the cursor stays past the end of the row and the text goes to the next one. There `Plane#hline`, `#vline`, `#box` and
   the other methods that start from the cursor raise `PlaneError` without `y:` and `x:`, as they already did after a full
-  row; before, they started from the last column. Only with notcurses 3.0.18.
+  row; before, they started from the last column. A resize callback sees the cursor past the end of the row too. Only with
+  notcurses 3.0.18.
 - `Plane#hline` that wraps on the scrolling stdplane no longer writes past the end of the row when the terminal becomes
   narrower during the line, or during the scroll before it, and cuts wide characters on the edge (ICH-875). Before, the
   process could end with "free(): invalid pointer". The line is now drawn with a call for each wrap, and each one checks the

@@ -298,10 +298,11 @@ module Notcurses
     # @api private
     attr_reader :callback_errors
 
-    # Restores of the base cell in progress (Plane#keeping_base_cell) and resets
-    # of logrow to zero (Plane#rewriting_rows), to run before each Ruby resize
-    # callback, with the address of the plane that the C code has resized, or
-    # nil for the callback of a root plane.
+    # Restores of the base cell in progress (Plane#keeping_base_cell), resets of
+    # logrow to zero (Plane#rewriting_rows) and restores of the cursor of the
+    # stdplane past the end of its row (Plane#keeping_row_end), to run before
+    # each Ruby resize callback, with the address of the plane that the C code
+    # has resized, or nil for the callback of a root plane.
     # @return [Array<Proc>]
     # @api private
     attr_reader :base_restores
