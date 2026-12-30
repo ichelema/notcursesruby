@@ -8,6 +8,11 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- `Plane#putstr`, `#printf` and `#puttext` on the scrolling stdplane no longer write past the end of the row when the
+  terminal becomes narrower in the middle of the text and cuts wide characters on the edge (ICH-875). Before, the first
+  cell of the row below was lost, and on the last row the process could end with "free(): invalid pointer". On a terminal
+  that shrinks to 1 column before or during the text a character 2 columns wide raises `PlaneError`, also with `#putegc`
+  and `#putc`; the text before it can be already written.
 - With `margins:` the screen shows the rows of the stdplane after a scroll (ICH-823). Before, with a top and bottom margin
   of at least 2 rows together the terminal did not scroll, and `Context#render` left the old rows on the screen until
   `Context#refresh`; with 1 row of margin the rows entered the margin. Now, with a top or bottom margin, the terminal does

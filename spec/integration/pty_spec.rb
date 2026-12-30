@@ -1168,6 +1168,121 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     expect(status.exitstatus).to eq(0), out
   end
 
+  # ICH-875. The terminal changes size right before or in the middle of a write
+  # on the scrolling stdplane. LATE has the resizes in the middle: [C function,
+  # start of its text or nil, new size], each one at the entry of the first
+  # call that matches, so the render inside that call resizes the stdplane.
+  def late_resize_script(size, body) = "SIZE = #{size}\n" + <<~'RUBY' + body + "puts 'fine'\n"
+    require 'notcurses'
+    require 'io/console'
+    require 'pty'
+    $stdout.sync = true
+    master, slave = PTY.open
+    SLAVE = slave
+    SLAVE.winsize = SIZE
+    STDIN.reopen(slave)
+    Thread.new do
+      loop do
+        data = master.readpartial(65_536)
+        data.scan(/\e\[6n|\e\[c/) { |q| master.write(q == "\e[6n" ? "\e[1;1R" : "\e[?62;22c") }
+      end
+    rescue IOError, Errno::EIO
+    end
+    LATE = []
+    module LateResize
+      names = %w[ncplane_putegc_yx ncplane_hline_interp ncplane_scrollup].flat_map { |name| [name, "#{name}_nogvl"] }
+      names.each { |name| module_eval("def #{name}(*args) = (late!('#{name}', args); super)") }
+
+      def late!(name, args)
+        function, start, size = LATE.first
+        return unless function && name.start_with?(function) && (start.nil? || args[3].b.start_with?(start))
+
+        LATE.shift
+        SLAVE.winsize = size
+      end
+    end
+    Notcurses::FFI.singleton_class.prepend(LateResize)
+
+    def open_std(**opts)
+      Notcurses::Context.open(output: SLAVE.path, termtype: 'xterm-256color', suppress_banners: true, **opts) do |nc|
+        nc.stdplane.scrolling = true
+        yield nc, nc.stdplane
+      end
+    end
+
+    def try
+      yield
+      'ok'
+    rescue Notcurses::Error => e
+      "#{e.class.name.split('::').last}: #{e.message}"
+    end
+
+    # The rows of the stdplane, and the rows with half a wide glyph in the last column.
+    def show(name, std)
+      halves = (0...std.dim_y).select { |y| std.send(:half_at, std.to_ptr, y, std.dim_x - 1) == :left }
+      puts "#{name}: #{std.dims.join('x')} #{(0...std.dim_y).map { |y| std.contents(y: y, rows: 1) }.join('|')} halves #{halves}"
+    end
+  RUBY
+
+  def expect_late(size, body, *lines, heap: false)
+    skip "needs libc_malloc_debug from glibc" if heap && !File.exist?("/usr/lib/libc_malloc_debug.so.0")
+    env = heap ? {"LD_PRELOAD" => "/usr/lib/libc_malloc_debug.so.0", "MALLOC_CHECK_" => "3"} : {}
+    out, status, timed_out = run_child(late_resize_script(size, body), timeout: 30, env: env)
+    expect(timed_out).to be(false), out
+    expect(out.force_encoding(Encoding::UTF_8).lines(chomp: true)).to eq([*lines, "fine"])
+    expect(status.exitstatus).to eq(0), out
+  end
+
+  it "a terminal that shrinks in the middle of a putstr leaves no orphaned half, and the row below stays" do
+    # "0" wraps to row 2, and its render cuts the glyphs at 11 columns. Before the fix the "X" on the half at (2, 10)
+    # emptied the first cell of row 3, and the half of row 0 stayed
+    expect_late([4, 12], <<~'RUBY', "putstr: 4x11 |bbbbbbbbbbb|0123456789X|WXYZ halves []", "last: 4x11 |bbbbbbbbbbb|0| halves []")
+      { 'putstr' => "0123456789X", 'last' => '0' }.each do |name, text|
+        SLAVE.winsize = SIZE
+        open_std do |_, std|
+          [0, 2].each { |y| std.putstr('漢', y: y, x: 10) }
+          std.putstr('WXYZ', y: 3, x: 0) if name == 'putstr'
+          LATE << ['ncplane_putegc_yx', '0', [4, 11]]
+          std.move_cursor(1, 0)
+          std.putstr("#{'b' * 12}#{text}")
+          show(name, std)
+        end
+      end
+    RUBY
+  end
+
+  it "a terminal that shrinks in the middle of a putstr on the last row does not corrupt the heap (before: glibc abort)" do
+    expect_late([4, 12], <<~'RUBY', "putstr: 4x11 ||bbbbbbbbbbb|0123456789X halves []", heap: true)
+      open_std do |_, std|
+        std.putstr('漢', y: 3, x: 10)
+        LATE << ['ncplane_putegc_yx', '0', [4, 11]]
+        std.move_cursor(2, 0)
+        std.putstr("#{'b' * 12}0123456789X")
+        show('putstr', std)
+      end
+    RUBY
+  end
+
+  # On a plane 1 column wide ncplane_put writes the right half of a wide glyph past the end of the row
+  # (notcurses.c:1957-1976). The check of the text came before the render that brings the stdplane to 1 column.
+  it "on a terminal that shrinks to 1 column a wide glyph raises PlaneError, without corrupting the heap (before: glibc abort)" do
+    narrow = "PlaneError: a character of width 2 does not fit in a plane of width 1"
+    expect_late([4, 12], <<~'RUBY', "before: #{narrow}", "middle: #{narrow}", "putegc: #{narrow}", "putc: #{narrow}", heap: true)
+      { 'before' => ->(std) { std.putstr('ab漢c漢d漢e漢') }, 'middle' => ->(std) { std.putstr("#{'b' * 12}0漢漢漢漢漢漢") },
+        'putegc' => ->(std) { std.putegc('漢') }, 'putc' => ->(std) { std.putc(Notcurses::Cell.new(egc: '漢')) } }.each do |name, write|
+        SLAVE.winsize = SIZE
+        # on the primary screen the terminal scrolls first, with a render between the checks and the write
+        open_std(no_alternate_screen: true) do |_, std|
+          4.times { |y| std.putstr('漢' * 6, y: y, x: 0) }
+          if name == 'middle' then LATE << ['ncplane_putegc_yx', '0', [4, 1]]
+          else SLAVE.winsize = [4, 1]
+          end
+          puts "#{name}: #{try { write.call(std) }}"
+        end
+      end
+    RUBY
+  end
+
   # Two wrappers of the same stdplane (ICH-448): A (the tracked stdplane) checks
   # the edges at 3x12, B (borrowed) writes the wide glyph at 3x13, then the
   # terminal goes back to 12 columns and cuts the glyph. Before the fix the

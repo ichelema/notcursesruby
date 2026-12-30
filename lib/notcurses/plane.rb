@@ -4644,7 +4644,13 @@ module Notcurses
     # from the last row the stdplane scrolls.
     def egc_break_call(ptr, text, y, x, width: nil)
       line_break_call do |free|
-        scroll_in_step!(ptr, free, -> { yield free }) { egc_scrolls(ptr, text, y, x, width) }
+        call = lambda do
+          # the last render before the call can leave a single column, where ncplane_put would write the right half of a
+          # wide glyph past the end of the row (notcurses.c:1957-1976)
+          wide_in_one_column! if !text.start_with?("\n") && line_break?(text, 0, FFI.ncplane_dim_x(ptr), width: width)
+          yield free
+        end
+        scroll_in_step!(ptr, free, call) { egc_scrolls(ptr, text, y, x, width) }
       end
     end
 
@@ -4705,6 +4711,9 @@ module Notcurses
         ret += rc
         if breaks
           state.forget!
+          # that render can cut the wide glyphs on the edge: ncplane_put on a left half in the last column also empties
+          # the cell after it (notcurses.c:1920-1930), in the row below or past the framebuffer (ICH-875)
+          clear_cut_glyphs!(ptr, size: state.dims)
           col = state.cursor[1]
           cols = state.cols
         else
@@ -5010,10 +5019,10 @@ module Notcurses
     # middle of the text, after a resize, and there a deferred interrupt would
     # leave the text half written (ICH-227).
     def narrow_plane_text!(str, graphemes)
-      return unless (graphemes || str.each_char).any? { |g| Util.segments_width(g, [g]) > 1 }
-
-      raise PlaneError, "a character of width 2 does not fit in a plane of width 1"
+      wide_in_one_column! if (graphemes || str.each_char).any? { |g| Util.segments_width(g, [g]) > 1 }
     end
+
+    def wide_in_one_column! = raise(PlaneError, "a character of width 2 does not fit in a plane of width 1")
 
     # Writes str, already checked by output_text!, like {#putstr}. plan is the
     # {#text_plan} of str. state is the state read from the plane: {#puttext}
@@ -5024,9 +5033,6 @@ module Notcurses
     # each segment.
     def write_text!(ptr, str, plan, state, y:, x:, align:, stained:)
       graphemes, segments, widths, planned_cols = plan
-      # the plane went down to 1 column after text_plan: the scrolling stdplane, in the render of a newline, or a plane
-      # with autogrow shrunk by a resize callback
-      narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       total = widths.sum
       # an x: that is not an Integer is rejected here, with the error of coord!: the prediction of the newline would
       # take it for the cursor, and the stdplane would do the render before the rejection. Integer === and NilClass ===:
@@ -5039,6 +5045,9 @@ module Notcurses
       sync_scrolling_stdplane!(ptr, state) do
         str.include?("\n") || total > state.cols - (align ? 0 : x || state.cursor[1])
       end
+      # the plane went down to 1 column after text_plan: the scrolling stdplane, in the render just above or in that of a
+      # newline, or a plane with autogrow shrunk by a resize callback
+      narrow_plane_text!(str, graphemes) if state.cols == 1 && planned_cols != 1
       ty, tx = text_target!(str, total, state, y: y, x: x, align: align, stained: stained) do
         # not Notcurses.strwidth, which searches the text with a regex: a wait, like those of narrow_plane_text!
         first = graphemes ? graphemes.first : str[0]
