@@ -3136,7 +3136,9 @@ module Notcurses
           # and scroll_in_step! needs a render after all of them. A line longer than the rows from the top of the plane
           # to its end would lose its start: the C code scrolls
           up = ((left + len - 1) / state.cols) + top - state.rows + 1
-          if breaks && up.between?(1, top) && @context.scroll_mode
+          # after a render that shrinks the stdplane the line can start outside it: draw raises, and nothing scrolls
+          inside = top < state.rows && left < state.cols
+          if breaks && inside && up.between?(1, top) && @context.scroll_mode
             scroll_lines!(ptr, up, line_release?)
             top -= up
           end

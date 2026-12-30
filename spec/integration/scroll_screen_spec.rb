@@ -375,6 +375,42 @@ RSpec.describe "The screen after a scroll of the stdplane (integration, pty)" do
       end
     end
 
+    # The render before the line can shrink the stdplane. A line that then starts outside it is an error, and the plane
+    # does not scroll; from its last cell the rows are counted with the new size.
+    it "a line on a terminal that has shrunk since the last render scrolls the stdplane only if it starts inside it" do
+      body = <<~'RUBY'
+        require "io/console"
+        {"rows" => [[8, 24], 8, 0], "columns" => [[9, 20], 8, 20], "inside" => [[8, 21], 7, 20]}.each do |name, (size, y, x)|
+          [{scrolling: true}, {cli_mode: true}].product([true, false]) do |opts, cursor|
+            TTY.winsize = [9, 24]
+            open_context(**opts) do |nc|
+              std = nc.stdplane
+              std.dim_y.times { |row| std.putstr("row #{row}", y: row, x: 0) }
+              std.move_cursor(y, x)
+              nc.render
+              TTY.winsize = size
+              error = begin
+                cursor ? std.hline("=", 27) : std.hline("=", 27, y: y, x: x)
+                nil
+              rescue Notcurses::PlaneError => e
+                e.message
+              end
+              report("#{name}/#{opts.keys.first}/#{cursor}", [error, text(std)])
+            end
+          end
+        end
+      RUBY
+      _, results = run_screen(body, labels: [])
+      rows = Array.new(9) { |row| "row #{row}" }
+      expected = {
+        "rows" => ["ncplane_cursor_move_yx(8, 0) failed (-1)", rows.first(8)],
+        "columns" => ["ncplane_cursor_move_yx(8, 20) failed (-1)", rows],
+        "inside" => [nil, [*rows[2..6], "row 7#{" " * 15}=", "=" * 21, "=" * 5]]
+      }
+      expect(results.size).to eq(12)
+      results.each { |name, result| expect(result).to eq(expected.fetch(name[/\w+/])), "#{name}: #{result.inspect}" }
+    end
+
     it "leave_alternate_screen turns the scrollback on, enter_alternate_screen turns it off" do
       body = <<~'RUBY'
         write = lambda do |nc, name|
