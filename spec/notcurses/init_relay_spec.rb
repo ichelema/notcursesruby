@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "fcntl"
 require "io/console"
 require "pty"
 require_relative "../support/nc_helpers"
@@ -193,7 +192,9 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
     # ICH-874: after a late error of the init notcurses leaves its input thread, which would read what comes to fd 0
     describe "after a failed init, with the reader that notcurses leaves" do
       # in.c:1973, before the start of the input thread
-      def nonblock! = IO.for_fd(@fd.fileno, autoclose: false).fcntl(Fcntl::F_SETFL, File::RDWR | File::NONBLOCK)
+      def nonblock!
+        IO.for_fd(@fd.fileno, autoclose: false).nonblock = true
+      end
 
       def seconds_of_finish
         start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
