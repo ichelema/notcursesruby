@@ -221,6 +221,20 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
         expect(read_once).to eq("x")
       end
 
+      it "gives it the end of the input also if a key has just arrived, and the reader has not read it yet" do
+        start
+        nonblock!
+        @keyboard.write("\e[?62;22c")
+        expect(read_once).to eq("\e[?62;22c")
+        @keyboard.write("x")
+        expect(IO.select([@fd], nil, nil, 2)).not_to be_nil
+        reads = []
+        # the reader has its turn while the relay waits
+        allow(@relay).to receive(:sleep) { reads << @fd.read_nonblock(10, exception: false) }
+        @relay.finish(false)
+        expect(reads).to eq(["x", nil]) # nil: end of the input
+      end
+
       # the wait for a reader has a limit of 5 seconds
       it "does not wait if the terminal has not answered: the reader has never started" do
         start

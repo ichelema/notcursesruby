@@ -62,7 +62,8 @@ module Notcurses
     # it exceeds ROOM, and before the swap at the end of the init. A swap with
     # bytes still in the pty loses them, and the +read+ that was looking for
     # them can count as the end of the input for notcurses (in.c:2180-2191): the
-    # second wait is long, and ends as soon as the pty is empty.
+    # second wait is long, and ends as soon as the pty is empty. After a failed
+    # init the first one also tells whether somebody reads ({#dismiss}).
     DRAIN = 0.05
     LAST_DRAIN = 5
     # Seconds between two wakeups, if notcurses has not left the ppoll yet.
@@ -237,14 +238,14 @@ module Notcurses
     # master would not tell.
     #
     # The thread is there if O_NONBLOCK is on (set before its start, in.c:1973,
-    # and off again after a clean stop, in.c:2663) and if somebody has read the
-    # replies of the terminal: a late error comes after them. The flag alone is
-    # not enough: the terminal could have it before the init, and it stays on if
-    # the thread cannot be created. Without a reader the waits would last until
-    # their limit. Without a terminal for the output there are no replies, and
+    # and off again after a clean stop, in.c:2663) and if somebody reads the
+    # pty: a late error comes after the replies, but a key can have just arrived.
+    # The flag alone is not enough: the terminal could have it before the init,
+    # and it stays on if the thread cannot be created. Without a reader the waits
+    # of {LAST_DRAIN} would last until their limit. Without a terminal for the output there are no replies, and
     # the thread stays on the fd: limit in the YARD of {Context#initialize}.
     def dismiss
-      return unless @slave.nonblock? && @unread.positive? && !IO.select([@slave], nil, nil, 0)
+      return unless @slave.nonblock? && @unread.positive? && wait_drained(DRAIN)
 
       settle
       @slave.cooked!
@@ -318,9 +319,15 @@ module Notcurses
 
     # Waits until the pty is empty. IO.select and not FIONREAD, which does not
     # count the bytes still in transit in the kernel.
+    # @return [Boolean] false if the pty is not empty after the given seconds
     def wait_drained(seconds)
       limit = Util.monotonic + seconds
-      sleep 0.00005 while IO.select([@slave], nil, nil, 0) && Util.monotonic < limit
+      while IO.select([@slave], nil, nil, 0)
+        return false if Util.monotonic >= limit
+
+        sleep 0.00005
+      end
+      true
     end
 
     # Wakes up the ppoll of notcurses left on the pty when the terminal has
