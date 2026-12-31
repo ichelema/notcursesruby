@@ -567,6 +567,15 @@ RSpec.describe Notcurses::UI::Job, "final value" do
     lock&.synchronize { registry.delete(-1) }
   end
 
+  # Review of PR #125: a thread of the job killed the one of the Ractor after the job, the final value was nil, and the
+  # delivery thread ended with an ArgumentError: no job of the process delivered any more.
+  it "a final value that is not a message, because the thread of the Ractor was killed, becomes an error of the job" do
+    [Struct.new(:value), Struct.new(:take)].each do |klass|
+      status, error = final_value(klass.new(nil))
+      expect([status, error.class, error.message]).to match([:error, Notcurses::Error, /thread was killed/])
+    end
+  end
+
   it "an error of take or value arrives as an error of the job, with the cause of Ractor::RemoteError" do
     cause = KeyError.new("in the job")
     remote = begin
@@ -1205,6 +1214,21 @@ RSpec.describe Notcurses::UI::Job, "with a thread left alive by the job" do
     RUBY
     results = deliveries(definitions, "raise" => "RaiseInJob", "abort" => "AbortOnException")
     expect(results).to include("raise" => [":done", be < 1.6], "abort" => [":done", be < 1.6])
+  end
+
+  it "a thread that kills the one of the job while it stops gives an error on Ruby 4.1, and the other jobs deliver" do
+    definitions = <<~RUBY
+      module KillJob
+        def self.call
+          job = Thread.current
+          leave_thread(0) { job.kill }
+          :done
+        end
+      end
+    RUBY
+    text, time = deliveries(definitions, "kill" => "KillJob")["kill"]
+    expect(text).to value_waits? ? match(/\ANotcurses::Error .*thread was killed/) : eq(":done")
+    expect(time).to be < 1.6
   end
 
   it "a result that cannot be copied becomes an error on Ruby 4.1, and arrives as it is on the earlier versions" do

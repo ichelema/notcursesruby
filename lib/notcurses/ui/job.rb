@@ -352,9 +352,12 @@ module Notcurses
 
         # The message of the job: the final value of its Ractor. An error of
         # take or value reaches the job as an error: there is one delivery
-        # thread per process, and it delivers the jobs of all the loops.
+        # thread per process, and it delivers the jobs of all the loops. The
+        # value is nil if a thread of the job has killed the one of the Ractor
+        # after the job: on Ruby 4.1 the kill arrives at the end of {settle}.
         def final_value(ractor)
-          ractor.respond_to?(:value) ? ractor.value : ractor.take
+          (ractor.respond_to?(:value) ? ractor.value : ractor.take) ||
+            [:error, Error.new("background: the job has no result, because its thread was killed")]
         rescue Ractor::RemoteError => e
           [:error, e.cause || e]
         rescue Ractor::Error, Ractor::ClosedError => e # ClosedError is a StopIteration, not a Ractor::Error

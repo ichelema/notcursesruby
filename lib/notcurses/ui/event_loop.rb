@@ -660,7 +660,8 @@ module Notcurses
       # as it is; because of a Ruby defect the copy of a Hash can lose keys, if
       # they refer back to the Hash and define +hash+ on their content. A job
       # that stops its threads and waits for them (+thread.kill.join+) before it
-      # returns has no copy. A job that leaves a Fiber scheduler open delivers
+      # returns has no copy. A job whose thread is killed by one of these threads
+      # gives a {Notcurses::Error} too. A job that leaves a Fiber scheduler open delivers
       # when the scheduler has closed. The other jobs do not wait in any of
       # these cases.
       #
