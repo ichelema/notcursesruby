@@ -17,6 +17,29 @@
 
 Build rich terminal applications in Ruby with interactive widgets, real-time graphics, images and video. Complete Notcurses bindings with an event-driven TUI framework.
 
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="examples/monitor"><img src="examples/monitor/monitor.gif" width="100%" alt="A system monitor: charts of the CPU, the memory and the network, and a table of the processes."></a><br>
+      <a href="examples/monitor">monitor</a>: charts in pixels
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="examples/inside_the_terminal"><img src="examples/inside_the_terminal/inside_the_terminal.gif" width="100%" alt="The cells of a terminal screen as blocks in 3D, next to a large ruby."></a><br>
+      <a href="examples/inside_the_terminal">inside_the_terminal</a>: live 3D on the GPU
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="examples/markdown"><img src="examples/markdown/markdown.gif" width="100%" alt="A Markdown viewer that scrolls a document with images and highlighted Ruby code."></a><br>
+      <a href="examples/markdown">markdown</a>: highlighted code and inline images
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="examples/demo"><img src="examples/demo/demo.gif" width="100%" alt="An application with a form, a list, a log and a fractal computed in a Ractor."></a><br>
+      <a href="examples/demo">demo</a>: a <code>Notcurses::UI</code> application
+    </td>
+  </tr>
+</table>
+
 ## Features
 
 - Covers every function of the C API (`notcurses.h` and `direct.h`).
