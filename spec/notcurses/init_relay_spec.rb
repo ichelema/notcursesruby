@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fcntl"
 require "io/console"
 require "pty"
 require_relative "../support/nc_helpers"
@@ -187,6 +188,59 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       @relay.close
       @keyboard.write("x")
       expect(read_once).to eq("x")
+    end
+
+    # ICH-874: after a late error of the init notcurses leaves its input thread, which would read what comes to fd 0
+    describe "after a failed init, with the reader that notcurses leaves" do
+      # in.c:1973, before the start of the input thread
+      def nonblock! = IO.for_fd(@fd.fileno, autoclose: false).fcntl(Fcntl::F_SETFL, File::RDWR | File::NONBLOCK)
+
+      def seconds_of_finish
+        start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @relay.finish(false)
+        Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+      end
+
+      it "gives it the end of the input before the terminal is back, with its flags" do
+        start
+        nonblock!
+        @keyboard.write("\e[?62;22c")
+        expect(read_once).to eq("\e[?62;22c")
+        reader = meanwhile do
+          read_once(5)
+        rescue EOFError
+          :eof
+        end
+        sleep 0.01 until reader.stop?
+        @relay.finish(false)
+        expect(reader.value).to eq(:eof)
+        expect(File.readlink("/proc/self/fd/#{@fd.fileno}")).to eq(@tty.path)
+        expect(@tty.nonblock?).to be(false)
+        @keyboard.write("x")
+        expect(read_once).to eq("x")
+      end
+
+      # the wait for a reader has a limit of 5 seconds
+      it "does not wait if the terminal has not answered: the reader has never started" do
+        start
+        nonblock!
+        expect(seconds_of_finish).to be < 2
+      end
+
+      it "does not wait if nobody has read the answers: the reader has not started" do
+        start
+        nonblock!
+        @keyboard.write("\e[?62;22c")
+        expect(IO.select([@fd], nil, nil, 2)).not_to be_nil
+        expect(seconds_of_finish).to be < 2
+      end
+
+      it "does not wait if O_NONBLOCK is off: notcurses has stopped the reader" do
+        start
+        @keyboard.write("\e[?62;22c")
+        expect(read_once).to eq("\e[?62;22c")
+        expect(seconds_of_finish).to be < 2
+      end
     end
 
     it "close and stop can be repeated, and leave no fd and no thread" do
