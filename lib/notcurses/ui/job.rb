@@ -226,10 +226,24 @@ module Notcurses
         def send_copy(port, message)
           port.send(message)
         rescue Exception => e # rubocop:disable Lint/RescueException
-          what = (message.first == :ok) ? "result" : "exception"
-          port.send([:error, Error.new("background: a thread left by the job does not stop, and the #{what} " \
-                                       "(#{Util.class_name(message.last)}) cannot be copied to the loop " \
-                                       "(#{Util.class_name(e)}): stop the threads of the job before it returns")])
+          port.send([:error, copy_error(*message, Util.class_name(e))])
+        end
+
+        # The error in place of a message that cannot be copied. For an exception
+        # of the job it has its text and its backtrace, which are Strings; if
+        # reading them raises (a class of the job can redefine message), only the
+        # class is left.
+        def copy_error(status, value, reason)
+          what = (status == :ok) ? "result" : "exception"
+          text = "background: a thread left by the job does not stop, and the #{what} (#{Util.class_name(value)}) cannot " \
+                 "be copied to the loop (#{reason}): stop the threads of the job before it returns"
+          return Error.new(text) if status == :ok
+
+          begin
+            Error.new("#{text}; the exception was: #{value.message}").tap { |error| error.set_backtrace(value.backtrace) }
+          rescue Exception # rubocop:disable Lint/RescueException
+            Error.new(text)
+          end
         end
 
         # The write end of the notification pipe, under @lock. The pipe and the

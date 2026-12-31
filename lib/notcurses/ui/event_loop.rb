@@ -622,7 +622,8 @@ module Notcurses
       #
       # The errors. A StandardError of the job reaches on_error:, in the thread
       # of the loop, as it is: with its class and the backtrace of the job, even
-      # a NoMethodError. Without on_error:, and for the other exceptions, it
+      # a NoMethodError (for the exception of Ruby 4.1 see the threads of a job,
+      # below). Without on_error:, and for the other exceptions, it
       # propagates out of {#run} like the exception of a handler. An exception
       # of the block or of on_error: propagates out of {#run}.
       #
@@ -655,8 +656,9 @@ module Notcurses
       # example because of a slow ensure, the result arrives as a copy, with the
       # rules of +Ractor::Port#send+: 200,000 Strings arrive 142 to 204 ms after
       # the end of the job instead of 7 to 10 ms (20 deliveries each on Ruby
-      # 4.1.0). A result that cannot be copied, for example with a Proc inside,
-      # reaches on_error: as a {Notcurses::Error}, and an exception of the copy
+      # 4.1.0). A result or an exception that cannot be copied, for example with a
+      # Proc inside, reaches on_error: as a {Notcurses::Error}, with the text and
+      # the backtrace of the exception, and an exception of the copy
       # as it is; because of a Ruby defect the copy of a Hash can lose keys, if
       # they refer back to the Hash and define +hash+ on their content. A job
       # that stops its threads and waits for them (+thread.kill.join+) before it

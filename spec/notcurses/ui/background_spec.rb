@@ -465,6 +465,23 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
       expect(ids(2)).to eq([5, 5])
     end
 
+    # Review of PR #125: only the class of the exception arrived.
+    it "the error in place of an exception that cannot be copied has its text and its backtrace" do
+      list([thread_class.new(Float::INFINITY)])
+      run(port = port_class.new(TypeError.new("no")), BackgroundSpecJobs::Fail, KeyError)
+      error = port.messages.fetch(0).last
+      expect(error.message).to end_with("before it returns; the exception was: failed in the job")
+      expect(error.backtrace.first).to include("background_spec.rb")
+    end
+
+    it "an exception whose message raises still gives an error, and the id is written" do
+      list([thread_class.new(Float::INFINITY)])
+      hostile = Class.new(StandardError) { def message = raise("in message") }
+      run(port = port_class.new(TypeError.new("no")), BackgroundSpecJobs::Fail, hostile)
+      expect(port.messages.fetch(0).last.message).to end_with("before it returns")
+      expect(ids(1)).to eq([5])
+    end
+
     it "discards the exceptions that a thread raises here while it stops, and writes the id once" do
       job = Thread.current
       raiser = -> { Thread.new { job.raise("late") }.join } # rubocop:disable ThreadSafety/NewThread -- Thread#raise from another thread
