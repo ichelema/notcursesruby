@@ -212,7 +212,8 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
           end
           start
           @keyboard.write("a")
-          sleep 0.001 until discarded
+          200.times { discarded ? break : sleep(0.01) } # without a relay (start gives nil) the example fails in 2 seconds
+          expect(discarded).to be(true)
         end
 
         it "finish and close return if the input seen by the select is gone" do
