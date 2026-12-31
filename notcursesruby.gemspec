@@ -10,7 +10,8 @@ Gem::Specification.new do |spec|
   spec.version = version
   spec.authors = ["Boscolo Michele"]
   spec.email = ["miboscol@gmail.com"]
-  spec.summary = "Complete Ruby binding for notcurses 3.0.18 with an event-driven UI framework"
+  spec.summary = "Build rich terminal applications in Ruby with interactive widgets, real-time graphics, " \
+                 "images and video. Complete Notcurses bindings with an event-driven TUI framework."
   spec.description = "1:1 FFI layer for the notcurses 3.0.18 C API, idiomatic Ruby wrappers " \
                      "(Context, Plane, Visual, Direct, C widgets), and Notcurses::UI: event loop, " \
                      "focus, resize handling, and composed widgets. Requires the system notcurses library."
