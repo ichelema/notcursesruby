@@ -475,9 +475,9 @@ module Notcurses
     # CPU the InitError comes later, by 10 seconds at most, and then the thread
     # can stay on fd 0. The wrapper cannot do this where it does not reassemble
     # the replies (see reassemble_replies:) or without a terminal for the
-    # output. There fd 0 can stay in O_NONBLOCK, the thread can take the keys
-    # typed afterwards, and the init of a new context can wait forever: Timeout
-    # does not interrupt it.
+    # output. There the thread can take the keys typed afterwards, and the init
+    # of a new context can wait forever: Timeout does not interrupt it. Where the
+    # replies are not reassembled, fd 0 can also stay in O_NONBLOCK.
     #
     # @raise [InitError] if another context is active, if the output cannot be
     #   opened, if the terminal is not larger than the margins or has no size,
