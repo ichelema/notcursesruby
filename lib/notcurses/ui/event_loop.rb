@@ -612,13 +612,13 @@ module Notcurses
       # The result. It is not copied: it is the final value of the Ractor of the
       # job, and it reaches the block as it is, even with a Proc inside
       # (ICH-619; for the exception of Ruby 4.1 see the threads of a job, below).
-      # A Thread, an IO, a Mutex or an object with native memory (for
-      # example an FFI::MemoryPointer) in the result are not supported: they
-      # belong to the Ractor of the job, which has ended. In the tests, 5 per
-      # case on Ruby 3.1.7, 3.4.12 and 4.0.7, the thread of the loop stopped for
-      # at most 16 ms while a job created and delivered 200,000 Strings, and for
-      # 2 ms with 16 MB of String data or 1,000,000 Floats (with the copy of the
-      # earlier implementation, up to 62 ms).
+      # A Thread, an IO, a Mutex or an object with native memory (for example an
+      # FFI::MemoryPointer) in the result are not supported: they belong to the
+      # Ractor of the job, which has ended. In the tests, 5 per case on Ruby
+      # 3.1.7, 3.4.12 and 4.0.7, the thread of the loop stopped for at most 16 ms
+      # while a job created and delivered 200,000 Strings, and for 2 ms with 16
+      # MB of String data or 1,000,000 Floats (with the copy of the earlier
+      # implementation, up to 62 ms).
       #
       # The errors. A StandardError of the job reaches on_error:, in the thread
       # of the loop, as it is: with its class and the backtrace of the job, even
@@ -670,10 +670,10 @@ module Notcurses
       # Ractors: in the tests, with 8 jobs 20 times, 300 Strings per result and
       # a thread that continuously waits for a Ractor of its own, 3 runs out of
       # 30 on Ruby 3.3.13 and 1 out of 30 on 3.4.12, never on Ruby 3.1.7, 3.2.11,
-      # 4.0.7 and 4.1.0. background itself does not wait for Ractors: before ICH-619
-      # its delivery thread, stopped in +Ractor.receive+, hung the process in
-      # this way in about one run out of four with 8 jobs 20 times and 300
-      # Strings per result.
+      # 4.0.7 and 4.1.0. background itself does not wait for Ractors: before
+      # ICH-619 its delivery thread, stopped in +Ractor.receive+, hung the
+      # process in this way in about one run out of four with 8 jobs 20 times and
+      # 300 Strings per result.
       #
       # The performance. The measurements of the study ICH-601, with 4 jobs on 4
       # cores: the latency of the keys improves on all the versions (median from
