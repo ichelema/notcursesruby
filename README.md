@@ -56,7 +56,7 @@ Build rich terminal applications in Ruby with interactive widgets, real-time gra
 
 ## Setup
 
-To install _with_ security, run:
+Verifying signed releases, run:
 
 ```sh
 # 💡 Skip this line if you already have the public certificate installed.
