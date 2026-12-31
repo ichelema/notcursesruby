@@ -35,6 +35,16 @@ module Notcurses
   # replies to the next init, which waited for them forever (ICH-874): before
   # the swap it gets the end of the input ({#dismiss}).
   #
+  # The same error discards the input of the terminal (TCSAFLUSH,
+  # notcurses.c:147, 1402), and so does a Ctrl-C: what IO.select has seen may be
+  # gone at the read, which must not wait (ICH-886). O_NONBLOCK belongs to the
+  # open file, which stdin and stdout share, so the relay reads the terminal
+  # from an open of its own ({#reopen_terminal}). If the terminal cannot be
+  # reopened, the shared flag is on during each read. Limit of that case: with
+  # Ruby threads that compute, the read gets the GVL back, and turns the flag
+  # off, up to 100 ms per thread later; a process that ends there, or that the
+  # kernel stops in the read (SIGTTIN), leaves the flag on.
+  #
   # The thread defers the interrupts for its whole life: a Thread#kill would
   # leave the init stuck or, after the init, the input. {#stop} stops it, and
   # runs in {Context#close}, in {Direct#close}, in the rollback of the init and
@@ -197,6 +207,7 @@ module Notcurses
     def redirect_to_pty
       @cloexec = @io.close_on_exec?
       @ios.push(@terminal = @io.dup)
+      @ios.push(@input = reopen_terminal || @terminal)
       @ios.push(*(@master, @slave = PTY.open))
       @slave.raw!
       @slave.nonblock = @terminal.nonblock? # C saves the flag of the fd and puts it back at the stop (in.c:1973, 2663)
@@ -207,6 +218,17 @@ module Notcurses
       # rubocop:enable ThreadSafety/NewThread
       @thread.name = "notcurses-relay"
       redirect(@slave)
+    end
+
+    # The terminal with an open file of its own, as {Direct} does for stdout
+    # (ICH-610).
+    # @return [File, nil] nil if it cannot be reopened, for example the tty of
+    #   another user after su
+    def reopen_terminal
+      path = Util.tty_reopen_path(@terminal.fileno)
+      File.open(path, File::RDONLY | File::NOCTTY | File::NONBLOCK) if path
+    rescue SystemCallError
+      nil
     end
 
     # dup2 of target onto the fd, which keeps its close_on_exec.
@@ -272,11 +294,11 @@ module Notcurses
       until stop_at && pending.empty?
         # when to pass an incomplete sequence without waiting for the rest
         limit = stop_at || (Util.monotonic + HOLD if pending.bytesize.between?(1, 2))
-        ready, = IO.select([@terminal, @stop_r], nil, nil, limit && [limit - Util.monotonic, 0].max)
+        ready, = IO.select([@input, @stop_r], nil, nil, limit && [limit - Util.monotonic, 0].max)
         next write(pending) if ready.nil?
 
-        if ready.include?(@terminal)
-          pending << @terminal.readpartial(65_536)
+        if ready.include?(@input)
+          pending << read_input
           forward(pending)
         end
         if ready.include?(@stop_r)
@@ -284,6 +306,16 @@ module Notcurses
           stop_at ||= Util.monotonic + HOLD
         end
       end
+    end
+
+    # What the terminal has now, without waiting: empty if the input is gone after
+    # the select. IO#nonblock does nothing if the flag is already on (reopened
+    # terminal).
+    # @return [String]
+    def read_input
+      @input.nonblock { @input.read_nonblock(65_536) }
+    rescue IO::WaitReadable
+      ""
     end
 
     # Writes the whole sequences at the start of pending, in blocks, and removes

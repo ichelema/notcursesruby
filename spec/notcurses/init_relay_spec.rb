@@ -189,6 +189,65 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       expect(read_once).to eq("x")
     end
 
+    # ICH-886: a late error of the init discards the input (TCSAFLUSH, notcurses.c:147), also between the select of the
+    # relay and its read. The path is the one of Util.tty_reopen_path; :real = the terminal is reopened.
+    {
+      "with the terminal reopened" => :real,
+      "with a terminal that has no path to reopen it" => nil,
+      "with a terminal that the process cannot open" => "/proc/self/fd/none"
+    }.each do |name, path|
+      describe name do
+        before { allow(Notcurses::Util).to receive(:tty_reopen_path).and_return(path) unless path == :real }
+
+        # Starts the relay; its first select sees a key, which is discarded before the read.
+        def start_and_discard_a_key
+          discarded = false
+          allow(IO).to receive(:select).and_wrap_original do |select, *args|
+            ready = select.call(*args)
+            if !discarded && Thread.current.name == "notcurses-relay"
+              @tty.iflush
+              discarded = true
+            end
+            ready
+          end
+          start
+          @keyboard.write("a")
+          sleep 0.001 until discarded
+        end
+
+        it "finish and close return if the input seen by the select is gone" do
+          start_and_discard_a_key
+          closing = meanwhile do
+            @relay.finish(false)
+            @relay.close
+          end
+          expect(closing.join(2)).to be_a(Thread)
+        ensure
+          @keyboard.write("z") # a read that waits ends here, and does not stop the suite
+          closing&.join
+        end
+
+        it "passes what comes after the input that is gone" do
+          start_and_discard_a_key
+          @keyboard.write("\e[5;7R")
+          expect(read_once).to eq("\e[5;7R")
+        end
+
+        # stdin and stdout of a terminal share the open file, and so the flag
+        it "has O_NONBLOCK of the terminal #{(path == :real) ? "off also" : "on only"} during the read" do
+          start
+          during = []
+          allow(@relay.instance_variable_get(:@input)).to receive(:read_nonblock).and_wrap_original do |read, *args|
+            during << @tty.nonblock?
+            read.call(*args)
+          end
+          @keyboard.write("a")
+          expect(read_once).to eq("a")
+          expect([during, @tty.nonblock?]).to eq([[path != :real], false])
+        end
+      end
+    end
+
     # ICH-874: after a late error of the init notcurses leaves its input thread, which would read what comes to fd 0
     describe "after a failed init, with the reader that notcurses leaves" do
       # in.c:1973, before the start of the input thread

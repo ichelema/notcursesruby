@@ -8,6 +8,11 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- `Context.new` no longer stays stopped until Enter is pressed when keys arrive while the init fails late, for example
+  because the terminal loses its size during the init (ICH-886). There notcurses discards the keys typed up to then, and
+  the thread of the wrapper that was about to read them waited for other input: with a key every 200 µs, a program with
+  20 such errors hung 3 times out of 6, now never out of 20. `InitError` now comes at once. The keys that arrive during
+  the error are still lost.
 - After an `InitError` that comes when notcurses already waits for the terminal, for example because the terminal loses
   its size during the init, the next `Context.new` no longer waits forever (ICH-874). notcurses leaves its input thread
   in the process, and on a busy machine that thread could read the answers of the terminal to the next init: with 6
