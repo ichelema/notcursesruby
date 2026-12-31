@@ -4401,39 +4401,20 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
     end
 
     # On one core a thread left behind can wake up late, when fd 0 is already the pty of the next init. Without the end
-    # of the input this example hangs often, not always: the one above always fails. The terminal is another process, so
-    # that its answers do not wait for the GVL.
+    # of the input this example hangs often, not always: the one above always fails.
     it "after 60 late errors of the init on a single core the next context opens" do
       expect_init(<<~'RUBY', "60 errors", "then 24x80")
         core = File.read('/proc/self/status')[/^Cpus_allowed_list:\s*(\d+)/, 1]
         system('taskset', '-a', '-p', '-c', core, Process.pid.to_s, out: File::NULL)
-        master, slave = PTY.open
-        slave.winsize = [24, 80]
-        STDIN.reopen(slave)
-        terminal = fork do
-          slave.close
-          STDIN.reopen(File::NULL)
-          inits = 0
-          loop do
-            master.readpartial(65_536).scan(/\e\[6n|\e\[c/) do |q|
-              master.winsize = [0, 0] if q == "\e[c" && (inits += 1) <= 60
-              master.write(q == "\e[6n" ? "\e[5;7R" : "\e[?62;22c")
-            end
-          end
-        rescue IOError, Errno::EIO
-          exit!(0)
-        end
-        master.close
-        opts = OPTS.merge(output: slave.path)
         errors = Array.new(60) do
-          Notcurses::Context.new(**opts)
+          late << -> { slave.winsize = [0, 0] }
+          Notcurses::Context.new(**OPTS)
         rescue Notcurses::InitError => e
           slave.winsize = [24, 80]
           e.message[/returned NULL/]
         end
         puts "#{errors.count('returned NULL')} errors"
-        Notcurses::Context.open(**opts) { |nc| puts "then #{nc.render.dims.join('x')}" }
-        Process.kill(:KILL, terminal)
+        Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
       RUBY
     end
 
