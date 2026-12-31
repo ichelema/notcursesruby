@@ -671,6 +671,9 @@ module Notcurses
     # back: on Ruby 3.1-3.4 IO#reopen notifies the other threads stopped on fd
     # 1, and their operation raises IOError; dup2 does not go through Ruby
     # (ICH-630).
+    # open reopens the terminal for InitRelay without handing the GVL over:
+    # after a File.open the init waits for its turn, about 100 ms for each Ruby
+    # thread that computes (ICH-886). Without the mode argument: not for O_CREAT.
     # Menu.new needs towlower and wcwidth to know which cell of the bar
     # ncmenu_create underlines for the shortcut of a section: the C code looks
     # for the letter in the name with the same functions (menu.c:43-61,
@@ -683,6 +686,7 @@ module Notcurses
     attach_function :fflush, [:pointer], :int
 
     # --- descriptors ---
+    attach_function :open, [:string, :int], :int
     attach_function :dup2, [:int, :int], :int
 
     # --- memory ---

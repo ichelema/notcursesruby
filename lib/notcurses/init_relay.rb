@@ -221,14 +221,16 @@ module Notcurses
     end
 
     # The terminal with an open file of its own, as {Direct} does for stdout
-    # (ICH-610).
-    # @return [File, nil] nil if it cannot be reopened, for example the tty of
+    # (ICH-610). With the open of libc, which holds the GVL: after a File.open
+    # each Ruby thread that computes adds about 100 ms to the init.
+    # @return [IO, nil] nil if it cannot be reopened, for example the tty of
     #   another user after su
     def reopen_terminal
       path = Util.tty_reopen_path(@terminal.fileno)
-      File.open(path, File::RDONLY | File::NOCTTY | File::NONBLOCK) if path
-    rescue SystemCallError
-      nil
+      fd = path ? FFI.open(path, File::RDONLY | File::NOCTTY | File::NONBLOCK) : -1
+      return if fd.negative?
+
+      IO.for_fd(fd).tap { |io| io.close_on_exec = true }
     end
 
     # dup2 of target onto the fd, which keeps its close_on_exec.

@@ -249,6 +249,14 @@ RSpec.describe "InitRelay", if: RUBY_PLATFORM.include?("linux") do
       end
     end
 
+    it "a child process does not inherit the fds of the relay" do
+      start
+      # the terminal, its reopened copy, the pty and the pipe. By number: to describe a failure RSpec would read an open IO
+      # to its end
+      flags = @relay.instance_variable_get(:@ios).to_h { |io| [io.fileno, io.close_on_exec?] }
+      expect(flags.values).to eq([true] * 6)
+    end
+
     # ICH-874: after a late error of the init notcurses leaves its input thread, which would read what comes to fd 0
     describe "after a failed init, with the reader that notcurses leaves" do
       # in.c:1973, before the start of the input thread
