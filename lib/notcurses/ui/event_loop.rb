@@ -664,7 +664,7 @@ module Notcurses
       # that stops its threads and waits for them (+thread.kill.join+) before it
       # returns has no copy. A job whose thread is killed by one of these threads
       # gives a {Notcurses::Error} too. A job that leaves a Fiber scheduler open delivers
-      # when the scheduler has closed. The other jobs do not wait in any of
+      # when the scheduler has closed, and never if it does not close. The other jobs do not wait in any of
       # these cases.
       #
       # Limit of Ruby 3.3 and 3.4. With many jobs at work, a Ractor wait of the

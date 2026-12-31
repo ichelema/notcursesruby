@@ -521,7 +521,13 @@ RSpec.describe Notcurses::UI::Job, "final value" do
   end
 
   # A fake job: it remembers the delivery.
-  let(:job_class) { Struct.new(:delivered) { def deliver(*message) = (self.delivered = message) } }
+  let(:job_class) do
+    Struct.new(:delivered, :cancelled) do
+      def deliver(*message) = (self.delivered = message)
+
+      def cancelled? = cancelled == true
+    end
+  end
 
   # Like a Ractor of Ruby 4.1: alive? is false already at the end of the block, before the Ractor has ended.
   let(:ractor41) do
@@ -582,6 +588,28 @@ RSpec.describe Notcurses::UI::Job, "final value" do
     expect(registry.keys & [-1]).to be_empty
   ensure
     lock&.synchronize { registry.delete(-1) }
+  end
+
+  # Review of PR #125: on Ruby 4.1 the job waits for the end of its Ractor without a deadline, and with a Fiber scheduler
+  # that does not close the delivery thread looked every 0.2 ms forever, even after cancel.
+  it "with a port, a cancelled job does not wait for the end of its Ractor" do
+    registry = described_class.instance_variable_get(:@jobs)
+    lock = described_class.instance_variable_get(:@lock)
+    port = Struct.new(:calls) { def receive(timeout:) = nil }.new
+    handle = job_class.new
+    lock.synchronize { registry[-4] = [handle, ractor41.new(100), port] }
+    expect(deliver_ready(-4, 0)).to be(false)
+    handle.cancelled = true
+    expect(deliver_ready(-4, 0)).to be(true)
+    expect([handle.delivered, registry.key?(-4)]).to eq([[:ok, nil], false])
+  ensure
+    lock&.synchronize { registry.delete(-4) }
+  end
+
+  it "looks at the jobs that are not ready every 0.2 ms up to their deadline, and then every 10 ms" do
+    now = Notcurses::Util.monotonic
+    pause = ->(*deadlines) { described_class.send(:pause, deadlines.each_with_index.to_h { |at, id| [id, at] }) }
+    expect([pause.call(now + 60), pause.call(now - 1, now + 60), pause.call(now - 1, now - 2)]).to eq([0.0002, 0.0002, 0.01])
   end
 
   # Review of PR #125: a thread of the job killed the one of the Ractor after the job, the final value was nil, and the

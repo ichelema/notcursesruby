@@ -295,20 +295,30 @@ module Notcurses
         # Reads the ids from the pipe and delivers the ready jobs. A job that is
         # not ready yet waits in waiting without stopping the others, including
         # those of the other loops: as long as there is one, the thread looks at
-        # the pipe every 0.2 ms. An interruption that comes out of Thread.new
-        # after the thread has been created leaves this thread orphaned: channel
-        # closes its pipe at the next job, and the thread ends without writing
-        # the backtrace to stderr, that is, on the screen (review of PR #72).
+        # the pipe every 0.2 ms ({pause}). An interruption that comes out of
+        # Thread.new after the thread has been created leaves this thread
+        # orphaned: channel closes its pipe at the next job, and the thread ends
+        # without writing the backtrace to stderr, that is, on the screen (review
+        # of PR #72).
         def dispatch(reader)
           waiting = {} # id => deadline: the id has arrived, the job is not ready yet
           loop do
-            if waiting.empty? || IO.select([reader], nil, nil, 0.0002)
+            if waiting.empty? || IO.select([reader], nil, nil, pause(waiting))
               waiting[reader.read(8).unpack1("Q")] = Util.monotonic + 1
             end
             waiting.delete_if { |id, deadline| deliver_ready(id, deadline) }
           end
         rescue IOError
           raise unless reader.closed?
+        end
+
+        # Seconds between two looks at the jobs that are not ready. A job beyond
+        # its deadline can wait for long: on Ruby 4.1 for the end of its Ractor,
+        # on every version for a start stopped by a trap handler. A new id wakes
+        # the thread at once anyway.
+        def pause(waiting)
+          now = Util.monotonic
+          (waiting.each_value.any? { |deadline| deadline > now }) ? 0.0002 : 0.01
         end
 
         # true if the job with this id has been delivered or discarded, false if
@@ -324,7 +334,7 @@ module Notcurses
           return true unless handle
           return false unless ractor
 
-          message = received(port) if port
+          message = received(handle, port) if port
           return false unless message || ready?(ractor, deadline)
 
           @lock.synchronize { @jobs.delete(id) }
@@ -335,8 +345,11 @@ module Notcurses
         # The copy that the job has sent, or nil. Ruby builds the copy here, and
         # for a Hash it can call the hash method of the keys: an exception goes
         # to the job, because without the delivery thread no job of the process
-        # would deliver any more.
-        def received(port)
+        # would deliver any more. A cancelled job has no result to wait for: its
+        # Ractor may never end, and {deliver} only removes it from the loop.
+        def received(handle, port)
+          return [:ok, nil] if handle.cancelled?
+
           port.receive(timeout: 0)
         rescue Exception => e # rubocop:disable Lint/RescueException
           [:error, e]
