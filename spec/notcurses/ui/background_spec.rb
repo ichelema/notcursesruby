@@ -376,9 +376,9 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
   def ids(count) = Array.new(count) { pipe.first.read(8).unpack1("Q") }
 
   it "returns the result as the final value, writes the id into the pipe, and the job reads the cancellation flag" do
-    first = runner.call(pipe.last.fileno, 7, handle.flag, BackgroundSpecJobs::Square, 9)
+    first = runner.call(pipe.last.fileno, 7, handle.flag, nil, BackgroundSpecJobs::Square, 9)
     handle.cancel
-    second = runner.call(pipe.last.fileno, 8, handle.flag, BackgroundSpecJobs::ReadFlag)
+    second = runner.call(pipe.last.fileno, 8, handle.flag, nil, BackgroundSpecJobs::ReadFlag)
     expect([first, second]).to eq([[:ok, 81], [:ok, true]])
     expect(ids(2)).to eq([7, 8])
     expect(described_class.cancelled?).to be(false) # the body removes the flag after the job
@@ -386,17 +386,99 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
   end
 
   it "returns the original exception, with the backtrace of the job" do
-    standard = runner.call(pipe.last.fileno, 1, handle.flag, BackgroundSpecJobs::Fail, KeyError)
-    other = runner.call(pipe.last.fileno, 2, handle.flag, BackgroundSpecJobs::Fail, NotImplementedError)
+    standard = runner.call(pipe.last.fileno, 1, handle.flag, nil, BackgroundSpecJobs::Fail, KeyError)
+    other = runner.call(pipe.last.fileno, 2, handle.flag, nil, BackgroundSpecJobs::Fail, NotImplementedError)
     expect([standard.first, standard.last.class, other.first, other.last.class])
       .to eq([:error, KeyError, :error, NotImplementedError])
     expect(standard.last.backtrace.first).to include("background_spec.rb")
     expect(ids(2)).to eq([1, 2])
   end
+
+  # With a port (Ruby 4.1), in the main Ractor like the rest of the group: Thread.list is replaced, otherwise the body
+  # would stop the threads of rspec.
+  describe "with a port" do
+    let(:port_class) do
+      Class.new do
+        attr_reader :messages
+
+        def initialize(*errors) = (@errors, @messages = errors, [])
+
+        # Like Ractor::Port#send: with an error left, the message cannot be copied.
+        def send(message) = (error = @errors.shift) ? raise(error) : @messages << message
+      end
+    end
+
+    # A thread that stops after as many calls to kill as stops_after says.
+    let(:thread_class) do
+      Class.new do
+        attr_reader :kills
+
+        def initialize(stops_after, &on_kill) = (@stops_after, @on_kill, @kills = stops_after, on_kill, 0)
+
+        def kill = (@kills += 1) && @on_kill&.call
+
+        def alive? = @kills < @stops_after
+      end
+    end
+
+    def list(*threads)
+      allow(Thread).to receive(:list) { [Thread.current, *threads.select(&:alive?)] }
+    end
+
+    def run(port, job = BackgroundSpecJobs::Square, *args)
+      runner.call(pipe.last.fileno, 5, handle.flag, port, job, *args)
+    end
+
+    it "sends nothing without other threads, or when they stop in time" do
+      port = port_class.new
+      list
+      expect(run(port, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
+      list(thread = thread_class.new(3))
+      expect(run(port, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
+      expect([port.messages, thread.kills, ids(2)]).to eq([[], 3, [5, 5]])
+    end
+
+    it "a thread started by another one that stops is stopped too" do
+      second = thread_class.new(1)
+      threads = [first = thread_class.new(1) { threads << second }]
+      allow(Thread).to receive(:list) { [Thread.current, *threads.select(&:alive?)] }
+      run(port = port_class.new, BackgroundSpecJobs::Square, 9)
+      expect([first.kills, second.kills, port.messages]).to eq([1, 1, []])
+    end
+
+    it "sends the message when a thread does not stop within 0.1 s, and then writes the id" do
+      list(thread_class.new(Float::INFINITY))
+      t0 = Notcurses::Util.monotonic
+      run(port = port_class.new, BackgroundSpecJobs::Square, 9)
+      expect(Notcurses::Util.monotonic - t0).to be_between(0.1, 1)
+      expect([port.messages, ids(1)]).to eq([[[:ok, 81]], [5]])
+    end
+
+    it "sends an error when the result or the exception cannot be copied, even with an error that is not a StandardError" do
+      list(thread_class.new(Float::INFINITY))
+      results = [[BackgroundSpecJobs::ProcResult, TypeError.new("no")], [BackgroundSpecJobs::Fail, SystemStackError.new("deep"), KeyError]]
+      texts = results.map do |job, error, *args|
+        run(port = port_class.new(error), job, *args)
+        status, sent = port.messages.fetch(0)
+        [status, sent.class, sent.message]
+      end
+      expect(texts).to match([[:error, Notcurses::Error, /the result \(Proc\) cannot be copied to the loop \(TypeError\)/],
+        [:error, Notcurses::Error, /the exception \(KeyError\) cannot be copied to the loop \(SystemStackError\)/]])
+      expect(ids(2)).to eq([5, 5])
+    end
+
+    it "discards the exceptions that a thread raises here while it stops, and writes the id once" do
+      job = Thread.current
+      raiser = -> { Thread.new { job.raise("late") }.join } # rubocop:disable ThreadSafety/NewThread -- Thread#raise from another thread
+      list(thread_class.new(2, &raiser))
+      expect(run(port = port_class.new, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
+      expect([port.messages, ids(1), pipe.first.wait_readable(0)]).to eq([[], [5], nil])
+    end
+  end
 end
 
 # The final value of the Ractor of a job and the delivery of the ready jobs, with fake Ractors: the coverage runs on
-# Ruby 4.0, which has no take.
+# Ruby 4.1, which has no take.
 RSpec.describe Notcurses::UI::Job, "final value" do
   def final_value(ractor) = described_class.send(:final_value, ractor)
 
@@ -426,11 +508,45 @@ RSpec.describe Notcurses::UI::Job, "final value" do
   # A fake job: it remembers the delivery.
   let(:job_class) { Struct.new(:delivered) { def deliver(*message) = (self.delivered = message) } }
 
-  it "on Ruby 3.x a Ractor is ready only when it appears finished; on Ruby 4.0 at once" do
-    ractor = ractor3.new(2)
-    expect([described_class.send(:ready?, ractor), described_class.send(:ready?, ractor)]).to eq([false, true])
-    expect(described_class.send(:ready?, failing.new(nil))).to be(true)
-    expect(final_value(ractor3.new(1))).to eq([:ok, 1])
+  # Like a Ractor of Ruby 4.1: alive? is false already at the end of the block, before the Ractor has ended.
+  let(:ractor41) do
+    Class.new(ractor3) do
+      undef_method :take
+
+      def alive? = false
+
+      def value = [:ok, @running]
+    end
+  end
+
+  it "a Ractor is ready when it appears finished; on Ruby 4.0 at once, on Ruby 3.x at the deadline, on Ruby 4.1 never before" do
+    later = Notcurses::Util.monotonic + 60
+    ready = ->(ractor, deadline) { described_class.send(:ready?, ractor, deadline) }
+    [ractor3, ractor41].each do |klass|
+      ractor = klass.new(2)
+      expect([ready.call(ractor, later), ready.call(ractor, later)]).to eq([false, true])
+    end
+    expect(ready.call(failing.new(nil), later)).to be(true)
+    expect([ready.call(ractor3.new(9), 0), ready.call(ractor41.new(9), 0)]).to eq([true, false])
+    expect([final_value(ractor3.new(1)), final_value(ractor41.new(1))]).to eq([[:ok, 1]] * 2)
+  end
+
+  # The port of Ruby 4.1, with the copy that the job has sent, or whose copy fails on arrival.
+  it "a copy in the port is delivered at once, without the final value, and an error of the copy goes to the job" do
+    registry = described_class.instance_variable_get(:@jobs)
+    lock = described_class.instance_variable_get(:@lock)
+    port_class = Struct.new(:message) do
+      def receive(timeout:) = message.is_a?(Exception) ? raise(message) : message
+    end
+    error = NoMethodError.new("in hash")
+    delivered = [[:ok, 7], error, nil].map do |message|
+      handle = job_class.new
+      lock.synchronize { registry[-2] = [handle, ractor41.new(100), port_class.new(message)] }
+      [deliver_ready(-2, 0), handle.delivered]
+    end
+    expect(delivered).to eq([[true, [:ok, 7]], [true, [:error, error]], [false, nil]])
+  ensure
+    lock&.synchronize { registry.delete(-2) }
   end
 
   # The negative ids never arrive in the pipe: the real delivery thread does not touch them.
@@ -944,17 +1060,19 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
 
   # Review of PR #72: the delivery thread waited for one job at a time, and on Ruby 3.x three jobs like these delayed
   # the other jobs too, in series, by 1, 2 and 3 s. The thread left alive has a slow ensure: on Ruby 3.4 the Ractor
-  # stops it at the end of the block, and the ensure keeps the Ractor alive.
+  # stops it at the end of the block, and the ensure keeps the Ractor alive. On Ruby 4.1 value waits for that ensure,
+  # and all the jobs arrived after 3 s (ICH-878).
   it "several jobs that leave a live thread do not delay the others, and deliver within about 1 s" do
     script = <<~RUBY
       require "notcurses"
       module Lingering
         def self.call
-          Thread.new do
+          thread = Thread.new do
             sleep 3
           ensure
             sleep 3
           end
+          Thread.pass until thread.stop? # a thread stopped before it starts does not run its ensure
           :done
         end
       end
@@ -986,5 +1104,205 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
     expect(times.keys).to eq(%w[lingering0 lingering1 lingering2 square]), output
     expect(times["square"]).to be < 0.6, output
     expect(times.values_at("lingering0", "lingering1", "lingering2")).to all(be < 1.6), output
+  end
+end
+
+# Ruby 4.1: the final value of a Ractor arrives only when its threads have ended too, so a job that leaves a thread that
+# does not stop delivers a copy. The earlier versions do not wait for the threads.
+RSpec.describe Notcurses::UI::Job, "with a thread left alive by the job" do
+  # In a child process, starts the jobs together ("name" => "Module") and a job that only computes 0.3 and 1.3 s later.
+  # Returns the lines "name: result" and the seconds from the start of each job.
+  def deliveries(definitions, jobs)
+    script = <<~RUBY
+      require "notcurses"
+      require "timeout"
+      # A thread with an ensure that lasts. It has started: a thread stopped before that does not run its ensure.
+      def leave_thread(seconds = 2.5, &at_end)
+        thread = Thread.new do
+          Thread.current.report_on_exception = false
+          sleep
+        ensure
+          at_end&.call
+          sleep seconds
+        end
+        Thread.pass until thread.stop?
+      end
+      module Square
+        def self.call = 3 * 3
+      end
+      #{definitions}
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      jobs = { #{jobs.map { |name, job| "#{name.inspect} => #{job}" }.join(", ")} }
+      lines = []
+      clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(5) { ev.stop }
+        start = lambda do |name, job|
+          t0 = clock.call
+          deliver = lambda do |text|
+            lines << "\#{name}: \#{text} | \#{(clock.call - t0).round(2)}"
+            ev.stop if lines.size == jobs.size + 2
+          end
+          ev.background(job, on_error: ->(e) { deliver.call("\#{e.class} \#{e.message}") }) do |r|
+            deliver.call(r.is_a?(Proc) ? "Proc \#{r.call}" : r.inspect)
+          end
+        end
+        jobs.each { |name, job| start.call(name, job) }
+        [0.3, 1.3].each { |at| ev.after(at) { start.call("square\#{at}", Square) } }
+        ev.run
+      end
+      $stdout.write(lines.join("\n") + "\n")
+      $stdout.flush
+      exit!(0) # without waiting for the threads left by the jobs
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    results = output.scan(/^([\w.]+): (.*) \| ([\d.]+)$/).to_h { |name, text, time| [name, [text, Float(time)]] }
+    expect(results.keys).to match_array([*jobs.keys, "square0.3", "square1.3"]), output
+    expect(results.values_at("square0.3", "square1.3")).to all(match(["9", be < 0.6])), output
+    results
+  end
+
+  def value_waits? = Ractor.method_defined?(:alive?)
+
+  # The threads were listed only once: B, started by the ensure of A, was not stopped nor counted, and after 1 s value
+  # waited for it in the delivery thread.
+  it "a thread that starts another one while it stops does not delay the other jobs" do
+    definitions = <<~RUBY
+      module Respawn
+        def self.call
+          leave_thread(0) { leave_thread }
+          :done
+        end
+      end
+    RUBY
+    expect(deliveries(definitions, "respawn" => "Respawn")).to include("respawn" => [":done", be < 1.6])
+  end
+
+  # The exception reached the body of the Ractor before the id was in the pipe, and the job never delivered.
+  it "an exception that the thread raises in the job while it stops does not lose the result" do
+    definitions = <<~RUBY
+      module RaiseInJob
+        def self.call
+          job = Thread.current
+          leave_thread { job.raise("from the thread") }
+          :done
+        end
+      end
+      module AbortOnException
+        def self.call
+          thread = Thread.new do
+            Thread.current.report_on_exception = false
+            Thread.current.abort_on_exception = true
+            sleep
+          ensure
+            raise "from the ensure"
+          end
+          Thread.pass until thread.stop?
+          :done
+        end
+      end
+    RUBY
+    results = deliveries(definitions, "raise" => "RaiseInJob", "abort" => "AbortOnException")
+    expect(results).to include("raise" => [":done", be < 1.6], "abort" => [":done", be < 1.6])
+  end
+
+  it "a result that cannot be copied becomes an error on Ruby 4.1, and arrives as it is on the earlier versions" do
+    definitions = <<~RUBY
+      module ProcAndThread
+        def self.call
+          leave_thread
+          proc { 42 }
+        end
+      end
+    RUBY
+    text, time = deliveries(definitions, "proc" => "ProcAndThread")["proc"]
+    if value_waits?
+      expect(text).to eq("Notcurses::Error background: a thread left by the job does not stop, and the result (Proc) " \
+                         "cannot be copied to the loop (Ractor::Error): stop the threads of the job before it returns")
+    else
+      expect(text).to eq("Proc 42")
+    end
+    expect(time).to be < 1.6
+  end
+
+  # The copy is built in the delivery thread, and for a Hash in a cycle it calls the hash method of a key that has no
+  # instance variables yet: the exception ended the thread, and no job of the process delivered any more.
+  it "a copy that fails on arrival becomes an error of the job, and the other jobs keep delivering" do
+    definitions = <<~RUBY
+      class Node
+        attr_reader :edges
+        def initialize(name) = (@name, @edges = name, {})
+        def hash = @name.downcase.hash
+        def eql?(other) = hash == other.hash
+        def inspect = "node"
+      end
+      module Cycle
+        def self.call
+          a, b = Node.new("a"), Node.new("b")
+          a.edges[b] = 1
+          b.edges[a] = 2
+          leave_thread
+          a
+        end
+      end
+    RUBY
+    text, time = deliveries(definitions, "cycle" => "Cycle")["cycle"]
+    expect(text).to value_waits? ? start_with("NoMethodError") : eq("node")
+    expect(time).to be < 1.6
+  end
+
+  # Timeout.timeout leaves its own thread in the Ractor of the job. Only on Ruby 4.1: in the Ractors of Ruby 3.4 it
+  # raises Ractor::IsolationError.
+  it "with a thread that stops at once the result is not copied, on every version" do
+    definitions = <<~RUBY
+      module ThreadProc
+        def self.call
+          thread = Thread.new { sleep }
+          Thread.pass until thread.stop?
+          proc { 42 }
+        end
+      end
+      module TimeoutProc
+        def self.call = Timeout.timeout(5) { proc { 42 } }
+      end
+    RUBY
+    jobs = {"thread" => "ThreadProc"}
+    jobs["timeout"] = "TimeoutProc" if value_waits?
+    expect(deliveries(definitions, jobs).values_at(*jobs.keys)).to all(match(["Proc 42", be < 1.6]))
+  end
+
+  it "after cancel neither the block nor on_error: runs" do
+    script = <<~RUBY
+      require "notcurses"
+      module Lingering
+        def self.call
+          thread = Thread.new do
+            sleep
+          ensure
+            sleep 1
+          end
+          Thread.pass until thread.stop?
+          :done
+        end
+      end
+      opts = { output: "/dev/null", termtype: "xterm-256color", suppress_banners: true, drain_input: true }
+      called = []
+      Notcurses::Context.open(**opts) do |nc|
+        ev = Notcurses::UI::EventLoop.new(nc)
+        ev.after(1.5) { ev.stop }
+        ev.background(Lingering, on_error: ->(e) { called << e }) { |r| called << r }.cancel
+        ev.run
+      end
+      $stdout.write(called.inspect)
+      $stdout.flush
+      exit!(0)
+    RUBY
+    output, status, timed_out = NcHelpers.run_child(script, timeout: 20)
+    expect(timed_out).to be(false), output
+    expect(status).to be_success, output
+    expect(output).to eq("[]")
   end
 end

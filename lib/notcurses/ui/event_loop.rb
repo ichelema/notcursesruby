@@ -611,7 +611,8 @@ module Notcurses
       #
       # The result. It is not copied: it is the final value of the Ractor of the
       # job, and it reaches the block as it is, even with a Proc inside
-      # (ICH-619). A Thread, an IO, a Mutex or an object with native memory (for
+      # (ICH-619; for the exception of Ruby 4.1 see the threads of a job, below).
+      # A Thread, an IO, a Mutex or an object with native memory (for
       # example an FFI::MemoryPointer) in the result are not supported: they
       # belong to the Ractor of the job, which has ended. In the tests, 5 per
       # case on Ruby 3.1.7, 3.4.12 and 4.0.7, the thread of the loop stopped for
@@ -636,10 +637,10 @@ module Notcurses
       #
       # The delivery. A single thread per process delivers the results of all
       # the jobs: the job writes its id in a pipe, and the thread takes the
-      # final value of the Ractor with +take+ (Ruby 3.x) or +value+ (Ruby 4.0),
-      # without waiting for Ractor messages. On Ruby 3.x the thread takes it
-      # when the Ractor of the job has ended, because two threads of the same
-      # Ractor that wait for a Ractor at the same time hang: in this way the
+      # final value of the Ractor with +take+ (Ruby 3.x) or +value+ (Ruby 4.0
+      # and later), without waiting for Ractor messages. On Ruby 3.x the thread
+      # takes it when the Ractor of the job has ended, because two threads of the
+      # same Ractor that wait for a Ractor at the same time hang: in this way the
       # application can wait for its own Ractors (+take+, +value+,
       # +Ractor.select+, +Ractor.receive+) even while the jobs deliver. A thread
       # that the job leaves alive delays the end of its Ractor: on Ruby 3.x the
@@ -648,13 +649,28 @@ module Notcurses
       # starts again with a pipe and a thread of its own, and the jobs of the
       # parent do not reach the child.
       #
+      # The threads of a job on Ruby 4.1. There +value+ also waits for the
+      # threads of the Ractor, so at its end the job stops those it has left
+      # alive (Ruby stops them anyway). If one is still alive after 0.1 s, for
+      # example because of a slow ensure, the result arrives as a copy, with the
+      # rules of +Ractor::Port#send+: 200,000 Strings arrive 142 to 204 ms after
+      # the end of the job instead of 7 to 10 ms (20 deliveries each on Ruby
+      # 4.1.0). A result that cannot be copied, for example with a Proc inside,
+      # reaches on_error: as a {Notcurses::Error}, and an exception of the copy
+      # as it is; because of a Ruby defect the copy of a Hash can lose keys, if
+      # they refer back to the Hash and define +hash+ on their content. A job
+      # that stops its threads and waits for them (+thread.kill.join+) before it
+      # returns has no copy. A job that leaves a Fiber scheduler open delivers
+      # when the scheduler has closed. The other jobs do not wait in any of
+      # these cases.
+      #
       # Limit of Ruby 3.3 and 3.4. With many jobs at work, a Ractor wait of the
       # application (+take+, +value+, +Ractor.select+, +Ractor.receive+) can
       # hang the whole process, because of a Ruby defect in the wait for
       # Ractors: in the tests, with 8 jobs 20 times, 300 Strings per result and
       # a thread that continuously waits for a Ractor of its own, 3 runs out of
-      # 30 on Ruby 3.3.13 and 1 out of 30 on 3.4.12, never on Ruby 3.1.7, 3.2.11
-      # and 4.0.7. background itself does not wait for Ractors: before ICH-619
+      # 30 on Ruby 3.3.13 and 1 out of 30 on 3.4.12, never on Ruby 3.1.7, 3.2.11,
+      # 4.0.7 and 4.1.0. background itself does not wait for Ractors: before ICH-619
       # its delivery thread, stopped in +Ractor.receive+, hung the process in
       # this way in about one run out of four with 8 jobs 20 times and 300
       # Strings per result.
