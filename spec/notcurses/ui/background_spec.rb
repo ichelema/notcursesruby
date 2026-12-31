@@ -372,8 +372,8 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
 
   after { pipe.each(&:close) }
 
-  # The ids that the body wrote into the pipe, 8 bytes each.
-  def ids(count) = Array.new(count) { pipe.first.read(8).unpack1("Q") }
+  # The ids that the body wrote into the pipe, 8 bytes each. A missing id raises instead of waiting forever.
+  def ids(count) = Array.new(count) { pipe.first.read_nonblock(8).unpack1("Q") }
 
   it "returns the result as the final value, writes the id into the pipe, and the job reads the cancellation flag" do
     first = runner.call(pipe.last.fileno, 7, handle.flag, nil, BackgroundSpecJobs::Square, 9)
