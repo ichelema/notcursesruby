@@ -4365,9 +4365,25 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       RUBY
     end
 
-    # The limit in the YARD of Context#initialize
-    it "a terminal that becomes too small after the check leaves the input thread, and the next context opens" do
-      expect_init(<<~'RUBY', *["notcurses_init returned NULL, fds left: true, stdin O_NONBLOCK: true", "then 24x80"] * 2)
+    # The limit in the YARD of Context#initialize. The thread stays, but it has read the end of the input (ICH-874):
+    # before, it could read the answers to the next init, which waited for them forever.
+    it "a terminal that becomes too small after the check leaves the input thread off fd 0, and the next context opens" do
+      line = "notcurses_init returned NULL, fds left: true, stdin O_NONBLOCK: false, fd 0 polled: false"
+      expect_init(<<~'RUBY', *[line, "then 24x80"] * 2)
+        ppoll = { 'x86_64' => '271', 'aarch64' => '73' }[RbConfig::CONFIG['host_cpu']]
+        # the fds in the ppoll of each thread: the array of struct pollfd is in the memory of this process
+        polled = lambda do
+          Dir.children('/proc/self/task').flat_map do |tid|
+            number, list, size = File.read("/proc/self/task/#{tid}/syscall").split
+            next [] unless number == ppoll
+
+            File.open('/proc/self/mem', 'rb') do |mem|
+              Array.new(Integer(size)) { |i| mem.pread(4, Integer(list) + (8 * i)).unpack1('l') }
+            end
+          rescue SystemCallError # the thread has finished
+            []
+          end
+        end
         [[[4, 6], { margins: [1, 2, 3, 4] }], [[0, 0], {}]].each do |size, opts|
           before = count.call(:fd)
           late << -> { slave.winsize = size }
@@ -4375,11 +4391,30 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
             Notcurses::Context.new(**OPTS, **opts)
           rescue Notcurses::InitError => e
             puts "#{e.message[/\A\w+ returned NULL/]}, fds left: #{count.call(:fd) > before}, " \
-                 "stdin O_NONBLOCK: #{STDIN.fcntl(Fcntl::F_GETFL).anybits?(File::NONBLOCK)}"
+                 "stdin O_NONBLOCK: #{STDIN.fcntl(Fcntl::F_GETFL).anybits?(File::NONBLOCK)}, " \
+                 "fd 0 polled: #{polled.call.include?(0)}"
           end
           slave.winsize = [24, 80]
           Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
         end
+      RUBY
+    end
+
+    # On one core a thread left behind can wake up late, when fd 0 is already the pty of the next init. Without the end
+    # of the input this example hangs often, not always: the one above always fails.
+    it "after 60 late errors of the init on a single core the next context opens" do
+      expect_init(<<~'RUBY', "60 errors", "then 24x80")
+        core = File.read('/proc/self/status')[/^Cpus_allowed_list:\s*(\d+)/, 1]
+        system('taskset', '-a', '-p', '-c', core, Process.pid.to_s, out: File::NULL)
+        errors = Array.new(60) do
+          late << -> { slave.winsize = [0, 0] }
+          Notcurses::Context.new(**OPTS)
+        rescue Notcurses::InitError => e
+          slave.winsize = [24, 80]
+          e.message[/returned NULL/]
+        end
+        puts "#{errors.count('returned NULL')} errors"
+        Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
       RUBY
     end
 

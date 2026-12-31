@@ -8,6 +8,14 @@ All notable changes to notcursesruby. The format is based on
 
 ### Fixed
 
+- After an `InitError` that comes when notcurses already waits for the terminal, for example because the terminal loses
+  its size during the init, the next `Context.new` no longer waits forever (ICH-874). notcurses leaves its input thread
+  in the process, and on a busy machine that thread could read the answers of the terminal to the next init: with 6
+  copies on one core, a program with two such errors hung 11 times out of 48, now never. The thread no longer takes the
+  keys typed afterwards either, and stdin keeps the `O_NONBLOCK` flag that it had before the init. The thread and its
+  file descriptors still stay until the end of the process. With `reassemble_replies: false`, on macOS, or when stdin
+  is not a terminal, nothing changes. When only the output is not a terminal, stdin gets its flag back but the thread
+  still reads it: see `Context#initialize`.
 - `Plane#putstr`, `#printf` and `#puttext` on the scrolling stdplane no longer write past the end of the row when the
   terminal becomes narrower in the middle of the text and cuts wide characters on the edge (ICH-875). Before, the first
   cell of the row below was lost, and on the last row the process could end with "free(): invalid pointer". On a terminal

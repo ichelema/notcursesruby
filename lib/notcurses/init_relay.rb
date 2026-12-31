@@ -30,6 +30,11 @@ module Notcurses
   # thread waits for the first data from the terminal and wakes up notcurses
   # with a byte in the pty, which nobody reads ({#wake}).
   #
+  # After a late error of the init the thread of notcurses still runs, and
+  # nothing can stop it (notcurses.c:1396-1411). Left on fd 0, it could read the
+  # replies to the next init, which waited for them forever (ICH-874): before
+  # the swap it gets the end of the input ({#dismiss}).
+  #
   # The thread defers the interrupts for its whole life: a Thread#kill would
   # leave the init stuck or, after the init, the input. {#stop} stops it, and
   # runs in {Context#close}, in {Direct#close}, in the rollback of the init and
@@ -57,7 +62,8 @@ module Notcurses
     # it exceeds ROOM, and before the swap at the end of the init. A swap with
     # bytes still in the pty loses them, and the +read+ that was looking for
     # them can count as the end of the input for notcurses (in.c:2180-2191): the
-    # second wait is long, and ends as soon as the pty is empty.
+    # second wait is long, and ends as soon as the pty is empty. After a failed
+    # init the first one also tells whether somebody reads ({#dismiss}).
     DRAIN = 0.05
     LAST_DRAIN = 5
     # Seconds between two wakeups, if notcurses has not left the ppoll yet.
@@ -150,15 +156,17 @@ module Notcurses
       raise
     end
 
-    # End of the init: puts the terminal back in the place of the fd, with
-    # O_NONBLOCK as the C code left it on the pty. With a successful init it
-    # first waits until notcurses has read everything. It does not raise: the
-    # caller would lose the pointer of the init.
+    # End of the init: puts the terminal back in the place of the fd. With a
+    # successful init it first waits until notcurses has read everything, and
+    # the terminal gets O_NONBLOCK as the C code left it on the pty. After a
+    # failed init the terminal keeps its flag, and a thread left by notcurses is
+    # sent away first ({#dismiss}). It does not raise: the caller would lose the
+    # pointer of the init.
     # @param ready [Boolean] true if the init has succeeded
     # @return [void]
     def finish(ready)
-      attempt { settle } if ready
-      attempt { @terminal.nonblock = @slave.nonblock? }
+      attempt { ready ? settle : dismiss }
+      attempt { @terminal.nonblock = @slave.nonblock? } if ready
       swapped = attempt { redirect(@terminal) }
       attempt { @slave.close }
     ensure
@@ -220,6 +228,28 @@ module Notcurses
     def settle
       stop
       @pumped.pop
+      wait_drained(LAST_DRAIN)
+    end
+
+    # Gives the end of the input to the thread that notcurses leaves after a late
+    # error: its +read+ returns 0, and it never looks at the fd again
+    # (in.c:2180-2191, 2524). A ^D counts as the end of the input only in the
+    # canonical mode, and wait_drained sees when it has been read; closing the
+    # master would not tell.
+    #
+    # The thread is there if O_NONBLOCK is on (set before its start, in.c:1973,
+    # and off again after a clean stop, in.c:2663) and if somebody reads the
+    # pty: a late error comes after the replies, but a key can have just arrived.
+    # The flag alone is not enough: the terminal could have it before the init,
+    # and it stays on if the thread cannot be created. Without a reader the waits
+    # of {LAST_DRAIN} would last until their limit. Without a terminal for the output there are no replies, and
+    # the thread stays on the fd: limit in the YARD of {Context#initialize}.
+    def dismiss
+      return unless @slave.nonblock? && @unread.positive? && wait_drained(DRAIN)
+
+      settle
+      @slave.cooked!
+      @master.write_nonblock("\x04")
       wait_drained(LAST_DRAIN)
     end
 
@@ -289,9 +319,15 @@ module Notcurses
 
     # Waits until the pty is empty. IO.select and not FIONREAD, which does not
     # count the bytes still in transit in the kernel.
+    # @return [Boolean] false if the pty is not empty after the given seconds
     def wait_drained(seconds)
       limit = Util.monotonic + seconds
-      sleep 0.00005 while IO.select([@slave], nil, nil, 0) && Util.monotonic < limit
+      while IO.select([@slave], nil, nil, 0)
+        return false if Util.monotonic >= limit
+
+        sleep 0.00005
+      end
+      true
     end
 
     # Wakes up the ppoll of notcurses left on the pty when the terminal has
