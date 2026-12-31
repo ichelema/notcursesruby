@@ -17,8 +17,9 @@ All notable changes to notcursesruby. The format is based on
   (ICH-878). There `Ractor#value` also waits for the threads of the Ractor: with a thread whose `ensure` takes 3 s, the
   other jobs arrived after 3.0 s, now after 0.05 s. At its end the job stops the threads it has left, for example the
   one of `Timeout.timeout`. If one is still alive after 0.1 s the result arrives as a copy: 200,000 Strings 142 to 204 ms
-  after the end of the job, instead of 7 to 10 ms without such a thread. A result that cannot be copied, for example
-  with a Proc inside, then reaches `on_error:` as a `Notcurses::Error`. Nothing changes on Ruby 3.1-4.0.
+  after the end of the job, instead of 7 to 10 ms without such a thread, and the copy stops the thread of the loop for 13
+  to 60 ms, instead of at most 21 ms. A result or an exception that cannot be copied, for example with a Proc inside,
+  then reaches `on_error:` as a `Notcurses::Error`. Nothing changes on Ruby 3.1-4.0.
 - `Context.new` no longer stays stopped until Enter is pressed when keys arrive while the init fails late, for example
   because the terminal loses its size during the init (ICH-886). There notcurses discards the keys typed up to then, and
   the thread of the wrapper that was about to read them waited for other input: with a key every 200 µs, a program with

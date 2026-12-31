@@ -623,9 +623,9 @@ module Notcurses
       # The errors. A StandardError of the job reaches on_error:, in the thread
       # of the loop, as it is: with its class and the backtrace of the job, even
       # a NoMethodError (for the exception of Ruby 4.1 see the threads of a job,
-      # below). Without on_error:, and for the other exceptions, it
-      # propagates out of {#run} like the exception of a handler. An exception
-      # of the block or of on_error: propagates out of {#run}.
+      # below). Without on_error:, and for the other exceptions, it propagates
+      # out of {#run} like the exception of a handler. An exception of the block
+      # or of on_error: propagates out of {#run}.
       #
       # The cancellation. After {Job#cancel} neither the block nor on_error: is
       # called, even if the result is already in the queue. The computation
@@ -655,17 +655,19 @@ module Notcurses
       # alive (Ruby stops them anyway). If one is still alive after 0.1 s, for
       # example because of a slow ensure, the result arrives as a copy, with the
       # rules of +Ractor::Port#send+: 200,000 Strings arrive 142 to 204 ms after
-      # the end of the job instead of 7 to 10 ms (20 deliveries each on Ruby
-      # 4.1.0). A result or an exception that cannot be copied, for example with a
-      # Proc inside, reaches on_error: as a {Notcurses::Error}, with the text and
-      # the backtrace of the exception, and an exception of the copy
-      # as it is; because of a Ruby defect the copy of a Hash can lose keys, if
-      # they refer back to the Hash and define +hash+ on their content. A job
-      # that stops its threads and waits for them (+thread.kill.join+) before it
-      # returns has no copy. A job whose thread is killed by one of these threads
-      # gives a {Notcurses::Error} too. A job that leaves a Fiber scheduler open delivers
-      # when the scheduler has closed, and never if it does not close. The other jobs do not wait in any of
-      # these cases.
+      # the end of the job instead of 7 to 10 ms, and the copy stops the thread
+      # of the loop for 13 to 60 ms, instead of at most 21 ms without a copy (20
+      # deliveries each on Ruby 4.1.0). A result or an exception that cannot be
+      # copied, for example with a Proc inside, reaches on_error: as a
+      # {Notcurses::Error}, with the text and the backtrace of the exception,
+      # and an exception of the copy as it is; because of a Ruby defect the copy
+      # of a Hash can lose keys, if they refer back to the Hash and define
+      # +hash+ on their content. A job that stops its threads and waits for them
+      # (+thread.kill.join+) before it returns has no copy. A job whose thread is
+      # killed by one of these threads gives a {Notcurses::Error} too. A job that
+      # leaves a Fiber scheduler open delivers when the scheduler has closed, and
+      # never if it does not close. The other jobs do not wait in any of these
+      # cases.
       #
       # Limit of Ruby 3.3 and 3.4. With many jobs at work, a Ractor wait of the
       # application (+take+, +value+, +Ractor.select+, +Ractor.receive+) can
