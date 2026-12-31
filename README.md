@@ -15,7 +15,7 @@
 
 </div>
 
-Notcursesruby is a complete Ruby binding for [notcurses](https://github.com/dankamongmen/notcurses) 3.0.18, the C library for modern terminal interfaces: 24-bit color, Unicode, images and video, and widgets. It is plain Ruby on top of the [ffi](https://github.com/ffi/ffi) gem, so you do not need a compiler.
+Build rich terminal applications in Ruby with interactive widgets, real-time graphics, images and video. Complete Notcurses bindings with an event-driven TUI framework.
 
 ## Features
 
