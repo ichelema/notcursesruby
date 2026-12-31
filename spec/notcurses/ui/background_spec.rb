@@ -102,7 +102,9 @@ RSpec.describe Notcurses::UI::EventLoop, "#background" do
   it "an argument that cannot be copied raises in the caller, and the job does not stay registered" do
     ev = new_loop
     before = registered.size
-    expect { ev.background(BackgroundSpecJobs::Square, proc { 1 }) { nil } }.to raise_error(TypeError)
+    expect { ev.background(BackgroundSpecJobs::Square, proc { 1 }) { nil } }.to raise_error do |e|
+      expect(e).to be_a(TypeError).or be_a(Ractor::Error) # Ractor::Error from Ruby 4.1 on
+    end
     expect(registered.size).to eq(before)
     expect(ev.instance_variable_get(:@jobs)).to be_empty
   end
@@ -486,7 +488,7 @@ RSpec.describe Notcurses::UI::Job, "in a new process" do
         ev.after(5) { ev.stop }
         begin
           ev.background(Square, proc { 1 }) { nil }
-        rescue TypeError
+        rescue TypeError, Ractor::Error # Ractor::Error from Ruby 4.1 on
           nil
         end
         seen = []
