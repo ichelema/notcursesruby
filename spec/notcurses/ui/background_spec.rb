@@ -421,19 +421,17 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
       end
     end
 
-    def list(*threads)
+    def list(threads)
       allow(Thread).to receive(:list) { [Thread.current, *threads.select(&:alive?)] }
     end
 
-    def run(port, job = BackgroundSpecJobs::Square, *args)
-      runner.call(pipe.last.fileno, 5, handle.flag, port, job, *args)
-    end
+    def run(port, job, *args) = runner.call(pipe.last.fileno, 5, handle.flag, port, job, *args)
 
     it "sends nothing without other threads, or when they stop in time" do
       port = port_class.new
-      list
+      list([])
       expect(run(port, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
-      list(thread = thread_class.new(3))
+      list([thread = thread_class.new(3)])
       expect(run(port, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
       expect([port.messages, thread.kills, ids(2)]).to eq([[], 3, [5, 5]])
     end
@@ -441,13 +439,13 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
     it "a thread started by another one that stops is stopped too" do
       second = thread_class.new(1)
       threads = [first = thread_class.new(1) { threads << second }]
-      allow(Thread).to receive(:list) { [Thread.current, *threads.select(&:alive?)] }
+      list(threads)
       run(port = port_class.new, BackgroundSpecJobs::Square, 9)
       expect([first.kills, second.kills, port.messages]).to eq([1, 1, []])
     end
 
     it "sends the message when a thread does not stop within 0.1 s, and then writes the id" do
-      list(thread_class.new(Float::INFINITY))
+      list([thread_class.new(Float::INFINITY)])
       t0 = Notcurses::Util.monotonic
       run(port = port_class.new, BackgroundSpecJobs::Square, 9)
       expect(Notcurses::Util.monotonic - t0).to be_between(0.1, 1)
@@ -455,7 +453,7 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
     end
 
     it "sends an error when the result or the exception cannot be copied, even with an error that is not a StandardError" do
-      list(thread_class.new(Float::INFINITY))
+      list([thread_class.new(Float::INFINITY)])
       results = [[BackgroundSpecJobs::ProcResult, TypeError.new("no")], [BackgroundSpecJobs::Fail, SystemStackError.new("deep"), KeyError]]
       texts = results.map do |job, error, *args|
         run(port = port_class.new(error), job, *args)
@@ -470,7 +468,7 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
     it "discards the exceptions that a thread raises here while it stops, and writes the id once" do
       job = Thread.current
       raiser = -> { Thread.new { job.raise("late") }.join } # rubocop:disable ThreadSafety/NewThread -- Thread#raise from another thread
-      list(thread_class.new(2, &raiser))
+      list([thread_class.new(2, &raiser)])
       expect(run(port = port_class.new, BackgroundSpecJobs::Square, 9)).to eq([:ok, 81])
       expect([port.messages, ids(1), pipe.first.wait_readable(0)]).to eq([[], [5], nil])
     end
