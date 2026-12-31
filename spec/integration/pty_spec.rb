@@ -4418,6 +4418,46 @@ RSpec.describe "Waits for the terminal without the GVL (integration, pty)" do
       RUBY
     end
 
+    # The error path discards the input (TCSAFLUSH, notcurses.c:147): between the select of the relay and its read, the
+    # read waited until Enter (ICH-886). Here the order is fixed: the relay sees the key, then passes the answer to DA1,
+    # which leads to the error, and reads only when the key is gone.
+    it "a key that the error discards while the relay is about to read it does not stop new" do
+      expect_init(<<~'RUBY', "notcurses_init returned NULL, stdin O_NONBLOCK: false", "then 24x80")
+        KEYBOARD = master
+        STEPS = []
+        Notcurses.const_get(:InitRelay).prepend(Module.new do
+          def write(data)
+            return super unless STEPS.empty? && data.end_with?("\e[?62;22c")
+
+            answer = data.dup
+            data.clear
+            STEPS << -> { super(answer) }
+            KEYBOARD.write('x')
+          end
+        end)
+        IO.singleton_class.prepend(Module.new do
+          def select(reads, *)
+            ready = super
+            if STEPS.size == 1 && Thread.current.name == 'notcurses-relay'
+              STEPS << :key_seen
+              STEPS.first.call
+              sleep 0.001 while super([reads.first], nil, nil, 0)
+            end
+            ready
+          end
+        end)
+        late << -> { slave.winsize = [0, 0] }
+        begin
+          Notcurses::Context.new(**OPTS)
+        rescue Notcurses::InitError => e
+          puts "#{e.message[/\A\w+ returned NULL/]}, " \
+               "stdin O_NONBLOCK: #{STDIN.fcntl(Fcntl::F_GETFL).anybits?(File::NONBLOCK)}"
+        end
+        slave.winsize = [24, 80]
+        Notcurses::Context.open(**OPTS) { |nc| puts "then #{nc.render.dims.join('x')}" }
+      RUBY
+    end
+
     # A container can give the terminal its size after the start of the program
     it "waits for the size of a terminal that starts as 0x0" do
       expect_init(<<~RUBY, "24x80")

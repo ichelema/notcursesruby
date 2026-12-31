@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Coverage of Phase 1: each FFI function (397 attach_function and 248 inline
+# Coverage of Phase 1: each FFI function (398 attach_function and 248 inline
 # reimplementations) is called by the idiomatic wrapper or is excluded here,
 # with the reason.
 RSpec.describe "Coverage of the FFI functions" do
@@ -136,9 +136,9 @@ RSpec.describe "Coverage of the FFI functions" do
     expect(excluded.values - reasons.keys).to be_empty
   end
 
-  it "counts 645 functions, without duplicate names" do
-    expect(attached.size).to eq(397)
+  it "counts 646 functions, without duplicate names" do
+    expect(attached.size).to eq(398)
     expect(inline.size).to eq(248)
-    expect((attached + inline).uniq.size).to eq(645)
+    expect((attached + inline).uniq.size).to eq(646)
   end
 end
