@@ -6,6 +6,11 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Support for Ruby 4.1 (ICH-878). The gem could already be installed there, but it was not tested: now the CI runs the
+  whole suite on Ruby 4.1.0 too.
+
 ### Fixed
 
 - On Ruby 4.1 a job of `EventLoop#background` that leaves a thread alive no longer delays the jobs of all the loops
