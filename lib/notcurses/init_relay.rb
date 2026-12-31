@@ -40,10 +40,12 @@ module Notcurses
   # gone at the read, which must not wait (ICH-886). O_NONBLOCK belongs to the
   # open file, which stdin and stdout share, so the relay reads the terminal
   # from an open of its own ({#reopen_terminal}). If the terminal cannot be
-  # reopened, the shared flag is on during each read. Limit of that case: with
+  # reopened, the shared flag is on during each read. Limits of that case: with
   # Ruby threads that compute, the read gets the GVL back, and turns the flag
-  # off, up to 100 ms per thread later; a process that ends there, or that the
-  # kernel stops in the read (SIGTTIN), leaves the flag on.
+  # off, up to 100 ms per thread later. Until then a write that does not try
+  # again after EAGAIN (the stdio of C, another process) loses text if the
+  # terminal is full; and a process that ends there, or that the kernel stops in
+  # the read (SIGTTIN), leaves the flag on.
   #
   # The thread defers the interrupts for its whole life: a Thread#kill would
   # leave the init stuck or, after the init, the input. {#stop} stops it, and
