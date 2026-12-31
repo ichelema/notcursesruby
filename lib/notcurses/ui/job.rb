@@ -128,19 +128,15 @@ module Notcurses
         def settle(signal, id, port, message)
           return notify(signal, id) unless port
 
-          settled = false
-          begin
-            unless settled
-              Thread.handle_interrupt(Object => :never) do
-                settled = true
-                send_copy(port, message) unless stop_threads
-                notify(signal, id)
-              end
+          Thread.handle_interrupt(Object => :never) do
+            send_copy(port, message) unless stop_threads
+            notify(signal, id)
+            begin
+              # one exception at a time: Ruby looks at the rest of the queue only at the next handle_interrupt
+              Thread.handle_interrupt(Object => :immediate) { Thread.pass } while Thread.pending_interrupt?
+            rescue Exception # rubocop:disable Lint/RescueException -- any exception of a thread of the job
+              retry
             end
-            # one exception at a time: Ruby looks at the rest of the queue only at the next handle_interrupt
-            Thread.handle_interrupt(Object => :immediate) { Thread.pass } while Thread.pending_interrupt?
-          rescue Exception # rubocop:disable Lint/RescueException -- any exception of a thread of the job
-            retry
           end
         end
 
