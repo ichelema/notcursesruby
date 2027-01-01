@@ -6,8 +6,24 @@ All notable changes to notcursesruby. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Support for Ruby 4.1 (ICH-878). The gem could already be installed there, but it was not tested: now the CI runs the
+  whole suite on Ruby 4.1.0 too.
+
 ### Fixed
 
+- On Ruby 4.1 a job of `EventLoop#background` that leaves a thread alive no longer delays the jobs of all the loops
+  (ICH-878). There `Ractor#value` also waits for the threads of the Ractor: with a thread whose `ensure` takes 3 s, the
+  other jobs arrived after 3.0 s, now after 0.05 s. At its end the job stops the threads it has left, for example the
+  one of `Timeout.timeout`. If one is still alive after 0.1 s the result arrives as a copy: 200,000 Strings 142 to 204 ms
+  after the end of the job, instead of 7 to 10 ms without such a thread, and the copy stops the thread of the loop for 13
+  to 60 ms, instead of at most 21 ms. A result or an exception that cannot be copied, for example with a Proc inside,
+  then reaches `on_error:` as a `Notcurses::Error`. Ruby 3.1-4.0 do not wait for the threads, and nothing changes there.
+- A thread of a job of `EventLoop#background` that kills the one of the job right after the computation no longer stops
+  the delivery of all the jobs of the process, on every Ruby version (ICH-878). The delivery thread ended with an
+  `ArgumentError`; now such a job gives a `Notcurses::Error`. A job whose start takes more than 1 s, for example because
+  of a long `trap` handler, is now delivered within 10 ms after the start instead of 0.2 ms.
 - `Context.new` no longer stays stopped until Enter is pressed when keys arrive while the init fails late, for example
   because the terminal loses its size during the init (ICH-886). There notcurses discards the keys typed up to then, and
   the thread of the wrapper that was about to read them waited for other input: with a key every 200 µs, a program with

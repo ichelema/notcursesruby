@@ -1008,9 +1008,10 @@ RSpec.describe Notcurses::Direct do
 
             def initialize = @calls = {io_wait: 0, io_write: 0}
 
-            def io_write(io, buffer, _length, offset = 0)
+            # Ruby 4.1 passes (offset, length), the earlier versions (length, offset): here always the whole buffer
+            def io_write(io, buffer, *)
               @calls[:io_write] += 1
-              io.write_nonblock(buffer.get_string(offset))
+              io.write_nonblock(buffer.get_string)
             end
 
             def io_wait(_io, events, _timeout)
