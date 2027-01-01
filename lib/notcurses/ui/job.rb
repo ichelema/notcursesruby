@@ -222,28 +222,31 @@ module Notcurses
         end
 
         # Not only StandardError: a result with thousands of nested levels
-        # raises SystemStackError.
+        # raises SystemStackError. The error in place of an exception of the job
+        # has its text and its backtrace; a class of the job can redefine them,
+        # and if they raise or cannot be copied either, only the class is left.
+        # The text alone can always be copied: {settle} then writes the id.
         def send_copy(port, message)
           port.send(message)
         rescue Exception => e # rubocop:disable Lint/RescueException
-          port.send([:error, copy_error(*message, Util.class_name(e))])
+          text = copy_error_text(*message, Util.class_name(e))
+          begin
+            port.send([:error, copy_error(text, *message)])
+          rescue Exception # rubocop:disable Lint/RescueException
+            port.send([:error, Error.new(text)])
+          end
         end
 
-        # The error in place of a message that cannot be copied. For an exception
-        # of the job it has its text and its backtrace, which are Strings; if
-        # reading them raises (a class of the job can redefine message), only the
-        # class is left.
-        def copy_error(status, value, reason)
+        def copy_error_text(status, value, reason)
           what = (status == :ok) ? "result" : "exception"
-          text = "background: a thread left by the job does not stop, and the #{what} (#{Util.class_name(value)}) cannot " \
-                 "be copied to the loop (#{reason}): stop the threads of the job before it returns"
+          "background: a thread left by the job does not stop, and the #{what} (#{Util.class_name(value)}) cannot be " \
+            "copied to the loop (#{reason}): stop the threads of the job before it returns"
+        end
+
+        def copy_error(text, status, value)
           return Error.new(text) if status == :ok
 
-          begin
-            Error.new("#{text}; the exception was: #{value.message}").tap { |error| error.set_backtrace(value.backtrace) }
-          rescue Exception # rubocop:disable Lint/RescueException
-            Error.new(text)
-          end
+          Error.new("#{text}; the exception was: #{value.message}").tap { |error| error.set_backtrace(value.backtrace) }
         end
 
         # The write end of the notification pipe, under @lock. The pipe and the

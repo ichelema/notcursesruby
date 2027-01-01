@@ -482,6 +482,20 @@ RSpec.describe Notcurses::UI::Job, "body of the Ractor" do
       expect(ids(1)).to eq([5])
     end
 
+    # Targeted review of PR #125: a class that redefines backtrace with objects that cannot be copied. The second send
+    # raised, and the job never delivered.
+    it "an exception whose text or backtrace cannot be read or copied gives an error with the class alone" do
+      list([thread_class.new(Float::INFINITY)])
+      invalid = Class.new(StandardError) { def backtrace = 42 }
+      cases = [[KeyError, TypeError.new("no"), TypeError.new("no backtrace")], [invalid, TypeError.new("no")]]
+      cases.each do |klass, *errors|
+        run(port = port_class.new(*errors), BackgroundSpecJobs::Fail, klass)
+        status, error = port.messages.fetch(0)
+        expect([status, error.message, error.backtrace]).to match([:error, /before it returns\z/, nil])
+      end
+      expect(ids(2)).to eq([5, 5])
+    end
+
     it "discards the exceptions that a thread raises here while it stops, and writes the id once" do
       job = Thread.current
       raiser = -> { Thread.new { job.raise("late") }.join } # rubocop:disable ThreadSafety/NewThread -- Thread#raise from another thread
