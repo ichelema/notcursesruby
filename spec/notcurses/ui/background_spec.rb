@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "timeout"
 require_relative "../../support/nc_helpers"
 
 # Jobs of the specs: modules, because a job must be shareable between Ractors.
@@ -624,6 +625,23 @@ RSpec.describe Notcurses::UI::Job, "final value" do
     now = Notcurses::Util.monotonic
     pause = ->(*deadlines) { described_class.send(:pause, deadlines.each_with_index.to_h { |at, id| [id, at] }) }
     expect([pause.call(now + 60), pause.call(now - 1, now + 60), pause.call(now - 1, now - 2)]).to eq([0.0002, 0.0002, 0.01])
+  end
+
+  it "the delivery thread waits for pause between two looks, and a new id wakes it at once" do
+    reader, writer = IO.pipe
+    looks = Queue.new
+    allow(described_class).to receive(:pause).and_return(30)
+    allow(described_class).to receive(:deliver_ready) { |id, _deadline| (looks << id) && false }
+    thread = Thread.new { described_class.send(:dispatch, reader) } # rubocop:disable ThreadSafety/NewThread -- the delivery thread
+    writer.write([7].pack("Q"))
+    expect(Timeout.timeout(5) { looks.pop }).to eq(7)
+    sleep 0.1
+    expect(looks).to be_empty
+    writer.write([8].pack("Q"))
+    expect(Timeout.timeout(5) { [looks.pop, looks.pop] }).to eq([7, 8])
+  ensure
+    thread&.kill&.join
+    [reader, writer].each { |io| io&.close }
   end
 
   # Review of PR #125: a thread of the job killed the one of the Ractor after the job, the final value was nil, and the
