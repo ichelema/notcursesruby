@@ -625,7 +625,12 @@ module Notcurses
       # a NoMethodError (for the exception of Ruby 4.1 see the threads of a job,
       # below). Without on_error:, and for the other exceptions, it propagates
       # out of {#run} like the exception of a handler. An exception of the block
-      # or of on_error: propagates out of {#run}.
+      # or of on_error: propagates out of {#run}. If a thread of the job kills
+      # the one of the job (+Thread#kill+) right after the computation, the
+      # result can be lost, and a {Notcurses::Error} arrives in its place: on
+      # Ruby 4.1 when the threads of the job stop within 0.1 s (if one does not,
+      # the result arrives as a copy), on the earlier versions only if the kill
+      # comes before the Ractor has ended.
       #
       # The cancellation. After {Job#cancel} neither the block nor on_error: is
       # called, even if the result is already in the queue. The computation
@@ -663,11 +668,9 @@ module Notcurses
       # and an exception of the copy as it is; because of a Ruby defect the copy
       # of a Hash can lose keys, if they refer back to the Hash and define
       # +hash+ on their content. A job that stops its threads and waits for them
-      # (+thread.kill.join+) before it returns has no copy. A job whose thread is
-      # killed by one of these threads gives a {Notcurses::Error} too. A job that
-      # leaves a Fiber scheduler open delivers when the scheduler has closed, and
-      # never if it does not close. The other jobs do not wait in any of these
-      # cases.
+      # (+thread.kill.join+) before it returns has no copy. A job that leaves a
+      # Fiber scheduler open delivers when the scheduler has closed, and never if
+      # it does not close. The other jobs do not wait in any of these cases.
       #
       # Limit of Ruby 3.3 and 3.4. With many jobs at work, a Ractor wait of the
       # application (+take+, +value+, +Ractor.select+, +Ractor.receive+) can

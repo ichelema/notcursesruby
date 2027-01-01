@@ -1308,6 +1308,19 @@ RSpec.describe Notcurses::UI::Job, "with a thread left alive by the job" do
     expect(time).to be < 1.6
   end
 
+  it "a thread that kills the one of the job and then does not stop does not lose the result, on every version" do
+    definitions = <<~RUBY
+      module KillSlow
+        def self.call
+          job = Thread.current
+          leave_thread { job.kill }
+          :done
+        end
+      end
+    RUBY
+    expect(deliveries(definitions, "kill" => "KillSlow")).to include("kill" => [":done", be < 1.6])
+  end
+
   it "a result that cannot be copied becomes an error on Ruby 4.1, and arrives as it is on the earlier versions" do
     definitions = <<~RUBY
       module ProcAndThread
