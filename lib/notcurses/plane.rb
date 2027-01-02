@@ -3980,7 +3980,7 @@ module Notcurses
       realign = nil # address, looked up once: each lookup costs more than the rest of the loop
       each_child(ptr) do |child|
         fn = FFI.ncplane_resizecb(child)
-        next if fn.null? || fn == (realign ||= Plane.native_function("ncplane_resize_realign"))
+        next if fn.null? || fn == (realign ||= Plane.native_function(NATIVE_RESIZE_CALLBACKS.fetch(:realign)))
         return nil if fn == @context.foreign_resize_function || @context.tracked_plane(child.address)&.own_resize_function?(fn)
 
         return child
