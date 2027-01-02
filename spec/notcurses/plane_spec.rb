@@ -2835,6 +2835,53 @@ RSpec.describe Notcurses::Plane do
             expect([calls, callback_of(child), nc.replaced_callbacks]).to eq([1, callback, {}])
           end
         end
+
+        it "a handler that removes the callback inside the function of the wrapper: the callback does not run any more" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            calls = 0
+            raw_callback(child) { |_| (calls += 1) && 0 }
+            handler_before(:ncplane_parent) { child.set_resize_callback(callback: nil) }.enable { p.resize(5, 6) }
+            expect([calls, child.resize_callback, rows_of(p)]).to eq([0, nil, visible + ["......"]])
+          end
+        end
+
+        # The wrapper read the callback twice, and called the NULL that the handler had left between the two reads.
+        it "a handler that removes the callback at any point of the resize does not crash the process (before: SIGSEGV)" do
+          script = <<~'RUBY'
+            require 'notcurses'
+            Process.setrlimit(:CORE, 0)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              callback = FFI::Function.new(:int, [:pointer]) { |_| 0 }
+              point = 0
+              fired = true
+              while fired
+                point += 1
+                fired = false
+                pl = nc.stdplane.create_child(rows: 4, cols: 6, vscroll: true)
+                %w[aaaaaa bbbbbb cccccc dddddd].each_with_index { |line, y| pl.putstr(line, y: y, x: 0) }
+                pl.putstr("\neeeeee")
+                child = pl.create_child(rows: 1, cols: 1)
+                Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+                seen = 0
+                trace = TracePoint.new(:c_return) do |tp|
+                  next if fired || !tp.path.end_with?('notcurses/plane.rb') || (seen += 1) < point
+
+                  fired = true
+                  child.set_resize_callback(callback: nil)
+                end
+                trace.enable { pl.resize(5, 6) }
+                rows = Array.new(4) { |y| pl.contents(y: y, rows: 1) }
+                abort "point #{point}: #{rows}" unless rows == %w[bbbbbb cccccc dddddd eeeeee]
+                pl.family_destroy
+              end
+              abort "only #{point} points" if point < 100
+            end
+            puts 'ok'
+          RUBY
+          expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+        end
       end
 
       # A trap handler (here a TracePoint right before the first C resize) that resizes another plane runs the resize

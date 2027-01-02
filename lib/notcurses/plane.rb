@@ -699,21 +699,24 @@ module Notcurses
     # C → Ruby function that takes the place of a resize callback that the
     # wrapper has not set, for a single call (before_foreign_callback, ICH-841):
     # it puts that callback back, runs Context#base_restores as
-    # {ruby_resize_function} does, and then calls it. The call is outside
-    # Util.guard: an exception of the callback goes through the C function as
-    # without the wrapper. An exception that arrives earlier, from a trap
-    # handler, stays in the context and the C code gets -1.
+    # {ruby_resize_function} does, and then calls the callback that the plane
+    # has at that point, as the C code does: a trap handler can have changed or
+    # removed it. The call is outside Util.guard: an exception of the callback
+    # goes through the C function as without the wrapper. An exception that
+    # arrives earlier, from a trap handler, stays in the context and the C code
+    # gets -1.
     # @api private
     # @return [::FFI::Function]
     def self.foreign_resize_function(context)
       ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
         callback = nil
         rc = Util.guard(context.callback_errors, -1) do
-          callback = put_back_callback(context, plane_ptr)
+          put_back_callback(context, plane_ptr)
           run_base_restores(context, plane_ptr)
+          callback = FFI.ncplane_resizecb(plane_ptr)
           0
         end
-        (callback && rc.zero?) ? ::FFI::Function.new(:int, [:pointer], callback).call(plane_ptr) : rc
+        (rc.zero? && !callback.null?) ? ::FFI::Function.new(:int, [:pointer], callback).call(plane_ptr) : rc
       end
     end
 
@@ -722,7 +725,6 @@ module Notcurses
     # one in the meantime. The entry goes away last: if an exception stops this
     # method halfway, the function still finds the callback.
     # @api private
-    # @return [::FFI::Pointer, nil] the callback
     def self.put_back_callback(context, plane_ptr)
       callback = context.replaced_callbacks[plane_ptr.address]
       FFI.ncplane_set_resizecb(plane_ptr, callback) if FFI.ncplane_resizecb(plane_ptr) == context.foreign_resize_function
@@ -3956,12 +3958,13 @@ module Notcurses
     # (ICH-841). One child is enough, because the C code calls the children in the order of the list
     # (notcurses.c:807-815) and the restores run once. With the callbacks of the wrapper alone nothing changes.
     def before_foreign_callback(ptr)
-      child = foreign_callback_child(ptr)
+      child, callback = foreign_callback(ptr)
       return yield if child.nil?
 
       begin
-        @context.replaced_callbacks[child.address] = FFI.ncplane_resizecb(child)
-        FFI.ncplane_set_resizecb(child, @context.foreign_resize_function)
+        @context.replaced_callbacks[child.address] = callback
+        # a trap handler can have changed or removed the callback after foreign_callback: its change stays
+        FFI.ncplane_set_resizecb(child, @context.foreign_resize_function) if FFI.ncplane_resizecb(child) == callback
         yield
       ensure
         # The entry is still there if the C code has not called the function, because the resize has failed. The child is
@@ -3976,14 +3979,15 @@ module Notcurses
     # First child of ptr with a resize callback that the wrapper has not set; nil if there is none, or if a Ruby
     # callback of the wrapper, which runs Context#base_restores by itself, comes before it. ncplane_resize_realign does
     # not count: it only moves the child. ncplane_resize_maximize does: it calls the callbacks of the grandchildren.
-    def foreign_callback_child(ptr)
+    # @return [Array(::FFI::Pointer, ::FFI::Pointer), nil] the child and its callback
+    def foreign_callback(ptr)
       realign = nil # address, looked up once: each lookup costs more than the rest of the loop
       each_child(ptr) do |child|
         fn = FFI.ncplane_resizecb(child)
         next if fn.null? || fn == (realign ||= Plane.native_function(NATIVE_RESIZE_CALLBACKS.fetch(:realign)))
         return nil if fn == @context.foreign_resize_function || @context.tracked_plane(child.address)&.own_resize_function?(fn)
 
-        return child
+        return [child, fn]
       end
       nil
     end
