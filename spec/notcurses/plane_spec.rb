@@ -2232,6 +2232,17 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Like scrolled, but the plane has margins and the parent is already larger: resize_marginalized makes it 5x6.
+      def scrolled_with_margins
+        with_parent(rows: 6, cols: 8) do |parent|
+          p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
+          texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+          p.putstr("\n#{texts[4]}")
+          parent.resize(7, 8)
+          yield p
+        end
+      end
+
       it "duplicate copies the rows in their order, and the copy scrolls like the plane (before: last row at the top)" do
         scrolled do |p|
           p.duplicate do |copy|
@@ -2569,20 +2580,14 @@ RSpec.describe Notcurses::Plane do
         end
 
         it "resize_marginalized does its work and raises the exception of the callback (before: a false PlaneError)" do
-          with_parent(rows: 6, cols: 8) do |parent|
-            p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
-            texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
-            p.putstr("\n#{texts[4]}")
-            child = p.create_child(rows: 1, cols: 1)
-            parent.resize(7, 8)
-            child.set_resize_callback(callback: put_back(p))
+          scrolled_with_margins do |p|
+            p.create_child(rows: 1, cols: 1, resize: put_back(p))
             expect { p.resize_marginalized }.to raise_error(ArgumentError, "from the callback")
             expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
           end
         end
 
-        # The wrapper does not see the first callback, set with the FFI layer. The Ruby callback of the other child,
-        # which runs after it, shows that the C function has applied the resize.
+        # The callback set with the FFI layer runs first, the Ruby one of the other child after it.
         it "a callback set with Notcurses::FFI does it and a Ruby one raises: resize does its work and raises that exception" do
           scrolled do |p|
             p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
@@ -2667,8 +2672,6 @@ RSpec.describe Notcurses::Plane do
 
         def callback_of(child) = Notcurses::FFI.ncplane_resizecb(child.to_ptr)
 
-        def first_rows(plane) = Array.new(4) { |y| plane.contents(y: y, rows: 1) }
-
         sizes = {"its previous size" => [4, 6], "another size" => [4, 9]}
 
         # want nil: the size of the pile for resize_maximize, the one that the callback has given for autogrow=
@@ -2684,7 +2687,7 @@ RSpec.describe Notcurses::Plane do
                 child = p.create_child(rows: 1, cols: 1)
                 callback = resize_once(child, p, size)
                 call.call(p)
-                expect(first_rows(p)).to eq(visible)
+                expect(Array.new(4) { |y| p.contents(y: y, rows: 1) }).to eq(visible)
                 expect(p.dims).to eq(want || ((name == "autogrow=") ? size : nc.dims))
                 expect(callback_of(child)).to eq(callback)
               end
@@ -2694,13 +2697,8 @@ RSpec.describe Notcurses::Plane do
 
         sizes.each do |title, size|
           it "resize_marginalized keeps the order of the rows if the callback gives the plane #{title}" do
-            with_parent(rows: 6, cols: 8) do |parent|
-              p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
-              texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
-              p.putstr("\n#{texts[4]}")
-              child = p.create_child(rows: 1, cols: 1)
-              parent.resize(7, 8)
-              resize_once(child, p, size)
+            scrolled_with_margins do |p|
+              resize_once(p.create_child(rows: 1, cols: 1), p, size)
               p.resize_marginalized
               expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
             end
