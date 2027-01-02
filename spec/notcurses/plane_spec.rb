@@ -2882,6 +2882,17 @@ RSpec.describe Notcurses::Plane do
           RUBY
           expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
         end
+
+        it "a handler cannot move a plane inside the function of the wrapper, as inside a Ruby callback" do
+          scrolled do |p|
+            other = p.create_child(rows: 2, cols: 2)
+            child = p.create_child(rows: 1, cols: 1)
+            callback = raw_callback(child) { |_| 0 }
+            handler = handler_before(:ncplane_parent) { child.reparent(other) }
+            expect { handler.enable { p.resize(5, 6) } }.to raise_error(Notcurses::PlaneError, /Plane#reparent is not allowed/)
+            expect([child.parent, callback_of(child), rows_of(p)]).to eq([p, callback, visible + ["......"]])
+          end
+        end
       end
 
       # A trap handler (here a TracePoint right before the first C resize) that resizes another plane runs the resize

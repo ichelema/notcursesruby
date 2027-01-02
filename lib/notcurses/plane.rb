@@ -58,10 +58,11 @@ module Notcurses
   # straightens the rows, puts the callback back and calls it. Until then
   # {#resize_callback} of that child returns the function, and a +trap+ handler
   # that changes the children of the plane, or their callbacks, can lose its
-  # change or leave the rows out of order. During a rotation ({#rotate_cw},
-  # {#rotate_ccw}) a callback set with {Notcurses::FFI} must not give the plane
-  # another size: the check of the wrapper does not stop it, and the C code can
-  # write past the framebuffer.
+  # change or leave the rows out of order. The function counts as a callback: a
+  # handler that runs inside it cannot destroy or reparent planes. During a
+  # rotation ({#rotate_cw}, {#rotate_ccw}) a callback set with {Notcurses::FFI}
+  # must not give the plane another size: the check of the wrapper does not stop
+  # it, and the C code can write past the framebuffer.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
@@ -701,8 +702,8 @@ module Notcurses
     # it puts that callback back, runs Context#base_restores as
     # {ruby_resize_function} does, and then calls the callback that the plane
     # has at that point, as the C code does: a trap handler can have changed or
-    # removed it. The call is outside Util.guard: an exception of the callback
-    # goes through the C function as without the wrapper. An exception that
+    # removed it. The call is outside Util.guard and callback_scope: an exception
+    # of the callback goes through the C function as without the wrapper. An exception that
     # arrives earlier, from a trap handler, stays in the context and the C code
     # gets -1.
     # @api private
@@ -711,9 +712,11 @@ module Notcurses
       ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
         callback = nil
         rc = Util.guard(context.callback_errors, -1) do
-          put_back_callback(context, plane_ptr)
-          run_base_restores(context, plane_ptr)
-          callback = FFI.ncplane_resizecb(plane_ptr)
+          context.callback_scope do
+            put_back_callback(context, plane_ptr)
+            run_base_restores(context, plane_ptr)
+            callback = FFI.ncplane_resizecb(plane_ptr)
+          end
           0
         end
         (rc.zero? && !callback.null?) ? ::FFI::Function.new(:int, [:pointer], callback).call(plane_ptr) : rc
