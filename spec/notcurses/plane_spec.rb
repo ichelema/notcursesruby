@@ -2855,6 +2855,23 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
+        it "a handler that removes the callback right after the wrapper has read it: the change of the handler stays" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            calls = 0
+            raw_callback(child) { |_| (calls += 1) && 0 }
+            done = false
+            handler = TracePoint.new(:c_return) do |tp|
+              next if done || tp.method_id != :ncplane_resizecb
+
+              done = true
+              child.set_resize_callback(callback: nil)
+            end
+            handler.enable { p.resize(5, 6) }
+            expect([done, calls, child.resize_callback, rows_of(p)]).to eq([true, 0, nil, visible + ["......"]])
+          end
+        end
+
         it "a handler that removes the callback inside the function of the wrapper: the callback does not run any more" do
           scrolled do |p|
             child = p.create_child(rows: 1, cols: 1)
@@ -2910,6 +2927,33 @@ RSpec.describe Notcurses::Plane do
             handler = handler_before(:ncplane_parent) { child.reparent(other) }
             expect { handler.enable { p.resize(5, 6) } }.to raise_error(Notcurses::PlaneError, /Plane#reparent is not allowed/)
             expect([child.parent, callback_of(child), rows_of(p)]).to eq([p, callback, visible + ["......"]])
+          end
+        end
+
+        it "resize_region in two steps, after a scroll, keeps the order of the rows if the callback resizes the plane" do
+          scrolled do |p|
+            resize_once(p.create_child(rows: 1, cols: 1), p, [4, 6])
+            p.resize_region(rows: 4, cols: 4, keep_x: 2, keep_rows: 4, keep_cols: 4)
+            expect(rows_of(p)).to eq(%w[bbbb cccc dddd eeee])
+          end
+        end
+
+        lines = %w[abcdefgh ijklmnop qrstuvwx]
+        {"first" => 1, "second" => 2}.each do |step, number|
+          it "a scroll done by the callback in the #{step} of the two steps of resize_region loses no rows" do
+            with_parent(rows: 3, cols: 8, vscroll: true) do |p|
+              lines.each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+              calls = 0
+              raw_callback(p.create_child(rows: 1, cols: 1)) do |_|
+                if (calls += 1) == number
+                  Notcurses::FFI.ncplane_cursor_move_yx(p.to_ptr, p.dims[0] - 1, 0)
+                  Notcurses::FFI.ncplane_scrollup(p.to_ptr, 1)
+                end
+                0
+              end
+              p.resize_region(rows: 3, cols: 6, keep_x: 2, keep_rows: 3, keep_cols: 6)
+              expect([calls, rows_of(p)]).to eq([2, %w[klmnop stuvwx ......]])
+            end
           end
         end
       end
