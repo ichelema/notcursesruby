@@ -49,20 +49,19 @@ module Notcurses
   # fails (out of memory), the plane is left with one extra column and the
   # method raises PlaneError.
   #
-  # Resize callbacks set with {Notcurses::FFI}. The wrapper does not see a
-  # callback that +ncplane_set_resizecb+ sets directly on a child. When a
-  # method does more than one C resize (on a plane that has scrolled, and in
-  # {#resize_region} with keep_x > 0), it can take an applied resize for a
-  # failed one, if that callback resizes the plane, to its previous size or to
-  # another one, and that callback or the one of another child then fails. The
-  # method then stops and raises PlaneError, or the exception of the Ruby
-  # callback that has failed (for example of a grandchild): the plane keeps the
-  # size that the callback has given it, and {#resize_region} can leave it too
-  # high by the extra rows. This does not happen if a child of the plane has a
-  # callback set with resize: or {#set_resize_callback}, except :realign, which
-  # is a C function. During a rotation ({#rotate_cw}, {#rotate_ccw}) a callback
-  # set with {Notcurses::FFI} must not give the plane another size: the check of
-  # the wrapper does not stop it, and the C code can write past the framebuffer.
+  # Resize callbacks set with {Notcurses::FFI}. A callback that
+  # +ncplane_set_resizecb+ sets directly on a child also sees the rows in the
+  # visible order, and can resize the plane or make it scroll. When a method
+  # does more than one C resize (on a plane that has scrolled, and in
+  # {#resize_region} with keep_x > 0), during each of them the wrapper replaces
+  # the callback of the first of these children with a function of its own, which
+  # straightens the rows, puts the callback back and calls it. Until then
+  # {#resize_callback} of that child returns the function, and a +trap+ handler
+  # that changes the children of the plane, or their callbacks, can lose its
+  # change or leave the rows out of order. During a rotation ({#rotate_cw},
+  # {#rotate_ccw}) a callback set with {Notcurses::FFI} must not give the plane
+  # another size: the check of the wrapper does not stop it, and the C code can
+  # write past the framebuffer.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
@@ -681,14 +680,53 @@ module Notcurses
       ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
         Util.guard(box, -1) do
           context.callback_scope do
-            parent = FFI.ncplane_parent(plane_ptr)
-            resized = parent.address unless parent == plane_ptr
-            context.base_restores.each { |restore| restore.call(resized) }
+            run_base_restores(context, plane_ptr)
             callable.call(context.plane_for(plane_ptr))
           end
           0
         end
       end
+    end
+
+    # Runs Context#base_restores in the resize callback of plane_ptr.
+    # @api private
+    def self.run_base_restores(context, plane_ptr)
+      parent = FFI.ncplane_parent(plane_ptr)
+      resized = parent.address unless parent == plane_ptr
+      context.base_restores.each { |restore| restore.call(resized) }
+    end
+
+    # C → Ruby function that takes the place of a resize callback that the
+    # wrapper has not set, for a single call (before_foreign_callback, ICH-841):
+    # it puts that callback back, runs Context#base_restores as
+    # {ruby_resize_function} does, and then calls it. The call is outside
+    # Util.guard: an exception of the callback goes through the C function as
+    # without the wrapper. An exception that arrives earlier, from a trap
+    # handler, stays in the context and the C code gets -1.
+    # @api private
+    # @return [::FFI::Function]
+    def self.foreign_resize_function(context)
+      ::FFI::Function.new(:int, [:pointer]) do |plane_ptr|
+        callback = nil
+        rc = Util.guard(context.callback_errors, -1) do
+          callback = put_back_callback(context, plane_ptr)
+          run_base_restores(context, plane_ptr)
+          0
+        end
+        (callback && rc.zero?) ? ::FFI::Function.new(:int, [:pointer], callback).call(plane_ptr) : rc
+      end
+    end
+
+    # Puts the callback of plane_ptr back in the place of
+    # {Context#foreign_resize_function}, unless a trap handler has set another
+    # one in the meantime. The entry goes away last: if an exception stops this
+    # method halfway, the function still finds the callback.
+    # @api private
+    # @return [::FFI::Pointer, nil] the callback
+    def self.put_back_callback(context, plane_ptr)
+      callback = context.replaced_callbacks[plane_ptr.address]
+      FFI.ncplane_set_resizecb(plane_ptr, callback) if FFI.ncplane_resizecb(plane_ptr) == context.foreign_resize_function
+      context.replaced_callbacks.delete(plane_ptr.address)
     end
 
     # Address of a function exported by libnotcurses-core.
@@ -3833,9 +3871,6 @@ module Notcurses
       end
     end
 
-    # true if fn is the Ruby trampoline that the wrapper has set on this plane.
-    def own_resize_function?(fn) = !@resize_fn.nil? && @resize_fn.address == fn.address
-
     # Symbol of the native callback with the address of fn, or nil.
     def native_resize_symbol(fn)
       NATIVE_RESIZE_CALLBACKS.each { |sym, name| return sym if Plane.native_function(name).address == fn.address }
@@ -3893,10 +3928,9 @@ module Notcurses
     # framebuffer is allocated before the old one is freed (notcurses.c:919, 1008; no caller with early keeps the full
     # width from row 0 with the same columns, so the C code never takes the realloc branch of notcurses.c:902-917). It
     # is the same if a trap handler has resized the other plane before the C call. Without the private fields a failure
-    # cannot be told from the -1 of a native callback, and the resize counts as applied.
-    # Known limit: a callback set with Notcurses::FFI does not go through ruby_resize_function. If it resizes the plane,
-    # glibc gives the old address back and no Ruby callback of a child starts, only a return value of 0 shows that the
-    # resize is applied.
+    # cannot be told from the -1 of a native callback, and the resize counts as applied. A callback set with
+    # Notcurses::FFI does not go through ruby_resize_function: before_foreign_callback runs the same steps before it
+    # (ICH-841).
     # @return [Array(Integer, Boolean)] the return value of the block and whether the C function has applied the resize
     def rewriting_rows(ptr, early: false)
       st = internals(ptr)
@@ -3909,11 +3943,60 @@ module Notcurses
         applied = true
       end
       @context.base_restores << zero if early
-      rc = yield
+      rc = early ? before_foreign_callback(ptr) { yield } : yield
       zero.call(rc.zero? ? ptr.address : nil)
       [rc, applied]
     ensure
       @context.base_restores.delete(zero)
+    end
+
+    # Runs the block, a C resize of ptr, so that Context#base_restores runs also before the resize callbacks of the
+    # children that the wrapper has not set (ncplane_set_resizecb of Notcurses::FFI, or a widget): during the block the
+    # first child with such a callback has Context#foreign_resize_function in its place, which puts it back and calls it
+    # (ICH-841). One child is enough, because the C code calls the children in the order of the list
+    # (notcurses.c:807-815) and the restores run once. With the callbacks of the wrapper alone nothing changes.
+    def before_foreign_callback(ptr)
+      child = foreign_callback_child(ptr)
+      return yield if child.nil?
+
+      begin
+        @context.replaced_callbacks[child.address] = FFI.ncplane_resizecb(child)
+        FFI.ncplane_set_resizecb(child, @context.foreign_resize_function)
+        yield
+      ensure
+        # The entry is still there if the C code has not called the function, because the resize has failed. The child is
+        # looked up again, because a trap handler can have destroyed it with the FFI layer or moved it to another plane.
+        # If it has moved, the function stays on it with its entry and puts the callback back at the next resize
+        if @context.replaced_callbacks.key?(child.address) && !closed? && enum_for(:each_child, ptr).include?(child)
+          Plane.put_back_callback(@context, child)
+        end
+      end
+    end
+
+    # First child of ptr with a resize callback that the wrapper has not set; nil if there is none, or if a Ruby
+    # callback of the wrapper, which runs Context#base_restores by itself, comes before it. ncplane_resize_realign does
+    # not count: it only moves the child. ncplane_resize_maximize does: it calls the callbacks of the grandchildren.
+    def foreign_callback_child(ptr)
+      realign = nil # address, looked up once: each lookup costs more than the rest of the loop
+      each_child(ptr) do |child|
+        fn = FFI.ncplane_resizecb(child)
+        next if fn.null? || fn == (realign ||= Plane.native_function("ncplane_resize_realign"))
+        return nil if fn == @context.foreign_resize_function || @context.tracked_plane(child.address)&.own_resize_function?(fn)
+
+        return child
+      end
+      nil
+    end
+
+    # Yields the children of ptr in the order of the list of the C code (notcurses.c:647-651, 809); none without the
+    # private fields.
+    # @yieldparam child [::FFI::Pointer]
+    def each_child(ptr)
+      child = internals(ptr)&.[](:blist)
+      until child.nil? || child.null?
+        yield child
+        child = Internals.new(child)[:bnext]
+      end
     end
 
     # Puts the rows of ptr back in physical order after a scroll (logrow other than 0), before a resize or before the
@@ -5884,6 +5967,9 @@ module Notcurses
     def hash = [Plane, address].hash
 
     protected
+
+    # true if fn is the Ruby trampoline that the wrapper has set on this plane.
+    def own_resize_function?(fn) = !@resize_fn.nil? && @resize_fn.address == fn.address
 
     # @return [Integer] generation of the context when the wrapper was created
     attr_reader :born
