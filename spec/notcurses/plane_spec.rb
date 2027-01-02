@@ -2232,6 +2232,17 @@ RSpec.describe Notcurses::Plane do
         end
       end
 
+      # Like scrolled, but the plane has margins and the parent is already larger: resize_marginalized makes it 5x6.
+      def scrolled_with_margins
+        with_parent(rows: 6, cols: 8) do |parent|
+          p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
+          texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+          p.putstr("\n#{texts[4]}")
+          parent.resize(7, 8)
+          yield p
+        end
+      end
+
       it "duplicate copies the rows in their order, and the copy scrolls like the plane (before: last row at the top)" do
         scrolled do |p|
           p.duplicate do |copy|
@@ -2569,20 +2580,14 @@ RSpec.describe Notcurses::Plane do
         end
 
         it "resize_marginalized does its work and raises the exception of the callback (before: a false PlaneError)" do
-          with_parent(rows: 6, cols: 8) do |parent|
-            p = parent.create_child(margins: [1, 1, 1, 1], vscroll: true)
-            texts.first(4).each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
-            p.putstr("\n#{texts[4]}")
-            child = p.create_child(rows: 1, cols: 1)
-            parent.resize(7, 8)
-            child.set_resize_callback(callback: put_back(p))
+          scrolled_with_margins do |p|
+            p.create_child(rows: 1, cols: 1, resize: put_back(p))
             expect { p.resize_marginalized }.to raise_error(ArgumentError, "from the callback")
             expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
           end
         end
 
-        # The wrapper does not see the first callback, set with the FFI layer. The Ruby callback of the other child,
-        # which runs after it, shows that the C function has applied the resize.
+        # The callback set with the FFI layer runs first, the Ruby one of the other child after it.
         it "a callback set with Notcurses::FFI does it and a Ruby one raises: resize does its work and raises that exception" do
           scrolled do |p|
             p.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
@@ -2603,9 +2608,8 @@ RSpec.describe Notcurses::Plane do
           end
         end
 
-        # No child of the plane has a Ruby callback: the wrapper takes the applied resize for a failed one (limit in the
-        # YARD of Plane), but the exception must not stay pending until a later call.
-        it "a callback set with Notcurses::FFI does it and the one of a grandchild raises: that exception comes out at once" do
+        # No child of the plane has a Ruby callback: before ICH-841 the wrapper took the applied resize for a failed one.
+        it "a callback set with Notcurses::FFI does it and the one of a grandchild raises: resize does its work and raises it" do
           scrolled do |p|
             child = p.create_child(rows: 1, cols: 1)
             child.create_child(rows: 1, cols: 1, resize: ->(_) { raise ArgumentError, "from the callback" })
@@ -2621,7 +2625,7 @@ RSpec.describe Notcurses::Plane do
             end
             Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
             expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
-            expect([done, nc.callback_errors]).to eq([true, []])
+            expect([done, p.dims, nc.callback_errors]).to eq([true, [5, 6], []])
           end
         end
 
@@ -2636,6 +2640,320 @@ RSpec.describe Notcurses::Plane do
             expect { p.resize(5, 6) }.to raise_error(ArgumentError, "from the callback")
             expect(sizes.first(3)).to eq([[4, 7], [4, 6], [4, 7]])
             expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+          end
+        end
+      end
+
+      # A callback set with the FFI layer does not go through the Ruby trampoline of the wrapper: it ran with the logrow of
+      # before the resize, and a resize of the plane done by the callback put the rows out of order.
+      context "when a child has a resize callback set with Notcurses::FFI (ICH-841)" do
+        let(:raw_callbacks) { [] } # keeps them alive until the end of the example
+
+        # Sets the block as the resize callback of child with the raw function.
+        # @return [::FFI::Function]
+        def raw_callback(child, &block)
+          raw_callbacks << ::FFI::Function.new(:int, [:pointer], &block)
+          Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, raw_callbacks.last)
+          raw_callbacks.last
+        end
+
+        # Raw callback on child that resizes plane only once, and returns rc.
+        def resize_once(child, plane, size, rc: 0)
+          done = false
+          raw_callback(child) do |_|
+            unless done
+              done = true
+              yield if block_given?
+              Notcurses::FFI.ncplane_resize_simple(plane.to_ptr, *size)
+            end
+            rc
+          end
+        end
+
+        def callback_of(child) = Notcurses::FFI.ncplane_resizecb(child.to_ptr)
+
+        sizes = {"its previous size" => [4, 6], "another size" => [4, 9]}
+
+        # want nil: the size of the pile for resize_maximize, the one that the callback has given for autogrow=
+        {
+          "resize" => [->(p) { p.resize(5, 6) }, [5, 6]],
+          "resize_region" => [->(p) { p.resize_region(rows: 5, cols: 6, keep_rows: 4, keep_cols: 6) }, [5, 6]],
+          "resize_maximize" => [->(p) { p.resize_maximize }, nil],
+          "autogrow=" => [->(p) { p.autogrow = true }, nil]
+        }.each do |name, (call, want)|
+          sizes.each do |title, size|
+            it "#{name} keeps the order of the rows if the callback gives the plane #{title} (before: last row first)" do
+              scrolled do |p|
+                child = p.create_child(rows: 1, cols: 1)
+                callback = resize_once(child, p, size)
+                call.call(p)
+                expect(Array.new(4) { |y| p.contents(y: y, rows: 1) }).to eq(visible)
+                expect(p.dims).to eq(want || ((name == "autogrow=") ? size : nc.dims))
+                expect(callback_of(child)).to eq(callback)
+              end
+            end
+          end
+        end
+
+        sizes.each do |title, size|
+          it "resize_marginalized keeps the order of the rows if the callback gives the plane #{title}" do
+            scrolled_with_margins do |p|
+              resize_once(p.create_child(rows: 1, cols: 1), p, size)
+              p.resize_marginalized
+              expect([p.dims, p.yx, rows_of(p)]).to eq([[5, 6], [1, 1], visible + ["......"]])
+            end
+          end
+        end
+
+        it "the callback runs once for each C resize and sees the rows straight (before: rotated in the first one)" do
+          scrolled do |p|
+            seen = []
+            raw_callback(p.create_child(rows: 1, cols: 1)) do |_|
+              seen << [p.dims, p.contents(y: 0, rows: 1, cols: 6)]
+              0
+            end
+            p.resize(5, 6)
+            expect(seen).to eq([[[4, 7], "bbbbbb"], [[4, 6], "bbbbbb"], [[5, 6], "bbbbbb"]])
+          end
+        end
+
+        {"first" => [4, 7], "second" => [4, 6]}.each do |pass, size|
+          it "a scroll done by the callback in the #{pass} of the two resizes loses no rows" do
+            scrolled do |p|
+              done = false
+              raw_callback(p.create_child(rows: 1, cols: 1)) do |_|
+                if !done && p.dims == size
+                  done = true
+                  Notcurses::FFI.ncplane_scrollup(p.to_ptr, 1)
+                end
+                0
+              end
+              p.resize(3, 6)
+              expect(rows_of(p)).to eq(%w[cccccc dddddd eeeeee])
+            end
+          end
+        end
+
+        # the wrapper took the applied resize for a failed one: same framebuffer address, and -1 from the C function
+        it "a callback that gives back the previous size and returns -1: resize does its work and raises (before: 4x6)" do
+          scrolled do |p|
+            address = framebuffer_address(p)
+            resize_once(p.create_child(rows: 1, cols: 1), p, [4, 6], rc: -1) { fix_framebuffer_address(address) }
+            expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /ncplane_resize_simple failed/)
+            expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+          end
+        end
+
+        it "a callback that gives back the previous size and returns -1: resize_region does both steps and raises" do
+          with_parent(rows: 3, cols: 8) do |p|
+            %w[abcdefgh ijklmnop qrstuvwx].each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+            address = framebuffer_address(p)
+            resize_once(p.create_child(rows: 1, cols: 1), p, [3, 8], rc: -1) { fix_framebuffer_address(address) }
+            expect { p.resize_region(rows: 3, cols: 6, keep_x: 2, keep_rows: 3, keep_cols: 6) }
+              .to raise_error(Notcurses::PlaneError, /ncplane_resize failed/)
+            expect([p.dims, p.yx, rows_of(p)]).to eq([[3, 6], [3, 6], %w[cdefgh klmnop ......]])
+          end
+        end
+
+        it "after a failed C resize the child still has its callback" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            callback = raw_callback(child) { |_| 0 }
+            allow(Notcurses::FFI).to receive(:ncplane_resize).and_return(-1)
+            expect { p.resize(5, 6) }.to raise_error(Notcurses::PlaneError, /ncplane_resize failed/)
+            expect(callback_of(child)).to eq(callback)
+            expect(nc.replaced_callbacks).to eq({})
+          end
+        end
+
+        # The C code calls the children from the last one created.
+        it "a child with :realign that runs first does not change the result" do
+          scrolled do |p|
+            resize_once(p.create_child(rows: 1, cols: 1), p, [4, 6])
+            p.create_child(rows: 1, cols: 1, y: :bottom, resize: :realign)
+            p.resize(5, 6)
+            expect(rows_of(p)).to eq(visible + ["......"])
+          end
+        end
+
+        it "a callback of a grandchild that runs because of a native :maximize keeps the order of the rows" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            native = described_class.native_function("ncplane_resize_maximize")
+            Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, native)
+            resize_once(child.create_child(rows: 1, cols: 1), p, [4, 6])
+            p.resize(5, 6)
+            expect(rows_of(p)).to eq(visible + ["......"])
+          end
+        end
+
+        it "with a callback of the wrapper that runs first, the wrapper does not touch the callbacks of the children" do
+          scrolled do |p|
+            resize_once(p.create_child(rows: 1, cols: 1), p, [4, 6])
+            runs = 0
+            p.create_child(rows: 1, cols: 1, resize: ->(_) { runs += 1 })
+            p.create_child(rows: 1, cols: 1, y: :bottom, resize: :realign)
+            expect(Notcurses::FFI).not_to receive(:ncplane_set_resizecb)
+            p.resize(5, 6)
+            expect([runs, rows_of(p)]).to eq([3, visible + ["......"]])
+          end
+        end
+
+        # A trap handler, here a TracePoint right before the C function called name. It runs once, and only after the
+        # first C resize has started.
+        def handler_before(name)
+          started = done = false
+          TracePoint.new(:c_call) do |tp|
+            started ||= tp.method_id == :ncplane_resize
+            next if done || !started || tp.method_id != name
+
+            done = true
+            yield
+          end
+        end
+
+        it "an exception that arrives before the callback leaves the rows straight and the callback on the child" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            callback = raw_callback(child) { |_| 0 }
+            handler = handler_before(:ncplane_parent) { raise ArgumentError, "from the handler" }
+            expect { handler.enable { p.resize(5, 6) } }.to raise_error(ArgumentError, "from the handler")
+            expect([p.dims, rows_of(p)]).to eq([[5, 6], visible + ["......"]])
+            expect([callback_of(child), nc.replaced_callbacks]).to eq([callback, {}])
+          end
+        end
+
+        it "a handler that moves the child to another plane right before the C resize does not lose its callback" do
+          scrolled do |p|
+            other = p.create_child(rows: 2, cols: 2)
+            child = p.create_child(rows: 1, cols: 1)
+            calls = 0
+            callback = raw_callback(child) { |_| (calls += 1) && 0 }
+            handler_before(:ncplane_resize) { child.reparent(other) }.enable { p.resize(5, 6) }
+            expect([calls, rows_of(p)]).to eq([0, visible + ["......"]])
+            expect([callback_of(child), nc.replaced_callbacks]).to eq([callback, {}])
+            other.resize(3, 3)
+            expect(calls).to eq(1)
+          end
+        end
+
+        # The wrapper cannot tell whether a plane that it does not know has moved or is gone: it does not touch it.
+        it "a plane of Notcurses::FFI that a handler moves gets its callback back at the next resize" do
+          scrolled do |p|
+            other = p.create_child(rows: 2, cols: 2)
+            opts = Notcurses::FFI::NcPlaneOptions.new
+            opts[:rows] = opts[:cols] = 1
+            child = Notcurses::FFI.ncplane_create(p.to_ptr, opts)
+            calls = 0
+            raw_callbacks << ::FFI::Function.new(:int, [:pointer]) { |_| (calls += 1) && 0 }
+            Notcurses::FFI.ncplane_set_resizecb(child, raw_callbacks.last)
+            handler_before(:ncplane_resize) { Notcurses::FFI.ncplane_reparent(child, other.to_ptr) }.enable { p.resize(5, 6) }
+            expect([calls, rows_of(p)]).to eq([0, visible + ["......"]])
+            other.resize(3, 3)
+            expect([calls, nc.replaced_callbacks]).to eq([1, {}])
+            expect(Notcurses::FFI.ncplane_resizecb(child)).to eq(raw_callbacks.last)
+          end
+        end
+
+        it "a handler that removes the callback right after the wrapper has read it: the change of the handler stays" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            calls = 0
+            raw_callback(child) { |_| (calls += 1) && 0 }
+            done = false
+            handler = TracePoint.new(:c_return) do |tp|
+              next if done || tp.method_id != :ncplane_resizecb
+
+              done = true
+              child.set_resize_callback(callback: nil)
+            end
+            handler.enable { p.resize(5, 6) }
+            expect([done, calls, child.resize_callback, rows_of(p)]).to eq([true, 0, nil, visible + ["......"]])
+          end
+        end
+
+        it "a handler that removes the callback inside the function of the wrapper: the callback does not run any more" do
+          scrolled do |p|
+            child = p.create_child(rows: 1, cols: 1)
+            calls = 0
+            raw_callback(child) { |_| (calls += 1) && 0 }
+            handler_before(:ncplane_parent) { child.set_resize_callback(callback: nil) }.enable { p.resize(5, 6) }
+            expect([calls, child.resize_callback, rows_of(p)]).to eq([0, nil, visible + ["......"]])
+          end
+        end
+
+        # The wrapper read the callback twice, and called the NULL that the handler had left between the two reads.
+        it "a handler that removes the callback at any point of the resize does not crash the process (before: SIGSEGV)" do
+          script = <<~'RUBY'
+            require 'notcurses'
+            Process.setrlimit(:CORE, 0)
+            Notcurses::Context.open(output: '/dev/null', termtype: 'xterm-256color', suppress_banners: true,
+                                    drain_input: true) do |nc|
+              callback = FFI::Function.new(:int, [:pointer]) { |_| 0 }
+              point = 0
+              fired = true
+              while fired
+                point += 1
+                fired = false
+                pl = nc.stdplane.create_child(rows: 4, cols: 6, vscroll: true)
+                %w[aaaaaa bbbbbb cccccc dddddd].each_with_index { |line, y| pl.putstr(line, y: y, x: 0) }
+                pl.putstr("\neeeeee")
+                child = pl.create_child(rows: 1, cols: 1)
+                Notcurses::FFI.ncplane_set_resizecb(child.to_ptr, callback)
+                seen = 0
+                trace = TracePoint.new(:c_return) do |tp|
+                  next if fired || !tp.path.end_with?('notcurses/plane.rb') || (seen += 1) < point
+
+                  fired = true
+                  child.set_resize_callback(callback: nil)
+                end
+                trace.enable { pl.resize(5, 6) }
+                rows = Array.new(4) { |y| pl.contents(y: y, rows: 1) }
+                abort "point #{point}: #{rows}" unless rows == %w[bbbbbb cccccc dddddd eeeeee]
+                pl.family_destroy
+              end
+              abort "only #{point} points" if point < 100
+            end
+            puts 'ok'
+          RUBY
+          expect(NcHelpers.heap_check(script)).to eq([0, "ok\n"])
+        end
+
+        it "a handler cannot move a plane inside the function of the wrapper, as inside a Ruby callback" do
+          scrolled do |p|
+            other = p.create_child(rows: 2, cols: 2)
+            child = p.create_child(rows: 1, cols: 1)
+            callback = raw_callback(child) { |_| 0 }
+            handler = handler_before(:ncplane_parent) { child.reparent(other) }
+            expect { handler.enable { p.resize(5, 6) } }.to raise_error(Notcurses::PlaneError, /Plane#reparent is not allowed/)
+            expect([child.parent, callback_of(child), rows_of(p)]).to eq([p, callback, visible + ["......"]])
+          end
+        end
+
+        it "resize_region in two steps, after a scroll, keeps the order of the rows if the callback resizes the plane" do
+          scrolled do |p|
+            resize_once(p.create_child(rows: 1, cols: 1), p, [4, 6])
+            p.resize_region(rows: 4, cols: 4, keep_x: 2, keep_rows: 4, keep_cols: 4)
+            expect(rows_of(p)).to eq(%w[bbbb cccc dddd eeee])
+          end
+        end
+
+        lines = %w[abcdefgh ijklmnop qrstuvwx]
+        {"first" => 1, "second" => 2}.each do |step, number|
+          it "a scroll done by the callback in the #{step} of the two steps of resize_region loses no rows" do
+            with_parent(rows: 3, cols: 8, vscroll: true) do |p|
+              lines.each_with_index { |line, y| p.putstr(line, y: y, x: 0) }
+              calls = 0
+              raw_callback(p.create_child(rows: 1, cols: 1)) do |_|
+                if (calls += 1) == number
+                  Notcurses::FFI.ncplane_cursor_move_yx(p.to_ptr, p.dims[0] - 1, 0)
+                  Notcurses::FFI.ncplane_scrollup(p.to_ptr, 1)
+                end
+                0
+              end
+              p.resize_region(rows: 3, cols: 6, keep_x: 2, keep_rows: 3, keep_cols: 6)
+              expect([calls, rows_of(p)]).to eq([2, %w[klmnop stuvwx ......]])
+            end
           end
         end
       end

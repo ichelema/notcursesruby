@@ -84,6 +84,13 @@ All notable changes to notcursesruby. The format is based on
   empty.
 - `Plane#resize_region` in two steps keeps a scroll done by the resize callback of a child in the first step (ICH-793).
   Before, a scroll of one row lost the text written by the callback, and a scroll of more rows left them out of order.
+- `Plane#resize`, `#resize_region`, `#resize_maximize`, `#resize_marginalized` and `#autogrow=`, on a plane that has
+  scrolled, keep the rows in the visible order also when the resize callback of a child, set directly with
+  `Notcurses::FFI.ncplane_set_resizecb`, resizes the plane (ICH-841). Before, the rows were out of order, without an
+  error: `cccccc dddddd eeeeee bbbbbb` instead of `bbbbbb cccccc dddddd eeeeee`. Such a callback now also sees the rows
+  in the visible order, and a scroll that it does loses no rows. If it puts the plane back to its previous size and
+  returns -1, the method completes the resize before it raises `PlaneError`, and `#resize_region` no longer leaves the
+  plane too high. Nothing changes for the callbacks set with `resize:` or `Plane#set_resize_callback`.
 - `Plane#resize_region` that keeps nothing, `#rotate_cw` and `#rotate_ccw` no longer leave a base cell with an EGC of
   more than 4 bytes on freed memory when a resize callback set directly with `Notcurses::FFI.ncplane_set_resizecb` puts
   the plane back to its previous size (ICH-793). Before, `Plane#base` could end the process with a SIGSEGV. During a

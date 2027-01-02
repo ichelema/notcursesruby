@@ -307,6 +307,21 @@ module Notcurses
     # @api private
     attr_reader :base_restores
 
+    # Resize callbacks that the wrapper has not set and that
+    # {#foreign_resize_function} replaces during a C resize, by address of their
+    # plane (Plane#before_foreign_callback). They are here, and not in a local
+    # variable, so that the function finds them even if an exception leaves it
+    # on the plane.
+    # @return [Hash{Integer => ::FFI::Pointer}]
+    # @api private
+    attr_reader :replaced_callbacks
+
+    # The function of {Plane.foreign_resize_function}: a single one, alive as
+    # long as the context, so that a plane never keeps a freed function.
+    # @return [::FFI::Function]
+    # @api private
+    attr_reader :foreign_resize_function
+
     # Vetoes of {Guard.exclusive}. resize_veto is true when the context has a
     # user Ruby resize callback, which notcurses calls inside
     # +notcurses_refresh+ and +ncplane_scrollup+ of the stdplane; raster_veto is
@@ -577,6 +592,8 @@ module Notcurses
         @children = {}.compare_by_identity
         @callback_errors = []
         @base_restores = []
+        @replaced_callbacks = {}
+        @foreign_resize_function = Plane.foreign_resize_function(self)
         @callback_depth = 0
         @callback_threads = {}.compare_by_identity
         @callback_errors_seen = 0
