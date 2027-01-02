@@ -3970,10 +3970,13 @@ module Notcurses
         FFI.ncplane_set_resizecb(child, @context.foreign_resize_function) if FFI.ncplane_resizecb(child) == callback
         yield
       ensure
-        # The entry is still there if the C code has not called the function, because the resize has failed. The child is
-        # looked up again, because a trap handler can have destroyed it with the FFI layer or moved it to another plane.
-        # If it has moved, the function stays on it with its entry and puts the callback back at the next resize
-        if @context.replaced_callbacks.key?(child.address) && !closed? && enum_for(:each_child, ptr).include?(child)
+        # The entry is still there if the C code has not called the function, because the resize has failed or because a
+        # trap handler has moved the child to another plane. The wrapper touches the child only if it knows that the child
+        # is alive. A plane of Notcurses::FFI that is no longer in the list can be gone: if it has only moved, the
+        # function stays on it with its entry and puts the callback back at the next resize
+        address = child.address
+        if @context.replaced_callbacks.key?(address) &&
+            (@context.tracked_plane(address) || (!closed? && enum_for(:each_child, ptr).include?(child)))
           Plane.put_back_callback(@context, child)
         end
       end

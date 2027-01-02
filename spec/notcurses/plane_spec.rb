@@ -2831,8 +2831,27 @@ RSpec.describe Notcurses::Plane do
             callback = raw_callback(child) { |_| (calls += 1) && 0 }
             handler_before(:ncplane_resize) { child.reparent(other) }.enable { p.resize(5, 6) }
             expect([calls, rows_of(p)]).to eq([0, visible + ["......"]])
+            expect([callback_of(child), nc.replaced_callbacks]).to eq([callback, {}])
             other.resize(3, 3)
-            expect([calls, callback_of(child), nc.replaced_callbacks]).to eq([1, callback, {}])
+            expect(calls).to eq(1)
+          end
+        end
+
+        # The wrapper cannot tell whether a plane that it does not know has moved or is gone: it does not touch it.
+        it "a plane of Notcurses::FFI that a handler moves gets its callback back at the next resize" do
+          scrolled do |p|
+            other = p.create_child(rows: 2, cols: 2)
+            opts = Notcurses::FFI::NcPlaneOptions.new
+            opts[:rows] = opts[:cols] = 1
+            child = Notcurses::FFI.ncplane_create(p.to_ptr, opts)
+            calls = 0
+            raw_callbacks << ::FFI::Function.new(:int, [:pointer]) { |_| (calls += 1) && 0 }
+            Notcurses::FFI.ncplane_set_resizecb(child, raw_callbacks.last)
+            handler_before(:ncplane_resize) { Notcurses::FFI.ncplane_reparent(child, other.to_ptr) }.enable { p.resize(5, 6) }
+            expect([calls, rows_of(p)]).to eq([0, visible + ["......"]])
+            other.resize(3, 3)
+            expect([calls, nc.replaced_callbacks]).to eq([1, {}])
+            expect(Notcurses::FFI.ncplane_resizecb(child)).to eq(raw_callbacks.last)
           end
         end
 
