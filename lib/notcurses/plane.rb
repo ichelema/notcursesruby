@@ -51,18 +51,18 @@ module Notcurses
   #
   # Resize callbacks set with {Notcurses::FFI}. A callback that
   # +ncplane_set_resizecb+ sets directly on a child also sees the rows in the
-  # visible order, and can resize the plane or make it scroll. When a method
-  # does more than one C resize (on a plane that has scrolled, and in
-  # {#resize_region} with keep_x > 0), during each of them the wrapper replaces
-  # the callback of the first of these children with a function of its own, which
-  # straightens the rows, puts the callback back and calls it. Until then
-  # {#resize_callback} of that child returns the function, and a +trap+ handler
-  # that changes the children of the plane, or their callbacks, can lose its
-  # change or leave the rows out of order. The function counts as a callback: a
-  # handler that runs inside it cannot destroy or reparent planes. During a
-  # rotation ({#rotate_cw}, {#rotate_ccw}) a callback set with {Notcurses::FFI}
-  # must not give the plane another size: the check of the wrapper does not stop
-  # it, and the C code can write past the framebuffer.
+  # visible order, and can resize the plane or make it scroll. In the two C
+  # resizes that straighten the rows, and in those of a {#resize_region} in two
+  # steps, the wrapper replaces the callback of the first of these children with
+  # a function of its own, which puts the callback back, sets the rows straight
+  # and calls the callback. Until then {#resize_callback} of that
+  # child returns the function, and a +trap+ handler that changes the children
+  # of the plane, or their callbacks, can lose its change or leave the rows out
+  # of order. The function counts as a callback: a handler that runs inside it
+  # cannot destroy or reparent planes. During a rotation ({#rotate_cw},
+  # {#rotate_ccw}) a callback set with {Notcurses::FFI} must not give the plane
+  # another size: the check of the wrapper does not stop it, and the C code can
+  # write past the framebuffer.
   #
   # Known 3.0.18 bug, not worked around: on a plane that has scrolled, the
   # resizes that the C code does by itself permute or lose rows. They are the
@@ -931,7 +931,11 @@ module Notcurses
     # Cost of the two-step resize on a 50x200 plane (Ruby 4.0, medians): 0.25 ms
     # without EGCs in the pool, 2.5 ms with a single long EGC, 3.3 ms with the
     # plane full of 5-byte EGCs, the worst case measured (the framebuffer is
-    # read before each step, see below).
+    # read before each step, see below). Each step also goes through the
+    # children, up to the first one with a resize callback other than :realign:
+    # on a 24x80 plane (Ruby 4.1, medians) the resize takes 0.08 ms without
+    # children, 0.76 ms with 1,000 children without a callback, and 1.1 ms if
+    # they all have resize: :realign, the worst case measured.
     #
     # 3.0.18 bug, worked around: a resize that keeps nothing (keep_rows 0)
     # empties the egcpool, and a base cell with an EGC of more than 4 bytes
